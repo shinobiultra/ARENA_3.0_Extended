@@ -141,7 +141,7 @@ Align GPT-2 and Pythia-160m without being told which sentence is which, then rea
 r'''
 ## Setup code
 
-This lesson runs on a CPU: A full run, quiz and Bonus included, took 2 minutes 36 seconds on a 24-core CPU. The toys take seconds; Part 3 runs GPT-2 small (about 0.5 GB of weights) on four CPU threads and the Bonus adds Pythia-160m (about 0.3 GB).
+This lesson runs on a CPU: A full run, quiz and Bonus included, took 2 minutes 35 seconds on a 24-core CPU, with no GPU used. The toys take seconds; Part 3 runs GPT-2 small (about 0.5 GB of weights) on four CPU threads and the Bonus adds Pythia-160m (about 0.3 GB).
 The first run downloads both checkpoints, and the revisions are pinned, so every run reads the same weights. Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
