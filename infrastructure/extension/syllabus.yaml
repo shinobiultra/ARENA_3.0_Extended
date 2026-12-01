@@ -189,10 +189,10 @@ chapters:
       - number: "6.2"
         title: Gemma Scope and Feature Steering
         dir: part2_gemma_scope
-        description: "Implement and keep distinct both complete historical Gemma Scope organisms, normalization/pooling, held-out confound controls and feature interventions. Preserve separate pinned released-model references without a fresh real-model run. General released-model validation, independent real-world generalization and human acceptance remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part2_gemma_scope_deep_dive, chapter5_modern_architectures/exercises/part2_gemma_scope_feature_steering, arena_ext/gemma_scope.py]
+        description: "Load a released Gemma Scope 2 SAE into Gemma 3 1B and check what it loses, pick a feature on one set of prompts and test it on another against shuffled labels and random features, and read what it writes. Then steer and ablate with it, with a dose curve and side effects against a random feature and a random direction, and compare the feature in the base and the chat model."
+        sources: []
         requirements: [modern.gemma_scope_feature_steering]
-        prerequisites: ["6.1"]
+        prerequisites: ["1.3.3", "6.1"]
         brief: >
           Load released Gemma Scope SAEs with SAELens (Gemma 2 2B or Gemma 3 1B and its Gemma Scope 2 release, whichever
           is available locally), find features for concepts, max-activating examples, direct logit attribution of

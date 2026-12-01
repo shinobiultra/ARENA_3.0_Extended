@@ -37,7 +37,9 @@ r'''
 # ! TAGS: []
 
 r'''
-@@OPENER@@
+Feature 16 of Gemma Scope's layer-13 SAE for Gemma 3 1B tells technical prompts from narrative ones it has never seen with an AUC of 0.904: a coin flip scores 0.5, and the best of 200 shuffled labellings scores 0.658. It fires on 33 of 40 held-out technical prompts and on 2 of 40 narrative ones. It writes the words ' function', ' functions' and ' runtime' into the output. Turn it up by 300 and the model's next-token logits move towards those words by 2.1, against 0.1 for a random direction of the same length, for a rise in perplexity on ordinary text from 66.1 to 71.4. Ablate it on technical prompts and the same score falls by 0.35, against 0.00 for random features. But it also fires on "Describe how a shepherd lights a lantern as the evening festival begins." What is this feature, and how much of what we just said would survive a harder look?
+
+We study one released SAE on one model, Gemma 3 1B, and ask the questions you'd ask of any feature before you put weight on it: did we choose it fairly, what does it write, does steering and ablating it do what we claim against matched controls, and does it exist in the base model. SAEs are how [6.1] and the rest of this chapter read features out of activations, and a feature is only as good as the checks behind it.
 
 In this section you will:
 
@@ -132,7 +134,7 @@ Hunt for the prompts that fool the feature, ask whether any prompt can reach a s
 r'''
 ## Setup code
 
-@@SETUP@@ Downloads are Gemma 3 1B in its chat and base versions (about 2 GB each), two released SAEs (about 0.15 GB each) and a slice of the pile-10k dataset. Gemma 3 is gated on the Hugging Face Hub: accept its licence on the model page and log in (`huggingface-cli login`) before you run this. The saved outputs and figures below come from that run.
+Gemma 3 1B and its SAE fit on any GPU with 12 GB or more, and the whole lesson, quiz included, runs on a CPU too, more slowly. @@RUNFACTS@@ Downloads are Gemma 3 1B in its chat and base versions (about 2 GB each), two released SAEs (about 0.15 GB each) and a slice of the pile-10k dataset. Gemma 3 is gated on the Hugging Face Hub: accept its licence on the model page and log in (`huggingface-cli login`) before you run this. The saved outputs and figures below come from that run.
 '''
 
 # ! CELL TYPE: code
@@ -284,7 +286,7 @@ r'''
 # ! TAGS: []
 
 r'''
-Now we load the chat model, its SAE and 64 windows of ordinary web text (4,032 tokens), our "neutral text". The text is what we'll measure the SAE's reconstruction on, and later what steering does to the model's perplexity.
+Now we load the chat model, its SAE and 64 windows of ordinary web text (4,032 tokens, 3,968 of them counted: the first of each window is left out), our "neutral text". The text is what we'll measure the SAE's reconstruction on, and later what steering does to the model's perplexity.
 '''
 
 # ! CELL TYPE: code
@@ -403,7 +405,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_RECON@@
+The spliced model has a cross-entropy of 4.748, against 4.191 for the clean model and 22.841 with the stream zeroed, so the SAE keeps **0.970 of the loss**. Yet the fraction of variance unexplained is **0.298**: the reconstruction misses nearly a third of the stream's variance around its mean. Both can be true because the later layers only read part of the residual stream, so much of the error sits in directions that matter little for the next token. The L0 is 22.3: about 22 of the 16,384 features are on per token. If you predicted "above 0.95" for the loss, you were right. If you predicted an FVU under 0.05, this SAE is much lossier than that: a good loss recovered doesn't mean a faithful copy.
 </details>
 '''
 
@@ -473,7 +475,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_DENSITY@@
+10,939 of the 16,384 features (67%) never fire in these 3,968 tokens, and the rest fire on 0.13% of tokens at the median, with the most common firing on 71.4%. "Never fires here" is a statement about a sample: a feature that fires once in 10,000 tokens will often be missed by 4,000 tokens, so most of these are rare features, not dead ones. Telling them apart takes far more text. This matters for the next part: with 16,384 candidates and rare features among them, some feature will look good on any small set of prompts.
 </details>
 
 ## Summary of 1️⃣
@@ -735,7 +737,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_AUC@@
+The held-out AUC of feature 16 is 0.904: a random technical prompt outscores a random narrative one 90% of the time. The shuffled-label null is centred at 0.503 and its largest value in 200 shuffles is 0.658, so 0.904 is far outside what chance gives. The feature's AUC fell from 0.948 on the discovery prompts to 0.904 on the held-out ones, which is what choosing the best of 16,384 features on a sample should cost.
+
+The random features of the same density score 0.487, 0.279, 0.008, 0.500 and 0.500. Two never fire on these prompts (0.500). One scores 0.279, and one, at 0.008, is a nearly perfect **narrative** detector: an AUC far below 0.5 is as informative as one far above it, with the classes swapped. A random feature is not always at chance, because with 16,384 features and two kinds of prompt, plenty of features separate the kinds by luck of what they happen to like. That is why the choice has to be tested on prompts it never saw.
+
+The feature fires on 33 of 40 technical prompts, so it misses 7. It fires on 2 of 40 narrative prompts and on 1 of the 10 near misses. The AUC of technical prompts against the near misses is 0.899, about the same as against the narrative ones: nine of the ten near misses, narrative subjects doing technical things, score zero. The feature follows what the sentence is about, not the technical verb.
 </details>
 
 ### The warning: a feature chosen and tested on the same prompts
@@ -761,7 +767,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_LUCKY@@
+The best feature for shuffled labels, 13193, has an AUC of 0.598 on the discovery prompts it was chosen on, and 0.480 on the held-out ones, where it is at chance. The inflation is modest here, because choosing by the mean difference of a raw score picks rare, large features and 80 prompts is quite a few. The direction is the point: the number on the prompts you chose on always flatters, and only the held-out number is evidence. Feature 16 fell from 0.948 to 0.904 in the same way.
 </details>
 '''
 
@@ -845,7 +851,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_TOP@@
+On technical prompts the feature fires on a noun that completes a computing phrase: "locks a shared **resource**", "serialises an **object**", "reads a configuration **file**", "an attention **layer**", "a unit **test**". It does not fire on "Explain" or on the instruction frame (zero on your prompt's first token), so it isn't a frame detector. On narrative prompts it fires on " lantern" in "lights a lantern as the evening festival begins" (125 and 89, weaker than the technical 220 to 370), and on " integers" in a near miss (91), while "a version of a file" in another near miss gets zero. So "technical" is our label for it, and a more accurate one is "an object noun that a computing phrase is about to close", with a few exceptions we can't explain: why a lantern? Try your own prompt below, and remember the 7 technical prompts it missed.
 </details>
 
 ## Try it yourself - your own prompt
@@ -894,7 +900,7 @@ $$
 \text{effect}_v = \big( d_i \odot (1 + g) \big) \cdot W_U[v],
 $$
 
-where $g$ is the final norm's learned scale (Gemma's norm multiplies by $1 + g$) and $W_U[v]$ the unembedding row of token $v$. The norm also divides by the residual stream's root-mean-square length, about 198 here, so we measure the effect of **adding 100 units** of the feature, which is a shift of about 1.5% of a typical residual vector. This is the **direct logit attribution** of [1.2], for a feature instead of a head. We fold the scales into the unembedding for you.
+where $g$ is the final norm's learned scale (Gemma's norm multiplies by $1 + g$) and $W_U[v]$ the unembedding row of token $v$. The norm also divides by the residual stream's root-mean-square length, about 183 here, so we measure the effect of **adding 100 units** of the feature, which is a shift of about 1.6% of a typical residual vector. This is the **direct logit attribution** of [1.2], for a feature instead of a head. We fold the scales into the unembedding for you.
 
 **Make a prediction first:** the feature separates technical prompts from narrative ones. Will the tokens it writes up be technical words, or something else? What about the tokens it writes down?
 '''
@@ -988,7 +994,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_DLA@@
+The six readable words it writes up are ' function', ' functions', ' runtime', ' invoked', ' using' and ' parsing' (the next two, in Korean and Chinese, mean "method" and "call"). They are programming words. The words it writes down are 'improvement', 'political', ' realignment', ' plateau', 'SOC' and 'FOV': policy and economics words, not the narrative words you might have guessed. So here detecting and writing agree in kind, at least at the extreme tokens.
+
+Three cautions. First, the effects are small: adding 100 units moves the logit of its top token by 0.43 and of its lowest by -0.50, less than the largest effect of a typical random direction (0.70). The feature's extremes are not extreme in size, and a random direction also has six most-raised words, just unrelated ones. What stands out is that the words cohere. Second, we ignored the 12 layers after this one, so this says what the feature writes directly, not what it does to the output. Part 4 measures that. Third, the sentence "it makes the model more technical" has no support yet: we have shown which six words it favours, not what text results.
 </details>
 
 ## Summary of 3️⃣
@@ -1216,7 +1224,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_DOSE@@
+The feature moves the target score by 0.29, 0.61, 1.31 and 2.10 at coefficients 50, 100, 200 and 300. From 100 to 200 the effect more than doubles (0.61 to 1.31), and from 200 to 300 it grows 1.6 times for a 1.5 times larger dose: no sign of saturation. Meanwhile perplexity barely moves, from 66.1 to 66.3 and 68.1, then 71.4 at 300 (8% higher).
+
+The controls say what is specific. Random features of the same density move the target by +0.26 on average at 300, but the range over five draws is -0.85 to +0.83: a random feature can move this target either way, because each pushes the logits of some words, and the feature's +2.10 lies outside that range. Random directions of the same length hardly move the target (+0.10). The cost is not specific: a random feature costs about the same perplexity as ours (71.7), and a random direction costs more (80.1). A dose of 300 is only 5% of a typical residual vector's length, but pushing along an arbitrary direction hurts the model more than pushing along one it already uses.
+
+One caution about what the curve means. We steer with the direction whose direct effect defines the target, so moving it is nearly guaranteed. What the plot adds is how large and how specific the effect is, and what it costs. It doesn't show that the model's text becomes more technical.
 </details>
 
 ### Ablation
@@ -1252,7 +1264,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_ABLATION@@
+On the technical prompts the target is 7.65, against 2.72 on the narrative ones: technical prompts already push the model towards these words. Removing everything the feature adds at the tokens where it fires lowers the score by 0.353, 4.6% of 7.65, against -0.001 on average for random features of the same density (range -0.008 to +0.002). So the feature does something causal, and it is a small part of what makes the prompts technical: the two classes differ by 4.9 on this score, and ablating the feature removes 0.35 of it. Other features and other layers carry the rest. Steering by +300 moved the score by 2.1, six times as far as ablation: adding a direction moves a score more easily than removing one feature's share of it.
 </details>
 
 ## Summary of 4️⃣
@@ -1307,7 +1319,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_SCALE@@
+The base model's residual stream is 1.6 times longer than the chat model's (10,659 against 6,724). Fed to the chat SAE as it is, **102 features are on per token**, against 20.7 on the chat model: the SAE's thresholds were set for chat-sized vectors and are cleared far too easily. After we rescale the base vectors to the chat model's mean length, L0 is 15.6, fewer than the chat model's 20.7. A global rescaling is a crude fix, and the SAE still isn't a perfect match, but it puts the comparison on a footing where it can mean something. The lesson from Part 1 applies: before you read anything off an SAE on new activations, check its L0.
 </details>
 '''
 
@@ -1399,7 +1411,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_SHIFT@@
+Between two random halves of the prompts, on one model, no feature's firing rate changes by more than 0.05: that is sampling noise at this size. Between the base and the chat model the largest change is 0.63, and **95 features** change by more than the control's largest. Feature 330 fires on 83% of tokens in the chat model and 20% in the base; features 475 and 62 fire on about 38% of tokens in the chat model and on none in the base; feature 187 goes the other way, from 17% to 47%. We haven't looked at what these features mean, and you can, with the tools of Parts 2 and 3. Two caveats: we fed the base model the same text without a chat template, and the global rescaling is crude, so some of the shift may come from the SAE fitting the base model badly, not from the models differing.
 </details>
 
 Does our technical feature survive the change of model? We score the held-out prompts with the base model's residual stream (rescaled) through the chat SAE. As a second check, the base model has an SAE of its own: if the chat SAE's feature were a feature of the base model too, the base SAE's closest decoder row (by cosine) should detect it as well.
@@ -1429,7 +1441,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_BASE@@
+Through the chat SAE, our feature has a held-out AUC of 0.969 in the base model, higher than 0.904 in the chat model, and fires on 38 of 40 technical prompts (the chat model: 33) and 1 of 40 narrative. The feature is at least as present in the base model: instruction tuning didn't create it. The mean activation on technical prompts is 136 against 146.
+
+The base model's own SAE tells a different story. The closest of its decoder rows to our feature's (feature 13612) has a cosine of 0.60 and never fires on these prompts (AUC 0.500). SAEs trained separately don't share features by index, and rarely by direction, so we compared through one SAE. Whether the chat SAE's feature is "the same feature" in the base model is the question [6.5] takes up with crosscoders: a cosine of 0.60 isn't the same direction.
 </details>
 
 ## Try it yourself - audition another feature
@@ -1488,7 +1502,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a word earns full points or nothing. There are @@TOTAL@@ points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a word earns full points or nothing. There are 22 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -1496,7 +1510,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** In your runs, feature @@FEATURE@@ had a held-out AUC of @@AUC@@; steering with +200 moved the target score by @@STEER200@@ and with +300 by @@STEER300@@; ablating all of it moved the target by @@ABL@@; perplexity on neutral text was @@PPL0@@ with no edit and @@PPL300@@ at +300. None of these questions needs a new download: everything is a change to a call you made.
+**The baseline.** In your runs, feature 16 had a held-out AUC of 0.904; steering with +200 moved the target score by +1.31 and with +300 by +2.10; ablating all of it moved the target by -0.353; perplexity on neutral text was 66.1 with no edit and 71.4 at +300. None of these questions needs a new download: everything is a change to a call you made.
 '''
 
 # ! CELL TYPE: markdown
@@ -1504,7 +1518,92 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 # ! TAGS: []
 
 r'''
-@@QUESTIONS@@
+## Q1. New prompts &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 2 you scored feature 16 on 40 technical and 40 narrative held-out prompts, and got an AUC of 0.904.
+
+**This question changes.** The prompts: 40 technical and 40 narrative prompts made the same way, which you have not used.
+
+```diff
+- heldout_scores, heldout_acts, heldout_inputs = score_prompts(heldout_prompts)
++ quiz_scores, _, _ = score_prompts(quiz_prompts)
+```
+
+**What is the AUC of feature 16 on the new prompts?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.60 | 0.60 to 0.80 | 0.80 to 0.88 | 0.88 to 0.97 | above 0.97 |
+
+## Q2. Steering the other way &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 4 you steered along feature 16 with coefficients up to +300, and the target score on the narrative prompts rose by 0.61 at +100 and 1.31 at +200.
+
+**This question changes.** The sign: a negative coefficient.
+
+```diff
+- COEFFICIENTS = [0, 50, 100, 200, 300]
++ coefficient = -200
+```
+
+**By how much does the target score change at -200?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -2.0 | -2.0 to -1.4 | -1.4 to -0.8 | -0.8 to -0.2 | above -0.2 |
+
+## Q3. Half an ablation &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 4 you ablated all of feature 16 on the technical prompts, and the target score fell by 0.353.
+
+**This question changes.** The fraction removed: half.
+
+```diff
+- ablated = ablation_effect(FEATURE)
++ ablated = ablation_effect(FEATURE, 0.5)
+```
+
+**By how much does the target score change?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -0.45 | -0.45 to -0.26 | -0.26 to -0.10 | -0.10 to -0.02 | above -0.02 |
+
+## Q4. The base model &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 6 points
+
+**From the lesson.** In Part 5 you scored the held-out prompts with the chat model's residual stream, and feature 16 fired on 33 of the 40 technical ones, with an AUC of 0.904.
+
+**This question changes.** The model: the base model's residual stream, rescaled to the chat model's length, through the same chat SAE.
+
+```diff
+- scores = utils.prompt_feature_scores(chat_all_acts[held], chat_mask[held])[:, FEATURE]
++ scores = utils.prompt_feature_scores(base_all_acts[held], chat_mask[held])[:, FEATURE]
+```
+
+**Q4a (2 points). Does the feature fire on at least 36 of the 40 held-out technical prompts?** `yes` or `no`.
+
+**Q4b (4 points). What is its AUC?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.60 | 0.60 to 0.80 | 0.80 to 0.88 | 0.88 to 0.94 | above 0.94 |
+
+## Q5. A bigger dose &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**From the lesson.** In Part 4 you steered with coefficients up to +300 and measured perplexity on neutral text: 66.1 with no edit and 71.4 at +300.
+
+**This question changes.** The dose: one step further.
+
+```diff
+- COEFFICIENTS = [0, 50, 100, 200, 300]
++ coefficient = 400
+```
+
+**By how much does perplexity on neutral text rise above its no-edit value?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 3 | 3 to 8 | 8 to 15 | 15 to 40 | above 40 |
 '''
 
 # ! CELL TYPE: markdown
@@ -1571,7 +1670,65 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-@@REVEALS@@
+<details>
+<summary>Reveal - Q1: new prompts</summary>
+
+The AUC of feature 16 on the 40 + 40 new prompts is **0.932** (on the held-out prompts of Part 2, 0.904; on the discovery prompts, 0.948).
+
+**Answer: d.**
+
+**The mental model.** Part 2 showed that the feature works on prompts it was not chosen on, at about 0.90, against a shuffle null whose largest value was 0.66. New prompts from the same recipe should land near the held-out value, not near the discovery value, which was flattered by the choice. The two sets of 40 + 40 prompts differ by 0.03 on their own, which is why the intervals are wide.
+
+If you chose e, you took the discovery AUC or a perfect score as the feature's real accuracy. If you chose c or below, you expected the feature to shrink more than it did.
+</details>
+
+<details>
+<summary>Reveal - Q2: steering the other way</summary>
+
+Steering at -200 changes the target score by **-1.12**, and at +200 by +1.31.
+
+**Answer: c.**
+
+**The mental model.** The dose curve of Part 4 was nearly a straight line through zero (0.61 at +100 and 1.31 at +200), so -200 should push the target down by about as much as +200 pushes it up. It does, a little less (-1.12 against +1.31). The target is built from the logits of the words the feature writes up and down, so the effect has a sign that follows the coefficient's.
+
+If you chose a or b, you expected a stronger effect than the mirror image of +200. If you chose d or e, you expected a negative coefficient to do little, as if the effect only worked one way.
+</details>
+
+<details>
+<summary>Reveal - Q3: half an ablation</summary>
+
+Ablating half of the feature changes the target by **-0.178**, and all of it by -0.353. Five random features of the same density, ablated by half, change it by between -0.006 and +0.002.
+
+**Answer: c.**
+
+**The mental model.** Ablation subtracts a fraction of the feature's contribution at each token, and the effect on the target is close to proportional to that fraction: 0.178 is 50% of 0.353. A half-ablation is half the effect, with no threshold or saturation.
+
+If you chose d or e, you expected the feature to be redundant, so that removing half of it did almost nothing. If you chose a or b, you expected a half-ablation to do more than half the work.
+</details>
+
+<details>
+<summary>Reveal - Q4: the base model</summary>
+
+Through the chat SAE, the feature fires on **38 of the 40** held-out technical prompts in the base model (33 in the chat model), and its AUC is **0.969** (0.904 in the chat model).
+
+**Answers: yes, and e.**
+
+**The mental model.** Instruction tuning didn't create the feature, so it should be there in the base model. We rescaled the base model's residual stream to the chat model's length because without it the SAE is off: L0 is 102 instead of 21 (Part 5). With the rescaling, the feature is if anything cleaner in the base model.
+
+If you chose no or a low AUC, you expected a dictionary trained on the chat model to miss the base model's features. The base model's own SAE has no feature close to this one by direction (cosine 0.60), but the chat SAE's does work on the base model's activations.
+</details>
+
+<details>
+<summary>Reveal - Q5: a bigger dose</summary>
+
+At +400, perplexity on neutral text is **77.2**, which is **11.1** above the no-edit value of 66.1. At +100, +200 and +300 the increases were 0.2, 2.0 and 5.3.
+
+**Answer: c.**
+
+**The mental model.** The target score rises in a straight line with the dose, but the cost does not: each further +100 about doubles the increase in perplexity (0.2, 2.0, 5.3, 11.1). Part 4 showed a small cost at +300 and a random direction costing more than the feature, but a cost that curves upward.
+
+If you chose b, you extrapolated linearly from the increase at +300 (5.3 gives about 7). If you chose d or e, you expected the text to break by +400; at this length of steering it doesn't.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1665,12 +1822,15 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-@@READ_QUIZ@@
+One panel per question. **Q1:** the AUC on the held-out prompts of Part 2 (0.904) and on the 40 + 40 new ones (0.932). **Q2:** the change in the target score from steering at +200 (+1.31) and at -200 (-1.12). **Q3:** the drop in the target from ablating all of the feature (-0.353) and half of it (-0.178). **Q4:** the AUC through the chat SAE in the chat model (0.904) and the base model (0.969). **Q5:** perplexity on neutral text with no edit (66.1), at +300 (71.4) and at +400 (77.2).
 </details>
 
 ## What this quiz tested
 
-@@TESTED@@
+- **A held-out AUC is an estimate with spread** (Q1). Two sets of 40 + 40 prompts from the same recipe differ by 0.03, so the interval edges are wide.
+- **The dose curve is roughly linear through zero for the effect** (Q2) and **ablation is linear in the fraction removed** (Q3).
+- **A feature is not specific to the model it was found in** (Q4), and the SAE's own scale matters.
+- **The cost of steering grows faster than its effect** (Q5): perplexity rises by 0.2, 2.0, 5.3 and 11.1 for doses of 100 to 400, while the target score rises in a straight line.
 '''
 
 # ! CELL TYPE: markdown
@@ -1815,12 +1975,18 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@READ_SEARCH@@
+The home state's length is 7,094 and the steering shift is 400 (5.6% of it). From a random start, 50 swaps reduce the distance from about 3,300 to about 1,290 for the unsteered state, 1,297 for the state steered along feature 16 and 1,315 for the random steer: 18% of the target's length in each case. The unsteered state, which the original prompt reaches exactly, is not any closer than the steered ones, and the gap is more than three times the size of the shift we are asking about. So this search cannot say whether a steered state is reachable, because it can't even find the state of a prompt that exists. A stronger search (more swaps, candidates chosen by gradient, a longer prompt, a vocabulary of real words) might: the claim to test is that the gap for the steered target stays larger than for the unsteered one, and larger than for a random steer.
 </details>
 
 ## What this lesson doesn't show
 
-@@DOESNT@@
+- **One feature, one SAE, one layer, one model.** Nothing here says that other features, layers or models behave the same. The chat model's feature 16 is only as typical as one pick from 16,384.
+- **Generated prompts.** Our 80 + 80 prompts come from 30 subjects and 30 predicates per class, so a held-out prompt shares its parts with discovery prompts and differs in the combination. The held-out AUC measures generalisation across combinations, not to new topics or styles. "Technical" and "narrative" are our labels.
+- **A target built from the feature's own direction.** Steering moves it almost by construction. We never generated text, so we haven't shown that steered text is more technical, only that six logits move.
+- **Five draws of each control**, and the range we report is their minimum and maximum, not a confidence interval.
+- **Direct logit attribution ignores the later layers**, so what the feature writes directly isn't what it does.
+- **The base-against-chat comparison uses one global rescaling**, and we haven't looked at what the features that change mean. The base model's own SAE finds no match for our feature by direction.
+- **Perplexity on 4,000 tokens of web text** is one measure of damage, and says nothing about other behaviour, such as refusing or following instructions.
 
 ## Reading
 

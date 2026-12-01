@@ -56,7 +56,7 @@ FRAMES = ["Explain how {x}.", "Describe how {x}.", "Write a concise note on how 
 
 
 def _clauses(subjects: Sequence[str], predicates: Sequence[str]) -> list[str]:
-    return [f"{'an' if s[0] in 'aeiou' else 'a'} {s} {p}" for s in subjects for p in predicates]
+    return [f"{'an' if s[0] in 'aeiou' and not s.startswith('unit') else 'a'} {s} {p}" for s in subjects for p in predicates]
 
 
 def make_prompt_sets(n_per_class: int = 40, n_near_miss: int = 10) -> dict:
@@ -292,7 +292,8 @@ def plot_auc_with_null(auc: float, null: np.ndarray, random_aucs: Sequence[float
     ax.set_ylabel("number of shuffles")
     ax.set_title("Held-out detection against the shuffled-label null")
     ax.set_xlim(0, 1)
-    ax.legend(loc="upper center", fontsize=8)
+    ax.set_ylim(0, ax.get_ylim()[1] * 1.45)
+    ax.legend(loc="upper left", fontsize=8)
     plt.tight_layout()
     plt.show()
 

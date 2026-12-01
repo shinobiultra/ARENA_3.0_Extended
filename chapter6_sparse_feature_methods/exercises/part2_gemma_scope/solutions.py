@@ -214,7 +214,7 @@ if MAIN:
     print(f"  technical prompts against the 10 near misses: {technical_vs_near_miss:.3f}")
     fires = lambda scores: int((scores[:, FEATURE] > 0).sum())
     print(f"the feature fires on {fires(heldout_scores[heldout_labels])} of 40 held-out technical prompts, {fires(heldout_scores[~heldout_labels])} of 40 narrative ones and {fires(near_miss_scores)} of 10 near misses")
-    utils.plot_auc_with_null(heldout_auc, null.numpy(), float(np.mean(random_aucs)), float(null.mean()), technical_vs_near_miss)
+    utils.plot_auc_with_null(heldout_auc, null.numpy(), random_aucs, technical_vs_near_miss)
 
 # %%
 
@@ -283,14 +283,15 @@ if MAIN:
 # %%
 
 if MAIN:
-    unembed = chat_model.lm_head.weight.detach().float() * (1 + chat_model.model.norm.weight.detach().float())
+    rms = float(neutral_resid[neutral_mask].norm(dim=-1).mean()) / d_model**0.5  # the final norm divides by the residual's root-mean-square
+    unembed = chat_model.lm_head.weight.detach().float() * (1 + chat_model.model.norm.weight.detach().float()) * (100 / rms)
     direction = chat_sae["w_dec"][FEATURE]
     top_ids, bottom_ids, effects = direct_logit_attribution(direction, unembed, k=40)
     print("writes up:  ", [chat_tokenizer.decode([i]) for i in top_ids[:15]])
     print("writes down:", [chat_tokenizer.decode([i]) for i in bottom_ids[:15]])
     random_effects = (utils.random_directions(200, d_model, seed=0).to(device) @ unembed.T).abs().max(-1).values
     random_range = float(random_effects.median())
-    print(f"the largest effect of a random unit direction is {random_range:.1f} (median over 200); this feature's: {effects.max():.1f} up and {effects.min():.1f} down")
+    print(f"the largest effect of a random unit direction is {random_range:.2f} (median over 200); this feature's: {effects.max():.2f} up and {effects.min():.2f} down")
     positive_ids = utils.readable_token_ids(chat_tokenizer, effects, True)
     negative_ids = utils.readable_token_ids(chat_tokenizer, effects, False)
     print("readable words it writes up:  ", [chat_tokenizer.decode([i]) for i in positive_ids])
@@ -386,6 +387,8 @@ if MAIN:
     rows["random directions: mean perplexity"] = summarise(curves["random direction"], 1, False)[0].round(1)
     import pandas as pd
     
+    pd.set_option("display.width", 200)
+    pd.set_option("display.max_columns", 20)
     display(pd.DataFrame(rows).set_index("coefficient").T)
 
 # %%
@@ -512,12 +515,12 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=1),
-        "Q3": Interval("a", points=1),
-        "Q4a": Word("yes", points=1, choices=("yes", "no")),
-        "Q4b": Interval("a", points=1),
-        "Q5": Interval("a", points=1),
+        "Q1": Interval("d", points=3),
+        "Q2": Interval("c", points=4),
+        "Q3": Interval("c", points=4),
+        "Q4a": Word("yes", points=2, choices=("yes", "no")),
+        "Q4b": Interval("e", points=4),
+        "Q5": Interval("c", points=5),
     })
     quiz.score(my_answers)
 
@@ -566,7 +569,7 @@ if MAIN:
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0, 1, 2, 3], "Q2": [0, 1, 2, 3], "Q3": [0, 1, 2, 3], "Q4b": [0, 1, 2, 3], "Q5": [0, 1, 2, 3]}
+    EDGES = {"Q1": [0.6, 0.8, 0.88, 0.97], "Q2": [-2.0, -1.4, -0.8, -0.2], "Q3": [-0.45, -0.26, -0.10, -0.02], "Q4b": [0.6, 0.8, 0.88, 0.94], "Q5": [3, 8, 15, 40]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4b": q4_auc, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

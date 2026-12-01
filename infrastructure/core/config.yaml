@@ -1006,8 +1006,8 @@ chapters:
       exercise_dir: part2_gemma_scope
       page_file: 02_[6.2]_Gemma_Scope_and_Feature_Steering.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement and keep distinct both complete historical Gemma Scope organisms, normalization/pooling, held-out confound controls and feature interventions. Preserve separate pinned released-model references without a fresh real-model run. General released-model validation, independent real-world generalization and human acceptance remain unfinished.
-      streamlit_description_short: Implement and keep distinct both complete historical Gemma Scope organisms, normalization/pooling, held-out confound controls and feature interventions
+      streamlit_description: Load a released Gemma Scope 2 SAE into Gemma 3 1B and check what it loses, pick a feature on one set of prompts and test it on another against shuffled labels and random features, and read what it writes. Then steer and ablate with it, with a dose curve and side effects against a random feature and a random direction, and compare the feature in the base and the chat model.
+      streamlit_description_short: Load a released Gemma Scope 2 SAE into Gemma 3 1B and check what it loses, pick a feature on one set of prompts and test it on another against shuffled labels and random features, and read what it writes
     - id: 3_sae_pathologies_dashboards
       number: '6.3'
       title: Feature Splitting, Absorption and Dashboards

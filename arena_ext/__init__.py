@@ -27,7 +27,6 @@ _SUBMODULES = {
     "features",
     "gated_artifacts",
     "gemma",
-    "gemma_scope",
     "hf_parity",
     "image_generation_interpretability",
     "jepa_world_models",
