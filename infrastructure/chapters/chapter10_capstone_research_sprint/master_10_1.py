@@ -160,7 +160,7 @@ explanation where it makes a different prediction. Finally you'll write the resu
 
 ### 5️⃣ Your Capstone
 
-A menu of project ideas drawn from chapters 5-18 (each with a model, a method, a control that should fail, and a compute estimate), advice on adapting this section's pipeline, a
+A menu of project ideas drawn from chapters 5-18 and from replicating a claim (each with a model, a method, a control that should fail, and a compute estimate), advice on adapting this section's pipeline, a
 pilot cell for trying other tasks, and templates for your own pre-registration, research log and write-up.
 
 > ##### Learning Objectives
@@ -1390,7 +1390,7 @@ outcomes). In each study, every pair swaps independently with a known true rate 
 the swap scores against a control of all zeros, so the "difference" is just the rate), and count how often each interval contains the true $p$. A 95% interval should contain it
 about 95% of the time.
 
-Make a prediction first: is there any $p$ for which the bootstrap will do badly?
+**Make a prediction first:** is there any $p$ for which the bootstrap will do badly?
 '''
 
 # ! CELL TYPE: code
