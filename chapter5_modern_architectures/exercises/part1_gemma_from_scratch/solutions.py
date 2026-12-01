@@ -1,89 +1,106 @@
 # %%
 
 
-MAIN = __name__ == "__main__"
-
-# %%
-
+import copy
 import math
 import sys
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
+from jaxtyping import Float, Int
+from torch import Tensor
+from tqdm.auto import tqdm
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
+device = t.device("cpu")  # every model here is small enough for a CPU, and CPU results are reproducible
+
+# Make sure exercises are in the path
 chapter = "chapter5_modern_architectures"
 section = "part1_gemma_from_scratch"
-root_dir = Path(__file__).resolve().parents[3]
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
-assets_dir = section_dir / "media"
-if str(root_dir) not in sys.path:
-    sys.path.append(str(root_dir))
 if str(exercises_dir) not in sys.path:
     sys.path.append(str(exercises_dir))
 
 import part1_gemma_from_scratch.tests as tests
+import part1_gemma_from_scratch.utils as utils
 
-from chapter5_modern_architectures.exercises.part1_gemma_from_scratch.gemma_reference import (
-    GemmaCausalLMOutput,
-    GemmaConfig,
-    GemmaForCausalLM as ReferenceGemmaForCausalLM,
-)
-
-DEVICE = t.device("cpu")
-PastKeyValue = tuple[t.Tensor, t.Tensor]
+MAIN = __name__ == "__main__"
 
 # %%
 
-SIGNATURE_INPUT_IDS = t.tensor(
-    [
-        [1, 5, 8, 13, 2, 21, 3],
-        [3, 2, 1, 8, 5, 13, 21],
-        [21, 13, 8, 5, 3, 2, 1],
-        [2, 3, 5, 8, 13, 21, 1],
-    ],
-    dtype=t.long,
-    device=DEVICE,
+LOCAL, GLOBAL = "sliding_attention", "full_attention"
+
+
+@dataclass
+class GemmaConfig:
+    """
+    Everything that defines the architecture. The switches at the bottom turn conventions off, which is how we make
+    the controls in Part 3 and the Llama in the Bonus. A real Gemma 3 uses the defaults.
+    """
+
+    vocab_size: int
+    hidden_size: int
+    intermediate_size: int
+    num_hidden_layers: int
+    num_attention_heads: int
+    num_key_value_heads: int
+    head_dim: int
+    layer_types: list[str]  # LOCAL or GLOBAL, one per layer
+    sliding_window: int = 512
+    rope_theta: float = 1_000_000.0  # RoPE base of the global layers
+    rope_local_theta: float = 10_000.0  # RoPE base of the local layers
+    query_pre_attn_scalar: float = 256.0  # attention scores are divided by sqrt of this
+    rms_norm_eps: float = 1e-6
+    # Switches (all on for Gemma 3):
+    scale_embeddings: bool = True  # multiply token embeddings by sqrt(hidden_size)
+    use_rope: bool = True  # rotate queries and keys by their position
+    interleave_kv: bool = True  # each KV head is repeated next to itself (the right order)
+    qk_norm: bool = True  # RMSNorm on queries and keys
+    sandwich_norms: bool = True  # a norm after each sublayer as well as before it
+    norm_offset: bool = True  # RMSNorm scale is 1 + weight (Gemma) rather than weight (Llama)
+    hidden_act: str = "gelu_tanh"  # the MLP's activation: "gelu_tanh" or "silu"
+
+
+def five_to_one(n_layers: int) -> list[str]:
+    """Gemma 3's layer pattern: layers 0-4 local, layer 5 global, and so on (the 6th, 12th, ... layers are global)."""
+    return [GLOBAL if (i + 1) % 6 == 0 else LOCAL for i in range(n_layers)]
+
+
+gemma3_270m_config = GemmaConfig(
+    vocab_size=262144,
+    hidden_size=640,
+    intermediate_size=2048,
+    num_hidden_layers=18,
+    num_attention_heads=4,
+    num_key_value_heads=1,
+    head_dim=256,
+    layer_types=five_to_one(18),
 )
-if MAIN:
-    cold_config = GemmaConfig(
-        vocab_size=31,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=2,
-        num_attention_heads=4,
-        num_key_value_heads=2,
-        max_position_embeddings=64,
-    )
-if MAIN:
-    t.manual_seed(5101)
-if MAIN:
-    cold_reference = ReferenceGemmaForCausalLM(cold_config).eval()
-if MAIN:
-    with t.inference_mode():
-        cold_logits = cold_reference(SIGNATURE_INPUT_IDS).logits
-if MAIN:
-    print("logits shape:", tuple(cold_logits.shape))
-if MAIN:
-    print("last-position argmax token ids:", cold_logits[:, -1].argmax(dim=-1).tolist())
+print("Gemma 3 270M layer pattern:", "".join("G" if kind == GLOBAL else "l" for kind in gemma3_270m_config.layer_types))
 
 # %%
 
 class GemmaRMSNorm(nn.Module):
-    def __init__(self, hidden_size: int, eps: float = 1e-6):
+    def __init__(self, dim: int, eps: float = 1e-6, offset: bool = True):
         super().__init__()
-        self.weight = nn.Parameter(t.zeros(hidden_size))
         self.eps = eps
+        self.offset = offset
+        self.weight = nn.Parameter(t.zeros(dim) if offset else t.ones(dim))
 
-    def forward(self, x: t.Tensor) -> t.Tensor:
-        dtype = x.dtype
+    def scale(self) -> Float[Tensor, " dim"]:
+        """Gemma's learned scale is 1 + weight; Llama's is weight. Always float32."""
+        return 1.0 + self.weight.float() if self.offset else self.weight.float()
+
+    def forward(self, x: Float[Tensor, "... dim"]) -> Float[Tensor, "... dim"]:
         x_float = x.float()
-        rms = x_float.pow(2).mean(dim=-1, keepdim=True)
-        normalized = x_float * t.rsqrt(rms + self.eps)
-        return (normalized * (1.0 + self.weight.float())).to(dtype)
+        normed = x_float * t.rsqrt(x_float.pow(2).mean(dim=-1, keepdim=True) + self.eps)
+        return (normed * self.scale()).to(x.dtype)
 
 
 if MAIN:
@@ -91,900 +108,772 @@ if MAIN:
 
 # %%
 
-def rotate_half_interleaved(x: t.Tensor) -> t.Tensor:
-    x_even = x[..., 0::2]
-    x_odd = x[..., 1::2]
-    return t.stack((-x_odd, x_even), dim=-1).flatten(start_dim=-2)
-
-
 def build_rope_cache(
-    seq_len: int,
-    head_dim: int,
-    *,
-    base: float,
-    device: t.device,
-    dtype: t.dtype,
-) -> tuple[t.Tensor, t.Tensor]:
-    inv_freq = 1.0 / (base ** (t.arange(0, head_dim, 2, device=device).float() / head_dim))
-    positions = t.arange(seq_len, device=device).float()
-    freqs = t.outer(positions, inv_freq)
-    angles = t.repeat_interleave(freqs, repeats=2, dim=-1)
-    return angles.cos().to(dtype), angles.sin().to(dtype)
+    positions: Int[Tensor, " seq"], head_dim: int, theta: float
+) -> tuple[Float[Tensor, "seq head_dim"], Float[Tensor, "seq head_dim"]]:
+    """Cosines and sines of the rotation angle of every coordinate at every position (split-half layout)."""
+    inv_freq = 1.0 / theta ** (t.arange(0, head_dim, 2, dtype=t.float32, device=positions.device) / head_dim)
+    angles = positions.float()[:, None] * inv_freq[None, :]  # seq, head_dim / 2
+    angles = t.cat([angles, angles], dim=-1)
+    return angles.cos(), angles.sin()
+
+
+if MAIN:
+    tests.test_build_rope_cache(build_rope_cache)
+
+# %%
+
+def rotate_half(x: Float[Tensor, "... head_dim"]) -> Float[Tensor, "... head_dim"]:
+    """(x_a, x_b) -> (-x_b, x_a), where x_a and x_b are the two halves of the last dimension."""
+    half = x.shape[-1] // 2
+    return t.cat([-x[..., half:], x[..., :half]], dim=-1)
 
 
 def apply_rope(
-    x: t.Tensor,
-    cos: t.Tensor,
-    sin: t.Tensor,
-    position_ids: t.Tensor,
-) -> t.Tensor:
-    cos_at_position = cos[position_ids].unsqueeze(1)
-    sin_at_position = sin[position_ids].unsqueeze(1)
-    return (x * cos_at_position) + (rotate_half_interleaved(x) * sin_at_position)
+    x: Float[Tensor, "batch heads seq head_dim"], cos: Float[Tensor, "seq head_dim"], sin: Float[Tensor, "seq head_dim"]
+) -> Float[Tensor, "batch heads seq head_dim"]:
+    """Rotate each position's vector by that position's angles."""
+    return x * cos + rotate_half(x) * sin
 
 
 if MAIN:
-    tests.test_rotate_half_interleaved(rotate_half_interleaved)
-if MAIN:
-    tests.test_build_rope_cache(build_rope_cache)
-if MAIN:
+    tests.test_rotate_half(rotate_half)
     tests.test_apply_rope(apply_rope, build_rope_cache)
 
 # %%
 
-def repeat_kv(hidden_states: t.Tensor, repeats: int) -> t.Tensor:
-    if repeats == 1:
-        return hidden_states
-    batch, kv_heads, seq_len, head_dim = hidden_states.shape
-    hidden_states = hidden_states[:, :, None, :, :].expand(
-        batch, kv_heads, repeats, seq_len, head_dim
-    )
-    return hidden_states.reshape(batch, kv_heads * repeats, seq_len, head_dim)
+if MAIN:
+    generator = t.Generator().manual_seed(0)
+    query, key = t.randn(1, 1, 1, 8, generator=generator), t.randn(1, 1, 1, 8, generator=generator)
+    cos, sin = build_rope_cache(t.arange(120), 8, 10_000.0)
+    
+    
+    def rope_score(m: int, n: int) -> float:
+        """Dot product of the query rotated to position m and the key rotated to position n."""
+        return (apply_rope(query, cos[m : m + 1], sin[m : m + 1]) * apply_rope(key, cos[n : n + 1], sin[n : n + 1])).sum().item()
+    
+    
+    print(f"query at 5, key at 2:     {rope_score(5, 2):+.4f}")
+    print(f"query at 105, key at 102: {rope_score(105, 102):+.4f}")
+    print(f"query at 5, key at 3:     {rope_score(5, 3):+.4f}   (distance 2 instead of 3)")
+    print(f"no rotation at all:       {(query * key).sum().item():+.4f}")
+
+# %%
+
+def repeat_kv(x: Float[Tensor, "batch kv_heads seq head_dim"], n_rep: int) -> Float[Tensor, "batch heads seq head_dim"]:
+    """Repeat each KV head n_rep times, next to itself: [k0, k1] -> [k0, k0, k1, k1]."""
+    return x.repeat_interleave(n_rep, dim=1)
 
 
-def build_causal_attention_mask(
-    *,
-    query_length: int,
-    key_length: int,
-    past_length: int,
-    sliding_window: int | None,
-    device: t.device,
-) -> t.Tensor:
-    query_positions = t.arange(past_length, past_length + query_length, device=device)[:, None]
-    key_positions = t.arange(key_length, device=device)[None, :]
-    allowed = key_positions <= query_positions
-    if sliding_window is not None:
-        allowed = allowed & (key_positions >= query_positions - sliding_window + 1)
-    return allowed[None, None, :, :]
+def tile_kv(x: Float[Tensor, "batch kv_heads seq head_dim"], n_rep: int) -> Float[Tensor, "batch heads seq head_dim"]:
+    """The wrong order, kept for a control in Part 3: [k0, k1] -> [k0, k1, k0, k1]."""
+    return x.repeat(1, n_rep, 1, 1)
 
 
 if MAIN:
     tests.test_repeat_kv(repeat_kv)
-if MAIN:
-    tests.test_sliding_window_mask(build_causal_attention_mask)
 
 # %%
 
-class GemmaMLP(nn.Module):
-    def __init__(self, config: GemmaConfig):
-        super().__init__()
-        self.gate_proj = nn.Linear(config.hidden_size, config.intermediate_size, bias=False)
-        self.up_proj = nn.Linear(config.hidden_size, config.intermediate_size, bias=False)
-        self.down_proj = nn.Linear(config.intermediate_size, config.hidden_size, bias=False)
-
-    def forward(self, x: t.Tensor) -> t.Tensor:
-        gated = F.silu(self.gate_proj(x)) * self.up_proj(x)
-        return self.down_proj(gated)
+def build_causal_attention_mask(
+    query_length: int, key_length: int, sliding_window: int | None = None, device: t.device | None = None
+) -> Tensor:
+    """True where a query may attend to a key. The queries are the last `query_length` positions."""
+    query_pos = t.arange(key_length - query_length, key_length, device=device)[:, None]
+    key_pos = t.arange(key_length, device=device)[None, :]
+    mask = key_pos <= query_pos
+    if sliding_window is not None:
+        mask = mask & (key_pos > query_pos - sliding_window)
+    return mask
 
 
 if MAIN:
-    tests.test_gemma_mlp_matches_swiglu_formula(GemmaMLP)
+    tests.test_build_causal_attention_mask(build_causal_attention_mask)
+
+# %%
+
+if MAIN:
+    print("window of 3, 6 positions (X = allowed):")
+    for row in build_causal_attention_mask(6, 6, sliding_window=3):
+        print("  " + " ".join("X" if allowed else "." for allowed in row.tolist()))
+
+# %%
+
+ACTIVATIONS = {"gelu_tanh": lambda x: F.gelu(x, approximate="tanh"), "silu": F.silu}
+
+
+class GemmaMLP(nn.Module):
+    def __init__(self, cfg: GemmaConfig):
+        super().__init__()
+        self.gate_proj = nn.Linear(cfg.hidden_size, cfg.intermediate_size, bias=False)
+        self.up_proj = nn.Linear(cfg.hidden_size, cfg.intermediate_size, bias=False)
+        self.down_proj = nn.Linear(cfg.intermediate_size, cfg.hidden_size, bias=False)
+        self.act = ACTIVATIONS[cfg.hidden_act]
+
+    def forward(self, x: Float[Tensor, "batch seq hidden"]) -> Float[Tensor, "batch seq hidden"]:
+        return self.down_proj(self.act(self.gate_proj(x)) * self.up_proj(x))
+
+
+if MAIN:
+    tests.test_gemma_mlp(GemmaMLP, GemmaConfig)
 
 # %%
 
 class GemmaAttention(nn.Module):
-    def __init__(self, config: GemmaConfig, layer_idx: int):
+    def __init__(self, cfg: GemmaConfig):
         super().__init__()
-        self.config = config
-        self.layer_idx = layer_idx
-        self.num_heads = config.num_attention_heads
-        self.num_key_value_heads = config.num_key_value_heads
-        self.head_dim = config.head_dim
-        self.num_key_value_groups = self.num_heads // self.num_key_value_heads
-        self.q_proj = nn.Linear(config.hidden_size, self.num_heads * self.head_dim, bias=config.attention_bias)
-        self.k_proj = nn.Linear(config.hidden_size, self.num_key_value_heads * self.head_dim, bias=config.attention_bias)
-        self.v_proj = nn.Linear(config.hidden_size, self.num_key_value_heads * self.head_dim, bias=config.attention_bias)
-        self.o_proj = nn.Linear(self.num_heads * self.head_dim, config.hidden_size, bias=config.attention_bias)
-
-    def _shape(self, x: t.Tensor, heads: int) -> t.Tensor:
-        batch, seq_len, _ = x.shape
-        return x.view(batch, seq_len, heads, self.head_dim).transpose(1, 2).contiguous()
+        self.n_heads, self.n_kv_heads, self.head_dim = cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim
+        self.q_proj = nn.Linear(cfg.hidden_size, self.n_heads * self.head_dim, bias=False)
+        self.k_proj = nn.Linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, bias=False)
+        self.v_proj = nn.Linear(cfg.hidden_size, self.n_kv_heads * self.head_dim, bias=False)
+        self.o_proj = nn.Linear(self.n_heads * self.head_dim, cfg.hidden_size, bias=False)
+        make_norm = lambda: GemmaRMSNorm(self.head_dim, cfg.rms_norm_eps, cfg.norm_offset) if cfg.qk_norm else nn.Identity()
+        self.q_norm, self.k_norm = make_norm(), make_norm()
+        self.rotate = apply_rope if cfg.use_rope else (lambda x, cos, sin: x)  # the "no RoPE" control in Part 3
+        self.expand_kv = repeat_kv if cfg.interleave_kv else tile_kv  # the "wrong order" control in Part 3
+        self.scale = cfg.query_pre_attn_scalar**-0.5
 
     def forward(
         self,
-        hidden_states: t.Tensor,
-        *,
-        position_ids: t.Tensor,
-        cos: t.Tensor,
-        sin: t.Tensor,
-        attention_mask: t.Tensor | None = None,
-        past_key_value: PastKeyValue | None = None,
-        use_cache: bool = False,
-    ) -> tuple[t.Tensor, PastKeyValue | None]:
-        batch, query_length, _ = hidden_states.shape
-        query_states = self._shape(self.q_proj(hidden_states), self.num_heads)
-        key_states = self._shape(self.k_proj(hidden_states), self.num_key_value_heads)
-        value_states = self._shape(self.v_proj(hidden_states), self.num_key_value_heads)
-        query_states = apply_rope(query_states, cos, sin, position_ids)
-        key_states = apply_rope(key_states, cos, sin, position_ids)
-
-        past_length = 0
-        if past_key_value is not None:
-            past_key, past_value = past_key_value
-            past_length = past_key.shape[-2]
-            key_states = t.cat([past_key, key_states], dim=-2)
-            value_states = t.cat([past_value, value_states], dim=-2)
-        present_key_value = (key_states, value_states) if use_cache else None
-
-        key_length = key_states.shape[-2]
-        key_states = repeat_kv(key_states, self.num_key_value_groups)
-        value_states = repeat_kv(value_states, self.num_key_value_groups)
-        attn_scores = query_states @ key_states.transpose(-1, -2)
-        attn_scores = attn_scores / math.sqrt(self.head_dim)
-        causal_mask = build_causal_attention_mask(
-            query_length=query_length,
-            key_length=key_length,
-            past_length=past_length,
-            sliding_window=self.config.sliding_window,
-            device=hidden_states.device,
-        )
-        attn_scores = attn_scores.masked_fill(~causal_mask, t.finfo(attn_scores.dtype).min)
-        if attention_mask is not None:
-            if attention_mask.shape != (batch, key_length):
-                raise ValueError(f"attention_mask has shape {tuple(attention_mask.shape)}, expected {(batch, key_length)}")
-            attn_scores = attn_scores.masked_fill(
-                ~attention_mask[:, None, None, :].bool(),
-                t.finfo(attn_scores.dtype).min,
-            )
-        attn_probs = F.softmax(attn_scores.float(), dim=-1).to(query_states.dtype)
-        attn_output = attn_probs @ value_states
-        attn_output = attn_output.transpose(1, 2).reshape(
-            batch, query_length, self.num_heads * self.head_dim
-        )
-        return self.o_proj(attn_output), present_key_value
+        x: Float[Tensor, "batch seq hidden"],
+        cos: Float[Tensor, "seq head_dim"],
+        sin: Float[Tensor, "seq head_dim"],
+        mask: Tensor,
+        past_kv: tuple[Tensor, Tensor] | None = None,
+    ) -> tuple[Float[Tensor, "batch seq hidden"], tuple[Tensor, Tensor]]:
+        batch, seq, _ = x.shape
+        q = self.q_proj(x).view(batch, seq, self.n_heads, self.head_dim).transpose(1, 2)
+        k = self.k_proj(x).view(batch, seq, self.n_kv_heads, self.head_dim).transpose(1, 2)
+        v = self.v_proj(x).view(batch, seq, self.n_kv_heads, self.head_dim).transpose(1, 2)
+        q, k = self.q_norm(q), self.k_norm(k)
+        q, k = self.rotate(q, cos, sin), self.rotate(k, cos, sin)
+        if past_kv is not None:
+            k, v = t.cat([past_kv[0], k], dim=2), t.cat([past_kv[1], v], dim=2)
+        present = (k, v)
+        n_rep = self.n_heads // self.n_kv_heads
+        k, v = self.expand_kv(k, n_rep), self.expand_kv(v, n_rep)
+        scores = (q @ k.transpose(-1, -2)) * self.scale
+        scores = scores.masked_fill(~mask, float("-inf"))
+        probs = scores.float().softmax(dim=-1).to(q.dtype)
+        out = (probs @ v).transpose(1, 2).reshape(batch, seq, self.n_heads * self.head_dim)
+        return self.o_proj(out), present
 
 
 if MAIN:
-    tests.test_gemma_attention_shapes_and_cache(GemmaAttention)
+    tests.test_gemma_attention(GemmaAttention, GemmaConfig, build_rope_cache, build_causal_attention_mask)
 
 # %%
 
 class GemmaDecoderLayer(nn.Module):
-    def __init__(self, config: GemmaConfig, layer_idx: int):
+    def __init__(self, cfg: GemmaConfig):
         super().__init__()
-        self.self_attn = GemmaAttention(config, layer_idx=layer_idx)
-        self.mlp = GemmaMLP(config)
-        self.input_layernorm = GemmaRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
-        self.post_attention_layernorm = GemmaRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        make_norm = lambda: GemmaRMSNorm(cfg.hidden_size, cfg.rms_norm_eps, cfg.norm_offset)
+        self.attn, self.mlp = GemmaAttention(cfg), GemmaMLP(cfg)
+        self.pre_attn_norm, self.pre_mlp_norm = make_norm(), make_norm()
+        self.post_attn_norm = make_norm() if cfg.sandwich_norms else nn.Identity()
+        self.post_mlp_norm = make_norm() if cfg.sandwich_norms else nn.Identity()
 
     def forward(
         self,
-        hidden_states: t.Tensor,
-        *,
-        position_ids: t.Tensor,
-        cos: t.Tensor,
-        sin: t.Tensor,
-        attention_mask: t.Tensor | None = None,
-        past_key_value: PastKeyValue | None = None,
-        use_cache: bool = False,
-    ) -> tuple[t.Tensor, PastKeyValue | None]:
-        residual = hidden_states
-        attn_output, present_key_value = self.self_attn(
-            self.input_layernorm(hidden_states),
-            position_ids=position_ids,
-            cos=cos,
-            sin=sin,
-            attention_mask=attention_mask,
-            past_key_value=past_key_value,
-            use_cache=use_cache,
-        )
-        hidden_states = residual + attn_output
-        residual = hidden_states
-        hidden_states = residual + self.mlp(self.post_attention_layernorm(hidden_states))
-        return hidden_states, present_key_value
+        x: Float[Tensor, "batch seq hidden"],
+        cos: Float[Tensor, "seq head_dim"],
+        sin: Float[Tensor, "seq head_dim"],
+        mask: Tensor,
+        past_kv: tuple[Tensor, Tensor] | None = None,
+    ) -> tuple[Float[Tensor, "batch seq hidden"], tuple[Tensor, Tensor]]:
+        attended, present = self.attn(self.pre_attn_norm(x), cos, sin, mask, past_kv)
+        x = x + self.post_attn_norm(attended)
+        x = x + self.post_mlp_norm(self.mlp(self.pre_mlp_norm(x)))
+        return x, present
 
 
 if MAIN:
-    tests.test_gemma_decoder_layer_shapes_and_cache(GemmaDecoderLayer)
+    tests.test_gemma_decoder_layer(GemmaDecoderLayer, GemmaConfig, build_rope_cache, build_causal_attention_mask)
 
 # %%
 
-class GemmaModel(nn.Module):
-    def __init__(self, config: GemmaConfig):
-        super().__init__()
-        self.config = config
-        self.embed_tokens = nn.Embedding(config.vocab_size, config.hidden_size)
-        self.layers = nn.ModuleList(
-            [GemmaDecoderLayer(config, layer_idx=i) for i in range(config.num_hidden_layers)]
-        )
-        self.norm = GemmaRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+class ScaledEmbedding(nn.Embedding):
+    def __init__(self, cfg: GemmaConfig):
+        super().__init__(cfg.vocab_size, cfg.hidden_size)
+        self.scale = cfg.hidden_size**0.5 if cfg.scale_embeddings else 1.0
 
-    def forward(
-        self,
-        input_ids: t.Tensor,
-        *,
-        attention_mask: t.Tensor | None = None,
-        past_key_values: tuple[PastKeyValue, ...] | None = None,
-        use_cache: bool = False,
-    ) -> tuple[t.Tensor, tuple[PastKeyValue, ...] | None]:
-        batch, seq_len = input_ids.shape
-        past_length = 0 if past_key_values is None else past_key_values[0][0].shape[-2]
-        position_ids = t.arange(
-            past_length, past_length + seq_len, device=input_ids.device
-        ).unsqueeze(0).expand(batch, -1)
-        cos, sin = build_rope_cache(
-            past_length + seq_len,
-            self.config.head_dim,
-            base=self.config.rope_theta,
-            device=input_ids.device,
-            dtype=self.embed_tokens.weight.dtype,
-        )
-        if attention_mask is not None and past_length > 0 and attention_mask.shape[-1] == seq_len:
-            prefix = t.ones(batch, past_length, dtype=attention_mask.dtype, device=attention_mask.device)
-            attention_mask = t.cat([prefix, attention_mask], dim=-1)
+    def forward(self, input_ids: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch seq hidden"]:
+        return super().forward(input_ids) * t.tensor(self.scale).to(self.weight.dtype)
 
-        hidden_states = self.embed_tokens(input_ids) * math.sqrt(self.config.hidden_size)
-        next_cache = [] if use_cache else None
-        for layer_idx, layer in enumerate(self.layers):
-            past_key_value = None if past_key_values is None else past_key_values[layer_idx]
-            hidden_states, present = layer(
-                hidden_states,
-                position_ids=position_ids,
-                cos=cos,
-                sin=sin,
-                attention_mask=attention_mask,
-                past_key_value=past_key_value,
-                use_cache=use_cache,
-            )
-            if use_cache:
-                assert next_cache is not None and present is not None
-                next_cache.append(present)
-        return self.norm(hidden_states), None if next_cache is None else tuple(next_cache)
 
+if MAIN:
+    tests.test_scaled_embedding(ScaledEmbedding, GemmaConfig)
+
+# %%
 
 class GemmaForCausalLM(nn.Module):
-    def __init__(self, config: GemmaConfig):
+    def __init__(self, cfg: GemmaConfig):
         super().__init__()
-        self.config = config
-        self.model = GemmaModel(config)
-        self.lm_head = nn.Linear(config.hidden_size, config.vocab_size, bias=False)
-        if config.tie_word_embeddings:
-            self.lm_head.weight = self.model.embed_tokens.weight
+        self.cfg = cfg
+        self.embed = ScaledEmbedding(cfg)
+        self.blocks = nn.ModuleList(GemmaDecoderLayer(cfg) for _ in range(cfg.num_hidden_layers))
+        self.final_norm = GemmaRMSNorm(cfg.hidden_size, cfg.rms_norm_eps, cfg.norm_offset)
+        self.lm_head = nn.Linear(cfg.hidden_size, cfg.vocab_size, bias=False)
+        self.lm_head.weight = self.embed.weight  # tied
 
     def forward(
-        self,
-        input_ids: t.Tensor,
-        *,
-        attention_mask: t.Tensor | None = None,
-        past_key_values: tuple[PastKeyValue, ...] | None = None,
-        use_cache: bool = False,
-    ) -> GemmaCausalLMOutput:
-        hidden_states, next_cache = self.model(
-            input_ids,
-            attention_mask=attention_mask,
-            past_key_values=past_key_values,
-            use_cache=use_cache,
-        )
-        return GemmaCausalLMOutput(
-            logits=self.lm_head(hidden_states),
-            past_key_values=next_cache,
-        )
-
-
-def make_tiny_gemma_config(sliding_window: int | None = None) -> GemmaConfig:
-    return GemmaConfig(
-        vocab_size=31,
-        hidden_size=16,
-        intermediate_size=32,
-        num_hidden_layers=2,
-        num_attention_heads=4,
-        num_key_value_heads=2,
-        max_position_embeddings=64,
-        sliding_window=sliding_window,
-    )
-
-
-def make_tiny_gemma(seed: int = 0, sliding_window: int | None = None) -> GemmaForCausalLM:
-    t.manual_seed(seed)
-    return GemmaForCausalLM(make_tiny_gemma_config(sliding_window=sliding_window)).to(DEVICE)
+        self, input_ids: Int[Tensor, "batch seq"], past_key_values: list[tuple[Tensor, Tensor]] | None = None
+    ) -> tuple[Float[Tensor, "batch seq vocab"], list[tuple[Tensor, Tensor]]]:
+        cfg = self.cfg
+        seq = input_ids.shape[1]
+        past_len = 0 if past_key_values is None else past_key_values[0][0].shape[2]
+        positions = t.arange(past_len, past_len + seq, device=input_ids.device)
+        tables = {
+            LOCAL: build_rope_cache(positions, cfg.head_dim, cfg.rope_local_theta),
+            GLOBAL: build_rope_cache(positions, cfg.head_dim, cfg.rope_theta),
+        }
+        masks = {
+            LOCAL: build_causal_attention_mask(seq, past_len + seq, cfg.sliding_window, input_ids.device),
+            GLOBAL: build_causal_attention_mask(seq, past_len + seq, None, input_ids.device),
+        }
+        x = self.embed(input_ids)
+        new_cache = []
+        for i, block in enumerate(self.blocks):
+            kind = cfg.layer_types[i]
+            cos, sin = (table.to(x.dtype) for table in tables[kind])
+            x, present = block(x, cos, sin, masks[kind], None if past_key_values is None else past_key_values[i])
+            new_cache.append(present)
+        return self.lm_head(self.final_norm(x)), new_cache
 
 
 if MAIN:
-    tests.test_tiny_gemma_forward_shape(make_tiny_gemma)
-if MAIN:
-    tests.test_tiny_gemma_cache_parity(make_tiny_gemma)
-if MAIN:
-    tests.test_tiny_gemma_matches_reference_decoder(GemmaForCausalLM)
+    tests.test_gemma_for_causal_lm(GemmaForCausalLM, GemmaConfig)
 
 # %%
 
-@t.inference_mode()
-def capture_gemma_trace(model: nn.Module, input_ids: t.Tensor) -> dict[str, t.Tensor]:
-    trace: dict[str, t.Tensor] = {}
-    handles = []
+def stage_names(n_layers: int) -> list[str]:
+    return ["embed", *[f"layer_{i}" for i in range(n_layers)], "final_norm", "logits"]
 
-    def save(name: str, scale: float = 1.0):
-        def hook(_module, _inputs, output):
-            value = output[0] if isinstance(output, tuple) else output
-            trace[name] = (value * scale).detach().float().cpu()
-        return hook
 
-    handles.append(
-        model.model.embed_tokens.register_forward_hook(
-            save("embedding", math.sqrt(model.config.hidden_size))
-        )
-    )
-    for layer_idx, layer in enumerate(model.model.layers):
-        handles.append(layer.register_forward_hook(save(f"layer_{layer_idx}")))
-    handles.append(model.model.norm.register_forward_hook(save("final_norm")))
+def capture_gemma_trace(model: GemmaForCausalLM, input_ids: Int[Tensor, "batch seq"]) -> dict[str, Tensor]:
+    """The residual stream at every stage of one forward pass: embed, each layer, final_norm, logits."""
+    trace: dict[str, Tensor] = {}
+    handles = [model.embed.register_forward_hook(lambda module, inputs, output: trace.__setitem__("embed", output.detach()))]
+    for i, block in enumerate(model.blocks):
+        handles.append(block.register_forward_hook(lambda module, inputs, output, i=i: trace.__setitem__(f"layer_{i}", output[0].detach())))
+    handles.append(model.final_norm.register_forward_hook(lambda module, inputs, output: trace.__setitem__("final_norm", output.detach())))
+    handles.append(model.lm_head.register_forward_hook(lambda module, inputs, output: trace.__setitem__("logits", output.detach())))
     try:
-        output = model(input_ids)
+        model(input_ids)
     finally:
         for handle in handles:
             handle.remove()
-    trace["logits"] = output.logits.detach().float().cpu()
     return trace
 
 
-def compare_gemma_traces(
-    actual: dict[str, t.Tensor],
-    expected: dict[str, t.Tensor],
-) -> dict[str, dict[str, float]]:
-    assert actual.keys() == expected.keys()
-    profile = {}
-    for name in expected:
-        delta = actual[name] - expected[name]
-        rmse = delta.square().mean().sqrt()
-        reference_rms = expected[name].square().mean().sqrt()
-        profile[name] = {
-            "max_abs": delta.abs().max().item(),
-            "relative_rmse": (rmse / reference_rms.clamp_min(1e-12)).item(),
-            "cosine": F.cosine_similarity(
-                actual[name].reshape(1, -1), expected[name].reshape(1, -1)
-            ).item(),
-        }
-    return profile
+if MAIN:
+    tests.test_capture_gemma_trace(capture_gemma_trace, GemmaForCausalLM, GemmaConfig)
+
+# %%
+
+def compare_gemma_traces(trace: dict[str, Tensor], reference: dict[str, Tensor]) -> dict[str, float]:
+    """For each stage in `trace`: the largest absolute difference from `reference`, divided by the reference's largest absolute value."""
+    errors = {}
+    for stage, value in trace.items():
+        ref = reference[stage].float()
+        errors[stage] = ((value.float() - ref).abs().max() / ref.abs().max()).item()
+    return errors
 
 
 if MAIN:
-    tests.test_capture_gemma_trace(capture_gemma_trace, make_tiny_gemma)
+    tests.test_compare_gemma_traces(compare_gemma_traces)
+
+# %%
+
+tiny_config = GemmaConfig(
+    vocab_size=31,
+    hidden_size=16,
+    intermediate_size=32,
+    num_hidden_layers=2,
+    num_attention_heads=4,
+    num_key_value_heads=2,
+    head_dim=8,
+    layer_types=[LOCAL, GLOBAL],
+    sliding_window=4,
+    query_pre_attn_scalar=8.0,
+)
+
+
+def make_tiny_gemma(cfg: GemmaConfig = tiny_config, seed: int = 5101) -> GemmaForCausalLM:
+    """A random model: every weight (norm scales included) drawn from a normal with standard deviation 0.4."""
+    generator = t.Generator().manual_seed(seed)
+    model = GemmaForCausalLM(cfg).eval()
+    with t.no_grad():
+        for param in model.parameters():
+            param.copy_(0.4 * t.randn(param.shape, generator=generator))
+    return model
+
+# %%
+
+if MAIN:
+    tiny_model = make_tiny_gemma()
+    tiny_ids = t.randint(0, tiny_config.vocab_size, (4, 12), generator=t.Generator().manual_seed(5101))
+    with t.no_grad():
+        tiny_trace = capture_gemma_trace(tiny_model, tiny_ids)
+    print(f"{'stage':<11}{'shape':<16}{'rms':>8}")
+    for stage, value in tiny_trace.items():
+        print(f"{stage:<11}{str(tuple(value.shape)):<16}{value.pow(2).mean().sqrt().item():>8.2f}")
+    with t.no_grad():
+        print("\nlast-position top-1 token ids:", tiny_trace["logits"][:, -1].argmax(-1).tolist())
+
+# %%
+
+CONTROLS: dict[str, dict] = {
+    "no embedding scale": {"scale_embeddings": False},
+    "no RoPE": {"use_rope": False},
+    "wrong GQA order": {"interleave_kv": False},
+    "no QK-norm": {"qk_norm": False},
+    "no sliding window": {"sliding_window": 10**9},  # a window longer than any text: every layer attends to everything
+}
+
+# %%
+
+def first_divergent_stage(errors: dict[str, float], tol: float = 1e-3) -> str | None:
+    """The first stage (in dict order) with an error above `tol`, or None."""
+    return next((stage for stage, error in errors.items() if error > tol), None)
+
+
+if MAIN:
+    tests.test_first_divergent_stage(first_divergent_stage)
 
 # %%
 
 @t.inference_mode()
 def run_architecture_controls(
-    input_ids: t.Tensor = SIGNATURE_INPUT_IDS,
-    *,
-    seed: int = 5101,
-) -> dict[str, object]:
-    config = make_tiny_gemma_config()
-    t.manual_seed(seed)
-    reference = ReferenceGemmaForCausalLM(config).eval()
-    learner = GemmaForCausalLM(config).eval()
-    learner.load_state_dict(reference.state_dict())
-    reference_trace = capture_gemma_trace(reference, input_ids)
-    variant_traces = {"exact": capture_gemma_trace(learner, input_ids)}
+    model: GemmaForCausalLM,
+    input_ids: Int[Tensor, "batch seq"],
+    reference_trace: dict[str, Tensor] | None = None,
+    controls: dict[str, dict] = CONTROLS,
+    tol: float = 1e-3,
+) -> dict[str, dict]:
+    """Break one convention at a time and report, for each, the per-stage error, the first stage it shows up and the logit error."""
+    reference = reference_trace if reference_trace is not None else capture_gemma_trace(model, input_ids)
+    param = next(model.parameters())
+    results = {}
+    for name, changes in controls.items():
+        variant = GemmaForCausalLM(replace(model.cfg, **changes)).to(device=param.device, dtype=param.dtype).eval()
+        variant.load_state_dict(model.state_dict(), strict=False)
+        trace = capture_gemma_trace(variant, input_ids)
+        errors = compare_gemma_traces(trace, reference)
+        results[name] = {
+            "errors": errors,
+            "first_stage": first_divergent_stage(errors, tol),
+            "final_logit_error": (trace["logits"].float() - reference["logits"].float()).abs().max().item(),
+        }
+        del variant
+    return results
 
-    remove_scale = learner.model.embed_tokens.register_forward_hook(
-        lambda _module, _inputs, output: output / math.sqrt(config.hidden_size)
+
+if MAIN:
+    tests.test_run_architecture_controls(run_architecture_controls, GemmaForCausalLM, GemmaConfig, CONTROLS)
+
+# %%
+
+if MAIN:
+    tiny_controls = run_architecture_controls(tiny_model, tiny_ids)
+    print(f"{'control':<22}{'first stage':<13}{'final logit error':>18}")
+    for name, result in tiny_controls.items():
+        print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.3f}")
+    print(f"\nlogits of the intact model have standard deviation {tiny_trace['logits'].std().item():.2f}")
+    print(f"\nrelative error at each stage:\n{'control':<22}" + "".join(f"{stage:>11}" for stage in tiny_trace))
+    for name, result in tiny_controls.items():
+        print(f"{name:<22}" + "".join(f"{error:>11.2g}" for error in result["errors"].values()))
+
+# %%
+
+if MAIN:
+    utils.plot_divergence(
+        {name: result["errors"] for name, result in tiny_controls.items()},
+        title="Tiny model: how far each broken variant is from the intact model",
+        ylabel="relative error vs the intact model",
     )
-    try:
-        variant_traces["no embedding scale"] = capture_gemma_trace(learner, input_ids)
-    finally:
-        remove_scale.remove()
 
-    original_apply_rope = globals()["apply_rope"]
-    globals()["apply_rope"] = lambda x, _cos, _sin, _position_ids: x
-    try:
-        variant_traces["no RoPE"] = capture_gemma_trace(learner, input_ids)
-    finally:
-        globals()["apply_rope"] = original_apply_rope
+# %%
 
-    original_repeat_kv = globals()["repeat_kv"]
-    globals()["repeat_kv"] = lambda hidden, repeats: hidden.repeat(1, repeats, 1, 1)
-    try:
-        variant_traces["wrong GQA order"] = capture_gemma_trace(learner, input_ids)
-    finally:
-        globals()["repeat_kv"] = original_repeat_kv
+if MAIN:
+    GEMMA_REVISION = "9b0cfec892e2bc2afd938c98eabe4e4a7b1e0ca1"
+    hf_tokenizer = AutoTokenizer.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION)
+    hf_gemma = AutoModelForCausalLM.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION, dtype=t.float32).eval()
+    hf_state = hf_gemma.state_dict()
+    print(f"{len(hf_state)} tensors in the state dict, {sum(p.numel() for p in hf_gemma.parameters()) / 1e6:.0f}M parameters")
+    for key, value in hf_state.items():
+        if ".layers." not in key or ".layers.0." in key:
+            print(f"  {key:<56}{tuple(value.shape)}")
 
+# %%
+
+def hf_to_local_key(key: str, sandwich_norms: bool = True) -> str:
+    """The name of a Hugging Face parameter in our model."""
+    renames = {
+        "model.embed_tokens": "embed",
+        "model.layers.": "blocks.",
+        "self_attn": "attn",
+        "input_layernorm": "pre_attn_norm",
+        "post_attention_layernorm": "post_attn_norm" if sandwich_norms else "pre_mlp_norm",
+        "pre_feedforward_layernorm": "pre_mlp_norm",
+        "post_feedforward_layernorm": "post_mlp_norm",
+        "model.norm": "final_norm",
+    }
+    for old, new in renames.items():
+        key = key.replace(old, new)
+    return key
+
+
+if MAIN:
+    tests.test_hf_to_local_key(hf_to_local_key)
+
+# %%
+
+def load_gemma3_weights(model: GemmaForCausalLM, state_dict: dict[str, Tensor]) -> None:
+    """Copy a Hugging Face Gemma 3 (or Llama) checkpoint into `model`, refusing to continue if any weight is left over or left out."""
+    mapped = {
+        hf_to_local_key(key, model.cfg.sandwich_norms): value for key, value in state_dict.items() if key != "lm_head.weight"
+    }
+    expected = {key for key in model.state_dict() if key != "lm_head.weight"}
+    missing, unexpected = sorted(expected - mapped.keys()), sorted(mapped.keys() - expected)
+    if missing or unexpected:
+        raise KeyError(f"checkpoint does not fit the model. Missing: {missing[:5]}. Unexpected: {unexpected[:5]}")
+    model.load_state_dict(mapped, strict=False)
+
+
+if MAIN:
+    tests.test_load_gemma3_weights(load_gemma3_weights, GemmaForCausalLM, GemmaConfig)
+
+# %%
+
+@t.inference_mode()
+def gemma3_parity(model: GemmaForCausalLM, hf_model: nn.Module, input_ids: Int[Tensor, "batch seq"]) -> dict:
+    """Stage-by-stage agreement between your model and Hugging Face's on the same tokens."""
+    reference = utils.capture_hf_trace(hf_model, input_ids)
+    trace = capture_gemma_trace(model, input_ids)
+    mine, theirs = trace["logits"].float(), reference["logits"].float()
     return {
-        "input_ids": input_ids.detach().cpu(),
-        "reference_trace": reference_trace,
-        "variant_traces": variant_traces,
-        "profiles": {
-            name: compare_gemma_traces(trace, reference_trace)
-            for name, trace in variant_traces.items()
-        },
+        "stage_errors": compare_gemma_traces(trace, reference),
+        "max_logit_error": (mine - theirs).abs().max().item(),
+        "top1_agreement": (mine.argmax(-1) == theirs.argmax(-1)).float().mean().item(),
     }
 
 
 if MAIN:
-    tests.test_architecture_controls(run_architecture_controls)
+    tests.test_gemma3_parity(gemma3_parity, GemmaForCausalLM, GemmaConfig)
 
 # %%
 
 if MAIN:
-    signature = run_architecture_controls()
-if MAIN:
-    profiles = signature["profiles"]
-if MAIN:
-    stages = list(profiles["exact"])
-if MAIN:
-    colors = {
-        "exact": "#111827",
-        "no embedding scale": "#c2410c",
-        "no RoPE": "#0f766e",
-        "wrong GQA order": "#b91c1c",
-    }
-
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), constrained_layout=True)
-if MAIN:
-    for name, profile in profiles.items():
-        values = [max(profile[stage]["max_abs"], 1e-8) for stage in stages]
-        axes[0].plot(stages, values, marker="o", linewidth=2, label=name, color=colors[name])
-if MAIN:
-    axes[0].set_yscale("log")
-if MAIN:
-    axes[0].set_ylabel("maximum absolute error vs reference")
-if MAIN:
-    axes[0].set_title("Where does each implementation first diverge?")
-if MAIN:
-    axes[0].tick_params(axis="x", rotation=25)
-if MAIN:
-    axes[0].grid(axis="y", alpha=0.25)
-if MAIN:
-    axes[0].legend(frameon=False, fontsize=9)
-
-if MAIN:
-    names = list(profiles)
-if MAIN:
-    final_errors = [profiles[name]["logits"]["max_abs"] for name in names]
-if MAIN:
-    bars = axes[1].bar(names, final_errors, color=[colors[name] for name in names])
-if MAIN:
-    axes[1].set_ylabel("maximum absolute logit error")
-if MAIN:
-    axes[1].set_title("Exact parity passes; architecture controls fail")
-if MAIN:
-    axes[1].tick_params(axis="x", rotation=25)
-if MAIN:
-    axes[1].grid(axis="y", alpha=0.25)
-if MAIN:
-    for bar, value in zip(bars, final_errors):
-        label = "0" if value == 0 else f"{value:.3f}"
-        axes[1].text(bar.get_x() + bar.get_width() / 2, value + 0.05, label, ha="center", fontsize=9)
-
-if MAIN:
-    figure_path = assets_dir / "gemma_parity_signature.png"
-if MAIN:
-    fig.savefig(figure_path, dpi=180, bbox_inches="tight")
-if MAIN:
-    plt.show()
-
-if MAIN:
-    print("stage              exact max abs error")
-if MAIN:
-    for stage in stages:
-        print(f"{stage:18s} {profiles['exact'][stage]['max_abs']:.3e}")
-if MAIN:
-    print("\ncontrol             final logit max abs error")
-if MAIN:
-    for name in names[1:]:
-        print(f"{name:20s} {profiles[name]['logits']['max_abs']:.6f}")
-
-# %%
-
-# Try It Yourself: change only these token IDs, keeping values in [0, 30].
-if MAIN:
-    play_input_ids = t.tensor([[1, 4, 9, 16, 25, 7, 2]], dtype=t.long, device=DEVICE)
-if MAIN:
-    play = run_architecture_controls(play_input_ids)
-
-if MAIN:
-    fig, ax = plt.subplots(figsize=(8, 3.6), constrained_layout=True)
-if MAIN:
-    play_names = list(play["profiles"])
-if MAIN:
-    play_errors = [play["profiles"][name]["logits"]["max_abs"] for name in play_names]
-if MAIN:
-    ax.bar(play_names, play_errors, color=[colors[name] for name in play_names])
-if MAIN:
-    ax.set_ylabel("maximum absolute logit error")
-if MAIN:
-    ax.set_title(f"Your input: {play_input_ids.squeeze(0).tolist()}")
-if MAIN:
-    ax.tick_params(axis="x", rotation=20)
-if MAIN:
-    ax.grid(axis="y", alpha=0.25)
-if MAIN:
-    plt.show()
-
-# %%
-
-def first_divergent_stage(
-    profile: dict[str, dict[str, float]],
-    *,
-    tolerance: float = 1e-6,
-) -> str | None:
-    return next(
-        (stage for stage, metrics in profile.items() if metrics["max_abs"] > tolerance),
-        None,
-    )
-
-
-if MAIN:
-    expected_first_divergence = {
-        "exact": None,
-        "no embedding scale": "embedding",
-        "no RoPE": "layer_0",
-        "wrong GQA order": "layer_0",
-    }
-if MAIN:
-    observed_first_divergence = {
-        name: first_divergent_stage(profile)
-        for name, profile in signature["profiles"].items()
-    }
-if MAIN:
-    assert observed_first_divergence == expected_first_divergence
-if MAIN:
-    observed_first_divergence
-
-# %%
-
-if MAIN:
-    PLAY_PAST_LENGTH = 3
-if MAIN:
-    PLAY_QUERY_LENGTH = 2
-if MAIN:
-    PLAY_WINDOW = 3
-
-# Exact mask probe only: no model object, weights, optimizer or CUDA.
-if MAIN:
-    play_key_length = PLAY_PAST_LENGTH + PLAY_QUERY_LENGTH
-if MAIN:
-    play_mask = build_causal_attention_mask(
-        query_length=PLAY_QUERY_LENGTH, key_length=play_key_length,
-        past_length=PLAY_PAST_LENGTH, sliding_window=PLAY_WINDOW,
-        device=t.device("cpu"),
-    ).squeeze(0).squeeze(0)
-if MAIN:
-    play_global = build_causal_attention_mask(
-        query_length=PLAY_QUERY_LENGTH, key_length=play_key_length,
-        past_length=PLAY_PAST_LENGTH, sliding_window=None,
-        device=t.device("cpu"),
-    ).squeeze(0).squeeze(0)
-if MAIN:
-    play_wrong_origin = build_causal_attention_mask(
-        query_length=PLAY_QUERY_LENGTH, key_length=play_key_length,
-        past_length=0, sliding_window=PLAY_WINDOW,
-        device=t.device("cpu"),
-    ).squeeze(0).squeeze(0)
-if MAIN:
-    play_wrong_bits = int((play_mask != play_wrong_origin).sum())
-if MAIN:
-    play_counts = play_mask.sum(dim=-1).tolist()
-if MAIN:
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.2), constrained_layout=True)
-if MAIN:
-    for ax, values, title in zip(
-        axes, (play_mask, play_global, play_wrong_origin),
-        ("Correct cached local mask", "Global baseline", "Wrong zero-origin control"),
-    ):
-        ax.imshow(values.numpy(), vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        ax.set(xticks=range(play_key_length), yticks=range(PLAY_QUERY_LENGTH),
-               xlabel="absolute key position", ylabel="query row", title=title)
-if MAIN:
-    print("allowed keys per query:", play_counts)
-if MAIN:
-    print("wrong-origin differing bits:", play_wrong_bits)
-if MAIN:
-    plt.show()
-
-# %%
-
-if MAIN:
-    import transformers
-if MAIN:
-    from transformers import GemmaConfig as HFGemmaConfig
-if MAIN:
-    from transformers import GemmaForCausalLM as HFGemmaForCausalLM
-
-if MAIN:
-    local_config = make_tiny_gemma_config()
-if MAIN:
-    hf_config = HFGemmaConfig(
-        vocab_size=local_config.vocab_size,
-        hidden_size=local_config.hidden_size,
-        intermediate_size=local_config.intermediate_size,
-        num_hidden_layers=local_config.num_hidden_layers,
-        num_attention_heads=local_config.num_attention_heads,
-        num_key_value_heads=local_config.num_key_value_heads,
-        head_dim=local_config.head_dim,
-        max_position_embeddings=local_config.max_position_embeddings,
-        rope_theta=local_config.rope_theta,
-        rms_norm_eps=local_config.rms_norm_eps,
-        attention_bias=local_config.attention_bias,
-        pad_token_id=0,
-        bos_token_id=1,
-        eos_token_id=2,
-        tie_word_embeddings=local_config.tie_word_embeddings,
-    )
-if MAIN:
-    t.manual_seed(5101)
-if MAIN:
-    hf_reference = HFGemmaForCausalLM(hf_config).to(DEVICE).eval()
-if MAIN:
-    hf_learner = GemmaForCausalLM(local_config).to(DEVICE).eval()
-if MAIN:
-    hf_learner.load_state_dict(hf_reference.state_dict())
-if MAIN:
-    hf_input_ids = t.tensor([[1, 5, 8, 13, 2]], device=DEVICE)
-if MAIN:
+    gemma = GemmaForCausalLM(gemma3_270m_config).eval()
+    load_gemma3_weights(gemma, hf_state)
+    prompt_ids = hf_tokenizer("The capital of France is", return_tensors="pt").input_ids
+    print("tokens:", [hf_tokenizer.decode(i) for i in prompt_ids[0]])
+    report = gemma3_parity(gemma, hf_gemma, prompt_ids)
     with t.inference_mode():
-        hf_logits = hf_reference(input_ids=hf_input_ids, use_cache=False).logits
-        learner_logits = hf_learner(hf_input_ids, use_cache=False).logits
-if MAIN:
-    hf_delta = learner_logits - hf_logits
-if MAIN:
-    hf_max_abs = hf_delta.abs().max().item()
-if MAIN:
-    hf_mse = hf_delta.square().mean().item()
-if MAIN:
-    hf_top5_agreement = (
-        learner_logits.topk(5, dim=-1).indices == hf_logits.topk(5, dim=-1).indices
-    ).float().mean().item()
-if MAIN:
-    assert hf_max_abs <= 5e-4 and hf_mse <= 1e-7 and hf_top5_agreement == 1.0
-if MAIN:
-    print("transformers version:", transformers.__version__)
-if MAIN:
-    print("state-dict keys loaded:", len(hf_reference.state_dict()))
-if MAIN:
-    print(f"max abs logit error: {hf_max_abs:.8f}")
-if MAIN:
-    print(f"logit MSE: {hf_mse:.3e}")
-if MAIN:
-    print(f"ordered top-5 agreement: {hf_top5_agreement:.3f}")
+        mine_logits = gemma(prompt_ids)[0][0, -1]
+        theirs_logits = hf_gemma(prompt_ids).logits[0, -1]
+    print(f"your model's next token:  {hf_tokenizer.decode(mine_logits.argmax())!r}")
+    print(f"Hugging Face's next token: {hf_tokenizer.decode(theirs_logits.argmax())!r}")
+    print(f"largest logit difference, over all positions: {report['max_logit_error']:.1e}   (largest logit: {mine_logits.abs().max().item():.1f})")
+    print(f"top-1 agreement over positions: {report['top1_agreement']:.0%}")
+    print(f"largest relative stage error: {max(report['stage_errors'].values()):.1e}")
 
 # %%
 
-def hf_split_to_interleaved_projection(weight: t.Tensor, num_heads: int) -> t.Tensor:
-    """Change each Q/K head's output-coordinate basis; preserve head identity."""
-    if weight.ndim != 2 or num_heads <= 0 or weight.shape[0] % num_heads:
-        raise ValueError("Expected a projection matrix with equal-sized heads")
-    head_dim = weight.shape[0] // num_heads
-    if head_dim == 0 or head_dim % 2:
-        raise ValueError("RoPE head dimension must be positive and even")
-    half = head_dim // 2
-    pair_order = t.stack((t.arange(half, device=weight.device),
-                          t.arange(half, device=weight.device) + half), dim=-1).flatten()
-    return weight.reshape(num_heads, head_dim, weight.shape[1]).index_select(1, pair_order).reshape_as(weight)
-
-
 if MAIN:
-    for heads in (2, 4):
-        marked_rows = t.arange(heads * 8 * 3).reshape(heads * 8, 3)
-        converted_rows = hf_split_to_interleaved_projection(marked_rows, heads)
-        expected_order = t.tensor([0, 4, 1, 5, 2, 6, 3, 7])
-        for head in range(heads):
-            t.testing.assert_close(converted_rows[head*8:(head+1)*8],
-                                   marked_rows[head*8 + expected_order])
-if MAIN:
-    print("Projection checks passed: dimension-eight permutation and Q/K head identity.")
-
-# %%
-
-def gemma_tanh_gelu_gate(gate: t.Tensor, up: t.Tensor) -> t.Tensor:
-    """Match the frozen public Gemma config's GELU(tanh) gated activation."""
-    return F.gelu(gate, approximate="tanh") * up
-
-
-if MAIN:
-    gate_inputs = t.tensor([-2.0, -1.0, 0.0, 1.0, 2.0], dtype=t.float64)
-if MAIN:
-    expected_gelu = t.tensor([
-        0.5 * x * (1.0 + math.tanh(math.sqrt(2.0 / math.pi) * (x + 0.044715*x**3)))
-        for x in gate_inputs.tolist()
-    ], dtype=t.float64)
-if MAIN:
-    t.testing.assert_close(gemma_tanh_gelu_gate(gate_inputs, t.ones_like(gate_inputs)),
-                           expected_gelu, atol=1e-12, rtol=0)
-if MAIN:
-    activation_control_gap = float((expected_gelu - F.silu(gate_inputs)).abs().max())
-if MAIN:
-    assert abs(activation_control_gap - 0.19300353813201032) <= 1e-12
-if MAIN:
-    print("GELU formula check passed; SiLU control max difference:", activation_control_gap)
-
-
-class ConventionMatchedGemmaMLP(GemmaMLP):
-    def forward(self, x: t.Tensor) -> t.Tensor:
-        return self.down_proj(gemma_tanh_gelu_gate(self.gate_proj(x), self.up_proj(x)))
-
-# %%
-
-# Independent explicit rotations, using relative positions 2 and 1.
-if MAIN:
-    component_q = t.tensor([1.0, 2.0, 3.0, 4.0], dtype=t.float64)
-if MAIN:
-    component_k = t.tensor([2.0, -1.0, 0.5, 3.0], dtype=t.float64)
-if MAIN:
-    component_frequencies = t.tensor([1.0, 0.01], dtype=t.float64)
-
-
-def explicit_half_rotation(vector: t.Tensor, position: int) -> t.Tensor:
-    angles = component_frequencies * position
-    rotated = t.cat((-vector[2:], vector[:2]))
-    return vector * angles.cos().repeat(2) + rotated * angles.sin().repeat(2)
-
-
-def explicit_pair_rotation(vector: t.Tensor, position: int) -> t.Tensor:
-    angles = component_frequencies * position
-    pairs = vector.reshape(2, 2)
-    rotated = t.stack((-pairs[:, 1], pairs[:, 0]), dim=-1).flatten()
-    return vector * angles.cos().repeat_interleave(2) + rotated * angles.sin().repeat_interleave(2)
-
-
-if MAIN:
-    component_order = t.tensor([0, 2, 1, 3])
-if MAIN:
-    component_half_score = float(explicit_half_rotation(component_q, 2) @ explicit_half_rotation(component_k, 1))
-if MAIN:
-    component_correct_score = float(explicit_pair_rotation(component_q[component_order], 2)
-                                    @ explicit_pair_rotation(component_k[component_order], 1))
-if MAIN:
-    component_wrong_score = float(explicit_pair_rotation(component_q, 2) @ explicit_pair_rotation(component_k, 1))
-if MAIN:
-    assert abs(component_half_score - 7.362465991603378) <= 1e-12
-if MAIN:
-    assert abs(component_correct_score - component_half_score) <= 1e-12
-if MAIN:
-    assert abs(component_wrong_score - 9.361968914924665) <= 1e-12
-if MAIN:
-    assert abs(component_wrong_score - component_half_score) > 1.0
-if MAIN:
-    print("HF-coordinate score:", component_half_score)
-if MAIN:
-    print("Converted-coordinate score:", component_correct_score)
-if MAIN:
-    print("Wrong-coordinate score:", component_wrong_score)
-
-# %%
-
-import hashlib
-import json
-
-
-def run_convention_matched_hf_probe() -> dict:
-    """One fixed tiny CPU comparison; no pretrained weights, fitting or search."""
-    from transformers import GemmaConfig as HFGemmaConfig
-    from transformers import GemmaForCausalLM as HFGemmaForCausalLM
-
-    config = make_tiny_gemma_config()
-    hf_config = HFGemmaConfig(
-        vocab_size=31, hidden_size=16, intermediate_size=32,
-        num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2,
-        head_dim=4, max_position_embeddings=64, rms_norm_eps=1e-6,
-        rope_theta=10000.0, hidden_act="gelu_pytorch_tanh",
-        initializer_range=0.02, attention_bias=False, attention_dropout=0.0,
-        pad_token_id=0, bos_token_id=1, eos_token_id=2,
-        tie_word_embeddings=True,
-    )
-    hf_config._attn_implementation = "eager"
-    t.manual_seed(5101)
-    reference = HFGemmaForCausalLM(hf_config).to(device="cpu", dtype=t.float32).eval()
-    assert reference.config._attn_implementation == "eager"
-    inputs = SIGNATURE_INPUT_IDS.to(device="cpu")
-    assert inputs.tolist() == [[1, 5, 8, 13, 2, 21, 3], [3, 2, 1, 8, 5, 13, 21],
-                               [21, 13, 8, 5, 3, 2, 1], [2, 3, 5, 8, 13, 21, 1]]
-    assert config.rms_norm_eps == 1e-6 and config.rope_theta == 10000.0
-    state = reference.state_dict()
-    assert len(state) == 21
+    passage_a = (section_dir / "passage_a.txt").read_text()
+    passage_a_ids = hf_tokenizer(passage_a, return_tensors="pt").input_ids[:, :600]
+    print(f"passage A: {passage_a_ids.shape[1]} tokens")
+    
     with t.inference_mode():
-        expected = reference(input_ids=inputs, use_cache=False).logits
-    assert expected.shape == (4, 7, 31) and expected.numel() == 868
-    rows = []
-    for label, match_activation, match_basis in (
-        ("unmatched conventions", False, False),
-        ("GELU only", True, False),
-        ("Q/K basis only", False, True),
-        ("both conventions matched", True, True),
-    ):
-        learner = GemmaForCausalLM(config).to(device="cpu", dtype=t.float32).eval()
-        if match_activation:
-            for layer in learner.model.layers:
-                layer.mlp = ConventionMatchedGemmaMLP(config).to(device="cpu", dtype=t.float32).eval()
-        matched_state = {name: value.clone() for name, value in state.items()}
-        if match_basis:
-            for index in range(config.num_hidden_layers):
-                for projection, heads in (("q_proj", config.num_attention_heads), ("k_proj", config.num_key_value_heads)):
-                    key = f"model.layers.{index}.self_attn.{projection}.weight"
-                    matched_state[key] = hf_split_to_interleaved_projection(matched_state[key], heads)
-        learner.load_state_dict(matched_state, strict=True)
-        with t.inference_mode():
-            observed = learner(inputs, use_cache=False).logits
-        delta = observed - expected
-        rows.append({"label": label, "activation_matched": match_activation,
-                     "basis_matched": match_basis, "max_abs": float(delta.abs().max()),
-                     "mse": float(delta.square().mean()),
-                     "ordered_top5_agreement": float((observed.topk(5, dim=-1).indices
-                                                       == expected.topk(5, dim=-1).indices).float().mean())})
-    state_hashes = {name: hashlib.sha256(value.detach().contiguous().numpy().tobytes()).hexdigest()
-                    for name, value in state.items()}
-    return {"rows": rows, "state_dict_keys": len(state), "state_dict_sha256": state_hashes,
-            "input_ids": inputs.tolist(),
-            "reference_config": hf_config.to_dict(), "seed": 5101,
-            "corrected_passed": rows[-1]["max_abs"] <= 5e-6 and rows[-1]["mse"] <= 1e-12}
-
-
-if MAIN:
-    convention_probe = run_convention_matched_hf_probe()
-if MAIN:
-    for row in convention_probe["rows"]:
-        print(f"{row['label']:26s} max_abs={row['max_abs']:.9g}  MSE={row['mse']:.9g}")
-if MAIN:
-    print("Corrected predeclared gate:", convention_probe["corrected_passed"])
-if MAIN:
-    print("ARENA_CONVENTION_PROBE=" + json.dumps(convention_probe, sort_keys=True))
-
-if MAIN:
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.7), constrained_layout=True)
-if MAIN:
-    axes[0].plot(gate_inputs, expected_gelu, "o-", label="GELU(tanh)")
-if MAIN:
-    axes[0].plot(gate_inputs, F.silu(gate_inputs), "s--", label="SiLU control")
-if MAIN:
-    axes[0].set(title="Activation conventions differ", xlabel="gate input", ylabel="gate output")
-if MAIN:
-    axes[0].legend(fontsize=8)
-if MAIN:
-    axes[1].bar(["HF basis", "converted", "wrong basis"],
-                [component_half_score, component_correct_score, component_wrong_score])
-if MAIN:
-    axes[1].set(title="Relative-position attention score", ylabel="q(position 2) dot k(position 1)")
-if MAIN:
-    axes[1].tick_params(axis="x", rotation=20)
-if MAIN:
-    axes[2].bar(["original", "GELU", "basis", "both"],
-                [max(row["max_abs"], 1e-12) for row in convention_probe["rows"]])
-if MAIN:
-    axes[2].axhline(5e-6, color="black", linestyle="--", label="fixed corrected tolerance")
-if MAIN:
-    axes[2].set(yscale="log", title="One fixed tiny random-weight probe", ylabel="maximum absolute logit error")
-if MAIN:
-    axes[2].legend(fontsize=7)
-if MAIN:
-    plt.show()
-if MAIN:
-    assert convention_probe["corrected_passed"], "Preserve failure: do not relax tolerance or choose a new seed"
+        parity_a = gemma3_parity(gemma, hf_gemma, passage_a_ids)
+        reference_a = utils.capture_hf_trace(hf_gemma, passage_a_ids)
+        four = {name: CONTROLS[name] for name in ["no embedding scale", "no RoPE", "no QK-norm", "no sliding window"]}
+        real_controls = run_architecture_controls(gemma, passage_a_ids, reference_trace=reference_a, controls=four)
+    print(f"your model vs Hugging Face on the passage: relative error at most {max(parity_a['stage_errors'].values()):.1e} at any stage, "
+          f"largest logit difference {parity_a['max_logit_error']:.1e}")
+    print(f"\n{'control':<22}{'first stage':<13}{'final logit error':>18}")
+    for name, result in real_controls.items():
+        print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.2f}")
+    shown = ["embed", "layer_0", "layer_5", "layer_11", "layer_17", "final_norm", "logits"]
+    print(f"\nrelative error at some stages:\n{'':<24}" + "".join(f"{stage:>11}" for stage in shown))
+    for name, errors in ({"your model": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()}).items():
+        print(f"{name:<24}" + "".join(f"{errors[stage]:>11.2g}" for stage in shown))
 
 # %%
 
-import importlib
-
-
-def _release_solution_module():
-    return importlib.import_module("chapter5_modern_architectures.exercises.part1_gemma_from_scratch.legacy_solutions")
+if MAIN:
+    utils.plot_divergence(
+        {"your model (no changes)": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()},
+        title="Gemma 3 270M on a 600-token passage: your model and four broken variants, against Hugging Face",
+        ylabel="relative error vs Hugging Face",
+        baseline="your model (no changes)",
+    )
+    del reference_a
 
 # %%
 
-def cache_parity_report(*args, **kwargs):
-    """Cache-parity check used by the tests; implemented in legacy_solutions.py."""
-    return _release_solution_module().cache_parity_report(*args, **kwargs)
+@t.inference_mode()
+def generate(model: GemmaForCausalLM, input_ids: Int[Tensor, "1 seq"], n_new: int) -> list[int]:
+    """Greedy decoding with a KV cache: run the prompt once, then feed back one token at a time."""
+    logits, cache = model(input_ids)
+    new_tokens = []
+    for _ in range(n_new):
+        next_token = logits[:, -1].argmax(dim=-1, keepdim=True)
+        new_tokens.append(next_token.item())
+        logits, cache = model(next_token, cache)
+    return new_tokens
 
-def run_hf_tiny_gemma_reference_parity(*args, **kwargs):
-    """Tiny-Gemma versus Hugging Face parity check; implemented in legacy_solutions.py."""
-    return _release_solution_module().run_hf_tiny_gemma_reference_parity(*args, **kwargs)
+# %%
+
+if MAIN:
+    my_prompt = "The three primary colours are"  # try your own
+    n_new = 20
+    ids = hf_tokenizer(my_prompt, return_tensors="pt").input_ids
+    mine = generate(gemma, ids, n_new)
+    with t.inference_mode():
+        theirs = hf_gemma.generate(ids, max_new_tokens=n_new, do_sample=False)[0, ids.shape[1] :].tolist()
+    print("yours:        ", repr(hf_tokenizer.decode(mine)))
+    print("Hugging Face: ", repr(hf_tokenizer.decode(theirs)))
+    mismatches = [i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b]
+    print(f"tokens in agreement: {n_new - len(mismatches)} of {n_new}" + (f" (first difference at token {mismatches[0]})" if mismatches else ""))
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",  # "larger", "about the same", "smaller but not zero" or "zero"
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("c", points=3),
+        "Q2": Interval("d", points=4),
+        "Q3": Interval("c", points=4),
+        "Q4": Word("zero", points=4, choices=("larger", "about the same", "smaller but not zero", "zero")),
+        "Q5": Interval("b", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def top1_changes(base_logits: Tensor, other_logits: Tensor, last: int = 100) -> int:
+        """At how many of the last `last` positions do two models' top-1 tokens differ?"""
+        return int((base_logits[0, -last:].argmax(-1) != other_logits[0, -last:].argmax(-1)).sum())
+    
+    
+    # Q1: a new 20-token prompt, float32
+    q1_prompt = "My grandmother taught me to bake bread on Sunday mornings in her small kitchen by the sea every week"
+    q1_ids = hf_tokenizer(q1_prompt, return_tensors="pt").input_ids
+    assert q1_ids.shape[1] == 20, q1_ids.shape
+    q1_error = gemma3_parity(gemma, hf_gemma, q1_ids)["max_logit_error"]
+    print(f"Q1: largest logit difference over {q1_ids.shape[1]} positions: {q1_error:.1e} (Part 4 prompt: {report['max_logit_error']:.1e})")
+    
+    # Q2: the same prompt in bfloat16, against Hugging Face's float32 logits
+    gemma_bf16 = copy.deepcopy(gemma).to(t.bfloat16)
+    with t.inference_mode():
+        q2_logits = gemma_bf16(q1_ids)[0].float()
+        q2_reference = hf_gemma(q1_ids).logits
+    q2_error = (q2_logits - q2_reference).abs().max().item()
+    q2_agree = (q2_logits.argmax(-1) == q2_reference.argmax(-1)).float().mean().item()
+    print(f"Q2: bfloat16 vs float32 logits: largest difference {q2_error:.3f}; top-1 agreement {q2_agree:.0%}; largest logit {q2_reference.abs().max():.1f}")
+    del gemma_bf16
+    
+    # Q3 and Q5: passage B
+    passage_b_ids = hf_tokenizer((section_dir / "passage_b.txt").read_text(), return_tensors="pt").input_ids[:, :600]
+    with t.inference_mode():
+        base_b = gemma(passage_b_ids)[0]
+        no_window = GemmaForCausalLM(replace(gemma3_270m_config, **CONTROLS["no sliding window"])).eval()
+        no_window.load_state_dict(gemma.state_dict(), strict=False)
+        q3_changes = top1_changes(base_b, no_window(passage_b_ids)[0])
+        q3_changes_a = top1_changes(gemma(passage_a_ids)[0], no_window(passage_a_ids)[0])
+        del no_window
+        no_qk = GemmaForCausalLM(replace(gemma3_270m_config, qk_norm=False)).eval()
+        no_qk.load_state_dict(gemma.state_dict(), strict=False)
+        q5_survive = 100 - top1_changes(base_b, no_qk(passage_b_ids)[0])
+        del no_qk
+    print(f"Q3: without the window, top-1 changes at {q3_changes} of the last 100 positions of passage B (passage A: {q3_changes_a})")
+    print(f"Q5: without QK-norm, top-1 survives at {q5_survive} of the last 100 positions of passage B")
+    
+    # Q4: one KV head
+    one_kv_model = make_tiny_gemma(replace(tiny_config, num_key_value_heads=1))
+    q4_error = run_architecture_controls(one_kv_model, tiny_ids)["wrong GQA order"]["final_logit_error"]
+    two_kv_error = tiny_controls["wrong GQA order"]["final_logit_error"]
+    print(f"Q4: wrong GQA order, final logit error: {q4_error:.3f} with 1 KV head, {two_kv_error:.3f} with 2")
+    
+    utils.plot_quiz_runs(
+        q1={"Part 4 prompt": report["max_logit_error"], "Q1 prompt": q1_error},
+        q2={"float32": q1_error, "bfloat16": q2_error},
+        q3={"passage A": q3_changes_a, "passage B": q3_changes},
+        q4={"2 KV heads": two_kv_error, "1 KV head": q4_error},
+        q5={"top-1 kept": q5_survive, "top-1 changed": 100 - q5_survive},
+    )
+    
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [1e-6, 1e-5, 1e-4, 1e-3], "Q2": [0.02, 0.08, 0.2, 0.8], "Q3": [2.5, 8.5, 25.5, 50.5], "Q5": [2.5, 20.5, 50.5, 80.5]}
+    measured = {"Q1": q1_error, "Q2": q2_error, "Q3": q3_changes, "Q5": q5_survive}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert (q4_error == 0.0) == (quiz.questions["Q4"].key == "zero"), "Q4: the key says zero but the run disagrees"
+    print("The key matches the runs:", {name: quiz.questions[name].key for name in quiz.questions})
+
+# %%
+
+def llama_like_config(hf_config) -> GemmaConfig:
+    """The GemmaConfig that makes our model a Llama with the shape and constants of `hf_config`."""
+    return GemmaConfig(
+        vocab_size=hf_config.vocab_size,
+        hidden_size=hf_config.hidden_size,
+        intermediate_size=hf_config.intermediate_size,
+        num_hidden_layers=hf_config.num_hidden_layers,
+        num_attention_heads=hf_config.num_attention_heads,
+        num_key_value_heads=hf_config.num_key_value_heads,
+        head_dim=hf_config.head_dim,
+        layer_types=[GLOBAL] * hf_config.num_hidden_layers,
+        rope_theta=hf_config.rope_parameters["rope_theta"],
+        query_pre_attn_scalar=hf_config.head_dim,
+        rms_norm_eps=hf_config.rms_norm_eps,
+        scale_embeddings=False,
+        qk_norm=False,
+        sandwich_norms=False,
+        norm_offset=False,
+        hidden_act="silu",
+    )
+
+
+if MAIN:
+    tests.test_llama_like_config(llama_like_config, GemmaConfig, GemmaForCausalLM, load_gemma3_weights)
+
+# %%
+
+if MAIN:
+    SMOLLM2_REVISION = "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
+    smol_tokenizer = AutoTokenizer.from_pretrained("HuggingFaceTB/SmolLM2-135M", revision=SMOLLM2_REVISION)
+    hf_smol = AutoModelForCausalLM.from_pretrained("HuggingFaceTB/SmolLM2-135M", revision=SMOLLM2_REVISION, dtype=t.float32).eval()
+    smol = GemmaForCausalLM(llama_like_config(hf_smol.config)).eval()
+    load_gemma3_weights(smol, hf_smol.state_dict())
+    smol_ids = smol_tokenizer("The capital of France is", return_tensors="pt").input_ids
+    with t.inference_mode():
+        smol_logits, theirs_smol = smol(smol_ids)[0], hf_smol(smol_ids).logits
+    print(f"SmolLM2-135M as a Llama built from your code: largest logit difference {(smol_logits - theirs_smol).abs().max().item():.1e}")
+    print(f"next token: {smol_tokenizer.decode(smol_logits[0, -1].argmax())!r} (Hugging Face: {smol_tokenizer.decode(theirs_smol[0, -1].argmax())!r})")
+    print(f"Gemma 3's {sum(p.numel() for p in gemma.parameters()) / 1e6:.0f}M parameters, SmolLM2's {sum(p.numel() for p in smol.parameters()) / 1e6:.0f}M")
+    del hf_smol, smol
+
+# %%
+
+def sink_matrix(model, token_lists: list[Tensor], hooks: list = ()) -> Float[Tensor, "layer head"]:
+    """Mean attention paid to position 0 by positions 1.., per (layer, head), averaged over texts."""
+    per_text = []
+    for tokens in token_lists:
+        with model.hooks(fwd_hooks=list(hooks)):
+            _, cache = model.run_with_cache(tokens[None], names_filter=lambda name: name.endswith("hook_pattern"))
+        per_text.append(t.stack([cache["pattern", layer][0, :, 1:, 0].mean(-1) for layer in range(model.cfg.n_layers)]))
+    return t.stack(per_text).mean(0)
+
+
+if MAIN:
+    tests.test_sink_matrix(sink_matrix)
+
+# %%
+
+if MAIN:
+    from transformer_lens import HookedTransformer
+    
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    gpt2 = HookedTransformer.from_pretrained(
+        "gpt2", revision=GPT2_REVISION, device="cpu", fold_ln=False, center_writing_weights=False, center_unembed=False
+    )
+    gpt2.requires_grad_(False)
+    sink_texts = [
+        "The history of the Roman Empire spans many centuries, and its influence on law, language and architecture is still visible today.",
+        "In 1969 the first humans walked on the Moon, a feat that required thousands of engineers working for almost a decade.",
+        "def fibonacci(n):\n    if n < 2:\n        return n\n    return fibonacci(n - 1) + fibonacci(n - 2)\n",
+        "Photosynthesis converts light energy into chemical energy, storing it in the bonds of sugar molecules inside the chloroplasts.",
+        "The committee will meet on Thursday to discuss the budget, the new library and the future of the old railway station.",
+        "A good bread needs flour, water, salt and patience, and the patience is the ingredient that most beginners leave out.",
+    ]
+    sink_tokens = [gpt2.to_tokens(text)[0] for text in sink_texts]  # each starts with the beginning-of-text token
+    
+    
+    def zero_mlp0_at_first(mlp_out, hook):
+        mlp_out = mlp_out.clone()
+        mlp_out[:, 0] = 0.0
+        return mlp_out
+    
+    
+    def mean_resid_at_first(resid, hook):
+        resid = resid.clone()
+        resid[:, 0] = resid[:, 1:].mean(dim=1)
+        return resid
+    
+    
+    def mean_key_at_first(k, hook):
+        k = k.clone()
+        k[:, 0] = k[:, 1:].mean(dim=1)
+        return k
+    
+    
+    original_b_q = [block.attn.b_Q.data.clone() for block in gpt2.blocks]
+    runs = {"nothing removed": sink_matrix(gpt2, sink_tokens)}
+    runs["MLP 0 output at position 0"] = sink_matrix(gpt2, sink_tokens, [("blocks.0.hook_mlp_out", zero_mlp0_at_first)])
+    for block in gpt2.blocks:
+        block.attn.b_Q.data.zero_()
+    runs["query bias"] = sink_matrix(gpt2, sink_tokens)
+    for block, b_q in zip(gpt2.blocks, original_b_q):
+        block.attn.b_Q.data.copy_(b_q)
+    runs["layer-0 output at position 0"] = sink_matrix(gpt2, sink_tokens, [("blocks.0.hook_resid_post", mean_resid_at_first)])
+    runs["keys at position 0"] = sink_matrix(gpt2, sink_tokens, [(f"blocks.{layer}.attn.hook_k", mean_key_at_first) for layer in range(1, 12)])
+    print(f"{'removed':<32}{'mean sink, layers 1-11':>24}{'heads above 0.5 (of 132)':>26}")
+    for name, matrix in runs.items():
+        print(f"{name:<32}{matrix[1:].mean().item():>24.3f}{int((matrix[1:] > 0.5).sum()):>26d}")
+    utils.plot_sink_runs(runs)
+
+# %%
+
+def kv_cache_bytes(cfg: GemmaConfig, n_tokens: int, bytes_per_value: int = 2) -> int:
+    """Bytes of KV cache for n_tokens, with local layers keeping only their window."""
+    per_token_per_layer = 2 * cfg.num_key_value_heads * cfg.head_dim * bytes_per_value
+    kept = [min(n_tokens, cfg.sliding_window) if kind == LOCAL else n_tokens for kind in cfg.layer_types]
+    return sum(kept) * per_token_per_layer
+
+
+if MAIN:
+    tests.test_kv_cache_bytes(kv_cache_bytes, GemmaConfig)
+
+# %%
+
+if MAIN:
+    all_global = replace(gemma3_270m_config, layer_types=[GLOBAL] * 18)
+    for n in (1_000, 32_768):
+        print(f"{n:>6} tokens: Gemma 3 270M {kv_cache_bytes(gemma3_270m_config, n) / 2**20:7.1f} MiB; with every layer global {kv_cache_bytes(all_global, n) / 2**20:7.1f} MiB; with 4 KV heads (no GQA) {kv_cache_bytes(replace(gemma3_270m_config, num_key_value_heads=4), n) / 2**20:7.1f} MiB")
 
 # %%

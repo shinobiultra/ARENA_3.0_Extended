@@ -34,7 +34,6 @@ ALLOWED_DIRS = {"media", "data", "__pycache__"}
 DATA_SUFFIXES = {".csv", ".json", ".txt", ".npz", ".pt", ".png"}
 # Helper modules the notebook imports (Spec #39, Lesson files: "imported helpers").
 SECTION_HELPER_FILES = {
-    "5.1": {"gemma_reference.py", "legacy_solutions.py"},
     "5.5": {"mamba_backbone.py"},
     "5.8": {"tensor_plumbing.py", "text_data.py", "text_diffusion_methods.py", "text_diffusion_tests.py",
             "text_evaluation.py", "text_evaluation_tests.py", "text_model.py", "text_model_tests.py",

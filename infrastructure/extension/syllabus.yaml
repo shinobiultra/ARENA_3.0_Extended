@@ -61,10 +61,10 @@ chapters:
       - number: "5.1"
         title: Gemma from Scratch
         dir: part1_gemma_from_scratch
-        description: "Implement a Gemma-style decoder and compare GELU and RoPE coordinate conventions with a fixed tiny HF reference; retain historical parity diagnostics and visible cache-mask controls."
-        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch, arena_ext/gemma.py, arena_ext/hf_parity.py]
+        description: "Build Gemma 3's decoder from scratch (RMSNorm, split-half RoPE, grouped-query attention with QK-norm and a KV cache, local and global layers), break it five ways on a tiny model, then load the real 270M weights and match Hugging Face's logits at every stage."
+        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch]
         requirements: [modern.gemma_decoder, modern.llama_like_decoder]
-        prerequisites: ["1.1"]
+        prerequisites: ["1.1", "1.2"]
         brief: >
           Build a modern decoder (RMSNorm, RoPE, grouped-query attention, sliding-window/global attention
           interleaving, gated GeLU/SwiGLU MLP, logit soft-capping where relevant, tied embeddings with scaling,

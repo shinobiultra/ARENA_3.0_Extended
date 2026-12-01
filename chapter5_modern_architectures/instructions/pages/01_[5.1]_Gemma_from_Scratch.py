@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Build transparent primitives', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Assemble and trace the decoder', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Read controls and parity', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Predict changed conditions', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Primitives', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Assemble and Trace the Decoder', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Controls on a Tiny Model', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Real Weights', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'
