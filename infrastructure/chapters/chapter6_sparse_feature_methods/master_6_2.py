@@ -37,9 +37,14 @@ r'''
 # ! TAGS: []
 
 r'''
-Feature 16 of Gemma Scope's layer-13 SAE for Gemma 3 1B tells technical prompts from narrative ones it has never seen with an AUC of 0.904: a coin flip scores 0.5, and the best of 200 shuffled labellings scores 0.658. It fires on 33 of 40 held-out technical prompts and on 2 of 40 narrative ones. It writes the words ' function', ' functions' and ' runtime' into the output. Turn it up by 300 and the model's next-token logits move towards those words by 2.1, against 0.1 for a random direction of the same length, for a rise in perplexity on ordinary text from 66.1 to 71.4. Ablate it on technical prompts and the same score falls by 0.35, against 0.00 for random features. But it also fires on "Describe how a shepherd lights a lantern as the evening festival begins." What is this feature, and how much of what we just said would survive a harder look?
+Feature 16 of Gemma Scope's layer-13 SAE for Gemma 3 1B tells technical prompts from narrative ones it has never seen with an AUC of 0.904: a coin flip scores 0.5, and the best of 200 shuffled labellings scores 0.658.
+It fires on 33 of 40 held-out technical prompts and on 2 of 40 narrative ones. It writes the words ' function', ' functions' and ' runtime' into the output.
+Turn it up by 300 and the model's next-token logits move towards those words by 2.1, against 0.1 for a random direction of the same length, for a rise in perplexity on ordinary text from 66.1 to 71.4.
+Ablate it on technical prompts and the same score falls by 0.35, against 0.00 for random features.
+But it also fires on "Describe how a shepherd lights a lantern as the evening festival begins." What is this feature, and how much of what we just said would survive a harder look?
 
-We study one released SAE on one model, Gemma 3 1B, and ask the questions you'd ask of any feature before you put weight on it: did we choose it fairly, what does it write, does steering and ablating it do what we claim against matched controls, and does it exist in the base model. SAEs are how [6.1] and the rest of this chapter read features out of activations, and a feature is only as good as the checks behind it.
+We study one released SAE on one model, Gemma 3 1B, and ask the questions you'd ask of any feature before you put weight on it: did we choose it fairly, what does it write, does steering and ablating it do what we claim against matched controls, and does it exist in the base model.
+SAEs are how [6.1] and the rest of this chapter read features out of activations, and a feature is only as good as the checks behind it.
 
 In this section you will:
 
@@ -134,7 +139,9 @@ Hunt for the prompts that fool the feature, ask whether any prompt can reach a s
 r'''
 ## Setup code
 
-Gemma 3 1B and its SAE fit on any GPU with 12 GB or more, and the whole lesson, quiz included, runs on a CPU too, more slowly. @@RUNFACTS@@ Downloads are Gemma 3 1B in its chat and base versions (about 2 GB each), two released SAEs (about 0.15 GB each) and a slice of the pile-10k dataset. Gemma 3 is gated on the Hugging Face Hub: accept its licence on the model page and log in (`huggingface-cli login`) before you run this. The saved outputs and figures below come from that run.
+The whole lesson, quiz included, took 25 seconds on an NVIDIA RTX 5090 laptop GPU once the models were on disk, with a peak of 8.8 GB of GPU memory, so a GPU with 12 GB is enough.
+The first run also downloads Gemma 3 1B in its chat and base versions (about 2 GB each), two released SAEs (about 0.15 GB each) and a slice of the pile-10k dataset.
+Gemma 3 is gated on the Hugging Face Hub: accept its licence on the model page and log in (`huggingface-cli login`) before you run this. The saved outputs and figures below come from that run.
 '''
 
 # ! CELL TYPE: code
@@ -199,7 +206,9 @@ r'''
 r'''
 ## A released SAE, and the model it was trained on
 
-Google DeepMind released **Gemma Scope 2**: SAEs for every layer of the Gemma 3 models. We use the one on the **residual stream after layer 13** of Gemma 3 1B (the model has 26 layers, so this is the middle), with 16,384 features, trained for the chat model (`gemma-3-1b-it`). A second one, trained for the base model (`gemma-3-1b-pt`), comes in Part 5.
+Google DeepMind released **Gemma Scope 2**: SAEs for every layer of the Gemma 3 models.
+We use the one on the **residual stream after layer 13** of Gemma 3 1B (the model has 26 layers, so this is the middle), with 16,384 features, trained for the chat model (`gemma-3-1b-it`).
+A second one, trained for the base model (`gemma-3-1b-pt`), comes in Part 5.
 
 Every token of every prompt has a residual-stream vector $x$ of 1,152 numbers. The SAE writes it as a sparse sum of feature directions, using the JumpReLU rule you met in [1.5.4] and used in [6.1]:
 
@@ -209,7 +218,8 @@ $$
 
 where a pre-activation counts as it is if it clears that feature's learned threshold, and as zero if not. This lesson's `utils.jumprelu_encode` is that rule, so you can use it as it is (or swap in your own from [6.1]).
 
-> **One trap before we start.** The first token of every prompt is a beginning-of-sequence token, whose residual stream is about ten times larger than any other token's, and it behaves differently. SAEs are not trained to explain it, so everything below leaves it out, and every edit leaves it alone. `utils.valid_mask` marks the tokens that count: real tokens, not padding, not the first.
+> **One trap before we start.** The first token of every prompt is a beginning-of-sequence token, whose residual stream is about ten times larger than any other token's, and it behaves differently.
+> SAEs are not trained to explain it, so everything below leaves it out, and every edit leaves it alone. `utils.valid_mask` marks the tokens that count: real tokens, not padding, not the first.
 '''
 
 # ! CELL TYPE: markdown
@@ -226,7 +236,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `load_gemma_scope_sae`. A released SAE lives in a folder of the Hub repository: `config.json` and `params.safetensors`. Download both with the `download` function you're given (it is `hf_hub_download`, and it must be called with the repository, the file name and the pinned `revision`, so that the lesson always loads the same weights). Check that
+Implement `load_gemma_scope_sae`. A released SAE lives in a folder of the Hub repository: `config.json` and `params.safetensors`.
+Download both with the `download` function you're given (it is `hf_hub_download`, and it must be called with the repository, the file name and the pinned `revision`, so that the lesson always loads the same weights). Check that
 
 - all five tensors `w_enc`, `w_dec`, `b_enc`, `b_dec` and `threshold` are there;
 - the config says the architecture is `jump_relu`, and its `width` matches the decoder's shape `(width, d_model)`;
@@ -316,7 +327,9 @@ Three numbers say how faithful an SAE is, and each answers a different question.
 
 - **Fraction of variance unexplained (FVU):** how much of the residual stream's spread around its mean the reconstruction misses: $\sum \|x - \hat x\|^2 / \sum \|x - \bar x\|^2$. It is 0 for a perfect copy and 1 for an SAE that is no better than always answering "the mean".
 - **L0:** how many features are on per token, on average. It is the SAE's price in sparsity.
-- **Loss recovered:** the number papers report, from [6.1]. Run the model, but replace the layer-13 residual stream by the SAE's reconstruction, and compare the cross-entropy (the average surprise at the true next token): $(\text{CE}_\text{zero} - \text{CE}_\text{spliced}) / (\text{CE}_\text{zero} - \text{CE}_\text{clean})$, where "zero" replaces it by nothing. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds cross-entropy from scratch.
+- **Loss recovered:** the number papers report, from [6.1]. Run the model, but replace the layer-13 residual stream by the SAE's reconstruction, and compare the cross-entropy (the average surprise at the true next token):
+  $(\text{CE}_\text{zero} - \text{CE}_\text{spliced}) / (\text{CE}_\text{zero} - \text{CE}_\text{clean})$, where "zero" replaces it by nothing. Go deeper:
+  [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds cross-entropy from scratch.
 
 **Make a prediction first:** we splice the SAE into the model on ordinary text. What fraction of the model's loss survives: about 0.5, about 0.8, or above 0.95? And will the fraction of variance unexplained be small (under 0.05) or large (over 0.2)?
 '''
@@ -335,7 +348,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `reconstruction_report`. It gets the residual stream `resid` of shape `(batch, position, d_model)`, the `feature_acts` of shape `(batch, position, n_features)` and the SAE's `reconstruction`, a boolean `mask` of the tokens that count, and the three cross-entropies (we compute them for you, because they need a forward pass). Return a dict with `fvu`, `l0` (the mean number of features with activation above zero, over the counted tokens) and `loss_recovered`. Only the tokens in `mask` count towards the first two.
+Implement `reconstruction_report`.
+It gets the residual stream `resid` of shape `(batch, position, d_model)`, the `feature_acts` of shape `(batch, position, n_features)` and the SAE's `reconstruction`, a boolean `mask` of the tokens that count, and the three cross-entropies (we compute them for you, because they need a forward pass).
+Return a dict with `fvu`, `l0` (the mean number of features with activation above zero, over the counted tokens) and `loss_recovered`. Only the tokens in `mask` count towards the first two.
 '''
 
 # ! CELL TYPE: code
@@ -405,7 +420,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The spliced model has a cross-entropy of 4.748, against 4.191 for the clean model and 22.841 with the stream zeroed, so the SAE keeps **0.970 of the loss**. Yet the fraction of variance unexplained is **0.298**: the reconstruction misses nearly a third of the stream's variance around its mean. Both can be true because the later layers only read part of the residual stream, so much of the error sits in directions that matter little for the next token. The L0 is 22.3: about 22 of the 16,384 features are on per token. If you predicted "above 0.95" for the loss, you were right. If you predicted an FVU under 0.05, this SAE is much lossier than that: a good loss recovered doesn't mean a faithful copy.
+The spliced model has a cross-entropy of 4.748, against 4.191 for the clean model and 22.841 with the stream zeroed, so the SAE keeps **0.970 of the loss**.
+Yet the fraction of variance unexplained is **0.298**: the reconstruction misses nearly a third of the stream's variance around its mean.
+Both can be true because the later layers only read part of the residual stream, so much of the error sits in directions that matter little for the next token. The L0 is 22.3: about 22 of the 16,384 features are on per token.
+If you predicted "above 0.95" for the loss, you were right. If you predicted an FVU under 0.05, this SAE is much lossier than that: a good loss recovered doesn't mean a faithful copy.
 </details>
 '''
 
@@ -423,7 +441,8 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-A feature's **density** is the fraction of tokens on which it fires. Implement `activation_density`, which returns one density per feature over the tokens in `mask`. Features with density zero on a large sample are candidates for being dead, and densities matter again in Part 4, where a control has to fire about as often as the feature it is compared with.
+A feature's **density** is the fraction of tokens on which it fires. Implement `activation_density`, which returns one density per feature over the tokens in `mask`.
+Features with density zero on a large sample are candidates for being dead, and densities matter again in Part 4, where a control has to fire about as often as the feature it is compared with.
 '''
 
 # ! CELL TYPE: code
@@ -475,12 +494,15 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-10,939 of the 16,384 features (67%) never fire in these 3,968 tokens, and the rest fire on 0.13% of tokens at the median, with the most common firing on 71.4%. "Never fires here" is a statement about a sample: a feature that fires once in 10,000 tokens will often be missed by 4,000 tokens, so most of these are rare features, not dead ones. Telling them apart takes far more text. This matters for the next part: with 16,384 candidates and rare features among them, some feature will look good on any small set of prompts.
+10,939 of the 16,384 features (67%) never fire in these 3,968 tokens, and the rest fire on 0.13% of tokens at the median, with the most common firing on 71.4%.
+"Never fires here" is a statement about a sample: a feature that fires once in 10,000 tokens will often be missed by 4,000 tokens, so most of these are rare features, not dead ones. Telling them apart takes far more text.
+This matters for the next part: with 16,384 candidates and rare features among them, some feature will look good on any small set of prompts.
 </details>
 
 ## Summary of 1️⃣
 
-We loaded a released SAE at a pinned revision, spliced it into Gemma 3 1B and measured what it keeps (FVU, L0 and loss recovered), and counted how often each feature fires. A released SAE is a lossy summary of the residual stream, good enough for the model to keep most of its loss, with a long tail of features that fire rarely.
+We loaded a released SAE at a pinned revision, spliced it into Gemma 3 1B and measured what it keeps (FVU, L0 and loss recovered), and counted how often each feature fires.
+A released SAE is a lossy summary of the residual stream, good enough for the model to keep most of its loss, with a long tail of features that fire rarely.
 '''
 
 # ! CELL TYPE: markdown
@@ -503,7 +525,9 @@ Features come with no labels. A common way to find one for a concept is to take 
 - **technical:** "Explain how a Python function validates its input before running."
 - **narrative:** "Explain how a baker watches the rain fall on the green leaves."
 
-Both kinds use the same three instruction frames ("Explain how ...", "Describe how ...", "Write a concise note on how ..."), so the frame can't tell them apart: only the content differs. We make three sets of 40 technical and 40 narrative prompts: **discovery** (to choose a feature on), **held-out** (to test it on, which no choice ever sees) and a **quiz** set that waits until the end. We also make 10 **near misses**: narrative subjects doing technical things ("Explain how a baker logs every call with a timestamp").
+Both kinds use the same three instruction frames ("Explain how ...", "Describe how ...", "Write a concise note on how ..."), so the frame can't tell them apart: only the content differs. We make three sets of 40 technical and 40 narrative prompts:
+**discovery** (to choose a feature on), **held-out** (to test it on, which no choice ever sees) and a **quiz** set that waits until the end.
+We also make 10 **near misses**: narrative subjects doing technical things ("Explain how a baker logs every call with a timestamp").
 
 One number per prompt and feature makes the comparison easy: the feature's **largest activation over the prompt's tokens**.
 '''
@@ -595,7 +619,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-How well does a score separate two classes? The **AUC** is the probability that a randomly chosen technical prompt scores higher than a randomly chosen narrative one: 1 for a perfect detector, 0.5 for a coin flip. Implement `roc_auc(scores, labels)` for one feature (a 1-D tensor of scores). Compare every positive with every negative: a win counts 1, a **tie counts one half**. Many of our scores are exactly zero (the feature is off), so how ties are counted changes the answer.
+How well does a score separate two classes? The **AUC** is the probability that a randomly chosen technical prompt scores higher than a randomly chosen narrative one: 1 for a perfect detector, 0.5 for a coin flip.
+Implement `roc_auc(scores, labels)` for one feature (a 1-D tensor of scores). Compare every positive with every negative: a win counts 1, a **tie counts one half**.
+Many of our scores are exactly zero (the feature is off), so how ties are counted changes the answer.
 '''
 
 # ! CELL TYPE: code
@@ -648,7 +674,9 @@ print(f"discovery AUC {roc_auc(discovery_scores[:, FEATURE], discovery_labels):.
 r'''
 That AUC is on the prompts we chose the feature on, which proves little: we picked the best of 16,384 features for these very prompts. The question is whether the feature still works on prompts the choice never saw, and how much better than chance a score like that is.
 
-> **First use: a permutation null.** To know how big an AUC chance alone can produce, shuffle the labels (which breaks any link between the scores and the classes, and keeps how many prompts there are of each), compute the AUC, and repeat. The shuffled AUCs form a **null distribution**: what "no relationship" looks like for this exact data. An AUC far outside it is evidence; one inside it is nothing. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null by hand, and shows the trap of twenty tests of nothing.
+> **First use: a permutation null.** To know how big an AUC chance alone can produce, shuffle the labels (which breaks any link between the scores and the classes, and keeps how many prompts there are of each), compute the AUC, and repeat.
+> The shuffled AUCs form a **null distribution**: what "no relationship" looks like for this exact data. An AUC far outside it is evidence; one inside it is nothing. Go deeper:
+> [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null by hand, and shows the trap of twenty tests of nothing.
 '''
 
 # ! CELL TYPE: markdown
@@ -737,11 +765,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The held-out AUC of feature 16 is 0.904: a random technical prompt outscores a random narrative one 90% of the time. The shuffled-label null is centred at 0.503 and its largest value in 200 shuffles is 0.658, so 0.904 is far outside what chance gives. The feature's AUC fell from 0.948 on the discovery prompts to 0.904 on the held-out ones, which is what choosing the best of 16,384 features on a sample should cost.
+The held-out AUC of feature 16 is 0.904: a random technical prompt outscores a random narrative one 90% of the time. The shuffled-label null is centred at 0.503 and its largest value in 200 shuffles is 0.658, so 0.904 is far outside what chance gives.
+The feature's AUC fell from 0.948 on the discovery prompts to 0.904 on the held-out ones, which is what choosing the best of 16,384 features on a sample should cost.
 
-The random features of the same density score 0.487, 0.279, 0.008, 0.500 and 0.500. Two never fire on these prompts (0.500). One scores 0.279, and one, at 0.008, is a nearly perfect **narrative** detector: an AUC far below 0.5 is as informative as one far above it, with the classes swapped. A random feature is not always at chance, because with 16,384 features and two kinds of prompt, plenty of features separate the kinds by luck of what they happen to like. That is why the choice has to be tested on prompts it never saw.
+The random features of the same density score 0.487, 0.279, 0.008, 0.500 and 0.500. Two never fire on these prompts (0.500).
+One scores 0.279, and one, at 0.008, is a nearly perfect **narrative** detector: an AUC far below 0.5 is as informative as one far above it, with the classes swapped.
+A random feature is not always at chance, because with 16,384 features and two kinds of prompt, plenty of features separate the kinds by luck of what they happen to like. That is why the choice has to be tested on prompts it never saw.
 
-The feature fires on 33 of 40 technical prompts, so it misses 7. It fires on 2 of 40 narrative prompts and on 1 of the 10 near misses. The AUC of technical prompts against the near misses is 0.899, about the same as against the narrative ones: nine of the ten near misses, narrative subjects doing technical things, score zero. The feature follows what the sentence is about, not the technical verb.
+The feature fires on 33 of 40 technical prompts, so it misses 7. It fires on 2 of 40 narrative prompts and on 1 of the 10 near misses.
+The AUC of technical prompts against the near misses is 0.899, about the same as against the narrative ones: nine of the ten near misses, narrative subjects doing technical things, score zero.
+The feature follows what the sentence is about, not the technical verb.
 </details>
 
 ### The warning: a feature chosen and tested on the same prompts
@@ -767,7 +800,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The best feature for shuffled labels, 13193, has an AUC of 0.598 on the discovery prompts it was chosen on, and 0.480 on the held-out ones, where it is at chance. The inflation is modest here, because choosing by the mean difference of a raw score picks rare, large features and 80 prompts is quite a few. The direction is the point: the number on the prompts you chose on always flatters, and only the held-out number is evidence. Feature 16 fell from 0.948 to 0.904 in the same way.
+The best feature for shuffled labels, 13193, has an AUC of 0.598 on the discovery prompts it was chosen on, and 0.480 on the held-out ones, where it is at chance.
+The inflation is modest here, because choosing by the mean difference of a raw score picks rare, large features and 80 prompts is quite a few.
+The direction is the point: the number on the prompts you chose on always flatters, and only the held-out number is evidence. Feature 16 fell from 0.948 to 0.904 in the same way.
 </details>
 '''
 
@@ -785,7 +820,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-An AUC says that a feature separates the classes, not what it responds to. The standard look is at its **top-activating examples**: the tokens where it fires hardest. Implement `top_activating_examples(feature_acts, mask, feature, k)`, which returns the `k` largest activations of one feature over the tokens in `mask`, as `(prompt_index, token_index, value)` tuples, largest first.
+An AUC says that a feature separates the classes, not what it responds to. The standard look is at its **top-activating examples**: the tokens where it fires hardest.
+Implement `top_activating_examples(feature_acts, mask, feature, k)`, which returns the `k` largest activations of one feature over the tokens in `mask`, as `(prompt_index, token_index, value)` tuples, largest first.
 '''
 
 # ! CELL TYPE: code
@@ -851,7 +887,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On technical prompts the feature fires on a noun that completes a computing phrase: "locks a shared **resource**", "serialises an **object**", "reads a configuration **file**", "an attention **layer**", "a unit **test**". It does not fire on "Explain" or on the instruction frame (zero on your prompt's first token), so it isn't a frame detector. On narrative prompts it fires on " lantern" in "lights a lantern as the evening festival begins" (125 and 89, weaker than the technical 220 to 370), and on " integers" in a near miss (91), while "a version of a file" in another near miss gets zero. So "technical" is our label for it, and a more accurate one is "an object noun that a computing phrase is about to close", with a few exceptions we can't explain: why a lantern? Try your own prompt below, and remember the 7 technical prompts it missed.
+On technical prompts the feature fires on a noun that completes a computing phrase: "locks a shared **resource**", "serialises an **object**", "reads a configuration **file**", "an attention **layer**", "a unit **test**".
+It does not fire on "Explain" or on the instruction frame (zero on your prompt's first token), so it isn't a frame detector.
+On narrative prompts it fires on " lantern" in "lights a lantern as the evening festival begins" (125 and 89, weaker than the technical 220 to 370), and on " integers" in a near miss (91), while "a version of a file" in another near miss gets zero.
+So "technical" is our label for it, and a more accurate one is "an object noun that a computing phrase is about to close", with a few exceptions we can't explain: why a lantern? Try your own prompt below, and remember the 7 technical prompts it missed.
 </details>
 
 ## Try it yourself - your own prompt
@@ -876,7 +915,8 @@ if your_scores[0, FEATURE] > 0:
 r'''
 ## Summary of 2️⃣
 
-We chose a feature on 80 discovery prompts, tested it on 80 held-out prompts with an AUC, put it next to a 200-shuffle null and five random features of the same density, looked at where it fires, and tried it on near misses. A choice among 16,384 features needs this: on the prompts it was chosen on, even the best feature for shuffled labels looks good.
+We chose a feature on 80 discovery prompts, tested it on 80 held-out prompts with an AUC, put it next to a 200-shuffle null and five random features of the same density, looked at where it fires, and tried it on near misses.
+A choice among 16,384 features needs this: on the prompts it was chosen on, even the best feature for shuffled labels looks good.
 '''
 
 # ! CELL TYPE: markdown
@@ -894,13 +934,17 @@ r'''
 r'''
 ## Detecting is not writing
 
-Part 2 asked when the feature fires. A feature is also a **direction the model reads from, and a direction it writes to**: its decoder row $d_i$ is added to the residual stream in proportion to the feature's activation. If we ignore the layers after 13, which can change everything, the direct effect on the output is simple. The final layer norm scales each coordinate, then the unembedding matrix turns the residual stream into logits, so the effect on token $v$'s logit of one unit of the feature is
+Part 2 asked when the feature fires. A feature is also a **direction the model reads from, and a direction it writes to**: its decoder row $d_i$ is added to the residual stream in proportion to the feature's activation.
+If we ignore the layers after 13, which can change everything, the direct effect on the output is simple.
+The final layer norm scales each coordinate, then the unembedding matrix turns the residual stream into logits, so the effect on token $v$'s logit of one unit of the feature is
 
 $$
 \text{effect}_v = \big( d_i \odot (1 + g) \big) \cdot W_U[v],
 $$
 
-where $g$ is the final norm's learned scale (Gemma's norm multiplies by $1 + g$) and $W_U[v]$ the unembedding row of token $v$. The norm also divides by the residual stream's root-mean-square length, about 183 here, so we measure the effect of **adding 100 units** of the feature, which is a shift of about 1.6% of a typical residual vector. This is the **direct logit attribution** of [1.2], for a feature instead of a head. We fold the scales into the unembedding for you.
+where $g$ is the final norm's learned scale (Gemma's norm multiplies by $1 + g$) and $W_U[v]$ the unembedding row of token $v$.
+The norm also divides by the residual stream's root-mean-square length, about 183 here, so we measure the effect of **adding 100 units** of the feature, which is a shift of about 1.6% of a typical residual vector.
+This is the **direct logit attribution** of [1.2], for a feature instead of a head. We fold the scales into the unembedding for you.
 
 **Make a prediction first:** the feature separates technical prompts from narrative ones. Will the tokens it writes up be technical words, or something else? What about the tokens it writes down?
 '''
@@ -994,14 +1038,19 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The six readable words it writes up are ' function', ' functions', ' runtime', ' invoked', ' using' and ' parsing' (the next two, in Korean and Chinese, mean "method" and "call"). They are programming words. The words it writes down are 'improvement', 'political', ' realignment', ' plateau', 'SOC' and 'FOV': policy and economics words, not the narrative words you might have guessed. So here detecting and writing agree in kind, at least at the extreme tokens.
+The six readable words it writes up are ' function', ' functions', ' runtime', ' invoked', ' using' and ' parsing' (the next two, in Korean and Chinese, mean "method" and "call"). They are programming words.
+The words it writes down are 'improvement', 'political', ' realignment', ' plateau', 'SOC' and 'FOV': policy and economics words, not the narrative words you might have guessed. So here detecting and writing agree in kind, at least at the extreme tokens.
 
-Three cautions. First, the effects are small: adding 100 units moves the logit of its top token by 0.43 and of its lowest by -0.50, less than the largest effect of a typical random direction (0.70). The feature's extremes are not extreme in size, and a random direction also has six most-raised words, just unrelated ones. What stands out is that the words cohere. Second, we ignored the 12 layers after this one, so this says what the feature writes directly, not what it does to the output. Part 4 measures that. Third, the sentence "it makes the model more technical" has no support yet: we have shown which six words it favours, not what text results.
+Three cautions. First, the effects are small: adding 100 units moves the logit of its top token by 0.43 and of its lowest by -0.50, less than the largest effect of a typical random direction (0.70).
+The feature's extremes are not extreme in size, and a random direction also has six most-raised words, just unrelated ones. What stands out is that the words cohere.
+Second, we ignored the 12 layers after this one, so this says what the feature writes directly, not what it does to the output. Part 4 measures that.
+Third, the sentence "it makes the model more technical" has no support yet: we have shown which six words it favours, not what text results.
 </details>
 
 ## Summary of 3️⃣
 
-We computed the direct effect of the feature on every token's logit, and read the tokens at both ends against the effect of a random direction. Detecting and writing are separate questions, and each needs its own check. We carry the six readable words it raises and the six it lowers into Part 4, where they define the target we steer towards.
+We computed the direct effect of the feature on every token's logit, and read the tokens at both ends against the effect of a random direction. Detecting and writing are separate questions, and each needs its own check.
+We carry the six readable words it raises and the six it lowers into Part 4, where they define the target we steer towards.
 '''
 
 # ! CELL TYPE: markdown
@@ -1024,9 +1073,12 @@ Reading a feature is correlational. The causal test is to change the residual st
 - **steering** adds a multiple of the decoder row: $x \leftarrow x + c\, d_i$, where $c$ is the coefficient;
 - **ablation** removes what the feature contributed: $x \leftarrow x - f \cdot z_i\, d_i$, where $z_i$ is the feature's activation on that token and $f$ the fraction removed (1 removes all of it).
 
-We need a number for "did it work". The **target score** is the model's next-token logit for the six words the feature writes up, averaged, minus the same for the six it writes down, averaged: it measures whether the model is pushed the way Part 3 said. It is an easy target for steering (we add the very direction that moves it, so that moving the target is no surprise), so what teaches here are the controls and the cost.
+We need a number for "did it work". The **target score** is the model's next-token logit for the six words the feature writes up, averaged, minus the same for the six it writes down, averaged: it measures whether the model is pushed the way Part 3 said.
+It is an easy target for steering (we add the very direction that moves it, so that moving the target is no surprise), so what teaches here are the controls and the cost.
 
-We evaluate steering on the held-out **narrative** prompts, where the feature is mostly off, and ablation on the held-out **technical** ones, where it is on. The cost is the model's **perplexity** on the neutral text from Part 1: $e^{\text{cross-entropy}}$, roughly the number of tokens the model is choosing between at each step. 66 means as if it were choosing among 66 equally likely tokens, and 130 means the text has got a lot harder to predict. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+We evaluate steering on the held-out **narrative** prompts, where the feature is mostly off, and ablation on the held-out **technical** ones, where it is on. The cost is the model's **perplexity** on the neutral text from Part 1:
+$e^{\text{cross-entropy}}$, roughly the number of tokens the model is choosing between at each step. 66 means as if it were choosing among 66 equally likely tokens, and 130 means the text has got a lot harder to predict. Go deeper:
+[0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
 Two controls tell us what steering does *in general*: a **random feature of the same density** (one that fires about as often on neutral text), and a **random direction of the same length** as a decoder row (1, since decoder rows are unit-length). Five draws of each.
 '''
@@ -1045,7 +1097,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `steer_residual(resid, direction, coefficient)`, which adds `coefficient * direction` at every position (and does not modify its input), and `ablate_feature(resid, feature_acts, direction, fraction)`, which subtracts `fraction * feature_acts * direction`, where `feature_acts` has shape `(batch, position)`: the feature's activation on each token of the clean run, so that the feature is removed where it fires and nowhere else.
+Implement `steer_residual(resid, direction, coefficient)`, which adds `coefficient * direction` at every position (and does not modify its input), 
+and `ablate_feature(resid, feature_acts, direction, fraction)`, which subtracts `fraction * feature_acts * direction`, where `feature_acts` has shape `(batch, position)`: the feature's activation on each token of the clean run, so that the feature is removed where it fires and nowhere else.
 '''
 
 # ! CELL TYPE: code
@@ -1106,7 +1159,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-A **dose curve** measures the effect at several strengths. Implement `steering_dose_curve(measure, direction, coefficients, steer_fn)`. For each coefficient, build the edit `lambda resid: steer_fn(resid, direction, coefficient)`, call `measure(edit)`, which returns a pair `(target score, perplexity)`, and collect the pairs in an array of shape `(len(coefficients), 2)`.
+A **dose curve** measures the effect at several strengths. Implement `steering_dose_curve(measure, direction, coefficients, steer_fn)`.
+For each coefficient, build the edit `lambda resid: steer_fn(resid, direction, coefficient)`, call `measure(edit)`, which returns a pair `(target score, perplexity)`, and collect the pairs in an array of shape `(len(coefficients), 2)`.
 '''
 
 # ! CELL TYPE: code
@@ -1224,9 +1278,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The feature moves the target score by 0.29, 0.61, 1.31 and 2.10 at coefficients 50, 100, 200 and 300. From 100 to 200 the effect more than doubles (0.61 to 1.31), and from 200 to 300 it grows 1.6 times for a 1.5 times larger dose: no sign of saturation. Meanwhile perplexity barely moves, from 66.1 to 66.3 and 68.1, then 71.4 at 300 (8% higher).
+The feature moves the target score by 0.29, 0.61, 1.31 and 2.10 at coefficients 50, 100, 200 and 300. From 100 to 200 the effect more than doubles (0.61 to 1.31), and from 200 to 300 it grows 1.6 times for a 1.5 times larger dose: no sign of saturation.
+Meanwhile perplexity barely moves, from 66.1 to 66.3 and 68.1, then 71.4 at 300 (8% higher).
 
-The controls say what is specific. Random features of the same density move the target by +0.26 on average at 300, but the range over five draws is -0.85 to +0.83: a random feature can move this target either way, because each pushes the logits of some words, and the feature's +2.10 lies outside that range. Random directions of the same length hardly move the target (+0.10). The cost is not specific: a random feature costs about the same perplexity as ours (71.7), and a random direction costs more (80.1). A dose of 300 is only 5% of a typical residual vector's length, but pushing along an arbitrary direction hurts the model more than pushing along one it already uses.
+The controls say what is specific.
+Random features of the same density move the target by +0.26 on average at 300, but the range over five draws is -0.85 to +0.83: a random feature can move this target either way, because each pushes the logits of some words, and the feature's +2.10 lies outside that range.
+Random directions of the same length hardly move the target (+0.10). The cost is not specific: a random feature costs about the same perplexity as ours (71.7), and a random direction costs more (80.1).
+A dose of 300 is only 5% of a typical residual vector's length, but pushing along an arbitrary direction hurts the model more than pushing along one it already uses.
 
 One caution about what the curve means. We steer with the direction whose direct effect defines the target, so moving it is nearly guaranteed. What the plot adds is how large and how specific the effect is, and what it costs. It doesn't show that the model's text becomes more technical.
 </details>
@@ -1264,12 +1322,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On the technical prompts the target is 7.65, against 2.72 on the narrative ones: technical prompts already push the model towards these words. Removing everything the feature adds at the tokens where it fires lowers the score by 0.353, 4.6% of 7.65, against -0.001 on average for random features of the same density (range -0.008 to +0.002). So the feature does something causal, and it is a small part of what makes the prompts technical: the two classes differ by 4.9 on this score, and ablating the feature removes 0.35 of it. Other features and other layers carry the rest. Steering by +300 moved the score by 2.1, six times as far as ablation: adding a direction moves a score more easily than removing one feature's share of it.
+On the technical prompts the target is 7.65, against 2.72 on the narrative ones: technical prompts already push the model towards these words.
+Removing everything the feature adds at the tokens where it fires lowers the score by 0.353, 4.6% of 7.65, against -0.001 on average for random features of the same density (range -0.008 to +0.002).
+So the feature does something causal, and it is a small part of what makes the prompts technical: the two classes differ by 4.9 on this score, and ablating the feature removes 0.35 of it. Other features and other layers carry the rest.
+Steering by +300 moved the score by 2.1, six times as far as ablation: adding a direction moves a score more easily than removing one feature's share of it.
 </details>
 
 ## Summary of 4️⃣
 
-We implemented steering and ablation as edits of the residual stream, drew the dose curve of the target score and of the perplexity on neutral text, and put the feature next to a random feature of the same density and a random direction of the same length. The signature result is that curve. Steering moves the target and the controls don't, but it isn't free, and how the cost grows differs from how the effect grows.
+We implemented steering and ablation as edits of the residual stream, drew the dose curve of the target score and of the perplexity on neutral text, and put the feature next to a random feature of the same density and a random direction of the same length.
+The signature result is that curve. Steering moves the target and the controls don't, but it isn't free, and how the cost grows differs from how the effect grows.
 '''
 
 # ! CELL TYPE: markdown
@@ -1287,7 +1349,8 @@ r'''
 r'''
 ## The same prompts, two models
 
-`gemma-3-1b-it` is `gemma-3-1b-pt` after instruction tuning. Does tuning change the features? One way to ask is to run the same prompts through both models and look at how often each feature fires. But the SAE we have was trained on the chat model. Before comparing, check that it makes sense on the base model, with the tools from Part 1.
+`gemma-3-1b-it` is `gemma-3-1b-pt` after instruction tuning. Does tuning change the features? One way to ask is to run the same prompts through both models and look at how often each feature fires. But the SAE we have was trained on the chat model.
+Before comparing, check that it makes sense on the base model, with the tools from Part 1.
 '''
 
 # ! CELL TYPE: code
@@ -1319,7 +1382,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The base model's residual stream is 1.6 times longer than the chat model's (10,659 against 6,724). Fed to the chat SAE as it is, **102 features are on per token**, against 20.7 on the chat model: the SAE's thresholds were set for chat-sized vectors and are cleared far too easily. After we rescale the base vectors to the chat model's mean length, L0 is 15.6, fewer than the chat model's 20.7. A global rescaling is a crude fix, and the SAE still isn't a perfect match, but it puts the comparison on a footing where it can mean something. The lesson from Part 1 applies: before you read anything off an SAE on new activations, check its L0.
+The base model's residual stream is 1.6 times longer than the chat model's (10,659 against 6,724).
+Fed to the chat SAE as it is, **102 features are on per token**, against 20.7 on the chat model: the SAE's thresholds were set for chat-sized vectors and are cleared far too easily.
+After we rescale the base vectors to the chat model's mean length, L0 is 15.6, fewer than the chat model's 20.7. A global rescaling is a crude fix, and the SAE still isn't a perfect match, but it puts the comparison on a footing where it can mean something.
+The lesson from Part 1 applies: before you read anything off an SAE on new activations, check its L0.
 </details>
 '''
 
@@ -1411,10 +1477,15 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Between two random halves of the prompts, on one model, no feature's firing rate changes by more than 0.05: that is sampling noise at this size. Between the base and the chat model the largest change is 0.63, and **95 features** change by more than the control's largest. Feature 330 fires on 83% of tokens in the chat model and 20% in the base; features 475 and 62 fire on about 38% of tokens in the chat model and on none in the base; feature 187 goes the other way, from 17% to 47%. We haven't looked at what these features mean, and you can, with the tools of Parts 2 and 3. Two caveats: we fed the base model the same text without a chat template, and the global rescaling is crude, so some of the shift may come from the SAE fitting the base model badly, not from the models differing.
+Between two random halves of the prompts, on one model, no feature's firing rate changes by more than 0.05: that is sampling noise at this size.
+Between the base and the chat model the largest change is 0.63, and **95 features** change by more than the control's largest.
+Feature 330 fires on 83% of tokens in the chat model and 20% in the base; features 475 and 62 fire on about 38% of tokens in the chat model and on none in the base; feature 187 goes the other way, from 17% to 47%.
+We haven't looked at what these features mean, and you can, with the tools of Parts 2 and 3.
+Two caveats: we fed the base model the same text without a chat template, and the global rescaling is crude, so some of the shift may come from the SAE fitting the base model badly, not from the models differing.
 </details>
 
-Does our technical feature survive the change of model? We score the held-out prompts with the base model's residual stream (rescaled) through the chat SAE. As a second check, the base model has an SAE of its own: if the chat SAE's feature were a feature of the base model too, the base SAE's closest decoder row (by cosine) should detect it as well.
+Does our technical feature survive the change of model? We score the held-out prompts with the base model's residual stream (rescaled) through the chat SAE.
+As a second check, the base model has an SAE of its own: if the chat SAE's feature were a feature of the base model too, the base SAE's closest decoder row (by cosine) should detect it as well.
 '''
 
 # ! CELL TYPE: code
@@ -1425,7 +1496,8 @@ held = slice(len(discovery_prompts), len(discovery_prompts) + len(heldout_prompt
 chat_held = utils.prompt_feature_scores(chat_all_acts[held], chat_mask[held])[:, FEATURE]
 base_held = utils.prompt_feature_scores(base_all_acts[held], chat_mask[held])[:, FEATURE]
 for name, scores in (("chat model", chat_held), ("base model", base_held)):
-    print(f"{name}: held-out AUC {roc_auc(scores, heldout_labels):.3f}; fires on {int((scores[heldout_labels] > 0).sum())}/40 technical, {int((scores[~heldout_labels] > 0).sum())}/40 narrative; mean {scores[heldout_labels].mean():.0f} on technical")
+    on_technical, on_narrative = int((scores[heldout_labels] > 0).sum()), int((scores[~heldout_labels] > 0).sum())
+    print(f"{name}: held-out AUC {roc_auc(scores, heldout_labels):.3f}; fires on {on_technical}/40 technical, {on_narrative}/40 narrative; mean {scores[heldout_labels].mean():.0f} on technical")
 base_sae = load_gemma_scope_sae(utils.SAE_REPOS["base"], utils.SAE_REVISIONS["base"], utils.SAE_ARTIFACT)
 base_sae = {name: tensor.to(device) for name, tensor in base_sae.items()}
 cosine = t.nn.functional.normalize(base_sae["w_dec"], dim=-1) @ t.nn.functional.normalize(direction, dim=0)
@@ -1441,9 +1513,12 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Through the chat SAE, our feature has a held-out AUC of 0.969 in the base model, higher than 0.904 in the chat model, and fires on 38 of 40 technical prompts (the chat model: 33) and 1 of 40 narrative. The feature is at least as present in the base model: instruction tuning didn't create it. The mean activation on technical prompts is 136 against 146.
+Through the chat SAE, our feature has a held-out AUC of 0.969 in the base model, higher than 0.904 in the chat model, and fires on 38 of 40 technical prompts (the chat model: 33) and 1 of 40 narrative.
+The feature is at least as present in the base model: instruction tuning didn't create it. The mean activation on technical prompts is 136 against 146.
 
-The base model's own SAE tells a different story. The closest of its decoder rows to our feature's (feature 13612) has a cosine of 0.60 and never fires on these prompts (AUC 0.500). SAEs trained separately don't share features by index, and rarely by direction, so we compared through one SAE. Whether the chat SAE's feature is "the same feature" in the base model is the question [6.5] takes up with crosscoders: a cosine of 0.60 isn't the same direction.
+The base model's own SAE tells a different story. The closest of its decoder rows to our feature's (feature 13612) has a cosine of 0.60 and never fires on these prompts (AUC 0.500).
+SAEs trained separately don't share features by index, and rarely by direction, so we compared through one SAE.
+Whether the chat SAE's feature is "the same feature" in the base model is the question [6.5] takes up with crosscoders: a cosine of 0.60 isn't the same direction.
 </details>
 
 ## Try it yourself - audition another feature
@@ -1470,7 +1545,8 @@ print("writes down:", [chat_tokenizer.decode([i]) for i in (-other_effects).topk
 r'''
 ## Summary of 5️⃣
 
-We ran the same prompts through the base and the chat model, found that the chat SAE needs the base model's residual stream rescaled before it makes sense on it, compared the firing rates of all 16,384 features with a control, and followed our feature across. What changes between the models is a question for [6.5], which compares the models' dictionaries directly.
+We ran the same prompts through the base and the chat model, found that the chat SAE needs the base model's residual stream rescaled before it makes sense on it, compared the firing rates of all 16,384 features with a control, and followed our feature across.
+What changes between the models is a question for [6.5], which compares the models' dictionaries directly.
 '''
 
 # ! CELL TYPE: markdown
@@ -1488,7 +1564,8 @@ r'''
 r'''
 You've found a feature, tested it, read what it writes, and steered and ablated with it. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
 
 **How it works.**
 
@@ -1510,7 +1587,8 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** In your runs, feature 16 had a held-out AUC of 0.904; steering with +200 moved the target score by +1.31 and with +300 by +2.10; ablating all of it moved the target by -0.353; perplexity on neutral text was 66.1 with no edit and 71.4 at +300. None of these questions needs a new download: everything is a change to a call you made.
+**The baseline.** In your runs, feature 16 had a held-out AUC of 0.904; steering with +200 moved the target score by +1.31 and with +300 by +2.10; ablating all of it moved the target by -0.353; perplexity on neutral text was 66.1 with no edit and 71.4 at +300.
+None of these questions needs a new download: everything is a change to a call you made.
 '''
 
 # ! CELL TYPE: markdown
@@ -1677,7 +1755,8 @@ The AUC of feature 16 on the 40 + 40 new prompts is **0.932** (on the held-out p
 
 **Answer: d.**
 
-**The mental model.** Part 2 showed that the feature works on prompts it was not chosen on, at about 0.90, against a shuffle null whose largest value was 0.66. New prompts from the same recipe should land near the held-out value, not near the discovery value, which was flattered by the choice. The two sets of 40 + 40 prompts differ by 0.03 on their own, which is why the intervals are wide.
+**The mental model.** Part 2 showed that the feature works on prompts it was not chosen on, at about 0.90, against a shuffle null whose largest value was 0.66.
+New prompts from the same recipe should land near the held-out value, not near the discovery value, which was flattered by the choice. The two sets of 40 + 40 prompts differ by 0.03 on their own, which is why the intervals are wide.
 
 If you chose e, you took the discovery AUC or a perfect score as the feature's real accuracy. If you chose c or below, you expected the feature to shrink more than it did.
 </details>
@@ -1689,7 +1768,8 @@ Steering at -200 changes the target score by **-1.12**, and at +200 by +1.31.
 
 **Answer: c.**
 
-**The mental model.** The dose curve of Part 4 was nearly a straight line through zero (0.61 at +100 and 1.31 at +200), so -200 should push the target down by about as much as +200 pushes it up. It does, a little less (-1.12 against +1.31). The target is built from the logits of the words the feature writes up and down, so the effect has a sign that follows the coefficient's.
+**The mental model.** The dose curve of Part 4 was nearly a straight line through zero (0.61 at +100 and 1.31 at +200), so -200 should push the target down by about as much as +200 pushes it up. It does, a little less (-1.12 against +1.31).
+The target is built from the logits of the words the feature writes up and down, so the effect has a sign that follows the coefficient's.
 
 If you chose a or b, you expected a stronger effect than the mirror image of +200. If you chose d or e, you expected a negative coefficient to do little, as if the effect only worked one way.
 </details>
@@ -1713,7 +1793,8 @@ Through the chat SAE, the feature fires on **38 of the 40** held-out technical p
 
 **Answers: yes, and e.**
 
-**The mental model.** Instruction tuning didn't create the feature, so it should be there in the base model. We rescaled the base model's residual stream to the chat model's length because without it the SAE is off: L0 is 102 instead of 21 (Part 5). With the rescaling, the feature is if anything cleaner in the base model.
+**The mental model.** Instruction tuning didn't create the feature, so it should be there in the base model. We rescaled the base model's residual stream to the chat model's length because without it the SAE is off: L0 is 102 instead of 21 (Part 5).
+With the rescaling, the feature is if anything cleaner in the base model.
 
 If you chose no or a low AUC, you expected a dictionary trained on the chat model to miss the base model's features. The base model's own SAE has no feature close to this one by direction (cosine 0.60), but the chat SAE's does work on the base model's activations.
 </details>
@@ -1725,7 +1806,8 @@ At +400, perplexity on neutral text is **77.2**, which is **11.1** above the no-
 
 **Answer: c.**
 
-**The mental model.** The target score rises in a straight line with the dose, but the cost does not: each further +100 about doubles the increase in perplexity (0.2, 2.0, 5.3, 11.1). Part 4 showed a small cost at +300 and a random direction costing more than the feature, but a cost that curves upward.
+**The mental model.** The target score rises in a straight line with the dose, but the cost does not: each further +100 about doubles the increase in perplexity (0.2, 2.0, 5.3, 11.1).
+Part 4 showed a small cost at +300 and a random direction costing more than the feature, but a cost that curves upward.
 
 If you chose b, you extrapolated linearly from the increase at +300 (5.3 gives about 7). If you chose d or e, you expected the text to break by +400; at this length of steering it doesn't.
 </details>
@@ -1747,7 +1829,8 @@ print(target_score(utils.last_logits(chat_model, narrative_inputs, edit)) - base
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
 # ! CELL TYPE: code
@@ -1822,7 +1905,9 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** the AUC on the held-out prompts of Part 2 (0.904) and on the 40 + 40 new ones (0.932). **Q2:** the change in the target score from steering at +200 (+1.31) and at -200 (-1.12). **Q3:** the drop in the target from ablating all of the feature (-0.353) and half of it (-0.178). **Q4:** the AUC through the chat SAE in the chat model (0.904) and the base model (0.969). **Q5:** perplexity on neutral text with no edit (66.1), at +300 (71.4) and at +400 (77.2).
+One panel per question. **Q1:** the AUC on the held-out prompts of Part 2 (0.904) and on the 40 + 40 new ones (0.932). **Q2:** the change in the target score from steering at +200 (+1.31) and at -200 (-1.12).
+**Q3:** the drop in the target from ablating all of the feature (-0.353) and half of it (-0.178). **Q4:** the AUC through the chat SAE in the chat model (0.904) and the base model (0.969).
+**Q5:** perplexity on neutral text with no edit (66.1), at +300 (71.4) and at +400 (77.2).
 </details>
 
 ## What this quiz tested
@@ -1848,7 +1933,8 @@ r'''
 r'''
 ## The near-miss hunt
 
-The feature fires on a few prompts that aren't technical. Which words make it fire? Take one of the narrative or near-miss prompts that fire it, and make **minimal edits**: change one word, or the frame, and watch the score. When does it switch off? When you add a technical word to a prompt that doesn't fire it, when does it switch on? Write down what you found: is the feature about the subject, the verb, or a particular word?
+The feature fires on a few prompts that aren't technical. Which words make it fire? Take one of the narrative or near-miss prompts that fire it, and make **minimal edits**: change one word, or the frame, and watch the score. When does it switch off?
+When you add a technical word to a prompt that doesn't fire it, when does it switch on? Write down what you found: is the feature about the subject, the verb, or a particular word?
 '''
 
 # ! CELL TYPE: code
@@ -1869,9 +1955,12 @@ for prompt, score in zip(YOUR_EDITS, edit_scores[:, FEATURE]):
 r'''
 ## Can any prompt reach a steered state?
 
-Steering adds a vector to the residual stream. Could a *prompt* have produced the same state? If every steered state were also a prompt's state, steering would be nothing more than a fancy way of writing text. [Steered LLM Activations are Non-Surjective](https://arxiv.org/abs/2604.09839) says not: steered states lie outside the set that any prompt reaches. We can run a small version.
+Steering adds a vector to the residual stream. Could a *prompt* have produced the same state? If every steered state were also a prompt's state, steering would be nothing more than a fancy way of writing text.
+[Steered LLM Activations are Non-Surjective](https://arxiv.org/abs/2604.09839) says not: steered states lie outside the set that any prompt reaches. We can run a small version.
 
-Fix a target: the layer-13 state at the last token of a held-out narrative prompt, with the feature steered by +400 (a shift of about 6% of its length). Then search for a short prompt of eight tokens whose last-token state is as close to the target as possible, by **greedy token swaps**: at each step pick a position, try 64 random replacement tokens, and keep the best prompt so far. The control targets are the same state steered by +400 along a **random direction of the same length**, and the same state unsteered.
+Fix a target: the layer-13 state at the last token of a held-out narrative prompt, with the feature steered by +400 (a shift of about 6% of its length).
+Then search for a short prompt of eight tokens whose last-token state is as close to the target as possible, by **greedy token swaps**: at each step pick a position, try 64 random replacement tokens, and keep the best prompt so far.
+The control targets are the same state steered by +400 along a **random direction of the same length**, and the same state unsteered.
 '''
 
 # ! CELL TYPE: markdown
@@ -1888,7 +1977,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `greedy_token_search(distance, start_ids, vocabulary, steps, n_candidates, seed)`. `distance` takes a batch of prompts (shape `(n, length)`) and returns one distance per prompt. Each step: choose a random position, build `n_candidates` copies of the current prompt with that position replaced by random tokens from `vocabulary`, and keep the best candidate **only if it is closer** than the current prompt. Return the best prompt and the list of distances (the start's, then one per step).
+Implement `greedy_token_search(distance, start_ids, vocabulary, steps, n_candidates, seed)`. `distance` takes a batch of prompts (shape `(n, length)`) and returns one distance per prompt.
+Each step: choose a random position, build `n_candidates` copies of the current prompt with that position replaced by random tokens from `vocabulary`, and keep the best candidate **only if it is closer** than the current prompt.
+Return the best prompt and the list of distances (the start's, then one per step).
 '''
 
 # ! CELL TYPE: code
@@ -1975,13 +2066,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The home state's length is 7,094 and the steering shift is 400 (5.6% of it). From a random start, 50 swaps reduce the distance from about 3,300 to about 1,290 for the unsteered state, 1,297 for the state steered along feature 16 and 1,315 for the random steer: 18% of the target's length in each case. The unsteered state, which the original prompt reaches exactly, is not any closer than the steered ones, and the gap is more than three times the size of the shift we are asking about. So this search cannot say whether a steered state is reachable, because it can't even find the state of a prompt that exists. A stronger search (more swaps, candidates chosen by gradient, a longer prompt, a vocabulary of real words) might: the claim to test is that the gap for the steered target stays larger than for the unsteered one, and larger than for a random steer.
+The home state's length is 7,094 and the steering shift is 400 (5.6% of it). From a random start, 50 swaps reduce the distance from about 3,300 to about 1,290 for the unsteered state, 1,297 for the state steered along feature 16 and 1,315 for the random steer:
+18% of the target's length in each case. The unsteered state, which the original prompt reaches exactly, is not any closer than the steered ones, and the gap is more than three times the size of the shift we are asking about.
+So this search cannot say whether a steered state is reachable, because it can't even find the state of a prompt that exists.
+A stronger search (more swaps, candidates chosen by gradient, a longer prompt, a vocabulary of real words) might: the claim to test is that the gap for the steered target stays larger than for the unsteered one, and larger than for a random steer.
 </details>
 
 ## What this lesson doesn't show
 
 - **One feature, one SAE, one layer, one model.** Nothing here says that other features, layers or models behave the same. The chat model's feature 16 is only as typical as one pick from 16,384.
-- **Generated prompts.** Our 80 + 80 prompts come from 30 subjects and 30 predicates per class, so a held-out prompt shares its parts with discovery prompts and differs in the combination. The held-out AUC measures generalisation across combinations, not to new topics or styles. "Technical" and "narrative" are our labels.
+- **Generated prompts.** Our 80 + 80 prompts come from 30 subjects and 30 predicates per class, so a held-out prompt shares its parts with discovery prompts and differs in the combination.
+  The held-out AUC measures generalisation across combinations, not to new topics or styles. "Technical" and "narrative" are our labels.
 - **A target built from the feature's own direction.** Steering moves it almost by construction. We never generated text, so we haven't shown that steered text is more technical, only that six logits move.
 - **Five draws of each control**, and the range we report is their minimum and maximum, not a confidence interval.
 - **Direct logit attribution ignores the later layers**, so what the feature writes directly isn't what it does.

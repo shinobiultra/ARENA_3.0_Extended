@@ -468,7 +468,8 @@ if MAIN:
     chat_held = utils.prompt_feature_scores(chat_all_acts[held], chat_mask[held])[:, FEATURE]
     base_held = utils.prompt_feature_scores(base_all_acts[held], chat_mask[held])[:, FEATURE]
     for name, scores in (("chat model", chat_held), ("base model", base_held)):
-        print(f"{name}: held-out AUC {roc_auc(scores, heldout_labels):.3f}; fires on {int((scores[heldout_labels] > 0).sum())}/40 technical, {int((scores[~heldout_labels] > 0).sum())}/40 narrative; mean {scores[heldout_labels].mean():.0f} on technical")
+        on_technical, on_narrative = int((scores[heldout_labels] > 0).sum()), int((scores[~heldout_labels] > 0).sum())
+        print(f"{name}: held-out AUC {roc_auc(scores, heldout_labels):.3f}; fires on {on_technical}/40 technical, {on_narrative}/40 narrative; mean {scores[heldout_labels].mean():.0f} on technical")
     base_sae = load_gemma_scope_sae(utils.SAE_REPOS["base"], utils.SAE_REVISIONS["base"], utils.SAE_ARTIFACT)
     base_sae = {name: tensor.to(device) for name, tensor in base_sae.items()}
     cosine = t.nn.functional.normalize(base_sae["w_dec"], dim=-1) @ t.nn.functional.normalize(direction, dim=0)

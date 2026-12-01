@@ -357,7 +357,13 @@ def plot_shift(shift: np.ndarray, control: np.ndarray) -> None:
 def plot_quiz_runs(q1: dict[str, float], q2: dict[str, float], q3: dict[str, float], q4: dict[str, float], q5: dict[str, float]) -> None:
     """One panel per quiz question: the run the lesson already showed next to the changed one."""
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.8))
-    panels = ((q1, "Q1: AUC on 40 new\nprompts per class"), (q2, "Q2: change in the target,\nsteering at -200"), (q3, "Q3: drop in the target,\nablation at 50%"), (q4, "Q4: AUC in the base model\n(chat model for comparison)"), (q5, "Q5: perplexity at +400\non neutral text"))
+    panels = (
+        (q1, "Q1: AUC on 40 new\nprompts per class"),
+        (q2, "Q2: change in the target,\nsteering at -200"),
+        (q3, "Q3: drop in the target,\nablation at 50%"),
+        (q4, "Q4: AUC in the base model\n(chat model for comparison)"),
+        (q5, "Q5: perplexity at +400\non neutral text"),
+    )
     for ax, (values, title) in zip(axes, panels):
         ax.bar(list(values), list(values.values()), color=["#bbbbbb", "#c0392b", "#7f8c8d", "#2471a3"][: len(values)])
         ax.set_title(title, fontsize=10)
