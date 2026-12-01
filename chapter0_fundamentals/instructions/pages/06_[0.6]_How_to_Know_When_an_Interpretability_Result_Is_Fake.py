@@ -12,13 +12,17 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Implement and test', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect and change controls', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Leakage', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Cherry-picking and Selection', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Probe Selectivity and Description Length', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Random-Direction Controls', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'The Subspace-Patching Illusion', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter0_fundamentals'
 chapter_name_long = 'Chapter 0 - Fundamentals'
-section_title = '[0.6] How to Know When an Interpretability Result Is Fake Practice'
+section_title = '[0.6] How to Know When an Interpretability Result Is Fake'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

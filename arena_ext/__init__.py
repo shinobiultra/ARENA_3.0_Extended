@@ -23,7 +23,6 @@ _SUBMODULES = {
     "data_contracts",
     "diffusion_lm",
     "environment",
-    "fake_interpretability",
     "feature_verbalizers",
     "features",
     "gated_artifacts",
