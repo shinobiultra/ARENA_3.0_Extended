@@ -497,8 +497,8 @@ chapters:
 
   chapter10_capstone_research_sprint:
     number: 10
-    title: "Chapter 10: Capstone Research Sprint"
-    short_description: Run a small, honest research project end to end, using the methods from the rest of the course.
+    title: "Chapter 10: Research Practice"
+    short_description: Run a small, honest research project end to end, and replicate and critique a fresh claim, using the methods from the rest of the course.
     sections:
       - number: "10.1"
         title: Capstone Research Sprint
@@ -516,6 +516,19 @@ chapters:
 
         status: written
         description: 'Run a complete pre-registered research sprint on a handwritten-digit MLP: single-unit vs direction patching with random and shuffled-label controls, a one-shot test on held-out pairs, an honest negative result, then plan your own capstone from a menu of projects with templates.'
+      - number: "10.2"
+        title: Replicate and Critique a Fresh Claim
+        dir: part2_replicate_critique_fresh_claim
+        sources: [prototypes/research-practice-246 on branch prototype/research-practice-246, research/hewitt-linearity-repro on branch research/hewitt-linearity-repro]
+        requirements: []
+        prerequisites: ["0.6", "10.1"]
+        brief: >
+          One afternoon on a fresh claim: John Hewitt's "Do Not Rely on the Linear Representation Hypothesis" at Qwen3-1.7B.
+          Read the post as a stack of claims, reproduce both experiments with your own steering hook and judge-free scorers on
+          the author's shipped vectors, attack them with a dial sweep, norm-matched random vectors, the natural residual norm
+          and an interaction term, give each claim a verdict by a rule fixed in advance, and write the critique note.
+        status: written
+        description: "Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note."
   chapter11_representation_geometry:
     number: 11
     title: "Chapter 11: Representation Geometry"
@@ -1144,7 +1157,7 @@ route:
   - stage: Research Practice I
     stops:
       - {section: "10.1", parts: 1-4, core: true, days: 1}
-      - {planned: "10.2", title: Replicate and Critique a Fresh Claim, core: true, days: 0.5}
+      - {section: "10.2", core: true, days: 0.5}
       - {planned: "10.3", title: "Micro-Lab ML01", days: 0.5}
   - stage: RL
     stops:
