@@ -70,8 +70,6 @@ STATIC_EXTENSION_ROOTS = (
     "scripts",
     "tests",
     "data/generated",
-    "chapter0_fundamentals/exercises/part6_fake_interpretability_results",
-    "chapter0_fundamentals/exercises/part6_fake_interpretability_results_practice",
     "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure",
     "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure_practice",
 )

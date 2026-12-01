@@ -12,7 +12,7 @@ see next to controls that should fail. Optional companions to Stanford's
 
 - **New to ARENA?** Start at the beginning of the original course, chapter 0.
 - **Done ARENA chapters 0–1?** Start at
-  [0.6 How to Know When an Interpretability Result Is Fake](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice.md).
+  [0.6 How to Know When an Interpretability Result Is Fake](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md).
 - The [study guide](mastery_hub/STUDY-GUIDE.md) shows the order of the extension lessons and how to
   work through one.
 - Download a fixed version from the [latest release](https://github.com/shinobiultra/ARENA_3.0_Extended/releases/latest).
@@ -59,7 +59,7 @@ A few lessons need more:
 
 | Chapter | Topic |
 | --- | --- |
-| [0.6](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice.md), [1.6](chapter1_transformer_interp/instructions/pages/40_%5B1.6%5D_Local_Frontier_ML_Infrastructure_Practice.md) | Spotting fake interpretability results; local ML infrastructure |
+| [0.6](chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake.md), [1.6](chapter1_transformer_interp/instructions/pages/40_%5B1.6%5D_Local_Frontier_ML_Infrastructure_Practice.md) | Spotting fake interpretability results; local ML infrastructure |
 | [5](chapter5_modern_architectures/instructions/pages) | Modern architectures |
 | [6](chapter6_sparse_feature_methods/instructions/pages) | Sparse feature methods |
 | [7](chapter7_activation_to_language/instructions/pages) | Activation to language |
