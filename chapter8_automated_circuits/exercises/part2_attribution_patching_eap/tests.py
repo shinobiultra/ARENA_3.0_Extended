@@ -5,6 +5,7 @@ hand-worked examples) rather than comparing against the solutions.
 """
 
 import contextlib
+import inspect
 import io
 from typing import Callable
 
@@ -12,13 +13,7 @@ import numpy as np
 import torch as t
 import transformer_lens.patching as tl_patching
 from scipy.stats import spearmanr
-from transformer_lens import HookedTransformer
-
-
-def _solutions():
-    import part2_attribution_patching_eap.solutions as solutions
-
-    return solutions
+from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
 def _retain_grads(model: HookedTransformer, tokens: t.Tensor, metric_fn: Callable, names: list[str]):
@@ -303,100 +298,349 @@ def test_receiver_gradients(receiver_gradients: Callable, model: HookedTransform
     print("All tests in `test_receiver_gradients` passed!")
 
 
-def test_eap_scores(eap_scores: Callable, sender_activations: Callable, receiver_gradients: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    scores = eap_scores(model, task, batch_size=len(task))
-    assert scores.shape == solutions.EDGE_MASK.shape, f"Expected shape (senders, receivers), got {tuple(scores.shape)}"
-    assert (scores.cpu()[~solutions.EDGE_MASK] == 0).all(), "Scores for non-edges should be zero (multiply by EDGE_MASK)"
-    chunked = eap_scores(model, task, batch_size=2)
-    t.testing.assert_close(chunked, scores, atol=1e-4, rtol=1e-3, msg="Scores should not depend on the batch size (check the 1/len(task) scaling)")
-    # Oracle for edges into the logits: delta . gradient at the final residual stream, from an independent backward pass
-    final = f"blocks.{model.cfg.n_layers - 1}.hook_resid_post"
-    metric_fn = lambda logits: task.metric(logits, task.answers).mean()
-    _, _, oracle = _retain_grads(model, task.clean_tokens, metric_fn, [final])
-    delta = sender_activations(model, task.corrupt_tokens) - sender_activations(model, task.clean_tokens)
-    expected = t.einsum("bpud,bpd->u", delta, oracle[final])
-    t.testing.assert_close(scores[:, -1], expected, atol=1e-4, rtol=1e-3, msg="Scores of edges into the logits are wrong")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Edge-level tests. They run your functions on a tiny hand-built transformer (2 layers, 2 heads, random weights in
+# float64) whose graph has 7 senders, 15 receivers and 44 edges, small enough to check every edge against an
+# independent oracle: a finite difference of the metric, a run that replaces a receiver's input with its corrupted
+# value, or arithmetic done by hand on the final residual stream. While a test runs, the graph constants your functions
+# read (N_LAYERS, N_HEADS, N_SENDERS, N_RECEIVERS, LOGITS_RECEIVER, EDGE_MASK) are swapped for the tiny graph's.
+# ---------------------------------------------------------------------------------------------------------------------
+
+TINY_LAYERS, TINY_HEADS = 2, 2
+
+
+def _tiny_senders(n_layers: int, n_heads: int) -> list[tuple[str, int]]:
+    senders = [("input", -1)]
+    for layer in range(n_layers):
+        senders += [("head", layer)] * n_heads + [("mlp", layer)]
+    return senders
+
+
+def _tiny_receivers(n_layers: int, n_heads: int) -> list[tuple[str, int, int | None]]:
+    receivers = []
+    for layer in range(n_layers):
+        receivers += [(kind, layer, head) for kind in "qkv" for head in range(n_heads)] + [("mlp", layer, None)]
+    return receivers + [("logits", n_layers - 1, None)]
+
+
+def _tiny_edge_mask(n_layers: int, n_heads: int) -> t.Tensor:
+    """Which sender writes before which receiver reads, from the definition in the lesson (a loop, not times)."""
+    senders, receivers = _tiny_senders(n_layers, n_heads), _tiny_receivers(n_layers, n_heads)
+    mask = t.zeros(len(senders), len(receivers), dtype=t.bool)
+    for u, (kind_u, layer_u) in enumerate(senders):
+        for v, (kind_v, layer_v, _) in enumerate(receivers):
+            if kind_v == "logits" or kind_u == "input":
+                mask[u, v] = True
+            elif kind_v in "qkv":  # a head reads before its own layer's heads write
+                mask[u, v] = layer_u < layer_v
+            else:  # an MLP reads after its own layer's heads, before its own output
+                mask[u, v] = layer_u < layer_v or (kind_u == "head" and layer_u == layer_v)
+    return mask
+
+
+def _receiver_hook(receiver: tuple[str, int, int | None], n_layers: int) -> tuple[str, int | None]:
+    kind, layer, head = receiver
+    if kind == "logits":
+        return f"blocks.{n_layers - 1}.hook_resid_post", None
+    if kind == "mlp":
+        return f"blocks.{layer}.hook_mlp_in", None
+    return f"blocks.{layer}.hook_{kind}_input", head
+
+
+def _tiny_model() -> HookedTransformer:
+    cfg = HookedTransformerConfig(
+        n_layers=TINY_LAYERS, d_model=16, n_heads=TINY_HEADS, d_head=8, d_mlp=32, n_ctx=8, d_vocab=24,
+        act_fn="gelu", normalization_type="LN", device="cpu", dtype=t.float64, seed=0,
+    )
+    model = HookedTransformer(cfg)
+    generator = t.Generator().manual_seed(0)
+    with t.no_grad():
+        for name, param in model.named_parameters():
+            noise = t.randn(param.shape, generator=generator, dtype=t.float64)
+            param.copy_(1 + 0.2 * noise if name.endswith(".w") else (0.5 if param.ndim > 1 else 0.2) * noise)
+    model.requires_grad_(False)
+    model.set_use_split_qkv_input(True)
+    model.set_use_hook_mlp_in(True)
+    return model
+
+
+@contextlib.contextmanager
+def _tiny_graph(fn: Callable):
+    """Yields (model, task, edge mask) for the tiny graph, with your function's graph constants swapped to match."""
+    namespace = inspect.unwrap(fn).__globals__  # unwrap @t.no_grad(), which hides the function's own globals
+    senders, receivers = _tiny_senders(TINY_LAYERS, TINY_HEADS), _tiny_receivers(TINY_LAYERS, TINY_HEADS)
+    mask = _tiny_edge_mask(TINY_LAYERS, TINY_HEADS)
+    tiny = dict(N_LAYERS=TINY_LAYERS, N_HEADS=TINY_HEADS, N_SENDERS=len(senders), N_RECEIVERS=len(receivers),
+                LOGITS_RECEIVER=len(receivers) - 1, EDGE_MASK=mask)
+    saved = {name: namespace[name] for name in tiny}
+    previous_dtype = t.get_default_dtype()
+    t.set_default_dtype(t.float64)
+    namespace.update(tiny)
+    try:
+        generator = t.Generator().manual_seed(1)
+        clean = t.randint(0, 24, (3, 6), generator=generator)
+        corrupt = (clean + t.randint(1, 24, (3, 6), generator=generator)) % 24
+        answers = t.randint(0, 24, (3, 2), generator=generator)
+        task = namespace["Task"](clean, corrupt, answers, _ioi_metric)
+        yield _tiny_model(), task, mask
+    finally:
+        namespace.update(saved)
+        t.set_default_dtype(previous_dtype)
+
+
+def _mean_metric(task, logits: t.Tensor) -> float:
+    return task.metric(logits, task.answers).mean().item()
+
+
+@t.no_grad()
+def _sender_outputs(model: HookedTransformer, tokens: t.Tensor) -> t.Tensor:
+    """(batch, pos, sender, d_model): input embeddings, each head's z @ W_O, each MLP's output."""
+    _, cache = model.run_with_cache(tokens)
+    outputs = [cache["hook_embed"] + cache["hook_pos_embed"]]
+    for layer in range(model.cfg.n_layers):
+        heads = t.einsum("bphd,hdm->bphm", cache[f"blocks.{layer}.attn.hook_z"], model.W_O[layer])
+        outputs += list(t.unbind(heads, dim=2)) + [cache[f"blocks.{layer}.hook_mlp_out"]]
+    return t.stack(outputs, dim=2)
+
+
+@t.no_grad()
+def _run_adding(model: HookedTransformer, tokens: t.Tensor, adds: list[tuple[int, t.Tensor]], embed: t.Tensor | None = None):
+    """Logits of a run in which receiver v's input gets `amount` added (to its own head only, for a head's q/k/v)."""
+    receivers = _tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)
+    hooks = []
+    for v, amount in adds:
+        name, head = _receiver_hook(receivers[v], model.cfg.n_layers)
+
+        def add(x, hook, head=head, amount=amount):
+            if head is None:
+                return x + amount
+            x = x.clone()
+            x[:, :, head] += amount
+            return x
+
+        hooks.append((name, add))
+    if embed is not None:
+        hooks.insert(0, ("hook_embed", lambda x, hook: embed))
+    return model.run_with_hooks(tokens, fwd_hooks=hooks)
+
+
+def _edge_slopes(model: HookedTransformer, task, embed: t.Tensor | None = None, eps: float = 1e-6) -> t.Tensor:
+    """For every edge: d(mean metric) / d(eps) when the receiver gets eps * (the sender's activation change)."""
+    delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
+    slopes = t.zeros(delta.shape[2], len(_tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)))
+    for u, v in _tiny_edge_mask(model.cfg.n_layers, model.cfg.n_heads).nonzero().tolist():
+        up = _mean_metric(task, _run_adding(model, task.clean_tokens, [(v, eps * delta[:, :, u])], embed))
+        down = _mean_metric(task, _run_adding(model, task.clean_tokens, [(v, -eps * delta[:, :, u])], embed))
+        slopes[u, v] = (up - down) / (2 * eps)
+    return slopes
+
+
+@t.no_grad()
+def _single_edge_effect(model: HookedTransformer, task, u: int, v: int) -> float:
+    delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
+    clean = _mean_metric(task, model(task.clean_tokens))
+    return _mean_metric(task, _run_adding(model, task.clean_tokens, [(v, delta[:, :, u])])) - clean
+
+
+@t.no_grad()
+def _metric_with_receivers_corrupted(model: HookedTransformer, task, receivers: list[int]) -> float:
+    """Mean metric when each listed receiver's whole input (every incoming edge) is its corrupted-run value."""
+    _, corrupt_cache = model.run_with_cache(task.corrupt_tokens)
+    all_receivers = _tiny_receivers(model.cfg.n_layers, model.cfg.n_heads)
+    hooks = []
+    for v in receivers:
+        name, head = _receiver_hook(all_receivers[v], model.cfg.n_layers)
+
+        def put(x, hook, name=name, head=head):
+            if head is None:
+                return corrupt_cache[name]
+            x = x.clone()
+            x[:, :, head] = corrupt_cache[name][:, :, head]
+            return x
+
+        hooks.append((name, put))
+    return _mean_metric(task, model.run_with_hooks(task.clean_tokens, fwd_hooks=hooks))
+
+
+@t.no_grad()
+def _metric_with_edge_pair_corrupted(model: HookedTransformer, task, kind: str) -> float:
+    """
+    Mean metric when exactly two edges are corrupted: the input embedding -> a layer-0 receiver (the head 0 query, or
+    MLP0), and that component's own output -> the logits. The sender's output in the run with the first edge corrupted
+    is neither clean nor corrupted, and the second edge must replace *that* output by the corrupted one.
+    """
+    n_layers, n_heads = model.cfg.n_layers, model.cfg.n_heads
+    receivers = _tiny_receivers(n_layers, n_heads)
+    first_receiver = receivers.index(("q", 0, 0)) if kind == "head" else receivers.index(("mlp", 0, None))
+    sender = 1 if kind == "head" else 1 + n_heads
+    delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
+    corrupt_output = _sender_outputs(model, task.corrupt_tokens)[:, :, sender]
+    final_name = f"blocks.{n_layers - 1}.hook_resid_post"
+    names = [final_name, "blocks.0.attn.hook_z", "blocks.0.hook_mlp_out"]
+    name, head = _receiver_hook(receivers[first_receiver], n_layers)
+    amount = delta[:, :, 0]
+
+    def add(x, hook):
+        if head is None:
+            return x + amount
+        x = x.clone()
+        x[:, :, head] += amount
+        return x
+
+    with model.hooks(fwd_hooks=[(name, add)]):
+        _, cache = model.run_with_cache(task.clean_tokens, names_filter=lambda n: n in names)
+    if kind == "head":
+        own_output = t.einsum("bpd,dm->bpm", cache["blocks.0.attn.hook_z"][:, :, 0], model.W_O[0][0])
+    else:
+        own_output = cache["blocks.0.hook_mlp_out"]
+    final = cache[final_name] - own_output + corrupt_output
+    return _mean_metric(task, model.unembed(model.ln_final(final)))
+
+
+def test_eap_scores(eap_scores: Callable):
+    with _tiny_graph(eap_scores) as (model, task, mask):
+        scores = eap_scores(model, task, batch_size=len(task))
+        assert scores.shape == mask.shape, f"Expected shape (senders, receivers) = {tuple(mask.shape)}, got {tuple(scores.shape)}"
+        assert (scores.cpu()[~mask] == 0).all(), "Scores for non-edges should be zero (multiply by EDGE_MASK)"
+        t.testing.assert_close(eap_scores(model, task, batch_size=1).cpu(), scores.cpu(), atol=1e-9, rtol=1e-9,
+                               msg="Scores should not depend on the batch size (check the 1/len(task) scaling)")
+        # EAP is the first-order estimate, so it is the slope of the metric as the receiver gets more of the change
+        t.testing.assert_close(scores.cpu(), _edge_slopes(model, task), atol=1e-6, rtol=1e-6,
+                               msg="Each score should be (activation change of the sender) . (gradient at the receiver, on the clean run)")
     print("All tests in `test_eap_scores` passed!")
 
 
-def test_patch_single_edges(patch_single_edges: Callable, sender_activations: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    logits_receiver = solutions.LOGITS_RECEIVER
-    edges = [(0, logits_receiver), (solutions.head_sender(9, 9), logits_receiver), (solutions.mlp_sender(0), logits_receiver)]
-    result = patch_single_edges(model, task, edges, batch_size=4)
-    assert result.shape == (3,), f"Expected one effect per edge, got shape {tuple(result.shape)}"
-    # Oracle: corrupting u -> logits adds delta_u to the final residual stream
-    _, cache = model.run_with_cache(task.clean_tokens)
-    final = cache[f"blocks.{model.cfg.n_layers - 1}.hook_resid_post"]
-    delta = sender_activations(model, task.corrupt_tokens) - sender_activations(model, task.clean_tokens)
-    with t.no_grad():
-        clean_value = task.metric(model.unembed(model.ln_final(final)), task.answers).mean()
-        for i, (u, _) in enumerate(edges):
-            expected = task.metric(model.unembed(model.ln_final(final + delta[:, :, u])), task.answers).mean() - clean_value
-            assert abs(result[i].item() - expected.item()) < 1e-3, f"Edge {i} into the logits: expected {expected.item():.4f}, got {result[i].item():.4f}"
-    # Head and MLP receivers, compared against the solution
-    edges = [(0, solutions.head_receiver(0, "k", 10)), (solutions.head_sender(5, 5), solutions.head_receiver(6, "q", 9)),
-             (solutions.head_sender(2, 2), solutions.mlp_receiver(4))]
-    t.testing.assert_close(patch_single_edges(model, task, edges, batch_size=4), solutions.patch_single_edges(model, task, edges), atol=1e-4, rtol=1e-3)
+def test_patch_single_edges(patch_single_edges: Callable):
+    with _tiny_graph(patch_single_edges) as (model, task, mask):
+        edges = [tuple(edge) for edge in mask.nonzero().tolist()]
+        result = patch_single_edges(model, task, edges, batch_size=2)
+        assert result.shape == (len(edges),), f"Expected one effect per edge, got shape {tuple(result.shape)}"
+        expected = t.tensor([_single_edge_effect(model, task, u, v) for u, v in edges])
+        t.testing.assert_close(result.cpu(), expected, atol=1e-8, rtol=1e-8,
+                               msg="Each effect should be the change in the mean metric when only that edge carries the corrupted activation")
+        # An oracle for the edges into the logits: add the sender's change to the final residual stream by hand
+        _, cache = model.run_with_cache(task.clean_tokens)
+        final = cache[f"blocks.{TINY_LAYERS - 1}.hook_resid_post"]
+        delta = _sender_outputs(model, task.corrupt_tokens) - _sender_outputs(model, task.clean_tokens)
+        clean_value = _mean_metric(task, model(task.clean_tokens))
+        for i, (u, v) in enumerate(edges):
+            if v == mask.shape[1] - 1:
+                by_hand = _mean_metric(task, model.unembed(model.ln_final(final + delta[:, :, u]))) - clean_value
+                assert abs(result[i].item() - by_hand) < 1e-8, f"Edge {u} -> logits: expected {by_hand:.6f}, got {result[i].item():.6f}"
+        # A head's query input is only that head's: the same sender into the two heads' queries must differ
+        into_heads = [i for i, (u, v) in enumerate(edges) if u == 0 and v in (0, 1)]
+        assert abs(result[into_heads[0]].item() - result[into_heads[1]].item()) > 1e-6, (
+            "Corrupting the input -> a0.0<q> edge and the input -> a0.1<q> edge should have different effects (patch only one head's slice)"
+        )
     print("All tests in `test_patch_single_edges` passed!")
 
 
-def test_run_with_circuit(run_with_circuit: Callable, patch_single_edges: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    mask = solutions.EDGE_MASK
-    with t.no_grad():
-        clean_value = task.metric(model(task.clean_tokens), task.answers).mean().item()
-        corrupt_value = task.metric(model(task.corrupt_tokens), task.answers).mean().item()
-    full = run_with_circuit(model, task, mask.clone(), batch_size=4)
-    assert abs(full - clean_value) < 1e-3, f"The full graph should give the clean metric {clean_value:.4f}, got {full:.4f}"
-    empty = run_with_circuit(model, task, t.zeros_like(mask), batch_size=4)
-    assert abs(empty - corrupt_value) < 1e-3, f"The empty circuit should give the corrupted metric {corrupt_value:.4f}, got {empty:.4f}"
-    edges = [(0, solutions.head_receiver(0, "q", 1)), (solutions.mlp_sender(0), solutions.mlp_receiver(3)), (solutions.head_sender(9, 9), solutions.LOGITS_RECEIVER)]
-    single = patch_single_edges(model, task, edges)
-    for (u, v), effect in zip(edges, single.tolist()):
-        circuit = mask.clone()
-        circuit[u, v] = False
-        value = run_with_circuit(model, task, circuit, batch_size=4)
-        assert abs(value - clean_value - effect) < 1e-3, (
-            f"Removing only edge {solutions.SENDER_NAMES[u]} -> {solutions.RECEIVER_NAMES[v]} should match single-edge patching "
-            f"({effect:+.4f}), got {value - clean_value:+.4f}"
-        )
+def test_run_with_circuit(run_with_circuit: Callable):
+    with _tiny_graph(run_with_circuit) as (model, task, mask):
+        n_layers, n_heads = TINY_LAYERS, TINY_HEADS
+        clean_value = _mean_metric(task, model(task.clean_tokens))
+        corrupt_value = _mean_metric(task, model(task.corrupt_tokens))
+        assert abs(clean_value - corrupt_value) > 0.1, "The tiny prompts should differ in the metric"
+        full = run_with_circuit(model, task, mask.clone(), batch_size=2)
+        assert abs(full - clean_value) < 1e-8, f"The full graph should give the clean metric {clean_value:.6f}, got {full:.6f}"
+        empty = run_with_circuit(model, task, t.zeros_like(mask), batch_size=2)
+        assert abs(empty - corrupt_value) < 1e-8, f"The empty circuit should give the corrupted metric {corrupt_value:.6f}, got {empty:.6f}"
+        # Removing one edge must match corrupting that edge on its own
+        for u, v in mask.nonzero().tolist():
+            circuit = mask.clone()
+            circuit[u, v] = False
+            value = run_with_circuit(model, task, circuit, batch_size=3)
+            expected = clean_value + _single_edge_effect(model, task, u, v)
+            assert abs(value - expected) < 1e-8, f"Removing only edge {u} -> {v}: expected {expected:.6f}, got {value:.6f}"
+        # Removing every edge into some receivers gives those receivers their corrupted-run input, whatever happens upstream
+        receivers = _tiny_receivers(n_layers, n_heads)
+        for removed in ([receivers.index(("mlp", 0, None)), receivers.index(("q", 1, 0))], [len(receivers) - 1], [receivers.index(("v", 1, 1)), receivers.index(("mlp", 1, None))]):
+            circuit = mask.clone()
+            circuit[:, removed] = False
+            value = run_with_circuit(model, task, circuit, batch_size=2)
+            expected = _metric_with_receivers_corrupted(model, task, removed)
+            assert abs(value - expected) < 1e-8, f"Without the edges into receivers {removed}: expected {expected:.6f}, got {value:.6f}"
+        # A sender whose own inputs were partly corrupted passes on an output that is neither clean nor corrupted
+        for kind, sender, first in [("mlp", 1 + n_heads, receivers.index(("mlp", 0, None))), ("head", 1, receivers.index(("q", 0, 0)))]:
+            circuit = mask.clone()
+            circuit[0, first] = False
+            circuit[sender, len(receivers) - 1] = False
+            value = run_with_circuit(model, task, circuit, batch_size=2)
+            expected = _metric_with_edge_pair_corrupted(model, task, kind)
+            assert abs(value - expected) < 1e-8, (
+                f"Corrupting input -> {kind} and then {kind} -> logits: expected {expected:.6f}, got {value:.6f}. "
+                "The second edge must replace the sender's output *in this run* by its corrupted output."
+            )
     print("All tests in `test_run_with_circuit` passed!")
 
 
-def test_faithfulness_curve(faithfulness_curve: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    n_edges = int(solutions.EDGE_MASK.sum())
-    scores = t.rand(*solutions.EDGE_MASK.shape, generator=t.Generator().manual_seed(0))
-    result = faithfulness_curve(model, task, scores, [n_edges, 50])
-    assert len(result) == 2, "Expected one faithfulness value per k"
-    assert abs(result[0] - 1.0) < 1e-3, f"Keeping every edge should give faithfulness 1, got {result[0]:.4f}"
-    expected = solutions.faithfulness_curve(model, task, scores, [50])[0]
-    assert abs(result[1] - expected) < 1e-3, f"Expected faithfulness {expected:.4f} for the top-50 circuit, got {result[1]:.4f}"
+def test_faithfulness_curve(faithfulness_curve: Callable):
+    with _tiny_graph(faithfulness_curve) as (model, task, mask):
+        clean_value = _mean_metric(task, model(task.clean_tokens))
+        corrupt_value = _mean_metric(task, model(task.corrupt_tokens))
+        n_edges = int(mask.sum())
+        scores = t.rand(*mask.shape, generator=t.Generator().manual_seed(0))
+        result = faithfulness_curve(model, task, scores, [0, n_edges])
+        assert len(result) == 2, "Expected one faithfulness value per k"
+        assert abs(result[0]) < 1e-8, f"The empty circuit should have faithfulness 0, got {result[0]:.6f}"
+        assert abs(result[1] - 1.0) < 1e-8, f"Keeping every edge should give faithfulness 1, got {result[1]:.6f}"
+        # A circuit chosen by the scores: everything except the edges into two receivers
+        receivers = _tiny_receivers(TINY_LAYERS, TINY_HEADS)
+        removed = [receivers.index(("mlp", 0, None)), receivers.index(("q", 1, 0))]
+        circuit = mask.clone()
+        circuit[:, removed] = False
+        # Signs differ so that only |score| picks the circuit: circuit edges are -1, the other edges +0.5
+        chosen = t.where(circuit, t.tensor(-1.0), t.tensor(0.5))
+        value = faithfulness_curve(model, task, chosen, [int(circuit.sum())])[0]
+        expected = (_metric_with_receivers_corrupted(model, task, removed) - corrupt_value) / (clean_value - corrupt_value)
+        assert abs(value - expected) < 1e-8, f"Expected faithfulness {expected:.6f} for that circuit, got {value:.6f}"
     print("All tests in `test_faithfulness_curve` passed!")
 
 
-def test_eap_ig_scores(eap_ig_scores: Callable, eap_scores: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    one_step = eap_ig_scores(model, task, n_steps=1, batch_size=len(task))
-    t.testing.assert_close(one_step, eap_scores(model, task, batch_size=len(task)), atol=1e-4, rtol=1e-3,
-                           msg="With one step (alpha = 0 only), EAP-IG should equal EAP")
-    three_steps = eap_ig_scores(model, task, n_steps=3, batch_size=3)
-    expected = solutions.eap_ig_scores(model, task, n_steps=3, batch_size=len(task))
-    t.testing.assert_close(three_steps, expected, atol=1e-4, rtol=1e-3, msg="Use alpha = k / n_steps for k = 0, ..., n_steps - 1")
+def test_eap_ig_scores(eap_ig_scores: Callable):
+    with _tiny_graph(eap_ig_scores) as (model, task, mask):
+        one_step = eap_ig_scores(model, task, n_steps=1, batch_size=len(task))
+        t.testing.assert_close(one_step.cpu(), _edge_slopes(model, task), atol=1e-6, rtol=1e-6,
+                               msg="With one step (alpha = 0 only), EAP-IG should equal EAP")
+        # Two steps use the clean embeddings and the halfway point, and average the two gradients
+        clean_embed, corrupt_embed = model.embed(task.clean_tokens), model.embed(task.corrupt_tokens)
+        halfway = clean_embed + 0.5 * (corrupt_embed - clean_embed)
+        expected = (_edge_slopes(model, task) + _edge_slopes(model, task, embed=halfway)) / 2
+        two_steps = eap_ig_scores(model, task, n_steps=2, batch_size=2)
+        t.testing.assert_close(two_steps.cpu(), expected, atol=1e-6, rtol=1e-6,
+                               msg="Use alpha = k / n_steps for k = 0, ..., n_steps - 1, on the clean prompts, and average the gradients")
+        # Completeness: the scores of the edges leaving the input add up to the change from clean to corrupted
+        clean_value = _mean_metric(task, model(task.clean_tokens))
+        corrupt_value = _mean_metric(task, model(task.corrupt_tokens))
+        total = eap_ig_scores(model, task, n_steps=200, batch_size=3)[0].sum().item()
+        assert abs(total - (corrupt_value - clean_value)) < 0.03 * abs(corrupt_value - clean_value), (
+            f"With many steps the input's edge scores should add up to M(corrupt) - M(clean) = {corrupt_value - clean_value:+.4f}, got {total:+.4f}"
+        )
     print("All tests in `test_eap_ig_scores` passed!")
 
 
-def test_joint_vs_individual(joint_vs_individual: Callable, model: HookedTransformer, task):
-    solutions = _solutions()
-    edge = (solutions.head_sender(9, 9), solutions.LOGITS_RECEIVER)
-    individual, joint = joint_vs_individual(model, task, [edge])
-    assert individual.shape == (1,), "Expected one individual effect per edge"
-    assert abs(individual.item() - joint) < 1e-3, "For a single edge, the joint and individual effects should be equal"
-    edges = [(0, solutions.head_receiver(0, qkv, 1)) for qkv in "qkv"]
-    individual, joint = joint_vs_individual(model, task, edges)
-    expected_individual, expected_joint = solutions.joint_vs_individual(model, task, edges)
-    t.testing.assert_close(individual, expected_individual, atol=1e-4, rtol=1e-3)
-    assert abs(joint - expected_joint) < 1e-3, f"Expected joint effect {expected_joint:.4f}, got {joint:.4f}"
+def test_joint_vs_individual(joint_vs_individual: Callable):
+    with _tiny_graph(joint_vs_individual) as (model, task, mask):
+        receivers = _tiny_receivers(TINY_LAYERS, TINY_HEADS)
+        logits = len(receivers) - 1
+        clean_value = _mean_metric(task, model(task.clean_tokens))
+        # One edge: joint and individual agree
+        individual, joint = joint_vs_individual(model, task, [(1, logits)], batch_size=2)
+        assert individual.shape == (1,), "Expected one individual effect per edge"
+        assert abs(individual.item() - joint) < 1e-8, "For a single edge, the joint and individual effects should be equal"
+        # Every edge into one MLP: together they give that MLP its whole corrupted input
+        mlp0 = receivers.index(("mlp", 0, None))
+        edges = [(u, mlp0) for u in range(mask.shape[0]) if mask[u, mlp0]]
+        individual, joint = joint_vs_individual(model, task, edges, batch_size=2)
+        t.testing.assert_close(individual.cpu(), t.tensor([_single_edge_effect(model, task, u, v) for u, v in edges]), atol=1e-8, rtol=1e-8)
+        expected = _metric_with_receivers_corrupted(model, task, [mlp0]) - clean_value
+        assert abs(joint - expected) < 1e-8, f"Corrupting every edge into MLP0 at once: expected {expected:+.6f}, got {joint:+.6f}"
+        assert abs(joint - individual.sum().item()) > 1e-4, "The tiny model's edges into MLP0 should interact (joint != sum of individual effects)"
+        # Two edges in a chain, where the second sender's output depends on the first edge
+        edges = [(0, mlp0), (1 + TINY_HEADS, logits)]
+        individual, joint = joint_vs_individual(model, task, edges, batch_size=3)
+        expected = _metric_with_edge_pair_corrupted(model, task, "mlp") - clean_value
+        assert abs(joint - expected) < 1e-8, f"Corrupting input -> MLP0 and MLP0 -> logits together: expected {expected:+.6f}, got {joint:+.6f}"
     print("All tests in `test_joint_vs_individual` passed!")

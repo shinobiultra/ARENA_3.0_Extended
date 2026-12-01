@@ -22,7 +22,7 @@ device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.i
 # Make sure exercises are in the path
 chapter = "chapter8_automated_circuits"
 section = "part2_attribution_patching_eap"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+root_dir = Path(__file__).resolve().parents[3]
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
@@ -624,7 +624,7 @@ def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Fl
 
 
 if MAIN:
-    tests.test_eap_scores(eap_scores, sender_activations, receiver_gradients, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_scores(eap_scores)
 
 # %%
 
@@ -687,7 +687,7 @@ def patch_single_edges(
 
 
 if MAIN:
-    tests.test_patch_single_edges(patch_single_edges, sender_activations, model, make_ioi_task(model, 6, seed=5))
+    tests.test_patch_single_edges(patch_single_edges)
 
 # %%
 
@@ -751,7 +751,7 @@ def run_with_circuit(
     model: HookedTransformer, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
 ) -> float:
     """Mean metric over the task when every edge outside `in_circuit` carries its corrupted value."""
-    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).float().to(model.cfg.device)
+    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).to(model.cfg.device, model.cfg.dtype)
     total = 0.0
     for chunk in task.chunks(batch_size):
         corrupt_out = sender_activations(model, chunk.corrupt_tokens)
@@ -794,7 +794,7 @@ def run_with_circuit(
 
 
 if MAIN:
-    tests.test_run_with_circuit(run_with_circuit, patch_single_edges, model, make_ioi_task(model, 6, seed=5))
+    tests.test_run_with_circuit(run_with_circuit)
 
 # %%
 
@@ -820,7 +820,7 @@ def faithfulness_curve(
 
 
 if MAIN:
-    tests.test_faithfulness_curve(faithfulness_curve, model, make_ioi_task(model, 6, seed=5))
+    tests.test_faithfulness_curve(faithfulness_curve)
 
 # %%
 
@@ -861,7 +861,7 @@ def eap_ig_scores(
 
 
 if MAIN:
-    tests.test_eap_ig_scores(eap_ig_scores, eap_scores, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_ig_scores(eap_ig_scores)
 
 # %%
 
@@ -936,7 +936,7 @@ def joint_vs_individual(
 
 
 if MAIN:
-    tests.test_joint_vs_individual(joint_vs_individual, model, make_ioi_task(model, 6, seed=5))
+    tests.test_joint_vs_individual(joint_vs_individual)
 
 # %%
 

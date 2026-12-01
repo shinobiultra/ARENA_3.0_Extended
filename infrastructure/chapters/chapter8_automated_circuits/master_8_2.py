@@ -202,7 +202,12 @@ device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.i
 # Make sure exercises are in the path
 chapter = "chapter8_automated_circuits"
 section = "part2_attribution_patching_eap"
+# FILTERS: ~python
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+# END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
@@ -2069,7 +2074,7 @@ def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Fl
 
 # HIDE
 if MAIN:
-    tests.test_eap_scores(eap_scores, sender_activations, receiver_gradients, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_scores(eap_scores)
 # END HIDE
 
 # ! CELL TYPE: code
@@ -2218,7 +2223,7 @@ def patch_single_edges(
 
 # HIDE
 if MAIN:
-    tests.test_patch_single_edges(patch_single_edges, sender_activations, model, make_ioi_task(model, 6, seed=5))
+    tests.test_patch_single_edges(patch_single_edges)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2496,7 +2501,7 @@ def run_with_circuit(
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).float().to(model.cfg.device)
+    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).to(model.cfg.device, model.cfg.dtype)
     total = 0.0
     for chunk in task.chunks(batch_size):
         corrupt_out = sender_activations(model, chunk.corrupt_tokens)
@@ -2541,7 +2546,7 @@ def run_with_circuit(
 
 # HIDE
 if MAIN:
-    tests.test_run_with_circuit(run_with_circuit, patch_single_edges, model, make_ioi_task(model, 6, seed=5))
+    tests.test_run_with_circuit(run_with_circuit)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2641,7 +2646,7 @@ def faithfulness_curve(
 
 # HIDE
 if MAIN:
-    tests.test_faithfulness_curve(faithfulness_curve, model, make_ioi_task(model, 6, seed=5))
+    tests.test_faithfulness_curve(faithfulness_curve)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2782,7 +2787,7 @@ def eap_ig_scores(
 
 # HIDE
 if MAIN:
-    tests.test_eap_ig_scores(eap_ig_scores, eap_scores, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_ig_scores(eap_ig_scores)
 # END HIDE
 
 # ! CELL TYPE: code
@@ -3015,7 +3020,7 @@ def joint_vs_individual(
 
 # HIDE
 if MAIN:
-    tests.test_joint_vs_individual(joint_vs_individual, model, make_ioi_task(model, 6, seed=5))
+    tests.test_joint_vs_individual(joint_vs_individual)
 # END HIDE
 
 # ! CELL TYPE: markdown
