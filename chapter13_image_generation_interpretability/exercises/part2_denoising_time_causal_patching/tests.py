@@ -416,19 +416,21 @@ def test_run_sd15_latent_trajectory(run_sd15_latent_trajectory: Callable):
     assert t.equal(patched.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "The cells outside the mask follow the recipient's own trajectory."
     assert t.equal(patch.donor, donor[1]), "Don't modify the donor."
 
-    random_patch = SD15Patch(step=1, kind="random", donor=donor[1] + t.randn(1, 4, 2, 2), mask=mask, seed=3)
+    two_cells = t.tensor([[True, True], [False, False]])
+    random_patch = SD15Patch(step=1, kind="random", donor=donor[1] + t.randn(1, 4, 2, 2), mask=two_cells, seed=3)
     _, randomised = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0, patch=random_patch)
     assert t.equal(randomised.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "A random patch also leaves the outside alone."
-    assert not t.equal(randomised.latents[-1][:, :, 0, 0], plain.latents[-1][:, :, 0, 0]), "A random patch changes the masked cell."
+    assert not t.equal(randomised.latents[-1][:, :, 0, 0], plain.latents[-1][:, :, 0, 0]), "A random patch changes the masked cells."
 
-    # A block patch replaces the block's output (here the marker is the noise) for one call only.
-    block_donor = t.full((2, 1, 2, 2), 7.0)
+    # A block patch replaces the block's output (here the marker is the noise) at every call from its step on.
+    block_donor = tuple(t.full((2, 1, 2, 2), 7.0) for _ in range(3))
     unet2 = StubUNet()
-    block_patch = SD15Patch(step=2, kind="block", donor=block_donor, mask=t.ones(2, 2, dtype=t.bool), block=unet2.mid_block)
+    block_patch = SD15Patch(step=1, kind="block", donor=block_donor, mask=t.ones(2, 2, dtype=t.bool), block=unet2.mid_block)
     blocked = run_sd15_latent_trajectory(unet2, StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), t.zeros(1, 4, 2, 2), num_inference_steps=3, guidance_scale=3.0, patch=block_patch)
     assert not unet2.mid_block._forward_hooks, "Remove the block hook after the call it patches."
-    assert t.equal(blocked.latents[1], plain.latents[1]) and t.equal(blocked.latents[2], plain.latents[2]), "Steps before the block patch are unchanged."
-    assert not t.equal(blocked.latents[3], plain.latents[3]), "The block patch changes the last step's update."
+    assert t.equal(blocked.latents[1], plain.latents[1]), "Steps before the block patch are unchanged."
+    assert t.equal(blocked.latents[2], t.full((1, 4, 2, 2), -4.0 - 7.0)), "A block patch at step 1 makes the UNet answer 7 (the donor's block output) at that call: -4 - 7."
+    assert t.equal(blocked.latents[3], t.full((1, 4, 2, 2), -4.0 - 14.0)), "...and it is held on every later call too (from step 1 on): -11 - 7."
 
     # Resuming from a cached state gives the same result as running from the start.
     resumed = run_sd15_latent_trajectory(

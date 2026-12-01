@@ -112,12 +112,13 @@ class SD15Patch:
 
     kind "latent": replace `mask`ed latent cells with `donor` (a latent [1, 4, 64, 64]), mixing in `mix` of it.
     kind "random": replace them with random values matching the donor's region (seed `seed`).
-    kind "block":  replace the masked cells of `block`'s output with `donor` (that block's output, [2, C, h, w]).
+    kind "block":  from `step` on, replace the masked cells of `block`'s output at every UNet call with `donor[call]`
+                   (`donor` holds that block's output at each call of the donor's run, each [2, C, h, w]).
     """
 
     step: int
     kind: str
-    donor: Tensor
+    donor: Any
     mask: Tensor
     mix: float = 1.0
     seed: int = 0
@@ -466,7 +467,7 @@ def run_sd_case(learner, pipe, clip, case: Case, plan: dict[str, tuple[int, ...]
             elif kind == "wrong_region":
                 patch = SD15Patch(step, "latent", donor.latents[step], shifted)
             else:
-                patch = SD15Patch(step, "block", recorded.outputs[kind][step], mask, block=BLOCKS[kind](unet))
+                patch = SD15Patch(step, "block", recorded.outputs[kind], mask, block=BLOCKS[kind](unet))
             jobs.append((kind, step, patch))
     images = [decode_latents(pipe, donor.latents[-1]), decode_latents(pipe, recipient.latents[-1])]
     for kind, step, patch in jobs:
@@ -491,3 +492,114 @@ def run_sd_case(learner, pipe, clip, case: Case, plan: dict[str, tuple[int, ...]
 def curve(results: list[CaseResult], kind: str, steps: tuple[int, ...], metric: str = "clip") -> np.ndarray:
     """Recovery of `kind` at each step, one row per case: [cases, steps]."""
     return np.array([[getattr(r, metric)[kind][s] for s in steps] for r in results])
+
+
+def run_wrong_time(learner, pipe, clip, case: Case, apply_step: int, donor_steps: tuple[int, ...], fraction: float = 0.5) -> tuple[float, dict[int, float]]:
+    """Patch at `apply_step` with the donor's latent from each of `donor_steps`. Returns the margin gap and CLIP recovery by donor step."""
+    device = pipe.device
+    unet, scheduler = pipe.unet, pipe.scheduler
+    start = initial_latents(pipe, case.seed, device)
+    donor = learner.run_sd15_latent_trajectory(unet, scheduler, encode_prompt(pipe, case.donor_prompt, device), start, num_inference_steps=SD_STEPS)
+    embeds = encode_prompt(pipe, case.recipient_prompt, device)
+    recipient = learner.run_sd15_latent_trajectory(unet, scheduler, embeds, start, num_inference_steps=SD_STEPS)
+    mask = learner.make_center_mask(64, 64, fraction=fraction, device=device)
+    images = [decode_latents(pipe, donor.latents[-1]), decode_latents(pipe, recipient.latents[-1])]
+    for j in donor_steps:
+        run = learner.run_sd15_latent_trajectory(unet, scheduler, embeds, recipient.latents[apply_step], num_inference_steps=SD_STEPS, patch=SD15Patch(apply_step, "latent", donor.latents[j], mask), first_step=apply_step)
+        images.append(decode_latents(pipe, run.latents[-1]))
+    margins = learner.clip_donor_margins(clip[0], clip[1], images, case.donor_text, case.recipient_text, device)
+    return float(margins[0] - margins[1]), {j: float(learner.calibrated_recovery(float(margins[1]), float(margins[0]), float(m))) for j, m in zip(donor_steps, margins[2:])}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Plots
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def to_image(x: Tensor) -> np.ndarray:
+    return ((x.detach().cpu().permute(1, 2, 0).clamp(-1, 1) + 1) / 2).numpy()
+
+
+def plot_toy_sweep(result: dict, layer_names: tuple[str, ...], title: str):
+    """Heat map of mean recovery by layer and step (left) and the controls at the best place (right)."""
+    recovery = result["recovery"].mean(-1).numpy()
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11, 3.4), gridspec_kw={"width_ratios": [1.2, 1]}, constrained_layout=True)
+    im = a.imshow(recovery, vmin=0, vmax=1, cmap="viridis", aspect="auto")
+    a.set_xticks(range(N_STEPS), [str(k) for k in range(1, N_STEPS + 1)])
+    a.set_yticks(range(len(layer_names)), layer_names)
+    a.set_xlabel("denoising call (1 = last, 8 = first)")
+    a.set_title(f"{title}: mean recovery")
+    fig.colorbar(im, ax=a)
+    names = ["target", *result["controls"]]
+    values = [result["recovery"][layer_names.index(result["best"][0]), result["best"][1] - 1].numpy(), *[v.numpy() for v in result["controls"].values()]]
+    means, lows, highs = zip(*[bootstrap_band(v[:, None]) for v in values])
+    means, lows, highs = [float(m[0]) for m in means], [float(x[0]) for x in lows], [float(x[0]) for x in highs]
+    b.barh(names, means, xerr=[np.array(means) - lows, np.array(highs) - means], color=["tab:green"] + ["tab:gray"] * (len(names) - 1))
+    b.invert_yaxis()
+    b.set_xlim(-0.2, 1.1)
+    b.set_xlabel(f"recovery at {result['best'][0]}, call {result['best'][1]} (95% bootstrap over pairs)")
+    b.set_title("target and controls")
+    plt.show()
+
+
+def plot_signature(planted: dict, unplanted: dict, sd: list[CaseResult], steps: tuple[int, ...], control_steps: tuple[int, ...]):
+    """Recovery against denoising step: the planted toy, the unplanted model and Stable Diffusion, controls on the same axes."""
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), constrained_layout=True)
+    for ax, result, names, title in ((axes[0], planted, PlantedDenoiser.layer_names, "planted toy"), (axes[1], unplanted, UnplantedDenoiser.layer_names, "unplanted model")):
+        x = np.arange(1, N_STEPS + 1)
+        for i, name in enumerate(names):
+            mean, low, high = bootstrap_band(result["recovery"][i].numpy().T)
+            ax.plot(x, mean, marker="o", label=name)
+            ax.fill_between(x, low, high, alpha=0.2)
+        layer, step = result["best"]
+        for k, (name, values) in enumerate(result["controls"].items()):
+            if name in ("unpatched", "pixel_copy"):
+                continue
+            mean, low, high = bootstrap_band(values.numpy()[:, None])
+            ax.errorbar([step + 0.12 * (k - 1.5)], mean, yerr=[mean - low, high - mean], fmt="s", color="k", capsize=3, label=f"control: {name}" if k < 4 else None)
+        ax.set_xlabel("denoising call (1 = last, 8 = first)")
+        ax.set_ylabel("recovery")
+        ax.set_title(f"{title} (best: {layer}, call {step})")
+        ax.legend(fontsize=7)
+    ax = axes[2]
+    for kind, colour in (("colour", "tab:red"), ("shape", "tab:blue")):
+        group = [r for r in sd if r.case.kind == kind]
+        for source, style in (("latent", "-"), ("mid", "--")):
+            mean, low, high = bootstrap_band(curve(group, source, steps))
+            ax.plot(steps, mean, style, color=colour, marker="o", ms=3, label=f"{kind} swap, {'latent' if source == 'latent' else 'mid block, held'}")
+            ax.fill_between(steps, low, high, color=colour, alpha=0.15)
+    for source, colour in (("random", "gray"), ("wrong_region", "k")):
+        mean, low, high = bootstrap_band(curve(sd, source, control_steps))
+        ax.errorbar(control_steps, mean, yerr=[mean - low, high - mean], color=colour, ls=":", marker="s", ms=3, capsize=2, label=f"control: {source.replace('_', ' ')} (all pairs)")
+    ax.axhline(0, color="k", lw=0.5)
+    ax.set_xlabel("denoising step index (0 = first, 19 = last)")
+    ax.set_ylabel("CLIP recovery")
+    ax.set_title("Stable Diffusion 1.5 (10 pairs x 2 seeds)")
+    ax.legend(fontsize=7)
+    plt.show()
+    return fig
+
+
+def plot_similarity(similarity: dict[str, np.ndarray]):
+    fig, ax = plt.subplots(figsize=(5.5, 3.6), constrained_layout=True)
+    for name, values in similarity.items():
+        ax.plot(range(1, len(values) + 1), values, marker="o", label=name)
+    ax.set_xlabel("gap between steps")
+    ax.set_ylabel("mean cosine similarity of the masked latent")
+    ax.set_title("how fast the latent changes")
+    ax.legend()
+    plt.show()
+
+
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.4), constrained_layout=True)
+    for ax, data, title in zip(axes, (q1, q2, q3, q4, q5), ("Q1 toy recovery", "Q2 best latent recovery", "Q3 recovery at step 3", "Q4 shape recovery by step", "Q5 best latent recovery")):
+        if isinstance(next(iter(data.values())), (list, np.ndarray)):
+            for name, values in data.items():
+                ax.plot(range(len(values)), values, marker="o", ms=3, label=name)
+            ax.legend(fontsize=7)
+        else:
+            ax.bar(list(data), list(data.values()))
+            ax.tick_params(axis="x", labelrotation=30)
+        ax.set_title(title)
+    plt.show()

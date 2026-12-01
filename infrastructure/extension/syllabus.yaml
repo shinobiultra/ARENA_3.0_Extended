@@ -684,10 +684,10 @@ chapters:
       - number: "13.2"
         title: Denoising-Time Causal Patching
         dir: part2_denoising_time_causal_patching
-        description: "Implement latent-state patches through a denoising trajectory, inspect the image grid and CLIP-margin recovery, and compare donor, random-state and late-step controls using the retained SD1.5 experiment."
-        sources: [chapter13_image_generation_interpretability/exercises/part2_denoising_time_causal_patching]
+        description: "Cache and patch activations through a denoising trajectory on a toy with a planted answer and on a model we train, then patch Stable Diffusion 1.5's latents and UNet blocks at every step on ten prompt pairs, against random, wrong-region and wrong-time controls."
+        sources: []
         requirements: [image.denoising_time_causal_patching]
-        prerequisites: ["13.1", "8.1"]
+        prerequisites: ["13.1", "1.4.1"]
       - number: "13.3"
         title: Concept Directions and Diffusion LoRA
         dir: part3_concept_directions_lora
