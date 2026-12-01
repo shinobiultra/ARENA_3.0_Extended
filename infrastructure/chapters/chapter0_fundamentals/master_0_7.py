@@ -1477,7 +1477,8 @@ t-SNE keeps most of each point's 10 nearest neighbours at all three perplexities
 r'''
 ## The section's figure
 
-Three of this section's results, each next to a control that should fail: the two lenses in both KL directions; GPT-2 against gzip on English and on random text; and the size t-SNE draws for cluster A next to cluster B, for clusters of different spread and for a control where both have the same spread.
+Three of this section's results, each next to a control that should fail: the two lenses in both KL directions;
+GPT-2 against gzip on English and on random text; and the size t-SNE draws for cluster A next to cluster B, for clusters of different spread and for a control where both have the same spread.
 '''
 
 # ! CELL TYPE: code
@@ -1524,7 +1525,8 @@ Left: lens B wins when you average under the lens (0.12 against 1.43) and loses 
 
 Middle: GPT-2 needs 1.06 bits per byte on English against gzip's 4.41, and on random hexadecimal text 4.11 against 4.65, close to the 4 bits that is the best any code can do. The model's advantage was structure, and it goes when the structure does.
 
-Right: in the data cluster A is 9.34 times wider than cluster B, and t-SNE at perplexity 30 draws them at 0.99. The control gives B the same spread as A. The data's ratio is then 0.93 and the map's 0.98. The map's ratio sits near 1 whether or not the true sizes differ, so you can't read a size off a t-SNE picture.
+Right: in the data cluster A is 9.34 times wider than cluster B, and t-SNE at perplexity 30 draws them at 0.99. The control gives B the same spread as A. The data's ratio is then 0.93 and the map's 0.98.
+The map's ratio sits near 1 whether or not the true sizes differ, so you can't read a size off a t-SNE picture.
 </details>
 '''
 
@@ -1576,7 +1578,8 @@ perplexity  50: radius A/B = 1.00, median sigma per cluster [0.748, 0.073, 0.733
 
 At perplexities 5, 10 and 50 the radius ratio stays between 1.00 and 1.12, against 9.34 in the data. Perplexity 10 lets a little of the difference through, and nothing like the real ratio.
 
-The widths show why. Each cluster's median $\sigma$ grows with the perplexity (A's goes from 0.18 to 0.75), but A's $\sigma$ stays about ten times B's at all three settings, which is exactly the ratio of their spreads. The per-point scale keeps pace with each cluster's own scale, so every point still sees about the same number of neighbours however spread out its cluster is. The map shown is for perplexity 50.
+The widths show why. Each cluster's median $\sigma$ grows with the perplexity (A's goes from 0.18 to 0.75), but A's $\sigma$ stays about ten times B's at all three settings, which is exactly the ratio of their spreads.
+The per-point scale keeps pace with each cluster's own scale, so every point still sees about the same number of neighbours however spread out its cluster is. The map shown is for perplexity 50.
 </details>
 '''
 
@@ -1670,7 +1673,8 @@ On every seed the probe gets every training example right, and sits at chance on
 r'''
 ## A line through three points, by hand
 
-Take three points: $(0, 1)$, $(1, 3)$ and $(2, 2)$. A line $\hat y = a + b x$ can't pass through all three. Least squares picks the line whose vertical misses are, in total, as small as possible. The slope is the covariance of $x$ and $y$ divided by the variance of $x$, which is $1/2 = 0.5$ here, and the line passes through the point of means, $(1, 2)$. Let's compute it, and look at what's left over.
+Take three points: $(0, 1)$, $(1, 3)$ and $(2, 2)$. A line $\hat y = a + b x$ can't pass through all three. Least squares picks the line whose vertical misses are, in total, as small as possible.
+The slope is the covariance of $x$ and $y$ divided by the variance of $x$, which is $1/2 = 0.5$ here, and the line passes through the point of means, $(1, 2)$. Let's compute it, and look at what's left over.
 '''
 
 # ! CELL TYPE: code
@@ -1700,9 +1704,12 @@ residual dot the all-ones column: 0.00   residual dot x: 0.00</pre>
 
 </details>
 
-Look at the residual: $(-0.5, 1, -0.5)$. It is perpendicular to both columns the line is built from, the column of ones (it sums to zero) and the column of $x$ values. That is the whole idea. **Think of the three $y$ values as one vector in three dimensions.** The columns $(1, 1, 1)$ and $(0, 1, 2)$ span a flat sheet inside that space, which is everything a line can express. Least squares is the **projection of $y$ onto that sheet**: the fitted values are the point on the sheet nearest to $y$, and what's left over points straight out of it.
+Look at the residual: $(-0.5, 1, -0.5)$. It is perpendicular to both columns the line is built from, the column of ones (it sums to zero) and the column of $x$ values. That is the whole idea.
+**Think of the three $y$ values as one vector in three dimensions.** The columns $(1, 1, 1)$ and $(0, 1, 2)$ span a flat sheet inside that space, which is everything a line can express.
+Least squares is the **projection of $y$ onto that sheet**: the fitted values are the point on the sheet nearest to $y$, and what's left over points straight out of it.
 
-Now the probe's trick. A sheet spanned by $d$ columns inside a space of $n$ examples fills the whole space once $d \geq n$ (for generic features). Then $y$ is already on the sheet, the projection is $y$ itself, and the residual is zero for *any* labels, coin flips included. That's memorisation, and it is geometry, not a bug in the probe.
+Now the probe's trick. A sheet spanned by $d$ columns inside a space of $n$ examples fills the whole space once $d \geq n$ (for generic features).
+Then $y$ is already on the sheet, the projection is $y$ itself, and the residual is zero for *any* labels, coin flips included. That's memorisation, and it is geometry, not a bug in the probe.
 '''
 
 # ! CELL TYPE: markdown
@@ -1741,7 +1748,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `ridge_fit(X, y, lam)`. It takes features of shape `(n, d)`, targets of shape `(n,)` and a penalty, and returns the weights (shape `(d,)`) and the intercept (a scalar), with the intercept **outside the penalty**. The test compares against scikit-learn's `Ridge`, against ordinary least squares at $\lambda = 0$, and checks what the intercept does when the penalty is enormous.
+Implement `ridge_fit(X, y, lam)`. It takes features of shape `(n, d)`, targets of shape `(n,)` and a penalty, and returns the weights (shape `(d,)`) and the intercept (a scalar), with the intercept **outside the penalty**.
+The test compares against scikit-learn's `Ridge`, against ordinary least squares at $\lambda = 0$, and checks what the intercept does when the penalty is enormous.
 '''
 
 # ! CELL TYPE: code
@@ -1838,9 +1846,12 @@ r'''
 
 Look at the weight-norm column first. It falls by four orders of magnitude, from 0.94 to 0.0001, so the penalty does exactly what it says to the weights. The accuracies barely notice.
 
-On real labels the training accuracy goes from 1.00 to 0.97 and the held-out accuracy stays between 0.63 and 0.65 throughout. The penalty didn't help it. On shuffled labels the training accuracy goes only from 1.00 to 0.91, while the held-out accuracy stays at chance (0.50 to 0.53). Even a penalty a hundred million times larger than the first leaves the probe fitting 91 of every 100 coin flips.
+On real labels the training accuracy goes from 1.00 to 0.97 and the held-out accuracy stays between 0.63 and 0.65 throughout. The penalty didn't help it.
+On shuffled labels the training accuracy goes only from 1.00 to 0.91, while the held-out accuracy stays at chance (0.50 to 0.53). Even a penalty a hundred million times larger than the first leaves the probe fitting 91 of every 100 coin flips.
 
-Accuracy looks only at the sign of $Xw + b$, and shrinking $w$ shrinks every prediction without flipping many signs. As $\lambda$ grows, $w$ settles on the direction $X_c^\top y_c$, which still lines each example up with its own label when there are more features than examples. **A penalty changes how long the weights are. It does not change how many labelings the features can express.** So a ridge penalty, however large, is no cure for a probe with too many features, and the shuffled-label control is how you find out.
+Accuracy looks only at the sign of $Xw + b$, and shrinking $w$ shrinks every prediction without flipping many signs.
+As $\lambda$ grows, $w$ settles on the direction $X_c^\top y_c$, which still lines each example up with its own label when there are more features than examples. **A penalty changes how long the weights are.
+It does not change how many labelings the features can express.** So a ridge penalty, however large, is no cure for a probe with too many features, and the shuffled-label control is how you find out.
 </details>
 '''
 
@@ -1851,7 +1862,8 @@ Accuracy looks only at the sign of $Xw + b$, and shrinking $w$ shrinks every pre
 r'''
 ## What does stop it: more examples than features
 
-If a penalty doesn't stop the probe, what does? The sheet spanned by the features has to be much smaller than the space of examples, so we need many more examples than features. Fix 150 features and a mild penalty, and raise the number of training examples. This is also the control for the whole part: **the shuffled-label probe's held-out accuracy is the chance level every real result has to beat.**
+If a penalty doesn't stop the probe, what does? The sheet spanned by the features has to be much smaller than the space of examples, so we need many more examples than features. Fix 150 features and a mild penalty, and raise the number of training examples.
+This is also the control for the whole part: **the shuffled-label probe's held-out accuracy is the chance level every real result has to beat.**
 '''
 
 # ! CELL TYPE: code
@@ -1896,9 +1908,12 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Follow the red solid line, the training accuracy on shuffled labels. It is 1.00 at 25, 50 and 100 examples, then falls to 0.76, 0.67 and 0.62 as the examples outgrow the 150 features. The red dashed line, the same probe on new examples, stays at chance (0.48 to 0.52) throughout. That dashed line is the control: it says what a held-out number is worth when the probe has found nothing.
+Follow the red solid line, the training accuracy on shuffled labels. It is 1.00 at 25, 50 and 100 examples, then falls to 0.76, 0.67 and 0.62 as the examples outgrow the 150 features.
+The red dashed line, the same probe on new examples, stays at chance (0.48 to 0.52) throughout. That dashed line is the control: it says what a held-out number is worth when the probe has found nothing.
 
-With real labels the training accuracy falls a little (1.00 to 0.92) and the held-out accuracy climbs from 0.58 to 0.87: the probe stops memorising and starts to use the ten features that carry the label. A real result is the gap between the teal lines closing, with the control sitting at 0.5. At 100 examples, the real probe's held-out 0.64 is 13 points above its control (0.51), and that gap is the evidence, not the 1.00 on the training set. Going from 100 to 1,600 examples took the held-out accuracy from 0.64 to 0.87. A ridge penalty did nothing comparable.
+With real labels the training accuracy falls a little (1.00 to 0.92) and the held-out accuracy climbs from 0.58 to 0.87: the probe stops memorising and starts to use the ten features that carry the label.
+A real result is the gap between the teal lines closing, with the control sitting at 0.5. At 100 examples, the real probe's held-out 0.64 is 13 points above its control (0.51), and that gap is the evidence, not the 1.00 on the training set.
+Going from 100 to 1,600 examples took the held-out accuracy from 0.64 to 0.87. A ridge penalty did nothing comparable.
 </details>
 
 On a real model, [1.3.1] Linear Probes fits probes of exactly this kind to a transformer's activations. Run the same control there: fit the probe on shuffled labels, with the same features and the same number of examples, and report the real probe's held-out accuracy next to it.
@@ -1913,7 +1928,8 @@ r'''
 
 - Least squares is the projection of the labels onto what the features can express. When the number of features reaches the number of examples, the features can express anything, so the probe fits any labels, shuffled ones included.
 - Ridge adds a price on weight length, $\lambda \|w\|^2$, with the intercept left out. In closed form, centre the data, solve $(X_c^\top X_c + \lambda I) w = X_c^\top y_c$ and set $b = \bar y - \bar x \cdot w$.
-- A penalty shrinks the weights, but it doesn't shrink what the features can memorise. With 150 features and 100 examples, a penalty a hundred million times larger left shuffled-label training accuracy at 0.91. What stops memorising is many more examples than features, and the shuffled-label control tells you whether it has.
+- A penalty shrinks the weights, but it doesn't shrink what the features can memorise. With 150 features and 100 examples, a penalty a hundred million times larger left shuffled-label training accuracy at 0.91.
+  What stops memorising is many more examples than features, and the shuffled-label control tells you whether it has.
 - A probe's training accuracy is not evidence. Report its held-out accuracy beside the held-out accuracy of the same probe on shuffled labels.
 '''
 
@@ -1992,7 +2008,9 @@ Which do you report? The best (the one a paper would show), the first, or the av
 r'''
 ## The bootstrap, by hand
 
-You have one sample, and you want to know how much a statistic computed from it (its mean, say) would wobble if you could draw a new sample from the same source. You can't draw a new one. But the sample is the best picture of the source you have, so **pretend the sample is the population and redo the study**: draw $n$ values *with replacement* from your $n$ values, compute the statistic, and repeat many times. The spread of the statistic across those resamples is your estimate of its wobble.
+You have one sample, and you want to know how much a statistic computed from it (its mean, say) would wobble if you could draw a new sample from the same source. You can't draw a new one.
+But the sample is the best picture of the source you have, so **pretend the sample is the population and redo the study**: draw $n$ values *with replacement* from your $n$ values, compute the statistic, and repeat many times.
+The spread of the statistic across those resamples is your estimate of its wobble.
 
 Take the sample $(3, 5, 8, 9, 14)$, with mean 7.8. Three resamples, each of five values drawn with replacement:
 '''
@@ -2021,7 +2039,8 @@ resample [ 8.  9.  9. 14. 14.]  mean 10.8</pre>
 
 </details>
 
-Values repeat and others drop out, which is what makes each resample a different, plausible sample. Do it thousands of times and take the middle 95% of the statistics: the **percentile interval**. The resamples must be drawn with replacement. Without replacement, every resample would just be the same five numbers in a different order, and the mean would never move.
+Values repeat and others drop out, which is what makes each resample a different, plausible sample. Do it thousands of times and take the middle 95% of the statistics: the **percentile interval**. The resamples must be drawn with replacement.
+Without replacement, every resample would just be the same five numbers in a different order, and the mean would never move.
 '''
 
 # ! CELL TYPE: markdown
@@ -2040,7 +2059,8 @@ r'''
 
 Implement `bootstrap_ci(x, stat, n_boot, alpha, rng)`. Draw `n_boot` resamples of `x` with replacement, apply `stat` to each, and return the `alpha / 2` and `1 - alpha / 2` quantiles of the results, as a pair `(low, high)`.
 
-`stat` takes an array of resamples with shape `(n_boot, n)` and returns one number per resample, shape `(n_boot,)`: for the mean, `lambda a: a.mean(-1)`. Draw the resamples as one block of indices from `rng` (a NumPy `Generator`). The test checks the interval's width on a small sample, and a simulation checks that a 95% interval covers the true mean about 95% of the time.
+`stat` takes an array of resamples with shape `(n_boot, n)` and returns one number per resample, shape `(n_boot,)`: for the mean, `lambda a: a.mean(-1)`. Draw the resamples as one block of indices from `rng` (a NumPy `Generator`).
+The test checks the interval's width on a small sample, and a simulation checks that a 95% interval covers the true mean about 95% of the time.
 '''
 
 # ! CELL TYPE: code
@@ -2128,7 +2148,9 @@ the five splits from before: min 0.69, max 0.80; single splits over all 40: min 
 
 Over 40 splits the probe's mean held-out accuracy is 0.722, with a 95% interval of (0.708, 0.736). So the number to report is "0.72, 95% interval 0.71 to 0.74", not the best split.
 
-Two different things are on the page. The interval is for the *mean*, so it is narrow, about 0.014 either side. A *single* split ranges from 0.62 to 0.81 over the 40, and your five splits ranged from 0.69 to 0.80: that is how far one lucky or unlucky run can sit from the mean. One caution. All 40 splits reuse the same 160 examples, so the interval says nothing about a fresh dataset of the same kind. For that you would bootstrap over examples, or collect more.
+Two different things are on the page. The interval is for the *mean*, so it is narrow, about 0.014 either side.
+A *single* split ranges from 0.62 to 0.81 over the 40, and your five splits ranged from 0.69 to 0.80: that is how far one lucky or unlucky run can sit from the mean. One caution.
+All 40 splits reuse the same 160 examples, so the interval says nothing about a fresh dataset of the same kind. For that you would bootstrap over examples, or collect more.
 </details>
 '''
 
@@ -2139,7 +2161,8 @@ Two different things are on the page. The interval is for the *mean*, so it is n
 r'''
 ## Does the interval do what it says?
 
-A "95% interval" is a promise about a procedure: run it on many fresh samples, and about 95% of the intervals should contain the true value. We can check, because we can draw as many fresh samples as we like from a source whose mean we know. The same loop is the control for your resampling: a version that resamples without replacement should fail it.
+A "95% interval" is a promise about a procedure: run it on many fresh samples, and about 95% of the intervals should contain the true value. We can check, because we can draw as many fresh samples as we like from a source whose mean we know.
+The same loop is the control for your resampling: a version that resamples without replacement should fail it.
 '''
 
 # ! CELL TYPE: code
@@ -2184,7 +2207,8 @@ resampling without replacement (control): 0.0%</pre>
 
 The bootstrap interval contained the true mean in 94.0% of the 1,000 simulated samples, close to the 95% it promises. (A reading of 94.0% from 1,000 simulations has a standard error of about 0.75 points: see the next section.)
 
-The control, where each resample is the same 50 values in a different order, never contains it (0.0%). Its interval collapses to a single point at the sample mean, and that point is almost never exactly the true mean. This is the check behind the test in the exercise, and it's the check to repeat whenever you write a new interval procedure.
+The control, where each resample is the same 50 values in a different order, never contains it (0.0%). Its interval collapses to a single point at the sample mean, and that point is almost never exactly the true mean.
+This is the check behind the test in the exercise, and it's the check to repeat whenever you write a new interval procedure.
 </details>
 '''
 
@@ -2201,7 +2225,8 @@ $$
 \text{SE} = \sqrt{\frac{p(1-p)}{N}}.
 $$
 
-For the coverage above, with $p \approx 0.94$ and $N = 1000$ simulations, SE $= \sqrt{0.94 \times 0.06 / 1000} = 0.0075$: a reading of 93.5% and one of 95% are the same result. To halve the standard error you need four times the simulations. Keep this in your pocket: before you read anything into a difference between two simulated numbers, compare it with their standard error.
+For the coverage above, with $p \approx 0.94$ and $N = 1000$ simulations, SE $= \sqrt{0.94 \times 0.06 / 1000} = 0.0075$: a reading of 93.5% and one of 95% are the same result. To halve the standard error you need four times the simulations.
+Keep this in your pocket: before you read anything into a difference between two simulated numbers, compare it with their standard error.
 '''
 
 # ! CELL TYPE: markdown
@@ -2245,7 +2270,8 @@ splits with |gap| &gt;= 4: 2, so p = 0.10</pre>
 
 </details>
 
-Only the observed split and its mirror image (the two groups swapped) are that extreme, so $p = 2/20 = 0.10$. The observed split is itself one of the 20, which is why the smallest possible p-value is $1/20$, never zero. With more data there are far too many splits to list, so we draw `n_perm` random ones. The estimate is then
+Only the observed split and its mirror image (the two groups swapped) are that extreme, so $p = 2/20 = 0.10$. The observed split is itself one of the 20, which is why the smallest possible p-value is $1/20$, never zero.
+With more data there are far too many splits to list, so we draw `n_perm` random ones. The estimate is then
 
 $$
 p = \frac{1 + \#\{\text{shuffles at least as extreme as the observed}\}}{n_{\text{perm}} + 1}.
@@ -2268,7 +2294,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `permutation_p_value(x, y, stat, n_perm, rng)`, a two-sided test. `stat(a, b)` takes two arrays and returns a number, such as the difference in means. Pool `x` and `y`, shuffle the pooled values `n_perm` times, split each shuffle into a group the size of `x` and a group the size of `y`, and count the shuffles whose statistic has an absolute value at least as large as the observed one. Return the p-value with the $+1$ correction above.
+Implement `permutation_p_value(x, y, stat, n_perm, rng)`, a two-sided test. `stat(a, b)` takes two arrays and returns a number, such as the difference in means.
+Pool `x` and `y`, shuffle the pooled values `n_perm` times, split each shuffle into a group the size of `x` and a group the size of `y`, and count the shuffles whose statistic has an absolute value at least as large as the observed one.
+Return the p-value with the $+1$ correction above.
 '''
 
 # ! CELL TYPE: code
@@ -2321,7 +2349,8 @@ You've left out the $+1$. A shuffle can't beat a perfectly separated effect, so 
 r'''
 ## A control that should fail: independent data
 
-Does the test do what a p-value should? Under no effect the p-values should be spread evenly between 0 and 1, so only 5% of them fall below 0.05. Under a real effect they should pile up near 0. We run the test on 300 experiments of each kind, with 15 values per group, and the planted effect is a shift of one standard deviation.
+Does the test do what a p-value should? Under no effect the p-values should be spread evenly between 0 and 1, so only 5% of them fall below 0.05. Under a real effect they should pile up near 0.
+We run the test on 300 experiments of each kind, with 15 values per group, and the planted effect is a shift of one standard deviation.
 '''
 
 # ! CELL TYPE: code
@@ -2360,9 +2389,12 @@ planted effect (one standard deviation): 73.3% at or below 0.05</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With no effect, 4.7% of the p-values come out at or below 0.05 and the histogram is flat. That's the definition of a p-value working: it's uniform when the null is true, so the chance of a "significant" result is the level you chose (4.7% of 300 is within a standard error of 5%). The smallest p-value is 0.010, and with 199 shuffles and the $+1$ correction the smallest possible one is $1/200 = 0.005$.
+With no effect, 4.7% of the p-values come out at or below 0.05 and the histogram is flat.
+That's the definition of a p-value working: it's uniform when the null is true, so the chance of a "significant" result is the level you chose (4.7% of 300 is within a standard error of 5%).
+The smallest p-value is 0.010, and with 199 shuffles and the $+1$ correction the smallest possible one is $1/200 = 0.005$.
 
-With a planted shift of one standard deviation and 15 values per group, 73.3% of the p-values are at or below 0.05, and the histogram piles up near 0. About one time in four this test misses an effect of that size. That isn't a bug: it is the test's power at this sample size, and a p-value above 0.05 doesn't show there is no effect.
+With a planted shift of one standard deviation and 15 values per group, 73.3% of the p-values are at or below 0.05, and the histogram piles up near 0. About one time in four this test misses an effect of that size.
+That isn't a bug: it is the test's power at this sample size, and a p-value above 0.05 doesn't show there is no effect.
 </details>
 '''
 
@@ -2371,7 +2403,8 @@ With a planted shift of one standard deviation and 15 values per group, 73.3% of
 # ! TAGS: []
 
 r'''
-Back to Monte Carlo error: a permutation p-value is a proportion of $n_{\text{perm}}$ random shuffles, so it has a standard error too. Take one two-group comparison and estimate its p-value 20 times each with 99, 999 and 9,999 shuffles (a different random generator each time). The spread between repeats should follow $\sqrt{p(1-p)/N}$ with $N = n_{\text{perm}}$.
+Back to Monte Carlo error: a permutation p-value is a proportion of $n_{\text{perm}}$ random shuffles, so it has a standard error too.
+Take one two-group comparison and estimate its p-value 20 times each with 99, 999 and 9,999 shuffles (a different random generator each time). The spread between repeats should follow $\sqrt{p(1-p)/N}$ with $N = n_{\text{perm}}$.
 '''
 
 # ! CELL TYPE: code
@@ -2403,9 +2436,11 @@ r'''
 
 </details>
 
-With 99 shuffles the estimates scatter by 0.036 around their mean, against 0.039 from the formula; with 999 by 0.012 (formula 0.012); with 9,999 by 0.004 (formula 0.004). Ten times the shuffles buys an error $\sqrt{10} \approx 3.2$ times smaller. The mean stays near 0.18 throughout, so the estimates are unbiased, just noisy.
+With 99 shuffles the estimates scatter by 0.036 around their mean, against 0.039 from the formula; with 999 by 0.012 (formula 0.012); with 9,999 by 0.004 (formula 0.004). Ten times the shuffles buys an error $\sqrt{10} \approx 3.2$ times smaller.
+The mean stays near 0.18 throughout, so the estimates are unbiased, just noisy.
 
-This comparison has a p-value of about 0.18. With 99 shuffles, two standard errors either side of that is 0.11 to 0.26, so the estimate could easily land anywhere in that range. That's harmless when you only care that p is not small, and not good enough when the decision turns on whether p is above or below 0.05. Choose `n_perm` so that the standard error is small next to the margin you're deciding on.
+This comparison has a p-value of about 0.18. With 99 shuffles, two standard errors either side of that is 0.11 to 0.26, so the estimate could easily land anywhere in that range.
+That's harmless when you only care that p is not small, and not good enough when the decision turns on whether p is above or below 0.05. Choose `n_perm` so that the standard error is small next to the margin you're deciding on.
 '''
 
 # ! CELL TYPE: markdown
@@ -2443,7 +2478,8 @@ Bonferroni threshold 0.05 / 20 = 0.0025: 0 significant</pre>
 
 </details>
 
-That is one experiment. To see the pattern, repeat the whole thing 2,000 times (with a fast two-sample t-test in place of the permutation test, which gives p-values that agree closely for Normal data) and count the discoveries each time, with and without the **Bonferroni correction**: call a result significant only if its p-value is below $\alpha / m$, the level divided by the number of tests.
+That is one experiment.
+To see the pattern, repeat the whole thing 2,000 times (with a fast two-sample t-test in place of the permutation test, which gives p-values that agree closely for Normal data) and count the discoveries each time, with and without the **Bonferroni correction**: call a result significant only if its p-value is below $\alpha / m$, the level divided by the number of tests.
 '''
 
 # ! CELL TYPE: code
@@ -2487,7 +2523,9 @@ Bonferroni, p &lt; 0.05 / 20    mean discoveries 0.05; at least one in 5.1% of e
 
 In the single experiment, 1 of the 20 null metrics came out "significant" (the smallest p-value was 0.012), and none survived the Bonferroni threshold.
 
-Over 2,000 repeated experiments the uncorrected rule produces one discovery per experiment on average ($20 \times 0.05$) and at least one in 64.4% of them, close to $1 - 0.95^{20} = 0.642$. With Bonferroni the average falls to 0.05 and "at least one false discovery" to 5.1%, which is the 5% we wanted. The price is power: a real effect now has to clear 0.0025, so smaller ones drop out. When you scan many layers, heads, features or prompts, count how many you tried and say so.
+Over 2,000 repeated experiments the uncorrected rule produces one discovery per experiment on average ($20 \times 0.05$) and at least one in 64.4% of them, close to $1 - 0.95^{20} = 0.642$.
+With Bonferroni the average falls to 0.05 and "at least one false discovery" to 5.1%, which is the 5% we wanted. The price is power: a real effect now has to clear 0.0025, so smaller ones drop out.
+When you scan many layers, heads, features or prompts, count how many you tried and say so.
 </details>
 '''
 
@@ -2519,7 +2557,8 @@ r'''
 r'''
 You've run every tool in this section on a small case: a forecaster, a noise matrix, three clusters, a probe on shuffled labels, a bootstrap interval. We changed one thing in five of those runs and haven't shown you the results. Before you see them, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a tool, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this section, because it shows you which part of your picture of a tool is off.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a tool, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this section, because it shows you which part of your picture of a tool is off.
 
 **How it works.**
 
@@ -2698,7 +2737,10 @@ r'''
 
 The forward KL is $D_{KL}(P \| Q) = 0.144$ and the reverse KL is $D_{KL}(Q \| P) = 0.071$. **Answer: forward.** The per-outcome terms are in the output above.
 
-**The mental model.** From Part 1: the first argument decides whose behaviour you average over. The forward KL averages over the world, $P$. It rains on 10% of days and this forecaster called that a 1% event, so the rainy days cost $0.1 \log(0.1 / 0.01) = 0.230$ nats, and the sunny days only give back $-0.086$. The reverse KL averages over the forecaster's own beliefs, $Q$, and this forecaster almost never expects rain, so the rain term is small ($-0.023$) and the sunny days contribute $+0.094$. A forecaster who is too sure about the common outcome is punished by the average over the world and spared by the average over its own beliefs. It is lens B from Part 1 again.
+**The mental model.** From Part 1: the first argument decides whose behaviour you average over. The forward KL averages over the world, $P$.
+It rains on 10% of days and this forecaster called that a 1% event, so the rainy days cost $0.1 \log(0.1 / 0.01) = 0.230$ nats, and the sunny days only give back $-0.086$.
+The reverse KL averages over the forecaster's own beliefs, $Q$, and this forecaster almost never expects rain, so the rain term is small ($-0.023$) and the sunny days contribute $+0.094$.
+A forecaster who is too sure about the common outcome is punished by the average over the world and spared by the average over its own beliefs. It is lens B from Part 1 again.
 
 **If you chose reverse.** You may have carried over the 50/50 forecaster, whose reverse KL (0.511) was larger than its forward KL (0.368). That forecaster put half its mass on rain, which is rare in the world. This forecaster has the opposite fault, and the ranking flips.
 </details>
@@ -2713,9 +2755,12 @@ The forward KL is $D_{KL}(P \| Q) = 0.144$ and the reverse KL is $D_{KL}(Q \| P)
 
 At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.72 (seed 0). **Answer: c.**
 
-**The mental model.** From Part 3: each point's $\sigma$ is set so that it has about `perplexity` effective neighbours, and that rescaling is what erases cluster size. It works as long as a point can find that many neighbours inside its own cluster. Each cluster has only 100 points, so at perplexity 100 a point in B would need nearly all of its cluster as equal neighbours, and can't, and its $\sigma$ jumps from about 0.05 to about 2, close to A's. The per-point rescaling stops matching each cluster's own scale, and part of the real size difference leaks into the map. It is still nowhere near a ruler: 1.68 against 9.34 in the data.
+**The mental model.** From Part 3: each point's $\sigma$ is set so that it has about `perplexity` effective neighbours, and that rescaling is what erases cluster size. It works as long as a point can find that many neighbours inside its own cluster.
+Each cluster has only 100 points, so at perplexity 100 a point in B would need nearly all of its cluster as equal neighbours, and can't, and its $\sigma$ jumps from about 0.05 to about 2, close to A's.
+The per-point rescaling stops matching each cluster's own scale, and part of the real size difference leaks into the map. It is still nowhere near a ruler: 1.68 against 9.34 in the data.
 
-**If you chose a.** You applied the rule from the Try it cell (the ratio is about 1 at every perplexity you tried) outside the range you tried it in, which went up to 50. **If you chose d or e**, you expected a large perplexity to turn t-SNE into a size measure. A bigger perplexity keeps more global structure, but the map is never a ruler.
+**If you chose a.** You applied the rule from the Try it cell (the ratio is about 1 at every perplexity you tried) outside the range you tried it in, which went up to 50.
+**If you chose d or e**, you expected a large perplexity to turn t-SNE into a size measure. A bigger perplexity keeps more global structure, but the map is never a ruler.
 </details>
 
 <details>
@@ -2728,9 +2773,12 @@ At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.
 
 **Answer: d.**
 
-**The mental model.** From Part 2: effective rank is limited by the number of samples as well as the structure. Centring leaves at most $n - 1 = 99$ directions, so the answer can't be above 99. How close does it get? With 512 features and only 100 samples, the samples are nearly orthogonal vectors in a huge space, so the 99 nonzero variances come out nearly equal and the effective rank is close to its ceiling: 90 of 99. With 200 samples the variances are less even (163.6 of a ceiling of 199). The *fraction* of the ceiling used rises as the samples fall.
+**The mental model.** From Part 2: effective rank is limited by the number of samples as well as the structure. Centring leaves at most $n - 1 = 99$ directions, so the answer can't be above 99. How close does it get?
+With 512 features and only 100 samples, the samples are nearly orthogonal vectors in a huge space, so the 99 nonzero variances come out nearly equal and the effective rank is close to its ceiling: 90 of 99.
+With 200 samples the variances are less even (163.6 of a ceiling of 199). The *fraction* of the ceiling used rises as the samples fall.
 
-**If you chose c.** You scaled the 200-sample result down in proportion ($0.82 \times 100 \approx 82$), which has the right idea and a ratio that isn't constant. **If you chose a or b**, you let the effective rank fall faster than the sample count. **If you chose e**, you forgot the ceiling of $n - 1$.
+**If you chose c.** You scaled the 200-sample result down in proportion ($0.82 \times 100 \approx 82$), which has the right idea and a ratio that isn't constant. **If you chose a or b**, you let the effective rank fall faster than the sample count.
+**If you chose e**, you forgot the ceiling of $n - 1$.
 </details>
 
 <details>
@@ -2743,7 +2791,9 @@ At perplexity 100 the median $\sigma$ of the three clusters is 2.41, 2.07 and 8.
 
 Held-out accuracy is at chance in both settings. **Answer: e.** The Try it cell below shows where memorising starts to fail: 150 features still give 1.00, and 100 features give 0.88.
 
-**The mental model.** From Part 4: a probe memorises when its features can express every labelling of the examples. With as many features as examples the feature matrix is square and (for generic data) invertible, so a linear model fits *any* labels exactly, and a logistic regression can separate them. You didn't need 512 features for the result in the hook. Roughly speaking, random labels on $n$ points can be separated by a hyperplane when the number of features is more than about half the number of points, so the probe runs out of room for memorising only when it has well under half as many features as examples.
+**The mental model.** From Part 4: a probe memorises when its features can express every labelling of the examples.
+With as many features as examples the feature matrix is square and (for generic data) invertible, so a linear model fits *any* labels exactly, and a logistic regression can separate them. You didn't need 512 features for the result in the hook.
+Roughly speaking, random labels on $n$ points can be separated by a hyperplane when the number of features is more than about half the number of points, so the probe runs out of room for memorising only when it has well under half as many features as examples.
 
 **If you chose c or d.** You expected a probe with exactly as many features as examples to be "nearly full" and leave a few mistakes. The sheet of Part 4 doesn't leave a few mistakes: at $d = n$ it already fills the whole space.
 </details>
@@ -2758,9 +2808,13 @@ Held-out accuracy is at chance in both settings. **Answer: e.** The Try it cell 
 
 **Answer: c.**
 
-**The mental model.** From Part 5: a 95% interval is a promise about a procedure, checked by simulation, and the lesson only checked it at one sample size. A bootstrap resample can only reuse the five values you have, and it measures their spread with divisor $n$ rather than $n - 1$, which is too small by a factor of $\sqrt{4/5} = 0.89$. It also treats that spread as exactly known, when five values pin down a standard deviation very poorly. The exact interval for Normal data at five values uses the $t$ distribution (a multiplier of 2.78 where the bootstrap's behaves like 1.96). An interval with the bootstrap's width has coverage of about $P(|t_4| < 1.96 \times 0.89) = 85\%$, close to what we measured.
+**The mental model.** From Part 5: a 95% interval is a promise about a procedure, checked by simulation, and the lesson only checked it at one sample size.
+A bootstrap resample can only reuse the five values you have, and it measures their spread with divisor $n$ rather than $n - 1$, which is too small by a factor of $\sqrt{4/5} = 0.89$.
+It also treats that spread as exactly known, when five values pin down a standard deviation very poorly. The exact interval for Normal data at five values uses the $t$ distribution (a multiplier of 2.78 where the bootstrap's behaves like 1.96).
+An interval with the bootstrap's width has coverage of about $P(|t_4| < 1.96 \times 0.89) = 85\%$, close to what we measured.
 
-**If you chose d or e**, you trusted the 95% label. It describes the procedure's promise at large samples. At five values the sample is too small for the resampling to stand in for fresh draws, and the interval is too narrow. You can check any interval's coverage with the same loop, at the sample size you actually have.
+**If you chose d or e**, you trusted the 95% label. It describes the procedure's promise at large samples. At five values the sample is too small for the resampling to stand in for fresh draws, and the interval is too narrow.
+You can check any interval's coverage with the same loop, at the sample size you actually have.
 </details>
 
 ## What this quiz tested
@@ -2801,7 +2855,8 @@ r'''
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns the quiz's settings next to the ones you ran, about half a minute in total. You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+Every number in the reveals above comes from the next cell, which reruns the quiz's settings next to the ones you ran, about half a minute in total. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
 '''
 
 # ! CELL TYPE: code
@@ -2898,7 +2953,9 @@ The written key matches these runs.</pre>
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel shows the setting you ran in the lesson (grey) and the one we changed it to (teal), with one dot per seed and a bar at the mean. Q2: the radius ratio moves from about 1.0 to 1.68, still far below the data's 9.34. Q3: the effective rank drops from 163.6 to 89.7, so halving the samples cut the effective rank by 45%. Q4: both settings are at 1.000, a long way above the 0.5 that held-out accuracy gives. Q5: coverage falls from 0.936 at 50 values to 0.838 at five, well short of the 0.95 the interval promises. The seeds barely differ in any panel, and none of the written intervals' edges is within the seed spread of a result.
+Each panel shows the setting you ran in the lesson (grey) and the one we changed it to (teal), with one dot per seed and a bar at the mean. Q2: the radius ratio moves from about 1.0 to 1.68, still far below the data's 9.34.
+Q3: the effective rank drops from 163.6 to 89.7, so halving the samples cut the effective rank by 45%. Q4: both settings are at 1.000, a long way above the 0.5 that held-out accuracy gives.
+Q5: coverage falls from 0.936 at 50 values to 0.838 at five, well short of the 0.95 the interval promises. The seeds barely differ in any panel, and none of the written intervals' edges is within the seed spread of a result.
 </details>
 '''
 
