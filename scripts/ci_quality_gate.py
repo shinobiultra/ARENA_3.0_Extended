@@ -30,6 +30,7 @@ HOSTED_CPU_PYTEST_TARGETS = [
     "tests/test_extension_env_sync.py",
     "tests/test_extension_julia_entry_points.py",
     "tests/test_prek_hooks.py",
+    "tests/test_repo_links.py",
 ]
 
 # The study reader lane checks the learner app without running lesson code.
