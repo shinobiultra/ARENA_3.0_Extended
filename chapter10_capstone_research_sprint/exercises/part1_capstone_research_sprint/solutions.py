@@ -270,7 +270,7 @@ def clopper_pearson(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
     return float(low), float(high)
 
 
-def claim_verdict(low: float, high: float, threshold: float) -> str:
+def threshold_verdict(low: float, high: float, threshold: float) -> str:
     """Verdict on the claim 'the true value is greater than threshold', given a confidence interval."""
     if low > threshold:
         return "supported"
@@ -281,7 +281,7 @@ def claim_verdict(low: float, high: float, threshold: float) -> str:
 
 if MAIN:
     tests.test_clopper_pearson(clopper_pearson)
-    tests.test_claim_verdict(claim_verdict)
+    tests.test_threshold_verdict(threshold_verdict)
 
 # %%
 
@@ -332,7 +332,7 @@ if MAIN:
     THRESHOLD = 0.9
     
     decision_map = {
-        n: [claim_verdict(*clopper_pearson(k, n), THRESHOLD) for k in range(n + 1)] for n in [20, N_CONFIRM_PAIRS, 100]
+        n: [threshold_verdict(*clopper_pearson(k, n), THRESHOLD) for k in range(n + 1)] for n in [30, N_CONFIRM_PAIRS, 100]
     }
     for n, verdicts in decision_map.items():
         supported = [k for k, v in enumerate(verdicts) if v == "supported"]
@@ -350,10 +350,38 @@ if MAIN:
     for PLAY_FAILURES in [0, 1, 2, 5]:
         n_needed = next(
             (n for n in range(PLAY_FAILURES + 1, 10_000)
-             if claim_verdict(*clopper_pearson(n - PLAY_FAILURES, n, PLAY_ALPHA), PLAY_THRESHOLD) == "supported"),
+             if threshold_verdict(*clopper_pearson(n - PLAY_FAILURES, n, PLAY_ALPHA), PLAY_THRESHOLD) == "supported"),
             None,
         )
         print(f"To support 'rate > {PLAY_THRESHOLD:.0%}' with {PLAY_FAILURES} failure(s) you need at least {n_needed} pairs")
+
+# %%
+
+def claim_verdict(
+    effect: tuple[float, float],
+    published: float,
+    positive_control_ok: bool,
+    over_control: tuple[float, float] | None = None,
+) -> str:
+    """Verdict on a claim someone else made: "inconclusive", "not replicated", "replicated" or "partly replicated"."""
+    low, high = effect
+    if low > high or (over_control is not None and over_control[0] > over_control[1]):
+        raise ValueError("An interval is (low, high) with low <= high")
+    if published <= 0:
+        raise ValueError("`published` is the size of the reported effect and must be positive")
+    if not positive_control_ok:
+        return "inconclusive"
+    if high <= 0 or (over_control is not None and over_control[1] <= 0):
+        return "not replicated"
+    beats_zero = low > 0
+    beats_control = over_control is None or over_control[0] > 0
+    if beats_zero and beats_control and high >= published / 2:
+        return "replicated"
+    return "partly replicated"
+
+
+if MAIN:
+    tests.test_claim_verdict(claim_verdict)
 
 # %%
 
@@ -394,7 +422,7 @@ def budget_counts(plan: dict, splits: dict[str, np.ndarray], labels: Tensor | np
 
 
 def register_plan(plan: dict, splits: dict[str, np.ndarray], x: Tensor, y: Tensor, rows: np.ndarray) -> dict:
-    """Freeze the plan, exact data and exhaustive/disjoint split indices in a content-bound receipt."""
+    """Freeze the plan, the exact data and the disjoint split indices into one fingerprint."""
     if set(splits) != {"train", "dev", "confirm"}:
         raise ValueError("Expected train/dev/confirm splits")
     indices = [np.asarray(splits[name]) for name in ["train", "dev", "confirm"]]
@@ -416,10 +444,10 @@ def register_plan(plan: dict, splits: dict[str, np.ndarray], x: Tensor, y: Tenso
 
 
 def verify_registration(registration: dict, plan: dict, splits: dict, x: Tensor, y: Tensor, rows: np.ndarray) -> None:
-    """Reject changed receipts, plans, data, row identities or split assignments before readout."""
+    """Reject a changed plan, data, row identities or split assignments before readout."""
     expected = register_plan(plan, splits, x, y, rows)
     if registration != expected:
-        raise ValueError("Registered plan, data, splits or receipt changed")
+        raise ValueError("Registered plan, data, splits or fingerprint changed")
 
 
 def evaluate_registered(
@@ -487,7 +515,7 @@ if MAIN:
     REGISTRATION = register_plan(PLAN, splits, x, y, rows)
     USAGE = {"readout_rows": 0, "completed": []}
     REGISTERED_FINGERPRINT = plan_fingerprint(PLAN)
-    log.add("registered", f"Plan registered with fingerprint {REGISTERED_FINGERPRINT}; data/split receipt {REGISTRATION['fingerprint'][:12]}.")
+    log.add("registered", f"Plan registered with fingerprint {REGISTERED_FINGERPRINT}; data and split fingerprint {REGISTRATION['fingerprint'][:12]}.")
     print(f"Registered DEV + confirmation intervention budget: {REGISTRATION['payload']['budget']['readout_rows']:,} head rows")
     log.show()
 
@@ -669,10 +697,10 @@ if MAIN:
     h3 = paired_bootstrap(per_pair(confirm, "units_1", "recovered"), per_pair(confirm, "random_units_1", "recovered"), boot["n_resamples"], boot["seed"], boot["alpha"])
     
     verdicts = {
-        "H1": claim_verdict(*h1_interval, PLAN["H1"]["threshold"]),
-        "H2a": claim_verdict(h2a[1], h2a[2], 0.0),
-        "H2b": claim_verdict(h2b[1], h2b[2], 0.0),
-        "H3": claim_verdict(h3[1], h3[2], 0.0),
+        "H1": threshold_verdict(*h1_interval, PLAN["H1"]["threshold"]),
+        "H2a": threshold_verdict(h2a[1], h2a[2], 0.0),
+        "H2b": threshold_verdict(h2b[1], h2b[2], 0.0),
+        "H3": threshold_verdict(h3[1], h3[2], 0.0),
     }
     verdicts["H2"] = "supported" if verdicts["H2a"] == verdicts["H2b"] == "supported" else "not supported"
     
@@ -896,6 +924,26 @@ if MAIN:
 # %%
 
 if MAIN:
+    def recovered_interval(name: str, control: str | None = None) -> tuple[float, float, float]:
+        """Paired bootstrap of the per-pair recovered fraction on development pairs, against zero or against a control."""
+        score = per_pair(dev, name, "recovered")
+        baseline = np.zeros_like(score) if control is None else per_pair(dev, control, "recovered")
+        return paired_bootstrap(score, baseline, boot["n_resamples"], boot["seed"], boot["alpha"])
+    
+    
+    effect = recovered_interval("units_8")
+    over_random = recovered_interval("units_8", "random_units_8")
+    full_patch_ok = bool(dev["full_patch"]["swap"].mean() >= PLAN["instrument_checks"]["full_patch_min_swap"])
+    print(f"top 8 units recover {effect[0]:.3f} of the logit difference, 95% CI [{effect[1]:.3f}, {effect[2]:.3f}]")
+    print(f"minus 8 random units: {over_random[0]:+.3f}, 95% CI [{over_random[1]:+.3f}, {over_random[2]:+.3f}]")
+    for published in [0.9, 0.5]:
+        verdict = claim_verdict(effect[1:], published, full_patch_ok, over_random[1:])
+        print(f"a note says 'the top 8 units recover {published:.0%}': {verdict}")
+    print(f"the same note, if our full patch had failed: {claim_verdict(effect[1:], 0.9, False, over_random[1:])}")
+
+# %%
+
+if MAIN:
     PLAY_DIRECTIONS = {
         "mean-diff direction": direction,
         "registered shuffled direction": controls["shuffled_direction"],
@@ -945,5 +993,135 @@ if MAIN:
     # my_log.add("setup", "...")
     # my_log.add("registered", f"Plan registered with fingerprint {plan_fingerprint(MY_PLAN)}")
     my_log.show()
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "yes" or "no"
+        "Q2": "",  # "a" to "e"
+        "Q3": "",  # for example "B < A < C"
+        "Q4": "",  # "yes" or "no"
+        "Q5": "",  # "a" to "e"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Word("no", points=2, choices=("yes", "no")),
+        "Q2": Interval("c", points=4),
+        "Q3": Ranking.from_values({"A": 0.377, "B": 0.036, "C": 0.932}, eps=0.05),
+        "Q4": Word("yes", points=4, choices=("yes", "no")),
+        "Q5": Interval("d", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def quiz_run(digits: tuple[int, int] = (3, 8), hidden_width: int = 32, seed: int = 23) -> dict[str, float]:
+        """The exploration stage for one model seed on development pairs only (the confirmation set stays closed)."""
+        x_, y_, _ = utils.load_digit_pair(digits)
+        splits_ = split_examples(y_, **PLAN["split"])
+        steps, lr = PLAN["model"]["steps"], PLAN["model"]["lr"]
+        model_, _ = train_model(x_[splits_["train"]], y_[splits_["train"]], "mlp", hidden_width, steps, lr, seed)
+        with t.no_grad():
+            h_tr, h_dv = model_.encoder(x_[splits_["train"]]), model_.encoder(x_[splits_["dev"]])
+        y_tr, y_dv = y_[splits_["train"]], y_[splits_["dev"]]
+        readout_ = (model_.head.weight[1] - model_.head.weight[0]).detach()
+        controls_ = build_controls(h_tr, y_tr, PLAN["coordinate_counts"], PLAN["controls"]["n_random"], PLAN["controls"]["seed"])
+        interventions_ = make_interventions(
+            rank_coordinates(h_tr, y_tr, readout_), mean_difference_direction(h_tr, y_tr), controls_, PLAN["coordinate_counts"]
+        )
+        results = evaluate_interventions(model_.head, h_dv, y_dv, interventions_)
+        _, variance_ = principal_directions(h_tr)
+        return {
+            "units_2": float(results["units_2"]["recovered"].mean()),
+            "units_8": float(results["units_8"]["recovered"].mean()),
+            "random_dirs": float(results["random_dirs"]["recovered"].mean()),
+            "shuffled": float(results["shuffled"]["recovered"].mean()),
+            "shuffled_swap": float(results["shuffled"]["swap"].mean()),
+            "direction_swap": float(results["direction"]["swap"].mean()),
+            "pc1": variance_[0].item(),
+        }
+    
+    
+    QUIZ_SEEDS = [3, 4, 5, 6, 7]
+    
+    
+    def quiz_runs(**settings) -> list[dict[str, float]]:
+        return [quiz_run(seed=seed, **settings) for seed in QUIZ_SEEDS]
+    
+    
+    def quiz_median(runs: list[dict[str, float]], key: str) -> float:
+        return float(np.median([run[key] for run in runs]))
+    
+    
+    # Q1: the decision map for 20 pairs, and the smallest n that can support the claim with no failures
+    q1_verdicts = [threshold_verdict(*clopper_pearson(k, 20), THRESHOLD) for k in range(21)]
+    q1_supported = "supported" in q1_verdicts
+    q1_lower = [clopper_pearson(n, n)[0] for n in range(5, 61)]
+    q1_first_n = next(n for n in range(1, 200) if threshold_verdict(*clopper_pearson(n, n), THRESHOLD) == "supported")
+    print(f"Q1: 20 pairs, lower end for 20 of 20 = {clopper_pearson(20, 20)[0]:.3f}; any outcome supported: {q1_supported}; smallest n with no failures: {q1_first_n}")
+    
+    # Q2: width 8, the top 2 units' recovered fraction (and the width-32 reference)
+    q2_narrow, q2_wide = quiz_runs(hidden_width=8), quiz_runs(hidden_width=32)
+    print(f"Q2: top 2 of 8 units, seeds 3-7: {[round(r['units_2'], 3) for r in q2_narrow]} (median {quiz_median(q2_narrow, 'units_2'):.3f}); "
+          f"top 8 of 32 units: {[round(r['units_8'], 3) for r in q2_wide]}; your seed-23 run: {dev['units_8']['recovered'].mean():.3f}")
+    
+    # Q3 and Q4: digits 4 vs 9
+    q34 = quiz_runs(digits=(4, 9))
+    print(f"Q3: top 8 units {[round(r['units_8'], 3) for r in q34]}, random directions {[round(r['random_dirs'], 3) for r in q34]}, shuffled {[round(r['shuffled'], 3) for r in q34]}")
+    print(f"Q4: shuffled-label swap rate {[round(r['shuffled_swap'], 3) for r in q34]}; mean-difference direction {[round(r['direction_swap'], 3) for r in q34]}; top PC {[round(r['pc1'], 3) for r in q34]}")
+    
+    # Q5: width 128 (width 32 for the same seeds is q2_wide)
+    q5_wider = quiz_runs(hidden_width=128)
+    print(f"Q5: top PC share, 128 units {[round(r['pc1'], 3) for r in q5_wider]} (median {quiz_median(q5_wider, 'pc1'):.3f}); 32 units {[round(r['pc1'], 3) for r in q2_wide]}; "
+          f"shuffled recovered, 128 units {[round(r['shuffled'], 3) for r in q5_wider]}, 32 units {[round(r['shuffled'], 3) for r in q2_wide]}")
+    
+    EDGES = {"Q2": [0.10, 0.20, 0.35, 0.50], "Q5": [0.50, 0.80, 0.93, 0.975]}
+    utils.plot_quiz_runs(
+        q1={"n": list(range(5, 61)), "lower_bound": q1_lower, "threshold": THRESHOLD, "marked": [20, q1_first_n]},
+        q2={"runs": {"top 2 of 8 units\n(the question)": [r["units_2"] for r in q2_narrow], "top 8 of 32 units\n(same seeds)": [r["units_8"] for r in q2_wide]}, "edges": EDGES["Q2"]},
+        q3={"runs": {"A: top 8 units": [r["units_8"] for r in q34], "B: random\ndirections": [r["random_dirs"] for r in q34], "C: shuffled-label\ndirection": [r["shuffled"] for r in q34]}},
+        q4={"runs": {"shuffled-label": [r["shuffled_swap"] for r in q34], "mean-difference": [r["direction_swap"] for r in q34]}, "threshold": 0.9},
+        q5={"runs": {"128 units\n(the question)": [r["pc1"] for r in q5_wider], "32 units\n(same seeds)": [r["pc1"] for r in q2_wide]}, "edges": EDGES["Q5"]},
+    )
+    
+    # The written key must match what these runs produced.
+    measured = {
+        "Q1": "yes" if q1_supported else "no",
+        "Q2": interval_of(quiz_median(q2_narrow, "units_2"), EDGES["Q2"]),
+        "Q4": "yes" if min(r["shuffled_swap"] for r in q34) >= 0.9 else "no",
+        "Q5": interval_of(quiz_median(q5_wider, "pc1"), EDGES["Q5"]),
+    }
+    for name, value in measured.items():
+        assert quiz.questions[name].key == value, f"{name}: the key says {quiz.questions[name].key}, but the runs say {value}"
+    q3_medians = {"A": quiz_median(q34, "units_8"), "B": quiz_median(q34, "random_dirs"), "C": quiz_median(q34, "shuffled")}
+    assert quiz.questions["Q3"].key_text == Ranking.from_values(q3_medians, eps=0.05).key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_medians}"
+    # every seed must agree with the median, so that no answer depends on the seed
+    assert all(EDGES["Q2"][1] < r["units_2"] < EDGES["Q2"][2] for r in q2_narrow) and all(EDGES["Q5"][2] < r["pc1"] < EDGES["Q5"][3] for r in q5_wider)
+    assert all(r["units_8"] < r["shuffled"] and r["random_dirs"] < r["units_8"] and r["shuffled"] - r["units_8"] > 0.05 for r in q34)
+    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, quiz.questions["Q3"].key_text)
 
 # %%

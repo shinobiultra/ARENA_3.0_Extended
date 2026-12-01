@@ -218,14 +218,48 @@ def test_clopper_pearson(clopper_pearson: Callable):
     print("All tests in `test_clopper_pearson` passed!")
 
 
+def test_threshold_verdict(threshold_verdict: Callable):
+    assert threshold_verdict(0.92, 1.0, 0.9) == "supported"
+    assert threshold_verdict(0.0, 0.08, 0.9) == "ruled out"
+    assert threshold_verdict(0.85, 0.99, 0.9) == "inconclusive"
+    assert threshold_verdict(0.0, 0.0, 0.0) == "ruled out", "An interval exactly at the threshold doesn't exceed it"
+    assert threshold_verdict(0.9, 0.95, 0.9) == "inconclusive", "A lower end exactly at the threshold doesn't exceed it either"
+    assert threshold_verdict(0.01, 0.2, 0.0) == "supported"
+    assert threshold_verdict(-0.1, 0.2, 0.0) == "inconclusive"
+    assert threshold_verdict(-0.3, -0.1, 0.0) == "ruled out"
+    print("All tests in `test_threshold_verdict` passed!")
+
+
 def test_claim_verdict(claim_verdict: Callable):
-    assert claim_verdict(0.92, 1.0, 0.9) == "supported"
-    assert claim_verdict(0.0, 0.08, 0.9) == "ruled out"
-    assert claim_verdict(0.85, 0.99, 0.9) == "inconclusive"
-    assert claim_verdict(0.0, 0.0, 0.0) == "ruled out", "An interval exactly at the threshold doesn't exceed it"
-    assert claim_verdict(0.01, 0.2, 0.0) == "supported"
-    assert claim_verdict(-0.1, 0.2, 0.0) == "inconclusive"
-    assert claim_verdict(-0.3, -0.1, 0.0) == "ruled out"
+    # The effect beats zero and the control, and half of the published size (0.5, so 0.25) is not ruled out
+    assert claim_verdict((0.4, 0.6), 0.5, True) == "replicated"
+    assert claim_verdict((0.4, 0.6), 0.5, True, over_control=(0.3, 0.5)) == "replicated"
+    assert claim_verdict((0.1, 0.3), 0.5, True) == "replicated", "0.3 is above half the published size, 0.25"
+    assert claim_verdict((0.1, 0.25), 0.5, True) == "replicated", "Exactly half the published size is not ruled out"
+    assert claim_verdict((0.4, 0.9), 0.5, True) == "replicated", "A bigger effect than published still replicates"
+    # Smaller than half the published size: the upper end of the interval stays below it
+    assert claim_verdict((0.05, 0.2), 0.5, True) == "partly replicated"
+    assert claim_verdict((0.05, 0.2), 0.5, True, over_control=(0.1, 0.2)) == "partly replicated"
+    # Mixed: beats zero but not the control, or doesn't clearly beat zero
+    assert claim_verdict((0.4, 0.6), 0.5, True, over_control=(-0.05, 0.3)) == "partly replicated"
+    assert claim_verdict((0.0, 0.6), 0.5, True) == "partly replicated", "A lower end of exactly 0 doesn't beat zero"
+    assert claim_verdict((-0.1, 0.6), 0.5, True) == "partly replicated"
+    assert claim_verdict((0.4, 0.6), 0.5, True, over_control=(0.0, 0.3)) == "partly replicated"
+    # The effect (or the effect over the control) is at or below zero
+    assert claim_verdict((-0.3, -0.05), 0.5, True) == "not replicated"
+    assert claim_verdict((-0.3, 0.0), 0.5, True) == "not replicated", "An interval whose top is exactly 0 is at or below 0"
+    assert claim_verdict((0.3, 0.6), 0.5, True, over_control=(-0.4, 0.0)) == "not replicated"
+    assert claim_verdict((0.3, 0.6), 0.5, True, over_control=(-0.4, -0.1)) == "not replicated"
+    # If the positive control failed, nothing else can be interpreted, however good or bad the numbers look
+    assert claim_verdict((0.4, 0.6), 0.5, False) == "inconclusive"
+    assert claim_verdict((-0.3, -0.1), 0.5, False) == "inconclusive"
+    assert claim_verdict((0.4, 0.6), 0.5, False, over_control=(0.3, 0.5)) == "inconclusive"
+    assert claim_verdict((0.4, 0.6), 0.5, np.False_) == "inconclusive", "Accept numpy booleans too"
+    # The rule is about sizes relative to what was published, so scaling everything together changes nothing
+    assert claim_verdict((4.0, 6.0), 5.0, True, over_control=(3.0, 5.0)) == "replicated"
+    assert claim_verdict((0.5, 2.0), 5.0, True) == "partly replicated"
+    assert _raises(lambda: claim_verdict((0.6, 0.4), 0.5, True), ValueError), "An interval (low, high) needs low <= high"
+    assert _raises(lambda: claim_verdict((0.4, 0.6), 0.0, True), ValueError), "The published size must be positive"
     print("All tests in `test_claim_verdict` passed!")
 
 
