@@ -540,14 +540,14 @@ chapters:
         sources: [chapter11_representation_geometry/exercises/part1_pca_svd_geometry_controls, arena_ext/representation_geometry.py]
         requirements: [representation.pca_svd_controls, representation.umap_tsne_validation]
         prerequisites: ["1.3.1"]
-        description: "Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results."
+        description: "Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls."
       - number: "11.2"
         title: CCA, SVCCA and Representation Alignment
         dir: part2_cca_svcca_alignment
         sources: [chapter11_representation_geometry/exercises/part2_cca_svcca_alignment]
         requirements: [representation.cca_svcca_procrustes]
-        prerequisites: ["11.1"]
-        description: "Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction."
+        prerequisites: ["1.4.1", "11.1"]
+        description: "Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing."
       - number: "11.3"
         title: Causal Abstraction and Distributed Alignment Search
         dir: part3_causal_abstraction_das

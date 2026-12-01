@@ -43,8 +43,6 @@ SECTION_HELPER_FILES = {
     "9.4": {"validation_reference.py"},
     "9.5": {"validation_reference.py"},
     "9.6": {"rome_metadata.py"},
-    "11.1": {"geometry_data.py", "geometry_methods.py", "geometry_methods_tests.py", "geometry_plotting.py"},
-    "11.2": {"alignment_ioi_data.py", "alignment_methods.py", "alignment_methods_tests.py"},
     "11.3": {"das_ioi_data.py", "das_methods.py", "das_methods_tests.py", "das_native.py", "das_native_tests.py",
              "das_organism.py", "das_protocol.py", "das_training_methods.py", "das_training_tests.py",
              "run_das_screen.py", "run_native_development.py"},

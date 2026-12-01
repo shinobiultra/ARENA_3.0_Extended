@@ -689,16 +689,16 @@ chapters:
       exercise_dir: part1_pca_svd_geometry_controls
       page_file: 01_[11.1]_PCA_SVD_and_Geometry_Controls.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results.
-      streamlit_description_short: Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results
+      streamlit_description: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls.
+      streamlit_description_short: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls
     - id: 2_cca_svcca_alignment
       number: '11.2'
       title: CCA, SVCCA and Representation Alignment
       exercise_dir: part2_cca_svcca_alignment
       page_file: 02_[11.2]_CCA_SVCCA_and_Representation_Alignment.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction.
-      streamlit_description_short: Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction
+      streamlit_description: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing.
+      streamlit_description_short: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing
     - id: 3_causal_abstraction_das
       number: '11.3'
       title: Causal Abstraction and Distributed Alignment Search
