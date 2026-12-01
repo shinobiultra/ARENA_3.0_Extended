@@ -463,15 +463,9 @@ def train_real_sae(variant: str, data: Tensor, *, d_sae: int = 6144, steps: int 
 
 def evaluate_real_sae(sae, tokens: Tensor, data: Tensor, hook_name: str, scale: float) -> dict:
     """L0, error, dead features and loss recovered of an SAE on held-out text."""
-    out = utils.sae_forward_batched(sae, data)
+    stats = utils.sae_statistics(sae, data)
     spliced = ce_loss_recovered(gpt2, sae, tokens, hook_name, scale)
-    return {
-        "l0": (out.acts > 0).float().sum(-1).mean().item(),
-        "mse": F.mse_loss(out.reconstruction, data).item(),
-        "dead": (~(out.acts > 0).any(0)).float().mean().item(),
-        "recovered": spliced.recovered,
-        "ce": spliced.spliced,
-    }
+    return {**stats, "recovered": spliced.recovered, "ce": spliced.spliced}
 
 # %%
 
@@ -521,11 +515,11 @@ if MAIN:
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Interval("XX_Q1", points=3),
-        "Q2": Ranking("XX_Q2"),
-        "Q3": Interval("XX_Q3", points=4),
-        "Q4": Interval("XX_Q4", points=5),
-        "Q5": Word("XX_Q5", points=4, choices=("yes", "no")),
+        "Q1": Interval("b", points=3),
+        "Q2": Ranking("D < E = C < B < A"),
+        "Q3": Interval("c", points=4),
+        "Q4": Interval("c", points=5),
+        "Q5": Word("yes", points=4, choices=("yes", "no")),
     })
     quiz.score(my_answers)
 
@@ -587,12 +581,12 @@ if MAIN:
     )
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [1.5, 3.5, 5.5, 6.5], "Q3": [0.50, 0.70, 0.875, 0.96], "Q4": [0.70, 0.85, 0.92, 0.96]}
+    EDGES = {"Q1": [1.5, 3.5, 5.5, 6.5], "Q3": [0.50, 0.70, 0.875, 0.96], "Q4": [0.60, 0.80, 0.92, 0.97]}
     measured = {"Q1": q1_value, "Q3": q3_value, "Q4": q4_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert Ranking.from_values(q2_values, eps=0.05).key_text == quiz.questions["Q2"].key_text, f"Q2: the key says {quiz.questions['Q2'].key_text}, the runs say {Ranking.from_values(q2_values, eps=0.05).key_text}"
+    assert Ranking.from_values(q2_values, eps=0.03).key_text == quiz.questions["Q2"].key_text, f"Q2: the key says {quiz.questions['Q2'].key_text}, the runs say {Ranking.from_values(q2_values, eps=0.03).key_text}"
     assert (quiz.questions["Q5"].key == "yes") == q5_batchtopk_wins and (quiz.questions["Q5"].key == "no") == q5_topk_wins, "Q5: the key disagrees with the runs, or the two seeds disagree"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if device.type == "cuda":

@@ -998,8 +998,8 @@ chapters:
       exercise_dir: part1_sae_variants
       page_file: 01_[6.1]_SAE_Variants.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions. BatchTopK, the five-way real residual-stream frontier, CE-loss recovery and frontier-scale training remain unfinished.
-      streamlit_description_short: Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions
+      streamlit_description: Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU. On a planted dictionary, see the lowest reconstruction error pick the wrong winner, and check recovery, held-out prediction, cross-seed consistency and matched interventions against controls. Then train all five on GPT-2 Small's layer-6 residual stream and draw the frontier of L0 against cross-entropy loss recovered, next to a released SAE.
+      streamlit_description_short: Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU
     - id: 2_gemma_scope
       number: '6.2'
       title: Gemma Scope and Feature Steering

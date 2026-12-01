@@ -198,10 +198,17 @@ def train_sae(
 
 
 @t.no_grad()
-def sae_forward_batched(sae: nn.Module, x: t.Tensor, batch_size: int = 8192) -> SAEOutput:
-    """Run an SAE over a large tensor in chunks, returning concatenated reconstructions and activations."""
-    outs = [sae(x[i : i + batch_size]) for i in range(0, x.shape[0], batch_size)]
-    return SAEOutput(t.cat([o.reconstruction for o in outs]), t.cat([o.acts for o in outs]), t.cat([o.pre_acts for o in outs]))
+def sae_statistics(sae: nn.Module, x: t.Tensor, batch_size: int = 4096) -> dict[str, float]:
+    """Held-out L0, squared error and fraction of dead features of an SAE over a large tensor, computed in chunks."""
+    l0_sum, error_sum, alive = 0.0, 0.0, None
+    for i in range(0, x.shape[0], batch_size):
+        chunk = x[i : i + batch_size]
+        out = sae(chunk)
+        l0_sum += (out.acts > 0).float().sum().item()
+        error_sum += F.mse_loss(out.reconstruction, chunk, reduction="sum").item()
+        now = (out.acts > 0).any(0)
+        alive = now if alive is None else alive | now
+    return {"l0": l0_sum / x.shape[0], "mse": error_sum / x.numel(), "dead": (~alive).float().mean().item()}
 
 
 def roc_auc(scores: t.Tensor, labels: t.Tensor) -> float:
