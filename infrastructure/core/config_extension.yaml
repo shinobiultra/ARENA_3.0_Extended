@@ -2,8 +2,8 @@
 # Edit the syllabus, not this file.
 conversion_map:
   '0.6':
-    streamlit_page: 06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice
-    exercise_dir: part6_fake_interpretability_results_practice
+    streamlit_page: 06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake
+    exercise_dir: part6_fake_interpretability_results
   '0.7':
     streamlit_page: 07_[0.7]_Foundations_Toolkit
     exercise_dir: part7_foundations_toolkit
@@ -295,14 +295,14 @@ chapter_names_long:
 chapters:
   chapter0_fundamentals:
     sections:
-    - id: 1_fake_interpretability_results_practice
+    - id: 1_fake_interpretability_results
       number: '0.6'
-      title: How to Know When an Interpretability Result Is Fake (Practice)
-      exercise_dir: part6_fake_interpretability_results_practice
-      page_file: 06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice.md
+      title: How to Know When an Interpretability Result Is Fake
+      exercise_dir: part6_fake_interpretability_results
+      page_file: 06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-00.png
-      streamlit_description: Implement the complete existing leakage, cherry-picking, probe-overfit and random-direction audit curriculum, preserving separate baselines, historical panels and changed-condition practice. All original source cells remain intact. Controlled generated examples do not establish real-model mechanisms or fresh scientific or learner acceptance.
-      streamlit_description_short: Implement the complete existing leakage, cherry-picking, probe-overfit and random-direction audit curriculum, preserving separate baselines, historical panels and changed-condition practice
+      streamlit_description: 'Make five kinds of fake result on GPT-2 Small and catch each one: a probe that looks perfect because of leakage, a neuron that looks special because you picked it, a probe that reads word identity, a direction no better than random, and a subspace patch that fools you.'
+      streamlit_description_short: 'Make five kinds of fake result on GPT-2 Small and catch each one: a probe that looks perfect because of leakage, a neuron that looks special because you picked it, a probe that reads word identity, a direction no better than random, and a subspace patch that fools you'
     - id: 2_foundations_toolkit
       number: '0.7'
       title: Foundations Toolkit
