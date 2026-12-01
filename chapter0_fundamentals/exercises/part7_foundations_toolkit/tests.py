@@ -159,3 +159,93 @@ def test_fuzzy_memberships(fuzzy_memberships: Callable):
         f"Memberships differ from the brute-force version by up to {np.abs(W.numpy() - expected).max():.2e}"
     )
     print("All tests in `test_fuzzy_memberships` passed!")
+
+
+def test_ridge_fit(ridge_fit: Callable):
+    from sklearn.linear_model import Ridge
+
+    gen = np.random.default_rng(0)
+    n, d = 60, 5
+    X = t.tensor(gen.normal(size=(n, d)) * [1, 2, 0.5, 1, 3] + [5, -2, 0, 1, 10])  # features with big offsets
+    w_true = t.tensor([1.0, -2.0, 0.5, 0.0, 0.3])
+    y = X @ w_true + 40.0 + 0.1 * t.tensor(gen.normal(size=n))  # a big intercept, which a penalty must not touch
+    for lam in (1e-8, 0.5, 20.0, 1e4):
+        w, b = ridge_fit(X, y, lam)
+        assert w.shape == (d,), f"w should have shape ({d},), got {tuple(w.shape)}"
+        ref = Ridge(alpha=lam, fit_intercept=True).fit(X.numpy(), y.numpy())
+        assert np.allclose(w.numpy(), ref.coef_, atol=1e-6, rtol=1e-6), (
+            f"lam = {lam:g}: weights differ from scikit-learn's Ridge by up to {np.abs(w.numpy() - ref.coef_).max():.2e}. "
+            "Is the intercept left out of the penalty, and are the data centred?"
+        )
+        assert abs(float(b) - ref.intercept_) < 1e-5 * max(1.0, abs(ref.intercept_)), (
+            f"lam = {lam:g}: intercept {float(b):.4f}, but scikit-learn's Ridge gets {ref.intercept_:.4f}"
+        )
+    # As lam -> 0 the fit is ordinary least squares with an intercept.
+    w, b = ridge_fit(X, y, 0.0)
+    design = t.cat([X, t.ones(n, 1)], dim=1)
+    ols = t.linalg.lstsq(design, y[:, None]).solution[:, 0]
+    assert t.allclose(w, ols[:d], atol=1e-6) and abs(float(b) - float(ols[d])) < 1e-6, (
+        "with lam = 0 the weights and intercept should equal an ordinary least-squares fit"
+    )
+    # Shrinkage: a larger penalty never makes the weights longer.
+    norms = [float(ridge_fit(X, y, lam)[0].norm()) for lam in (0.1, 1.0, 10.0, 100.0)]
+    assert all(a >= b_ for a, b_ in zip(norms, norms[1:])), f"weight norms should shrink as lam grows, got {norms}"
+    # The intercept of a model that has shrunk every weight to ~0 is the mean of y, not a shrunken mean.
+    w, b = ridge_fit(X, y, 1e12)
+    assert abs(float(b) - float(y.mean())) < 1e-3, (
+        f"with an enormous penalty the weights vanish and the intercept should be the mean of y ({float(y.mean()):.3f}), got {float(b):.3f}"
+    )
+    print("All tests in `test_ridge_fit` passed!")
+
+
+def test_bootstrap_ci(bootstrap_ci: Callable):
+    mean = lambda a: a.mean(-1)
+    # A sample with a known spread: the interval must have positive width and contain the sample mean.
+    x = np.array([1.0, 2.0, 3.0, 4.0, 10.0])
+    lo, hi = bootstrap_ci(x, mean, 2000, 0.05, np.random.default_rng(0))
+    assert lo < x.mean() < hi, f"the interval ({lo:.2f}, {hi:.2f}) should contain the sample mean {x.mean():.2f}"
+    assert hi - lo > 1.0, (
+        f"the interval ({lo:.2f}, {hi:.2f}) is far too narrow for five numbers this spread out. "
+        "Is each resample drawn with replacement?"
+    )
+    assert x.min() <= lo and hi <= x.max(), "a resample's mean can't leave the range of the data"
+    # The statistic is whatever the caller passes: a median works the same way.
+    lo, hi = bootstrap_ci(x, lambda a: np.median(a, axis=-1), 500, 0.1, np.random.default_rng(1))
+    assert x.min() <= lo <= hi <= x.max()
+    # Coverage: on Normal data a 95% interval should contain the true mean about 95% of the time.
+    rng = np.random.default_rng(0)
+    n_sims, hits = 1500, 0
+    for _ in range(n_sims):
+        sample = rng.normal(size=100)
+        lo, hi = bootstrap_ci(sample, mean, 500, 0.05, rng)
+        hits += lo <= 0.0 <= hi
+    coverage = hits / n_sims
+    assert 0.925 <= coverage <= 0.975, (
+        f"a 95% interval should cover the true mean about 95% of the time, but yours covered it {coverage:.1%} of the time "
+        f"in {n_sims} simulations. Check alpha / 2 on each side, and that you resample with replacement."
+    )
+    print("All tests in `test_bootstrap_ci` passed!")
+
+
+def test_permutation_p_value(permutation_p_value: Callable):
+    diff = lambda a, b: a.mean() - b.mean()
+    # A planted effect: the groups don't overlap, so no shuffle beats the observed gap. The p-value is exactly 1 / (n_perm + 1).
+    x, y = np.arange(12.0) + 100, np.arange(12.0)
+    p = permutation_p_value(x, y, diff, 99, np.random.default_rng(0))
+    assert p > 0, "a permutation p-value is never exactly 0: count the observed split as one of the permutations (+1)"
+    assert abs(p - 1 / 100) < 1e-12, f"with a perfectly separated effect and 99 shuffles, p should be 1/100 = 0.01, got {p}"
+    # No effect: p-values should be uniform on the grid k / (n_perm + 1); compare the empirical CDF with the grid.
+    rng = np.random.default_rng(1)
+    n_perm, n_null = 19, 600
+    ps = np.array([permutation_p_value(rng.normal(size=8), rng.normal(size=8), diff, n_perm, rng) for _ in range(n_null)])
+    assert ps.min() >= 1 / (n_perm + 1) - 1e-12, f"smallest p-value {ps.min():.3f} is below 1/(n_perm + 1) = {1 / (n_perm + 1):.3f}"
+    grid = np.arange(1, n_perm + 2) / (n_perm + 1)
+    ecdf = np.array([(ps <= g + 1e-12).mean() for g in grid])
+    assert np.abs(ecdf - grid).max() < 0.07, (
+        f"with no effect the p-values should be uniform, but the largest gap between their CDF and the uniform CDF is "
+        f"{np.abs(ecdf - grid).max():.3f}. Is it two-sided (absolute values), and is the +1 in the numerator and the denominator?"
+    )
+    # The two-sided test treats a large negative gap like a large positive one.
+    p_neg = permutation_p_value(y, x, diff, 99, np.random.default_rng(0))
+    assert abs(p_neg - p) < 1e-12, "swapping the two groups only flips the sign of the gap, so the p-value should not change"
+    print("All tests in `test_permutation_p_value` passed!")
