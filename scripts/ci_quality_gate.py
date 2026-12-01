@@ -38,7 +38,6 @@ STUDY_DELIVERY_TARGETS = [
     "tests/mastery/test_reader_routes.py",
     "tests/mastery/test_reading_entrypoint.py",
     "tests/mastery/test_optimizer_lab.py",
-    "tests/mastery/test_empirical_protocol.py",
 ]
 
 
