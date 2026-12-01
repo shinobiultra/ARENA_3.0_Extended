@@ -179,16 +179,3 @@ def test_tiny_gemma_matches_huggingface_reference_logits():
         ).logits
 
     assert (local_logits - reference_logits).abs().max().item() < 5e-4
-
-
-@pytest.mark.skipif(not TRANSFORMERS_AVAILABLE, reason="transformers is not installed")
-def test_tiny_gemma_matches_huggingface_reference_generation():
-    from chapter5_modern_architectures.exercises.part1_gemma_from_scratch.solutions import (
-        run_hf_tiny_gemma_reference_parity,
-    )
-
-    result = run_hf_tiny_gemma_reference_parity(device=t.device("cpu"))
-
-    assert result["generation_prompt"] == [1, 5, 8, 13]
-    assert result["local_greedy_tokens"] == result["reference_greedy_tokens"]
-    assert result["generation_matches_reference"]

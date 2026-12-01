@@ -480,6 +480,9 @@ if MAIN:
     for name, result in tiny_controls.items():
         print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.3f}")
     print(f"\nlogits of the intact model have standard deviation {tiny_trace['logits'].std().item():.2f}")
+    print(f"\nrelative error at each stage:\n{'control':<22}" + "".join(f"{stage:>11}" for stage in tiny_trace))
+    for name, result in tiny_controls.items():
+        print(f"{name:<22}" + "".join(f"{error:>11.2g}" for error in result["errors"].values()))
 
 # %%
 
@@ -497,7 +500,7 @@ if MAIN:
     hf_tokenizer = AutoTokenizer.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION)
     hf_gemma = AutoModelForCausalLM.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION, dtype=t.float32).eval()
     hf_state = hf_gemma.state_dict()
-    print(f"{len(hf_state)} tensors, {sum(v.numel() for v in hf_state.values()) / 1e6:.0f}M parameters")
+    print(f"{len(hf_state)} tensors in the state dict, {sum(p.numel() for p in hf_gemma.parameters()) / 1e6:.0f}M parameters")
     for key, value in hf_state.items():
         if ".layers." not in key or ".layers.0." in key:
             print(f"  {key:<56}{tuple(value.shape)}")
@@ -593,6 +596,10 @@ if MAIN:
     print(f"\n{'control':<22}{'first stage':<13}{'final logit error':>18}")
     for name, result in real_controls.items():
         print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.2f}")
+    shown = ["embed", "layer_0", "layer_5", "layer_11", "layer_17", "final_norm", "logits"]
+    print(f"\nrelative error at some stages:\n{'':<24}" + "".join(f"{stage:>11}" for stage in shown))
+    for name, errors in ({"your model": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()}).items():
+        print(f"{name:<24}" + "".join(f"{errors[stage]:>11.2g}" for stage in shown))
 
 # %%
 

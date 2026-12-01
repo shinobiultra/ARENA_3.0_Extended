@@ -42,11 +42,11 @@ By the end of this lesson, about 200 lines of PyTorch that you wrote will load t
 The capital of France is
 ```
 
-with `" Paris"`, exactly as Hugging Face's implementation does: across every position of that prompt the largest difference between your logits and theirs is @@OPEN_PARITY@@, on logits whose largest value is about @@OPEN_LOGIT_SCALE@@.
+with `" Paris"`, exactly as Hugging Face's implementation does: across every position of that prompt the largest difference between your logits and theirs is 2e-5, on logits whose largest value is about 21.
 That's what "from scratch" has to mean for a model like this. A decoder with the right shapes will happily produce numbers, so a result only counts if it matches the real thing at every stage. Here is how little it takes to break one:
 
-- Forget to multiply the token embeddings by $\sqrt{d}$ (a Gemma habit that is easy to miss), and the final logits move by up to @@OPEN_NOSCALE@@.
-- Remove the sliding window from the local layers of a 600-token passage, a change that is invisible on a 15-token prompt, and the model's top-1 prediction changes at @@OPEN_NOWINDOW@@ of the last 100 positions.
+- Forget to multiply the token embeddings by $\sqrt{d}$ (a Gemma habit that is easy to miss), and the final logits move by up to 179.
+- Remove the sliding window from the local layers of a 600-token passage, a change that cannot touch anything before token 512, and the model's top-1 prediction changes at 19 of the last 100 positions.
 
 We study **Gemma 3 270M**, the smallest of Google's Gemma 3 models: 18 layers, width 640, four query heads sharing one key/value head, and a vocabulary of 262,144 tokens, most of its 270 million parameters. Its decoder block is the template that most modern open models have drifted towards, with a few Gemma-specific twists: RMSNorm both before *and* after each sublayer, a norm on the queries and keys, and five *local* (sliding-window) layers for every *global* one. We first build every piece on a tiny random model (2 layers, width 16), where we can trace every stage and break things on purpose. Then we load the real checkpoint into the same code.
 
@@ -138,7 +138,7 @@ Turn your Gemma into a Llama and match SmolLM2, find out why GPT-2 puts so much 
 r'''
 ## Setup code
 
-The whole lesson, quiz included, runs on CPU in about @@SETUP_TIME@@, with no GPU needed. The Gemma 3 270M checkpoint is about 0.55 GB, plus about 0.27 GB for SmolLM2-135M and 0.5 GB for GPT-2 Small in the Bonus, so downloads stay under 1.5 GB. **Gemma 3 is gated:** accept its licence on [its Hugging Face page](https://huggingface.co/google/gemma-3-270m) and log in (`hf auth login`, or set `HF_TOKEN`) before the first run. The saved outputs and figures below were produced on a CPU.
+The whole lesson, quiz included, runs on CPU in about a minute (65 seconds on our run), with no GPU needed. The Gemma 3 270M checkpoint is about 0.55 GB, plus about 0.27 GB for SmolLM2-135M and 0.5 GB for GPT-2 Small in the Bonus, so downloads stay under 1.5 GB. **Gemma 3 is gated:** accept its licence on [its Hugging Face page](https://huggingface.co/google/gemma-3-270m) and log in (`hf auth login`, or set `HF_TOKEN`) before the first run. The saved outputs and figures below were produced on a CPU.
 '''
 
 # ! CELL TYPE: code
@@ -526,7 +526,7 @@ no rotation at all:       -0.5261</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_ROPE@@
+The first two scores are identical, to four decimals: **-0.5877** for a query at 5 and a key at 2, and **-0.5877** for a query at 105 and a key at 102. Both pairs are 3 apart. A pair that is 2 apart (query at 5, key at 3) scores **-2.2786**, and the unrotated vectors score -0.5261, which is neither. So the answer is (a): the score depends on the distance and not on the positions. This is what lets a model trained on short texts compare tokens that sit far apart in a long text, and it's why the cache never needs to rotate old keys again: their score against a new query depends only on how far back they are.
 </details>
 '''
 
@@ -1278,7 +1278,7 @@ last-position top-1 token ids: [4, 27, 16, 23]</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_TINY_TRACE@@
+The stream's root mean square starts at 1.49 after the (scaled) embedding, grows to 2.06 after layer 0 and 2.59 after layer 1, because each layer adds to it, and the final norm brings it back to 1.19. The logits have an RMS of 1.91. In the real model the growth is far bigger, which is why we compare stages by *relative* error. The top-1 token ids at the last position (4, 27, 16 and 23 for the four rows) mean nothing: the weights are random. We keep them to compare against the broken variants, which will change them.
 </details>
 
 ## Summary of 2️⃣
@@ -1480,11 +1480,49 @@ wrong GQA order       layer_0                   6.708
 no QK-norm            layer_0                   5.808
 no sliding window     layer_0                   5.122
 
-logits of the intact model have standard deviation 1.91</pre>
+logits of the intact model have standard deviation 1.91
+
+relative error at each stage:
+control                     embed    layer_0    layer_1 final_norm     logits
+no embedding scale           0.75       0.94       0.88        1.2        1.3
+no RoPE                         0       0.22        0.3       0.42       0.39
+wrong GQA order                 0       0.91        1.2        1.4          1
+no QK-norm                      0       0.87        0.9        1.2       0.88
+no sliding window               0       0.72       0.76        0.9       0.78</pre>
 
 </details>
 
 Now the same thing as a picture. Each line is one control; the horizontal axis is the stage, the vertical axis the relative error (log scale). A control whose error is exactly zero at a stage sits at the bottom of the plot.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">passage A: 600 tokens
+your model vs Hugging Face on the passage: relative error at most 1.4e-06 at any stage, largest logit difference 5.0e-05
+
+control               first stage   final logit error
+no embedding scale    embed                    178.86
+no RoPE               layer_0                   27.07
+no QK-norm            layer_0                   34.48
+no sliding window     layer_0                   15.46
+
+relative error at some stages:
+                              embed    layer_0    layer_5   layer_11   layer_17 final_norm     logits
+your model                        0    1.6e-07    4.6e-08    7.9e-08    3.5e-07    8.6e-07    1.4e-06
+no embedding scale             0.96       0.94       0.96       0.93       0.78         11        5.2
+no RoPE                           0       0.12       0.72       0.85       0.42       0.84       0.78
+no QK-norm                        0       0.58       0.74        0.9       0.97        1.1          1
+no sliding window                 0     0.0045       0.03      0.013      0.097       0.38       0.45</pre>
+
+</details>
+
+The same numbers as a picture, one line per model, with the stages along the horizontal axis.
 '''
 
 # ! CELL TYPE: code
@@ -1513,7 +1551,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_CONTROLS@@
+Every control changes the logits by more than the logits' own spread (a standard deviation of 1.91): by 8.5 without the embedding scale, 6.7 with the wrong GQA order, 5.8 without QK-norm, 5.1 without the window and 2.6 without RoPE. The first stage that leaves the floor is `embed` for the embedding scale (relative error 0.75 there, because the embedding is simply 4 times too small), and `layer_0` for the other four, because that's the first stage that uses them (the embedding stage doesn't depend on them, and its error is exactly zero). In `layer_0` the relative errors are 0.91 for the GQA order, 0.87 for QK-norm, 0.72 for the window and 0.22 for RoPE: on this model with 12 tokens, giving up RoPE is the mildest of the five, though it still moves the logits. We didn't test why; the tiny model's random weights make us wary of reading much into the ranking.
+
+Two things carry over to the real model. A bug that's in a layer shows up at that layer, so the first stage over tolerance tells you where to look. And "mildest" is not "harmless": all five lines sit far above the tolerance line.
 </details>
 
 ## Summary of 3️⃣
@@ -1786,7 +1826,7 @@ largest relative stage error: 9.0e-07</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_PARITY@@
+Your model and Hugging Face's pick the same next token, `' Paris'`, and agree at every one of the six positions. The largest difference between their logits is **2.0e-5**, on logits as large as 21.4, a relative difference of about 1e-6. So the answer to the prediction is "about 1e-4" at most: 2e-5 is 5 times below 1e-4 and 20 times above 1e-6. The largest relative error at any stage is 9.0e-7. Float32 numbers carry about 7 significant digits, so this is the size of rounding error you'd expect from adding the same numbers in a slightly different order, which is the only thing that differs: Hugging Face's attention runs through PyTorch's fused attention kernel by default and yours through explicit matrix products. (We didn't test that explanation by swapping kernels.) The embedding stage matches exactly (error 0), since it's a table lookup and a multiplication.
 </details>
 
 ## The divergence trace
@@ -1816,8 +1856,38 @@ for name, result in real_controls.items():
     print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.2f}")
 shown = ["embed", "layer_0", "layer_5", "layer_11", "layer_17", "final_norm", "logits"]
 print(f"\nrelative error at some stages:\n{'':<24}" + "".join(f"{stage:>11}" for stage in shown))
-for name, errors in {"your model": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()}.items():
+for name, errors in ({"your model": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()}).items():
     print(f"{name:<24}" + "".join(f"{errors[stage]:>11.2g}" for stage in shown))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">passage A: 600 tokens
+your model vs Hugging Face on the passage: relative error at most 1.4e-06 at any stage, largest logit difference 5.0e-05
+
+control               first stage   final logit error
+no embedding scale    embed                    178.86
+no RoPE               layer_0                   27.07
+no QK-norm            layer_0                   34.48
+no sliding window     layer_0                   15.46
+
+relative error at some stages:
+                              embed    layer_0    layer_5   layer_11   layer_17 final_norm     logits
+your model                        0    1.6e-07    4.6e-08    7.9e-08    3.5e-07    8.6e-07    1.4e-06
+no embedding scale             0.96       0.94       0.96       0.93       0.78         11        5.2
+no RoPE                           0       0.12       0.72       0.85       0.42       0.84       0.78
+no QK-norm                        0       0.58       0.74        0.9       0.97        1.1          1
+no sliding window                 0     0.0045       0.03      0.013      0.097       0.38       0.45</pre>
+
+</details>
+
+The same numbers as a picture, one line per model, with the stages along the horizontal axis.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1845,16 +1915,13 @@ r'''
 
 r'''
 <details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"></pre>
-
-</details>
-
-<details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_DIVERGENCE@@
+**Your model sits on a floor.** Its relative error against Hugging Face's is 1.6e-7 after layer 0 and creeps up to 1.4e-6 at the logits, so rounding error accumulates slowly through 18 layers and a 262,144-way output. Every line is on a log axis, so the broken variants are not a little worse than this floor: they're 4 to 7 orders of magnitude above it.
+
+**Each broken variant leaves the floor at its own stage.** Without the embedding scale (blue) the very first stage is wrong, with a relative error of 0.96 (the embedding is 25 times too small), and the final logits are off by up to 179. Without RoPE (orange) the embedding is exact and layer 0 is already off by 0.12, with logits off by 27. Without QK-norm (green) layer 0 is off by 0.58 and the logits by 34. Without the sliding window (red) layer 0 is off by only 0.0045, about 25 times less than RoPE's first error and still 4 orders of magnitude over the floor, because the window can only change positions beyond the 512th, which are 88 of the 600; it grows through the layers to 0.45 at the logits, which are off by 15.
+
+**How to read it.** The first stage above the dotted tolerance line is where a bug has to be. For the first three variants that is layer 0 or earlier; for the window it is also layer 0, but the size of the error says it's a quieter bug, the kind that parity on a 15-token prompt would never have caught. That's why we used a long passage. We left the wrong-GQA-order control out here; Part 3's table has it. The red line even comes down a little between layers 5 and 11 before rising again; we didn't look into why.
 </details>
 
 ## Try it yourself: generate text
@@ -1910,7 +1977,7 @@ tokens in agreement: 20 of 20</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_GENERATE@@
+All 20 generated tokens agree: your model, with its cache, produces the same continuation as Hugging Face's `generate`. (A small model often repeats itself, as this one does, and that makes agreement easy; try a prompt with a less predictable continuation.) Greedy decoding turns tiny logit differences into different words only when the top two logits are within the error, about 2e-5 here, so a disagreement would be rare even with a small bug, and it's the logits, not the text, that carry the evidence.
 </details>
 
 ## Summary of 4️⃣
@@ -1955,7 +2022,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Every question changes one call from this lesson. In your runs: on `"The capital of France is"` your model and Hugging Face's differ by at most @@BASE_PARITY@@ in their logits; the four broken variants of the real model on the 600-token passage are listed in Part 4; and on the tiny model the wrong-GQA-order control changes the final logits by @@BASE_GQA@@. Counts of top-1 predictions below are over the last 100 positions of a 600-token passage. A count out of 100 has sampling noise of its own: Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+**The baseline.** Every question changes one call from this lesson. In your runs: on `"The capital of France is"` your model and Hugging Face's differ by at most 2.0e-5 in their logits; the four broken variants of the real model on the 600-token passage are listed in Part 4; and on the tiny model the wrong-GQA-order control changes the final logits by 6.7. Counts of top-1 predictions below are over the last 100 positions of a 600-token passage. A count out of 100 has sampling noise of its own: Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
@@ -2133,31 +2200,61 @@ r'''
 <details>
 <summary>Reveal - Q1: a new prompt</summary>
 
-@@REVEAL1@@
+The largest logit difference over the 20 positions is **2.8e-5** (Part 4's 5-token prompt gave 2.0e-5), against logits of size 20 or more. Float32 parity is a statement about the architecture, not the prompt.
+
+**Answer: c.**
+
+**The mental model.** In Part 4 your model sat on a floor of about 1e-6 *relative* error at every stage, whatever the stage. The logits are of size 20, so that floor is a few times 1e-5 in absolute terms. A longer prompt has more positions to take a maximum over, so the largest difference creeps up a little; it doesn't change order of magnitude.
+
+If you chose a or b, you expected float32 to do better than it does: a 7-digit number can't carry a 1e-6 difference at a size of 20. If you chose d or e, you expected the match to be less tight on text you hadn't tested, but the divergence trace showed rounding error, and no more, on 600 tokens.
 </details>
 
 <details>
 <summary>Reveal - Q2: bfloat16</summary>
 
-@@REVEAL2@@
+bfloat16 against float32: the largest logit difference is **0.366**, the top-1 token agrees at 18 of 20 positions (90%), and the largest logit is 26.1.
+
+**Answer: d.**
+
+**The mental model.** bfloat16 keeps 8 significant bits, a relative precision of about 0.4% per rounding, and every layer rounds. Over 18 layers the error piles up to about 1.4% of the largest logit (0.366 of 26.1). That sits between the two things you've measured: far above float32's floor of about 1e-6, and far below the order-one errors of a broken convention. (Part 4's divergence trace shows both.) It's enough to flip the top-1 token when two tokens are within about 0.4 of each other, which happened at 2 of 20 positions.
+
+If you chose a, b or c, you expected bfloat16 to be close to float32. Its error isn't rounding error on the float32 scale, but it is small next to a bug. If you chose e, you took bfloat16 to be as bad as a wrong convention. A wrong convention changes the logits by 15 to 179 on the real model.
 </details>
 
 <details>
 <summary>Reveal - Q3: removing the window on a new passage</summary>
 
-@@REVEAL3@@
+On passage B the top-1 token changes at **12** of the last 100 positions when the window is removed (on passage A, which you saw in Part 4, it was 19).
+
+**Answer: c.**
+
+**The mental model.** A local layer sees the last 512 tokens, so removing the window can only change a prediction at a position beyond the 512th: 88 of the last 100 positions of a 600-token passage, at most. Part 4's divergence trace told you how big the change is: 4.5e-3 relative error at layer 0, far smaller than the 0.12 to 0.58 of the other broken variants there, growing to 0.45 at the logits. A change that size flips a minority of top-1 predictions: the ones where two tokens were close.
+
+If you chose a or b, you expected a window that rarely matters to flip almost nothing: 12 of 100 is more than that. If you chose d or e, you expected the window to matter as much as the other controls, but it can't touch the first 512 positions, and 12 of 100 is a minority, as a 4.5e-3 error would suggest.
 </details>
 
 <details>
 <summary>Reveal - Q4: one key/value head</summary>
 
-@@REVEAL4@@
+With one KV head the control's final-logit error is **exactly 0.000**; with two, it was **6.708**.
+
+**Answer: zero.**
+
+**The mental model.** `repeat_kv` and `tile_kv` differ in the order of the *groups*: `[k0, k0, k1, k1]` against `[k0, k1, k0, k1]`. With a single KV head both give `[k0, k0, k0, k0]`, the same tensor. The control can't break anything because there is nothing to mix up. That's the point of the toy in Part 1: the order matters because a group boundary falls between heads, and with one group it doesn't.
+
+If you chose `larger`, you assumed more sharing means more damage. If you chose `smaller but not zero`, you assumed the wrong order still costs a little. It costs exactly nothing.
 </details>
 
 <details>
 <summary>Reveal - Q5: dropping QK-norm in the real model</summary>
 
-@@REVEAL5@@
+Without QK-norm the top-1 token survives at only **8** of the last 100 positions of passage B (92 change).
+
+**Answer: b.**
+
+**The mental model.** In Part 4 you saw the real model's stream diverge without QK-norm as early as layer 0 (relative error 0.58 there), and by the logits it was off by 1.0 relative, with logits wrong by 34 on passage A. A model whose predictions are that far from the right ones doesn't keep many top-1 tokens: we didn't look at which 8 survive. The checkpoint was trained with the norm, so the layers expect queries and keys of the size the norm produces.
+
+If you chose c or higher, you expected a model whose stage errors are of order one to keep many of its predictions. If you chose a, you were right about the direction but a little too pessimistic: a few predictions survive.
 </details>
 '''
 
@@ -2269,7 +2366,7 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-@@HELP_QUIZ_FIG@@
+One panel per question. **Q1:** the largest logit difference on the Q1 prompt (orange, 2.8e-5) next to the Part 4 prompt (blue, 2.0e-5), on a log axis. **Q2:** float32 against bfloat16 on the Q1 prompt: 2.8e-5 against 0.37, which at this scale is a bar you can see only for bfloat16. **Q3:** at 19 of the last 100 positions of passage A the top-1 token changes without the window, at 12 of passage B. **Q4:** the wrong-GQA-order control changes the tiny model's logits by 6.7 with two KV heads and by exactly 0 with one. **Q5:** without QK-norm only 8 of 100 top-1 predictions survive on passage B.
 </details>
 
 ## What this quiz tested
@@ -2397,7 +2494,7 @@ Gemma 3's 268M parameters, SmolLM2's 135M</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_SMOL@@
+Your code, with six switches flipped and a new RoPE base, is a Llama: it matches Hugging Face's SmolLM2-135M to **2.4e-5** in the logits and predicts the same next token (`' the'`). Same loader, same layer, same attention: the Gemma 3 and the Llama families differ in the details of the block and the weights, not in the skeleton. The embedding is also tied here, and the config's `head_dim` is the width divided by the number of heads (64), where Gemma 3 270M chooses its own (256). The parameter counts (268M for Gemma 3, 135M here) aren't like for like: Gemma's vocabulary is 5 times bigger, and its embedding alone (262,144 by 640) is 168M of its 268M.
 </details>
 
 ## Why does GPT-2 put so much attention on its first token?
@@ -2552,7 +2649,14 @@ keys at position 0                                 0.195                        
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_SINK@@
+The baseline reproduces the sink. Averaged over layers 1 to 11, positions after the first pay **0.58** of their attention to position 0, and **88 of the 132 heads** put more than half of it there.
+
+- **MLP 0 at position 0:** zeroing the first MLP's output at position 0 barely moves it: 0.571, 86 heads. This is the removal the plan for this lesson expected to hurt, and it doesn't. It fits the paper's statement that each component is dispensable on its own.
+- **Query bias:** setting every `b_Q` to zero roughly halves the sink to 0.301, with 28 heads above 0.5. So the learned bias matters, but doesn't create the sink alone either.
+- **Layer-0 output at position 0:** replacing the stream after block 0 at position 0 by the average of the other positions gives 0.350 and 39 heads above 0.5, but the figure shows that it doesn't simply weaken the sink. In layers 2 and 3 it *raises* it (to about 0.6 and 0.7), and later layers lose it.
+- **Keys at position 0:** replacing position 0's key by the average of the others in layers 1 to 11 nearly erases the sink: 0.195, and only 2 heads above 0.5. The keys are what the scores are computed from, so this edits the sink at its source, in every layer at once.
+
+**How to read it.** In this model no single intervention at layer 0 makes the sink disappear, and the keys are where it can be removed. We changed one thing at a time, in different places and layers, so we can't say which of the paper's three components the key edit corresponds to, or whether the result depends on the 6 texts we used. Try the combinations (query bias and keys, say), another text set, and the same on the second token's attention.
 </details>
 
 ## How much memory does a KV cache need?
@@ -2622,7 +2726,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_KV@@
+At 1,000 tokens Gemma 3 270M's cache is 10.4 MiB, against 17.6 MiB if every layer were global. At 32,768 tokens it is **103.5 MiB**, against **576.0 MiB** with global layers throughout: the 15 local layers hold 512 tokens each however long the text, so only the 3 global layers grow, and the cache is 5.6 times smaller. With 4 KV heads instead of 1 it would be 414.0 MiB, 4 times larger. Both of Gemma's savings (a single KV head and local layers) are in these numbers; neither costs a line of code in the model, which is why they are everywhere.
 </details>
 
 ## Reading: soft-capping in Gemma 2
