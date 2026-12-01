@@ -1,2 +1,258 @@
-"""Compatibility entry point for the visible numerical checks."""
-from chapter11_representation_geometry.exercises.part2_cca_svcca_alignment.alignment_methods_tests import *
+"""Tests for [11.2] CCA, SVCCA and Representation Alignment.
+
+Every test takes the learner's own function(s). Oracles are known correlations, library identities and hand-worked rows,
+so no test needs a model download."""
+from typing import Callable
+
+import torch as t
+
+
+def known_paired_views():
+    """Two views whose three canonical correlations (0.95, 0.60, 0.10) are known exactly."""
+    gen = t.Generator().manual_seed(802)
+    raw = t.randn(96, 6, generator=gen, dtype=t.float64)
+    raw = raw - raw.mean(0)
+    q = t.linalg.qr(raw, mode="reduced").Q * (len(raw) - 1) ** 0.5
+    rho = t.tensor([0.95, 0.6, 0.1], dtype=t.float64)
+    a = t.tensor([[2.0, 1.0, 0.0], [0.0, 3.0, 1.0], [1.0, 0.0, 2.0]], dtype=t.float64)
+    b = t.tensor([[1.0, 0.0, 2.0], [1.0, 2.0, 0.0], [0.0, 1.0, 3.0]], dtype=t.float64)
+    x = q[:, :3] @ a + 7
+    y = (q[:, :3] * rho + q[:, 3:] * t.sqrt(1 - rho.square())) @ b - 13
+    return x, y, rho
+
+
+def raises(error, call, match):
+    """True if `call()` raises `error` with `match` in its message (no pytest needed in the learner's environment)."""
+    try:
+        call()
+    except error as e:
+        return match.lower() in str(e).lower()
+    return False
+
+
+def test_whitening_covariance_rank_and_training_only_fit(svd_whitener: Callable):
+    gen = t.Generator().manual_seed(801)
+    x = t.randn(80, 4, generator=gen, dtype=t.float64)
+    x[:, 3] = x[:, 0] + x[:, 1]
+    fitted = svd_whitener(x)
+    q = (x - fitted["mean"]) @ fitted["whitening"]
+    assert fitted["retained_rank"] == 3, "A duplicated linear direction must not create another canonical coordinate."
+    t.testing.assert_close(q.T @ q / (len(x) - 1), t.eye(3, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="Whitened training rows must have identity covariance.")
+    original = fitted["mean"].clone()
+    _ = (x + 100 - fitted["mean"]) @ fitted["whitening"]
+    t.testing.assert_close(fitted["mean"], original, rtol=0, atol=0)
+    assert raises(ValueError, lambda: svd_whitener(t.ones(8, 3)), "constant"), "A constant view has no canonical coordinate: raise ValueError mentioning 'constant'."
+    print("All tests in `test_whitening_covariance_rank_and_training_only_fit` passed!")
+
+
+def test_svcca_variance_cutoff_can_remove_a_low_variance_feature(svd_whitener: Callable):
+    x, _, _ = known_paired_views()
+    x = x - x.mean(0)
+    orth = t.linalg.qr(x, mode="reduced").Q
+    scaled = orth * t.tensor([10.0, 2.0, 0.01], dtype=x.dtype)
+    fitted = svd_whitener(scaled, variance_fraction=0.99)
+    assert fitted["retained_rank"] == 2, "The 99% variance cutoff should remove the tiny third direction."
+    t.testing.assert_close(fitted["basis"].T @ t.tensor([0.0, 0.0, 1.0], dtype=x.dtype), t.zeros(2, dtype=x.dtype), atol=1e-10, rtol=0)
+    assert svd_whitener(scaled, variance_fraction=0.9)["retained_rank"] == 1, "Variance is the squared singular value: 10 and 2 hold 96% and 4%."
+    assert svd_whitener(scaled, max_rank=1)["retained_rank"] == 1, "An explicit rank cap must apply after variance selection."
+    print("All tests in `test_svcca_variance_cutoff_can_remove_a_low_variance_feature` passed!")
+
+
+def test_canonical_correlations_match_known_oracle_under_affine_maps(fit_cca: Callable, heldout_correlations: Callable):
+    x, y, rho = known_paired_views()
+    fit = fit_cca(x, y)
+    t.testing.assert_close(fit["correlations"], rho, atol=1e-10, rtol=1e-10, msg="The canonical correlations must be 0.95, 0.60 and 0.10.")
+    t.testing.assert_close(heldout_correlations(x, y, fit), rho, atol=1e-10, rtol=1e-10)
+    left = (x - fit["left"]["mean"]) @ fit["x_map"]
+    right = (y - fit["right"]["mean"]) @ fit["y_map"]
+    t.testing.assert_close(left.T @ right / (len(x) - 1), t.diag(rho), atol=1e-10, rtol=1e-10, msg="Canonical coordinates are uncorrelated except pair by pair.")
+    t.testing.assert_close(left.T @ left / (len(x) - 1), t.eye(3, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="Each view's canonical coordinates have unit variance.")
+    print("All tests in `test_canonical_correlations_match_known_oracle_under_affine_maps` passed!")
+
+
+def test_heldout_direction_is_fixed_and_negative_correlation_is_visible(fit_cca: Callable, heldout_correlations: Callable, paired_column_correlations: Callable):
+    x, y, _ = known_paired_views()
+    fit = fit_cca(x, y)
+    inverted = 2 * fit["right"]["mean"] - y
+    t.testing.assert_close(heldout_correlations(x, inverted, fit), -fit["correlations"], atol=1e-10, rtol=1e-10, msg="Reversing the target must reverse the sign: do not take absolute values.")
+    undefined = paired_column_correlations(t.ones(8, 2), t.ones(8, 2))
+    assert t.isnan(undefined).all(), "Constant coordinates have undefined correlation (NaN), not a perfect match."
+    print("All tests in `test_heldout_direction_is_fixed_and_negative_correlation_is_visible` passed!")
+
+
+def test_independent_high_width_views_overfit_training_and_fail_heldout(fit_cca: Callable, heldout_correlations: Callable):
+    gen = t.Generator().manual_seed(803)
+    x = t.randn(24, 40, generator=gen, dtype=t.float64)
+    y = t.randn(24, 45, generator=gen, dtype=t.float64)
+    fit = fit_cca(x, y, components=10)
+    t.testing.assert_close(fit["correlations"], t.ones(10, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="Wide independent views must reach correlation 1 on their training rows.")
+    test_x = t.randn(1000, 40, generator=gen, dtype=t.float64)
+    test_y = t.randn(1000, 45, generator=gen, dtype=t.float64)
+    assert heldout_correlations(test_x, test_y, fit).abs().max() < 0.12, "On new rows the same fixed maps must expose the illusion."
+    print("All tests in `test_independent_high_width_views_overfit_training_and_fail_heldout` passed!")
+
+
+def test_procrustes_preserves_lengths_and_cannot_undo_anisotropic_scaling(fit_procrustes: Callable):
+    gen = t.Generator().manual_seed(804)
+    x = t.randn(80, 3, generator=gen, dtype=t.float64)
+    rotation = t.linalg.qr(t.randn(3, 3, generator=gen, dtype=t.float64)).Q
+    y = x @ rotation + 11
+    fit = fit_procrustes(x, y)
+    predicted = (x - fit["mean_x"]) @ fit["rotation"] + fit["mean_y"]
+    t.testing.assert_close(predicted, y, atol=1e-10, rtol=1e-10, msg="A rotated, translated copy must be recovered exactly.")
+    t.testing.assert_close(fit["rotation"].T @ fit["rotation"], t.eye(3, dtype=x.dtype), atol=1e-10, rtol=1e-10, msg="The map must be orthogonal.")
+    stretched = x * t.tensor([1.0, 3.0, 8.0], dtype=x.dtype)
+    wrong = fit_procrustes(x, stretched)
+    error = ((x - wrong["mean_x"]) @ wrong["rotation"] + wrong["mean_y"] - stretched).square().mean()
+    assert error > 1, "An orthogonal alignment cannot silently rescale one axis."
+    print("All tests in `test_procrustes_preserves_lengths_and_cannot_undo_anisotropic_scaling` passed!")
+
+
+def test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop(fit_cca: Callable, cca_difference_transport: Callable):
+    gen = t.Generator().manual_seed(805)
+    x = t.randn(100, 3, generator=gen, dtype=t.float64)
+    mapping = t.tensor([[2.0, 0.0, 1.0, 0.0], [0.0, 3.0, 0.0, 0.0], [1.0, 0.0, 2.0, 0.0]], dtype=x.dtype)
+    y = x @ mapping + t.tensor([1.0, -2.0, 3.0, 19.0], dtype=x.dtype)
+    fit = fit_cca(x, y)
+    delta = t.randn(8, 3, generator=gen, dtype=x.dtype)
+    transported = cca_difference_transport(delta, fit)
+    t.testing.assert_close(transported, delta @ mapping, atol=1e-10, rtol=1e-10, msg="On an exact linear pair the transported difference is the true target difference.")
+    t.testing.assert_close(transported[:, -1], t.zeros(8, dtype=x.dtype), atol=1e-10, rtol=0, msg="A target coordinate fixed at 19 must not move.")
+    t.testing.assert_close(cca_difference_transport(delta, fit, 0), t.zeros(8, 4, dtype=x.dtype), rtol=0, atol=0, msg="Rank 0 must be an exact no-op.")
+    # With every pair kept, canonical regression is ordinary least squares: an independent oracle for the correlation weights.
+    noisy_x, noisy_y, _ = known_paired_views()
+    noisy_fit = fit_cca(noisy_x, noisy_y)
+    ols = t.linalg.lstsq(noisy_x - noisy_x.mean(0), noisy_y - noisy_y.mean(0), driver="gelsd").solution
+    probe = t.randn(5, 3, generator=gen, dtype=x.dtype)
+    t.testing.assert_close(cca_difference_transport(probe, noisy_fit), probe @ ols, atol=1e-8, rtol=1e-8, msg="Weight each canonical pair by its correlation: the full-rank map equals least squares.")
+    one = cca_difference_transport(delta, fit, 1)
+    assert not t.allclose(one, transported) and one.abs().sum() > 0, "Rank 1 keeps only the strongest canonical pair."
+    print("All tests in `test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop` passed!")
+
+
+def test_ridge_transport_matches_primal_oracle_and_unpenalized_intercept(fit_ridge_transport: Callable):
+    x, y, _ = known_paired_views()
+    ridge = 0.2
+    fit = fit_ridge_transport(x, y, ridge)
+    xc = x - x.mean(0)
+    yc = y - y.mean(0)
+    expected = t.linalg.solve(xc.T @ xc + ridge * t.eye(x.shape[1], dtype=x.dtype), xc.T @ yc)
+    t.testing.assert_close(fit["weights"], expected, rtol=1e-10, atol=1e-10, msg="The dual solve must agree with the primal normal equations.")
+    t.testing.assert_close(fit["mean_y"], y.mean(0), rtol=0, atol=0)
+    exact = fit_ridge_transport(x, y, 0.0)
+    t.testing.assert_close(exact["weights"], t.linalg.lstsq(xc, yc, driver="gelsd").solution, rtol=1e-8, atol=1e-8)
+    print("All tests in `test_ridge_transport_matches_primal_oracle_and_unpenalized_intercept` passed!")
+
+
+def test_distribution_kl_uses_full_vocabulary_and_correct_orientation(distribution_kl: Callable):
+    p = t.tensor([[0.7, 0.2, 0.1], [0.1, 0.2, 0.7]], dtype=t.float64)
+    q = t.tensor([[0.5, 0.2, 0.3], [0.2, 0.2, 0.6]], dtype=t.float64)
+    expected = (p * t.log(p / q)).sum(-1)
+    t.testing.assert_close(distribution_kl(p.log(), q.log()), expected, rtol=1e-12, atol=1e-12, msg="KL(target || actual) over every token.")
+    t.testing.assert_close(distribution_kl(p.log(), p.log()), t.zeros(2, dtype=p.dtype), rtol=0, atol=0)
+    assert not t.allclose(distribution_kl(q.log(), p.log()), expected), "KL is directional: the first argument is the donor."
+    shifted = distribution_kl(p.log() + 50.0, q.log())
+    t.testing.assert_close(shifted, expected, rtol=1e-9, atol=1e-9, msg="Logits are only defined up to a constant: use log_softmax.")
+    print("All tests in `test_distribution_kl_uses_full_vocabulary_and_correct_orientation` passed!")
+
+
+class _ResidualBlock(t.nn.Module):
+    def __init__(self, width: int, gen: t.Generator):
+        super().__init__()
+        self.linear = t.nn.Linear(width, width)
+        self.linear.weight.data = t.randn(width, width, generator=gen) * 0.5
+        self.linear.bias.data = t.randn(width, generator=gen)
+
+    def forward(self, x):
+        return x + self.linear(x)
+
+
+class _FakeLanguageModel(t.nn.Module):
+    """Two residual blocks that act on each position separately, so an edit at one position cannot leak to another."""
+
+    def __init__(self, width: int = 3):
+        super().__init__()
+        gen = t.Generator().manual_seed(21)
+        self.blocks = t.nn.ModuleList(_ResidualBlock(width, gen) for _ in range(2))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+def test_transport_hook_adds_the_mapped_difference_at_the_last_position(transport_hook: Callable):
+    model = _FakeLanguageModel()
+    gen = t.Generator().manual_seed(22)
+    x = t.randn(5, 4, 3, generator=gen)  # [batch, position, width]
+    mapping = t.randn(3, 3, generator=gen)  # not symmetric: transposing it must be noticed
+    delta = t.randn(5, 3, generator=gen)
+    clean_input = {}
+
+    def capture_clean(module, args):  # registered first, so it sees the input before any edit
+        clean_input["value"] = args[0]
+
+    baseline = model(x)
+    capture = model.blocks[1].register_forward_pre_hook(capture_clean)
+    handle = model.blocks[1].register_forward_pre_hook(transport_hook(mapping, delta))
+    try:
+        edited = model(x)
+    finally:
+        handle.remove()
+        capture.remove()
+    before = model.blocks[0](x)  # what enters block 1
+    t.testing.assert_close(clean_input["value"], before, msg="The hook must not edit the layer's input tensor in place: clone it first.")
+    want = before.clone()
+    want[:, -1] += delta @ mapping
+    t.testing.assert_close(edited, model.blocks[1](want), msg="The last position must become its own state plus the transported difference.")
+    t.testing.assert_close(edited[:, :-1], baseline[:, :-1], msg="Earlier positions must keep the recipient's own activations.")
+    assert not t.allclose(edited[:, -1], baseline[:, -1]), "The last position should have changed."
+    zero = model.blocks[1].register_forward_pre_hook(transport_hook(mapping, t.zeros_like(delta)))
+    try:
+        t.testing.assert_close(model(x), baseline, rtol=0, atol=0, msg="A zero difference must be an exact no-op.")
+    finally:
+        zero.remove()
+    t.testing.assert_close(model(x), baseline, rtol=0, atol=0, msg="Remove the hook when you are done: the model must be unchanged after the run.")
+    print("All tests in `test_transport_hook_adds_the_mapped_difference_at_the_last_position` passed!")
+
+
+def test_name_change_rate_uses_the_whole_vocabulary(name_change_rate: Callable):
+    # Vocabulary of six tokens. Rows: (0) the donor's name wins, (1) the original name wins,
+    # (2) the donor's name beats the original but a third token wins overall, (3) the donor's name wins narrowly.
+    logits = t.tensor(
+        [
+            [0.0, 5.0, 1.0, 0.0, 0.0, 0.0],
+            [4.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 2.0, 1.0, 7.0, 0.0, 0.0],
+            [1.0, 3.0, 2.99, 0.0, 0.0, 0.0],
+        ]
+    )
+    name_ids = t.tensor([1, 1, 1, 1])
+    rate = name_change_rate(logits, name_ids)
+    assert isinstance(rate, float), "Return a Python float."
+    assert abs(rate - 0.5) < 1e-9, f"Rows 0 and 3 win with the donor's name, so the rate is 0.5; got {rate}."
+    assert abs(name_change_rate(logits, t.tensor([0, 0, 2, 2])) - 0.25) < 1e-9, "Each row has its own name id; row 1 is the only one won by its name."
+    assert name_change_rate(logits[:1], name_ids[:1]) == 1.0
+    assert raises(ValueError, lambda: name_change_rate(logits, name_ids[:3]), "one"), "Raise ValueError (mentioning 'one') unless there is exactly one name id per row."
+    print("All tests in `test_name_change_rate_uses_the_whole_vocabulary` passed!")
+
+
+def test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing(match_rows: Callable, wasserstein_procrustes: Callable, retrieval_accuracy: Callable):
+    gen = t.Generator().manual_seed(31)
+    x = t.randn(40, 4, generator=gen, dtype=t.float64)
+    rotation = t.linalg.qr(t.randn(4, 4, generator=gen, dtype=t.float64)).Q
+    order = t.randperm(40, generator=gen)
+    y = (x @ rotation)[order]  # row j of y is row order[j] of x, rotated: the pairing is hidden
+    # One matching step: with the right rotation the optimal matching is the hidden pairing.
+    matched = match_rows(x @ rotation, y)
+    assert t.equal(matched, t.argsort(order)), "match_rows(a, b)[i] must be the row of b nearest to a[i] in a one-to-one matching."
+    # Two rows that both prefer the same partner: a one-to-one matching must split them (nearest neighbour would not).
+    crowded = match_rows(t.tensor([[0.0], [0.1]], dtype=t.float64), t.tensor([[0.0], [5.0]], dtype=t.float64))
+    assert sorted(crowded.tolist()) == [0, 1], "A matching is a permutation: no row of b may be used twice."
+    # Started from a rotation near the hidden one, the alternation finds the hidden map.
+    start = rotation @ t.linalg.matrix_exp(0.05 * (lambda m: m - m.T)(t.randn(4, 4, generator=gen, dtype=t.float64)))
+    found = wasserstein_procrustes(x, y, start, steps=20)
+    t.testing.assert_close(found, rotation, atol=1e-8, rtol=1e-8, msg="Alternate matching and Procrustes until the map stops changing.")
+    assert retrieval_accuracy(x, y, found, t.argsort(order)) == 1.0
+    assert retrieval_accuracy(x, y, t.eye(4, dtype=t.float64), t.argsort(order)) < 0.5, "An unaligned map should not retrieve the pairs."
+    print("All tests in `test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing` passed!")

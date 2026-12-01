@@ -8,37 +8,35 @@ MAIN = __name__ == "__main__"
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-import torch as t
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
 from IPython import get_ipython
+from scipy.optimize import linear_sum_assignment
 
 if MAIN:
     if get_ipython() is not None:
         get_ipython().run_line_magic("matplotlib", "inline")
+
 root_dir = Path(__file__).resolve().parents[3]
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter11_representation_geometry.exercises.part2_cca_svcca_alignment import (
-    alignment_methods_tests as tests,
+    tests,
+    utils,
 )
 
-assets_dir = Path("alignment_outputs")
-if MAIN:
-    assets_dir.mkdir(exist_ok=True)
 if MAIN:
     t.set_num_threads(4)
-if MAIN:
     plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
 
-def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | None = None):
-    """Training-only centered coordinates with identity covariance on retained rank."""
+def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | None = None) -> dict:
+    """Training-only centred coordinates with identity covariance on the retained rank."""
     if x.ndim != 2 or len(x) < 3 or not x.is_floating_point() or not t.isfinite(x).all():
-        raise ValueError(
-            "Use a finite floating [examples, features] matrix with at least three rows."
-        )
+        raise ValueError("Use a finite floating [examples, features] matrix with at least three rows.")
     if not 0 < variance_fraction <= 1 or (max_rank is not None and max_rank < 1):
         raise ValueError("Keep a positive fraction of variance and a positive maximum rank.")
     mean = x.mean(0)
@@ -51,12 +49,7 @@ def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | No
     fractions = singular[:rank].square() / singular[:rank].square().sum()
     retained = min(
         rank,
-        int(
-            t.searchsorted(
-                fractions.cumsum(0), t.tensor(variance_fraction, device=x.device, dtype=x.dtype)
-            ).item()
-        )
-        + 1,
+        int(t.searchsorted(fractions.cumsum(0), t.tensor(variance_fraction, device=x.device, dtype=x.dtype)).item()) + 1,
     )
     if max_rank is not None:
         retained = min(retained, max_rank)
@@ -71,10 +64,8 @@ def svd_whitener(x: t.Tensor, variance_fraction: float = 1.0, max_rank: int | No
         "numerical_rank": rank,
     }
 if MAIN:
-
-
-    tests.test_whitening_covariance_rank_and_training_only_fit(SimpleNamespace(**globals()))
-    tests.test_svcca_variance_cutoff_can_remove_a_low_variance_feature(SimpleNamespace(**globals()))
+    tests.test_whitening_covariance_rank_and_training_only_fit(svd_whitener)
+    tests.test_svcca_variance_cutoff_can_remove_a_low_variance_feature(svd_whitener)
 
 # %%
 
@@ -84,7 +75,7 @@ def fit_cca(
     components: int | None = None,
     variance_fraction: float = 1.0,
     max_rank: int | None = None,
-):
+) -> dict:
     """Whiten each training view, then align by SVD of the cross-covariance."""
     if len(x) != len(y) or x.dtype != y.dtype or x.device != y.device:
         raise ValueError("CCA needs paired rows with matching dtype and device.")
@@ -113,8 +104,8 @@ def fit_cca(
     }
 
 
-def paired_column_correlations(x: t.Tensor, y: t.Tensor):
-    """Signed Pearson correlations; constant columns are explicitly undefined."""
+def paired_column_correlations(x: t.Tensor, y: t.Tensor) -> t.Tensor:
+    """Signed Pearson correlation of each pair of matching columns; NaN for a constant column."""
     if x.ndim != 2 or x.shape != y.shape or len(x) < 3:
         raise ValueError("Use equally sized paired coordinate matrices.")
     xc = x - x.mean(0)
@@ -123,21 +114,13 @@ def paired_column_correlations(x: t.Tensor, y: t.Tensor):
     return t.where(denominator > 0, (xc * yc).sum(0) / denominator, t.full_like(denominator, t.nan))
 
 
-def heldout_correlations(x: t.Tensor, y: t.Tensor, fit: dict):
-    """Reuse both fitted transformations; never find new test-set directions."""
-    return paired_column_correlations(
-        (x - fit["left"]["mean"]) @ fit["x_map"], (y - fit["right"]["mean"]) @ fit["y_map"]
-    )
+def heldout_correlations(x: t.Tensor, y: t.Tensor, fit: dict) -> t.Tensor:
+    """Apply both fitted maps to new rows and return the signed correlation of each canonical pair."""
+    return paired_column_correlations((x - fit["left"]["mean"]) @ fit["x_map"], (y - fit["right"]["mean"]) @ fit["y_map"])
 if MAIN:
-
-
-    tests.test_canonical_correlations_match_known_oracle_under_affine_maps(SimpleNamespace(**globals()))
-    tests.test_heldout_direction_is_fixed_and_negative_correlation_is_visible(
-        SimpleNamespace(**globals())
-    )
-    tests.test_independent_high_width_views_overfit_training_and_fail_heldout(
-        SimpleNamespace(**globals())
-    )
+    tests.test_canonical_correlations_match_known_oracle_under_affine_maps(fit_cca, heldout_correlations)
+    tests.test_heldout_direction_is_fixed_and_negative_correlation_is_visible(fit_cca, heldout_correlations, paired_column_correlations)
+    tests.test_independent_high_width_views_overfit_training_and_fail_heldout(fit_cca, heldout_correlations)
 
 # %%
 
@@ -147,12 +130,10 @@ if MAIN:
     a = t.tensor([[2.0, 1.0, 0.0], [0.0, 3.0, 1.0], [1.0, 0.0, 2.0]], dtype=t.float64)
     b = t.tensor([[1.0, 0.0, 2.0], [1.0, 2.0, 0.0], [0.0, 1.0, 3.0]], dtype=t.float64)
 
-
     def paired_sample(rows):
         shared = t.randn(rows, 3, generator=generator, dtype=t.float64)
         noise = t.randn(rows, 3, generator=generator, dtype=t.float64)
         return shared @ a + 7, (shared * rho + noise * t.sqrt(1 - rho.square())) @ b - 13
-
 
     train_x, train_y = paired_sample(500)
     new_x, new_y = paired_sample(1000)
@@ -163,34 +144,13 @@ if MAIN:
     independent_new_y = t.randn(len(new_x), 3, generator=generator, dtype=t.float64) @ b - 13
     independent_fit = fit_cca(train_x, independent_train_y)
     fig, ax = plt.subplots(figsize=(9, 4), constrained_layout=True)
-    for fit, label, color in [
-        (paired_fit, "Paired examples", "#37688c"),
-        (shuffled_fit, "Shuffled correspondence", "#b64e32"),
+    for fit, new_view, label, color in [
+        (paired_fit, new_y, "Paired examples", "#37688c"),
+        (shuffled_fit, new_y, "Shuffled correspondence", "#b64e32"),
+        (independent_fit, independent_new_y, "Independent views", "#438579"),
     ]:
-        ax.plot(
-            range(1, 4), fit["correlations"], "o--", color=color, alpha=0.6, label=label + ": train"
-        )
-        ax.plot(
-            range(1, 4),
-            heldout_correlations(new_x, new_y, fit),
-            "s-",
-            color=color,
-            label=label + ": new rows",
-        )
-    ax.plot(
-        range(1, 4),
-        independent_fit["correlations"],
-        "o--",
-        color="#438579",
-        label="Independent views: train",
-    )
-    ax.plot(
-        range(1, 4),
-        heldout_correlations(new_x, independent_new_y, independent_fit),
-        "s-",
-        color="#438579",
-        label="Independent views: new rows",
-    )
+        ax.plot(range(1, 4), fit["correlations"], "o--", color=color, alpha=0.6, label=label + ": train")
+        ax.plot(range(1, 4), heldout_correlations(new_x, new_view, fit), "s-", color=color, label=label + ": new rows")
     ax.plot(range(1, 4), rho, "k:", label="Known population correlations")
     ax.axhline(0, color="#777", linewidth=0.7)
     ax.set(
@@ -201,7 +161,6 @@ if MAIN:
         title="Shared structure must survive new paired examples",
     )
     ax.legend(fontsize=8)
-    fig.savefig(assets_dir / "alignment_known_correlations.png", dpi=160)
     plt.show()
 
 # %%
@@ -229,21 +188,9 @@ if MAIN:
     fig, ax = plt.subplots(figsize=(9, 4), constrained_layout=True)
     for seed in range(5):
         rows = [row for row in noise_results if row["seed"] == seed]
-        ax.plot(
-            widths,
-            [row["train"] for row in rows],
-            color="#37688c",
-            alpha=0.45,
-            label="Training: independent views" if seed == 0 else None,
-        )
-        ax.plot(
-            widths,
-            [row["new"] for row in rows],
-            color="#b64e32",
-            alpha=0.45,
-            label="New rows: same fixed maps" if seed == 0 else None,
-        )
-    ax.axvline(training_examples - 1, color="#777", linestyle=":", label="Centered sample dimension")
+        ax.plot(widths, [row["train"] for row in rows], color="#37688c", alpha=0.45, label="Training: independent views" if seed == 0 else None)
+        ax.plot(widths, [row["new"] for row in rows], color="#b64e32", alpha=0.45, label="New rows: same fixed maps" if seed == 0 else None)
+    ax.axvline(training_examples - 1, color="#777", linestyle=":", label="Centred sample dimension")
     ax.axhline(0, color="#777", linewidth=0.7)
     ax.set(
         xlabel="Feature width of first view",
@@ -252,13 +199,12 @@ if MAIN:
         title="High training correlation can be a sample-size artifact",
     )
     ax.legend(fontsize=8)
-    fig.savefig(assets_dir / "alignment_noise_overfit.png", dpi=160)
     plt.show()
 
 # %%
 
-def fit_procrustes(x: t.Tensor, y: t.Tensor):
-    """Minimize paired training squared error using translation and an orthogonal map."""
+def fit_procrustes(x: t.Tensor, y: t.Tensor) -> dict:
+    """Translation and an orthogonal map minimizing the paired squared error on the training rows."""
     if x.ndim != 2 or x.shape != y.shape or len(x) < 3:
         raise ValueError("Procrustes needs paired matrices of equal feature width.")
     mean_x = x.mean(0)
@@ -266,29 +212,40 @@ def fit_procrustes(x: t.Tensor, y: t.Tensor):
     u, _, vh = t.linalg.svd((x - mean_x).T @ (y - mean_y), full_matrices=False)
     return {"mean_x": mean_x, "mean_y": mean_y, "rotation": u @ vh}
 if MAIN:
-
-
-    tests.test_procrustes_preserves_lengths_and_cannot_undo_anisotropic_scaling(
-        SimpleNamespace(**globals())
-    )
+    tests.test_procrustes_preserves_lengths_and_cannot_undo_anisotropic_scaling(fit_procrustes)
 
 # %%
 
-def cca_difference_transport(delta_x: t.Tensor, fit: dict, components: int | None = None):
-    """Predict a target difference through a truncated canonical regression map.
+if MAIN:
+    gen = t.Generator().manual_seed(840)
+    base = t.randn(700, 3, generator=gen, dtype=t.float64)
+    stretch = t.tensor([1.0, 3.0, 8.0], dtype=t.float64)
+    turn = t.linalg.qr(t.randn(3, 3, generator=gen, dtype=t.float64)).Q
+    copies = {"Rotated copy": base @ turn + 11, "Stretched copy": (base * stretch) @ turn + 11}
+    print(f"{'':16}{'CCA correlations on new rows':>34}{'Procrustes R² on new rows':>28}")
+    for label, copy in copies.items():
+        fit_x, fit_y, new_x, new_y = base[:200], copy[:200], base[200:], copy[200:]
+        cca = fit_cca(fit_x, fit_y)
+        rigid = fit_procrustes(fit_x, fit_y)
+        predicted = (new_x - rigid["mean_x"]) @ rigid["rotation"] + rigid["mean_y"]
+        r2 = 1 - (new_y - predicted).square().sum() / (new_y - new_y.mean(0)).square().sum()
+        print(f"{label:16}{str([round(float(c), 3) for c in heldout_correlations(new_x, new_y, cca)]):>34}{float(r2):>28.3f}")
+
+# %%
+
+def cca_difference_transport(delta_x: t.Tensor, fit: dict, components: int | None = None) -> t.Tensor:
+    """Predict a target difference from a source difference through a truncated canonical regression map.
 
     This is a specified linear transport rule, not a causal conclusion from CCA.
     """
     count = len(fit["correlations"]) if components is None else components
     if not 0 <= count <= len(fit["correlations"]):
         raise ValueError("Transport rank must fit the learned coordinates.")
-    return ((delta_x @ fit["x_map"][:, :count]) * fit["correlations"][:count]) @ fit["y_loading"][
-        :count
-    ]
+    return ((delta_x @ fit["x_map"][:, :count]) * fit["correlations"][:count]) @ fit["y_loading"][:count]
 
 
-def fit_ridge_transport(x: t.Tensor, y: t.Tensor, ridge: float = 1e-3):
-    """Training-only linear prediction baseline, with an unpenalized intercept."""
+def fit_ridge_transport(x: t.Tensor, y: t.Tensor, ridge: float = 1e-3) -> dict:
+    """Linear prediction of y from x with an unpenalized intercept, learned from the training rows."""
     if len(x) != len(y) or ridge < 0:
         raise ValueError("Use paired training rows and a nonnegative ridge.")
     mx = x.mean(0)
@@ -296,40 +253,26 @@ def fit_ridge_transport(x: t.Tensor, y: t.Tensor, ridge: float = 1e-3):
     xc = x - mx
     yc = y - my
     if ridge == 0:
-        weights = t.linalg.lstsq(
-            xc, yc, driver="gelsd" if x.device.type == "cpu" else "gels"
-        ).solution
+        weights = t.linalg.lstsq(xc, yc, driver="gelsd" if x.device.type == "cpu" else "gels").solution
     else:
         # Dual form avoids a feature-by-feature matrix when examples are scarce.
-        weights = xc.T @ t.linalg.solve(
-            xc @ xc.T + ridge * t.eye(len(x), device=x.device, dtype=x.dtype), yc
-        )
+        weights = xc.T @ t.linalg.solve(xc @ xc.T + ridge * t.eye(len(x), device=x.device, dtype=x.dtype), yc)
     return {"mean_x": mx, "mean_y": my, "weights": weights}
 if MAIN:
-
-
-    tests.test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop(
-        SimpleNamespace(**globals())
-    )
-    tests.test_ridge_transport_matches_primal_oracle_and_unpenalized_intercept(
-        SimpleNamespace(**globals())
-    )
+    tests.test_canonical_transport_equals_exact_linear_map_and_zero_rank_noop(fit_cca, cca_difference_transport)
+    tests.test_ridge_transport_matches_primal_oracle_and_unpenalized_intercept(fit_ridge_transport)
 
 # %%
 
-def distribution_kl(target_logits: t.Tensor, actual_logits: t.Tensor):
-    """Per-example KL(target || actual), using all vocabulary tokens."""
+def distribution_kl(target_logits: t.Tensor, actual_logits: t.Tensor) -> t.Tensor:
+    """Per-example KL(target || actual) over the whole vocabulary."""
     if target_logits.shape != actual_logits.shape or target_logits.ndim != 2:
         raise ValueError("Use aligned [examples, vocabulary] logits.")
     logp = target_logits.log_softmax(-1)
     logq = actual_logits.log_softmax(-1)
     return (logp.exp() * (logp - logq)).sum(-1)
 if MAIN:
-
-
-    tests.test_distribution_kl_uses_full_vocabulary_and_correct_orientation(
-        SimpleNamespace(**globals())
-    )
+    tests.test_distribution_kl_uses_full_vocabulary_and_correct_orientation(distribution_kl)
 
 # %%
 
@@ -357,16 +300,12 @@ if MAIN:
         "Actual donor": true_donor_target - original_target,
     }
 
-
     def target_output(state):
         return ((state @ rotation.T)[:, 2] / causal_scale).sigmoid()
 
-
     values = [float(target_output(original_target + change)[0]) for change in changes.values()]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
-    axes[0].bar(
-        range(1, 4), full_fit["left"]["variance_fractions"], color=["#37688c", "#37688c", "#b64e32"]
-    )
+    axes[0].bar(range(1, 4), full_fit["left"]["variance_fractions"], color=["#37688c", "#37688c", "#b64e32"])
     axes[0].set(
         xlabel="Principal component",
         ylabel="Fraction of input variance",
@@ -381,679 +320,78 @@ if MAIN:
         ylim=(0, 1),
         title="A high retained-variance fraction can discard the causal change",
     )
-    fig.savefig(assets_dir / "alignment_variance_causal_failure.png", dpi=160)
     plt.show()
+    print("Output probability by condition:", {name: round(value, 3) for name, value in zip(changes, values)})
 
 # %%
 
-import gzip, json, os
 if MAIN:
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-from chapter11_representation_geometry.exercises.part2_cca_svcca_alignment.alignment_ioi_data import (
-    paired_rows,
-    donor_indices,
-)
-
-if MAIN:
-    section_dir = root_dir / "chapter11_representation_geometry/exercises/part2_cca_svcca_alignment"
-if MAIN:
-    protocol = json.loads((section_dir / "alignment_protocol.json").read_text())
-if MAIN:
+    tokenizer, model = utils.load_gpt2()
     for split in ["train", "development", "final"]:
-        examples = paired_rows(split)
+        examples = utils.paired_rows(split)
         print(f"{split}: {len(examples)} prompts; first example: {examples[0]['prompt']}")
-if MAIN:
-    model = (
-        AutoModelForCausalLM.from_pretrained(
-            protocol["model_id"],
-            revision=protocol["revision"],
-            dtype=t.float32,
-            attn_implementation="eager",
-        )
-        .cpu()
-        .eval()
-    )
-if MAIN:
-    tokenizer = AutoTokenizer.from_pretrained(protocol["model_id"], revision=protocol["revision"])
-if MAIN:
-    tokenizer.padding_side = "left"
-if MAIN:
-    tokenizer.pad_token = tokenizer.eos_token
 
 # %%
 
-def encode_rows(tokenizer, rows):
-    batch = tokenizer(
-        [r["prompt"] for r in rows], return_tensors="pt", padding=True, return_offsets_mapping=True
-    )
-    offsets = batch.pop("offset_mapping")
-    spans = t.tensor([r["span"] for r in rows])
-    mask = batch["attention_mask"].bool()
-    matches = (offsets[:, :, 0] < spans[:, None, 1]) & (offsets[:, :, 1] > spans[:, None, 0]) & mask
-    if not matches.sum(1).eq(1).all():
-        raise ValueError("Every source word must align to exactly one real token.")
-    positions = matches.long().argmax(1)
-    selected = offsets[t.arange(len(rows)), positions]
-    if not (selected[:, 0].le(spans[:, 0]) & selected[:, 1].eq(spans[:, 1])).all():
-        raise ValueError("Token offsets must cover the entire source word.")
-    if not mask[:, -1].all():
-        raise ValueError("Use left padding before reading last-token logits.")
-    batch["position_ids"] = (batch["attention_mask"].long().cumsum(1) - 1).clamp_min(0)
-    return dict(batch), positions
+def transport_hook(mapping: t.Tensor, delta: t.Tensor):
+    """A forward pre-hook adding `delta @ mapping` to a block's input at the last position of each row."""
+    edit = delta @ mapping
 
+    def hook(module, args):
+        changed = args[0].clone()
+        changed[:, -1] += edit.to(changed)
+        return (changed, *args[1:])
 
-@t.inference_mode()
-def capture_rows(model, tokenizer, rows, batch_size=24, position_mode="word"):
-    boundaries = (
-        [*model.transformer.h, model.transformer.ln_f]
-        if model.config.model_type == "gpt2"
-        else [*model.gpt_neox.layers, model.gpt_neox.final_layer_norm]
-    )
-    hidden = []
-    logits = []
-    for start in range(0, len(rows), batch_size):
-        batch, positions = encode_rows(tokenizer, rows[start : start + batch_size])
-        cache = {}
-        handles = []
-        if position_mode == "prediction":
-            positions = t.full_like(positions, batch["input_ids"].shape[1] - 1)
-        elif position_mode != "word":
-            raise ValueError("Choose word or prediction position.")
-
-        def make_hook(index):
-            def hook(module, args):
-                cache[index] = args[0][t.arange(len(positions)), positions].detach().clone()
-
-            return hook
-
-        try:
-            for index, block in enumerate(boundaries):
-                handles.append(block.register_forward_pre_hook(make_hook(index)))
-            output = model(**batch, use_cache=False).logits[:, -1].float()
-        finally:
-            for handle in handles:
-                handle.remove()
-        if len(cache) != len(boundaries):
-            raise ValueError("Not every native residual boundary was captured.")
-        hidden.append(t.stack([cache[i] for i in range(len(boundaries))], 1))
-        logits.append(output)
-    return {"activations": t.cat(hidden), "logits": t.cat(logits)}
-
-
-@t.inference_mode()
-def replace_rows(model, tokenizer, rows, layer, replacements, batch_size=24, position_mode="word"):
-    boundaries = (
-        [*model.transformer.h, model.transformer.ln_f]
-        if model.config.model_type == "gpt2"
-        else [*model.gpt_neox.layers, model.gpt_neox.final_layer_norm]
-    )
-    block = boundaries[layer]
-    logits = []
-    for start in range(0, len(rows), batch_size):
-        batch, positions = encode_rows(tokenizer, rows[start : start + batch_size])
-        replacement = replacements[start : start + batch_size]
-        if position_mode == "prediction":
-            positions = t.full_like(positions, batch["input_ids"].shape[1] - 1)
-        elif position_mode != "word":
-            raise ValueError("Choose word or prediction position.")
-
-        def hook(module, args):
-            changed = args[0].clone()
-            changed[t.arange(len(positions)), positions] = replacement.to(changed)
-            return (changed, *args[1:])
-
-        handle = block.register_forward_pre_hook(hook)
-        try:
-            output = model(**batch, use_cache=False).logits[:, -1].float()
-        finally:
-            handle.remove()
-        logits.append(output)
-    return t.cat(logits)
+    return hook
+if MAIN:
+    tests.test_transport_hook_adds_the_mapped_difference_at_the_last_position(transport_hook)
 
 # %%
 
-def fit_candidates(x, y):
-    """Each candidate's parameters are learned from the paired training rows."""
-    candidates = []
-    cca = fit_cca(x, y, max_rank=32)
-    svcca = fit_cca(x, y, variance_fraction=0.99)
-    shuffled = fit_cca(
-        x, y[t.randperm(len(y), generator=t.Generator().manual_seed(910))], max_rank=32
-    )
-    for requested in [2, 4, 8, 16]:
-        for method, fit in [("cca", cca), ("svcca", svcca), ("shuffled_cca", shuffled)]:
-            k = min(requested, len(fit["correlations"]))
-            mapping = cca_difference_transport(
-                t.eye(x.shape[1], device=x.device, dtype=x.dtype), fit, k
-            )
-            candidates.append(
-                {
-                    "name": f"{method}_rank{requested}",
-                    "method": method,
-                    "requested_rank": requested,
-                    "effective_rank": k,
-                    "map": mapping,
-                    "fit": fit,
-                }
-            )
-        px = svd_whitener(x, max_rank=requested)
-        py = svd_whitener(y, max_rank=requested)
-        k = min(px["retained_rank"], py["retained_rank"])
-        bx = px["basis"][:, :k]
-        by = py["basis"][:, :k]
-        rigid = fit_procrustes((x - px["mean"]) @ bx, (y - py["mean"]) @ by)
-        candidates.append(
-            {
-                "name": f"procrustes_rank{requested}",
-                "method": "procrustes",
-                "requested_rank": requested,
-                "effective_rank": k,
-                "map": bx @ rigid["rotation"] @ by.T,
-            }
-        )
-    ridge = fit_ridge_transport(x, y, 0.1)
-    candidates.append(
-        {
-            "name": "ridge_0.1",
-            "method": "ridge",
-            "requested_rank": None,
-            "effective_rank": int(t.linalg.matrix_rank(ridge["weights"])),
-            "map": ridge["weights"],
-        }
-    )
-    return candidates
-
-# %%
-
-def answer_record(
-    rows, logits, donor_logits, tokenizer, condition, source_layer, target_layer, draw=None
-):
-    kl = distribution_kl(donor_logits, logits)
-    top = logits.argmax(-1)
-    donor_top = donor_logits.argmax(-1)
-    output = []
-    for i, row in enumerate(rows):
-        expected = tokenizer.encode(" " + row["recipient"], add_special_tokens=False)
-        changed = tokenizer.encode(" " + row["subject"], add_special_tokens=False)
-        if len(expected) != 1 or len(changed) != 1:
-            raise ValueError("Names must be single output tokens.")
-        output.append(
-            {
-                "row_id": row["id"],
-                "split": row["split"],
-                "condition": condition,
-                "source_layer": source_layer,
-                "target_layer": target_layer,
-                "draw": draw,
-                "seen_names": row["word_seen_in_training"],
-                "kl_to_native_donor": float(kl[i]),
-                "top_token_id": int(top[i]),
-                "top_token_text": tokenizer.decode(int(top[i])),
-                "native_donor_top_token_id": int(donor_top[i]),
-                "native_top_agreement": bool(top[i] == donor_top[i]),
-                "original_recipient_top": bool(top[i] == expected[0]),
-                "changed_recipient_top": bool(top[i] == changed[0]),
-                "recipient_logit": float(logits[i, expected[0]]),
-                "subject_logit": float(logits[i, changed[0]]),
-            }
-        )
-    return output
-
-
-def run_alignment_study(model, tokenizer, protocol, output_directory):
-    output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "protocol.json").write_text(json.dumps(protocol, indent=2) + "\n")
-    tokenizer.padding_side = "left"
-    tokenizer.pad_token = tokenizer.eos_token
-    model.eval()
-    train_rows = paired_rows("train")
-    dev_rows = paired_rows("development")
-    final_rows = paired_rows("final")
-    if len({r["prompt"] for r in train_rows + dev_rows + final_rows}) != len(train_rows) + len(
-        dev_rows
-    ) + len(final_rows):
-        raise ValueError("Prompt splits overlap.")
-    train = capture_rows(model, tokenizer, train_rows, position_mode="prediction")
-    development = capture_rows(model, tokenizer, dev_rows, position_mode="prediction")
-    results = {
-        "protocol": protocol,
-        "rows": {"train": train_rows, "development": dev_rows, "final": final_rows},
-        "pairs": {},
-        "outcomes": [],
-        "forward_rows": len(train_rows) + len(dev_rows),
-        "final_opened": False,
-        "complete": False,
-    }
-    fits = {}
-    raw = {}
-    raw_development = {}
-
-    def save():
-        (output / "alignment_study.json.gz").write_bytes(
-            gzip.compress(json.dumps(results, separators=(",", ":")).encode(), mtime=0)
-        )
-
-    # Refit and display development first. Its already-frozen choices remain unchanged.
-    for source_layer, target_layer in protocol["layer_pairs"]:
-        key = f"{source_layer}_to_{target_layer}"
-        x = train["activations"][:, source_layer].double()
-        y = train["activations"][:, target_layer].double()
-        candidates = fit_candidates(x, y)
-        fits[key] = candidates
-        source = development["activations"][:, source_layer].double()
-        target = development["activations"][:, target_layer].double()
-        donors = t.tensor(donor_indices(dev_rows))
-        delta = source[donors] - source
-        donor_logits = replace_rows(
-            model, tokenizer, dev_rows, target_layer, target[donors], position_mode="prediction"
-        )
-        results["forward_rows"] += len(dev_rows)
-        summaries = []
-        raw_development[key] = {"native_donor": donor_logits}
-        for candidate in candidates:
-            logits = replace_rows(
-                model,
-                tokenizer,
-                dev_rows,
-                target_layer,
-                target + delta @ candidate["map"],
-                position_mode="prediction",
-            )
-            results["forward_rows"] += len(dev_rows)
-            raw_development[key][candidate["name"]] = logits
-            outcome = answer_record(
-                dev_rows,
-                logits,
-                donor_logits,
-                tokenizer,
-                candidate["name"],
-                source_layer,
-                target_layer,
-            )
-            results["outcomes"].extend(outcome)
-            summaries.append(
-                {
-                    "name": candidate["name"],
-                    "method": candidate["method"],
-                    "rank": candidate["effective_rank"],
-                    "mean_kl": sum(r["kl_to_native_donor"] for r in outcome) / len(outcome),
-                }
-            )
-        results["pairs"][key] = {
-            "source_layer": source_layer,
-            "target_layer": target_layer,
-            "development": summaries,
-            "final": [],
-            "selected": protocol["selected"][key],
-        }
-        save()
-        print(key, "development complete", flush=True)
-    # First final-model access occurs only after all fitting and development work.
-    final = capture_rows(model, tokenizer, final_rows, position_mode="prediction")
-    results["final_opened"] = True
-    results["forward_rows"] += len(final_rows)
-    donors = t.tensor(donor_indices(final_rows))
-    for pair_index, (source_layer, target_layer) in enumerate(protocol["layer_pairs"]):
-        key = f"{source_layer}_to_{target_layer}"
-        source = final["activations"][:, source_layer].double()
-        target = final["activations"][:, target_layer].double()
-        delta = source[donors] - source
-        native = replace_rows(
-            model, tokenizer, final_rows, target_layer, target[donors], position_mode="prediction"
-        )
-        noop = replace_rows(
-            model, tokenizer, final_rows, target_layer, target, position_mode="prediction"
-        )
-        results["forward_rows"] += 2 * len(final_rows)
-        if not t.equal(noop, final["logits"]):
-            raise ValueError("Prediction-position no-op changed the actual baseline.")
-        raw[key] = {"baseline": final["logits"], "no_op": noop, "native_donor": native}
-        for condition, logits in raw[key].items():
-            results["outcomes"].extend(
-                answer_record(
-                    final_rows, logits, native, tokenizer, condition, source_layer, target_layer
-                )
-            )
-        for candidate in fits[key]:
-            predicted = delta @ candidate["map"]
-            measured = replace_rows(
-                model,
-                tokenizer,
-                final_rows,
-                target_layer,
-                target + predicted,
-                position_mode="prediction",
-            )
-            results["forward_rows"] += len(final_rows)
-            raw[key][candidate["name"]] = measured
-            outcome = answer_record(
-                final_rows,
-                measured,
-                native,
-                tokenizer,
-                candidate["name"],
-                source_layer,
-                target_layer,
-            )
-            results["outcomes"].extend(outcome)
-            summary = {
-                "name": candidate["name"],
-                "method": candidate["method"],
-                "requested_rank": candidate["requested_rank"],
-                "effective_rank": candidate["effective_rank"],
-                "mean_kl": sum(r["kl_to_native_donor"] for r in outcome) / len(outcome),
-                "native_top_agreement": sum(r["native_top_agreement"] for r in outcome)
-                / len(outcome),
-            }
-            if "fit" in candidate:
-                k = candidate["effective_rank"]
-                summary["training_correlations"] = candidate["fit"]["correlations"][:k].tolist()
-                summary["final_correlations"] = heldout_correlations(
-                    source, target, candidate["fit"]
-                )[:k].tolist()
-            results["pairs"][key]["final"].append(summary)
-        selected = next(c for c in fits[key] if c["name"] == protocol["selected"][key]["cca"])
-        norm = (delta @ selected["map"]).norm(dim=-1, keepdim=True)
-        for draw in range(protocol["null_draws"]):
-            direction = t.randn(
-                target.shape,
-                generator=t.Generator().manual_seed(
-                    protocol["null_seed"] + pair_index * 100 + draw
-                ),
-                dtype=t.float64,
-            )
-            replacement = target + direction / direction.norm(dim=-1, keepdim=True) * norm
-            logits = replace_rows(
-                model, tokenizer, final_rows, target_layer, replacement, position_mode="prediction"
-            )
-            results["forward_rows"] += len(final_rows)
-            raw[key][f"random_{draw}"] = logits
-            results["outcomes"].extend(
-                answer_record(
-                    final_rows,
-                    logits,
-                    native,
-                    tokenizer,
-                    "same_norm_random",
-                    source_layer,
-                    target_layer,
-                    draw,
-                )
-            )
-        save()
-        print(key, "all final candidates and random controls complete", flush=True)
-    t.save(
-        {
-            "train": train,
-            "development": development,
-            "final": final,
-            "fits": fits,
-            "logits": raw,
-            "development_logits": raw_development,
-        },
-        output / "actual_tensors.pt",
-    )
-    results.update(complete=True, retained_outcomes=len(results["outcomes"]))
-    save()
-    return results, {
-        "train": train,
-        "development": development,
-        "final": final,
-        "fits": fits,
-        "logits": raw,
-        "development_logits": raw_development,
-    }
+def name_change_rate(logits: t.Tensor, name_ids: t.Tensor) -> float:
+    """Share of rows whose whole-vocabulary winner is the row's own requested name token."""
+    if logits.ndim != 2 or name_ids.shape != (len(logits),):
+        raise ValueError("Use [rows, vocabulary] logits and exactly one name id per row.")
+    return float(logits.argmax(-1).eq(name_ids.to(logits.device)).float().mean())
+if MAIN:
+    tests.test_name_change_rate_uses_the_whole_vocabulary(name_change_rate)
 
 # %%
 
 if MAIN:
-    study_directory = assets_dir.parent / "actual_alignment_study"
-    results, actual = run_alignment_study(model, tokenizer, protocol, study_directory)
-    assert results["complete"], "The study must finish every pair and control before interpretation."
-    assert results["retained_outcomes"] == 12816, "A candidate, split or control draw is missing."
-    assert results["forward_rows"] == 12888, (
-        "Actual forward rows do not match the specified experiment."
+    learner = SimpleNamespace(
+        svd_whitener=svd_whitener, fit_cca=fit_cca, paired_column_correlations=paired_column_correlations,
+        heldout_correlations=heldout_correlations, fit_procrustes=fit_procrustes,
+        cca_difference_transport=cca_difference_transport, fit_ridge_transport=fit_ridge_transport,
+        distribution_kl=distribution_kl, transport_hook=transport_hook, name_change_rate=name_change_rate,
     )
-    print("All three layer pairs, 17 candidates and 16 random controls per pair completed.")
+    study = utils.run_study(model, tokenizer, learner)
+    print("Ranks chosen on the development prompts (CCA):", {key: pair.selected["cca"] for key, pair in study.pairs.items()})
 
 # %%
 
 if MAIN:
-    colors = {
-        "cca": "#37688c",
-        "svcca": "#925c9e",
-        "procrustes": "#cd8738",
-        "shuffled_cca": "#b64e32",
-        "ridge": "#438579",
-    }
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4), constrained_layout=True)
-    for ax, (key, pair) in zip(axes, results["pairs"].items()):
-        for method in ["cca", "svcca", "shuffled_cca"]:
-            row = next(r for r in pair["final"] if r["name"] == method + "_rank16")
-            x = range(1, row["effective_rank"] + 1)
-            ax.plot(x, row["training_correlations"], "--", alpha=0.5, color=colors[method])
-            ax.plot(
-                x,
-                row["final_correlations"],
-                "o-",
-                markersize=3,
-                color=colors[method],
-                label=method.replace("_", " "),
-            )
-        ax.axhline(0, color="#999", linewidth=0.8)
-        ax.set(
-            title=key.replace("_to_", " → "),
-            xlabel="Canonical pair (training order)",
-            ylabel="Signed correlation",
-            ylim=(-1.05, 1.05),
-        )
-        ax.legend(fontsize=8)
-    fig.suptitle("The fitted coordinates on final prompts — solid: final; dashed: training")
-    fig.savefig(assets_dir / "alignment_real_correlations.png", dpi=160)
-    plt.show()
+    utils.plot_correlations(study)
 
 # %%
 
 if MAIN:
-    def final_outcomes(key, condition, seen=None, draw=None):
-        pair = results["pairs"][key]
-        return [
-            r
-            for r in results["outcomes"]
-            if r["split"] == "final"
-            and r["source_layer"] == pair["source_layer"]
-            and r["target_layer"] == pair["target_layer"]
-            and r["condition"] == condition
-            and (seen is None or r["seen_names"] == seen)
-            and (draw is None or r["draw"] == draw)
-        ]
-
-
-    def outcome_mean(key, condition, field, seen=None, draw=None):
-        rows = final_outcomes(key, condition, seen, draw)
-        assert rows, "This comparison has no measured rows."
-        return float(np.mean([r[field] for r in rows]))
-
-
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4.4), constrained_layout=True)
-    for ax, (key, pair) in zip(axes, results["pairs"].items()):
-        for method in ["cca", "svcca", "procrustes", "shuffled_cca"]:
-            candidates = [r for r in pair["final"] if r["method"] == method]
-            ax.plot(
-                [r["requested_rank"] for r in candidates],
-                [r["mean_kl"] for r in candidates],
-                "o-",
-                color=colors[method],
-                label=method.replace("_", " "),
-            )
-        baseline = outcome_mean(key, "baseline", "kl_to_native_donor")
-        ridge = outcome_mean(key, "ridge_0.1", "kl_to_native_donor")
-        ax.axhline(baseline, color="#333", linestyle="--", label="Unchanged / no-op")
-        ax.axhline(ridge, color=colors["ridge"], linestyle=":", label="Ridge")
-        random_values = [
-            outcome_mean(key, "same_norm_random", "kl_to_native_donor", draw=d)
-            for d in range(protocol["null_draws"])
-        ]
-        ax.scatter(
-            np.linspace(15.2, 16.8, len(random_values)),
-            random_values,
-            s=12,
-            color="#999",
-            label="16 same-norm random draws",
-        )
-        ax.axhline(0, color="#438579", linewidth=0.8, label="Actual target donor")
-        ax.set(
-            title=key.replace("_to_", " → "),
-            xlabel="Requested transport rank",
-            ylabel="Mean KL to actual donor (nats)",
-            xticks=protocol["canonical_ranks"],
-        )
-    axes[0].legend(fontsize=7)
-    fig.suptitle("Final prompt intervention curves — all candidates, unchanged reference and controls")
-    fig.savefig(assets_dir / "alignment_real_transport_curves.png", dpi=160)
-    plt.show()
+    utils.plot_signature(study)
 
 # %%
 
 if MAIN:
-    conditions = [
-        "baseline",
-        "cca_rank16",
-        "svcca_rank16",
-        "procrustes_rank16",
-        "ridge_0.1",
-        "shuffled_cca_rank16",
-        "native_donor",
-    ]
-    labels = ["Unchanged", "CCA", "SVCCA", "Procrustes", "Ridge", "Shuffled CCA", "Actual donor"]
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4.8), constrained_layout=True)
-    for ax, key in zip(axes, results["pairs"]):
-        values = [outcome_mean(key, c, "changed_recipient_top") for c in conditions]
-        ax.bar(
-            range(len(values)),
-            values,
-            color=[
-                "#999",
-                colors["cca"],
-                colors["svcca"],
-                colors["procrustes"],
-                colors["ridge"],
-                colors["shuffled_cca"],
-                "#315845",
-            ],
-        )
-        random_values = [
-            outcome_mean(key, "same_norm_random", "changed_recipient_top", draw=d)
-            for d in range(protocol["null_draws"])
-        ]
-        ax.scatter(
-            np.linspace(-0.25, 0.25, len(random_values)),
-            random_values,
-            s=9,
-            color="#222",
-            label="Random edits (16 draws)",
-        )
-        original = outcome_mean(key, "baseline", "original_recipient_top")
-        ax.set(
-            title=key.replace("_to_", " → ") + f"\nOriginal recipient: {original:.1%}",
-            ylabel="Whole-vocabulary winner is changed recipient",
-            ylim=(0, 1),
-        )
-        ax.set_xticks(range(len(values)), labels, rotation=45, ha="right")
-    axes[0].legend(fontsize=7)
-    fig.suptitle("Transporting a donor and recovering the intended name are separate tests")
-    fig.savefig(assets_dir / "alignment_real_name_changes.png", dpi=160)
-    plt.show()
-
-# %%
-
-if MAIN:
-    gallery_indices = [0, 1, 2, 3, 22, 23, 24, 25]
-    key = "6_to_10"
-    gallery_rows = results["rows"]["final"]
-    gallery_donors = donor_indices(gallery_rows)
+    gallery_indices = (0, 1, 2, 3, 22, 23, 24, 25)
+    final_rows = study.rows["final"]
     for i in gallery_indices:
-        print(f"{i:02d} recipient: {gallery_rows[i]['prompt']}")
-        print(f"   donor:     {gallery_rows[gallery_donors[i]]['prompt']}")
-    measured = actual["logits"][key]
-    token_matrix = t.stack([measured[c][gallery_indices].argmax(-1) for c in conditions], 1)
-    agreement = token_matrix.eq(measured["native_donor"][gallery_indices].argmax(-1)[:, None])
-    fig, ax = plt.subplots(figsize=(11, 5), constrained_layout=True)
-    ax.grid(False)
-    ax.imshow(
-        agreement.numpy(),
-        vmin=0,
-        vmax=1,
-        cmap=plt.matplotlib.colors.ListedColormap(["#f4dfce", "#d4e5dc"]),
-        aspect="auto",
-    )
-    for row in range(len(gallery_indices)):
-        for column in range(len(conditions)):
-            ax.text(
-                column,
-                row,
-                repr(tokenizer.decode(int(token_matrix[row, column]))),
-                ha="center",
-                va="center",
-                fontsize=9,
-            )
-    ax.set_xticks(range(len(labels)), labels, rotation=25, ha="right")
-    ax.set_yticks(
-        range(len(gallery_indices)),
-        [
-            f"{i:02d}: {gallery_rows[i]['recipient']} → {gallery_rows[i]['subject']}"
-            for i in gallery_indices
-        ],
-    )
-    ax.set(
-        title="Actual next tokens at 6 → 10 — green: agrees with native donor, orange: differs",
-        ylabel="Requested role change",
-    )
-    fig.savefig(assets_dir / "alignment_real_token_gallery.png", dpi=160)
-    plt.show()
+        print(f"{i:02d} recipient: {final_rows[i]['prompt']}")
+        print(f"   donor:     {final_rows[study.donors['final'][i]]['prompt']}")
+    utils.plot_gallery(study, tokenizer, "6_to_10", gallery_indices)
 
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.6), constrained_layout=True, sharey=True)
-    key = "6_to_10"
-    for ax, seen in zip(axes, [True, False]):
-        values = [outcome_mean(key, c, "kl_to_native_donor", seen=seen) for c in conditions]
-        ax.bar(
-            range(len(values)),
-            values,
-            color=[
-                "#999",
-                colors["cca"],
-                colors["svcca"],
-                colors["procrustes"],
-                colors["ridge"],
-                colors["shuffled_cca"],
-                "#315845",
-            ],
-        )
-        random_values = [
-            outcome_mean(key, "same_norm_random", "kl_to_native_donor", seen=seen, draw=d)
-            for d in range(protocol["null_draws"])
-        ]
-        ax.scatter(
-            np.linspace(-0.25, 0.25, len(random_values)),
-            random_values,
-            s=12,
-            color="#222",
-            label="16 same-norm draws",
-        )
-        count = len(final_outcomes(key, "baseline", seen=seen))
-        ax.set(
-            title=("Training names" if seen else "Includes unseen names") + f" ({count} prompts)",
-            ylabel="Mean KL to actual donor (nats)",
-        )
-        ax.set_xticks(range(len(labels)), labels, rotation=30, ha="right")
-    axes[0].legend(fontsize=8)
-    fig.suptitle("6 → 10 transport on new templates, separated by name exposure")
-    fig.savefig(assets_dir / "alignment_real_name_generalization.png", dpi=160)
-    plt.show()
+    utils.plot_by_name_exposure(study, "6_to_10")
 
 # %%
 
@@ -1061,70 +399,196 @@ if MAIN:
     play_row = 0
     play_pair = "6_to_10"
     play_rank = 8
-    pair = results["pairs"][play_pair]
-    row = results["rows"]["final"][play_row]
-    donor_index = donor_indices(results["rows"]["final"])[play_row]
-    donor_row = results["rows"]["final"][donor_index]
-    # A fresh two-prompt forward pass keeps this play independent of stored logits.
-    play_capture = capture_rows(model, tokenizer, [row, donor_row], position_mode="prediction")
-    x = play_capture["activations"][:, pair["source_layer"]].double()
-    y = play_capture["activations"][:, pair["target_layer"]].double()
-    fit = next(c["fit"] for c in actual["fits"][play_pair] if c["name"] == "cca_rank16")
-    difference = cca_difference_transport(x[1:2] - x[0:1], fit, play_rank)
-    generator = t.Generator().manual_seed(987)
-    random_direction = t.randn(difference.shape, generator=generator, dtype=difference.dtype)
-    random_difference = random_direction / random_direction.norm() * difference.norm()
-    play_logits = {"Unchanged": play_capture["logits"][0:1]}
-    for label, replacement in [
-        ("Transported", y[0:1] + difference),
-        ("Same-norm random", y[0:1] + random_difference),
-        ("Actual donor", y[1:2]),
-    ]:
-        play_logits[label] = replace_rows(
-            model, tokenizer, [row], pair["target_layer"], replacement, position_mode="prediction"
-        )
-    print("Recipient:", row["prompt"])
-    print("Donor:    ", donor_row["prompt"])
-    name_tokens = [
-        tokenizer.encode(" " + name, add_special_tokens=False)[0]
-        for name in [row["recipient"], row["subject"]]
-    ]
-    selected_tokens = sorted(
-        set(
-            name_tokens + [int(i) for logits in play_logits.values() for i in logits[0].topk(4).indices]
-        )
-    )
-    fig, ax = plt.subplots(figsize=(12, 4.5), constrained_layout=True)
-    for i, (label, logits) in enumerate(play_logits.items()):
-        values = logits[0].softmax(-1)[selected_tokens].tolist()
-        ax.bar(np.arange(len(selected_tokens)) + (i - 1.5) * 0.2, values, width=0.2, label=label)
-    ax.axhline(0, color="#999", linewidth=0.7)
-    ax.set_xticks(
-        range(len(selected_tokens)),
-        [repr(tokenizer.decode(i)) for i in selected_tokens],
-        rotation=25,
-        ha="right",
-    )
-    ax.set(
-        ylabel="Full-vocabulary probability",
-        title=f"Fresh intervention: {play_pair.replace('_to_', ' → ')}, canonical rank {play_rank}",
-    )
+    played = utils.play_row(model, tokenizer, study, learner, play_row, play_pair, play_rank)
+    print("Recipient:", played["rows"][0]["prompt"])
+    print("Donor:    ", played["rows"][1]["prompt"])
+    for label, logits in played["logits"].items():
+        print(f"{label:17} winner: {tokenizer.decode(int(logits[0].argmax()))!r}")
+    utils.plot_play(tokenizer, played, f"Fresh intervention: {play_pair.replace('_to_', ' → ')}, canonical rank {play_rank}")
+
+# %%
+
+if MAIN:
+    key = "6_to_10"
+    selected = study.pairs[key].selected
+    print(f"{'condition':26}{'KL to donor':>13}{'other name wins':>17}{'winner = donor winner':>23}")
+    native_top = study.pairs[key].conditions["native_donor"].top
+    for condition in ["baseline", selected["cca"], selected["svcca"], selected["procrustes"], f"ridge_{utils.RIDGE}", selected["shuffled_cca"], "native_donor"]:
+        c = study.pairs[key].conditions[condition]
+        print(f"{condition:26}{float(c.kl.mean()):>13.3f}{c.name_rate * len(c.kl):>14.0f}/96{int(c.top.eq(native_top).sum()):>20}/96")
+    random_rates = utils.random_values(study, key, "name_rate")
+    print(f"{'16 same-norm random edits':26}{np.mean(utils.random_values(study, key, 'kl')):>13.3f}{np.mean(random_rates) * 96:>12.1f}/96 on average (largest {max(random_rates) * 96:.0f})")
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("a", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("C < B < A"),
+    "Q4": Interval("b", points=4),
+    "Q5": Interval("c", points=4),
+})
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    import time
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    started = time.perf_counter()
+    # Q1: independent views, 48 training examples, five noise seeds
+    q1_counts = []
+    for seed in range(5):
+        gen = t.Generator().manual_seed(820 + seed)
+        x = t.randn(48, 16, generator=gen, dtype=t.float64)
+        y = t.randn(48, 19, generator=gen, dtype=t.float64)
+        q1_counts.append(int((fit_cca(x, y)["correlations"] > 0.99).sum()))
+    q1_value = float(np.median(q1_counts))
+    print(f"Q1: correlations above 0.99 with 48 examples over seeds 0-4: {q1_counts}; median {q1_value:.0f} (Part 2 with 24 examples: 12)")
+    # Q2: the 4 -> 8 pair, rank-16 CCA
+    q2_pair = study.pairs["4_to_8"]
+    q2_value = round(q2_pair.conditions["cca_rank16"].name_rate * 96)
+    print(f"Q2: 4 -> 8, rank-16 CCA says the other name on {q2_value}/96 prompts (ridge {round(q2_pair.conditions['ridge_0.1'].name_rate * 96)}, actual donor {round(q2_pair.conditions['native_donor'].name_rate * 96)}, unchanged {round(q2_pair.conditions['baseline'].name_rate * 96)})")
+    # Q3: a cap of 64 so rank 64 exists, at 6 -> 10
+    pair = study.pairs["6_to_10"]
+    final_batches = utils.encode_rows(tokenizer, study.rows["final"])
+    final_acts = study.captured["final"].activations
+    x64 = study.captured["train"].activations[:, pair.source_layer].double()
+    y64 = study.captured["train"].activations[:, pair.target_layer].double()
+    fit64 = fit_cca(x64, y64, max_rank=64)
+    delta64 = final_acts[study.donors["final"], pair.source_layer].double() - final_acts[:, pair.source_layer].double()
+    eye = t.eye(x64.shape[1], dtype=x64.dtype)
+    q3_values = {}
+    for label, rank in zip("ABC", (4, 16, 64)):
+        logits = utils.transported_logits(model, final_batches, pair.target_layer, cca_difference_transport(eye, fit64, rank), delta64, learner)
+        q3_values[label] = float(distribution_kl(pair.native_logits, logits).mean())
+    print("Q3: mean KL to the actual donor with a cap of 64, ranks 4, 16, 64:", {k: round(v, 3) for k, v in q3_values.items()}, f"(cap 32, rank 16 in Part 3: {float(pair.conditions['cca_rank16'].kl.mean()):.3f})")
+    # Q4: SVCCA at 90% variance
+    q4_value = len(fit_cca(x64, y64, variance_fraction=0.90)["correlations"])
+    print(f"Q4: SVCCA keeps {q4_value} canonical pairs at 90% variance (at 99%: {len(fit_cca(x64, y64, variance_fraction=0.99)['correlations'])})")
+    # Q5: ridge on the 30 new-name prompts
+    q5_value = pair.conditions["ridge_0.1"].name_rate_unseen
+    print(f"Q5: ridge turns {q5_value * 30:.0f}/30 new-name prompts to the other name (share {q5_value:.3f}); on training names {pair.conditions['ridge_0.1'].name_rate_seen:.3f}")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    utils.plot_quiz_runs(q1_counts, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [9.5, 29.5, 49.5, 69.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.1, 0.3, 0.5, 0.7]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert Ranking.from_values(q3_values, eps=0.03).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.03).key_text}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# %%
+
+def match_rows(a: t.Tensor, b: t.Tensor) -> t.Tensor:
+    """For each row of a, the index of its partner in b under an optimal one-to-one matching."""
+    rows, columns = linear_sum_assignment(t.cdist(a, b).pow(2).cpu().numpy())
+    return t.as_tensor(columns[np.argsort(rows)])
+
+
+def wasserstein_procrustes(x: t.Tensor, y: t.Tensor, start: t.Tensor, steps: int = 30) -> t.Tensor:
+    """Alternate a one-to-one matching with a Procrustes fit, starting from the rotation `start`."""
+    rotation = start
+    for _ in range(steps):
+        matched = match_rows(x @ rotation, y)
+        new = fit_procrustes(x, y[matched])["rotation"]
+        if (new - rotation).abs().max() < 1e-9:
+            return new
+        rotation = new
+    return rotation
+
+
+def retrieval_accuracy(x: t.Tensor, y: t.Tensor, rotation: t.Tensor, true_match: t.Tensor) -> float:
+    """Share of rows whose nearest row of y after the rotation is their true partner."""
+    return float((t.cdist(x @ rotation, y).argmin(1) == true_match).float().mean())
+if MAIN:
+    tests.test_wasserstein_procrustes_recovers_a_hidden_rotation_and_pairing(match_rows, wasserstein_procrustes, retrieval_accuracy)
+
+# %%
+
+if MAIN:
+    import re
+    from datasets import load_dataset
+    
+    snippets = []
+    for row in load_dataset("NeelNanda/pile-10k", revision=utils.PILE_REVISION, split="train"):
+        text = re.sub(r"\s+", " ", row["text"]).strip()
+        if len(text) >= 200 and text.isascii():
+            snippets.append(text[:160].rsplit(" ", 1)[0])
+        if len(snippets) == 400:
+            break
+    states = {name: utils.sentence_states(model_id, revision, snippets, layer=8) for name, (model_id, revision) in {"GPT-2": (utils.MODEL_ID, utils.REVISION), "Pythia-160m": (utils.PYTHIA_ID, utils.PYTHIA_REVISION)}.items()}
+    
+    
+    def prepared(states_: t.Tensor, k: int = 24) -> t.Tensor:
+        """Standardize each dimension, keep the top k principal components, give the rows unit root-mean-square norm."""
+        z = states_ - states_.mean(0)
+        z = z / z.std(0).clamp_min(1e-6)
+        top = t.linalg.svd(z, full_matrices=False)[2][:k].T
+        c = z @ top
+        return c / c.norm(dim=1).pow(2).mean().sqrt()
+    
+    
+    gpt2_rows, pythia_rows = prepared(states["GPT-2"]), prepared(states["Pythia-160m"])
+    identity = t.arange(len(snippets))
+    print(f"{len(snippets)} snippets, e.g. {snippets[1][:70]!r}; both views reduced to {gpt2_rows.shape[1]} dimensions")
+
+# %%
+
+if MAIN:
+    generator = t.Generator().manual_seed(0)
+    runs = []
+    for restart in range(100):
+        start = t.diag((t.randint(0, 2, (gpt2_rows.shape[1],), generator=generator) * 2 - 1).double())
+        rotation = wasserstein_procrustes(gpt2_rows, pythia_rows, start, steps=25)
+        cost = float(t.cdist(gpt2_rows @ rotation, pythia_rows[match_rows(gpt2_rows @ rotation, pythia_rows)]).diagonal().pow(2).mean())
+        runs.append((cost, retrieval_accuracy(gpt2_rows, pythia_rows, rotation, identity), rotation))
+    runs.sort(key=lambda run: run[0])
+    best_cost, best_retrieval, best_rotation = runs[0]
+    supervised = fit_procrustes(gpt2_rows, pythia_rows)["rotation"]
+    null = [retrieval_accuracy(gpt2_rows, pythia_rows, best_rotation, t.randperm(len(snippets), generator=generator)) for _ in range(200)]
+    chance = 1 / len(snippets)
+    print(f"Lowest-cost restart: matching cost {best_cost:.3f}, retrieval {best_retrieval:.3f}")
+    print(f"Retrieval of the 5 lowest-cost restarts: {[round(run[1], 3) for run in runs[:5]]}; of all 100: median {np.median([run[1] for run in runs]):.3f}")
+    print(f"Shuffled-pair null (200 permutations): mean {np.mean(null):.4f}, largest {max(null):.4f}; chance is {chance:.4f}")
+    print(f"Supervised Procrustes, told the pairs: retrieval {retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity):.3f}")
+    fig, ax = plt.subplots(figsize=(8, 4), constrained_layout=True)
+    ax.scatter([run[0] for run in runs], [run[1] for run in runs], s=14, color="#37688c", label="100 random restarts")
+    ax.axhline(retrieval_accuracy(gpt2_rows, pythia_rows, supervised, identity), color="#438579", linestyle="--", label="Supervised Procrustes (told the pairs)")
+    ax.axhline(max(null), color="#b64e32", linestyle=":", label="Shuffled-pair null (largest of 200)")
+    ax.axhline(chance, color="#777", linewidth=0.7, label="Chance")
+    ax.set(xlabel="Matching cost of the restart's final rotation", ylabel="Retrieval of the true pairs", title="Aligning GPT-2 to Pythia-160m without the pairing")
     ax.legend(fontsize=8)
-    fig.savefig(assets_dir / "alignment_real_play.png", dpi=160)
     plt.show()
-    # Retain the actual play probabilities and parameters alongside the visible result.
-    t.save(
-        {
-            "row": row,
-            "donor": donor_row,
-            "pair": play_pair,
-            "rank": play_rank,
-            "activations": play_capture,
-            "logits": play_logits,
-            "difference": difference,
-            "random_difference": random_difference,
-        },
-        study_directory / "actual_play.pt",
-    )
 
 # %%
