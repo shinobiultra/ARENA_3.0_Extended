@@ -66,7 +66,7 @@ Before viewing the signature figure, predict: if projector and language adapters
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.1] CLIP and SigLIP from Scratch, [12.3] Mini VLM from Scratch, and [15.1] LoRA and DoRA from Scratch.
+**Prerequisites:** [12.1] CLIP and SigLIP from Scratch, [12.3] Build a Mini VLM on SigLIP and GPT-2, and [15.1] LoRA and DoRA from Scratch.
 '''
 
 # ! CELL TYPE: markdown

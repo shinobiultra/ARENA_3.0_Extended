@@ -103,8 +103,6 @@ In this section you will:
 - bake the edit into the weights and measure what it costs;
 - test whether refusal is one direction or several;
 - compare the reading vectors of representation engineering with the difference of means.
-
-Prerequisites: [1.2] [Intro to Mech Interp](https://learn.arena.education/chapter1_transformer_interp/02_intro_mech_interp/) (the residual stream), [1.3.1] [Probing](https://learn.arena.education/chapter1_transformer_interp/11_probing/) (linear probes) and [1.3.2] [Function Vectors and Model Steering](https://learn.arena.education/chapter1_transformer_interp/12_function_vectors/) (adding vectors to the residual stream with hooks).
 '''
 
 # ! CELL TYPE: markdown

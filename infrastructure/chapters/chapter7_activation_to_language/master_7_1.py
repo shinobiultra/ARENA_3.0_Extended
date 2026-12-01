@@ -76,8 +76,6 @@ In this section you will:
 - find each state's nearest neighbours in a bank of real contexts, and put all three lenses on one figure, next to a bigram table and a shuffled bank that should lose;
 - make the model decode its own states with Patchscopes;
 - check each result against a control that should fail: mismatched capitals, random vectors, a bigram table, shuffled bank labels, text-only and BOS inputs.
-
-Prerequisites: [1.2] [Intro to Mech Interp](https://learn.arena.education/chapter1_transformer_interp/02_intro_mech_interp/) (hooks, `run_with_cache`, the residual stream) and [0.3] [Optimization](https://learn.arena.education/chapter0_fundamentals/03_optimization/) (a short PyTorch training loop).
 '''
 
 # ! CELL TYPE: markdown
