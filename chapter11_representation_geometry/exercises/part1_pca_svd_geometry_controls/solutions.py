@@ -5,15 +5,20 @@ MAIN = __name__ == "__main__"
 
 # %%
 
-import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import torch as t
 from IPython import get_ipython
+from IPython.display import display
+from jaxtyping import Float
+from sklearn.manifold import TSNE
+from typing import Callable
+from torch import Tensor
 
 if MAIN:
     if get_ipython() is not None:
@@ -23,15 +28,12 @@ root_dir = Path(__file__).resolve().parents[3]
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls import (
-    geometry_methods_tests as tests,
+    tests,
+    utils,
 )
 
-assets_dir = Path(os.environ.get("ARENA_GEOMETRY_OUTPUT_DIRECTORY", "geometry_outputs"))
-if MAIN:
-    assets_dir.mkdir(parents=True, exist_ok=True)
 if MAIN:
     t.set_num_threads(4)
-if MAIN:
     plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
@@ -49,8 +51,7 @@ def fit_pca(x: t.Tensor, components: int):
 if MAIN:
 
 
-    tests.test_pca_fits_only_training_and_preserves_total_variance(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_pca_fits_only_training_and_preserves_total_variance(fit_pca)
 
 # %%
 
@@ -83,9 +84,8 @@ transductive operation, not a preprocessing transform fitted on training data.
 if MAIN:
 
 
-    tests.test_angles_wrap_around_and_zero_abstains(SimpleNamespace(**globals()))
-    tests.test_template_centering_is_explicitly_transductive(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_angles_wrap_around_and_zero_abstains(circular_coordinates, angular_predictions)
+    tests.test_template_centering_is_explicitly_transductive(circular_coordinates, center_template_grid)
 
 # %%
 
@@ -132,7 +132,6 @@ if MAIN:
         ax.set(title=title, xlabel=f"PC1 ({variance[0]:.0%})", ylabel=f"PC2 ({variance[1]:.0%})")
         ax.legend(fontsize=8)
     axes[1].set_aspect("equal", adjustable="box")
-    fig.savefig(assets_dir / "geometry_template_offsets.png", dpi=160)
     plt.show()
 
 # %%
@@ -166,9 +165,8 @@ def coordinate_r2(targets: t.Tensor, predictions: t.Tensor):
 if MAIN:
 
 
-    tests.test_ridge_has_unpenalized_intercept_and_known_shrinkage(SimpleNamespace(**globals()))
-    tests.test_least_squares_repeated_fits_and_rank_deficiency(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_ridge_has_unpenalized_intercept_and_known_shrinkage(fit_ridge_coordinates, coordinate_r2)
+    tests.test_least_squares_repeated_fits_and_rank_deficiency(fit_ridge_coordinates)
 
 # %%
 
@@ -215,8 +213,7 @@ def cyclic_permutation_test(class_points: t.Tensor, permutations: t.Tensor):
 if MAIN:
 
 
-    tests.test_calendar_order_null_is_distinct_from_class_identification(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_calendar_order_null_is_distinct_from_class_identification(circular_coordinates, cyclic_distance_agreement, knn_predictions, cyclic_permutation_test)
 
 # %%
 
@@ -241,7 +238,6 @@ if MAIN:
         ylabel="Null arrangements",
     )
     axes[1].legend(fontsize=8)
-    fig.savefig(assets_dir / "geometry_calendar_order_null.png", dpi=160)
     plt.show()
 
 # %%
@@ -268,8 +264,7 @@ def neighborhood_scores(high: t.Tensor, low: t.Tensor, k: int = 5):
 if MAIN:
 
 
-    tests.test_neighborhood_ranks_match_independent_library_and_duality(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_neighborhood_ranks_match_independent_library_and_duality(neighborhood_scores)
 
 # %%
 
@@ -283,8 +278,7 @@ def fit_procrustes(source: t.Tensor, target: t.Tensor):
 if MAIN:
 
 
-    tests.test_procrustes_recovers_rotation_reflection_and_translation(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_procrustes_recovers_rotation_reflection_and_translation(fit_procrustes)
 
 # %%
 
@@ -315,10 +309,9 @@ def replace_subspace(activations: t.Tensor, donor: t.Tensor, basis: t.Tensor):
 if MAIN:
 
 
-    tests.test_minimum_norm_coordinate_edit_matches_constraint_solution(SimpleNamespace(**globals()))
-    tests.test_donor_subspace_does_not_copy_complement(SimpleNamespace(**globals()))
-    tests.test_exact_ring_plane_changes_answer_and_preserves_nuisance(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_minimum_norm_coordinate_edit_matches_constraint_solution(replace_coordinates)
+    tests.test_donor_subspace_does_not_copy_complement(replace_subspace)
+    tests.test_exact_ring_plane_changes_answer_and_preserves_nuisance(circular_coordinates, fit_pca, fit_ridge_coordinates, replace_coordinates, replace_subspace)
 
 # %%
 
@@ -352,7 +345,6 @@ if MAIN:
         for i, answer in enumerate(calendar_logits(h).argmax(-1)):
             ax.text(int(answer), i, "×", ha="center", va="center", fontsize=16, color="white")
     fig.colorbar(image, ax=axes, shrink=0.8, label="Exact-model answer logit")
-    fig.savefig(assets_dir / "geometry_plane_intervention.png", dpi=160)
     plt.show()
     print(
         "Unrelated coordinate after the calendar edit:",
@@ -362,7 +354,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    PLAY_ANGLE_DEGREES = 155
+    PLAY_ANGLE_DEGREES = 100
     PLAY_RADIUS = 1.0
     phase = t.tensor(PLAY_ANGLE_DEGREES * np.pi / 180, dtype=t.float64)
     target = PLAY_RADIUS * t.stack((phase.cos(), phase.sin()))
@@ -392,7 +384,6 @@ if MAIN:
         f"Angle {PLAY_ANGLE_DEGREES}° | radius {PLAY_RADIUS} | unrelated coordinate {float(played @ rotation[:, 2]):.2f}"
     )
     plt.tight_layout()
-    plt.savefig(assets_dir / "geometry_angle_play.png", dpi=160)
     plt.show()
 
 # %%
@@ -433,8 +424,7 @@ and model mode. Returning logits keeps scoring choices visible to the learner.
 if MAIN:
 
 
-    tests.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks(forward_with_residual_replacement)
 
 # %%
 
@@ -466,8 +456,7 @@ the affine centered-coordinate constraint used in mean_ablate_coordinates.
 if MAIN:
 
 
-    tests.test_mean_ablation_and_literal_author_coordinates_answer_different_questions(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_mean_ablation_and_literal_author_coordinates_answer_different_questions(mean_ablate_coordinates, author_raw_circle_replacement, replace_coordinates)
 
 # %%
 
@@ -500,8 +489,7 @@ def capture_residual_positions(model, boundaries, encoded, positions):
 if MAIN:
 
 
-    tests.test_native_capture_preserves_baseline_and_cleans_up_on_failure(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_native_capture_preserves_baseline_and_cleans_up_on_failure(capture_residual_positions)
 
 # %%
 
@@ -545,863 +533,217 @@ def score_calendar_logits(
 if MAIN:
 
 
-    tests.test_token_offsets_do_not_assume_identical_prompt_lengths(SimpleNamespace(**globals()))
-    tests.test_restricted_calendar_success_does_not_hide_full_vocabulary_failure(
-        SimpleNamespace(**globals())
-    )
-    print("All tests passed!")
+    tests.test_token_offsets_do_not_assume_identical_prompt_lengths(positions_from_spans)
+    tests.test_restricted_calendar_success_does_not_hide_full_vocabulary_failure(score_calendar_logits)
 
 # %%
-
-import gzip
-import hashlib
-import json
-from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls.geometry_data import (
-    NAMES,
-    calendar_rows,
-    paired_donor_indices,
-    load_protocol,
-)
 
 if MAIN:
-    protocol = load_protocol()
-    RUN_REAL_MODELS = os.environ.get("ARENA_GEOMETRY_SCOPE", "full") == "full"
-    print(
-        "Training/development-selected layers:",
-        {family: entry["layer_input"] for family, entry in protocol["selected"].items()},
+    learner = SimpleNamespace(
+        positions_from_spans=positions_from_spans, capture_residual_positions=capture_residual_positions,
+        forward_with_residual_replacement=forward_with_residual_replacement, score_calendar_logits=score_calendar_logits,
+        fit_pca=fit_pca, circular_coordinates=circular_coordinates, fit_ridge_coordinates=fit_ridge_coordinates,
+        coordinate_r2=coordinate_r2, angular_predictions=angular_predictions, cyclic_permutation_test=cyclic_permutation_test,
+        replace_coordinates=replace_coordinates, replace_subspace=replace_subspace, mean_ablate_coordinates=mean_ablate_coordinates,
+        author_raw_circle_replacement=author_raw_circle_replacement, knn_predictions=knn_predictions,
+        neighborhood_scores=neighborhood_scores, fit_procrustes=fit_procrustes,
     )
-    print(
-        "Final prompts:",
-        protocol["final_base_rows"],
-        "| counterfactual pairs:",
-        protocol["all_donor_pairs"],
-    )
-    print("Random-control draws:", protocol["null_draws"])
+    tokenizer, model = utils.load_mistral()
+    data = utils.capture_calendar_data(model, tokenizer, learner)
+    for family, entry in data.items():
+        sizes = {split: len(rows) for split, rows in entry.rows.items()}
+        print(f"{family}: prompts {sizes}, residuals {tuple(entry.acts['final'].shape)} (prompts, block inputs, width)")
+    print("example prompt:", repr(data["weekday"].rows["final"][0]["prompt"]))
 
 # %%
 
-def encode_calendar_batch(tokenizer, rows, device):
-    encoded = tokenizer(
-        [row["prompt"] for row in rows],
-        padding=True,
-        return_offsets_mapping=True,
-        return_tensors="pt",
-    )
-    offsets = encoded.pop("offset_mapping")
-    positions = positions_from_spans(
-        offsets, encoded["attention_mask"], t.tensor([row["source_span"] for row in rows])
-    )
-    encoded = {key: value.to(device) for key, value in encoded.items()}
-    if not encoded["attention_mask"][:, -1].bool().all():
-        raise ValueError(
-            "Use left padding so the last model position is an actual prediction position."
-        )
-    return encoded, positions.to(device)
+if MAIN:
+    rows = []
+    for family, entry in data.items():
+        for split in ("train", "development", "final"):
+            answer = entry.choice_ids[t.tensor([row["answer"] for row in entry.rows[split]])]
+            scores = score_calendar_logits(entry.logits[split], answer, answer, entry.choice_ids)
+            rows.append({
+                "family": family, "split": split, "prompts": len(answer),
+                "calendar_accuracy": float(scores["desired_restricted_correct"].float().mean()),
+                "full_vocabulary_accuracy": float(scores["desired_full_correct"].float().mean()),
+            })
+    display(pd.DataFrame(rows).round(3))
 
 # %%
 
-@t.inference_mode()
-def capture_calendar_rows(model, tokenizer, rows, calendar_ids, batch_size=32):
-    """All residual boundaries, reduced answer logits and full-vocabulary winners."""
-    device = next(model.parameters()).device
-    boundaries = [*model.model.layers, model.model.norm]
-    hidden, logits, top = [], [], []
-    for start in range(0, len(rows), batch_size):
-        encoded, positions = encode_calendar_batch(
-            tokenizer, rows[start : start + batch_size], device
-        )
-        out, acts = capture_residual_positions(model, boundaries, encoded, positions)
-        last = out[:, -1].float()
-        hidden.append(acts)
-        logits.append(last[:, calendar_ids].cpu())
-        top.append(last.argmax(-1).cpu())
+def intervention_success(edit_fn: Callable, pairs: SimpleNamespace, model: Callable) -> dict:
+    """Edit every receiver, run the model on the edits and score the answer we asked for.
+
+    `model(edited)` returns (calendar logits `[n, classes]`, top token ids `[n]`).
+    """
+    edited = edit_fn(pairs.receivers, pairs.donors)
+    if edited.shape != pairs.receivers.shape:
+        raise ValueError(f"the edit must keep the receivers' shape {tuple(pairs.receivers.shape)}, got shape {tuple(edited.shape)}")
+    calendar_logits, top_ids = model(edited)
+    rows = t.arange(len(edited))
+    margin = calendar_logits[rows, pairs.desired] - calendar_logits[rows, pairs.original]
     return {
-        "activations": t.cat(hidden),
-        "calendar_logits": t.cat(logits),
-        "top_token_ids": t.cat(top),
+        "desired": float(calendar_logits.argmax(-1).eq(pairs.desired).float().mean()),
+        "desired_full": float(top_ids.eq(pairs.calendar_ids[pairs.desired]).float().mean()),
+        "margin": float(margin.mean()),
+        "n": len(edited),
     }
 
-# %%
 
-@t.inference_mode()
-def measure_calendar_replacements(
-    model, tokenizer, rows, calendar_ids, layer, replacements, batch_size=32
-):
-    """Same ordered batches as capture; no outcome-dependent example filtering."""
-    device = next(model.parameters()).device
-    boundary = model.model.layers[layer] if layer < len(model.model.layers) else model.model.norm
-    logits, top = [], []
-    for start in range(0, len(rows), batch_size):
-        encoded, positions = encode_calendar_batch(
-            tokenizer, rows[start : start + batch_size], device
-        )
-        out = forward_with_residual_replacement(
-            model, boundary, encoded, positions, replacements[start : start + batch_size]
-        )
-        last = out[:, -1].float()
-        logits.append(last[:, calendar_ids].cpu())
-        top.append(last.argmax(-1).cpu())
-    return {"calendar_logits": t.cat(logits), "top_token_ids": t.cat(top)}
+if MAIN:
+    tests.test_intervention_success(intervention_success)
 
 # %%
 
-def calendar_outcome_rows(rows, measured, calendar_ids, tokenizer, shift, condition, draw=None):
-    """Retain all calendar logits and full-vocabulary winners for independent scoring."""
-    count = len(calendar_ids)
-    logits = measured["calendar_logits"]
-    top = measured["top_token_ids"]
-    if logits.shape != (len(rows), count) or top.shape != (len(rows),):
-        raise ValueError("Measured predictions must contain every requested row exactly once.")
-    original = t.tensor([row["answer"] for row in rows])
-    desired = (original + shift) % count
-    # The pure tensor scorer handles both vocabularies. The compact archive retains
-    # full-vocabulary winners separately, so a calendar-only argmax cannot hide them.
-    scores = score_calendar_logits(logits, original, desired, t.arange(count))
-    result = []
-    for i, row in enumerate(rows):
-        result.append(
-            {
-                "row_id": row["id"],
-                "family": row["family"],
-                "template_index": row["template_index"],
-                "start": row["start"],
-                "offset": row["offset"],
-                "shift": shift,
-                "condition": condition,
-                "draw": draw,
-                "original_answer": int(original[i]),
-                "desired_answer": int(desired[i]),
-                "restricted_answer": int(scores["restricted_token_ids"][i]),
-                "top_token_id": int(top[i]),
-                "top_token_text": tokenizer.decode(int(top[i])),
-                "calendar_logits": logits[i].tolist(),
-                "desired_minus_original_logit": float(scores["desired_minus_original_logit"][i]),
-                "original_full_correct": bool(top[i] == calendar_ids[original[i]]),
-                "desired_full_correct": bool(top[i] == calendar_ids[desired[i]]),
-            }
-        )
+if MAIN:
+    learner.intervention_success = intervention_success
+
+# %%
+
+if MAIN:
+    sweep = utils.layer_sweep(data, learner, model, tokenizer)
+    utils.plot_projections(data, learner)
+    utils.plot_layer_sweep(sweep)
+    chosen = {family: utils.best_layer(points) for family, points in sweep.items()}
+    print("layer inputs chosen by the development rule:", chosen, "| layers used below:", utils.LAYERS)
+
+# %%
+
+if MAIN:
+    rows = []
+    for family, entry in data.items():
+        period, layer = len(entry.names), utils.LAYERS[family]
+        point = sweep[family][layer]
+        final_y = entry.labels["final"]
+        # Leave one class out: fit without it, then decode the new-wordings prompts of that class.
+        correct = 0
+        for held_out in range(period):
+            keep = entry.labels["train"].ne(held_out)
+            probe = utils.fit_probe(learner, entry.acts["train"][keep, layer], entry.labels["train"][keep], period)
+            rows_out = final_y.eq(held_out)
+            predicted = (entry.acts["final"][rows_out, layer] - probe.mean) @ probe.basis @ probe.weights + probe.bias
+            correct += int(angular_predictions(predicted, period).eq(held_out).sum())
+        rows.append({
+            "family": family, "layer_input": layer, "new_wording_R2": point["r2"],
+            "new_wording_angle_accuracy": point["angle_accuracy"], "unseen_class_angle_accuracy": correct / len(final_y),
+        })
+    decoding = pd.DataFrame(rows).round(3)
+    display(decoding)
+
+# %%
+
+if MAIN:
+    entry, layer = data["weekday"], utils.LAYERS["weekday"]
+    probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], 7)
+    pairs = utils.make_pairs(entry, layer, shift=2)
+    run = utils.model_runner(model, tokenizer, learner, entry.rows["final"], entry.choice_ids, layer)
+    edits = utils.make_edits(learner, probe, pairs.donor_start, 7)
+    for name in ("baseline", "pure_coordinate", "full_donor"):
+        result = intervention_success(edits[name], pairs, run)
+        print(f"{utils.LABELS[name]:22s} requested answer on {result['desired']:.1%} of {result['n']} prompts (whole vocabulary: {result['desired_full']:.1%})")
+
+# %%
+
+if MAIN:
+    summary = utils.run_controls(data, learner, model, tokenizer)
+    decode_rate = {row.family: row.new_wording_angle_accuracy for row in decoding.itertuples()}
+    utils.plot_signature(summary, decode_rate)
+    planned = summary[summary.draw.eq(-1)].set_index(["family", "condition"])
+    display(planned[["n", "desired", "desired_full", "margin"]].round(3))
+    null_means = summary[summary.draw.ge(0)].groupby(["family", "condition"])[["desired"]].agg(["mean", "max"]).round(3)
+    display(null_means)
+
+# %%
+
+if MAIN:
+    examples = utils.example_answers(data, learner, model, tokenizer)
+    utils.plot_examples(examples, data)
+
+# %%
+
+if MAIN:
+    x3, y3 = utils.three_clusters()
+    picture = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(x3)
+    size_data, gap_data = utils.cluster_stats(x3, y3)
+    size_tsne, gap_tsne = utils.cluster_stats(picture, y3)
+    print(f"in the data:           radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
+    print(f"t-SNE (perplexity 30): radius A/B = {size_tsne:.2f}, gap(B, C) / gap(A, B) = {gap_tsne:.2f}")
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
+    for ax, points, title in zip(axes, [x3[:, :2], picture], ["The data (first two coordinates)", "t-SNE, perplexity 30"], strict=True):
+        for i, name in enumerate("ABC"):
+            ax.scatter(*points[y3 == i].T, s=10, label=f"cluster {name}")
+        ax.set(title=title, xlabel="coordinate 1", ylabel="coordinate 2")
+        ax.legend(fontsize=8)
+    plt.show()
+
+# %%
+
+def make_tsne_lie(noise: Float[Tensor, "n d"], perplexities: tuple = (5, 30, 100), seed: int = 0) -> dict:
+    """Draw noise with PCA and with t-SNE at each perplexity, and score every picture's neighbourhoods."""
+    mean, basis, _ = fit_pca(noise, 2)
+    pictures = {"pca": (noise - mean) @ basis}
+    for perplexity in perplexities:
+        tsne = TSNE(n_components=2, perplexity=perplexity, init="pca", random_state=seed)
+        pictures[perplexity] = t.tensor(tsne.fit_transform(noise.numpy()), dtype=t.float32)
+    result = {}
+    for key, picture in pictures.items():
+        trust, continuity = neighborhood_scores(noise, picture, 5)
+        result[key] = {"embedding": picture, "trust": trust, "continuity": continuity}
     return result
 
-# %%
 
-def fit_calendar_probe(activations, labels, period, components=5):
-    mean, basis, variance = fit_pca(activations, components)
-    coordinates = circular_coordinates(labels.to(activations.dtype), period)
-    zmean, weights, bias = fit_ridge_coordinates((activations - mean) @ basis, coordinates)
-    return {
-        "mean": mean,
-        "basis": basis,
-        "weights": weights,
-        "bias": bias - zmean @ weights,
-        "variance": variance,
-    }
-
-# %%
-
-def development_calendar_sweep(
-    model, tokenizer, train_rows, dev_rows, train_capture, dev_capture, calendar_ids, batch_size=32
-):
-    """Recompute every development boundary; the published final choice stays frozen."""
-    count = len(calendar_ids)
-    train_labels = t.tensor([row["start"] for row in train_rows])
-    dev_labels = t.tensor([row["start"] for row in dev_rows])
-    targets = circular_coordinates(((dev_labels + 2) % count).float(), count)
-    donors = t.tensor(paired_donor_indices(dev_rows, 2, count))
-    original = t.tensor([row["answer"] for row in dev_rows])
-    desired = (original + 2) % count
-    indices = t.arange(len(dev_rows))
-    baseline = dev_capture["calendar_logits"]
-    baseline_margin = baseline[indices, desired] - baseline[indices, original]
-    curves = []
-    outcomes = []
-    for boundary in range(train_capture["activations"].shape[1]):
-        probe = fit_calendar_probe(
-            train_capture["activations"][:, boundary], train_labels, count, 5
-        )
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        receiver = dev_capture["activations"][:, boundary]
-        raw = author_raw_circle_replacement(mean, basis, w, targets)
-        random = t.randn(receiver.shape, generator=t.Generator().manual_seed(1101 + boundary))
-        random = (
-            random / random.norm(dim=-1, keepdim=True) * (raw - receiver).norm(dim=-1, keepdim=True)
-        )
-        changes = {
-            "pure_coordinate": replace_coordinates(receiver, mean, basis, w, bias, targets),
-            "centered_mean_ablated": mean_ablate_coordinates(mean, basis, w, bias, targets),
-            "author_raw_mean_ablated": raw,
-            "full_donor": receiver[donors],
-            "mean_only": mean.expand_as(receiver),
-            "equal_norm_random_edit": receiver + random,
-        }
-        point = {"boundary": boundary, "conditions": {}}
-        for name, value in changes.items():
-            measured = measure_calendar_replacements(
-                model, tokenizer, dev_rows, calendar_ids, boundary, value, batch_size
-            )
-            saved = calendar_outcome_rows(dev_rows, measured, calendar_ids, tokenizer, 2, name)
-            for row in saved:
-                row["layer_input"] = boundary
-            outcomes.extend(saved)
-            logits = measured["calendar_logits"]
-            margin = logits[indices, desired] - logits[indices, original]
-            point["conditions"][name] = {
-                "desired_choice_accuracy": float(logits.argmax(-1).eq(desired).float().mean()),
-                "mean_logit_effect": float((margin - baseline_margin).mean()),
-                "desired_full_accuracy": sum(row["desired_full_correct"] for row in saved)
-                / len(saved),
-            }
-        curves.append(point)
-        if boundary % 8 == 0:
-            print(dev_rows[0]["family"], "development boundary", boundary, "complete", flush=True)
-    return curves, outcomes
-
-# %%
-
-def run_calendar_study(model, tokenizer, protocol, output_directory):
-    """Execute the frozen train/development/final experiment, keeping every control."""
-    output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "protocol.json").write_text(json.dumps(protocol, indent=2) + "\n")
-    tokenizer.padding_side = "left"
-    if tokenizer.pad_token_id is None:
-        tokenizer.pad_token = tokenizer.eos_token
-    model.eval()
-    batch_size = protocol["batch_size"]
-    result = {
-        "protocol": protocol,
-        "tasks": {},
-        "outcomes": [],
-        "model_forward_rows": 0,
-        "nulls": [],
-    }
-    tensors = {}
-
-    def checkpoint():
-        payload = json.dumps(result, separators=(",", ":")).encode()
-        (output / "measured_study.json.gz").write_bytes(gzip.compress(payload, mtime=0))
-
-    for family_index, (family, names) in enumerate(NAMES.items()):
-        count = len(names)
-        tokens = [tokenizer.encode(name, add_special_tokens=False) for name in names]
-        if not all(len(ids) == 1 for ids in tokens):
-            raise ValueError("Every answer must be one actual model token.")
-        choice_ids = t.tensor([ids[0] for ids in tokens])
-        if len(choice_ids.unique()) != count:
-            raise ValueError("Calendar classes must have distinct answer tokens.")
-        rows = {
-            split: calendar_rows(family, split, protocol)
-            for split in ("train", "development", "final")
-        }
-        prompt_inventory = [row["prompt"] for split in rows.values() for row in split]
-        if len(set(prompt_inventory)) != len(prompt_inventory):
-            raise ValueError("Prompt splits overlap.")
-        captured = {
-            split: capture_calendar_rows(model, tokenizer, rows[split], choice_ids, batch_size)
-            for split in ("train", "development")
-        }
-        development_curves, development_outcomes = development_calendar_sweep(
-            model,
-            tokenizer,
-            rows["train"],
-            rows["development"],
-            captured["train"],
-            captured["development"],
-            choice_ids,
-            batch_size,
-        )
-        # These fresh curves remain visible; they do not change the already-frozen layer choice.
-        captured["final"] = capture_calendar_rows(
-            model, tokenizer, rows["final"], choice_ids, batch_size
-        )
-        result["outcomes"].extend(development_outcomes)
-        result["model_forward_rows"] += sum(len(items) for items in rows.values()) + len(
-            development_outcomes
-        )
-        train_labels = t.tensor([r["start"] for r in rows["train"]])
-        final_labels = t.tensor([r["start"] for r in rows["final"]])
-        layer = protocol["selected"][family]["layer_input"]
-        probe = fit_calendar_probe(
-            captured["train"]["activations"][:, layer], train_labels, count, 5
-        )
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        final = captured["final"]["activations"][:, layer]
-        final_targets = circular_coordinates(final_labels.float(), count)
-        prediction = (final - mean) @ basis @ w + bias
-        curves = []
-        permutations = t.stack(
-            [
-                t.randperm(
-                    count,
-                    generator=t.Generator().manual_seed(
-                        protocol["circular_order_null_seed"] + family_index * 1000 + draw
-                    ),
-                )
-                for draw in range(protocol["circular_order_null_draws"])
-            ]
-        )
-        for boundary in range(captured["train"]["activations"].shape[1]):
-            train_acts = captured["train"]["activations"][:, boundary]
-            other = fit_calendar_probe(train_acts, train_labels, count, 5)
-            pred = (captured["final"]["activations"][:, boundary] - other["mean"]) @ other[
-                "basis"
-            ] @ other["weights"] + other["bias"]
-            centroids = t.stack([train_acts[train_labels.eq(i)].mean(0) for i in range(count)])
-            xy = (centroids - other["mean"]) @ other["basis"][:, :2]
-            actual, null, p = cyclic_permutation_test(xy, permutations)
-            curves.append(
-                {
-                    "boundary": boundary,
-                    "final_coordinate_r2": float(coordinate_r2(final_targets, pred)),
-                    "final_angular_accuracy": float(
-                        angular_predictions(pred, count).eq(final_labels).float().mean()
-                    ),
-                    "training_pca2_order_agreement": float(actual),
-                    "order_null": null.tolist(),
-                    "order_p": float(p),
-                    "training_variance": other["variance"].tolist(),
-                }
-            )
-        leave_out = []
-        for heldout_class in range(count):
-            keep = train_labels.ne(heldout_class)
-            target_rows = final_labels.eq(heldout_class)
-            other = fit_calendar_probe(
-                captured["train"]["activations"][keep, layer], train_labels[keep], count, 5
-            )
-            pred = (final[target_rows] - other["mean"]) @ other["basis"] @ other["weights"] + other[
-                "bias"
-            ]
-            leave_out.append(
-                {
-                    "class": heldout_class,
-                    "rows": int(target_rows.sum()),
-                    "predicted_coordinates": pred.tolist(),
-                    "angular_correct": int(
-                        angular_predictions(pred, count).eq(heldout_class).sum()
-                    ),
-                    "mean_coordinate_squared_error": float(
-                        (pred - final_targets[target_rows]).square().sum(-1).mean()
-                    ),
-                }
-            )
-        task = {
-            "names": list(names),
-            "calendar_token_ids": choice_ids.tolist(),
-            "rows": rows,
-            "layer_input": layer,
-            "layer_sweep": curves,
-            "leave_one_class_out": leave_out,
-            "final_coordinate_r2": float(coordinate_r2(final_targets, prediction)),
-            "final_coordinate_predictions": prediction.tolist(),
-            "final_angular_accuracy": float(
-                angular_predictions(prediction, count).eq(final_labels).float().mean()
-            ),
-            "training_pca_variance": probe["variance"].tolist(),
-            "development_interventions": development_curves,
-        }
-        result["tasks"][family] = task
-        shared = {"baseline": captured["final"]}
-        for name, value in [("no_op", final), ("mean_only", mean.expand_as(final))]:
-            shared[name] = measure_calendar_replacements(
-                model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-            )
-            result["model_forward_rows"] += len(final)
-        if not t.equal(
-            shared["baseline"]["calendar_logits"], shared["no_op"]["calendar_logits"]
-        ) or not t.equal(shared["baseline"]["top_token_ids"], shared["no_op"]["top_token_ids"]):
-            raise ValueError("No-op residual replacement changed the actual baseline.")
-        task["no_op_max_logit_error"] = 0.0
-        for split in ("train", "development"):
-            result["outcomes"].extend(
-                calendar_outcome_rows(
-                    rows[split], captured[split], choice_ids, tokenizer, 2, split + "_baseline"
-                )
-            )
-        primary = None
-        for shift in range(1, count):
-            donors = t.tensor(paired_donor_indices(rows["final"], shift, count))
-            target = circular_coordinates(((final_labels + shift) % count).float(), count)
-            replacements = {
-                "pure_coordinate": replace_coordinates(final, mean, basis, w, bias, target),
-                "centered_mean_ablated": mean_ablate_coordinates(mean, basis, w, bias, target),
-                "author_raw_mean_ablated": author_raw_circle_replacement(mean, basis, w, target),
-                "full_donor": final[donors],
-                "pca5_donor": replace_subspace(final, final[donors], basis),
-            }
-            for name, value in replacements.items():
-                measured = measure_calendar_replacements(
-                    model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-                )
-                result["model_forward_rows"] += len(final)
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name
-                    )
-                )
-            for name, measured in shared.items():
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name
-                    )
-                )
-            if shift == protocol["primary_control_donor_shift"]:
-                primary = {
-                    "donors": donors,
-                    "target": target,
-                    "delta_norm": (replacements["author_raw_mean_ablated"] - final).norm(
-                        dim=-1, keepdim=True
-                    ),
-                }
-            checkpoint()
-            print(family, "all-donor shift", shift, "complete", flush=True)
-        shift = protocol["primary_control_donor_shift"]
-        for draw in range(protocol["null_draws"]):
-            seed = protocol["null_seed"] + family_index * 10000 + draw
-            random_plane = t.linalg.qr(
-                t.randn(final.shape[1], 2, generator=t.Generator().manual_seed(seed)),
-                mode="reduced",
-            ).Q
-            noise = t.randn(final.shape, generator=t.Generator().manual_seed(seed + 1000))
-            noise = noise / noise.norm(dim=-1, keepdim=True) * primary["delta_norm"]
-            permutation = t.randperm(count, generator=t.Generator().manual_seed(seed + 2000))
-            perm_targets = circular_coordinates(permutation[train_labels].float(), count)
-            zmean, perm_w, perm_b = fit_ridge_coordinates(
-                (captured["train"]["activations"][:, layer] - mean) @ basis, perm_targets
-            )
-            desired_perm = circular_coordinates(
-                permutation[(final_labels + shift) % count].float(), count
-            )
-            changes = {
-                "same_rank_random_donor_plane": replace_subspace(
-                    final, final[primary["donors"]], random_plane
-                ),
-                "equal_norm_random_edit": final + noise,
-                "class_order_permuted_circular_probe": author_raw_circle_replacement(
-                    mean, basis, perm_w, desired_perm
-                ),
-            }
-            result["nulls"].append(
-                {
-                    "family": family,
-                    "draw": draw,
-                    "seed": seed,
-                    "class_order_permutation": permutation.tolist(),
-                    "random_plane_sha256": hashlib.sha256(
-                        random_plane.numpy().tobytes()
-                    ).hexdigest(),
-                }
-            )
-            for name, value in changes.items():
-                measured = measure_calendar_replacements(
-                    model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-                )
-                result["model_forward_rows"] += len(final)
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name, draw
-                    )
-                )
-            if draw % 8 == 7:
-                checkpoint()
-                print(family, "null draw", draw + 1, "complete", flush=True)
-        tensors[family] = {
-            "captured": captured,
-            "probe": probe,
-            "rows": rows,
-            "calendar_token_ids": choice_ids,
-        }
-        t.save(tensors, output / "actual_activations_and_probes.pt")
-        checkpoint()
-    result["complete"] = True
-    result["retained_outcomes"] = len(result["outcomes"])
-    result["final_base_rows"] = sum(len(task["rows"]["final"]) for task in result["tasks"].values())
-    result["all_donor_pairs"] = sum(
-        len(task["rows"]["final"]) * (len(task["names"]) - 1) for task in result["tasks"].values()
-    )
-    if (
-        result["final_base_rows"] != protocol["final_base_rows"]
-        or result["all_donor_pairs"] != protocol["all_donor_pairs"]
-    ):
-        raise ValueError("The frozen data inventory did not execute completely.")
-    checkpoint()
-    return result, tensors
+if MAIN:
+    tests.test_make_tsne_lie(make_tsne_lie)
 
 # %%
 
 if MAIN:
-    if RUN_REAL_MODELS:
-        import time
-        from transformers import AutoModelForCausalLM, AutoTokenizer
-
-        model_cache = os.environ.get("ARENA_GEOMETRY_MODEL_CACHE")
-        tokenizer = AutoTokenizer.from_pretrained(
-            protocol["model_id"], revision=protocol["revision"], cache_dir=model_cache
-        )
-        tokenizer.pad_token = tokenizer.eos_token
-        tokenizer.padding_side = "left"
-        model = (
-            AutoModelForCausalLM.from_pretrained(
-                protocol["model_id"],
-                revision=protocol["revision"],
-                dtype=t.bfloat16,
-                attn_implementation=protocol["attention"],
-                cache_dir=model_cache,
-            )
-            .to("cuda")
-            .eval()
-        )
-        t.cuda.reset_peak_memory_stats()
-        started = time.perf_counter()
-        study_result, study_tensors = run_calendar_study(
-            model, tokenizer, protocol, assets_dir.parent / "experiments"
-        )
-        print(f"Actual study runtime: {time.perf_counter() - started:.1f} s")
-        print("Retained outcomes:", study_result["retained_outcomes"])
-    else:
-        print(
-            "Numerical foundation mode: pretrained-model fitting, capture and interventions are skipped."
-        )
+    noise = t.randn(300, 50, generator=t.Generator().manual_seed(0))
+    lie = make_tsne_lie(noise, (5, 30, 100))
+    structured = make_tsne_lie(t.tensor(x3, dtype=t.float32), (5, 30, 100))
+    random_picture = t.randn(300, 2, generator=t.Generator().manual_seed(1))
+    random_trust = float(neighborhood_scores(noise, random_picture, 5)[0])
+    fig = plt.figure(figsize=(16, 8), constrained_layout=True)
+    grid = fig.add_gridspec(2, 4)
+    for i, key in enumerate(lie):
+        ax = fig.add_subplot(grid[0, i])
+        ax.scatter(*lie[key]["embedding"].T, s=8, color="#37688c")
+        ax.set(title=("PCA" if key == "pca" else f"t-SNE, perplexity {key}") + f"\ntrustworthiness {float(lie[key]['trust']):.2f}", xlabel="coordinate 1", ylabel="coordinate 2")
+    ax = fig.add_subplot(grid[1, :])
+    width = 0.35
+    for offset, (label, scores, color) in enumerate([("noise (no structure)", lie, "#b64e32"), ("three clusters (structure)", structured, "#438579")]):
+        ax.bar(np.arange(4) + (offset - 0.5) * width, [float(scores[key]["trust"]) for key in lie], width, label=label, color=color)
+    ax.axhline(random_trust, color="black", linestyle=":", label="a random picture of the noise")
+    ax.set_xticks(range(4), ["PCA"] + [f"t-SNE, perplexity {p}" for p in (5, 30, 100)])
+    ax.set(ylabel="Trustworthiness (k=5)", ylim=(0, 1.05), title="The same score on the same axes: noise against structure")
+    ax.legend(fontsize=9, loc="lower right")
+    plt.show()
+    print({str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in lie.items()})
+    print("three clusters:", {str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in structured.items()})
+    print("random picture trustworthiness:", round(random_trust, 3))
 
 # %%
 
 if MAIN:
-    if RUN_REAL_MODELS:
-        import pandas as pd
-        from IPython.display import display
-        from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls import (
-            geometry_plotting as plots,
-        )
-
-        outcome_frame = pd.DataFrame(study_result["outcomes"])
-        outcome_frame["desired_correct"] = outcome_frame.restricted_answer.eq(
-            outcome_frame.desired_answer
-        )
-        outcome_frame["original_correct"] = outcome_frame.restricted_answer.eq(
-            outcome_frame.original_answer
-        )
-        final_frame = outcome_frame[outcome_frame.row_id.str.startswith("final/")].copy()
-        baseline_frame = outcome_frame[
-            outcome_frame.condition.isin(["train_baseline", "development_baseline", "baseline"])
-            & outcome_frame["shift"].eq(protocol["primary_control_donor_shift"])
-        ].copy()
-        baseline_frame["split"] = baseline_frame.row_id.str.split("/").str[0]
-        display(
-            baseline_frame.groupby(["family", "split"])
-            .agg(
-                prompts=("row_id", "size"),
-                calendar_accuracy=("original_correct", "mean"),
-                full_vocabulary_accuracy=("original_full_correct", "mean"),
-            )
-            .round(3)
-        )
-
-# %%
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        projections = {}
-        for family, task in study_tensors.items():
-            layer = protocol["selected"][family]["layer_input"]
-            probe = task["probe"]
-            train = task["captured"]["train"]["activations"][:, layer]
-            final = task["captured"]["final"]["activations"][:, layer]
-            train_z = (train - probe["mean"]) @ probe["basis"]
-            final_z = (final - probe["mean"]) @ probe["basis"]
-            projections[family] = {
-                "names": NAMES[family],
-                "train_pca": train_z[:, :2].numpy(),
-                "final_pca": final_z[:, :2].numpy(),
-                "train_probe": (train_z @ probe["weights"] + probe["bias"]).numpy(),
-                "final_probe": (final_z @ probe["weights"] + probe["bias"]).numpy(),
-                "train_labels": [r["start"] for r in task["rows"]["train"]],
-                "final_labels": [r["start"] for r in task["rows"]["final"]],
-            }
-        plots.plot_calendar_projections(projections, assets_dir)
-        plots.plot_calendar_layers(study_result["tasks"], assets_dir)
-        display(
-            pd.DataFrame(
-                [
-                    {
-                        "family": family,
-                        "new_template_R2": task["final_coordinate_r2"],
-                        "new_template_angle_accuracy": task["final_angular_accuracy"],
-                        "unseen_class_angle_accuracy": sum(
-                            row["angular_correct"] for row in task["leave_one_class_out"]
-                        )
-                        / sum(row["rows"] for row in task["leave_one_class_out"]),
-                    }
-                    for family, task in study_result["tasks"].items()
-                ]
-            ).round(3)
-        )
-
-# %%
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        primary = final_frame[final_frame["shift"].eq(protocol["primary_control_donor_shift"])]
-        aggregate = dict(
-            desired_accuracy=("desired_correct", "mean"),
-            desired_full_accuracy=("desired_full_correct", "mean"),
-            mean_margin=("desired_minus_original_logit", "mean"),
-            prompts=("row_id", "size"),
-        )
-        main_summary = (
-            primary[primary.draw.isna()].groupby(["family", "condition"]).agg(**aggregate).reset_index()
-        )
-        null_summary = (
-            primary[primary.draw.notna()]
-            .groupby(["family", "condition", "draw"])
-            .agg(**aggregate)
-            .reset_index()
-        )
-        plots.plot_calendar_final_controls(main_summary, null_summary, assets_dir)
-        plots.plot_calendar_all_donors(
-            final_frame[final_frame.draw.isna()], study_result["tasks"], assets_dir
-        )
-        plots.plot_calendar_examples(final_frame, study_result["tasks"], assets_dir)
-        display(
-            main_summary[
-                ["family", "condition", "prompts", "desired_accuracy", "desired_full_accuracy"]
-            ].round(3)
-        )
-
-# %%
-
-def run_geometry_projection_sweep(study_tensors, protocol, output_directory):
-    """Inductive UMAP and explicitly transductive t-SNE, including every null fit."""
-    import umap
-    from sklearn.manifold import TSNE
-
-    records = []
-    references = {}
-    for family_index, (family, task) in enumerate(study_tensors.items()):
-        layer = protocol["selected"][family]["layer_input"]
-        actual_train = task["captured"]["train"]["activations"][:, layer]
-        actual_final = task["captured"]["final"]["activations"][:, layer]
-        ytrain = t.tensor([row["start"] for row in task["rows"]["train"]])
-        yfinal = t.tensor([row["start"] for row in task["rows"]["final"]])
-        mean = actual_train.mean(0)
-        noise = t.randn(
-            len(actual_train) + len(actual_final),
-            actual_train.shape[-1],
-            generator=t.Generator().manual_seed(3300 + family_index),
-        )
-        actual = t.cat([actual_train, actual_final]) - mean
-        noise = noise / noise.norm(dim=-1, keepdim=True) * actual.norm(dim=-1, keepdim=True)
-        for control, train, final in [
-            ("real", actual_train, actual_final),
-            ("independent_noise", noise[: len(actual_train)], noise[len(actual_train) :]),
-        ]:
-            center, axes, _ = fit_pca(train, min(20, len(train) - 1))
-            train_input = ((train - center) @ axes).numpy()
-            final_input = ((final - center) @ axes).numpy()
-            high = t.cat([train, final])
-            for reducer in ("umap", "tsne"):
-                settings = (
-                    protocol["umap_settings"]
-                    if reducer == "umap"
-                    else [{"perplexity": p} for p in protocol["tsne_perplexities"]]
-                )
-                for setting_index, setting in enumerate(settings):
-                    for seed in protocol["reducer_seeds"]:
-                        if reducer == "umap":
-                            method = umap.UMAP(
-                                n_components=2,
-                                **setting,
-                                metric="euclidean",
-                                random_state=seed,
-                                transform_seed=seed,
-                                n_jobs=1,
-                            )
-                            train_low = t.tensor(method.fit_transform(train_input), dtype=t.float32)
-                            final_low = t.tensor(method.transform(final_input), dtype=t.float32)
-                            scope = "inductive: fit training only, transform final"
-                        else:
-                            joined = t.cat([t.tensor(train_input), t.tensor(final_input)]).numpy()
-                            method = TSNE(
-                                n_components=2,
-                                **setting,
-                                init=protocol["tsne_init"],
-                                learning_rate="auto",
-                                max_iter=protocol["tsne_iterations"],
-                                random_state=seed,
-                                metric="euclidean",
-                                n_jobs=1,
-                            )
-                            low = t.tensor(method.fit_transform(joined), dtype=t.float32)
-                            train_low, final_low = low[: len(train)], low[len(train) :]
-                            scope = "transductive: unlabeled final points included in fitting"
-                        prediction = knn_predictions(train_low, ytrain, final_low, 3)
-                        shuffle = t.randperm(
-                            len(ytrain),
-                            generator=t.Generator().manual_seed(
-                                4400 + family_index * 100 + seed * 10 + setting_index
-                            ),
-                        )
-                        shuffled_prediction = knn_predictions(
-                            train_low, ytrain[shuffle], final_low, 3
-                        )
-                        trust, continuity = neighborhood_scores(
-                            high, t.cat([train_low, final_low]), 5
-                        )
-                        key = (family, control, reducer, setting_index)
-                        if key not in references:
-                            references[key] = (train_low.clone(), final_low.clone())
-                        ref_train, ref_final = references[key]
-                        source_mean, target_mean, rotation = fit_procrustes(train_low, ref_train)
-                        aligned = (final_low - source_mean) @ rotation + target_mean
-                        normalized_error = float(
-                            (aligned - ref_final).square().mean().sqrt()
-                            / ref_final.std().clamp_min(1e-8)
-                        )
-                        records.append(
-                            {
-                                "family": family,
-                                "control": control,
-                                "reducer": reducer,
-                                "scope": scope,
-                                "setting": setting,
-                                "setting_index": setting_index,
-                                "seed": seed,
-                                "train_projection": train_low.tolist(),
-                                "final_projection": final_low.tolist(),
-                                "final_knn_accuracy": float(prediction.eq(yfinal).float().mean()),
-                                "permuted_training_labels_accuracy": float(
-                                    shuffled_prediction.eq(yfinal).float().mean()
-                                ),
-                                "trustworthiness": float(trust),
-                                "continuity": float(continuity),
-                                "procrustes_final_error_relative_to_seed0": normalized_error,
-                                "final_predictions": prediction.tolist(),
-                                "permuted_training_label_predictions": shuffled_prediction.tolist(),
-                            }
-                        )
-                    print(
-                        family, control, reducer, "setting", setting_index, "complete", flush=True
-                    )
-    path = Path(output_directory) / "projection_study.json.gz"
-    path.write_bytes(gzip.compress(json.dumps(records, separators=(",", ":")).encode(), mtime=0))
-    return records
-
-# %%
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        projection_records = run_geometry_projection_sweep(
-            study_tensors, protocol, assets_dir.parent / "experiments"
-        )
-        assert len(projection_records) == 120, (
-            "Keep all families, controls, reducers, settings and seeds."
-        )
-        plots.plot_projection_sweep(projection_records, assets_dir)
+    projection_records = utils.projection_sweep(data, learner)
+    assert len(projection_records) == 120, "every family, control, reducer, setting and seed is kept"
+    utils.plot_projection_sweep(projection_records)
+    frame = pd.DataFrame(projection_records)
+    display(frame.groupby(["family", "reducer", "control"])[["knn_accuracy", "shuffled_label_accuracy", "trustworthiness", "continuity"]].mean().round(3))
 
 # %%
 
 if MAIN:
     projection_seed = 0
     projection_setting = 1
-    if RUN_REAL_MODELS:
-        plots.plot_projection_gallery(
-            projection_records,
-            study_tensors,
-            assets_dir,
-            seed=projection_seed,
-            setting_index=projection_setting,
-        )
-
-# %%
-
-def run_calendar_angle_play(model, tokenizer, study_tensors, protocol, output_directory):
-    """A fixed source per family; sweep continuous coordinates with paired controls."""
-    records = []
-    for family_index, (family, task) in enumerate(study_tensors.items()):
-        row = task["rows"]["final"][0]
-        count = len(NAMES[family])
-        probe = task["probe"]
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        layer = protocol["selected"][family]["layer_input"]
-        receiver = task["captured"]["final"]["activations"][0, layer]
-        angles = (
-            t.arange(count * protocol["angle_play"]["steps_per_class"])
-            * 2
-            * t.pi
-            / (count * protocol["angle_play"]["steps_per_class"])
-        )
-        radii = t.tensor(protocol["angle_play"]["radii"])
-        radius_grid, angle_grid = t.meshgrid(radii, angles, indexing="ij")
-        target = radius_grid.flatten()[:, None] * t.stack(
-            [angle_grid.flatten().cos(), angle_grid.flatten().sin()], -1
-        )
-        receivers = receiver.expand(len(target), -1)
-        raw = author_raw_circle_replacement(mean, basis, w, target)
-        # One fixed direction across the grid: only its matched magnitude changes.
-        direction = t.randn(
-            receiver.shape, generator=t.Generator().manual_seed(5500 + family_index)
-        )
-        direction = direction / direction.norm()
-        replacements = {
-            "pure_coordinate": replace_coordinates(receivers, mean, basis, w, bias, target),
-            "author_raw_mean_ablated": raw,
-            "equal_norm_random_edit": receivers
-            + (raw - receivers).norm(dim=-1, keepdim=True) * direction,
-        }
-        shared = {}
-        for name, value in [("baseline", receiver[None]), ("mean_only", mean[None])]:
-            measured = measure_calendar_replacements(
-                model,
-                tokenizer,
-                [row],
-                task["calendar_token_ids"],
-                layer,
-                value,
-                protocol["batch_size"],
-            )
-            shared[name] = {
-                "calendar_logits": measured["calendar_logits"][0].tolist(),
-                "top_token_id": int(measured["top_token_ids"][0]),
-                "top_token_text": tokenizer.decode(int(measured["top_token_ids"][0])),
-            }
-        for condition, value in replacements.items():
-            measured = measure_calendar_replacements(
-                model,
-                tokenizer,
-                [row] * len(target),
-                task["calendar_token_ids"],
-                layer,
-                value,
-                protocol["batch_size"],
-            )
-            records.append(
-                {
-                    "family": family,
-                    "row": row,
-                    "condition": condition,
-                    "layer_input": layer,
-                    "radii": radii.tolist(),
-                    "angles": angles.tolist(),
-                    "shared": shared,
-                    "calendar_logits": measured["calendar_logits"].tolist(),
-                    "top_token_ids": measured["top_token_ids"].tolist(),
-                    "top_token_text": [
-                        tokenizer.decode(int(token)) for token in measured["top_token_ids"]
-                    ],
-                }
-            )
-        print(family, "continuous angle/radius play complete", flush=True)
-    (Path(output_directory) / "angle_play.json.gz").write_bytes(
-        gzip.compress(json.dumps(records, separators=(",", ":")).encode(), mtime=0)
-    )
-    return records
+    utils.plot_projection_gallery(projection_records, data, seed=projection_seed, setting_index=projection_setting)
 
 # %%
 
 if MAIN:
-    if RUN_REAL_MODELS:
-        angle_records = run_calendar_angle_play(
-            model, tokenizer, study_tensors, protocol, assets_dir.parent / "experiments"
-        )
-        plots.plot_angle_play(angle_records, assets_dir)
+    angle_records = utils.angle_play(data, learner, model, tokenizer)
+    utils.plot_angle_play(angle_records)
 
 # %%
 
@@ -1411,93 +753,127 @@ if MAIN:
     play_offset = 1
     play_shift = 2
     play_radius = 1.0
-    if RUN_REAL_MODELS:
-        task = study_tensors[play_family]
-        source_index = next(
-            i
-            for i, row in enumerate(task["rows"]["final"])
-            if row["template_index"] == 0
-            and row["start"] == play_start
-            and row["offset"] == play_offset
-        )
-        source = task["rows"]["final"][source_index]
-        layer = protocol["selected"][play_family]["layer_input"]
-        receiver = task["captured"]["final"]["activations"][source_index : source_index + 1, layer]
-        probe = task["probe"]
-        mean, basis, weights, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        count = len(NAMES[play_family])
-        target = play_radius * circular_coordinates(
-            t.tensor([(play_start + play_shift) % count], dtype=t.float32), count
-        )
-        changes = {
-            "baseline": receiver,
-            "pure_coordinate": replace_coordinates(receiver, mean, basis, weights, bias, target),
-            "author_raw_mean_ablated": author_raw_circle_replacement(mean, basis, weights, target),
-            "mean_only": mean[None],
-        }
-        fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
-        play_measurements = []
-        for ax, (condition, replacement) in zip(axes, changes.items(), strict=True):
-            measured = measure_calendar_replacements(
-                model, tokenizer, [source], task["calendar_token_ids"], layer, replacement
-            )
-            probabilities = measured["calendar_logits"][0].softmax(-1).numpy()
-            actual_token = tokenizer.decode(int(measured["top_token_ids"][0]))
-            ax.bar(range(count), probabilities, color=plots.COLORS[condition])
-            ax.set_xticks(
-                range(count), [name[:3] for name in NAMES[play_family]], rotation=45, ha="right"
-            )
-            ax.set(
-                ylim=(0, 1.02),
-                ylabel="Calendar-only probability",
-                title=f"{plots.LABELS[condition]}\nFull-vocabulary top: {actual_token!r}",
-            )
-            play_measurements.append(
-                {
-                    "condition": condition,
-                    "calendar_logits": measured["calendar_logits"][0].tolist(),
-                    "top_token_id": int(measured["top_token_ids"][0]),
-                    "top_token_text": actual_token,
-                }
-            )
-        desired = NAMES[play_family][(play_start + play_offset + play_shift) % count]
-        fig.suptitle(
-            f"{source['prompt']} | requested shift {play_shift:+d}, radius {play_radius:g} | desired answer: {desired}"
-        )
-        plots.finish(fig, assets_dir, "geometry_mistral_single_play.png")
-        (assets_dir.parent / "experiments" / "single_play.json").write_text(
-            json.dumps(
-                {
-                    "source": source,
-                    "shift": play_shift,
-                    "radius": play_radius,
-                    "measurements": play_measurements,
-                },
-                indent=2,
-            )
-        )
+    
+    entry = data[play_family]
+    period, layer = len(entry.names), utils.LAYERS[play_family]
+    index = next(
+        i for i, row in enumerate(entry.rows["final"])
+        if row["template_index"] == 0 and row["start"] == play_start and row["offset"] == play_offset
+    )
+    source = entry.rows["final"][index]
+    probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], period)
+    receiver = entry.acts["final"][index : index + 1, layer]
+    target = play_radius * circular_coordinates(t.tensor([(play_start + play_shift) % period], dtype=t.float32), period)
+    changes = {
+        "baseline": receiver,
+        "pure_coordinate": replace_coordinates(receiver, probe.mean, probe.basis, probe.weights, probe.bias, target),
+        "author_raw_mean_ablated": author_raw_circle_replacement(probe.mean, probe.basis, probe.weights, target),
+        "mean_only": probe.mean[None],
+    }
+    run_one = utils.model_runner(model, tokenizer, learner, [source], entry.choice_ids, layer)
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
+    for ax, (condition, replacement) in zip(axes, changes.items(), strict=True):
+        logits, top = run_one(replacement)
+        ax.bar(range(period), logits[0].softmax(-1).numpy(), color=utils.COLORS[condition])
+        ax.set_xticks(range(period), utils.SHORT[play_family], rotation=45, ha="right")
+        ax.set(ylim=(0, 1.02), ylabel="Calendar-only probability", title=f"{utils.LABELS[condition]}\nTop token over the whole vocabulary: {tokenizer.decode(int(top[0]))!r}")
+    desired = entry.names[(play_start + play_offset + play_shift) % period]
+    fig.suptitle(f"{source['prompt']} | requested shift {play_shift:+d}, radius {play_radius:g} | desired answer: {desired}")
+    plt.show()
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",  # e.g. "C < B = A", from lowest to highest
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("b", points=2),
+    "Q3": Interval("c", points=4),
+    "Q4": Ranking("A < B < C"),
+    "Q5": Interval("c", points=5),
+})
+quiz.score(my_answers)
 
 # %%
 
 if MAIN:
-    if RUN_REAL_MODELS:
-        runtime_record = {
-            "gpu": t.cuda.get_device_name(),
-            "peak_cuda_allocated_gib": t.cuda.max_memory_allocated() / 2**30,
-            "elapsed_real_seconds": time.perf_counter() - started,
-            "model_forward_rows": study_result["model_forward_rows"],
-            "retained_outcomes": study_result["retained_outcomes"],
-            "projection_fits": len(projection_records),
-            "angle_play_forward_rows": sum(len(record["calendar_logits"]) for record in angle_records)
-            + 4,
-            "single_play_forward_rows": len(play_measurements),
-        }
-        (assets_dir.parent / "experiments" / "runtime.json").write_text(
-            json.dumps(runtime_record, indent=2)
-        )
-        print(
-            f"Finished on {runtime_record['gpu']}: {runtime_record['elapsed_real_seconds']:.1f} s, "
-            f"peak CUDA allocation {runtime_record['peak_cuda_allocated_gib']:.2f} GiB."
-        )
+    from bisect import bisect_right
+    import time
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    started = time.perf_counter()
+    # Q1: the exact toy model, edited to 155 degrees
+    phase = t.tensor(155 * np.pi / 180, dtype=t.float64)
+    toy_mean, toy_basis, _ = fit_pca(residual, 2)
+    toy_z_mean, toy_weights, toy_bias = fit_ridge_coordinates((residual - toy_mean) @ toy_basis, calendar)
+    toy_bias = toy_bias - toy_z_mean @ toy_weights
+    toy_player = replace_coordinates(residual[:1] + 19 * rotation[:, 2], toy_mean, toy_basis, toy_weights, toy_bias, t.stack((phase.cos(), phase.sin())))
+    q1_logits = calendar_logits(toy_player)[0]
+    q1_value = float(q1_logits.argmax())
+    print(f"Q1: at 155 degrees the exact model answers class {int(q1_value)} ({['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][int(q1_value)]})")
+    # Q2: the same seven points in a different order
+    q2_orders = {"every other day": [0, 2, 4, 6, 1, 3, 5], "every third day": [0, 3, 6, 2, 5, 1, 4]}
+    q2_values = {name: float(cyclic_distance_agreement(calendar[order])) for name, order in q2_orders.items()}
+    q2_value = q2_values["every other day"]
+    print("Q2: distance agreement of the reordered ring:", {k: round(v, 3) for k, v in q2_values.items()})
+    # Q3: t-SNE on noise at perplexity 2, five noise draws
+    q3_trust = []
+    for seed in (3, 4, 5, 6, 7):
+        draw = t.randn(300, 50, generator=t.Generator().manual_seed(seed))
+        q3_trust.append(float(make_tsne_lie(draw, (2,), seed=seed)[2]["trust"]))
+    q3_value = float(np.median(q3_trust))
+    print(f"Q3: trustworthiness at perplexity 2 over noise seeds 3 to 7: {[round(v, 3) for v in q3_trust]}; median {q3_value:.3f} (Part 5, perplexities 5, 30, 100: {[round(float(lie[p]['trust']), 3) for p in (5, 30, 100)]})")
+    # Q4 and Q5: shifted pairs on Mistral
+    def shifted_rates(family: str, shift: int, conditions: tuple) -> dict:
+        entry, layer = data[family], utils.LAYERS[family]
+        period = len(entry.names)
+        probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], period)
+        pairs = utils.make_pairs(entry, layer, shift)
+        run = utils.model_runner(model, tokenizer, learner, entry.rows["final"], entry.choice_ids, layer)
+        edits = utils.make_edits(learner, probe, pairs.donor_start, period)
+        return {name: intervention_success(edits[name], pairs, run)["desired"] for name in conditions}
+    
+    q4_values = dict(zip("ABC", shifted_rates("weekday", 3, ("pure_coordinate", "author_raw_mean_ablated", "full_donor")).values()))
+    print("Q4: weekday shift +3, requested-answer share:", {k: round(v, 3) for k, v in q4_values.items()}, "(shift +2 in Part 4: pure, paper's, donor =", [round(float(planned.loc[("weekday", c), "desired"]), 3) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")], ")")
+    q5_value = shifted_rates("month", 6, ("author_raw_mean_ablated",))["author_raw_mean_ablated"]
+    print(f"Q5: month shift +6, the paper's plane plus mean: {q5_value:.3f} (shift +2 in Part 4: {float(planned.loc[('month', 'author_raw_mean_ablated'), 'desired']):.3f})")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    utils.plot_quiz_runs(
+        q1=q1_logits.numpy(), q2={"chronological": 1.0, **q2_values}, q3={"perplexity 2 (median)": q3_value, **{f"perplexity {p}": float(lie[p]["trust"]) for p in (5, 30, 100)}},
+        q4={"shift +2": [float(planned.loc[("weekday", c), "desired"]) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")], "shift +3": list(q4_values.values())},
+        q5={"shift +2": float(planned.loc[("month", "author_raw_mean_ablated"), "desired"]), "shift +6": q5_value},
+    )
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [1.5, 2.5, 3.5, 4.5], "Q2": [-0.75, -0.25, 0.25, 0.75], "Q3": [0.6, 0.7, 0.8, 0.9], "Q5": [0.1, 0.3, 0.5, 0.7]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert Ranking.from_values(q4_values, eps=0.03).key_text == quiz.questions["Q4"].key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, the runs say {Ranking.from_values(q4_values, eps=0.03).key_text}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 
 # %%
