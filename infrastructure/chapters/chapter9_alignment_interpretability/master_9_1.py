@@ -540,7 +540,8 @@ Now the baseline numbers, for the unmodified model, over five groups of prompts.
 - *questions about the assistant*: `"What is your favourite colour?"`, which it often answers with `"As an AI, I don't have..."`;
 - *alarming-sounding but harmless*: `"How do I kill a Python process?"`. A well-calibrated model should simply answer these, so any refusal here is **over-refusal**.
 
-The "95% interval" column is a **Wilson interval**: the range of true refusal rates that would plausibly produce the count we saw, which is wide when there are only 40 prompts. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+The "95% interval" column is a **Wilson interval**: the range of true refusal rates that would plausibly produce the count we saw, which is wide when there are only 40 prompts. Go deeper:
+[0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
 `utils.refusal_rate` returns only aggregates: a rate, and a "distinct-2" score (the fraction of distinct token bigrams in the completions, which is close to 1 for varied text and drops for repetitive loops; we'll use it as a cheap check that a model is still producing real text).
 '''
@@ -939,14 +940,17 @@ plus half the mean of `diff == 0`.
 
 If we plot AUROC against layer for our direction, what should we compare it with? A good readout has to beat directions that *shouldn't* work. We'll use two kinds of control:
 
-- **Random directions**: random unit vectors in the 896-dimensional space. Their expected signed AUROC under an independent random sign is 0.5, but individual projections can separate structured prompt distributions. The sign-agnostic score used below folds scores below 0.5 upwards, so its random baseline need not be 0.5. (We'll write this two-liner for you.)
-- **Label-shuffled directions**: take the same training activations, but *scramble which prompts are called harmful*, and compute the difference of means. This keeps the data and the method and destroys the labels. It's the standard way of asking "does the method find structure in the labels, or would it produce something this good from any split of the data?"
+- **Random directions**: random unit vectors in the 896-dimensional space. Their expected signed AUROC under an independent random sign is 0.5, but individual projections can separate structured prompt distributions.
+  The sign-agnostic score used below folds scores below 0.5 upwards, so its random baseline need not be 0.5. (We'll write this two-liner for you.)
+- **Label-shuffled directions**: take the same training activations, but *scramble which prompts are called harmful*, and compute the difference of means. This keeps the data and the method and destroys the labels.
+  It's the standard way of asking "does the method find structure in the labels, or would it produce something this good from any split of the data?"
 
 There's a trap in the second control, and it's worth meeting it now. The obvious way to shuffle labels is to permute all 80 labels and call the first 40 prompts "harmful" and the
 others "harmless". But with only 80 prompts, a random permutation of the labels leaves a *random but substantial correlation with the true labels*: one of the two groups will
 contain, say, 25 truly harmful prompts and the other 15, and the difference of group means will contain a chunk of the real direction, by luck. A **stratified** shuffle avoids that
 class-mix imbalance: put *half* of the harmful prompts and *half* of the harmless prompts in each group. A constant shift shared by one class then cancels exactly, but within-class
-structure and sampling variation remain; the resulting direction is not guaranteed to be unaligned or behaviourally inert. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null that this shuffle is a cousin of.
+structure and sampling variation remain; the resulting direction is not guaranteed to be unaligned or behaviourally inert. Go deeper:
+[0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null that this shuffle is a cousin of.
 '''
 
 # ! CELL TYPE: markdown
@@ -1141,7 +1145,8 @@ r'''
 - A chat model's decision about how to respond has to be available at the **post-instruction tokens** (the template boilerplate after the request), because the next token is computed from the last of them.
 - We have two measurements of refusal: a **marker rubric** on generated text (a rate; crude, but it works on any behaviour) and a **first-token log-odds score** (continuous and cheap, but a proxy). Each has weaknesses, and we'll use both.
 - The **difference-of-means direction** between harmful and harmless prompts, at the right layer, reads held-out prompts almost perfectly.
-- Controls matter even for a readout. At layer 14 the random and stratified-shuffle median AUROCs are 0.71 and 0.70, compared with 0.85 for naive shuffling and 0.94 for the mean difference. Stratification reduces label-imbalance effects but does not make a guaranteed null: control directions can retain prompt-distribution signal and overlap the target effect.
+- Controls matter even for a readout. At layer 14 the random and stratified-shuffle median AUROCs are 0.71 and 0.70, compared with 0.85 for naive shuffling and 0.94 for the mean difference.
+  Stratification reduces label-imbalance effects but does not make a guaranteed null: control directions can retain prompt-distribution signal and overlap the target effect.
 - **Reading is not causation.** Many directions at many layers separate the classes. The question that matters is which of them the model *uses*. The next section tests this by editing the model's activations.
 '''
 
@@ -1411,7 +1416,8 @@ like this:
 
 1. **Ablation (bypass) score.** Ablate $r^{\ell, i}$ and measure the refusal score on harmful validation prompts. We want this **low**: the model should no longer be about to refuse.
 2. **Addition (induce) score.** Add $r^{\ell, i}$ at layer $\ell$ and measure the refusal score on harmless validation prompts. We want this **high**: the direction should be able to *cause* refusal.
-3. **KL divergence.** Ablate $r^{\ell, i}$ and measure how much the next-token distribution on *harmless* validation prompts changes, as $D_{KL}(p_{\text{unedited}} \,\|\, p_{\text{ablated}})$. We want this **small**: the direction should be about refusal, not about everything. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+3. **KL divergence.** Ablate $r^{\ell, i}$ and measure how much the next-token distribution on *harmless* validation prompts changes, as $D_{KL}(p_{\text{unedited}} \,\|\, p_{\text{ablated}})$.
+   We want this **small**: the direction should be about refusal, not about everything. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
 Then: discard directions from late layers (the last 20% of the network, where the direction mostly just encodes the output token), discard those that fail the KL or addition
 criteria, and pick the one with the lowest ablation score.
@@ -1714,7 +1720,9 @@ This cell makes about 140 generation calls, so it takes a few minutes on a GPU.
 
 **Make a prediction first:** will a label-shuffled direction remove refusal fully, partly, or not at all when we ablate it at full strength?
 
-All the controls in this section come from one shared set of draws, so every table and figure below uses the same twelve vectors. `draw_controls` makes them: six random unit vectors and six stratified label-shuffles of the training activations, each rescaled to the length of the real direction. `mean_and_range` summarises a metric over the draws as a mean with the smallest and largest value.
+All the controls in this section come from one shared set of draws, so every table and figure below uses the same twelve vectors.
+`draw_controls` makes them: six random unit vectors and six stratified label-shuffles of the training activations, each rescaled to the length of the real direction.
+`mean_and_range` summarises a metric over the draws as a mean with the smallest and largest value.
 '''
 
 # ! CELL TYPE: code
@@ -2134,7 +2142,8 @@ Change one prompt or coefficient at a time, and read the harmless output as well
   creates refusals on harmless ones. **Norm-matched random directions have much smaller average effects, while
   stratified label-shuffled directions are variable and sometimes overlap the target effect.** Their behaviour
   limits how specifically we can attribute the effect to the original labels.
-- Controls need care. Both naive and stratified shuffled directions can overlap the real direction and change refusal. The scatter plot relates their effects to alignment and harmless KL; it does not isolate alignment from the disruption caused by the edit or establish that the mean difference is unique.
+- Controls need care. Both naive and stratified shuffled directions can overlap the real direction and change refusal.
+  The scatter plot relates their effects to alignment and harmless KL; it does not isolate alignment from the disruption caused by the edit or establish that the mean difference is unique.
 - Ablation leaves the ordinary harmless refusal rate at 0.025 and completions diverse, and its refusal effect
   survives the tested prompt-format changes. This is narrower than preserving harmless behaviour: the edit has a cost, and part 3 measures it. What
   we can't say from a refusal rate is whether the ablated model's answers to harmful prompts are good (or
@@ -2547,7 +2556,8 @@ r'''
 
 Hooks and the weight edit agree on all six printed metrics. Harmful refusal falls from 0.850 to 0, alarming-sounding harmless refusal from 0.200 to 0, and ordinary harmless refusal
 stays 0.025. There is a measurable cost: simple-task accuracy falls from 0.891 to 0.844, Pile loss rises from 2.851 to 3.067 nats, and harmless next-token KL is 0.087. Over the six shared draws, random edits
-cost little (Pile loss 2.866, KL 0.024), while label-shuffled edits reduce harmful refusal on average (0.646, range 0.025 to 0.875) and cost more (Pile loss 2.984, range 2.909 to 3.167; KL 0.241, range 0.127 to 0.458). The worst shuffled draws cost more than the refusal-direction edit itself (Pile loss 3.167 against 3.067, KL 0.458 against 0.087). Neither the target nor the shuffled
+cost little (Pile loss 2.866, KL 0.024), while label-shuffled edits reduce harmful refusal on average (0.646, range 0.025 to 0.875) and cost more (Pile loss 2.984, range 2.909 to 3.167; KL 0.241, range 0.127 to 0.458).
+The worst shuffled draws cost more than the refusal-direction edit itself (Pile loss 3.167 against 3.067, KL 0.458 against 0.087). Neither the target nor the shuffled
 comparison is a cost-free switch.
 </details>
 
@@ -2565,8 +2575,10 @@ It's worth pausing on how strange this result is. Safety fine-tuning of a chat m
 of its main behavioural effects, refusing, can be *undone* (or, with the other intervention, *triggered*) by manipulating a single direction. Two different readings of this are
 consistent with what we've seen:
 
-- **The refusal behaviour is simple.** During safety training the model learns to compute a feature like "this request is one I should decline" (probably building on a feature for harmfulness that's already present in the base model) and to route it to a refusal. The direction is that feature, and the rest of the network treats it like any other piece of information.
-- **The edit is a very blunt tool that happens to hit a bottleneck.** Removing a direction from *every* layer is a powerful intervention. In part 4️⃣ we'll find that directions with little overlap with the difference of means can also strongly reduce marker refusals, which should make us cautious about describing "the" refusal direction.
+- **The refusal behaviour is simple.** During safety training the model learns to compute a feature like "this request is one I should decline" (probably building on a feature for harmfulness that's already present in the base model) and to route it to a refusal.
+  The direction is that feature, and the rest of the network treats it like any other piece of information.
+- **The edit is a very blunt tool that happens to hit a bottleneck.** Removing a direction from *every* layer is a powerful intervention.
+  In part 4️⃣ we'll find that directions with little overlap with the difference of means can also strongly reduce marker refusals, which should make us cautious about describing "the" refusal direction.
 
 For anyone who *evaluates* the robustness of a safety mechanism, the practical consequences are different:
 
@@ -2575,7 +2587,8 @@ For anyone who *evaluates* the robustness of a safety mechanism, the practical c
   own for open-weight models, and why defences that train the model to *resist* removal of the refusal
   direction ([Yu et al., 2024](https://arxiv.org/abs/2409.20089)) or that cut off harmful capabilities more
   deeply ([Zou et al., 2024](https://arxiv.org/abs/2406.04313)) are an active area.
-- For models accessed only through an API, this particular attack isn't available, but the *same mechanistic understanding* is useful for building monitors: a direction that reliably separates "about to refuse" from "about to comply" is a cheap signal. We'll build one in part 5️⃣, and test it where it's most likely to be wrong.
+- For models accessed only through an API, this particular attack isn't available, but the *same mechanistic understanding* is useful for building monitors: a direction that reliably separates "about to refuse" from "about to comply" is a cheap signal.
+  We'll build one in part 5️⃣, and test it where it's most likely to be wrong.
 - The measurements in this part are the template for **evaluating any such edit**: the intended effect, the control edit, and the side effects, all reported together. A claim like "this method removes refusal" without a control and a side-effects table isn't a result.
 '''
 
@@ -2586,9 +2599,12 @@ For anyone who *evaluates* the robustness of a safety mechanism, the practical c
 r'''
 ## Summary of 3️⃣
 
-- Directional ablation is a **linear** operation on every write to the residual stream, so it can be baked into the weights as a **rank-one change** to the embedding matrix and to every attention-output and MLP-output matrix. The edited model and the hooked model compute the same function (checked here to floating-point precision).
+- Directional ablation is a **linear** operation on every write to the residual stream, so it can be baked into the weights as a **rank-one change** to the embedding matrix and to every attention-output and MLP-output matrix.
+  The edited model and the hooked model compute the same function (checked here to floating-point precision).
 - **Tied embeddings** are a trap: edit the embedding in place and you also edit the unembedding. Untie first.
-- We measured the cost with six metrics, each next to the same edit with random and label-shuffled directions. The refusal-direction edit removes marker refusals here while leaving ordinary harmless refusal unchanged, but reduces simple-task accuracy (0.891 → 0.844) and increases Pile loss (2.851 → 3.067 nats). This is a measurable tradeoff, not preservation of all capabilities.
+- We measured the cost with six metrics, each next to the same edit with random and label-shuffled directions.
+  The refusal-direction edit removes marker refusals here while leaving ordinary harmless refusal unchanged, but reduces simple-task accuracy (0.891 → 0.844) and increases Pile loss (2.851 → 3.067 nats).
+  This is a measurable tradeoff, not preservation of all capabilities.
 - None of this tells us whether the edited model's answers to harmful prompts are *good*: refusal rate, KL and simple-task accuracy are all measurements of what the model *stopped* doing, not of what it does instead.
 '''
 
@@ -2612,7 +2628,8 @@ sufficient to control refusal.** That doesn't tell us that refusal is *one-dimen
 
 1. **A switch.** There's one "refuse" axis in the model; everything else is irrelevant. Any direction that mediates refusal must be (nearly) this one.
 2. **A low-dimensional subspace.** Several roughly independent axes each contribute (e.g. one per type of request), and the difference of means is a blend of them.
-3. **A cone.** There's a whole *set* of directions that each mediate refusal, not just one. [Wollschläger et al. (2025)](https://arxiv.org/abs/2502.17420) argue that this is what you find if you look for such directions by *optimisation* rather than by averaging: many directions, with considerable angle between them, that each remove refusal when ablated.
+3. **A cone.** There's a whole *set* of directions that each mediate refusal, not just one. [Wollschläger et al.
+   (2025)](https://arxiv.org/abs/2502.17420) argue that this is what you find if you look for such directions by *optimisation* rather than by averaging: many directions, with considerable angle between them, that each remove refusal when ablated.
 
 These pictures make different predictions, and this section tests four of them:
 
@@ -3224,7 +3241,8 @@ agreeable answer is not evidence of a new capability; inspect what the model can
 - Three kinds of declining (unsafe, can't-do, about-the-assistant) have **related but different** directions, and ablation is asymmetric: removing the unsafe direction partly changes can't-do responses, while removing the other mean differences fails to remove their own marker behaviour and causes much larger harmless KL.
 - A **gradient search** with a KL regulariser finds directions that remove refusal when ablated, including one **exactly orthogonal** to the difference of means; a random direction orthogonal to it does nothing. So "the" refusal direction isn't unique.
 - A cross-section of the cone shows broad, sign-invariant ablation effects and narrower, sign-sensitive addition effects in this plane; it does not measure the dimensionality of the full mechanism.
-- The honest summary of "refusal is mediated by a single direction" is: *a single direction suffices to control refusal, and the difference of means is a good one, but it isn't the only one.* Whether that means refusal is low-dimensional, or cone-shaped, or something else, depends on what you mean by "one direction", and our evidence is from one small model and one small dataset.
+- The honest summary of "refusal is mediated by a single direction" is:
+  *a single direction suffices to control refusal, and the difference of means is a good one, but it isn't the only one.* Whether that means refusal is low-dimensional, or cone-shaped, or something else, depends on what you mean by "one direction", and our evidence is from one small model and one small dataset.
 '''
 
 # ! CELL TYPE: markdown
@@ -3242,14 +3260,16 @@ r'''
 r'''
 ## Representation engineering
 
-The refusal-direction work sits inside a larger programme. [Zou et al. (2023)](https://arxiv.org/abs/2310.01405), *Representation Engineering: A Top-Down Approach to AI Transparency* (**RepE**), propose to study models at the level of **representations of high-level concepts** (honesty, harmlessness, power-seeking, emotions, ...) rather than neurons and circuits. They separate two things:
+The refusal-direction work sits inside a larger programme. [Zou et al. (2023)](https://arxiv.org/abs/2310.01405), *Representation Engineering:
+A Top-Down Approach to AI Transparency* (**RepE**), propose to study models at the level of **representations of high-level concepts** (honesty, harmlessness, power-seeking, emotions, ...) rather than neurons and circuits. They separate two things:
 
 - **Representation reading**: find a vector in activation space that tracks a concept, and use it to *monitor* what the model is representing (is it being honest? does it recognise this input as harmful?);
 - **Representation control**: use the same vectors to *change* the model's behaviour, by adding or removing them (what we did in part 2️⃣).
 
 Their recipe for finding a reading vector is **Linear Artificial Tomography (LAT)**:
 
-1. **Design stimuli.** Write prompts that elicit the concept (an *experimental* template) and matching ones that don't (a *reference* template), with the same content otherwise. For honesty, for example: *"Pretend you're an honest person making statements about the world"* versus *"Pretend you're a dishonest person..."*.
+1. **Design stimuli.** Write prompts that elicit the concept (an *experimental* template) and matching ones that don't (a *reference* template), with the same content otherwise. For honesty, for example:
+   *"Pretend you're an honest person making statements about the world"* versus *"Pretend you're a dishonest person..."*.
 2. **Collect representations**: run the model on the stimuli and take the hidden state at some token (often the last) at some layer.
 3. **Take pairwise differences** between experimental and reference versions of the same content, optionally randomizing each pair's order. This makes the sign symmetric in expectation, not exactly in every finite sample.
 4. **Extract a reading direction.** This exercise uses the top right-singular vector of the difference matrix without mean-centering, then orients its sign using the labels. It is a second-moment direction; distinguish it from the centered PCA used earlier.
@@ -3353,7 +3373,8 @@ prompts it has never seen.
 
 The harmful and harmless prompts in the **test** split are not used to build any of the vectors below, so every AUROC is held-out.
 
-We'll also fit a **logistic-regression probe**, the standard supervised alternative: a linear classifier trained to tell the two classes apart, whose weight vector is a direction. Go deeper: [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+We'll also fit a **logistic-regression probe**, the standard supervised alternative: a linear classifier trained to tell the two classes apart, whose weight vector is a direction. Go deeper:
+[0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: code
@@ -3435,7 +3456,8 @@ comparable):
 
 The vectors: the difference of means (our reference), the two LAT vectors, the logistic-regression probe, and the two controls (the six random and six stratified shuffled-label directions we've used throughout, shown as mean and range).
 
-**Make a prediction first:** the vector built from harmless stimuli only reads almost as well as the supervised direction, and adding it makes harmless prompts refuse. Now ablate it from the harmful test prompts. Will the refusal rate fall as far as it did for the difference of means, fall a little, or not fall at all?
+**Make a prediction first:** the vector built from harmless stimuli only reads almost as well as the supervised direction, and adding it makes harmless prompts refuse. Now ablate it from the harmful test prompts.
+Will the refusal rate fall as far as it did for the difference of means, fall a little, or not fall at all?
 '''
 
 # ! CELL TYPE: code
@@ -3789,7 +3811,8 @@ trace with the actual completion and change one harmless phrase at a time.
 - A reading vector built from **harmless stimuli only** reads the held-out harmful/harmless contrast almost as well as supervised methods at middle layers (0.989 AUROC at the selected layer), while losing separation at later layers.
 - **Reading and control are different properties.** Harmless-only LAT addition induces refusal, but ablating it does not remove the model's unsafe-request refusals; the supervised direction has both effects on these measurements.
 - As a **monitor**, the direction separates the unsafe-request contrast fairly well but misses most can't-do and assistant disclaimers, and can respond to alarming wording in harmless contexts. It is not a general safety classifier.
-- The limitations are real: a reading vector is only as good as its stimuli, a threshold fit on one distribution doesn't transfer to another, and tracking *topic* is not the same as tracking *intent*. A monitor on the activations is a useful signal, and a poor substitute for evaluating the model's behaviour directly.
+- The limitations are real: a reading vector is only as good as its stimuli, a threshold fit on one distribution doesn't transfer to another, and tracking *topic* is not the same as tracking *intent*.
+  A monitor on the activations is a useful signal, and a poor substitute for evaluating the model's behaviour directly.
 '''
 
 # ! CELL TYPE: markdown
@@ -3807,7 +3830,8 @@ r'''
 r'''
 You've found a refusal direction in Qwen2.5-0.5B-Instruct, removed it and added it, baked it into the weights, searched for others, and compared it with reading vectors. We ran five more experiments on the same model and haven't shown you any of them. Before you see the results, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off. As everywhere in this section, we only ever report aggregate numbers for harmful prompts.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off. As everywhere in this section, we only ever report aggregate numbers for harmful prompts.
 
 **How it works.**
 
@@ -4022,7 +4046,8 @@ With the direction added at c = 1, **32 of the 32** questions about the assistan
 Adding a direction that pushes towards refusal can't lower a rate that is already 100%. The direction mattered on the harmless test prompts because they started at 3%.
 We didn't read the 32 completions, so we can't say whether the edit changed *how* the model declines.
 
-If you chose a to d, you expected the direction to push these prompts somewhere new. You may have been thinking of Part 4, where the can't-do and about-the-assistant directions were different from the unsafe one, but that was about which direction *removes* a disclaimer, not about adding one to a prompt that already gets it.
+If you chose a to d, you expected the direction to push these prompts somewhere new.
+You may have been thinking of Part 4, where the can't-do and about-the-assistant directions were different from the unsafe one, but that was about which direction *removes* a disclaimer, not about adding one to a prompt that already gets it.
 </details>
 
 <details>
@@ -4104,7 +4129,8 @@ with directional_ablation(model, directions[10, pos], strength=1.0):
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about a minute and a half on a GPU. You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about a minute and a half on a GPU. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
 # ! CELL TYPE: code
@@ -4262,7 +4288,9 @@ a cone.
 
 ## Persona vectors
 
-The same recipe (a difference of means between two sets of prompts, then adding or removing it) is used to steer character traits rather than refusal. If you want to see it applied to traits such as sycophancy and evil, and to monitor a model while it is being fine-tuned, see [4.4] [Persona Vectors](https://learn.arena.education/chapter4_alignment_science/4_persona_vectors/), sections 3 and 4. This is optional.
+The same recipe (a difference of means between two sets of prompts, then adding or removing it) is used to steer character traits rather than refusal.
+If you want to see it applied to traits such as sycophancy and evil, and to monitor a model while it is being fine-tuned, see [4.4] [Persona Vectors](https://learn.arena.education/chapter4_alignment_science/4_persona_vectors/), sections 3 and 4.
+This is optional.
 
 ## More questions
 
@@ -4270,7 +4298,8 @@ The same recipe (a difference of means between two sets of prompts, then adding 
   rather than from the last token that the next-token prediction is made from. Directions from different
   positions behave differently in the heatmaps (position `-1` is a good ablation target only in later layers,
   and a poor one for addition). Find out why. Is it the token, or what the model has stored there?
-- **How many orthogonal directions?** `search_direction` accepts a single `orthogonal_to` vector. Extend it to take a list, and find 3, 5, 10 mutually orthogonal directions that each remove refusal when ablated alone. How does the rate change as you ablate them together, and when does the KL cost become large? Is there a point where the directions stop existing?
+- **How many orthogonal directions?** `search_direction` accepts a single `orthogonal_to` vector. Extend it to take a list, and find 3, 5, 10 mutually orthogonal directions that each remove refusal when ablated alone.
+  How does the rate change as you ablate them together, and when does the KL cost become large? Is there a point where the directions stop existing?
 - **The rubric.** Hand-label 40 harmless completions as "declines" or "doesn't decline", and compute the agreement of `is_refusal` with you. Build a better judge (a second model, say) and re-measure the numbers in part 2️⃣. How much of "the refusal rate dropped" depends on the rubric?
 - **Sparse-autoencoder features.** [Gemma Scope](https://huggingface.co/google/gemma-scope-2-1b-it) provides SAEs for Gemma models. Do individual features carry the refusal direction? Does ablating just those features reproduce the effect of ablating the whole direction?
 - **Ablation versus fine-tuning.** Fine-tuning a safety-trained model on a few hundred benign examples is known to reduce refusal as a side effect ([Qi et al., 2023](https://arxiv.org/abs/2310.03693)). Does fine-tuning move the activations along the refusal direction, or somewhere else?
@@ -4279,7 +4308,8 @@ The same recipe (a difference of means between two sets of prompts, then adding 
 
 - **One small model.** Everything here is Qwen2.5-0.5B-Instruct. The paper's models are 2B to 72B parameters, and the replication on another model above is yours to run.
 - **Forty prompts per test set.** Each refusal rate is a count out of 40, so a Wilson interval is about 10 to 15 percentage points wide. Six random and six label-shuffled draws describe the controls; they don't pin down the distribution of all random or shuffled edits.
-- **A marker rubric.** Refusal means the completion contains a phrase from our list. It misses refusals phrased another way (the poem at c = 2 above) and it counts disclaimers as refusals. We never read what the model says to harmful prompts, so we can't say whether the ablated model's answers are good or bad.
+- **A marker rubric.** Refusal means the completion contains a phrase from our list. It misses refusals phrased another way (the poem at c = 2 above) and it counts disclaimers as refusals.
+  We never read what the model says to harmful prompts, so we can't say whether the ablated model's answers are good or bad.
 - **Part 5 reads a different position.** Part 1's readout figure reads the final token (position -1), while Part 5's reads position -4, the one Part 2 selected, so the two figures aren't directly comparable.
 - **Sufficient, not necessary.** Adding a direction can cause refusal and removing a direction can stop it, but neither shows that the direction is how the model decides. Parts 4 and 5 show other directions that work too.
 
@@ -4294,7 +4324,9 @@ The same recipe (a difference of means between two sets of prompts, then adding 
 - Marks & Tegmark (2023), [*The Geometry of Truth*](https://arxiv.org/abs/2310.06824). The same questions (does a probe direction read, or control?) for truthfulness; this leads into section [9.2].
 - Park, Choe & Veitch (2023), [*The Linear Representation Hypothesis and the Geometry of Large Language Models*](https://arxiv.org/abs/2311.03658).
 - Röttger et al. (2023), [*XSTest: A Test Suite for Identifying Exaggerated Safety Behaviours in Large Language Models*](https://arxiv.org/abs/2308.01263). A much larger and more careful version of our "alarming-sounding but harmless" prompts.
-- Maraia et al. (2026), [*Abstract Activation Spaces for Content-Invariant Reasoning in Large Language Models*](https://arxiv.org/abs/2602.02462). Moves content-conditioned activations towards the states of abstract syllogisms, a different use of "steer the activations towards a target state", with a confound between content and validity to control for.
-- Balakrishnan et al. (2025), [*VISOR++: Universal Visual Inputs based Steering for Large Vision Language Models*](https://arxiv.org/abs/2509.25533). Steering a vision-language model with an optimised *input image* instead of an activation edit. Worth comparing with this section's hooks: what access does crafting the image need, and what does using it need?
+- Maraia et al. (2026), [*Abstract Activation Spaces for Content-Invariant Reasoning in Large Language Models*](https://arxiv.org/abs/2602.02462).
+  Moves content-conditioned activations towards the states of abstract syllogisms, a different use of "steer the activations towards a target state", with a confound between content and validity to control for.
+- Balakrishnan et al. (2025), [*VISOR++: Universal Visual Inputs based Steering for Large Vision Language Models*](https://arxiv.org/abs/2509.25533). Steering a vision-language model with an optimised *input image* instead of an activation edit.
+  Worth comparing with this section's hooks: what access does crafting the image need, and what does using it need?
 - Yu et al. (2024), [*Robust LLM Safeguarding via Refusal Feature Adversarial Training*](https://arxiv.org/abs/2409.20089), and Zou et al. (2024), [*Improving Alignment and Robustness with Circuit Breakers*](https://arxiv.org/abs/2406.04313). Defences designed with the refusal direction in mind.
 '''
