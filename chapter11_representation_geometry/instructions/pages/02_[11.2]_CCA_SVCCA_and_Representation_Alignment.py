@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Find common coordinates', 'icon': '1-circle-fill', 'subtitle': '25%'},
-    {'title': 'Ask what alignment preserves', 'icon': '2-circle-fill', 'subtitle': '25%'},
-    {'title': 'Test a real intervention', 'icon': '3-circle-fill', 'subtitle': '45%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'Find common coordinates', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Ask what alignment preserves', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': "Carry a real model's state to another layer", 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter11_representation_geometry'
 chapter_name_long = 'Chapter 11 - Representation Geometry'

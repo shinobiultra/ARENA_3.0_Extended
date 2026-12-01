@@ -1267,8 +1267,8 @@ chapters:
       exercise_dir: part2_cca_svcca_alignment
       page_file: 02_[11.2]_CCA_SVCCA_and_Representation_Alignment.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction.
-      streamlit_description_short: Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction
+      streamlit_description: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing.
+      streamlit_description_short: Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing
     - id: 3_causal_abstraction_das
       number: '11.3'
       title: Causal Abstraction and Distributed Alignment Search
