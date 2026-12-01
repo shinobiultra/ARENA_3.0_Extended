@@ -559,7 +559,9 @@ if MAIN:
     # Q4: doubled L1 coefficient on GPT-2, two seeds
     q4_results = [evaluate_real_sae(train_real_sae("relu_l1", x_train, coefficient=0.009, seed=s), eval_tokens, x_eval, HOOK, SCALE) for s in (0, 1)]
     q4_value = float(np.mean([r["recovered"] for r in q4_results]))
-    print(f"Q4: coefficient 0.009: L0 {[round(r['l0'], 1) for r in q4_results]}, loss recovered {[round(r['recovered'], 3) for r in q4_results]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
+    print(f"Q4: coefficient 0.009: L0 {[round(r['l0'], 1) for r in q4_results]}, loss recovered {[
+            round(r['recovered'], 3) for r in q4_results
+        ]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
     
     # Q5: layer 2, TopK against BatchTopK, two seeds
     HOOK2 = "blocks.2.hook_resid_pre"

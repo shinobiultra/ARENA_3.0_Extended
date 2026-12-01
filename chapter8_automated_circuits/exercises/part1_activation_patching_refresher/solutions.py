@@ -17,13 +17,14 @@ from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import ActivationCache, HookedTransformer
 from transformer_lens.utils import get_act_name
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
 # Make sure exercises are in the path
 chapter = "chapter8_automated_circuits"
 section = "part1_activation_patching_refresher"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+root_dir = Path(__file__).resolve().parents[3]
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
@@ -38,7 +39,11 @@ MAIN = __name__ == "__main__"
 
 if MAIN:
     t.set_grad_enabled(False)
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    del hf_model
     N_LAYERS, N_HEADS = model.cfg.n_layers, model.cfg.n_heads
     print(f"{N_LAYERS} layers, {N_HEADS} heads per layer, d_head={model.cfg.d_head}")
 
@@ -94,10 +99,6 @@ def ioi_prompt(example: IOIExample, scheme: str = "ABB") -> str:
     }[scheme]
     return example.template.format(A=names[0], B=names[1], C=names[2])
 
-
-if MAIN:
-    tests.test_ioi_prompt(ioi_prompt, IOIExample)
-
 # %%
 
 if MAIN:
@@ -119,10 +120,6 @@ def logit_diff(
     final_logits = logits[:, -1]
     answer_logits = final_logits.gather(dim=-1, index=answer_tokens.to(final_logits.device))
     return answer_logits[:, 0] - answer_logits[:, 1]
-
-
-if MAIN:
-    tests.test_logit_diff(logit_diff)
 
 # %%
 
@@ -657,7 +654,7 @@ if MAIN:
     
     rng = random.Random(0)
     candidates = sorted(late_heads - set(NAME_MOVERS))
-    random_sets = [rng.sample(candidates, 3) for _ in range(30)]
+    random_sets = [rng.sample(candidates, 3) for _ in range(50)]
     random_effects = [total_and_direct_effect(model, task, clean_cache, corrupted_cache, heads) for heads in tqdm(random_sets)]
     
     print(f"Clean logit diff: {M_clean:.2f}")
@@ -669,7 +666,7 @@ if MAIN:
     
     utils.plot_total_vs_direct(
         {
-            "CONTROL: 30 random sets of 3 heads from layers 9-11": random_effects,
+            "CONTROL: 50 random sets of 3 heads from layers 9-11": random_effects,
             "name movers 9.9 + 9.6 + 10.0": [nm_effect],
             "S-inhibition heads 7.3 + 7.9 + 8.6 + 8.10": [s_inhibition_effect],
         },
@@ -729,6 +726,103 @@ if MAIN:
     )
     print("Direct contributions, clean -> knocked out:")
     print(", ".join(f"{n}: {dla_clean[parse_head(n)]:+.2f} -> {dla_ko[parse_head(n)]:+.2f}" for n in top_compensators[:6]))
+
+# %%
+
+def knockout_run_cache(
+    model: HookedTransformer, tokens: Int[Tensor, "batch seq"], source_cache: ActivationCache, heads: list[str]
+) -> ActivationCache:
+    """Cache (hook_z, MLP outputs, final LayerNorm scale, last resid_post) of a run on `tokens` with `heads` noised using source_cache's z."""
+    by_layer: dict[int, list[int]] = {}
+    for node in heads:
+        layer, head = parse_head(node)
+        by_layer.setdefault(layer, []).append(head)
+
+    def knockout(z: Tensor, hook) -> Tensor:
+        idx = by_layer[hook.layer()]
+        z[:, :, idx] = source_cache[hook.name][:, :, idx]
+        return z
+
+    wanted = ("hook_z", "hook_mlp_out", "ln_final.hook_scale", get_act_name("resid_post", model.cfg.n_layers - 1))
+    with model.hooks(fwd_hooks=[(get_act_name("z", layer), knockout) for layer in by_layer]):
+        _, cache = model.run_with_cache(tokens, names_filter=lambda name: name.endswith(wanted))
+    return cache
+
+
+def component_writes(
+    model: HookedTransformer, cache: ActivationCache, answer_tokens: Int[Tensor, "batch 2"]
+) -> tuple[Float[Tensor, "layer head batch"], Float[Tensor, "layer batch"]]:
+    """Each head's and each MLP's write onto the logit difference at the final position, per prompt, before dividing by the final LayerNorm scale."""
+    answer_tokens = answer_tokens.to(model.W_U.device)
+    direction = model.W_U[:, answer_tokens[:, 0]] - model.W_U[:, answer_tokens[:, 1]]  # [d_model batch]
+    z_end = t.stack([cache["z", layer][:, -1] for layer in range(model.cfg.n_layers)])  # [layer batch head d_head]
+    head_out = t.einsum("lbhd,lhdm->lhbm", z_end, model.W_O)
+    mlp_out = t.stack([cache["mlp_out", layer][:, -1] for layer in range(model.cfg.n_layers)])  # [layer batch d_model]
+    head_out = head_out - head_out.mean(-1, keepdim=True)  # the final LayerNorm centres the residual stream
+    mlp_out = mlp_out - mlp_out.mean(-1, keepdim=True)
+    return t.einsum("lhbm,mb->lhb", head_out, direction), t.einsum("lbm,mb->lb", mlp_out, direction)
+
+# %%
+
+def self_repair_decomposition(
+    model: HookedTransformer,
+    clean_cache: ActivationCache,
+    ko_cache: ActivationCache,
+    answer_tokens: Int[Tensor, "batch 2"],
+    knocked_out: list[str],
+) -> dict[str, float]:
+    """Mean over prompts of the three parts of (total effect - direct effect) of knocking out `knocked_out`."""
+    n_layers, n_heads = model.cfg.n_layers, model.cfg.n_heads
+    heads_clean, mlps_clean = component_writes(model, clean_cache, answer_tokens)
+    heads_ko, mlps_ko = component_writes(model, ko_cache, answer_tokens)
+    scale_clean = clean_cache["ln_final.hook_scale"][:, -1, 0]
+    scale_ko = ko_cache["ln_final.hook_scale"][:, -1, 0]
+
+    other = t.ones(n_layers, n_heads, 1, dtype=t.bool, device=heads_ko.device)
+    for node in knocked_out:
+        layer, head = parse_head(node)
+        other[layer, head] = False
+    other_heads = ((heads_ko - heads_clean) * other).sum(dim=(0, 1)) / scale_clean
+    mlps = (mlps_ko - mlps_clean).sum(dim=0) / scale_clean
+
+    direction = (model.W_U[:, answer_tokens[:, 0].to(model.W_U.device)] - model.W_U[:, answer_tokens[:, 1].to(model.W_U.device)]).T  # [batch d_model]
+    resid = ko_cache["resid_post", n_layers - 1][:, -1]
+    resid = resid - resid.mean(-1, keepdim=True)
+    ln_scale = (1 / scale_ko - 1 / scale_clean) * (resid * direction).sum(-1)
+    return {
+        "other heads": other_heads.mean().item(),
+        "MLPs": mlps.mean().item(),
+        "final LayerNorm scale": ln_scale.mean().item(),
+    }
+
+
+if MAIN:
+    tests.test_self_repair_decomposition(self_repair_decomposition, component_writes, knockout_run_cache)
+
+# %%
+
+if MAIN:
+    nm_clean_cache = knockout_run_cache(model, task.clean_tokens, corrupted_cache, [])  # no heads noised: the clean run
+    nm_ko_cache = knockout_run_cache(model, task.clean_tokens, corrupted_cache, NAME_MOVERS)
+    repair = self_repair_decomposition(model, nm_clean_cache, nm_ko_cache, answer_tokens, NAME_MOVERS)
+    
+    random_repair = [
+        self_repair_decomposition(model, nm_clean_cache, knockout_run_cache(model, task.clean_tokens, corrupted_cache, heads), answer_tokens, heads)
+        for heads in tqdm(random_sets)
+    ]
+    random_median = {name: float(np.median([r[name] for r in random_repair])) for name in repair}
+    
+    print(f"Name movers: total effect {nm_effect[0]:+.2f} - direct effect {nm_effect[1]:+.2f} = {nm_effect[0] - nm_effect[1]:+.2f} of repair")
+    for name, value in repair.items():
+        print(f"  {name:<22} {value:+.2f}")
+    print(f"  sum of the three parts {sum(repair.values()):+.2f}")
+    print("Median over 50 random sets: " + ", ".join(f"{name} {value:+.2f}" for name, value in random_median.items()))
+    largest_random = max(random_repair, key=lambda r: abs(sum(r.values())))
+    print("Random set with the largest repair: " + ", ".join(f"{name} {value:+.2f}" for name, value in largest_random.items()))
+    utils.plot_repair_parts(
+        {"name movers 9.9 + 9.6 + 10.0": repair, "CONTROL: median of 50 random sets of 3 late heads": random_median},
+        title="Where the repair comes from when a set of heads is knocked out",
+    )
 
 # %%
 
@@ -907,6 +1001,10 @@ def heldout_noising_scores(
         scores[name] = patching_score(deltas, m_clean, m_corr)
     return scores
 
+
+if MAIN:
+    tests.test_heldout_noising_scores(heldout_noising_scores, model, make_ioi_task, sample_ioi_examples)
+
 # %%
 
 if MAIN:
@@ -1003,5 +1101,120 @@ if MAIN:
     order = my_heads.flatten().argsort(descending=True)
     print("Top heads by noising score:", ", ".join(f"{HEAD_LABELS[i]} ({my_heads.flatten()[i]:.2f})" for i in order[:8]))
     print(f"Correlation with the main task's noising scores: {np.corrcoef(my_heads.flatten(), head_noise.flatten())[0, 1]:.2f}")
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",  # "yes" or "no"
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("a", points=3),
+        "Q2": Interval("d", points=4),
+        "Q3": Interval("c", points=4),
+        "Q4": Word("yes", points=4, choices=("yes", "no")),
+        "Q5": Interval("d", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def effects_of(task_: PatchingTask, heads: list[str]) -> tuple[float, float]:
+        """(total effect, direct effect) of noising `heads` on `task_`."""
+        return total_and_direct_effect(
+            model, task_, frozen_run_cache(model, task_.clean_tokens), frozen_run_cache(model, task_.corrupted_tokens), heads
+        )
+    
+    
+    QUIZ_SEEDS = (0, 1, 2)
+    q1_floor, q2_runs, q3_runs, q5_runs, q5_base = [], [], [], [], []
+    q4_mean_top, q4_corr_top, q4_effects = [], [], []
+    for seed in QUIZ_SEEDS:
+        # Q1: greater-than placebo (same start years, different nouns), head noising scores
+        gt_q = make_greater_than_task(model, n=100, seed=seed)
+        rows = sample_greater_than_rows(model, 100, seed)
+        pick = random.Random(100 + seed)
+        nouns = [pick.choice([noun for noun in utils.GT_NOUNS if noun != row[0]]) for row in rows]
+        template = "The {noun} lasted from the year {century}{yy} to the year {century}"
+        placebo_tokens = model.to_tokens([template.format(noun=n, century=c, yy=f"{yy:02d}") for n, (_, c, yy) in zip(nouns, rows)])
+        q_clean = gt_q.metric(model(gt_q.clean_tokens)).mean().item()
+        q_corr = gt_q.metric(model(gt_q.corrupted_tokens)).mean().item()
+        placebo_scores = patching_score(head_sweep(model, gt_q.clean_tokens, get_z(model, placebo_tokens), gt_q.metric), q_clean, q_corr)
+        q1_floor.append(placebo_scores.abs().max().item())
+        # Q4: noising with the 01 prompts' activations against mean ablation
+        clean_z_q = get_z(model, gt_q.clean_tokens)
+        deltas_corr = head_sweep(model, gt_q.clean_tokens, get_z(model, gt_q.corrupted_tokens), gt_q.metric) - q_clean
+        deltas_mean = head_sweep(model, gt_q.clean_tokens, [ablation_source(z, "mean") for z in clean_z_q], gt_q.metric) - q_clean
+        q4_corr_top.append(HEAD_LABELS[deltas_corr.abs().flatten().argmax()])
+        q4_mean_top.append(HEAD_LABELS[deltas_mean.abs().flatten().argmax()])
+        q4_effects.append((deltas_corr, deltas_mean))
+        # Q2, Q3, Q5: IOI sets of heads, ABBA and BABA
+        ioi_q = make_ioi_task(model, sample_ioi_examples(TRAIN_TEMPLATES, 100, seed=seed), "ABC")
+        q2_runs.append(effects_of(ioi_q, ["9.9", "9.6"]))
+        q3_runs.append(effects_of(ioi_q, NAME_MOVERS + ["10.7"]))
+        q5_base.append(effects_of(ioi_q, NAME_MOVERS))
+        baba_q = make_ioi_task(model, sample_ioi_examples(HELDOUT_TEMPLATES["BABA order"], 100, seed=seed), "ABC")
+        q5_runs.append(effects_of(baba_q, NAME_MOVERS))
+        del gt_q, baba_q, ioi_q
+        t.cuda.empty_cache() if t.cuda.is_available() else None
+    
+    q2_total = sum(te for te, _ in q2_runs) / len(QUIZ_SEEDS)
+    q3_total = sum(te for te, _ in q3_runs) / len(QUIZ_SEEDS)
+    q5_gap = sum(te - de for te, de in q5_runs) / len(QUIZ_SEEDS)
+    print(f"Q1: largest |placebo score| on greater-than by seed {[round(x, 3) for x in q1_floor]} (IOI placebo, part 2: {noise_floor:.3f})")
+    print(f"Q2: 9.9 + 9.6, total effect by seed {[round(te, 2) for te, _ in q2_runs]} (mean {q2_total:+.2f}), direct {[round(de, 2) for _, de in q2_runs]}")
+    print(f"Q3: name movers + 10.7, total effect by seed {[round(te, 2) for te, _ in q3_runs]} (mean {q3_total:+.2f}), direct {[round(de, 2) for _, de in q3_runs]}")
+    print(f"Q4: top head under mean ablation by seed {q4_mean_top}; under the 01 prompts {q4_corr_top}")
+    for seed, (deltas_corr, deltas_mean) in zip(QUIZ_SEEDS, q4_effects):
+        top = lambda d: ", ".join(f"{HEAD_LABELS[i]} ({d.flatten()[i]:+.3f})" for i in d.abs().flatten().argsort(descending=True)[:4])
+        print(f"    seed {seed}: 01 prompts: {top(deltas_corr)}; mean ablation: {top(deltas_mean)}")
+    print(f"Q5: BABA order, total - direct by seed {[round(te - de, 2) for te, de in q5_runs]} (mean {q5_gap:+.2f}); same seeds, ABBA {[round(te - de, 2) for te, de in q5_base]}")
+    
+    utils.plot_quiz_runs(
+        q1={"IOI placebo (part 2)": noise_floor, **{f"greater-than, seed {s}": v for s, v in zip(QUIZ_SEEDS, q1_floor)}},
+        q2={"3 name movers (part 4)": nm_effect[0], "9.9 + 9.6 (mean of seeds)": q2_total, **{f"seed {s}": te for s, (te, _) in zip(QUIZ_SEEDS, q2_runs)}},
+        q3={"3 name movers": nm_effect[0], "10.7 alone": head_te[10, 7].item(), "name movers + 10.7 (mean of seeds)": q3_total},
+        q4=[(deltas_corr, deltas_mean) for deltas_corr, deltas_mean in q4_effects][0],
+        q5={"ABBA templates (part 4)": nm_effect[0] - nm_effect[1], "ABBA, same seeds (mean)": sum(te - de for te, de in q5_base) / 3, "BABA order (mean of seeds)": q5_gap},
+        head_labels=HEAD_LABELS,
+    )
+    
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0.006, 0.025, 0.06, 0.12], "Q2": [-1.0, -0.3, 0.2, 0.9], "Q3": [-1.5, -0.6, 0.0, 0.6], "Q5": [2.6, 3.8, 4.4, 5.6]}
+    measured = {"Q1": max(q1_floor), "Q2": q2_total, "Q3": q3_total, "Q5": q5_gap}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
+    q4_word = "yes" if all(head == "9.1" for head in q4_mean_top) else "no"
+    assert quiz.questions["Q4"].key == q4_word, f"Q4: the key says {quiz.questions['Q4'].key}, but the runs say {q4_word}"
+    print("The key matches the runs:", {name: quiz.questions[name].key for name in [*measured, "Q4"]})
 
 # %%

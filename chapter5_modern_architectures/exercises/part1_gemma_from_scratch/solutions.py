@@ -874,6 +874,8 @@ if MAIN:
 if MAIN:
     all_global = replace(gemma3_270m_config, layer_types=[GLOBAL] * 18)
     for n in (1_000, 32_768):
-        print(f"{n:>6} tokens: Gemma 3 270M {kv_cache_bytes(gemma3_270m_config, n) / 2**20:7.1f} MiB; with every layer global {kv_cache_bytes(all_global, n) / 2**20:7.1f} MiB; with 4 KV heads (no GQA) {kv_cache_bytes(replace(gemma3_270m_config, num_key_value_heads=4), n) / 2**20:7.1f} MiB")
+        print(f"{n:>6} tokens: Gemma 3 270M {kv_cache_bytes(gemma3_270m_config, n) / 2**20:7.1f} MiB; with every layer global {kv_cache_bytes(all_global, n) / 2**20:7.1f} MiB; with 4 KV heads (no GQA) {kv_cache_bytes(
+                replace(gemma3_270m_config, num_key_value_heads=4), n
+            ) / 2**20:7.1f} MiB")
 
 # %%

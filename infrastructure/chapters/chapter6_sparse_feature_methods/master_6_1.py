@@ -37,11 +37,17 @@ r'''
 # ! TAGS: []
 
 r'''
-Train five sparse autoencoders on the same activations and the one that reconstructs them best is not the one that finds the right features. We can show it, because we'll build a dataset where we know the right answer: eight features, planted in a six-dimensional space. Over ten training seeds, the **Gated** SAE reaches the lowest median held-out error, 0.0005, and recovers 4.6 of the eight planted directions on average. **TopK** has an error 36 times larger and recovers 7.5. Plain **ReLU-L1** sits in between on error and next to TopK on recovery. The ranking by reconstruction is close to the reverse of the ranking by recovery. That is this lesson's signature result.
+Train five sparse autoencoders on the same activations and the one that reconstructs them best is not the one that finds the right features.
+We can show it, because we'll build a dataset where we know the right answer: eight features, planted in a six-dimensional space.
+Over ten training seeds, the **Gated** SAE reaches the lowest median held-out error, 0.0005, and recovers 4.6 of the eight planted directions on average. **TopK** has an error 36 times larger and recovers 7.5.
+Plain **ReLU-L1** sits in between on error and next to TopK on recovery. The ranking by reconstruction is close to the reverse of the ranking by recovery. That is this lesson's signature result.
 
-That matters because on a real model there's no planted answer, and reconstruction error (with its sibling, "loss recovered") is the number papers report. So after the toy we'll do what the papers do: train all five variants on the residual stream of GPT-2 Small, and draw the frontier of sparsity ($L_0$) against how much of the model's loss each SAE keeps, next to a released SAE. Both pictures come with the controls that tell you how to read them.
+That matters because on a real model there's no planted answer, and reconstruction error (with its sibling, "loss recovered") is the number papers report.
+So after the toy we'll do what the papers do: train all five variants on the residual stream of GPT-2 Small, and draw the frontier of sparsity ($L_0$) against how much of the model's loss each SAE keeps, next to a released SAE.
+Both pictures come with the controls that tell you how to read them.
 
-We study two things: the **planted toy**, where recovery can be measured exactly, and **GPT-2 Small**'s layer-6 residual stream, where the question is the one the field asks. SAEs are how we try to read features out of activations that mix many of them, so knowing which variant to trust, and what to check before trusting a result, matters for every lesson that uses one.
+We study two things: the **planted toy**, where recovery can be measured exactly, and **GPT-2 Small**'s layer-6 residual stream, where the question is the one the field asks.
+SAEs are how we try to read features out of activations that mix many of them, so knowing which variant to trust, and what to check before trusting a result, matters for every lesson that uses one.
 
 In this section you will:
 
@@ -89,7 +95,8 @@ You'll implement the three simplest ways to make an SAE's code sparse (ReLU with
 
 ### 3️⃣ Recover and Predict
 
-You'll measure what the SAEs found against what we planted, with a baseline and a control for every number: how many true features were recovered, whether a feature chosen on train data predicts a label on held-out data, and whether the SAE finds the same dictionary on every seed. The figure of error against recovery is the lesson's signature result.
+You'll measure what the SAEs found against what we planted, with a baseline and a control for every number: how many true features were recovered, whether a feature chosen on train data predicts a label on held-out data, and whether the SAE finds the same dictionary on every seed.
+The figure of error against recovery is the lesson's signature result.
 
 > ##### Learning Objectives
 >
@@ -138,7 +145,9 @@ Look for a direction the SAEs agree on without training (kurtosis, FastICA), hun
 r'''
 ## Setup code
 
-The planted-toy parts run on a CPU in seconds, and train five small SAEs fifty times over for the signature figure (about 20 seconds). Part 5 and the quiz train SAEs on GPT-2 Small's activations and need a GPU: the whole lesson, quiz included, took 280 seconds (under 5 minutes) on an NVIDIA RTX 5090 laptop GPU, with a peak of 9.6 GB of GPU memory, so a GPU with 12 GB is enough. Downloads are GPT-2 Small (about 0.5 GB), a slice of the pile-10k dataset and the released SAE for layer 6 (about 0.1 GB). The saved outputs and figures below come from that run.
+The planted-toy parts run on a CPU in seconds, and train five small SAEs fifty times over for the signature figure (about 20 seconds).
+Part 5 and the quiz train SAEs on GPT-2 Small's activations and need a GPU: the whole lesson, quiz included, took 280 seconds (under 5 minutes) on an NVIDIA RTX 5090 laptop GPU, with a peak of 9.6 GB of GPU memory, so a GPU with 12 GB is enough.
+Downloads are GPT-2 Small (about 0.5 GB), a slice of the pile-10k dataset and the released SAE for layer 6 (about 0.1 GB). The saved outputs and figures below come from that run.
 '''
 
 # ! CELL TYPE: code
@@ -211,11 +220,15 @@ $$
 x \approx \sum_i z_i \, d_i, \qquad z_i \ge 0 \text{ and mostly } 0,
 $$
 
-where $d_i$ is the unit-length direction of feature $i$ (a row of the **dictionary** $D$), and $z$ is the **code**. If there are more features than dimensions, the directions can't all be perpendicular, and the model has to store them in *superposition*, as in [1.5.4]. An SAE has to undo this: from $x$ alone, find the $d_i$.
+where $d_i$ is the unit-length direction of feature $i$ (a row of the **dictionary** $D$), and $z$ is the **code**.
+If there are more features than dimensions, the directions can't all be perpendicular, and the model has to store them in *superposition*, as in [1.5.4]. An SAE has to undo this: from $x$ alone, find the $d_i$.
 
-On a real model we never get to check the answer. So we begin where we can. We'll build the activations ourselves from a dictionary we choose, with **8 features in 6 dimensions**, each on with probability 0.15 and with a strength between 0.5 and 1.5 when on, plus a little noise. Then "did the SAE find feature 3?" has a definite answer: is there a learned direction pointing the same way as $d_3$?
+On a real model we never get to check the answer. So we begin where we can.
+We'll build the activations ourselves from a dictionary we choose, with **8 features in 6 dimensions**, each on with probability 0.15 and with a strength between 0.5 and 1.5 when on, plus a little noise.
+Then "did the SAE find feature 3?" has a definite answer: is there a learned direction pointing the same way as $d_3$?
 
-> **A picture with numbers.** Each example has on average $8 \times 0.15 = 1.2$ features on, and a quarter of the examples have two or more, so most of what the SAE sees is one feature, or a pair, written into the six coordinates. If feature 0 points along $d_0 = (0.6, 0.8, 0, 0, 0, 0)$ and is on with strength 1.2, the example is $x = (0.72, 0.96, 0, 0, 0, 0)$ plus noise: the SAE must see that this is "feature 0, at 1.2", and not an arbitrary point in the plane.
+> **A picture with numbers.** Each example has on average $8 \times 0.15 = 1.2$ features on, and a quarter of the examples have two or more, so most of what the SAE sees is one feature, or a pair, written into the six coordinates.
+> If feature 0 points along $d_0 = (0.6, 0.8, 0, 0, 0, 0)$ and is on with strength 1.2, the example is $x = (0.72, 0.96, 0, 0, 0, 0)$ plus noise: the SAE must see that this is "feature 0, at 1.2", and not an arbitrary point in the plane.
 '''
 
 # ! CELL TYPE: markdown
@@ -340,7 +353,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-We drew the example with the most features on (five), which is unusual: the true $L_0$, the average number on, is 1.20. Its six activations are the sum of five directions plus noise, and nothing in the six numbers says "five features". That is what an SAE has to undo. The largest cosine between two planted directions is 0.79, so some pairs of features are close: a learned direction can sit between two of them, which will matter for the recovery threshold of 0.8 in Part 3.
+We drew the example with the most features on (five), which is unusual: the true $L_0$, the average number on, is 1.20. Its six activations are the sum of five directions plus noise, and nothing in the six numbers says "five features".
+That is what an SAE has to undo. The largest cosine between two planted directions is 0.79, so some pairs of features are close: a learned direction can sit between two of them, which will matter for the recovery threshold of 0.8 in Part 3.
 </details>
 '''
 
@@ -369,7 +383,9 @@ r'''
 r'''
 ## One row of pre-activations, five rules
 
-An SAE encoder first computes **pre-activations**, one number per feature, $\text{pre} = (x - b_\text{dec}) W_\text{enc} + b_\text{enc}$. A *sparsity rule* then decides which of them become the code $z$ (the decoder maps $z$ back, $\hat{x} = z W_\text{dec} + b_\text{dec}$). The rules differ in how they decide. Take one row of five pre-activations, $[2.0, -1.0, 0.5, 1.5, 0.2]$, and see what each rule does with it:
+An SAE encoder first computes **pre-activations**, one number per feature, $\text{pre} = (x - b_\text{dec}) W_\text{enc} + b_\text{enc}$.
+A *sparsity rule* then decides which of them become the code $z$ (the decoder maps $z$ back, $\hat{x} = z W_\text{dec} + b_\text{dec}$). The rules differ in how they decide.
+Take one row of five pre-activations, $[2.0, -1.0, 0.5, 1.5, 0.2]$, and see what each rule does with it:
 
 - **ReLU** keeps every positive entry: $[2.0, 0, 0.5, 1.5, 0.2]$. Nothing limits how many, so sparsity has to come from a penalty on the *sum* of the code (an L1 penalty) in the loss.
 - **TopK** keeps the $k$ largest, here $k = 2$: $[2.0, 0, 0, 1.5, 0]$. The code is exactly $k$-sparse by construction, and there's no penalty to tune.
@@ -460,7 +476,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-TopK gives every example the same budget, which is wasteful: an easy example may need 1 feature and a hard one 5. **BatchTopK** (Bussmann et al. 2024) pools the budget over the batch: during training, keep the `k * batch_size` largest entries of the (ReLU'd) pre-activations across the whole `(batch, n_features)` tensor. Example 1 may keep three and example 2 one, as long as the batch keeps `k * batch_size` in total.
+TopK gives every example the same budget, which is wasteful: an easy example may need 1 feature and a hard one 5. **BatchTopK** (Bussmann et al.
+2024) pools the budget over the batch: during training, keep the `k * batch_size` largest entries of the (ReLU'd) pre-activations across the whole `(batch, n_features)` tensor.
+Example 1 may keep three and example 2 one, as long as the batch keeps `k * batch_size` in total.
 
 At inference you want each example's code not to depend on its batch-mates, so the SAE tracks a **threshold**, the smallest activation BatchTopK kept in training batches (that's done in `utils.SAE` for you), and `batchtopk_encode` uses it: with a `threshold`, keep every activation strictly above it, and ignore `k`.
 
@@ -507,7 +525,8 @@ Flatten the ReLU'd tensor, take `topk(k * batch_size)` of the flat tensor, scatt
 <details>
 <summary>Help - why does BatchTopK need a threshold at inference?</summary>
 
-With one example at a time, "the `k` times batch size largest" is just TopK, and the whole point of pooling the budget is gone. Worse, an example's code would depend on whichever other examples happen to share its batch. The threshold turns the batch rule into a per-example rule: the smallest activation that survived in training is the cut-off.
+With one example at a time, "the `k` times batch size largest" is just TopK, and the whole point of pooling the budget is gone. Worse, an example's code would depend on whichever other examples happen to share its batch.
+The threshold turns the batch rule into a per-example rule: the smallest activation that survived in training is the cut-off.
 </details>
 '''
 
@@ -520,7 +539,8 @@ r'''
 
 These two, from DeepMind, are the other ways to get a sparse code, and you may have built them in [1.5.4] §5. We use ours here (`utils.gated_encode` and `utils.jumprelu_encode`):
 
-- **Gated:** two sets of encoder weights. One branch's pre-activation decides whether the feature is on (it fires if the gate is positive), the other gives its magnitude. The sparsity penalty sits on the gate, and an auxiliary loss makes the gate branch alone reconstruct too, so that the gate learns something.
+- **Gated:** two sets of encoder weights. One branch's pre-activation decides whether the feature is on (it fires if the gate is positive), the other gives its magnitude.
+  The sparsity penalty sits on the gate, and an auxiliary loss makes the gate branch alone reconstruct too, so that the gate learns something.
 - **JumpReLU:** a ReLU with a learned threshold per feature: it keeps a pre-activation if it clears the threshold, and zeroes it otherwise. The penalty is on the number of features on ($L_0$ itself), which has no gradient, so training uses a pseudo-gradient for the threshold.
 
 Their losses are written for you in `utils.sae_loss`. What we're about to find out is how they compare with the three you wrote.
@@ -601,7 +621,9 @@ r'''
 r'''
 ## Train all five
 
-`utils.SAE` is one SAE class for all five variants: you pass it your encoders, and it holds the weights, the Gated and JumpReLU branches, and BatchTopK's threshold. `utils.train_sae` is a plain Adam loop on random minibatches that renormalises the decoder rows after every step. We train each variant for 900 steps, with width 8 (one latent per planted feature, the fairest case), $k = 2$ (the true average is about 1.2 features on per example, so 2 is generous) and a sparsity coefficient of 0.02 for the three that have one.
+`utils.SAE` is one SAE class for all five variants: you pass it your encoders, and it holds the weights, the Gated and JumpReLU branches, and BatchTopK's threshold.
+`utils.train_sae` is a plain Adam loop on random minibatches that renormalises the decoder rows after every step.
+We train each variant for 900 steps, with width 8 (one latent per planted feature, the fairest case), $k = 2$ (the true average is about 1.2 features on per example, so 2 is generous) and a sparsity coefficient of 0.02 for the three that have one.
 '''
 
 # ! CELL TYPE: code
@@ -640,7 +662,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-All five SAEs reconstruct the held-out data, with $L_0$ between 1.5 and 2.3 (the true $L_0$ is about 1.2), but their errors span two orders of magnitude: from 0.00023 for BatchTopK and 0.00040 for Gated to 0.022 for TopK. We haven't yet said what a good error is (Part 3 gives a baseline), and nothing here says which learned directions are the planted ones. Notice the order of the errors, BatchTopK, Gated, ReLU-L1, JumpReLU and TopK, because Part 3 asks whether it is the order of quality.
+All five SAEs reconstruct the held-out data, with $L_0$ between 1.5 and 2.3 (the true $L_0$ is about 1.2), but their errors span two orders of magnitude: from 0.00023 for BatchTopK and 0.00040 for Gated to 0.022 for TopK.
+We haven't yet said what a good error is (Part 3 gives a baseline), and nothing here says which learned directions are the planted ones.
+Notice the order of the errors, BatchTopK, Gated, ReLU-L1, JumpReLU and TopK, because Part 3 asks whether it is the order of quality.
 </details>
 '''
 
@@ -651,7 +675,8 @@ All five SAEs reconstruct the held-out data, with $L_0$ between 1.5 and 2.3 (the
 r'''
 ## Summary of 2️⃣
 
-You wrote three of the five sparsity rules (ReLU-L1, TopK and BatchTopK), the decoder and the loss, and trained all five variants on the planted data. Each reconstructs the held-out data far better than a constant would, with a code that has about as many features on as the data does. What none of this says yet is whether the learned directions are the planted ones.
+You wrote three of the five sparsity rules (ReLU-L1, TopK and BatchTopK), the decoder and the loss, and trained all five variants on the planted data.
+Each reconstructs the held-out data far better than a constant would, with a code that has about as many features on as the data does. What none of this says yet is whether the learned directions are the planted ones.
 '''
 
 # ! CELL TYPE: markdown
@@ -671,11 +696,15 @@ r'''
 
 *How well does it reconstruct?* That's the MSE you just printed, and it's the number a training run optimises. *Did it find the right features?* That's a different question, and it's one only the planted dictionary can answer here. We'll measure both, and a baseline for each.
 
-**Reconstruction needs a baseline.** An MSE of 0.004 means nothing until you know what a trivial predictor gets. The trivial predictor for activations is a constant: the mean of the **train** data. Its error on held-out data is the bar every SAE must clear. (The mean of the *held-out* data would be cheating: it's computed from the thing you're predicting.)
+**Reconstruction needs a baseline.** An MSE of 0.004 means nothing until you know what a trivial predictor gets. The trivial predictor for activations is a constant: the mean of the **train** data. Its error on held-out data is the bar every SAE must clear.
+(The mean of the *held-out* data would be cheating: it's computed from the thing you're predicting.)
 
-**Recovery.** Each planted direction $d_i$ is *recovered* if some learned decoder row points almost the same way: cosine at least 0.8. We count over the *true* directions, not the learned ones. If we counted learned rows that match some true direction, two rows copying $d_0$ and none for $d_5$ would look like a success; counting true directions that have a match, $d_5$ is correctly missing. We'll also report the **duplicate fraction**: the fraction of learned rows whose best-matching true direction is also another row's.
+**Recovery.** Each planted direction $d_i$ is *recovered* if some learned decoder row points almost the same way: cosine at least 0.8. We count over the *true* directions, not the learned ones.
+If we counted learned rows that match some true direction, two rows copying $d_0$ and none for $d_5$ would look like a success; counting true directions that have a match, $d_5$ is correctly missing.
+We'll also report the **duplicate fraction**: the fraction of learned rows whose best-matching true direction is also another row's.
 
-> **A picture with numbers.** Planted directions $e_0, e_1, e_2$ (the axes), and a decoder with rows $e_0, e_0, e_1$. True directions with a match: $e_0$ and $e_1$, so 2 of 3 recovered. $e_2$ has none, and the decoder's first two rows duplicate each other: duplicate fraction $1/3$. The mean best cosine over the true directions is $(1 + 1 + 0)/3 = 2/3$.
+> **A picture with numbers.** Planted directions $e_0, e_1, e_2$ (the axes), and a decoder with rows $e_0, e_0, e_1$. True directions with a match: $e_0$ and $e_1$, so 2 of 3 recovered.
+> $e_2$ has none, and the decoder's first two rows duplicate each other: duplicate fraction $1/3$. The mean best cosine over the true directions is $(1 + 1 + 0)/3 = 2/3$.
 '''
 
 # ! CELL TYPE: markdown
@@ -695,7 +724,9 @@ r'''
 Implement:
 
 - `train_mean_mse(train_x, heldout_x)`: the mean squared error (over all entries) of predicting every held-out row with the mean of the *train* activations.
-- `dictionary_recovery(decoder, dictionary, threshold=0.8)`: normalise both sets of rows, form the matrix of cosines, and return `(recovered, mean_best_cosine, duplicate_fraction)`: the number of *true* directions whose best cosine over learned rows is at least `threshold`, the mean over true directions of that best cosine, and one minus the number of distinct best-matching true directions divided by the number of learned rows.
+- `dictionary_recovery(decoder, dictionary, threshold=0.8)`: normalise both sets of rows, form the matrix of cosines, and return `(recovered, mean_best_cosine, duplicate_fraction)`: the number of
+  *true* directions whose best cosine over learned rows is at least `threshold`, the mean over true directions of that best cosine, and one minus the number of distinct best-matching true directions
+  divided by the number of learned rows.
 
 Use the signed cosine: the planted codes are non-negative, so a row pointing the opposite way is not the feature.
 '''
@@ -744,7 +775,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`F.normalize(decoder, dim=-1) @ F.normalize(dictionary, dim=-1).T` is the matrix of cosines, with one row per learned direction and one column per true one. `.max(dim=0)` gives, for each *true* direction, its best learned match. `.argmax(dim=1)` gives, for each *learned* row, the true direction it is closest to.
+`F.normalize(decoder, dim=-1) @ F.normalize(dictionary, dim=-1).T` is the matrix of cosines, with one row per learned direction and one column per true one. `.max(dim=0)` gives, for each *true* direction, its best learned match.
+`.argmax(dim=1)` gives, for each *learned* row, the true direction it is closest to.
 </details>
 
 <details>
@@ -761,11 +793,14 @@ r'''
 r'''
 ## Does a feature predict something, on data it hasn't seen?
 
-Recovery uses the planted dictionary, which a real model doesn't have. The usual check on a real model is whether *one SAE feature* predicts something we can label. Here we have the label: whether planted feature 0 is on. To test an SAE, **choose the feature that best predicts the label on the train data, and score that feature on held-out data.** The choice is made on train data alone, with the label's *polarity* too (a feature can predict "off" as well as "on"): if you looked at the held-out labels when picking, you'd be selecting the best of eight features for those labels, and the number would be inflated.
+Recovery uses the planted dictionary, which a real model doesn't have. The usual check on a real model is whether *one SAE feature* predicts something we can label. Here we have the label: whether planted feature 0 is on.
+To test an SAE, **choose the feature that best predicts the label on the train data, and score that feature on held-out data.** The choice is made on train data alone, with the label's *polarity* too (a feature can predict "off" as well as "on"): if you looked at the held-out labels when picking, you'd be selecting the best of eight features for those labels, and the number would be inflated.
 
 The score is the AUC (area under the ROC curve): the probability that a randomly chosen example with the label on scores higher on the feature than one with it off. 0.5 is chance, 1.0 is perfect.
 
-> **A control that should fail.** Shuffle the labels (separately on train and held-out) and repeat everything: choose the best feature for the shuffled train labels, then score it on shuffled held-out labels. The labels no longer say anything, so the AUC must be about 0.5. If your pipeline gave 0.7 here, it would be finding patterns in noise. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null this control is a case of.
+> **A control that should fail.** Shuffle the labels (separately on train and held-out) and repeat everything: choose the best feature for the shuffled train labels, then score it on shuffled held-out labels.
+> The labels no longer say anything, so the AUC must be about 0.5. If your pipeline gave 0.7 here, it would be finding patterns in noise. Go deeper:
+> [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null this control is a case of.
 '''
 
 # ! CELL TYPE: markdown
@@ -782,7 +817,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `select_feature_on_train(acts, labels)`, which returns `(feature, polarity)`: the feature whose AUC for `labels` is furthest from chance, and `+1` if its raw AUC is at least 0.5 and `-1` otherwise (a feature that is *low* when the label is on is just as informative). `utils.roc_auc(scores, labels)` computes the AUC of one column.
+Implement `select_feature_on_train(acts, labels)`, which returns `(feature, polarity)`: the feature whose AUC for `labels` is furthest from chance, and `+1` if its raw AUC is at least 0.5 and `-1` otherwise (a feature that is *low* when the label is on is just as informative).
+`utils.roc_auc(scores, labels)` computes the AUC of one column.
 
 Then implement `heldout_auc(acts, labels, feature, polarity)`, which scores the chosen feature on new data *without choosing again*: the AUC if `polarity` is `+1`, and one minus it if `-1`.
 '''
@@ -849,7 +885,8 @@ If `heldout_auc` searched over features, held-out labels would pick the answer a
 r'''
 ## Signature result: the lowest error is not the best recovery
 
-Now we compare the five variants on everything we've built. One training run is a single draw of the optimiser's luck, so we train each variant from **ten different seeds** on the same data, and report all ten. For each run we measure the held-out error, the number of true features recovered, and (for the seed-3 run we trained above) the held-out AUC of a train-chosen feature, with the shuffled-label control. The figure has three panels:
+Now we compare the five variants on everything we've built. One training run is a single draw of the optimiser's luck, so we train each variant from **ten different seeds** on the same data, and report all ten.
+For each run we measure the held-out error, the number of true features recovered, and (for the seed-3 run we trained above) the held-out AUC of a train-chosen feature, with the shuffled-label control. The figure has three panels:
 
 1. **Held-out error against features recovered**, one small point per run and a large one for the run we've been looking at, with the train-mean baseline (a vertical line) and the same measurement for a decoder of random directions.
 2. **AUC of the feature chosen on train**, against the same with shuffled labels.
@@ -946,11 +983,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**Panel 1.** Every run sits far to the left of the train-mean baseline (0.193), so each SAE reconstructs, and the random decoder (MSE 0.12, 1.0 of 8 features recovered on average) shows what directions that point nowhere in particular achieve: close to the baseline and about one feature, by chance. Among the SAEs, the ranking by error is almost the reverse of the ranking by recovery. Over ten seeds the median error rises from Gated (0.0005) through BatchTopK (0.0023), ReLU-L1 (0.0042) and JumpReLU (0.0082) to TopK (0.019), while the mean number of features recovered falls the other way: TopK 7.5 of 8, ReLU-L1 7.4, JumpReLU 6.1, BatchTopK 5.4, Gated 4.6. Gated reconstructs best and finds the fewest (3 to 6 of 8 over the seeds). TopK has an error 36 times higher and finds 6 to 8. Single runs are noisy, as the cloud of small points shows: BatchTopK ranges from 4 to 7 features recovered, and in the seed-3 run (the large markers) it has the lowest error of all (0.00023) with 7 recovered, so a single seed would have told a different story.
+**Panel 1.** Every run sits far to the left of the train-mean baseline (0.193), so each SAE reconstructs, and the random decoder (MSE 0.12, 1.0 of 8 features recovered on average) shows what directions that point nowhere in particular achieve: close to the baseline and about one feature, by chance.
+Among the SAEs, the ranking by error is almost the reverse of the ranking by recovery.
+Over ten seeds the median error rises from Gated (0.0005) through BatchTopK (0.0023), ReLU-L1 (0.0042) and JumpReLU (0.0082) to TopK (0.019), while the mean number of features recovered falls the other way:
+TopK 7.5 of 8, ReLU-L1 7.4, JumpReLU 6.1, BatchTopK 5.4, Gated 4.6. Gated reconstructs best and finds the fewest (3 to 6 of 8 over the seeds). TopK has an error 36 times higher and finds 6 to 8. Single runs are noisy, as the cloud of small points shows:
+BatchTopK ranges from 4 to 7 features recovered, and in the seed-3 run (the large markers) it has the lowest error of all (0.00023) with 7 recovered, so a single seed would have told a different story.
 
 We have not isolated *why* low error and poor recovery go together. A plausible reading, which we haven't tested, is that the variants with the most freedom to reconstruct can do it with directions that mix several planted features, and nothing in the loss penalises that.
 
-**Panel 2.** A feature chosen on the train labels predicts the label on held-out data for every variant (AUC 0.89 to 0.97), and with shuffled labels the same pipeline gives 0.50 to 0.51: the control fails, as it should. AUC is a weaker discriminator between variants than recovery is. **Panel 3.** All five have an $L_0$ (1.5 to 2.3) close to the true 1.24, so $L_0$ does not tell them apart either.
+**Panel 2.** A feature chosen on the train labels predicts the label on held-out data for every variant (AUC 0.89 to 0.97), and with shuffled labels the same pipeline gives 0.50 to 0.51: the control fails, as it should.
+AUC is a weaker discriminator between variants than recovery is. **Panel 3.** All five have an $L_0$ (1.5 to 2.3) close to the true 1.24, so $L_0$ does not tell them apart either.
 </details>
 '''
 
@@ -961,7 +1003,10 @@ We have not isolated *why* low error and poor recovery go together. A plausible 
 r'''
 ## Do the variants find the same dictionary on every seed?
 
-The ten seeds above give a hint: the number recovered varies from seed to seed. A dictionary you can't reproduce is hard to trust, so we need a number for it: **cross-seed consistency**. Take the decoders from several seeds, and for every pair of dictionaries match each row of one to its best cosine in the other, in both directions, and average. If every seed finds the same directions the score is 1; if each finds its own, it falls towards what random directions would score by chance. (This is the control idea from *Beyond SAEs*, which finds that sparse dictionaries are less stable across seeds than one might hope.)
+The ten seeds above give a hint: the number recovered varies from seed to seed. A dictionary you can't reproduce is hard to trust, so we need a number for it: **cross-seed consistency**.
+Take the decoders from several seeds, and for every pair of dictionaries match each row of one to its best cosine in the other, in both directions, and average.
+If every seed finds the same directions the score is 1; if each finds its own, it falls towards what random directions would score by chance.
+(This is the control idea from *Beyond SAEs*, which finds that sparse dictionaries are less stable across seeds than one might hope.)
 
 **Make a prediction first:** the five variants, trained from five different seeds on the same data. Which will find the same dictionary on every seed? Will any of them be close to what random dictionaries would score by chance?
 '''
@@ -1051,7 +1096,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Every variant is far above what random dictionaries score (0.58) and none is close to 1: TopK (0.91) and ReLU-L1 (0.89) are the most consistent, JumpReLU (0.85) in the middle, and Gated (0.83) and BatchTopK (0.82) the least. The two variants with the lowest error in the signature figure are the two least reproducible, the same pattern as recovery. With five seeds the gaps between neighbours (0.02 to 0.06) are small; the quiz asks what happens when the noise grows.
+Every variant is far above what random dictionaries score (0.58) and none is close to 1: TopK (0.91) and ReLU-L1 (0.89) are the most consistent, JumpReLU (0.85) in the middle, and Gated (0.83) and BatchTopK (0.82) the least.
+The two variants with the lowest error in the signature figure are the two least reproducible, the same pattern as recovery. With five seeds the gaps between neighbours (0.02 to 0.06) are small; the quiz asks what happens when the noise grows.
 </details>
 '''
 
@@ -1062,7 +1108,9 @@ Every variant is far above what random dictionaries score (0.58) and none is clo
 r'''
 ## Try it yourself - sparsity pressure
 
-Change one thing and see what the signature result does. The cell below retrains all five variants on the same data with a different TopK budget `k` and a different sparsity coefficient (for ReLU-L1, Gated and JumpReLU), and prints the same measurements as the table above for seed 3. Try `k = 1`, `k = 4`, a coefficient of `0.005` or `0.1`. Which variants are sensitive to which knob, and does the ranking by error still run against the ranking by recovery?
+Change one thing and see what the signature result does.
+The cell below retrains all five variants on the same data with a different TopK budget `k` and a different sparsity coefficient (for ReLU-L1, Gated and JumpReLU), and prints the same measurements as the table above for seed 3.
+Try `k = 1`, `k = 4`, a coefficient of `0.005` or `0.1`. Which variants are sensitive to which knob, and does the ranking by error still run against the ranking by recovery?
 '''
 
 # ! CELL TYPE: code
@@ -1081,12 +1129,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-With one feature allowed per example (`k = 1`) and a coefficient of 0.1, the errors are 0.015 to 0.055, 60 to 240 times the signature run's best. The ranking by error still runs against recovery: Gated has the lowest error (0.015) and recovers 6 of 8, while ReLU-L1, with an error of 0.054, recovers all 8. TopK with `k = 1` recovers only 2: when a third of the examples have two or more features on, one latent per example is not enough, and the quiz returns to this. Your own settings will give a different table. The question is whether error and recovery still disagree.
+With one feature allowed per example (`k = 1`) and a coefficient of 0.1, the errors are 0.015 to 0.055, 60 to 240 times the signature run's best. The ranking by error still runs against recovery:
+Gated has the lowest error (0.015) and recovers 6 of 8, while ReLU-L1, with an error of 0.054, recovers all 8.
+TopK with `k = 1` recovers only 2: when a third of the examples have two or more features on, one latent per example is not enough, and the quiz returns to this. Your own settings will give a different table.
+The question is whether error and recovery still disagree.
 </details>
 
 ## Summary of 3️⃣
 
-We measured the SAEs against the truth we planted. Every one clears the train-mean baseline on error by a wide margin and has a train-chosen feature that predicts the label while shuffled labels give chance. But error and recovery come apart: the ranking by reconstruction error is nearly the reverse of the ranking by recovery, and from one seed to the next the variants differ in how reproducible their dictionaries are. This is the lesson's signature result, and the reason to check recovery, and not only error, whenever there is anything to check it against.
+We measured the SAEs against the truth we planted. Every one clears the train-mean baseline on error by a wide margin and has a train-chosen feature that predicts the label while shuffled labels give chance.
+But error and recovery come apart: the ranking by reconstruction error is nearly the reverse of the ranking by recovery, and from one seed to the next the variants differ in how reproducible their dictionaries are.
+This is the lesson's signature result, and the reason to check recovery, and not only error, whenever there is anything to check it against.
 '''
 
 # ! CELL TYPE: markdown
@@ -1109,7 +1162,8 @@ Recovery says a learned direction *points* where a planted one does. An interven
 - **Steer:** add the row, with strength 0.75, to examples where feature 0 is off. The projection of those examples onto the true feature-0 direction should rise by about $0.75 \times \cos$, where $\cos$ is how well the row matches.
 - **Ablate:** on examples where feature 0 is on, subtract the feature's contribution to the reconstruction (its coefficient times its decoder row). The projection onto the true direction should drop by about the feature's mean coefficient.
 
-An effect is only evidence if something else would have *not* produced it. The **control** is a random direction orthogonal to the true feature-0 direction, scaled to the same strength (for steering) or applied with the same coefficients (for ablation). Same size of intervention, wrong direction: its effect on the true feature should be zero.
+An effect is only evidence if something else would have *not* produced it. The **control** is a random direction orthogonal to the true feature-0 direction, scaled to the same strength (for steering) or applied with the same coefficients (for ablation).
+Same size of intervention, wrong direction: its effect on the true feature should be zero.
 
 > **Not shown here.** This is a causal effect on a planted *projection*, in a toy where "feature 0" is a known vector. It says nothing about whether steering a feature in a language model produces behaviour you can name. The Bonus returns to that.
 '''
@@ -1133,7 +1187,8 @@ Implement `causal_intervention(x, acts, W_dec, b_dec, target_direction, labels, 
 1. Find the learned row that best matches `target_direction` (the largest cosine), and call it `direction` (a unit vector).
 2. Make the control: a random vector (from a generator seeded with `seed`), with its component along `target_direction` removed, normalised to unit length.
 3. **Steer:** on the rows of `x` where `labels` is `False`, add `strength * direction`, and measure the mean change in projection onto the target direction. Do the same with the control.
-4. **Ablate:** on the rows where `labels` is `True`, take the reconstruction `acts @ W_dec + b_dec`, subtract `acts[:, j] * direction` (with `j` the matching feature), and measure the mean drop in projection onto the target direction. Do the same with the control direction, using the same coefficients.
+4. **Ablate:** on the rows where `labels` is `True`, take the reconstruction `acts @ W_dec + b_dec`, subtract `acts[:, j] * direction` (with `j` the matching feature), and measure the mean drop in projection onto the target direction.
+   Do the same with the control direction, using the same coefficients.
 
 Return a dictionary with keys `"steer"`, `"steer_control"`, `"ablate"`, `"ablate_control"`, `"cosine"` (between the learned row and the target) and `"control_norm"` (the control's norm, which must be 1).
 '''
@@ -1238,12 +1293,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**Steering** moves the planted projection by about $0.75 \times \cos$: 0.74 for ReLU-L1 (cosine 0.98), 0.70 for TopK (0.93), 0.75 for BatchTopK (1.00), and only 0.46 and 0.51 for Gated and JumpReLU, whose rows match feature 0 at cosines of 0.62 and 0.68. The orthogonal control moves it by exactly 0.00 for every variant. So steering tracks how well the row matches, and the control shows the effect is the direction and not the push. **Ablation** is less informative: it lowers the projection by 0.9 to 1.2 for all five, including Gated, whose row has a cosine of only 0.62. A learned feature with a coefficient larger than the planted strength can remove a lot of the projection while pointing partly elsewhere. BatchTopK's matching row is exact (cosine 1.00), but its coefficient averages about 1.2, more than the planted mean strength of 1.0. We haven't checked whether it absorbs contributions from other features. The control's ablation effect is 0.00 throughout.
+**Steering** moves the planted projection by about $0.75 \times \cos$: 0.74 for ReLU-L1 (cosine 0.98), 0.70 for TopK (0.93), 0.75 for BatchTopK (1.00), and only 0.46 and 0.51 for Gated and JumpReLU, whose rows match feature 0 at cosines of 0.62 and 0.68.
+The orthogonal control moves it by exactly 0.00 for every variant. So steering tracks how well the row matches, and the control shows the effect is the direction and not the push.
+**Ablation** is less informative: it lowers the projection by 0.9 to 1.2 for all five, including Gated, whose row has a cosine of only 0.62.
+A learned feature with a coefficient larger than the planted strength can remove a lot of the projection while pointing partly elsewhere.
+BatchTopK's matching row is exact (cosine 1.00), but its coefficient averages about 1.2, more than the planted mean strength of 1.0. We haven't checked whether it absorbs contributions from other features. The control's ablation effect is 0.00 throughout.
 </details>
 
 ## Summary of 4️⃣
 
-Steering and ablating along a learned feature moves the planted projection it should, in proportion to how well the learned row matches, and the equal-strength orthogonal control does nothing. That is the evidence the feature is *used* in the right direction, not only that it points the right way. It only holds for a feature that was found: a variant that didn't recover feature 0 has no row that matches it, and its intervention is weak.
+Steering and ablating along a learned feature moves the planted projection it should, in proportion to how well the learned row matches, and the equal-strength orthogonal control does nothing.
+That is the evidence the feature is *used* in the right direction, not only that it points the right way. It only holds for a feature that was found: a variant that didn't recover feature 0 has no row that matches it, and its intervention is weak.
 '''
 
 # ! CELL TYPE: markdown
@@ -1261,17 +1321,22 @@ r'''
 r'''
 ## What papers measure on a real model
 
-On a real model there is no planted dictionary, and the number that stands in for "did the SAE keep what matters" is **how much of the model's own loss it keeps**. The idea: run GPT-2 on text, and at one layer replace the residual stream by the SAE's reconstruction. If the reconstruction kept what the next layers needed, the model predicts about as well as before. If not, it predicts worse.
+On a real model there is no planted dictionary, and the number that stands in for "did the SAE keep what matters" is **how much of the model's own loss it keeps**.
+The idea: run GPT-2 on text, and at one layer replace the residual stream by the SAE's reconstruction. If the reconstruction kept what the next layers needed, the model predicts about as well as before. If not, it predicts worse.
 
-> **First, what cross-entropy is.** The model gives each possible next token a probability. The **cross-entropy** is the average of $-\ln p$ of the token that actually came next: low when the model is rarely surprised. GPT-2 Small gets about 3.5 on our text, so on average it gives the true token a probability around $e^{-3.5} \approx 3\%$. A model with no idea would assign $1/50{,}257$ to everything, and get $\ln 50257 \approx 10.8$. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds cross-entropy from scratch.
+> **First, what cross-entropy is.** The model gives each possible next token a probability. The **cross-entropy** is the average of $-\ln p$ of the token that actually came next: low when the model is rarely surprised.
+> GPT-2 Small gets about 3.5 on our text, so on average it gives the true token a probability around $e^{-3.5} \approx 3\%$. A model with no idea would assign $1/50{,}257$ to everything, and get $\ln 50257 \approx 10.8$. Go deeper:
+> [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds cross-entropy from scratch.
 
-Three runs of the model make a scale. The **clean** run has the model's own loss, $\text{CE}_\text{clean}$. The **zero-ablation** run replaces the layer's residual stream with zeros: a deliberately useless SAE, $\text{CE}_\text{zero}$. The **spliced** run uses the SAE's reconstruction, $\text{CE}_\text{SAE}$. Then
+Three runs of the model make a scale. The **clean** run has the model's own loss, $\text{CE}_\text{clean}$. The **zero-ablation** run replaces the layer's residual stream with zeros: a deliberately useless SAE, $\text{CE}_\text{zero}$.
+The **spliced** run uses the SAE's reconstruction, $\text{CE}_\text{SAE}$. Then
 
 $$
 \text{loss recovered} = \frac{\text{CE}_\text{zero} - \text{CE}_\text{SAE}}{\text{CE}_\text{zero} - \text{CE}_\text{clean}},
 $$
 
-which is 1 for an SAE that costs nothing and 0 for one that is as bad as erasing the stream. We use the residual stream *entering* layer 6, `blocks.6.hook_resid_pre`, the layer the released SAE was trained on, at positions 1 onwards: the first position holds the beginning-of-text token, whose residual stream is an outlier that SAEs are not trained on, so we leave it alone.
+which is 1 for an SAE that costs nothing and 0 for one that is as bad as erasing the stream.
+We use the residual stream *entering* layer 6, `blocks.6.hook_resid_pre`, the layer the released SAE was trained on, at positions 1 onwards: the first position holds the beginning-of-text token, whose residual stream is an outlier that SAEs are not trained on, so we leave it alone.
 '''
 
 # ! CELL TYPE: code
@@ -1307,7 +1372,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `collect_activations(model, tokens, hook_name, batch_size)`, which runs `model` over `tokens` (shape `(n_sequences, context)`) in batches and returns the activations at `hook_name` as a single tensor of shape `(n_sequences * (context - 1), d_model)`, **dropping position 0 of every sequence**. Use `model.run_with_cache(batch, names_filter=hook_name, stop_at_layer=...)` and no gradients; stopping at the layer after the hook saves the rest of the forward pass.
+Implement `collect_activations(model, tokens, hook_name, batch_size)`, which runs `model` over `tokens` (shape `(n_sequences, context)`) in batches and returns the activations at `hook_name` as a single tensor of shape `(n_sequences * (context - 1), d_model)`, **dropping position 0 of every sequence**.
+Use `model.run_with_cache(batch, names_filter=hook_name, stop_at_layer=...)` and no gradients; stopping at the layer after the hook saves the rest of the forward pass.
 '''
 
 # ! CELL TYPE: code
@@ -1451,7 +1517,10 @@ If the hook gives the SAE the raw activations, it sees inputs of the wrong size.
 r'''
 ## Five SAEs on GPT-2
 
-Now we train all five variants on the 406,400 training tokens: width 6,144 (eight times the model's width), 3,000 steps of Adam on batches of 2,048 tokens, with the same `utils.SAE` and `utils.train_sae` as before, on the GPU. Two of the variants are given their sparsity directly: TopK and BatchTopK with $k = 32$. The other three have a coefficient that controls $L_0$ only indirectly, so we picked each (0.0045 for ReLU-L1, 0.005 for Gated, and 0.001 for JumpReLU) by a few trial runs, aiming at $L_0 = 32$ too. The trials didn't get all of them there (the results show where each landed). Matching the sparsity is what makes the comparison about *what each rule does with a budget*, and not about how many features it let through.
+Now we train all five variants on the 406,400 training tokens: width 6,144 (eight times the model's width), 3,000 steps of Adam on batches of 2,048 tokens, with the same `utils.SAE` and `utils.train_sae` as before, on the GPU.
+Two of the variants are given their sparsity directly: TopK and BatchTopK with $k = 32$.
+The other three have a coefficient that controls $L_0$ only indirectly, so we picked each (0.0045 for ReLU-L1, 0.005 for Gated, and 0.001 for JumpReLU) by a few trial runs, aiming at $L_0 = 32$ too.
+The trials didn't get all of them there (the results show where each landed). Matching the sparsity is what makes the comparison about *what each rule does with a budget*, and not about how many features it let through.
 
 **Make a prediction first:** all five at about 32 features on per token. Which one will recover the most of the loss, and which the least? How far apart will they be: a few percent of the loss or tens?
 '''
@@ -1523,16 +1592,22 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The scale runs from the clean loss, 3.513, to 13.317 with the stream zeroed. **All five SAEs recover between 0.92 and 0.98 of the loss**: ReLU-L1 0.921 (at $L_0$ 24.5), Gated 0.967 ($L_0$ 25.3), TopK 0.976 (32.0), JumpReLU 0.976 (30.4), BatchTopK 0.982 (33.2). Only TopK and BatchTopK landed on $L_0 = 32$ by construction; our coefficient trials put ReLU-L1 and Gated at about 25, so they can't be compared with the rest at equal sparsity: they are points lower on the frontier. Among the three near $L_0 = 31$ to 33, BatchTopK is highest, by 0.006 over TopK, from one seed each: suggestive, not established. The released SAE, with four times the width, recovers 0.9765 at $L_0$ = 57: the same as TopK at 32, with almost twice the features on per token. (Its held-out MSE is in the raw activations' units, 0.75, and isn't comparable with the others', which are for scaled activations.)
+The scale runs from the clean loss, 3.513, to 13.317 with the stream zeroed. **All five SAEs recover between 0.92 and 0.98 of the loss**: ReLU-L1 0.921 (at $L_0$ 24.5), Gated 0.967 ($L_0$ 25.3), TopK 0.976 (32.0), JumpReLU 0.976 (30.4), BatchTopK 0.982 (33.2).
+Only TopK and BatchTopK landed on $L_0 = 32$ by construction; our coefficient trials put ReLU-L1 and Gated at about 25, so they can't be compared with the rest at equal sparsity: they are points lower on the frontier.
+Among the three near $L_0 = 31$ to 33, BatchTopK is highest, by 0.006 over TopK, from one seed each: suggestive, not established.
+The released SAE, with four times the width, recovers 0.9765 at $L_0$ = 57: the same as TopK at 32, with almost twice the features on per token.
+(Its held-out MSE is in the raw activations' units, 0.75, and isn't comparable with the others', which are for scaled activations.)
 
-**The control matters.** An untrained TopK SAE, with decoder rows taken from random activations and $k = 32$, already recovers 0.65 of the loss: any 32 directions drawn from the data keep a lot. So the whole frontier lives in the top third of the scale, and 0.92 against 0.98 is a difference between points near the ceiling.
+**The control matters.** An untrained TopK SAE, with decoder rows taken from random activations and $k = 32$, already recovers 0.65 of the loss: any 32 directions drawn from the data keep a lot.
+So the whole frontier lives in the top third of the scale, and 0.92 against 0.98 is a difference between points near the ceiling.
 
 On this model, unlike the toy, the ranking by held-out MSE (BatchTopK 0.103, TopK 0.112, JumpReLU 0.116, Gated 0.124, ReLU-L1 0.186) is almost the order of loss recovered. On GPT-2 there is no planted truth to say whether the same ranking would hold for recovery of the model's features.
 </details>
 
 ## Summary of 5️⃣
 
-We built the measure the field uses, the fraction of cross-entropy loss kept when an SAE is spliced into GPT-2, trained all five variants at about the same $L_0$, and put them next to the released SAE and an untrained control. On a real model there is no planted truth to check recovery against, so this frontier is what a paper reports. The toy told us to read it with care: a number measures what it measures, and the best score on it was not the best recovery there.
+We built the measure the field uses, the fraction of cross-entropy loss kept when an SAE is spliced into GPT-2, trained all five variants at about the same $L_0$, and put them next to the released SAE and an untrained control.
+On a real model there is no planted truth to check recovery against, so this frontier is what a paper reports. The toy told us to read it with care: a number measures what it measures, and the best score on it was not the best recovery there.
 '''
 
 # ! CELL TYPE: markdown
@@ -1550,7 +1625,8 @@ r'''
 r'''
 You've planted features and measured how well five SAEs recover them, and you've trained the same five on GPT-2. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
 
 **How it works.**
 
@@ -1572,7 +1648,9 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Every question changes one call from this lesson. In your runs: on the planted data (8 features in 6 dimensions, noise 0.01) the five variants recover between 4.6 and 7.5 of the 8 features on average over ten seeds; at noise 0.01 their cross-seed consistency is between 0.82 and 0.91, against 0.58 for random dictionaries; on GPT-2 layer 6, at $L_0$ about 32, they recover between 0.92 and 0.98 of the loss. Counts and fractions from the toy are medians over five seeds (3 to 7): a single seed varies a lot, as the signature figure showed.
+**The baseline.** Every question changes one call from this lesson.
+In your runs: on the planted data (8 features in 6 dimensions, noise 0.01) the five variants recover between 4.6 and 7.5 of the 8 features on average over ten seeds; at noise 0.01 their cross-seed consistency is between 0.82 and 0.91, against 0.58 for random dictionaries; on GPT-2 layer 6, at $L_0$ about 32, they recover between 0.92 and 0.98 of the loss.
+Counts and fractions from the toy are medians over five seeds (3 to 7): a single seed varies a lot, as the signature figure showed.
 '''
 
 # ! CELL TYPE: markdown
@@ -1750,7 +1828,9 @@ TopK with `k=1` recovers **2, 1, 2, 4 and 6** of the 8 planted features over see
 
 **Answer: b.**
 
-**The mental model.** The true code has 1.2 features on per example, but about a third of examples ($1 - 0.85^8 - 8 \times 0.15 \times 0.85^7$) have two or more. With one latent per example, those examples can only be reconstructed by a decoder row that points at the *sum* of two features, so rows are pulled towards pairs instead of single features. Part 2's `k=2` is just enough for most examples, and `k=1` isn't, which is what the Try it table in Part 3 also showed (TopK, `k = 1`: 2 recovered).
+**The mental model.** The true code has 1.2 features on per example, but about a third of examples ($1 - 0.85^8 - 8 \times 0.15 \times 0.85^7$) have two or more.
+With one latent per example, those examples can only be reconstructed by a decoder row that points at the *sum* of two features, so rows are pulled towards pairs instead of single features.
+Part 2's `k=2` is just enough for most examples, and `k=1` isn't, which is what the Try it table in Part 3 also showed (TopK, `k = 1`: 2 recovered).
 
 If you chose c to e, you expected the single-feature examples (about 39% of all) to be enough to pin every direction. If you chose a, you were right about the direction, but a little too pessimistic: one or two features are found, and one seed found 6.
 </details>
@@ -1762,7 +1842,9 @@ At noise 0.1, the cross-seed consistency is **ReLU-L1 0.964, TopK 0.909, BatchTo
 
 **Answer: D < E = C < B < A** (Gated lowest; JumpReLU and BatchTopK tied, 0.005 apart; then TopK, then ReLU-L1).
 
-**The mental model.** Part 3 told you that Gated and BatchTopK, the variants with the lowest error, were the least reproducible, and that ReLU-L1 and TopK were the most. That ordering survives ten times more noise: Gated is still last. ReLU-L1 gets *more* consistent with noise (0.89 to 0.96), and Gated less (0.83 to 0.77). We haven't isolated why. A plausible reading is that the L1 penalty, which shrinks small coefficients, is the variant least tempted to spend a latent on fitting noise. Ten pairs make up the 10 points: you earn one for every pair you ordered right.
+**The mental model.** Part 3 told you that Gated and BatchTopK, the variants with the lowest error, were the least reproducible, and that ReLU-L1 and TopK were the most. That ordering survives ten times more noise: Gated is still last.
+ReLU-L1 gets *more* consistent with noise (0.89 to 0.96), and Gated less (0.83 to 0.77). We haven't isolated why. A plausible reading is that the L1 penalty, which shrinks small coefficients, is the variant least tempted to spend a latent on fitting noise.
+Ten pairs make up the 10 points: you earn one for every pair you ordered right.
 
 If you ranked by the toy's error ordering, you got the ranking close to reversed. If you expected noise to make every variant equally inconsistent, the gap between the highest and lowest grew from 0.08 to 0.20.
 </details>
@@ -1774,7 +1856,9 @@ ReLU-L1 recovers **10, 8, 10, 11 and 9** of the 12 planted features over seeds 3
 
 **Answer: c.**
 
-**The mental model.** A width-8 SAE has only 8 decoder rows, so you might expect at most 8 of 12 (0.67). But recovery counts *true* directions with a learned row within a cosine of 0.8, and in 6 dimensions 12 directions crowd each other (in the 8-feature dictionary the largest cosine between two directions is already 0.79). One learned row can be within 0.8 of two planted directions at once. This is the counting rule of Part 3 at work: it doesn't penalise one row covering two features on the true side, and the duplicate fraction would show the other side.
+**The mental model.** A width-8 SAE has only 8 decoder rows, so you might expect at most 8 of 12 (0.67).
+But recovery counts *true* directions with a learned row within a cosine of 0.8, and in 6 dimensions 12 directions crowd each other (in the 8-feature dictionary the largest cosine between two directions is already 0.79).
+One learned row can be within 0.8 of two planted directions at once. This is the counting rule of Part 3 at work: it doesn't penalise one row covering two features on the true side, and the duplicate fraction would show the other side.
 
 If you chose b, you applied the cap of 8 rows without noticing that a row can serve two features. If you chose d or e, you expected the overlap to be larger still: the runs recovered 8 to 11 of the 12, and none recovered every feature.
 </details>
@@ -1786,7 +1870,8 @@ With the coefficient doubled to 0.009, ReLU-L1's $L_0$ falls from 24.5 to **11.2
 
 **Answer: c.**
 
-**The mental model.** Part 5's frontier says that fewer features on means less loss recovered, and the untrained control (0.65 at $L_0$ = 32) tells you the scale you are falling down: from the top third, towards 0.65 and below. Halving $L_0$ costs about 0.08 of the loss here. The penalty is not a free lunch, but at this size it isn't a collapse either.
+**The mental model.** Part 5's frontier says that fewer features on means less loss recovered, and the untrained control (0.65 at $L_0$ = 32) tells you the scale you are falling down: from the top third, towards 0.65 and below.
+Halving $L_0$ costs about 0.08 of the loss here. The penalty is not a free lunch, but at this size it isn't a collapse either.
 
 If you chose d or e, you took a doubled coefficient to be a small change. If you chose a or b, you expected it to collapse the SAE; at $L_0$ = 11 it still keeps most of the loss.
 </details>
@@ -1798,7 +1883,8 @@ At layer 2, TopK recovers **0.9832 and 0.9841** of the loss (two seeds, $L_0$ 32
 
 **Answer: yes.**
 
-**The mental model.** BatchTopK spends the same average budget unevenly, giving more features to hard tokens and fewer to easy ones, and that paid off at layer 6 (0.982 against 0.976, one seed each) and again at layer 2, where both seeds agree. One caveat from the numbers: BatchTopK's $L_0$ is a little higher than TopK's (32.8 against 32.0), because its inference threshold isn't exactly the training budget, so part of its edge may be the extra 2.5% of features.
+**The mental model.** BatchTopK spends the same average budget unevenly, giving more features to hard tokens and fewer to easy ones, and that paid off at layer 6 (0.982 against 0.976, one seed each) and again at layer 2, where both seeds agree.
+One caveat from the numbers: BatchTopK's $L_0$ is a little higher than TopK's (32.8 against 32.0), because its inference threshold isn't exactly the training budget, so part of its edge may be the extra 2.5% of features.
 
 If you chose no, you may have expected the early residual stream, where tokens are more alike, to give uneven budgets nothing to exploit. Both layers say otherwise.
 </details>
@@ -1821,7 +1907,8 @@ for seed in range(3, 8):
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
 '''
 
 # ! CELL TYPE: code
@@ -1861,7 +1948,9 @@ print(f"Q3: ReLU-L1 recovers {q3_counts} of 12 over seeds {QUIZ_SEEDS}; median f
 # Q4: doubled L1 coefficient on GPT-2, two seeds
 q4_results = [evaluate_real_sae(train_real_sae("relu_l1", x_train, coefficient=0.009, seed=s), eval_tokens, x_eval, HOOK, SCALE) for s in (0, 1)]
 q4_value = float(np.mean([r["recovered"] for r in q4_results]))
-print(f"Q4: coefficient 0.009: L0 {[round(r['l0'], 1) for r in q4_results]}, loss recovered {[round(r['recovered'], 3) for r in q4_results]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
+print(f"Q4: coefficient 0.009: L0 {[round(r['l0'], 1) for r in q4_results]}, loss recovered {[
+        round(r['recovered'], 3) for r in q4_results
+    ]} (coefficient 0.0045: {real_results['relu_l1']['recovered']:.3f} at L0 {real_results['relu_l1']['l0']:.1f})")
 
 # Q5: layer 2, TopK against BatchTopK, two seeds
 HOOK2 = "blocks.2.hook_resid_pre"
@@ -1910,7 +1999,9 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** features recovered (of 8) by TopK with `k = 2` in the seed-3 run of Part 3 (6) and the median over five seeds with `k = 1` (2). **Q2:** cross-seed consistency of each variant at noise 0.1: from 0.77 (Gated) to 0.96 (ReLU-L1). **Q3:** the fraction of planted features ReLU-L1 recovers, with 8 features (0.88) and with 12 (0.83): more features than latents costs little by this count. **Q4:** loss recovered on GPT-2, 0.921 at coefficient 0.0045 and 0.844 at 0.009. **Q5:** at layer 2, the mean loss recovered by TopK (0.984) and BatchTopK (0.991).
+One panel per question. **Q1:** features recovered (of 8) by TopK with `k = 2` in the seed-3 run of Part 3 (6) and the median over five seeds with `k = 1` (2). **Q2:** cross-seed consistency of each variant at noise 0.1: from 0.77 (Gated) to 0.96 (ReLU-L1).
+**Q3:** the fraction of planted features ReLU-L1 recovers, with 8 features (0.88) and with 12 (0.83): more features than latents costs little by this count. **Q4:** loss recovered on GPT-2, 0.921 at coefficient 0.0045 and 0.844 at 0.009.
+**Q5:** at layer 2, the mean loss recovered by TopK (0.984) and BatchTopK (0.991).
 </details>
 
 ## What this quiz tested
@@ -1937,7 +2028,9 @@ r'''
 r'''
 ## Directions without training: kurtosis and FastICA
 
-An SAE trains for hours to find directions along which the activations are *sparse*: usually near zero, sometimes large. Is there a cheaper way to spot such a direction? Project the activations onto it and look at the shape of the distribution. A feature that is rarely on gives a distribution with a spike at zero and a long tail, which **excess kurtosis** measures: the fourth central moment divided by the squared variance, minus 3, so that a Gaussian scores 0 (a uniform distribution scores $-1.2$, a Laplace distribution 3, and a feature that is on 1% of the time with a constant strength, 92). FastICA, a classical method, looks for directions that maximise exactly this kind of non-Gaussianity, with no training loop.
+An SAE trains for hours to find directions along which the activations are *sparse*: usually near zero, sometimes large. Is there a cheaper way to spot such a direction? Project the activations onto it and look at the shape of the distribution.
+A feature that is rarely on gives a distribution with a spike at zero and a long tail, which **excess kurtosis** measures: the fourth central moment divided by the squared variance, minus 3, so that a Gaussian scores 0 (a uniform distribution scores $-1.2$, a Laplace distribution 3, and a feature that is on 1% of the time with a constant strength, 92).
+FastICA, a classical method, looks for directions that maximise exactly this kind of non-Gaussianity, with no training loop.
 '''
 
 # ! CELL TYPE: markdown
@@ -1988,7 +2081,8 @@ r'''
 Centre each column first. The fourth moment is `centered.pow(4).mean(0)` and the variance is `centered.pow(2).mean(0)`.
 </details>
 
-Now two measurements. **First**, on GPT-2: project the held-out layer-6 activations (centred) onto each of the 6,144 decoder directions of the TopK SAE from Part 5, and onto 6,144 random unit directions, and compare the kurtosis of the two sets. **Second**, on the planted toy: run FastICA on the training activations and count how many planted directions its components recover. The toy has 8 sources in 6 dimensions, and ICA can find at most as many components as there are dimensions.
+Now two measurements. **First**, on GPT-2: project the held-out layer-6 activations (centred) onto each of the 6,144 decoder directions of the TopK SAE from Part 5, and onto 6,144 random unit directions, and compare the kurtosis of the two sets.
+**Second**, on the planted toy: run FastICA on the training activations and count how many planted directions its components recover. The toy has 8 sources in 6 dimensions, and ICA can find at most as many components as there are dimensions.
 '''
 
 # ! CELL TYPE: code
@@ -2042,7 +2136,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Projected onto the TopK SAE's decoder directions, the layer-6 activations have a median excess kurtosis of 3.2; onto random directions, 0.3. 80% of the SAE's directions have a kurtosis above the largest random one (1.4): a trained dictionary finds directions with heavier tails than chance does, which is what "sparse" looks like from outside. It is only a hint, and not the whole story: one in five of the SAE's directions don't clear the random maximum. FastICA, with no training loop, recovers 5 of the 8 planted directions on the toy, against 7 for the ReLU-L1 SAE of the same run. It can't recover more than 6, because it finds at most as many components as there are dimensions, and the toy has 8 features in 6 dimensions: the situation where an SAE has an advantage.
+Projected onto the TopK SAE's decoder directions, the layer-6 activations have a median excess kurtosis of 3.2; onto random directions, 0.3.
+80% of the SAE's directions have a kurtosis above the largest random one (1.4): a trained dictionary finds directions with heavier tails than chance does, which is what "sparse" looks like from outside.
+It is only a hint, and not the whole story: one in five of the SAE's directions don't clear the random maximum. FastICA, with no training loop, recovers 5 of the 8 planted directions on the toy, against 7 for the ReLU-L1 SAE of the same run.
+It can't recover more than 6, because it finds at most as many components as there are dimensions, and the toy has 8 features in 6 dimensions: the situation where an SAE has an advantage.
 </details>
 
 ## Anomaly hunting
@@ -2059,7 +2156,8 @@ Record the seed and everything you changed. A negative result is a result when i
 
 ## What this lesson doesn't show
 
-- **The coefficients are not comparable.** TopK fixes $L_0$ directly, while the other objectives trade squared error against different penalties (an L1 sum, a gate's sum, a count of features on). We matched $L_0$ near 32 on GPT-2 by trial, and the toy's coefficient of 0.02 happens to give each variant a different $L_0$. A frontier with several points per variant would be the honest comparison.
+- **The coefficients are not comparable.** TopK fixes $L_0$ directly, while the other objectives trade squared error against different penalties (an L1 sum, a gate's sum, a count of features on).
+  We matched $L_0$ near 32 on GPT-2 by trial, and the toy's coefficient of 0.02 happens to give each variant a different $L_0$. A frontier with several points per variant would be the honest comparison.
 - **One layer of one model, one seed on GPT-2.** The quiz looks at a second layer, and at a second seed. Neither makes a ranking of variants general.
 - **A toy with independent, linear features.** Real features are correlated, hierarchical and not equally common, and we have only the planted case to check recovery against. How the variants compare on real features is not something this lesson measures.
 - **Loss recovered is not interpretability.** An SAE can keep nearly all of GPT-2's loss with features nobody can name. Checking what the features mean is the work of the next lessons.

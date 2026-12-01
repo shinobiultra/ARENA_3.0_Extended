@@ -88,7 +88,7 @@ chapters:
       - number: "5.3"
         title: Mamba from Scratch
         dir: part3_mamba_from_scratch
-        description: "Implement selective state updates, convolution and cached decoding; inspect retained memory interventions and a fresh CPU WRITE/HOLD/READ/ERASE play with explicit baseline limits."
+        description: "Implement the selective scan, Mamba block, cache and language model, match released Mamba-130M logits, then read Δ per token and test the real model's memory with state ablations."
         sources: [chapter5_modern_architectures/exercises/part3_mamba_from_scratch, arena_ext/mamba.py, chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba_selective_scan]
         prerequisites: ["1.1", "0.3"]

@@ -933,8 +933,8 @@ chapters:
       exercise_dir: part3_mamba_from_scratch
       page_file: 03_[5.3]_Mamba_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement selective state updates, convolution and cached decoding; inspect retained memory interventions and a fresh CPU WRITE/HOLD/READ/ERASE play with explicit baseline limits.
-      streamlit_description_short: Implement selective state updates, convolution and cached decoding; inspect retained memory interventions and a fresh CPU WRITE/HOLD/READ/ERASE play with explicit baseline limits
+      streamlit_description: Implement the selective scan, Mamba block, cache and language model, match released Mamba-130M logits, then read Δ per token and test the real model's memory with state ablations.
+      streamlit_description_short: Implement the selective scan, Mamba block, cache and language model, match released Mamba-130M logits, then read Δ per token and test the real model's memory with state ablations
     - id: 4_mamba2_ssd
       number: '5.4'
       title: Mamba-2 and State-Space Duality
