@@ -12,10 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Plant exact causes', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Implement sparsity rules', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Recover and predict', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Intervene and inspect', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Plant Exact Causes', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Sparsity Rules', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Recover and Predict', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Intervene', 'icon': '4-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'The Real Frontier', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'
 chapter_name_long = 'Chapter 6 - Sparse Feature Methods'
