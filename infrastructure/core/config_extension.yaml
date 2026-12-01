@@ -336,8 +336,8 @@ chapters:
       exercise_dir: part1_gemma_from_scratch
       page_file: 01_[5.1]_Gemma_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement a Gemma-style decoder and compare GELU and RoPE coordinate conventions with a fixed tiny HF reference; retain historical parity diagnostics and visible cache-mask controls.
-      streamlit_description_short: Implement a Gemma-style decoder and compare GELU and RoPE coordinate conventions with a fixed tiny HF reference; retain historical parity diagnostics and visible cache-mask controls
+      streamlit_description: Build Gemma 3's decoder from scratch (RMSNorm, split-half RoPE, grouped-query attention with QK-norm and a KV cache, local and global layers), break it five ways on a tiny model, then load the real 270M weights and match Hugging Face's logits at every stage.
+      streamlit_description_short: Build Gemma 3's decoder from scratch (RMSNorm, split-half RoPE, grouped-query attention with QK-norm and a KV cache, local and global layers), break it five ways on a tiny model, then load the real 270M weights and match Hugging Face's logits at every stage
     - id: 2_mixture_of_experts
       number: '5.2'
       title: Mixture of Experts from Scratch
@@ -417,8 +417,8 @@ chapters:
       exercise_dir: part1_sae_variants
       page_file: 01_[6.1]_SAE_Variants.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions. BatchTopK, the five-way real residual-stream frontier, CE-loss recovery and frontier-scale training remain unfinished.
-      streamlit_description_short: Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions
+      streamlit_description: Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU. On a planted dictionary, see the lowest reconstruction error pick the wrong winner, and check recovery, held-out prediction, cross-seed consistency and matched interventions against controls. Then train all five on GPT-2 Small's layer-6 residual stream and draw the frontier of L0 against cross-entropy loss recovered, next to a released SAE.
+      streamlit_description_short: Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU
     - id: 2_gemma_scope
       number: '6.2'
       title: Gemma Scope and Feature Steering

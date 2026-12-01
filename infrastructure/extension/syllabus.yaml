@@ -61,10 +61,10 @@ chapters:
       - number: "5.1"
         title: Gemma from Scratch
         dir: part1_gemma_from_scratch
-        description: "Implement a Gemma-style decoder and compare GELU and RoPE coordinate conventions with a fixed tiny HF reference; retain historical parity diagnostics and visible cache-mask controls."
-        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch, arena_ext/gemma.py, arena_ext/hf_parity.py]
+        description: "Build Gemma 3's decoder from scratch (RMSNorm, split-half RoPE, grouped-query attention with QK-norm and a KV cache, local and global layers), break it five ways on a tiny model, then load the real 270M weights and match Hugging Face's logits at every stage."
+        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch]
         requirements: [modern.gemma_decoder, modern.llama_like_decoder]
-        prerequisites: ["1.1"]
+        prerequisites: ["1.1", "1.2"]
         brief: >
           Build a modern decoder (RMSNorm, RoPE, grouped-query attention, sliding-window/global attention
           interleaving, gated GeLU/SwiGLU MLP, logit soft-capping where relevant, tied embeddings with scaling,
@@ -177,8 +177,8 @@ chapters:
       - number: "6.1"
         title: SAE Variants
         dir: part1_sae_variants
-        description: "Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions. BatchTopK, the five-way real residual-stream frontier, CE-loss recovery and frontier-scale training remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part1_sae_variants, arena_ext/sae_variants.py]
+        description: "Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU. On a planted dictionary, see the lowest reconstruction error pick the wrong winner, and check recovery, held-out prediction, cross-seed consistency and matched interventions against controls. Then train all five on GPT-2 Small's layer-6 residual stream and draw the frontier of L0 against cross-entropy loss recovered, next to a released SAE."
+        sources: [chapter6_sparse_feature_methods/exercises/part1_sae_variants]
         requirements: [sparse.relu_sae, sparse.topk_sae, sparse.batchtopk_sae, sparse.gated_sae, sparse.jumprelu_sae, sparse.residual_stream_sae, sparse.frontier_scale_sae_training]
         prerequisites: ["1.3.3", "1.5.4"]
         brief: >
