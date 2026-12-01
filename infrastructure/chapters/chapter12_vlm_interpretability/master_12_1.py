@@ -349,7 +349,7 @@ CLIP treats each row of $S$ as the logits of an $N$-way classification problem. 
 > **First, cross-entropy.** A classifier turns its scores into probabilities with a softmax, and cross-entropy charges it $-\ln p$, where $p$ is the probability it gave the *right* option.
 > With four options: if it gives the right one 0.7, the loss is $-\ln 0.7 = 0.36$; if it shrugs and gives every option 0.25, the loss is $\ln 4 = 1.39$; if it gives the right one 0.01, the
 > loss is $4.6$. Being right costs almost nothing, a shrug costs $\ln N$, and being confidently wrong costs a lot. The trap to remember: the loss only looks at the probability of the right
-> option, but a softmax makes that probability depend on every other option's score. Go deeper: 0.7 Foundations Toolkit, Part 1.
+> option, but a softmax makes that probability depend on every other option's score. Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 
 The loss for the rows, averaged over the batch, is
 
