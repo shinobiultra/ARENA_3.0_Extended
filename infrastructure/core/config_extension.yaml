@@ -678,8 +678,8 @@ chapters:
       exercise_dir: part1_pca_svd_geometry_controls
       page_file: 01_[11.1]_PCA_SVD_and_Geometry_Controls.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results.
-      streamlit_description_short: Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results
+      streamlit_description: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls.
+      streamlit_description_short: Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls
     - id: 2_cca_svcca_alignment
       number: '11.2'
       title: CCA, SVCCA and Representation Alignment
