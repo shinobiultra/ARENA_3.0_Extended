@@ -12,12 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Tasks, Metrics and the Patching Loop', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Sufficiency vs Necessity', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'What Do You Patch In?', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Tasks, Metrics and the Patching Loop', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Sufficiency vs Necessity', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'What Do You Patch In?', 'icon': '3-circle-fill', 'subtitle': '(10%)'},
     {'title': 'Direct, Indirect and Total Effects', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'A Second Task, and the Pitfalls Checklist', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'A Second Task, and the Pitfalls Checklist', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
 ]
 chapter_name = 'chapter8_automated_circuits'
 chapter_name_long = 'Chapter 8 - Automated Circuits'

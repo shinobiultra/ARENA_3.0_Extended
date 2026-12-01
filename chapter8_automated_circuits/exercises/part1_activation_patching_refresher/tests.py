@@ -419,3 +419,135 @@ def test_answer_probability(answer_probability: Callable):
     result = answer_probability(logits, answers)
     t.testing.assert_close(result, t.tensor([0.25, 0.5]), msg="Should be softmax(final logits)[correct answer]")
     print("All tests in `test_answer_probability` passed!")
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# Part 4 (continued): the self-repair decomposition, on a small random transformer
+# ----------------------------------------------------------------------------------------------------------------
+
+
+def _tiny_model() -> HookedTransformer:
+    """A 2-layer, 2-head transformer with random weights, big enough that every kind of repair is non-zero."""
+    from transformer_lens import HookedTransformerConfig
+
+    cfg = HookedTransformerConfig(
+        n_layers=2, d_model=16, n_heads=2, d_head=8, d_mlp=32, n_ctx=8, d_vocab=20, act_fn="gelu",
+        normalization_type="LNPre", init_mode="gpt2", initializer_range=0.6, seed=3, device="cpu",
+    )
+    model = HookedTransformer(cfg)
+    for name, p in model.named_parameters():  # random biases too, so the "rest" of the residual stream is not zero
+        if name.endswith((".b_O", ".b_out", ".b_U")):
+            p.data = 0.5 * t.randn(p.shape, generator=t.Generator().manual_seed(len(name)))
+    return model
+
+
+def test_self_repair_decomposition(self_repair_decomposition: Callable, component_writes: Callable, knockout_run_cache: Callable):
+    model = _tiny_model()
+    g = t.Generator().manual_seed(1)
+    clean, corrupt = t.randint(1, 20, (6, 8), generator=g), t.randint(1, 20, (6, 8), generator=g)
+    answers = t.tensor([[i + 1, i + 7] for i in range(6)])
+    knocked = ["0.0", "1.1"]
+    names = ("hook_z", "hook_mlp_out", "ln_final.hook_scale")
+    _, corrupt_cache = model.run_with_cache(corrupt, names_filter=lambda name: name.endswith(names))
+    _, clean_full = model.run_with_cache(clean)
+
+    def logit_diff(logits):
+        final = logits[:, -1]
+        return (final[t.arange(6), answers[:, 0]] - final[t.arange(6), answers[:, 1]]).mean().item()
+
+    def run(z_patch=None, frozen_z=None, frozen_mlp=None, frozen_scale=None, cache=False):
+        """An independent oracle: patch some heads, freeze whole activations at given values."""
+        hooks = []
+        for layer in range(2):
+            def z_hook(z, hook, layer=layer):
+                if frozen_z is not None:
+                    z = frozen_z[hook.name].clone()
+                for node in z_patch or []:
+                    l, h = map(int, node.split("."))
+                    if l == layer:
+                        z[:, :, h] = corrupt_cache[hook.name][:, :, h]
+                return z
+
+            hooks.append((f"blocks.{layer}.attn.hook_z", z_hook))
+            if frozen_mlp is not None:
+                hooks.append((f"blocks.{layer}.hook_mlp_out", lambda x, hook: frozen_mlp[hook.name]))
+        if frozen_scale is not None:
+            hooks.append(("ln_final.hook_scale", lambda x, hook: frozen_scale))
+        with model.hooks(fwd_hooks=hooks):
+            if cache:
+                logits, c = model.run_with_cache(clean, names_filter=lambda name: name.endswith(names))
+                return logit_diff(logits), c
+            return logit_diff(model(clean))
+
+    clean_ld = logit_diff(model(clean))
+    clean_z = {f"blocks.{l}.attn.hook_z": clean_full[f"blocks.{l}.attn.hook_z"] for l in range(2)}
+    clean_mlp = {f"blocks.{l}.hook_mlp_out": clean_full[f"blocks.{l}.hook_mlp_out"] for l in range(2)}
+    clean_scale = clean_full["ln_final.hook_scale"]
+    total_ld, ko_full = run(z_patch=knocked, cache=True)
+    direct_ld = run(z_patch=knocked, frozen_z=clean_z, frozen_mlp=clean_mlp, frozen_scale=clean_scale)
+    repair_oracle = (total_ld - clean_ld) - (direct_ld - clean_ld)
+
+    # Oracle for the LayerNorm term: the knocked-out run's components, with the scale frozen at its clean value
+    ko_z = {f"blocks.{l}.attn.hook_z": ko_full[f"blocks.{l}.attn.hook_z"] for l in range(2)}
+    ko_mlp = {f"blocks.{l}.hook_mlp_out": ko_full[f"blocks.{l}.hook_mlp_out"] for l in range(2)}
+    ln_oracle = total_ld - run(frozen_z=ko_z, frozen_mlp=ko_mlp, frozen_scale=clean_scale)
+    # Oracle for the heads term: every head at its knocked-out value, MLPs and scale frozen at clean; minus the direct effect
+    heads_oracle = run(frozen_z=ko_z, frozen_mlp=clean_mlp, frozen_scale=clean_scale) - clean_ld - (direct_ld - clean_ld)
+    assert abs(ln_oracle) > 0.01 and abs(heads_oracle) > 0.01, "the test model should have a non-trivial LayerNorm and heads term"
+
+    clean_cache = knockout_run_cache(model, clean, corrupt_cache, [])
+    ko_cache = knockout_run_cache(model, clean, corrupt_cache, knocked)
+    result = self_repair_decomposition(model, clean_cache, ko_cache, answers, knocked)
+    assert set(result) == {"other heads", "MLPs", "final LayerNorm scale"}, f"Wrong keys: {list(result)}"
+    assert all(isinstance(v, float) for v in result.values()), "Each part should be a float (the mean over prompts)"
+    assert abs(result["final LayerNorm scale"] - ln_oracle) < 2e-4, (
+        f"LayerNorm term should be {ln_oracle:.4f} (the change from letting only the scale recompute), got {result['final LayerNorm scale']:.4f}"
+    )
+    assert abs(result["other heads"] - heads_oracle) < 2e-4, (
+        f"Other-heads term should be {heads_oracle:.4f} (the knocked-out heads are the direct effect, not part of the repair), got {result['other heads']:.4f}"
+    )
+    assert abs(sum(result.values()) - repair_oracle) < 2e-4, (
+        f"The three parts should add up to total effect - direct effect = {repair_oracle:.4f}, got {sum(result.values()):.4f}"
+    )
+    # Nothing knocked out: nothing to repair
+    same = self_repair_decomposition(model, clean_cache, clean_cache, answers, [])
+    assert all(abs(v) < 1e-5 for v in same.values()), f"Comparing a run with itself should give zeros, got {same}"
+    # The writes the decomposition is built from add up to the final logit difference
+    heads_w, mlps_w = component_writes(model, clean_cache, answers)
+    assert heads_w.shape == (2, 2, 6) and mlps_w.shape == (2, 6), "component_writes shapes"
+    print("All tests in `test_self_repair_decomposition` passed!")
+
+
+def test_heldout_noising_scores(heldout_noising_scores: Callable, model: HookedTransformer, make_ioi_task: Callable, sample_ioi_examples: Callable):
+    families = {
+        "argument": ["Then, {A} and {B} had a long argument. Afterwards {C} said to"],
+        "BABA": ["When {B} and {A} went to the store, {C} gave a drink to"],
+    }
+    n, seed = 8, 0
+    with contextlib.redirect_stdout(None):
+        scores = heldout_noising_scores(model, families, n=n, seed=seed)
+    assert set(scores) == set(families), f"Should return one score grid per family, got {list(scores)}"
+
+    def oracle(family):
+        task = make_ioi_task(model, sample_ioi_examples(family, n, seed), "ABC")
+        m_clean, m_corr = task.metric(model(task.clean_tokens)).mean(), task.metric(model(task.corrupted_tokens)).mean()
+        _, corrupt_cache = model.run_with_cache(task.corrupted_tokens)
+        with _quiet_tl_patching():
+            grid = tl_patching.get_act_patch_attn_head_out_all_pos(model, task.clean_tokens, corrupt_cache, lambda lg: task.metric(lg).mean())
+        return ((grid - m_clean) / (m_corr - m_clean)).cpu()
+
+    def corr(a, b):
+        return t.corrcoef(t.stack([a.flatten().cpu(), b.flatten().cpu()]))[0, 1].item()
+
+    oracles = {name: oracle(family) for name, family in families.items()}
+    for name in families:
+        assert scores[name].shape == (model.cfg.n_layers, model.cfg.n_heads), f"{name}: expected a (layer, head) grid, got {tuple(scores[name].shape)}"
+        own = corr(scores[name], oracles[name])
+        other = corr(scores[name], oracles[next(k for k in families if k != name)])
+        assert own > 0.999, f"{name}: the scores should match transformer_lens's noising scores on that family (correlation {own:.3f}, want about 1)"
+        assert other < own - 0.02, (
+            f"{name}: the scores should describe their own family; correlation with the other family's scores is {other:.3f}, with its own {own:.3f}. "
+            "Did you use the same templates for every family?"
+        )
+    t.testing.assert_close(scores["argument"].cpu(), oracles["argument"], atol=3e-3, rtol=1e-2, msg="argument: scores should be (patched - clean) / (corrupted - clean)")
+    print("All tests in `test_heldout_noising_scores` passed!")

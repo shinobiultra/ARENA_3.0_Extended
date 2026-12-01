@@ -359,3 +359,71 @@ def plot_scatter_grid(
     fig.suptitle(title)
     plt.tight_layout()
     plt.show()
+
+
+def plot_repair_parts(groups: dict[str, dict[str, float]], title: str, ylabel: str = "Δ logit diff (total effect - direct effect)"):
+    """
+    One stacked bar per group, with one coloured segment per repair term (positive terms stack upwards from zero,
+    negative ones downwards) and a black marker at the sum of the terms.
+    """
+    colors = ["tab:green", "tab:orange", "tab:purple", "tab:brown"]
+    parts = list(next(iter(groups.values())))
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    for i, values in enumerate(groups.values()):
+        up, down = 0.0, 0.0
+        for part, color in zip(parts, colors):
+            v = float(values[part])
+            bottom = up if v >= 0 else down
+            ax.bar(i, v, bottom=bottom, width=0.55, color=color, edgecolor="black", lw=0.5, label=part if i == 0 else None)
+            if abs(v) > 0.12:
+                ax.text(i, bottom + v / 2, f"{v:+.2f}", ha="center", va="center", fontsize=8)
+            up, down = (up + v, down) if v >= 0 else (up, down + v)
+        total = sum(float(values[p]) for p in parts)
+        ax.scatter([i], [total], marker="D", color="black", zorder=5, label="sum of the parts" if i == 0 else None)
+        ax.text(i + 0.32, total, f"{total:+.2f}", va="center", fontsize=8)
+    ax.axhline(0, color="gray", lw=0.8)
+    ax.set_xticks(range(len(groups)))
+    ax.set_xticklabels([name.replace(": ", ":\n") for name in groups], fontsize=8)
+    ax.set_ylabel(ylabel)
+    ax.set_title(title, fontsize=10)
+    ax.legend(fontsize=8, loc="upper right")
+    ax.grid(axis="y", alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: tuple, q5: dict, head_labels: list[str]):
+    """One panel per Held-out Quiz question, with every key run on it."""
+    fig, axes = plt.subplots(2, 3, figsize=(15, 8))
+    panels = [
+        ("Q1: largest |placebo score|", q1, "|noising score|", 0.006),
+        ("Q2: total effect of noising 9.9 + 9.6", q2, "Δ logit diff", None),
+        ("Q3: total effect, name movers + 10.7", q3, "Δ logit diff", None),
+        ("Q5: total - direct, name movers", q5, "Δ logit diff", None),
+    ]
+    for ax, (title, values, ylabel, _) in zip([axes[0, 0], axes[0, 1], axes[0, 2], axes[1, 1]], panels):
+        names, vals = list(values), [float(v) for v in values.values()]
+        bars = ax.bar(range(len(vals)), vals, color=["tab:gray"] + ["tab:blue"] * (len(vals) - 1))
+        for bar, v in zip(bars, vals):
+            ax.text(bar.get_x() + bar.get_width() / 2, v, f"{v:.3g}", ha="center", va="bottom" if v >= 0 else "top", fontsize=8)
+        ax.set_xticks(range(len(vals)))
+        ax.set_xticklabels([n.replace(" (", "\n(") for n in names], fontsize=7, rotation=25, ha="right")
+        ax.axhline(0, color="gray", lw=0.8)
+        ax.set_ylabel(ylabel)
+        ax.set_title(title, fontsize=10)
+        ax.grid(axis="y", alpha=0.3)
+    ax = axes[1, 0]
+    deltas_corr, deltas_mean = (_np(x).ravel() for x in q4)
+    ax.scatter(deltas_corr, deltas_mean, s=10, color="tab:blue")
+    for i in np.argsort(-np.abs(deltas_mean))[:4]:
+        ax.annotate(head_labels[i], (deltas_corr[i], deltas_mean[i]), fontsize=8, xytext=(4, 4), textcoords="offset points")
+    lim = max(np.abs(deltas_corr).max(), np.abs(deltas_mean).max()) * 1.1
+    ax.plot([-lim, lim], [-lim, lim], color="black", ls="--", lw=1, label="same effect")
+    ax.set_xlabel("Δ PD, noising with the 01 prompts")
+    ax.set_ylabel("Δ PD, mean ablation")
+    ax.set_title("Q4: greater-than heads (seed 0), one point per head", fontsize=10)
+    ax.legend(fontsize=8)
+    ax.grid(alpha=0.3)
+    axes[1, 2].axis("off")
+    plt.tight_layout()
+    plt.show()
