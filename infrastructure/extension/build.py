@@ -47,13 +47,17 @@ CORE = ROOT / "infrastructure" / "core"
 MASTERS = ROOT / "infrastructure" / "chapters"
 sys.path.insert(0, str(CORE))
 
-from conversion import MasterFileData  # noqa: E402
+from conversion import MasterFileData
 
 FORK = "shinobiultra/ARENA_3.0_Extended"
 BRANCH = "main"
 COLAB_ROOT = f"https://colab.research.google.com/github/{FORK}/blob/{BRANCH}/"
 RAW_ROOT = f"https://raw.githubusercontent.com/{FORK}/{BRANCH}/"
 FIRST_EXTENSION_CHAPTER = 5
+# Spec #39 (RT9): one fresh-kernel run of a lesson gets 30 minutes of wall-clock time, no exceptions.
+LESSON_TIME_LIMIT_S = 1800
+# Exit status of a lesson that ran past its limit (as GNU `timeout` uses), so runners can tell it apart.
+TIMEOUT_EXIT_CODE = 124
 MEDIA_PATTERN = re.compile(r"""src=["']media/([\w\-]+)\.png["']""")
 
 
@@ -81,27 +85,40 @@ class ExtensionMasterFile(MasterFileData):
         colab_lines = [
             f"> **Colab: [exercises]({exercises_link}) | [solutions]({solutions_link})**",
             "",
-            "This section is part of the ARENA extension. The solutions notebook is saved with all of its "
-            "outputs, so you can use it as a reference for what every cell should produce.",
+            (
+                "This section is part of the ARENA extension. The solutions notebook is saved with all of its "
+                "outputs, so you can use it as a reference for what every cell should produce."
+            ),
             "",
-            "You can collapse each section so only the headers are visible, by clicking the arrow symbol on "
-            "the left hand side of the markdown header cells.",
+            (
+                "You can collapse each section so only the headers are visible, by clicking the arrow symbol on "
+                "the left hand side of the markdown header cells."
+            ),
         ]
         streamlit_lines = [
             f"> **Colab: [exercises]({exercises_link}) | [solutions]({solutions_link})**",
             "",
-            "If you want to change to dark mode, you can do this by clicking the three horizontal lines in the "
-            "top-right, then navigating to Settings → Theme.",
+            (
+                "If you want to change to dark mode, you can do this by clicking the three horizontal lines in the "
+                "top-right, then navigating to Settings → Theme."
+            ),
         ]
+
         # Keep long paired links and guidance readable without splitting URLs.
         def readable_quotes(lines):
             result = []
             for line in lines:
                 if line.startswith("> ") and len(line) > 240:
-                    result.extend(textwrap.wrap(
-                        line[2:], width=240, initial_indent="> ", subsequent_indent="> ",
-                        break_long_words=False, break_on_hyphens=False,
-                    ))
+                    result.extend(
+                        textwrap.wrap(
+                            line[2:],
+                            width=240,
+                            initial_indent="> ",
+                            subsequent_indent="> ",
+                            break_long_words=False,
+                            break_on_hyphens=False,
+                        )
+                    )
                 else:
                     result.append(line)
             return result
@@ -124,7 +141,9 @@ def find_master(section: str) -> Path:
 def generate(section: str, config: dict) -> ExtensionMasterFile:
     chapter_num = int(section.split(".")[0])
     if chapter_num < FIRST_EXTENSION_CHAPTER and section not in ("0.6", "1.6"):
-        raise ValueError(f"{section} is an original ARENA section; build it with infrastructure/core/main.py")
+        raise ValueError(
+            f"{section} is an original ARENA section; build it with infrastructure/core/main.py"
+        )
     mapping = config["conversion_map"][section]
     master_py = find_master(section)
     master_ipynb = master_py.with_suffix(".ipynb")
@@ -180,25 +199,52 @@ def media_cells(nb: nbformat.NotebookNode) -> dict[int, list[str]]:
     return found
 
 
-def execute(path: Path, timeout: int) -> tuple[nbformat.NotebookNode, float]:
+class LessonTimeout(TimeoutError):
+    """A lesson's fresh-kernel run went past its wall-clock deadline."""
+
+
+def execute(path: Path, deadline: float) -> tuple[nbformat.NotebookNode, float]:
+    """Run a notebook top to bottom in a fresh kernel, stopping it at `deadline` (`time.monotonic()`).
+
+    Each cell may run only for the time left before the deadline. A failed or timed-out run is saved
+    as `<name>.FAILED.ipynb` (gitignored) and the kernel's whole process group is killed.
+    """
     from nbclient import NotebookClient
-    from nbclient.exceptions import CellExecutionError
+    from nbclient.exceptions import CellExecutionError, CellTimeoutError
+
+    if time.monotonic() >= deadline:
+        raise LessonTimeout(f"{path.name}: the time limit was used up before the kernel started")
+
+    def time_left(cell: nbformat.NotebookNode) -> float:
+        """Each cell may run only for the time left; no cell starts after the deadline."""
+        left = deadline - time.monotonic()
+        if left <= 0:  # nbclient would read 0 or less as "no timeout"
+            raise LessonTimeout(f"{path.name}: the time limit ran out before the next cell")
+        return left
 
     nb = nbformat.read(path, as_version=4)
     # A non-interactive MPLBACKEND (e.g. Agg, set on clusters) would stop the kernel from rendering figures inline
     os.environ.pop("MPLBACKEND", None)
     client = NotebookClient(
         nb,
-        timeout=timeout,
+        timeout_func=time_left,
         kernel_name="python3",
         resources={"metadata": {"path": str(path.parent)}},
         allow_errors=False,
+        # Kill the kernel's process group, so processes the lesson started can't outlive the run.
+        shutdown_kernel="immediate",
     )
     start = time.time()
+    failed = path.with_name(path.stem + ".FAILED.ipynb")
     try:
         client.execute()
+    except (CellTimeoutError, LessonTimeout) as error:
+        nbformat.write(nb, failed)
+        print(f"\nTimed out. Partially executed notebook saved to {failed}")
+        raise LessonTimeout(
+            f"{path.name}: stopped after {time.time() - start:.0f}s, at the lesson's time limit"
+        ) from error
     except CellExecutionError:
-        failed = path.with_name(path.stem + ".FAILED.ipynb")
         nbformat.write(nb, failed)
         print(f"\nExecution failed. Partially executed notebook saved to {failed}")
         raise
@@ -215,7 +261,7 @@ NOISE_PATTERNS = [
 
 def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
     """Remove library warnings that say nothing about the exercises from saved stderr outputs."""
-    pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.M)
+    pattern = re.compile("|".join(NOISE_PATTERNS), flags=re.MULTILINE)
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
@@ -231,7 +277,9 @@ def strip_environment_noise(nb: nbformat.NotebookNode) -> None:
         cell["outputs"] = kept
 
 
-def save_media(executed: nbformat.NotebookNode, wanted: dict[int, list[str]], media_dir: Path) -> list[str]:
+def save_media(
+    executed: nbformat.NotebookNode, wanted: dict[int, list[str]], media_dir: Path
+) -> list[str]:
     saved, problems = [], []
     for idx, names in wanted.items():
         images = [
@@ -240,7 +288,9 @@ def save_media(executed: nbformat.NotebookNode, wanted: dict[int, list[str]], me
             if "image/png" in out.get("data", {})
         ]
         if len(images) < len(names):
-            problems.append(f"cell {idx} produced {len(images)} image(s) but the master expects {names}")
+            problems.append(
+                f"cell {idx} produced {len(images)} image(s) but the master expects {names}"
+            )
             continue
         media_dir.mkdir(exist_ok=True)
         for name, data in zip(names, images[-len(names) :]):
@@ -321,7 +371,9 @@ def same_code(old: str, new: str) -> bool:
     try:
         return ast.dump(ast.parse(old)) == ast.dump(ast.parse(new))
     except SyntaxError:
-        return [line.rstrip() for line in old.split("\n")] == [line.rstrip() for line in new.split("\n")]
+        return [line.rstrip() for line in old.split("\n")] == [
+            line.rstrip() for line in new.split("\n")
+        ]
 
 
 def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) -> bool:
@@ -329,11 +381,15 @@ def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) 
     If the freshly generated solutions notebook runs the same code cells as the previously executed one,
     copy the previous outputs across (so a markdown-only edit doesn't need re-execution). Returns True if it did.
     """
-    if previous is None or not any(cell.get("outputs") for cell in previous.cells if cell.cell_type == "code"):
+    if previous is None or not any(
+        cell.get("outputs") for cell in previous.cells if cell.cell_type == "code"
+    ):
         return False
     fresh = nbformat.read(solutions, as_version=4)
     old_sources, new_sources = code_sources(previous), code_sources(fresh)
-    if len(old_sources) != len(new_sources) or not all(map(same_code, old_sources, new_sources, strict=True)):
+    if len(old_sources) != len(new_sources) or not all(
+        map(same_code, old_sources, new_sources, strict=True)
+    ):
         return False
     # Widget views reference a notebook-level state graph; keep it with the outputs.
     # Generated metadata wins conflicts except for runtime identity.
@@ -347,7 +403,10 @@ def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) 
     for cell in fresh.cells:
         if cell.cell_type == "code":
             old = next(old_code)
-            cell["outputs"], cell["execution_count"] = old.get("outputs", []), old.get("execution_count")
+            cell["outputs"], cell["execution_count"] = (
+                old.get("outputs", []),
+                old.get("execution_count"),
+            )
             cell.metadata = nbformat.from_dict({**deepcopy(old.metadata), **cell.metadata})
     nbformat.write(fresh, solutions)
     return True
@@ -356,16 +415,27 @@ def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) 
 def summarise(master: ExtensionMasterFile) -> str:
     ex = nbformat.read(master.exercises_dir / f"{master.colab_name}_exercises.ipynb", as_version=4)
     md = "\n".join(c.source for c in ex.cells if c.cell_type == "markdown")
-    n_ex = len(re.findall(r"^#+ Exercise", md, flags=re.M))
+    n_ex = len(re.findall(r"^#+ Exercise", md, flags=re.MULTILINE))
     n_code = sum(c.cell_type == "code" for c in ex.cells)
     return f"{len(ex.cells)} cells ({n_code} code), {len(md.split()):,} words of prose, {n_ex} exercises"
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("sections", nargs="+", help="Section numbers or patterns, e.g. 7.1 or '7.*'")
-    parser.add_argument("--execute", action="store_true", help="Execute the solutions notebook and save outputs")
-    parser.add_argument("--timeout", type=int, default=3600, help="Per-cell execution timeout in seconds")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "sections", nargs="+", help="Section numbers or patterns, e.g. 7.1 or '7.*'"
+    )
+    parser.add_argument(
+        "--execute", action="store_true", help="Execute the solutions notebook and save outputs"
+    )
+    parser.add_argument(
+        "--time-limit",
+        type=int,
+        default=LESSON_TIME_LIMIT_S,
+        help="Wall-clock seconds for each lesson's whole run with --execute (default: 30 minutes)",
+    )
     args = parser.parse_args()
 
     config = load_config()
@@ -380,10 +450,13 @@ def main() -> None:
 
     for section in sections:
         print(f"\n=== {section} ===")
+        deadline = time.monotonic() + args.time_limit
         mapping = config["conversion_map"][section]
         chapter_dir = ROOT / config["chapter_names"][int(section.split(".")[0])]
         colab_name = mapping["streamlit_page"].split("_[")[-1].replace("]", "")
-        previous_path = chapter_dir / "exercises" / mapping["exercise_dir"] / f"{colab_name}_solutions.ipynb"
+        previous_path = (
+            chapter_dir / "exercises" / mapping["exercise_dir"] / f"{colab_name}_solutions.ipynb"
+        )
         previous = nbformat.read(previous_path, as_version=4) if previous_path.exists() else None
         master = generate(section, config)
         solutions = master.exercises_dir / f"{master.colab_name}_solutions.ipynb"
@@ -393,15 +466,26 @@ def main() -> None:
             if carry_over_outputs(previous, solutions):
                 print("Code cells unchanged: kept the previous execution's outputs.")
             elif previous is not None:
-                print("WARNING: code cells changed, so the solutions notebook now has no outputs. Run with --execute.")
+                print(
+                    "WARNING: code cells changed, so the solutions notebook now has no outputs. Run with --execute."
+                )
         if args.execute:
             wanted = media_cells(nbformat.read(solutions, as_version=4))
-            executed, seconds = execute(solutions, args.timeout)
+            try:
+                executed, seconds = execute(solutions, deadline)
+            except LessonTimeout as timeout:
+                print(
+                    f"TIMEOUT: {section} ran past its {args.time_limit}s time limit ({timeout})",
+                    flush=True,
+                )
+                raise SystemExit(TIMEOUT_EXIT_CODE) from timeout
             saved = save_media(executed, wanted, media_dir)
             strip_environment_noise(executed)
             nbformat.write(executed, solutions)
             solutions.with_name(solutions.stem + ".FAILED.ipynb").unlink(missing_ok=True)
-            print(f"Executed solutions notebook in {seconds:.0f}s; saved {len(saved)} figure(s) to media/")
+            print(
+                f"Executed solutions notebook in {seconds:.0f}s; saved {len(saved)} figure(s) to media/"
+            )
         inline_media(exercises, media_dir)
         rewrite_page_media(master)
         print(summarise(master))
