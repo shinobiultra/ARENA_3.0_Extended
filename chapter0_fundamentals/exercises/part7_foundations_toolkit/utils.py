@@ -210,11 +210,11 @@ def sigmas_for_perplexity(
     return ((lo + hi) / 2).exp()
 
 
-def three_clusters(seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
-    """300 points in 2D: A (spread 1.0), B (spread 0.1, 8 to the right of A), C (spread 1.0, 32 to the right of B)."""
+def three_clusters(seed: int = 0, spread_b: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
+    """300 points in 2D: A (spread 1.0), B (spread `spread_b`, 8 to the right of A), C (spread 1.0, 32 to the right of B)."""
     rng = np.random.default_rng(seed)
     centres = [(0.0, 0.0), (8.0, 0.0), (40.0, 0.0)]
-    spreads = [1.0, 0.1, 1.0]
+    spreads = [1.0, spread_b, 1.0]
     X = np.concatenate([rng.normal(c, s, size=(100, 2)) for c, s in zip(centres, spreads)])
     return X, np.repeat(np.arange(3), 100)
 
@@ -292,11 +292,13 @@ def knn_overlap(A: np.ndarray, B: np.ndarray, k: int) -> float:
 def plot_signature(
     lens_kl: dict[tuple[str, str], float],
     compression: dict[str, tuple[float, float]],
-    size_ratios: dict[str, float],
+    size_ratios: dict[str, tuple[float, float]],
 ) -> None:
-    """The section's one figure: the two lenses in both KL directions, GPT-2 against gzip with a random-text control,
-    and how big t-SNE draws cluster A next to cluster B (the data's ratio, and the maps at two perplexities)."""
-    fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), gridspec_kw={"width_ratios": [1, 1, 1]})
+    """The section's one figure, three panels, each with a control that should fail: the two lenses in both KL
+    directions, GPT-2 against gzip on English and on random text, and the size ratio of cluster A to cluster B in the
+    data and in a t-SNE map, for clusters of different spread and for a control where the spreads are equal.
+    `size_ratios` maps a label to (ratio in the data, ratio in the map)."""
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.9), gridspec_kw={"width_ratios": [1, 1, 1]})
     xx = np.arange(2)
     axes[0].bar(xx - 0.2, [lens_kl[("A", "fwd")], lens_kl[("B", "fwd")]], 0.4, label="KL(final || lens)", color="#147D7E")
     axes[0].bar(xx + 0.2, [lens_kl[("A", "rev")], lens_kl[("B", "rev")]], 0.4, label="KL(lens || final)", color="#C73E3A")
@@ -312,12 +314,139 @@ def plot_signature(
     axes[1].set_xticks(x, names)
     axes[1].set_ylabel("bits per byte")
     axes[1].set_title("GPT-2 beats gzip on English and\nloses its edge on random text")
-    axes[1].legend(frameon=False, fontsize=8)
+    axes[1].set_ylim(0, 5.6)
+    axes[1].legend(frameon=False, fontsize=8, loc="upper left")
     labels = list(size_ratios)
-    axes[2].bar(np.arange(len(labels)), [size_ratios[k] for k in labels], color=["#64748B", "#147D7E", "#147D7E"])
+    x = np.arange(len(labels))
+    axes[2].bar(x - 0.2, [size_ratios[k][0] for k in labels], 0.4, label="in the data", color="#64748B")
+    axes[2].bar(x + 0.2, [size_ratios[k][1] for k in labels], 0.4, label="in the t-SNE map", color="#147D7E")
     axes[2].axhline(1, color="black", lw=0.8, ls=":")
-    axes[2].set_xticks(np.arange(len(labels)), labels, fontsize=8)
+    axes[2].set_xticks(x, labels, fontsize=8)
     axes[2].set_ylabel("radius of cluster A / radius of cluster B")
-    axes[2].set_title("t-SNE draws the two clusters\nabout the same size")
+    axes[2].set_title("t-SNE draws the clusters the same size,\nwhatever their true sizes")
+    axes[2].legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    plt.show()
+
+
+# ----------------------------------------------------------------------------------------------
+# Part 4: least squares, ridge and logistic probes
+# ----------------------------------------------------------------------------------------------
+
+
+def shuffled_label_probe(n_train: int, d: int, seed: int, n_test: int = 200) -> tuple[float, float]:
+    """(train accuracy, test accuracy) of scikit-learn's logistic regression on `n_train` examples with `d` Gaussian
+    features and labels that are a fair coin flip: there is nothing to learn, so test accuracy must sit at 0.5."""
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n_train + n_test, d))
+    y = rng.integers(0, 2, size=n_train + n_test)
+    probe = LogisticRegression(max_iter=5000).fit(X[:n_train], y[:n_train])
+    return probe.score(X[:n_train], y[:n_train]), probe.score(X[n_train:], y[n_train:])
+
+
+def probe_split(
+    n_train: int, d: int, shuffle: bool, seed: int = 0, n_test: int = 2000
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Train and test sets of Gaussian features with balanced labels in {-1, +1}. The real label is the sign of
+    (the sum of the first 10 features + noise), so 10 features carry it and the rest are distractors. With
+    `shuffle=True` the labels are permuted, which keeps them balanced and destroys any link to the features."""
+
+    def draw(n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        X = rng.normal(size=(n, d))
+        score = X[:, :10].sum(1) + rng.normal(size=n)
+        y = np.where(score > np.median(score), 1.0, -1.0)
+        return X, (rng.permutation(y) if shuffle else y)
+
+    X_train, y_train = draw(n_train, np.random.default_rng(seed))
+    X_test, y_test = draw(n_test, np.random.default_rng(seed + 1))
+    return X_train, y_train, X_test, y_test
+
+
+def plot_probe_vs_examples(ns: list[int], results: dict[str, list[float]], d: int) -> None:
+    """Train and test accuracy of a ridge probe against the number of training examples, for real and shuffled labels."""
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    styles = {
+        "real labels, train": ("#147D7E", "-", "o"),
+        "real labels, test": ("#147D7E", "--", "s"),
+        "shuffled labels, train": ("#C73E3A", "-", "o"),
+        "shuffled labels, test (the control)": ("#C73E3A", "--", "s"),
+    }
+    for name, (colour, line, marker) in styles.items():
+        ax.plot(ns, results[name], color=colour, ls=line, marker=marker, ms=4, label=name)
+    ax.axhline(0.5, color="grey", lw=0.8, ls=":")
+    ax.set_xscale("log")
+    ax.set_xlabel(f"training examples ({d} features)")
+    ax.set_ylabel("accuracy")
+    ax.set_title("More examples than features is what stops the probe memorising")
+    ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    fig.tight_layout()
+    plt.show()
+
+
+# ----------------------------------------------------------------------------------------------
+# Part 5: bootstrap, Monte Carlo standard errors, permutation nulls
+# ----------------------------------------------------------------------------------------------
+
+
+def probe_task(strength: float = 1.5, d: int = 20, n: int = 160) -> tuple[np.ndarray, np.ndarray]:
+    """One small probing dataset: `n` examples of `d` Gaussian features whose binary label leans on one direction."""
+    rng = np.random.default_rng(0)
+    direction = rng.normal(size=d)
+    direction /= np.linalg.norm(direction)
+    X = rng.normal(size=(n, d))
+    return X, (X @ direction * strength + rng.normal(size=n) > 0).astype(int)
+
+
+def probe_accuracy_for_split(X: np.ndarray, y: np.ndarray, seed: int, n_train: int = 60) -> float:
+    """Held-out accuracy of a logistic-regression probe trained on `n_train` examples chosen by `seed`; the rest are the test set."""
+    from sklearn.linear_model import LogisticRegression
+
+    order = np.random.default_rng(seed).permutation(len(X))
+    train, test = order[:n_train], order[n_train:]
+    return float(LogisticRegression().fit(X[train], y[train]).score(X[test], y[test]))
+
+
+def plot_bootstrap_means(sample: np.ndarray, boot_means: np.ndarray, interval: tuple[float, float]) -> None:
+    """The bootstrap distribution of a sample mean, with the sample's own mean and the percentile interval."""
+    fig, ax = plt.subplots(figsize=(7, 3.4))
+    ax.hist(boot_means, bins=40, color="#147D7E", alpha=0.8)
+    ax.axvline(sample.mean(), color="black", lw=1.2, label=f"sample mean {sample.mean():.3f}")
+    ax.axvspan(*interval, color="#E0A030", alpha=0.3, label=f"95% interval ({interval[0]:.3f}, {interval[1]:.3f})")
+    ax.set_xlabel("mean of a resample")
+    ax.set_ylabel("count")
+    ax.set_title(f"{len(boot_means):,} resamples of one sample of {len(sample)}")
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_p_values(null_ps: np.ndarray, effect_ps: np.ndarray) -> None:
+    """Histograms of permutation p-values: flat when there is no effect, piled up near zero when there is one."""
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
+    bins = np.linspace(0, 1, 11)
+    for ax, ps, colour, title in (
+        (axes[0], null_ps, "#64748B", f"No effect (the control): {(null_ps <= 0.05).mean():.1%} below 0.05"),
+        (axes[1], effect_ps, "#147D7E", f"A planted effect: {(effect_ps <= 0.05).mean():.1%} below 0.05"),
+    ):
+        ax.hist(ps, bins=bins, color=colour)
+        ax.set_xlabel("permutation p-value")
+        ax.set_title(title, fontsize=10)
+    axes[0].set_ylabel("experiments")
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_discoveries(counts: dict[str, np.ndarray], m: int) -> None:
+    """How many of `m` null results come out significant, over many repeated experiments, for each way of deciding."""
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    ks = np.arange(0, 8)
+    for offset, colour, (name, c) in zip((-0.2, 0.2), ("#C73E3A", "#147D7E"), counts.items()):
+        ax.bar(ks + offset, [(c == k).mean() for k in ks], 0.4, color=colour, label=f"{name}: at least one in {(c >= 1).mean():.0%} of experiments")
+    ax.set_xlabel(f"number of 'significant' results among {m} null metrics")
+    ax.set_ylabel("share of experiments")
+    ax.set_title(f"{m} tests of nothing: how many discoveries?")
+    ax.legend(frameon=False, fontsize=8)
     fig.tight_layout()
     plt.show()
