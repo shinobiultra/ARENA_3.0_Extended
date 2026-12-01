@@ -505,7 +505,7 @@ chapters:
         dir: part1_capstone_research_sprint
         sources: [chapter10_capstone_research_sprint/exercises/part1_capstone_research_sprint]
         requirements: [capstone.research_sprint, foundations.research_process_notebooks]
-        prerequisites: ["0.3", "1.4.1"]
+        prerequisites: ["1.4.1", "8.1", "0.6"]
         brief: >
           A guided research sprint: pick a question from a menu (or bring your own), write a pre-registration (hypothesis,
           metric, controls, what would change your mind), keep a research log, run exploratory then confirmatory

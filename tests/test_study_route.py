@@ -457,5 +457,5 @@ def test_split_stops_must_name_parts_that_exist_on_the_page(tmp_path):
     (fixture / "infrastructure/extension/syllabus.yaml").write_text(
         real.replace("parts: 5-", "parts: 9-"), encoding="utf-8"
     )
-    with pytest.raises(ValueError, match=r"10\.1 has parts 1–6"):
+    with pytest.raises(ValueError, match=r"10\.1 has parts 1–7"):
         study_route.load(fixture)
