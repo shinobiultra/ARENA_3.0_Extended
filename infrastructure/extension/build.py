@@ -139,7 +139,7 @@ def find_master(section: str) -> Path:
 
 def generate(section: str, config: dict) -> ExtensionMasterFile:
     chapter_num = int(section.split(".")[0])
-    if chapter_num < FIRST_EXTENSION_CHAPTER and section not in ("0.6", "1.6"):
+    if chapter_num < FIRST_EXTENSION_CHAPTER and section not in ("0.6", "0.7", "1.6"):
         raise ValueError(
             f"{section} is an original ARENA section; build it with infrastructure/core/main.py"
         )

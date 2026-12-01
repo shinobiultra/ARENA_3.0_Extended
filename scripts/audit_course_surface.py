@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 CONFIG_PATH = ROOT / "infrastructure/core/config.yaml"
-EXTENSION_ORIGINAL_SECTIONS = {"0.6", "1.6"}
+EXTENSION_ORIGINAL_SECTIONS = {"0.6", "0.7", "1.6"}
 REQUIRED_STREAMLIT_THEME_KEYS = {
     "primaryColor",
     "backgroundColor",

@@ -26,7 +26,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "shinobiultra/ARENA_3.0_Extended"
 FIRST_EXTENSION_CHAPTER = 5
-EXTENSION_SECTIONS_IN_ORIGINAL_CHAPTERS = ("0.6", "1.6")
+EXTENSION_SECTIONS_IN_ORIGINAL_CHAPTERS = ("0.6", "0.7", "1.6")
 DOCUMENTS = ("README.md", "ALCHEMY.md", "mastery_hub/STUDY-GUIDE.md")
 
 _REPO_RE = re.escape(REPO)

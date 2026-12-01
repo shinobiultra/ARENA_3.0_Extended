@@ -44,7 +44,7 @@ part you're reading.
 | Stage | | Core | Optional | Core days | All days |
 |---|---|---|---|---|---|
 | 1 | Start | [0.0](https://learn.arena.education/chapter0_fundamentals/00_prereqs/) | — | 1 | 1 |
-| 2 | Fundamentals | [0.1](https://learn.arena.education/chapter0_fundamentals/01_ray_tracing/), [0.2](https://learn.arena.education/chapter0_fundamentals/02_cnns/), [0.3](https://learn.arena.education/chapter0_fundamentals/03_optimization/), [0.4](https://learn.arena.education/chapter0_fundamentals/04_backprop/) | [0.5.1](https://learn.arena.education/chapter0_fundamentals/51_vaes/), [0.5.2](https://learn.arena.education/chapter0_fundamentals/52_gans/), [0.7], u01 (side trip), u02 (side trip), u03 (side trip) | 4.5 | 7.5 |
+| 2 | Fundamentals | [0.1](https://learn.arena.education/chapter0_fundamentals/01_ray_tracing/), [0.2](https://learn.arena.education/chapter0_fundamentals/02_cnns/), [0.3](https://learn.arena.education/chapter0_fundamentals/03_optimization/), [0.4](https://learn.arena.education/chapter0_fundamentals/04_backprop/) | [0.5.1](https://learn.arena.education/chapter0_fundamentals/51_vaes/), [0.5.2](https://learn.arena.education/chapter0_fundamentals/52_gans/), [0.7](../chapter0_fundamentals/instructions/pages/07_%5B0.7%5D_Foundations_Toolkit.md), u01 (side trip), u02 (side trip), u03 (side trip) | 4.5 | 7.5 |
 | 3 | Transformers | [1.1](https://learn.arena.education/chapter1_transformer_interp/01_transformers/), [1.2](https://learn.arena.education/chapter1_transformer_interp/02_intro_mech_interp/) | [1.6](../chapter1_transformer_interp/instructions/pages/40_%5B1.6%5D_Local_Frontier_ML_Infrastructure_Practice.md), u04 (side trip) | 2 | 3 |
 | 4 | Is it real? | [0.6](../chapter0_fundamentals/instructions/pages/06_%5B0.6%5D_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice.md) | — | 1 | 1 |
 | 5 | Modern architectures | [5.1](../chapter5_modern_architectures/instructions/pages/01_%5B5.1%5D_Gemma_from_Scratch.md), [5.3](../chapter5_modern_architectures/instructions/pages/03_%5B5.3%5D_Mamba_from_Scratch.md) | [5.2](../chapter5_modern_architectures/instructions/pages/02_%5B5.2%5D_Mixture_of_Experts_from_Scratch.md), [5.4](../chapter5_modern_architectures/instructions/pages/04_%5B5.4%5D_Mamba-2_and_State-Space_Duality.md), [5.5](../chapter5_modern_architectures/instructions/pages/05_%5B5.5%5D_State_Tracking_in_SSMs_and_Transformers.md), [5.6](../chapter5_modern_architectures/instructions/pages/06_%5B5.6%5D_Linear_Attention_RetNet_and_RWKV.md), [5.7](../chapter5_modern_architectures/instructions/pages/07_%5B5.7%5D_Griffin_xLSTM_Hyena_and_Hybrid_Models.md), [5.8](../chapter5_modern_architectures/instructions/pages/08_%5B5.8%5D_Discrete_Diffusion_Language_Models.md), [5.9](../chapter5_modern_architectures/instructions/pages/09_%5B5.9%5D_Embedding_Function-Calling_and_Specialist_Models.md), u05 (side trip) | 2 | 9.5 |
@@ -85,7 +85,7 @@ Optional, in any order:
 
 - [[0.5.1] VAEs](https://learn.arena.education/chapter0_fundamentals/51_vaes/) (original ARENA)
 - [[0.5.2] GANs](https://learn.arena.education/chapter0_fundamentals/52_gans/) (original ARENA)
-- [0.7] Foundations Toolkit
+- [[0.7] Foundations Toolkit](../chapter0_fundamentals/instructions/pages/07_%5B0.7%5D_Foundations_Toolkit.md)
 
 Side trips:
 
