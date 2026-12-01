@@ -206,7 +206,7 @@ def test_predictor_wrong_variants_fail(sol, tests_mod, old, new):
     "old,new",
     [
         ("predicted_unit = F.normalize(predicted, dim=-1)", "predicted_unit = predicted"),  # no normalisation
-        ("target_unit = F.normalize(target.detach(), dim=-1)", "target_unit = F.normalize(target, dim=-1)"),  # gradient reaches the target
+        ("target_unit = F.normalize(target, dim=-1)", "target_unit = F.normalize(target.detach(), dim=-1)"),  # detaches inside the loss, so the joint-target control can't work
         (".square().sum(dim=-1).mean()", ".square().sum(dim=-1).sum()"),  # sum instead of mean
         (".square().sum(dim=-1).mean()", ".abs().sum(dim=-1).mean()"),  # not squared
     ],

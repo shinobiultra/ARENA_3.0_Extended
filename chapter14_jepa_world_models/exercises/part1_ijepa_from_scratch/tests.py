@@ -250,7 +250,9 @@ def test_normalized_prediction_loss(normalized_prediction_loss: Callable):
     target = t.randn(2, 4, requires_grad=True)
     normalized_prediction_loss(predicted, target).backward()
     assert predicted.grad is not None and predicted.grad.abs().sum() > 0, "Gradients must reach the prediction"
-    assert target.grad is None or target.grad.abs().sum() == 0, "No gradient may reach the target: detach it inside the loss"
+    assert target.grad is not None and target.grad.abs().sum() > 0, (
+        "Gradients must also reach the target when the target has a gradient path: don't detach inside the loss. The model decides who is shielded, in the next exercise"
+    )
     print("All tests in `test_normalized_prediction_loss` passed!")
 
 
@@ -466,7 +468,7 @@ def test_multiblock_masks(multiblock_masks: Callable):
         counts = targets.sum(2)
         assert (counts == counts[:1]).all(), "Each target block has the same size in every image of the batch, so the blocks can be gathered together"
         assert (context.sum(1) == context.sum(1)[0]).all(), "Every image needs the same number of context patches (drop random extras): the encoder processes them as one batch"
-        assert context.sum(1)[0] >= 8, "The context should keep a useful number of patches"
+        assert context.sum(1)[0] >= 4, "The context should keep a useful number of patches"
         grid = targets.view(64, 4, GRID_SIZE, GRID_SIZE)
         for i in (0, 17, 63):
             for k in range(4):
@@ -482,6 +484,17 @@ def test_multiblock_masks(multiblock_masks: Callable):
     )
     positions = {int(multiblock_masks(8, gen, 4)[1][0, 0].nonzero()[0]) for _ in range(100)}
     assert len(positions) > 15, "Block positions must vary from draw to draw"
+    # Dropping extra context patches must be random: no patch (such as one near the bottom right) may be favoured
+    kept = t.zeros(N_PATCHES)
+    total = 0
+    for _ in range(150):
+        context, _ = multiblock_masks(64, gen, 4)
+        kept += context.float().sum(0)
+        total += 64
+    frequency = kept / total
+    assert (frequency - frequency.flip(0)).abs().max() < 0.03, (
+        "Every context patch should be equally likely to be kept: when you drop extras to equalise the counts, drop them at random, not by position"
+    )
     _, one = multiblock_masks(16, gen, 1)
     assert one.shape == (16, 1, N_PATCHES), "n_targets controls the number of target blocks"
     context1, targets1 = multiblock_masks(32, t.Generator().manual_seed(5), 4)

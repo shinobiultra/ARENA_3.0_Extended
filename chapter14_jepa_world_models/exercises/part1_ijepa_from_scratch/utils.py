@@ -106,8 +106,9 @@ def plot_toy_training(ema: dict[str, list[float]], joint: dict[str, list[float]]
         ax.set(xlabel="epoch", title=title)
         if key != "effective_rank":
             ax.set_yscale("log")
-    axes[0].legend(fontsize=8)
-    plt.tight_layout()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=2, fontsize=9, frameon=False)
+    plt.tight_layout(rect=(0, 0.09, 1, 1))
     plt.show()
 
 
@@ -160,11 +161,11 @@ def show_multiblock_masks(images: np.ndarray, masks: tuple[Tensor, Tensor]) -> N
         for ax in axes[:, i]:
             ax.axis("off")
     fig.suptitle("Multi-block masks: four target blocks (coloured), the context (clear) and patches in neither set (greyed)", fontsize=10)
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0, 1, 0.94), h_pad=2.0)
     plt.show()
 
 
-def plot_signature(ijepa: list[dict], joint: list[dict], random_probe: float, pixel_probe: float) -> None:
+def plot_signature(ijepa: list[dict], joint: list[dict], random_probe: float, pixel_probe: float, random_spread: float, random_rank: float) -> None:
     """The signature figure: probe accuracy, latent loss, feature spread and effective rank against epoch, with the controls on the same axes."""
     fig, axes = plt.subplots(1, 4, figsize=(15, 3.8))
     blue, red = "#4c72b0", "#c44e52"
@@ -176,10 +177,13 @@ def plot_signature(ijepa: list[dict], joint: list[dict], random_probe: float, pi
     axes[0].axhline(pixel_probe, color="#8c564b", ls="-.", lw=1, label=f"raw pixels ({pixel_probe:.2f})")
     axes[0].axhline(0.1, color="grey", ls=":", lw=1)
     axes[0].text(ijepa[-1]["epoch"], 0.11, "chance", ha="right", fontsize=8, color="grey")
-    axes[0].legend(fontsize=7, loc="center right")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, fontsize=9, frameon=False)
+    axes[2].axhline(random_spread, color="grey", ls="--", lw=1)
+    axes[3].axhline(random_rank, color="grey", ls="--", lw=1)
     axes[2].set_yscale("log")
     axes[1].set_yscale("log")
-    plt.tight_layout()
+    plt.tight_layout(rect=(0, 0.08, 1, 1))
     plt.show()
 
 
@@ -198,6 +202,6 @@ def plot_quiz_runs(rank: dict[str, list[float]], toy: dict[str, list[float]], pr
         ax.set(ylabel=ylabel, title=title)
     axes[1].axhline(1 / 3, color="grey", ls=":", lw=1)
     axes[2].axhline(random_probe, color="grey", ls="--", lw=1)
-    axes[2].text(len(probe) - 0.5, random_probe + 0.005, "random encoder", ha="right", fontsize=8, color="grey")
+    axes[2].text(-0.4, random_probe + 0.004, "random encoder", ha="left", fontsize=8, color="grey")
     plt.tight_layout()
     plt.show()
