@@ -46,7 +46,7 @@ change it?
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.3] Mini VLM from Scratch.
+**Prerequisites:** [12.3] Build a Mini VLM on SigLIP and GPT-2.
 '''
 
 # ! CELL TYPE: markdown

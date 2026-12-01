@@ -44,7 +44,7 @@ alignment and downstream use need separate tests.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.3] Mini VLM from Scratch, [6.4] Transcoders and Attribution Graphs, and [6.5] Crosscoders and Model Diffing.
+**Prerequisites:** [12.3] Build a Mini VLM on SigLIP and GPT-2, [6.4] Transcoders and Attribution Graphs, and [6.5] Crosscoders and Model Diffing.
 '''
 
 # ! CELL TYPE: markdown
