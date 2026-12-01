@@ -89,9 +89,9 @@ Optional, in any order:
 
 Side trips:
 
-- Alchemy u01 · Basics, an optional side trip: [companion list](../ALCHEMY.md)
-- Alchemy u02 · Hyperparameter scaling, an optional side trip: with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
-- Alchemy u03 · Optimization, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u01 · How big is a real difference?, an optional side trip: [companion list](../ALCHEMY.md)
+- Alchemy u02 · Optimizer dynamics you can see, an optional side trip: with the optimizer lab (`uv run streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506`), [companion list](../ALCHEMY.md)
+- Alchemy u03 · Where the learning rate meets the curvature, an optional side trip: [companion list](../ALCHEMY.md)
 
 ### 3. Transformers
 
