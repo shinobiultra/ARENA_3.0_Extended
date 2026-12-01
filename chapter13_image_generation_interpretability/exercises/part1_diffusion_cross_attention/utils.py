@@ -26,6 +26,7 @@ NULL_COLOUR, NULL_SHAPE = 4, 3  # the "no word" ids used for classifier-free gui
 PALETTE = t.tensor([[0.95, 0.10, 0.10], [0.10, 0.80, 0.20], [0.15, 0.25, 0.95], [0.95, 0.90, 0.10]])
 IMAGE_SIZE = 32
 BACKGROUND = 0.08
+GREY_OBJECT = 0.55  # the unmentioned object is always this grey, so it never depends on the prompt
 
 
 def _shape_mask(shape: t.Tensor, cx: t.Tensor, cy: t.Tensor, r: t.Tensor, ys: t.Tensor, xs: t.Tensor) -> t.Tensor:
@@ -39,7 +40,7 @@ def _shape_mask(shape: t.Tensor, cx: t.Tensor, cy: t.Tensor, r: t.Tensor, ys: t.
 
 
 def make_scenes(n: int, generator: t.Generator, device: str | t.device = "cpu"):
-    """Draw n scenes, each with the object the prompt names and a different object on the other side of the image.
+    """Draw n scenes, each with the object the prompt names and a grey object (the distractor, never named) on the other side of the image.
 
     Returns images [n, 3, 32, 32] in [-1, 1], masks [n, 2, 32, 32] (0: the named object, 1: the distractor),
     and the named object's colour and shape ids [n].
@@ -48,8 +49,7 @@ def make_scenes(n: int, generator: t.Generator, device: str | t.device = "cpu"):
     rand = lambda *shape: t.rand(*shape, generator=generator, device=device)  # noqa: E731
     colour = t.randint(0, 4, (n,), generator=generator, device=device)
     shape = t.randint(0, 3, (n,), generator=generator, device=device)
-    distractor_colour = (colour + t.randint(1, 4, (n,), generator=generator, device=device)) % 4
-    distractor_shape = (shape + t.randint(1, 3, (n,), generator=generator, device=device)) % 3
+    distractor_shape = t.randint(0, 3, (n,), generator=generator, device=device)
     named_on_left = rand(n) < 0.5
 
     def place(left: t.Tensor):
@@ -60,7 +60,7 @@ def make_scenes(n: int, generator: t.Generator, device: str | t.device = "cpu"):
     other = _shape_mask(distractor_shape, *place(~named_on_left), ys, xs)
     palette = PALETTE.to(device)
     image = t.full((n, 3, IMAGE_SIZE, IMAGE_SIZE), BACKGROUND, device=device)
-    image = t.where(other[:, None], palette[distractor_colour][:, :, None, None], image)
+    image = t.where(other[:, None], t.full((n, 3, IMAGE_SIZE, IMAGE_SIZE), GREY_OBJECT, device=device), image)
     image = t.where(named[:, None], palette[colour][:, :, None, None], image)
     return image * 2 - 1, t.stack([named, other], 1), colour, shape
 
@@ -73,12 +73,10 @@ def palette_pixels(images: t.Tensor, colour: t.Tensor, tolerance: float = 0.35) 
     return nearest == colour.view(-1, 1, 1)
 
 
-def distractor_pixels(images: t.Tensor, colour: t.Tensor, tolerance: float = 0.35) -> t.Tensor:
-    """Boolean [n, 32, 32]: pixels of some *other* palette colour (what the generated image's unnamed object looks like)."""
+def distractor_pixels(images: t.Tensor, tolerance: float = 0.12) -> t.Tensor:
+    """Boolean [n, 32, 32]: the grey pixels of generated images (what the unnamed object looks like)."""
     x = (images + 1) / 2
-    distance = ((x[:, None] - PALETTE.to(x.device)[None, :, :, None, None]) ** 2).sum(2).sqrt()
-    near = distance.min(1).values < tolerance
-    return near & (distance.argmin(1) != colour.view(-1, 1, 1))
+    return ((x - GREY_OBJECT) ** 2).sum(1).sqrt() < tolerance
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -443,7 +441,10 @@ def daam_heatmap(learner, pipe, gen: Generation, word: str, steps: range | None 
     return learner.word_heatmap([a.float() for a in gen.attention(steps, blocks)], positions, size)
 
 
-def score_daam(learner, pipe, gens: list[Generation], null_gens: dict[tuple[str, int], Generation] | None = None, steps: range | None = None, blocks: tuple[str, ...] | None = None, threshold: float = 0.5, kinds: tuple[str, ...] | None = None):
+def score_daam(
+    learner, pipe, gens: list[Generation], null_gens: dict[tuple[str, int], Generation] | None = None,
+    steps: range | None = None, blocks: tuple[str, ...] | None = None, threshold: float = 0.5, kinds: tuple[str, ...] | None = None,
+):
     """Score every word of every image against the mask of the colour it names (or sits next to).
 
     One row per (image, object slot, kind): `colour` (the colour word's map against that colour's mask), `object` (the object word's
@@ -467,7 +468,10 @@ def score_daam(learner, pipe, gens: list[Generation], null_gens: dict[tuple[str,
                 maps |= {"object": daam_heatmap(learner, pipe, gen, obj, steps, blocks), "function": function_map}
             # the shuffled control pairs this map with the same colour's mask in the next image that drew that colour at this slot
             others = list(range(i + 1, len(gens))) + list(range(i))
-            partner = next((j for j in others if gens[j].spec["colours"][k] == colour and gens[j].spec["prompt"] != gen.prompt and masks[j][k].float().mean() >= MIN_MASK_FRACTION), None)
+            partner = next(
+                (j for j in others if gens[j].spec["colours"][k] == colour and gens[j].prompt != gen.prompt and masks[j][k].float().mean() >= MIN_MASK_FRACTION),
+                None,
+            )
             if partner is not None and kinds is None:
                 maps["shuffled"] = maps["colour"]
             null = nulls.get((gen.spec["prompt"], gen.seed))
@@ -615,7 +619,7 @@ def plot_signature(toy: dict[str, np.ndarray], sd, removal: dict[str, float] | N
         xs = [kinds.index(k) for k in removal if k in kinds]
         axes[1].scatter(xs, [removal[kinds[x]] for x in xs], marker="D", color=ORANGE, zorder=5, label="colour removed when the word is deleted")
         axes[1].legend(loc="upper right", fontsize=8)
-    fig.suptitle("Does the word point at its pixels?  (blue: the named word, grey: controls that should fail; bars show 95% bootstrap intervals)")
+    fig.suptitle("Does the word point at its pixels? Blue: the named word. Grey: controls that should fail. Bars: 95% bootstrap intervals.", fontsize=11)
     return fig
 
 

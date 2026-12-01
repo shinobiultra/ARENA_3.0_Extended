@@ -136,7 +136,7 @@ def test_train_tiny_ddpm(train_tiny_ddpm: Callable, make_schedule: Callable):
 
     model = Stand_in()
     before = [p.detach().clone() for p in model.parameters()]
-    schedule = make_schedule(20)
+    schedule = make_schedule(20, 0.05, 0.6)  # mostly noise, so even a one-layer model can learn to name it
     losses = train_tiny_ddpm(model, schedule, steps=60, batch_size=64, lr=3e-3, seed=0)
     assert len(losses) == 60 and all(isinstance(v, float) for v in losses), "return one float loss per step"
     assert any(not t.equal(a, b) for a, b in zip(before, model.parameters())), "the parameters never changed: call the optimiser's step"
