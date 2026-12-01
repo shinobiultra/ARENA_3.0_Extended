@@ -380,3 +380,59 @@ def plot_faithfulness(panels: dict[str, dict], title: str):
     fig.suptitle(title, fontsize=12)
     plt.tight_layout()
     plt.show()
+
+
+def plot_quiz_runs(q1: tuple, q2: dict, q3: dict, q4: dict, q5: dict, seeds: tuple):
+    """
+    One panel per Held-out Quiz question.
+        q1: (EAP scores, EAP-IG one-step scores) as flat tensors of the valid edges, for the first seed.
+        q2, q5: {label: Pearson correlation} (the lesson's reference first, then one entry per seed).
+        q3: {method: [ratio per seed]}, the input edges' score sum divided by M(corrupt) - M(clean).
+        q4: {"EAP": [...], "EAP-IG (5 steps)": [...], "random edges": [...]}, faithfulness per seed.
+    """
+    fig, axes = plt.subplots(1, 5, figsize=(21, 4.0))
+    eap, ig1 = (x.detach().cpu().numpy() for x in q1)
+    pick = np.random.default_rng(0).choice(len(eap), size=min(4000, len(eap)), replace=False)
+    lim = float(np.abs(eap).max())
+    axes[0].plot([-lim, lim], [-lim, lim], "--", color="black", lw=0.8, label="y = x")
+    axes[0].plot(eap[pick], ig1[pick], ".", markersize=3, color="tab:blue", label="edges (a random 4,000)")
+    axes[0].set_xlabel("EAP score")
+    axes[0].set_ylabel("EAP-IG score, 1 step")
+    axes[0].set_title(f"Q1: largest difference {np.abs(eap - ig1).max():.1e}", fontsize=10)
+    axes[0].legend(fontsize=8)
+    for ax, values, title, ref_color in [(axes[1], q2, "Q2: 16 prompts, head scores", "tab:gray"), (axes[4], q5, "Q5: the `s2` corruption, head scores", "tab:gray")]:
+        labels = list(values)
+        colors = [ref_color] + ["tab:blue"] * (len(labels) - 1)
+        ax.bar(range(len(labels)), [values[k] for k in labels], color=colors)
+        for i, k in enumerate(labels):
+            ax.text(i, values[k] + 0.01, f"{values[k]:.3f}", ha="center", fontsize=8)
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=20, ha="right", fontsize=8)
+        ax.set_ylim(0, 1.1)
+        ax.set_ylabel("Pearson correlation with exact patching")
+        ax.set_title(title, fontsize=10)
+    steps = list(range(len(next(iter(q3.values())))))
+    names = list(q3)
+    for s_index, seed in enumerate(seeds):
+        axes[2].plot(range(len(names)), [q3[name][s_index] for name in names], "-o", markersize=5, label=f"seed {seed}")
+    axes[2].axhline(1, color="black", lw=0.8, ls="--")
+    axes[2].axhline(0, color="black", lw=0.8)
+    axes[2].set_xticks(range(len(names)))
+    axes[2].set_xticklabels(names, fontsize=8)
+    axes[2].set_ylabel("sum of the input's edge scores / (M(corrupt) - M(clean))")
+    axes[2].set_title("Q3: completeness (1 = exact)", fontsize=10)
+    axes[2].legend(fontsize=8)
+    del steps
+    width = 0.8 / len(seeds)
+    for s_index, seed in enumerate(seeds):
+        axes[3].bar(np.arange(3) + s_index * width, [q4[name][s_index] for name in q4], width, label=f"seed {seed}")
+    axes[3].set_xticks(np.arange(3) + 0.4 - width / 2)
+    axes[3].set_xticklabels(list(q4), fontsize=8)
+    axes[3].axhline(0, color="black", lw=0.8)
+    axes[3].set_ylabel("faithfulness at 3,000 edges, held-out prompts")
+    axes[3].set_title("Q4: circuits of 3,000 edges", fontsize=10)
+    axes[3].legend(fontsize=8)
+    for ax in axes[1:]:
+        ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()

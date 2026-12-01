@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Attribution Patching', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Where the Linear Approximation Breaks', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Edge Attribution Patching', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Attribution Patching', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Where the Linear Approximation Breaks', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Edge Attribution Patching', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'EAP-IG and Faithfulness', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter8_automated_circuits'
