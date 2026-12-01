@@ -516,7 +516,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROPE_SCORE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">query at 5, key at 2:     -0.5877
+query at 105, key at 102: -0.5877
+query at 5, key at 3:     -2.2786   (distance 2 instead of 3)
+no rotation at all:       -0.5261</pre>
 
 </details>
 
@@ -943,7 +946,13 @@ r'''
 Gemma multiplies the token embeddings by $\sqrt{d}$ (for $d = 640$ that's 25.3). Why? The output matrix is tied to the embedding, and its entries must be small enough to give sensible logits (each logit is a dot product with a $d$-dimensional vector). Entries that small make the embeddings tiny next to the rest of the residual stream, so Gemma scales them up when it reads them in. Leave the scale out and the model still runs, but every layer receives a stream that is $\sqrt{d}$ times too small.
 
 One implementation detail matters when we run in bfloat16: Hugging Face first rounds the scale to the weight's dtype, and then multiplies. $\sqrt{640} = 25.298$ is rounded to 25.25 in bfloat16. If you multiply by the float32 scale instead, your bfloat16 numbers differ from theirs.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `ScaledEmbedding`
 
 > ```yaml
@@ -994,7 +1003,13 @@ The model has to do the bookkeeping that no single layer can:
 - **Layer types.** `cfg.layer_types[i]` says whether layer `i` is local or global. Gemma 3's 5:1 pattern is `five_to_one(n_layers)`: layers 0-4 local, layer 5 global, and so on.
 
 The embedding and the output matrix are tied: `lm_head` is a linear layer whose weight *is* the embedding's weight (set up in `__init__`).
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `GemmaForCausalLM`
 
 > ```yaml
@@ -1084,7 +1099,13 @@ The test just ran two checks that tell you the whole model is wired right. It co
 ## Recording the residual stream
 
 To find a bug we need to look *inside* the model, at what each stage produces. We'll record the residual stream at five kinds of place, in order: the (scaled) embedding output `embed`, the output of each layer `layer_0`, `layer_1`, ..., the output of the final norm `final_norm`, and the logits. PyTorch's forward hooks do this without changing the model: `module.register_forward_hook(fn)` calls `fn(module, inputs, output)` after the module runs, and returns a handle you can `.remove()`.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `capture_gemma_trace`
 
 > ```yaml
@@ -1141,7 +1162,13 @@ r'''
 
 `lambda module, inputs, output, i=i: ...` captures the loop variable `i` by value; without `i=i` every hook would write to the last layer's name. Store `output.detach()` in a dict. For a decoder layer `output` is `(x, present)`.
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `compare_gemma_traces`
 
 > ```yaml
@@ -1237,7 +1264,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TINY_TRACE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">stage      shape                rms
+embed      (4, 12, 16)         1.49
+layer_0    (4, 12, 16)         2.06
+layer_1    (4, 12, 16)         2.59
+final_norm (4, 12, 16)         1.19
+logits     (4, 12, 31)         1.91
+
+last-position top-1 token ids: [4, 27, 16, 23]</pre>
 
 </details>
 
@@ -1427,6 +1461,9 @@ print(f"{'control':<22}{'first stage':<13}{'final logit error':>18}")
 for name, result in tiny_controls.items():
     print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.3f}")
 print(f"\nlogits of the intact model have standard deviation {tiny_trace['logits'].std().item():.2f}")
+print(f"\nrelative error at each stage:\n{'control':<22}" + "".join(f"{stage:>11}" for stage in tiny_trace))
+for name, result in tiny_controls.items():
+    print(f"{name:<22}" + "".join(f"{error:>11.2g}" for error in result["errors"].values()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1436,7 +1473,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TINY_CONTROLS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">control               first stage   final logit error
+no embedding scale    embed                     8.534
+no RoPE               layer_0                   2.607
+wrong GQA order       layer_0                   6.708
+no QK-norm            layer_0                   5.808
+no sliding window     layer_0                   5.122
+
+logits of the intact model have standard deviation 1.91</pre>
 
 </details>
 
@@ -1507,7 +1551,7 @@ GEMMA_REVISION = "9b0cfec892e2bc2afd938c98eabe4e4a7b1e0ca1"
 hf_tokenizer = AutoTokenizer.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION)
 hf_gemma = AutoModelForCausalLM.from_pretrained("google/gemma-3-270m", revision=GEMMA_REVISION, dtype=t.float32).eval()
 hf_state = hf_gemma.state_dict()
-print(f"{len(hf_state)} tensors, {sum(v.numel() for v in hf_state.values()) / 1e6:.0f}M parameters")
+print(f"{len(hf_state)} tensors in the state dict, {sum(p.numel() for p in hf_gemma.parameters()) / 1e6:.0f}M parameters")
 for key, value in hf_state.items():
     if ".layers." not in key or ".layers.0." in key:
         print(f"  {key:<56}{tuple(value.shape)}")
@@ -1583,7 +1627,13 @@ r'''
 
 A table of `(old, new)` substring replacements applied in turn does it. Mind the trailing dot in `model.layers.`, and that `model.norm` must not match inside another name.
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `load_gemma3_weights`
 
 > ```yaml
@@ -1636,7 +1686,13 @@ Compare sets: `set(model.state_dict())` minus `{"lm_head.weight"}` on one side, 
 ## Parity: the same logits, at every stage
 
 Now the real check. `gemma3_parity` runs your model and Hugging Face's on the same tokens, records every stage of both, and reports how far apart they are. Hugging Face's trace comes from `utils.capture_hf_trace`, which hooks their model at the same stages (embedding, each layer, final norm, logits) and returns a dict with the same names as yours.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `gemma3_parity`
 
 > ```yaml
@@ -1718,7 +1774,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PARITY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tokens: ['&lt;bos&gt;', 'The', ' capital', ' of', ' France', ' is']
+your model's next token:  ' Paris'
+Hugging Face's next token: ' Paris'
+largest logit difference, over all positions: 2.0e-05   (largest logit: 21.4)
+top-1 agreement over positions: 100%
+largest relative stage error: 9.0e-07</pre>
 
 </details>
 
@@ -1753,6 +1814,10 @@ print(f"your model vs Hugging Face on the passage: relative error at most {max(p
 print(f"\n{'control':<22}{'first stage':<13}{'final logit error':>18}")
 for name, result in real_controls.items():
     print(f"{name:<22}{str(result['first_stage']):<13}{result['final_logit_error']:>18.2f}")
+shown = ["embed", "layer_0", "layer_5", "layer_11", "layer_17", "final_norm", "logits"]
+print(f"\nrelative error at some stages:\n{'':<24}" + "".join(f"{stage:>11}" for stage in shown))
+for name, errors in {"your model": parity_a["stage_errors"]} | {name: result["errors"] for name, result in real_controls.items()}.items():
+    print(f"{name:<24}" + "".join(f"{errors[stage]:>11.2g}" for stage in shown))
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1782,7 +1847,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DIVERGENCE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"></pre>
 
 </details>
 
@@ -1836,7 +1901,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GENERATE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">yours:         ' red, blue and yellow.\n\nThe three primary colours are red, blue and yellow.\n\nThe'
+Hugging Face:  ' red, blue and yellow.\n\nThe three primary colours are red, blue and yellow.\n\nThe'
+tokens in agreement: 20 of 20</pre>
 
 </details>
 
@@ -1904,7 +1971,7 @@ r'''
 
 ```diff
 - prompt_ids = hf_tokenizer("The capital of France is", return_tensors="pt").input_ids
-+ prompt_ids = hf_tokenizer("@@Q1_PROMPT@@", return_tensors="pt").input_ids
++ prompt_ids = hf_tokenizer("My grandmother taught me to bake bread on Sunday mornings in her small kitchen by the sea every week", return_tensors="pt").input_ids
 ```
 
 **What is the largest difference between your logits and Hugging Face's, over all 20 positions?**
@@ -2048,11 +2115,11 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: [main]
 
 quiz = Quiz({
-    "Q1": Interval("@@KEY1@@", points=3),
-    "Q2": Interval("@@KEY2@@", points=4),
-    "Q3": Interval("@@KEY3@@", points=4),
+    "Q1": Interval("c", points=3),
+    "Q2": Interval("d", points=4),
+    "Q3": Interval("c", points=4),
     "Q4": Word("zero", points=4, choices=("larger", "about the same", "smaller but not zero", "zero")),
-    "Q5": Interval("@@KEY5@@", points=5),
+    "Q5": Interval("b", points=5),
 })
 quiz.score(my_answers)
 
@@ -2131,7 +2198,7 @@ def top1_changes(base_logits: Tensor, other_logits: Tensor, last: int = 100) -> 
 
 
 # Q1: a new 20-token prompt, float32
-q1_prompt = "@@Q1_PROMPT@@"
+q1_prompt = "My grandmother taught me to bake bread on Sunday mornings in her small kitchen by the sea every week"
 q1_ids = hf_tokenizer(q1_prompt, return_tensors="pt").input_ids
 assert q1_ids.shape[1] == 20, q1_ids.shape
 q1_error = gemma3_parity(gemma, hf_gemma, q1_ids)["max_logit_error"]
@@ -2241,7 +2308,13 @@ Llama-style decoders (Llama, SmolLM2, Qwen and many others) are the family Gemma
 | layer pattern | 5 local, 1 global | all global |
 
 The remaining differences are numbers: the RoPE base (100,000 in SmolLM2), the norm epsilon, and the attention-score scale, which for Llama is $1/\sqrt{\text{head\_dim}}$ rather than $1/\sqrt{\text{query\_pre\_attn\_scalar}}$.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `llama_like_config`
 
 > ```yaml
@@ -2315,7 +2388,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SMOL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">SmolLM2-135M as a Llama built from your code: largest logit difference 2.4e-05
+next token: ' the' (Hugging Face: ' the')
+Gemma 3's 268M parameters, SmolLM2's 135M</pre>
 
 </details>
 
@@ -2330,7 +2405,13 @@ r'''
 In most language models, many attention heads put a large share of their attention on the **first token**, even when it carries no information (it's often just a beginning-of-text marker). This is the **attention sink**: a place for a head to park attention when it has nothing useful to read. Ran-Milo et al. (2026), [*A Mechanistic Account of Attention Sinks in GPT-2*](https://arxiv.org/abs/2604.14722), trace it in GPT-2 to three interacting components: a learned **query bias**, the **first-layer MLP's** transformation of the positional encoding, and structure in the **key** projection. They report that each component is individually dispensable (a model without it still has sinks). Gemma 3 has no query bias, so this exercise runs on GPT-2 Small, as the paper does, and not on your Gemma.
 
 First we need a measurement. For each layer and head, the **sink strength** is the average attention that positions 1, 2, ... pay to position 0, averaged over texts.
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `sink_matrix`
 
 > ```yaml
@@ -2459,7 +2540,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SINK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">removed                           mean sink, layers 1-11  heads above 0.5 (of 132)
+nothing removed                                    0.582                        88
+MLP 0 output at position 0                         0.571                        86
+query bias                                         0.301                        28
+layer-0 output at position 0                       0.350                        39
+keys at position 0                                 0.195                         2</pre>
 
 </details>
 
@@ -2472,7 +2558,13 @@ r'''
 ## How much memory does a KV cache need?
 
 A KV cache stores two vectors (a key and a value) of size `num_key_value_heads * head_dim` per token per layer. Sharing heads (GQA) shrinks it, and so does local attention, because a local layer never needs more than its window of past tokens (our implementation keeps them all, to stay simple, but a real server drops the rest).
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - implement `kv_cache_bytes`
 
 > ```yaml
@@ -2522,7 +2614,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KV</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">  1000 tokens: Gemma 3 270M    10.4 MiB; with every layer global    17.6 MiB; with 4 KV heads (no GQA)    41.7 MiB
+ 32768 tokens: Gemma 3 270M   103.5 MiB; with every layer global   576.0 MiB; with 4 KV heads (no GQA)   414.0 MiB</pre>
 
 </details>
 

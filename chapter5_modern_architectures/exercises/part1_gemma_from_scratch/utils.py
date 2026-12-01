@@ -42,7 +42,7 @@ def plot_divergence(errors_by_name: dict[str, dict[str, float]], title: str, yla
     ax.axhline(1e-3, color="grey", ls=":", lw=1)
     ax.text(len(stages) - 0.6, 1.3e-3, "divergence tolerance", ha="right", va="bottom", color="grey", fontsize=9)
     ax.set_yscale("log")
-    ax.set_xticks(x, [s.replace("layer_", "L") for s in stages], rotation=0, fontsize=8)
+    ax.set_xticks(x, [s.replace("layer_", "L").replace("final_norm", "final\nnorm") for s in stages], rotation=0, fontsize=8)
     ax.set_xlabel("stage (embed, each layer, final norm, logits)")
     ax.set_ylabel(ylabel + f"\n(exact zero drawn at {FLOOR:.0e})")
     ax.set_title(title)
@@ -64,6 +64,7 @@ def plot_quiz_runs(q1, q2, q3, q4, q5) -> None:
         for i, v in enumerate(values):
             ax.text(i, v, f"{v:.1e}" if v < 0.01 and v > 0 else f"{v:.3g}", ha="center", va="bottom", fontsize=8)
     axes[0].set_yscale("log")
+    axes[0].set_ylim(1e-6, 1e-3)
     axes[0].set_ylabel("largest |difference|")
     axes[2].set_ylabel("positions")
     plt.tight_layout()
