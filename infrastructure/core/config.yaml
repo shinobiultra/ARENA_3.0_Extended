@@ -230,6 +230,9 @@ conversion_map:
   '10.1':
     streamlit_page: 01_[10.1]_Capstone_Research_Sprint
     exercise_dir: part1_capstone_research_sprint
+  '10.2':
+    streamlit_page: 02_[10.2]_Replicate_and_Critique_a_Fresh_Claim
+    exercise_dir: part2_replicate_critique_fresh_claim
   '11.1':
     streamlit_page: 01_[11.1]_PCA_SVD_and_Geometry_Controls
     exercise_dir: part1_pca_svd_geometry_controls
@@ -405,7 +408,7 @@ chapter_names_long:
   7: Chapter 7 - Activation to Language
   8: Chapter 8 - Automated Circuits
   9: Chapter 9 - Alignment Interpretability
-  10: Chapter 10 - Capstone Research Sprint
+  10: Chapter 10 - Research Practice
   11: Chapter 11 - Representation Geometry
   12: Chapter 12 - VLM Interpretability
   13: Chapter 13 - Image-Generation Interpretability
@@ -1228,10 +1231,10 @@ chapters:
       streamlit_description: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending.
       streamlit_description_short: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending
   chapter10_capstone_research_sprint:
-    title: 'Chapter 10: Capstone Research Sprint'
-    short_title: Capstone Research Sprint
-    short_description: Run a small, honest research project end to end, using the methods from the rest of the course.
-    description: Run a small, honest research project end to end, using the methods from the rest of the course.
+    title: 'Chapter 10: Research Practice'
+    short_title: Research Practice
+    short_description: Run a small, honest research project end to end, and replicate and critique a fresh claim, using the methods from the rest of the course.
+    description: Run a small, honest research project end to end, and replicate and critique a fresh claim, using the methods from the rest of the course.
     color: '#CA8A04'
     icon: graduation-cap
     header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
@@ -1244,6 +1247,14 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
       streamlit_description: 'Run a complete pre-registered research sprint on a handwritten-digit MLP: single-unit vs direction patching with random and shuffled-label controls, a one-shot test on held-out pairs, an honest negative result, then plan your own capstone from a menu of projects with templates.'
       streamlit_description_short: 'Run a complete pre-registered research sprint on a handwritten-digit MLP: single-unit vs direction patching with random and shuffled-label controls, a one-shot test on held-out pairs, an honest negative result, then plan your own capstone from a menu of projects with templates'
+    - id: 2_replicate_critique_fresh_claim
+      number: '10.2'
+      title: Replicate and Critique a Fresh Claim
+      exercise_dir: part2_replicate_critique_fresh_claim
+      page_file: 02_[10.2]_Replicate_and_Critique_a_Fresh_Claim.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
+      streamlit_description: Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note.
+      streamlit_description_short: Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note
   chapter11_representation_geometry:
     title: 'Chapter 11: Representation Geometry'
     short_title: Representation Geometry
