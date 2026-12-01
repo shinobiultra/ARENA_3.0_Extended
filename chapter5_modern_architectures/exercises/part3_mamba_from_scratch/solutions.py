@@ -1137,7 +1137,9 @@ if MAIN:
     utils.plot_quiz_runs([
         {"title": "Q1: width-2 convolution", "ylabel": "read error", "bars": {"distance 1": q1_errors[0], "distance 2": q1_errors[1], "distance 4": q1_errors[3]}, "highlight": ["distance 2"]},
         {"title": "Q2: recall at twice the distance", "ylabel": "recall of the digit", "ylim": (0, 0.7), "bars": {"188 tokens": results["intact"][-1], "374 tokens": q2}, "highlight": ["374 tokens"]},
-        {"title": "Q3: one layer's state erased", "ylabel": "recall of the digit", "ylim": (0, 0.7), "bars": {"intact": float(np.mean(q3_intact)), "layer 12 erased": q3, "all layers erased": results["after"][3]}, "highlight": ["layer 12 erased"]},
+        {"title": "Q3: one layer's state erased", "ylabel": "recall of the digit", "ylim": (0, 0.7), "bars": {
+                "intact": float(np.mean(q3_intact)), "layer 12 erased": q3, "all layers erased": results["after"][3],
+            }, "highlight": ["layer 12 erased"]},
         {"title": "Q4: relative delta by class", "ylabel": "delta over the layer average", "bars": q4, "highlight": list(q4)},
         {"title": "Q5: attention, gap 0.5", "ylabel": "mean read error at distance 64", "bars": {"gap 30": 0.0, "gap 0.5": q5}, "highlight": ["gap 0.5"]},
     ])
