@@ -845,7 +845,7 @@ Take a fair coin $Q = (0.5, 0.5)$ and a lopsided one $P = (0.9, 0.1)$. Then $D_{
 $D_{KL}(Q \| P) = 0.51$ nats: **KL is not symmetric**, and the order matters. The first argument says whose probabilities do the weighting. We'll always put the model's final distribution first, so that the lens is
 punished for missing the tokens the model really puts weight on.
 
-Go deeper: 0.7 Foundations Toolkit, Part 1.
+Go deeper: [0.7 Foundations Toolkit, Part 1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
@@ -1781,7 +1781,7 @@ don't matter, the search isn't fooled by the residual stream's growing norm.
 The trap is that GPT-2's states all lean the same way: the cosine between *any two* states is about 0.6. So "the nearest neighbour has cosine 0.9" means much less than it sounds, and the right
 yardstick is a search with random vectors of the same norm. We'll measure all of this below.
 
-Go deeper: 0.7 Foundations Toolkit, Part 3.
+Go deeper: [0.7 Foundations Toolkit, Part 3](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
@@ -2650,7 +2650,7 @@ r'''
 ### How different are 79% and 77%?
 
 Both numbers are rates measured on only 48 countries, so each could easily have been a few points higher or lower on a different list. A **Wilson interval** is the honest error bar for a
-rate like that: the range of true rates that would plausibly produce the number we saw. Go deeper: 0.7 Foundations Toolkit, Part 5.
+rate like that: the range of true rates that would plausibly produce the number we saw. Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
 
 # ! CELL TYPE: code
