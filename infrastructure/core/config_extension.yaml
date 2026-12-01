@@ -933,8 +933,8 @@ chapters:
       exercise_dir: part1_lora_dora
       page_file: 01_[15.1]_LoRA_and_DoRA_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement low-rank updates and direction/magnitude recomposition, verify merge parity and adapter spectra, then vary rank and direction against same-norm and protected-direction controls.
-      streamlit_description_short: Implement low-rank updates and direction/magnitude recomposition, verify merge parity and adapter spectra, then vary rank and direction against same-norm and protected-direction controls
+      streamlit_description: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls.
+      streamlit_description_short: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls
     - id: 2_lora_vs_full_finetuning
       number: '15.2'
       title: LoRA vs Full Fine-Tuning

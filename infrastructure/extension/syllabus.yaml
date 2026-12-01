@@ -819,10 +819,10 @@ chapters:
       - number: "15.1"
         title: LoRA and DoRA from Scratch
         dir: part1_lora_dora
-        description: "Implement low-rank updates and direction/magnitude recomposition, verify merge parity and adapter spectra, then vary rank and direction against same-norm and protected-direction controls."
-        sources: [chapter15_peft_misalignment/exercises/part1_lora_dora_adapter_controls, arena_ext/peft_interpretability.py]
+        description: "Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls."
+        sources: []
         requirements: [peft.lora_from_scratch, peft.dora_from_scratch, peft.adapter_svd_intruder_dimensions]
-        prerequisites: ["1.1"]
+        prerequisites: ["1.1", "0.3"]
       - number: "15.2"
         title: LoRA vs Full Fine-Tuning
         dir: part2_lora_vs_full_finetuning

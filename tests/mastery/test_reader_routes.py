@@ -201,9 +201,8 @@ def test_split_ten_one_leads_to_research_practice_then_the_finale():
     at = app({"section": "10.1", "part": "5"})  # part 4️⃣, the end of stage 10's stop
     text = markdown_text(at)
     after = text.split("Next on the route", 1)[1]
-    assert "[10.2] Replicate and Critique a Fresh Claim" in after  # planned: a plain label
-    assert "?section=10.2" not in after
-    assert 'href="https://learn.arena.education/chapter2_rl/01_intro_rl/"' in after
+    assert "[10.2] Replicate and Critique a Fresh Claim" in after
+    assert "?section=10.2&part=1" in after  # 10.2 is built, so the reader links it
     assert [label for label in expander_labels(at) if label.startswith("📍")] == ["📍 10. Research Practice I"]
     at = app({"section": "10.1", "part": "6"})  # part 5️⃣, the finale
     assert [label for label in expander_labels(at) if label.startswith("📍")] == ["📍 18. Finale"]
