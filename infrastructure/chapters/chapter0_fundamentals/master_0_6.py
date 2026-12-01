@@ -72,7 +72,9 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.2] Intro to Mech Interp. See also [1.3.1] Linear Probes (optional: this section supplies the shuffled-label and random-direction controls that lesson doesn't).
+**Prerequisites:** [1.2] Intro to Mech Interp.
+
+[1.3.1] Linear Probes is a useful companion but not required: this section supplies the shuffled-label and random-direction controls that lesson doesn't.
 '''
 
 # ! CELL TYPE: markdown
