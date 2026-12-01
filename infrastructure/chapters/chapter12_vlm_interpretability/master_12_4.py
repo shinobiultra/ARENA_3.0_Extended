@@ -44,7 +44,7 @@ The executed model here is a small specified attention route, not pretrained wei
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.3] Mini VLM from Scratch and [8.1] Activation Patching Refresher.
+**Prerequisites:** [12.3] Build a Mini VLM on SigLIP and GPT-2 and [8.1] Activation Patching Refresher.
 '''
 
 # ! CELL TYPE: markdown
