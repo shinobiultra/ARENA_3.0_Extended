@@ -379,7 +379,8 @@ def plot_signature(study) -> None:
         ax.scatter(np.linspace(15.2, 16.8, NULL_DRAWS), random_values(study, key, "kl"), s=12, color="#999", label=f"{NULL_DRAWS} same-norm random edits")
         ax.set(title=key.replace("_to_", " → "), xlabel="Transport rank", ylabel="Mean KL to the actual donor (nats)", xticks=RANKS)
         ax = axes[1, column]
-        names = [pair.selected["cca"] if c == "cca" else pair.selected["svcca"] if c == "svcca" else pair.selected["procrustes"] if c == "procrustes" else pair.selected["shuffled_cca"] if c == "shuffled_cca" else f"ridge_{RIDGE}" if c == "ridge" else c for c in conditions]
+        chosen = {"cca": pair.selected["cca"], "svcca": pair.selected["svcca"], "procrustes": pair.selected["procrustes"], "shuffled_cca": pair.selected["shuffled_cca"], "ridge": f"ridge_{RIDGE}"}
+        names = [chosen.get(c, c) for c in conditions]
         values = [pair.conditions[n].name_rate for n in names]
         ax.bar(range(len(values)), values, color=[COLORS.get(c, COLORS["unchanged"]) if c != "native_donor" else COLORS["donor"] for c in conditions])
         ax.scatter(np.linspace(-0.25, 0.25, NULL_DRAWS), random_values(study, key, "name_rate"), s=9, color="#222", label=f"{NULL_DRAWS} same-norm random edits")
@@ -489,11 +490,12 @@ def sentence_states(model_id: str, revision: str, sentences: list[str], layer: i
     return t.cat(pooled).double()
 
 
-def plot_quiz_runs(q1_counts, q2: dict, q3: dict, q4: int, q5: float) -> None:
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: int, q5: float) -> None:
     """One panel per quiz question: the runs that make the key."""
     fig, axes = plt.subplots(1, 5, figsize=(20, 4), constrained_layout=True)
-    axes[0].bar(range(len(q1_counts)), q1_counts, color="#37688c")
-    axes[0].set(title="Q1: correlations above 0.99, 48 examples", xlabel="Noise seed", ylabel="Count (of 16)", ylim=(0, 16))
+    axes[0].bar(range(len(q1)), list(q1.values()), color="#37688c")
+    axes[0].set_xticks(range(len(q1)), list(q1.keys()))
+    axes[0].set(title="Q1: correlations above 0.99 (median of 5 seeds)", ylabel="Count (of 16)", ylim=(0, 16))
     axes[1].bar(range(len(q2)), list(q2.values()), color="#b64e32")
     axes[1].set_xticks(range(len(q2)), list(q2.keys()))
     axes[1].set(title="Q2: rank-16 CCA, other name wins", ylabel="Prompts (of 96)", ylim=(0, 96))

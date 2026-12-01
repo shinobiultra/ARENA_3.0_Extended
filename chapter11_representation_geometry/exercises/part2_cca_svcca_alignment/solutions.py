@@ -151,6 +151,7 @@ if MAIN:
     ]:
         ax.plot(range(1, 4), fit["correlations"], "o--", color=color, alpha=0.6, label=label + ": train")
         ax.plot(range(1, 4), heldout_correlations(new_x, new_view, fit), "s-", color=color, label=label + ": new rows")
+        print(f"{label:24} train {[round(float(c), 2) for c in fit['correlations']]}  new rows {[round(float(c), 2) for c in heldout_correlations(new_x, new_view, fit)]}")
     ax.plot(range(1, 4), rho, "k:", label="Known population correlations")
     ax.axhline(0, color="#777", linewidth=0.7)
     ax.set(
@@ -185,6 +186,9 @@ if MAIN:
                     "new": float(heldout_correlations(new_x, new_y, fitted).mean()),
                 }
             )
+    for width in widths:
+        group = [row for row in noise_results if row["width"] == width]
+        print(f"width {width:2}: mean of first three correlations, training {np.mean([r['train'] for r in group]):.3f}, new rows {np.mean([r['new'] for r in group]):+.3f}")
     fig, ax = plt.subplots(figsize=(9, 4), constrained_layout=True)
     for seed in range(5):
         rows = [row for row in noise_results if row["seed"] == seed]
@@ -371,6 +375,10 @@ if MAIN:
 # %%
 
 if MAIN:
+    for key, pair in study.pairs.items():
+        for method in ("cca_rank16", "svcca_rank16", "shuffled_cca_rank4"):
+            train, final = pair.correlations[method]
+            print(f"{key:8}{method:20} pairs {len(train):2}  training {train[0]:.2f}..{train[-1]:.2f}  final first {final[0]:+.2f} last {final[-1]:+.2f} min {final.min():+.2f}  negative: {int((final < 0).sum())}")
     utils.plot_correlations(study)
 
 # %%
@@ -386,11 +394,18 @@ if MAIN:
     for i in gallery_indices:
         print(f"{i:02d} recipient: {final_rows[i]['prompt']}")
         print(f"   donor:     {final_rows[study.donors['final'][i]]['prompt']}")
+    pair = study.pairs["6_to_10"]
+    for condition in ("baseline", "cca_rank16", "ridge_0.1", "native_donor"):
+        print(f"{condition:12} winners:", [tokenizer.decode(int(pair.conditions[condition].top[i])) for i in gallery_indices])
     utils.plot_gallery(study, tokenizer, "6_to_10", gallery_indices)
 
 # %%
 
 if MAIN:
+    for group_name, group in (("training names", study.seen), ("new names", ~study.seen)):
+        pair = study.pairs["6_to_10"]
+        print(f"{group_name:15}({int(group.sum())} prompts) mean KL:", {c: round(float(pair.conditions[c].kl[group].mean()), 3) for c in ("baseline", "cca_rank16", "ridge_0.1", "shuffled_cca_rank4", "native_donor")},
+              "other name wins:", {c: round(float(pair.conditions[c].name_rate_seen if group_name == "training names" else pair.conditions[c].name_rate_unseen), 3) for c in ("baseline", "cca_rank16", "ridge_0.1", "native_donor")})
     utils.plot_by_name_exposure(study, "6_to_10")
 
 # %%
@@ -403,21 +418,23 @@ if MAIN:
     print("Recipient:", played["rows"][0]["prompt"])
     print("Donor:    ", played["rows"][1]["prompt"])
     for label, logits in played["logits"].items():
-        print(f"{label:17} winner: {tokenizer.decode(int(logits[0].argmax()))!r}")
+        names = [tokenizer.encode(" " + n, add_special_tokens=False)[0] for n in (played["rows"][0]["recipient"], played["rows"][0]["subject"])]
+        probs = logits[0].softmax(-1)
+        print(f"{label:17} winner: {tokenizer.decode(int(logits[0].argmax()))!r:9} P({played['rows'][0]['recipient']}) {float(probs[names[0]]):.3f}  P({played['rows'][0]['subject']}) {float(probs[names[1]]):.3f}")
     utils.plot_play(tokenizer, played, f"Fresh intervention: {play_pair.replace('_to_', ' → ')}, canonical rank {play_rank}")
 
 # %%
 
 if MAIN:
-    key = "6_to_10"
-    selected = study.pairs[key].selected
-    print(f"{'condition':26}{'KL to donor':>13}{'other name wins':>17}{'winner = donor winner':>23}")
-    native_top = study.pairs[key].conditions["native_donor"].top
-    for condition in ["baseline", selected["cca"], selected["svcca"], selected["procrustes"], f"ridge_{utils.RIDGE}", selected["shuffled_cca"], "native_donor"]:
-        c = study.pairs[key].conditions[condition]
-        print(f"{condition:26}{float(c.kl.mean()):>13.3f}{c.name_rate * len(c.kl):>14.0f}/96{int(c.top.eq(native_top).sum()):>20}/96")
-    random_rates = utils.random_values(study, key, "name_rate")
-    print(f"{'16 same-norm random edits':26}{np.mean(utils.random_values(study, key, 'kl')):>13.3f}{np.mean(random_rates) * 96:>12.1f}/96 on average (largest {max(random_rates) * 96:.0f})")
+    for key, pair in study.pairs.items():
+        selected = pair.selected
+        native_top = pair.conditions["native_donor"].top
+        print(f"{key.replace('_to_', ' -> ')}: {'condition':24}{'KL to donor':>12}{'other name wins':>17}{'winner = donor winner':>23}")
+        for condition in ["baseline", "cca_rank4", "cca_rank8", selected["cca"], selected["svcca"], selected["procrustes"], f"ridge_{utils.RIDGE}", selected["shuffled_cca"], "native_donor"]:
+            c = pair.conditions[condition]
+            print(f"        {condition:24}{float(c.kl.mean()):>12.3f}{c.name_rate * len(c.kl):>14.0f}/96{int(c.top.eq(native_top).sum()):>20}/96")
+        random_rates = utils.random_values(study, key, "name_rate")
+        print(f"        {'16 same-norm random edits':24}{np.mean(utils.random_values(study, key, 'kl')):>12.3f}{np.mean(random_rates) * 96:>12.1f}/96 on average (largest {max(random_rates) * 96:.0f})")
 
 # %%
 
@@ -447,7 +464,7 @@ quiz = Quiz({
     "Q2": Interval("c", points=3),
     "Q3": Ranking("C < B < A"),
     "Q4": Interval("b", points=4),
-    "Q5": Interval("c", points=4),
+    "Q5": Interval("b", points=4),
 })
 quiz.score(my_answers)
 
@@ -465,18 +482,30 @@ if MAIN:
     
     started = time.perf_counter()
     # Q1: independent views, 48 training examples, five noise seeds
-    q1_counts = []
-    for seed in range(5):
-        gen = t.Generator().manual_seed(820 + seed)
-        x = t.randn(48, 16, generator=gen, dtype=t.float64)
-        y = t.randn(48, 19, generator=gen, dtype=t.float64)
-        q1_counts.append(int((fit_cca(x, y)["correlations"] > 0.99).sum()))
+    q1_by_size, q1_largest = {}, []
+    for examples in (24, 48):
+        q1_by_size[examples] = []
+        for seed in range(5):
+            gen = t.Generator().manual_seed(820 + seed)
+            x = t.randn(examples, 16, generator=gen, dtype=t.float64)
+            y = t.randn(examples, 19, generator=gen, dtype=t.float64)
+            correlations = fit_cca(x, y)["correlations"]
+            q1_by_size[examples].append(int((correlations > 0.99).sum()))
+            if examples == 48:
+                q1_largest.append(float(correlations[0]))
+    q1_counts = q1_by_size[48]
     q1_value = float(np.median(q1_counts))
-    print(f"Q1: correlations above 0.99 with 48 examples over seeds 0-4: {q1_counts}; median {q1_value:.0f} (Part 2 with 24 examples: 12)")
+    print(f"Q1: correlations above 0.99 over seeds 0-4: with 24 examples {q1_by_size[24]}, with 48 examples {q1_counts}; median {q1_value:.0f}; largest correlation with 48 examples {[round(v, 2) for v in q1_largest]}")
     # Q2: the 4 -> 8 pair, rank-16 CCA
     q2_pair = study.pairs["4_to_8"]
     q2_value = round(q2_pair.conditions["cca_rank16"].name_rate * 96)
-    print(f"Q2: 4 -> 8, rank-16 CCA says the other name on {q2_value}/96 prompts (ridge {round(q2_pair.conditions['ridge_0.1'].name_rate * 96)}, actual donor {round(q2_pair.conditions['native_donor'].name_rate * 96)}, unchanged {round(q2_pair.conditions['baseline'].name_rate * 96)})")
+    print(f"Q2: 4 -> 8 KL to the actual donor: unchanged {float(q2_pair.conditions['baseline'].kl.mean()):.3f}, rank-16 CCA {float(q2_pair.conditions['cca_rank16'].kl.mean()):.3f}")
+    print(
+        f"Q2: 4 -> 8, rank-16 CCA says the other name on {q2_value}/96 prompts "
+        f"(ridge {round(q2_pair.conditions['ridge_0.1'].name_rate * 96)}, "
+        f"actual donor {round(q2_pair.conditions['native_donor'].name_rate * 96)}, "
+        f"unchanged {round(q2_pair.conditions['baseline'].name_rate * 96)})"
+    )
     # Q3: a cap of 64 so rank 64 exists, at 6 -> 10
     pair = study.pairs["6_to_10"]
     final_batches = utils.encode_rows(tokenizer, study.rows["final"])
@@ -498,9 +527,9 @@ if MAIN:
     q5_value = pair.conditions["ridge_0.1"].name_rate_unseen
     print(f"Q5: ridge turns {q5_value * 30:.0f}/30 new-name prompts to the other name (share {q5_value:.3f}); on training names {pair.conditions['ridge_0.1'].name_rate_seen:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
-    utils.plot_quiz_runs(q1_counts, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
+    utils.plot_quiz_runs({f'{n} examples': float(np.median(c)) for n, c in q1_by_size.items()}, {"4 → 8": q2_value, "6 → 10": round(pair.conditions["cca_rank16"].name_rate * 96)}, q3_values, q4_value, q5_value)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [9.5, 29.5, 49.5, 69.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.1, 0.3, 0.5, 0.7]}
+    EDGES = {"Q1": [0.5, 3.5, 7.5, 11.5], "Q2": [19.5, 26.5, 33.5, 49.5], "Q4": [1.5, 2.5, 3.5, 5.5], "Q5": [0.1, 0.3, 0.5, 0.7]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
