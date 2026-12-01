@@ -21,18 +21,6 @@ _PAGE_LINKS = {
             "lesson notebook",
         ),
     },
-    "chapter13_image_generation_interpretability/instructions/pages/02_[13.2]_Denoising-Time_Causal_Patching.md": {
-        "13.2_Denoising-Time_Causal_Patching_exercises.ipynb": (
-            "chapter13_image_generation_interpretability/exercises/part2_denoising_time_causal_patching/13.2_Denoising-Time_Causal_Patching_exercises.ipynb",
-            "55ae5246aae1603bd894f45aad45a065eb70f021fea92816723e6c2113a7b5b0",
-            "lesson notebook",
-        ),
-        "13.2_Denoising-Time_Causal_Patching_solutions.ipynb": (
-            "chapter13_image_generation_interpretability/exercises/part2_denoising_time_causal_patching/13.2_Denoising-Time_Causal_Patching_solutions.ipynb",
-            "a1b585423650db88b140b9ac23b05a3e266da57f0186c62554056a8419c5d897",
-            "lesson notebook",
-        ),
-    },
     "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md": {
         "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
