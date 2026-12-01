@@ -76,7 +76,7 @@ STATIC_EXTENSION_ROOTS = (
     "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure_practice",
 )
 # Extension pages that live inside original chapters.
-EXTENSION_PAGE_MARKERS = ("_[0.6]_", "_[1.6]_")
+EXTENSION_PAGE_MARKERS = ("_[0.6]_", "_[0.7]_", "_[1.6]_")
 
 
 def load_config(path: Path = CONFIG_PATH) -> dict:

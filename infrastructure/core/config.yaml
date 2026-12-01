@@ -116,6 +116,9 @@ conversion_map:
   '0.6':
     streamlit_page: 06_[0.6]_How_to_Know_When_an_Interpretability_Result_Is_Fake_Practice
     exercise_dir: part6_fake_interpretability_results_practice
+  '0.7':
+    streamlit_page: 07_[0.7]_Foundations_Toolkit
+    exercise_dir: part7_foundations_toolkit
   '1.6':
     streamlit_page: 40_[1.6]_Local_Frontier_ML_Infrastructure_Practice
     exercise_dir: part6_frontier_ml_infrastructure_practice
@@ -496,6 +499,14 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-00.png
       streamlit_description: Implement the complete existing leakage, cherry-picking, probe-overfit and random-direction audit curriculum, preserving separate baselines, historical panels and changed-condition practice. All original source cells remain intact. Controlled generated examples do not establish real-model mechanisms or fresh scientific or learner acceptance.
       streamlit_description_short: Implement the complete existing leakage, cherry-picking, probe-overfit and random-direction audit curriculum, preserving separate baselines, historical panels and changed-condition practice
+    - id: 2_foundations_toolkit
+      number: '0.7'
+      title: Foundations Toolkit
+      exercise_dir: part7_foundations_toolkit
+      page_file: 07_[0.7]_Foundations_Toolkit.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-00.png
+      streamlit_description: 'Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail.'
+      streamlit_description_short: 'Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail'
   chapter1_transformer_interp:
     title: 'Chapter 1: Transformer Interpretability'
     short_title: Interpretability

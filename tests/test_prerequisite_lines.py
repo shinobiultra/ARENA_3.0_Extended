@@ -26,8 +26,8 @@ def opening(number: str) -> str:
 
 
 def test_every_extension_section_is_checked():
-    assert len(EXTENSION) == 86
-    assert {"0.6", "1.6", "5.1", "18.2"} <= set(EXTENSION)
+    assert len(EXTENSION) == 87
+    assert {"0.6", "0.7", "1.6", "5.1", "18.2"} <= set(EXTENSION)
 
 
 @pytest.mark.parametrize("number", EXTENSION)

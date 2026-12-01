@@ -31,6 +31,15 @@ chapters:
           subspace activation-patching illusion (Makelov et al. 2023) reproduced on a toy model with a dormant direction;
           (4) a checklist the rest of the course uses. Signature: a figure where a convincing-looking result collapses
           against its proper null.
+      - number: "0.7"
+        page_prefix: "07"
+        title: Foundations Toolkit
+        dir: part7_foundations_toolkit
+        sources: [prototypes/foundations-234 on branch prototype/foundations-234]
+        requirements: []
+        prerequisites: ["0.0", "0.1"]
+        status: written
+        description: "Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail."
 
   chapter1_transformer_interp:
     number: 1
@@ -1078,7 +1087,7 @@ route:
       - {section: "0.4", core: true}
       - {section: "0.5.1"}
       - {section: "0.5.2"}
-      - {planned: "0.7", title: Foundations Toolkit, days: 1}
+      - {section: "0.7"}
   - stage: Transformers
     stops:
       - {section: "1.1", core: true}

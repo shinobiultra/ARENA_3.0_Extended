@@ -19,7 +19,7 @@ CONFIG = yaml.safe_load(
 EXTENSION = [
     s
     for s in CONFIG["conversion_map"]
-    if int(s.split(".")[0]) >= build.FIRST_EXTENSION_CHAPTER or s in ("0.6", "1.6")
+    if int(s.split(".")[0]) >= build.FIRST_EXTENSION_CHAPTER or s in ("0.6", "0.7", "1.6")
 ]
 COLAB_MARKERS = ("colab.research.google.com", "google.colab", "IN_COLAB")
 
