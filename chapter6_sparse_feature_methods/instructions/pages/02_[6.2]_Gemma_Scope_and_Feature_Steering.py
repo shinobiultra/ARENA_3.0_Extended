@@ -12,9 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Feature steering study', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Dictionary deep dive', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Load and Check', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Find and Test a Feature', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What Does It Write?', 'icon': '3-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Steer, Ablate, Side Effects', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Base vs Chat', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'
 chapter_name_long = 'Chapter 6 - Sparse Feature Methods'
