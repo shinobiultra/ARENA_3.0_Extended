@@ -630,6 +630,14 @@ if MAIN:
         })
     decoding = pd.DataFrame(rows).round(3)
     display(decoding)
+    for family, points in sweep.items():
+        layer = utils.LAYERS[family]
+        p95 = float(np.quantile(points[layer]["order_null"], 0.95))
+        stops = max(p["boundary"] for p in points if p["desired"]["full_donor"] > 0.05)
+        best = utils.best_layer(points)
+        print(f"{family}: lowest R² over all layers {min(p['r2'] for p in points):.2f}; order score at layer {layer} {points[layer]['order_agreement']:.2f} against a 95th percentile of {p95:.2f}; "
+              f"last layer where the full donor still works on development prompts: {stops}; "
+              f"paper's edit on development prompts at layer {best}: {points[best]['desired']['author_raw_mean_ablated']:.3f}, at layer {layer}: {points[layer]['desired']['author_raw_mean_ablated']:.3f}")
 
 # %%
 
@@ -716,8 +724,8 @@ if MAIN:
         ax.bar(np.arange(4) + (offset - 0.5) * width, [float(scores[key]["trust"]) for key in lie], width, label=label, color=color)
     ax.axhline(random_trust, color="black", linestyle=":", label="a random picture of the noise")
     ax.set_xticks(range(4), ["PCA"] + [f"t-SNE, perplexity {p}" for p in (5, 30, 100)])
-    ax.set(ylabel="Trustworthiness (k=5)", ylim=(0, 1.05), title="The same score on the same axes: noise against structure")
-    ax.legend(fontsize=9, loc="lower right")
+    ax.set(ylabel="Trustworthiness (k=5)", ylim=(0, 1.3), title="The same score on the same axes: noise against structure")
+    ax.legend(fontsize=9, loc="upper left")
     plt.show()
     print({str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in lie.items()})
     print("three clusters:", {str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in structured.items()})
@@ -730,6 +738,8 @@ if MAIN:
     assert len(projection_records) == 120, "every family, control, reducer, setting and seed is kept"
     utils.plot_projection_sweep(projection_records)
     frame = pd.DataFrame(projection_records)
+    umap_weekday = frame[frame.family.eq("weekday") & frame.reducer.eq("umap") & frame.control.eq("real")]
+    print(f"weekday UMAP identity accuracy over 15 fits: {umap_weekday.knn_accuracy.min():.2f} to {umap_weekday.knn_accuracy.max():.2f}; aligned error over all fits: {frame.aligned_error.min():.2f} to {frame.aligned_error.max():.2f}")
     display(frame.groupby(["family", "reducer", "control"])[["knn_accuracy", "shuffled_label_accuracy", "trustworthiness", "continuity"]].mean().round(3))
 
 # %%
@@ -807,7 +817,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz({
     "Q1": Interval("c", points=2),
     "Q2": Interval("b", points=2),
-    "Q3": Interval("c", points=4),
+    "Q3": Interval("d", points=4),
     "Q4": Ranking("A < B < C"),
     "Q5": Interval("c", points=5),
 })
@@ -832,7 +842,7 @@ if MAIN:
     toy_player = replace_coordinates(residual[:1] + 19 * rotation[:, 2], toy_mean, toy_basis, toy_weights, toy_bias, t.stack((phase.cos(), phase.sin())))
     q1_logits = calendar_logits(toy_player)[0]
     q1_value = float(q1_logits.argmax())
-    print(f"Q1: at 155 degrees the exact model answers class {int(q1_value)} ({['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][int(q1_value)]})")
+    print(f"Q1: at 155 degrees the exact model answers class {int(q1_value)} ({['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][int(q1_value)]}); logits {[round(float(v), 2) for v in q1_logits]}")
     # Q2: the same seven points in a different order
     q2_orders = {"every other day": [0, 2, 4, 6, 1, 3, 5], "every third day": [0, 3, 6, 2, 5, 1, 4]}
     q2_values = {name: float(cyclic_distance_agreement(calendar[order])) for name, order in q2_orders.items()}
@@ -856,9 +866,16 @@ if MAIN:
         return {name: intervention_success(edits[name], pairs, run)["desired"] for name in conditions}
     
     q4_values = dict(zip("ABC", shifted_rates("weekday", 3, ("pure_coordinate", "author_raw_mean_ablated", "full_donor")).values()))
-    print("Q4: weekday shift +3, requested-answer share:", {k: round(v, 3) for k, v in q4_values.items()}, "(shift +2 in Part 4: pure, paper's, donor =", [round(float(planned.loc[("weekday", c), "desired"]), 3) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")], ")")
-    q5_value = shifted_rates("month", 6, ("author_raw_mean_ablated",))["author_raw_mean_ablated"]
-    print(f"Q5: month shift +6, the paper's plane plus mean: {q5_value:.3f} (shift +2 in Part 4: {float(planned.loc[('month', 'author_raw_mean_ablated'), 'desired']):.3f})")
+    print(
+        "Q4: weekday shift +3, requested-answer share:",
+        {k: round(v, 3) for k, v in q4_values.items()},
+        "(shift +2 in Part 4: pure, paper's, donor =",
+        [round(float(planned.loc[("weekday", c), "desired"]), 3) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")],
+        ")",
+    )
+    q5_all = shifted_rates("month", 6, ("pure_coordinate", "author_raw_mean_ablated", "full_donor"))
+    q5_value = q5_all["author_raw_mean_ablated"]
+    print("Q5: month shift +6:", {k: round(v, 3) for k, v in q5_all.items()}, f"(the paper's plane plus mean at shift +2 in Part 4: {float(planned.loc[('month', 'author_raw_mean_ablated'), 'desired']):.3f})")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     utils.plot_quiz_runs(
         q1=q1_logits.numpy(), q2={"chronological": 1.0, **q2_values}, q3={"perplexity 2 (median)": q3_value, **{f"perplexity {p}": float(lie[p]["trust"]) for p in (5, 30, 100)}},
@@ -866,7 +883,7 @@ if MAIN:
         q5={"shift +2": float(planned.loc[("month", "author_raw_mean_ablated"), "desired"]), "shift +6": q5_value},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [1.5, 2.5, 3.5, 4.5], "Q2": [-0.75, -0.25, 0.25, 0.75], "Q3": [0.6, 0.7, 0.8, 0.9], "Q5": [0.1, 0.3, 0.5, 0.7]}
+    EDGES = {"Q1": [1.5, 2.5, 3.5, 4.5], "Q2": [-0.75, -0.25, 0.25, 0.75], "Q3": [0.5, 0.6, 0.7, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
