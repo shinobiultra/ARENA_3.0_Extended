@@ -6,6 +6,7 @@ import importlib.util
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch as t
 
@@ -13,7 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 CHAPTER = 'chapter0_fundamentals'
 PART = 'part7_foundations_toolkit'
 MASTER = 'master_0_7.py'
-METHODS = ('kl_divergence', 'pca_svd', 'effective_rank', 'conditional_neighbour_probs', 'fuzzy_memberships')
+METHODS = ('kl_divergence', 'pca_svd', 'effective_rank', 'conditional_neighbour_probs', 'fuzzy_memberships', 'ridge_fit',
+           'bootstrap_ci', 'permutation_p_value')
+
+
+@pytest.fixture(autouse=True)
+def float64_default():
+    """The lesson notebook runs with float64 as the default dtype; so do its methods here."""
+    previous = t.get_default_dtype()
+    t.set_default_dtype(t.float64)
+    yield
+    t.set_default_dtype(previous)
 
 
 def load(name):
@@ -39,7 +50,7 @@ def compile_method(name, old=None, new=None):
     if old is not None:
         assert old in source, f'{old!r} not found in {name}; update this wrong variant'
         source = source.replace(old, new)
-    namespace = {'t': t, 'math': math, 'utils': section_utils}
+    namespace = {'t': t, 'np': np, 'math': math, 'utils': section_utils}
     exec(compile('from __future__ import annotations\n' + source, MASTER, 'exec'), namespace)
     return namespace[name]
 
@@ -84,6 +95,19 @@ WRONG = {
                                              'test_fuzzy_memberships'),
     'UMAP without the fuzzy union': ('fuzzy_memberships', 'return directed + directed.T - directed * directed.T',
                                      'return directed', 'test_fuzzy_memberships'),
+    'penalised intercept': ('ridge_fit', '''x_mean, y_mean = (X.mean(0), y.mean())
+    X_c = X - x_mean
+    w = t.linalg.solve(X_c.T @ X_c + lam * t.eye(X.shape[1]), X_c.T @ (y - y_mean))
+    return (w, y_mean - x_mean @ w)''', '''A = t.cat([X, t.ones(len(X), 1)], dim=1)
+    beta = t.linalg.solve(A.T @ A + lam * t.eye(A.shape[1]), A.T @ y)
+    return (beta[:-1], beta[-1])''', 'test_ridge_fit'),
+    'bootstrap without replacement': ('bootstrap_ci', 'idx = rng.integers(0, len(x), size=(n_boot, len(x)))',
+                                      'idx = np.stack([rng.permutation(len(x)) for _ in range(n_boot)])', 'test_bootstrap_ci'),
+    'bootstrap interval with alpha in each tail': ('bootstrap_ci', 'alpha / 2', 'alpha', 'test_bootstrap_ci'),
+    'permutation p without the +1': ('permutation_p_value', 'return (1 + at_least_as_extreme) / (n_perm + 1)',
+                                     'return at_least_as_extreme / n_perm', 'test_permutation_p_value'),
+    'one-sided permutation p': ('permutation_p_value', 'abs(stat(shuffled[:len(x)], shuffled[len(x):])) >= observed',
+                                'stat(shuffled[:len(x)], shuffled[len(x):]) >= observed', 'test_permutation_p_value'),
 }
 
 
