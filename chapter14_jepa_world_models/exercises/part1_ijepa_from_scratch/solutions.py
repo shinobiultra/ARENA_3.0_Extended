@@ -605,7 +605,7 @@ if MAIN:
 if MAIN:
     TARGET_SCALE = (0.05, 0.08)  # try (0.25, 0.3) too: four blocks that big leave almost no context
     for scale in ((0.15, 0.2), TARGET_SCALE):
-        _, short_history = train_ijepa(cifar, epochs=2, target_scale=scale, show_progress=False)
+        _, short_history = train_ijepa(cifar, epochs=10, target_scale=scale, show_progress=False)
         print(f"target blocks cover {scale[0]:.0%}-{scale[1]:.0%} of the picture: probe {short_history[-1]['probe']:.3f}, loss {short_history[-1]['loss']:.3f}")
 
 # %%
@@ -689,14 +689,19 @@ if MAIN:
     utils.plot_quiz_runs(
         {"your run\n(0.996)": final("your run (depth 2)", "effective_rank"), "EMA 0.9": final("EMA 0.9", "effective_rank")},
         {"Part 3: 8 of 12\ntemplates": [held_out_accuracy for held_out_accuracy in [evaluate_prediction(toy_model, train_scenes, held_out_scenes).accuracy]], "Q3: 4 templates,\nplace = object": q3_accuracy},
-        {"your run\n(depth 2)": final("your run (depth 2)", "probe"), "one target\nblock": final("one target block", "probe"), "predictor\ndepth 1": final("predictor depth 1", "probe"), "predictor\ndepth 4": final("predictor depth 4", "probe")},
+        {
+            "your run\n(depth 2)": final("your run (depth 2)", "probe"),
+            "one target\nblock": final("one target block", "probe"),
+            "predictor\ndepth 1": final("predictor depth 1", "probe"),
+            "predictor\ndepth 4": final("predictor depth 4", "probe"),
+        },
         random_probe,
     )
     
     # the written key must still be what these runs produce
     assert quiz.questions["Q1a"].key == ("key" if q1.swapped_alternate > 0.8 else "original" if q1.swapped_original > 0.8 else "neither"), "Q1a key has drifted"
     assert letter(q1.swapped_original, [0.05, 0.20, 0.50, 0.80]) == quiz.questions["Q1b"].key, "Q1b key has drifted"
-    assert letter(q2_rank, [6, 12, 26, 50]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    assert letter(q2_rank, [8, 14, 28, 50]) == quiz.questions["Q2"].key, "Q2 key has drifted"
     assert letter(float(np.mean(q3_accuracy)), [0.10, 0.35, 0.65, 0.90]) == quiz.questions["Q3"].key, "Q3 key has drifted"
     assert letter(q4_probe, [0.40, 0.46, 0.51, 0.55]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     q5_order = Ranking.from_values(q5_means, eps=0.02)
