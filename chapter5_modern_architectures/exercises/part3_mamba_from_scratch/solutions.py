@@ -1078,7 +1078,7 @@ if MAIN:
         "Q1": Interval("b", points=3),
         "Q2": Interval("d", points=4),
         "Q3": Interval("d", points=4),
-        "Q4": Ranking("DIGIT < PUNCT = CONTENT < SPACE"),
+        "Q4": Ranking("DIGIT < CONTENT = PUNCT < SPACE"),
         "Q5": Interval("d", points=5),
     })
     quiz.score(my_answers)
@@ -1147,8 +1147,11 @@ if MAIN:
     EDGES = {"Q1": [1.5, 2.5, 4.5, 8.5], "Q2": [0.12, 0.22, 0.30, 0.40], "Q3": [0.12, 0.22, 0.30, 0.43], "Q5": [0.1, 0.5, 0.9, 0.99]}
     measured = {"Q1": q1, "Q2": q2, "Q3": q3, "Q5": q5}
     for name, value in measured.items():
-        print(name, interval_of(value, EDGES[name]), quiz.questions[name].key, value)
-    print("Q4", Ranking.from_values(q4, eps=0.05).key_text, "key:", quiz.questions["Q4"].key_text)
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
+    q4_key = Ranking.from_values(q4, eps=0.05).key_text
+    assert quiz.questions["Q4"].key_text == q4_key, f"Q4: the key says {quiz.questions['Q4'].key_text}, but the runs give {q4_key}"
+    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q4:", q4_key)
 
 # %%
 

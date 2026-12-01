@@ -120,7 +120,7 @@ def plot_class_deltas(relative: dict[str, float], null_low: float, null_high: fl
     for i, n in enumerate(names):
         ax.text(i, relative[n], f"{relative[n]:.2f}", ha="center", va="bottom", fontsize=9)
     ax.set_ylabel("Δ relative to the layer's average (mean over 24 layers)")
-    ax.set_title("What Δ does per token in Mamba-130M: spaces are written hard, digits are held")
+    ax.set_title("What Δ does per token in Mamba-130M: spaces get the largest step, digits the smallest")
     ax.legend(frameon=False, fontsize=8, loc="upper left")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
@@ -173,7 +173,7 @@ def plot_signature(analytic, recall: dict, chance: float, n_prompts: int) -> plt
     right.set_ylim(0, max(0.7, float(np.max(recall["intact"])) + 0.1))
     right.set_xlabel("distance from the pair to the question (tokens)")
     right.set_ylabel("recall: the digit is the top-ranked digit")
-    right.set_title("B. The real Mamba-130M recalls a digit, and the state is where it lives")
+    right.set_title("B. The real Mamba-130M recalls a digit, and erasing its state removes the recall")
     right.legend(frameon=False, fontsize=8, loc="upper right")
     right.grid(alpha=0.2)
     plt.show()
