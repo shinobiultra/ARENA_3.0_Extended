@@ -49,10 +49,11 @@ r'''
 
 r'''
 Take two Stable Diffusion runs from the same seed: one draws a red square, the other a blue one. Copy the red run's latent into the centre of the blue run, once, at one step of the denoising, and let the blue run finish.
-Do that at each of the 19 steps and the answer to "when is the colour decided?" is not a single step. A patch at the very first step does almost nothing (CLIP-measured recovery XX_SD_FIRST), and from step 2 on it recovers about XX_SD_PLATEAU of the red, all the way to the end.
-On a small model that we plant a concept in, we get the opposite: the patch works at exactly one place and one call, and anywhere else it recovers XX_TOY_ELSE.
+Do that at each of the 19 steps and the answer to "when is the colour decided?" is not a single step.
+A patch at the first step does little (CLIP-measured recovery 0.12 on average), and from about step 5 on it recovers about half (0.45 for colour swaps, 0.64 for shape swaps, averaged over steps 2 to 19) of the donor's colour or shape, all the way to the end.
+On a small model that we plant a concept in, we get the opposite: the patch works at one call, the last, and at every call before it recovers 0.01 or less.
 So when does a diffusion model decide what will appear in a part of the image? That depends on what you patch, and the disagreement between the three models we study is the lesson.
-We'll write activation patching for a denoising loop, check it on a toy whose answer we planted (recovery XX_TOY_BEST at the planted site), run it on a diffusion model we train where nothing is planted, and then patch Stable Diffusion 1.5's latents and UNet blocks at every step, with controls that should fail.
+We'll write activation patching for a denoising loop, check it on a toy whose answer we planted (recovery 0.98 at the planted site), run it on a diffusion model we train where nothing is planted, and then patch Stable Diffusion 1.5's latents and UNet blocks at every step, with controls that should fail.
 In this section you will:
 
 - cache and patch activations through a denoising trajectory on a toy where the answer is planted;
@@ -67,7 +68,7 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [13.1] Diffusion Models and Cross-Attention Attribution and [1.4.1] Intro to Mechanistic Interpretability: TransformerLens & induction circuits.
+**Prerequisites:** [13.1] Diffusion Models and Cross-Attention Attribution and [1.4.1] Indirect Object Identification.
 '''
 
 
@@ -76,7 +77,7 @@ r'''
 # ! TAGS: []
 
 r'''
-If activation patching is new, [1.4.1](../../../chapter1_transformer_interp/exercises/part41_intro_to_mech_interp/1.4.1_Intro_to_Mech_Interp_exercises.ipynb) builds it for a transformer: run a clean and a corrupt prompt, copy one activation from the clean run into the corrupt one, and see how much of the clean answer comes back.
+If activation patching is new, [1.4.1](../../../chapter1_transformer_interp/exercises/part41_indirect_object_identification/1.4.1_Indirect_Object_Identification_exercises.ipynb) builds it for a transformer: run a clean and a corrupt prompt, copy one activation from the clean run into the corrupt one, and see how much of the clean answer comes back.
 Here the "layers" are a diffusion model's blocks and there is a second coordinate, the denoising step, so every patch has a place *and* a time.
 
 **Activation patching in one paragraph.** A patch copies one activation from a *donor* run into a *recipient* run, and we measure whether the recipient's output moves toward the donor's. Recovery 0 means no movement, 1 means all the way.
@@ -153,7 +154,7 @@ r'''
 ## Setup code
 
 Part 1 and the tests run on a CPU in seconds, and the two toy models train in a few seconds on either device.
-Part 3 and the quiz run Stable Diffusion 1.5 about 1,500 times and need a CUDA GPU: a full run took about XX_MINUTES minutes on an NVIDIA RTX 5090 Laptop GPU with a peak of XX_PEAK GiB, so a GPU with 6 GB should do.
+Part 3 and the quiz run Stable Diffusion 1.5 about 1,500 times and need a CUDA GPU: a full run took about 10 minutes on an NVIDIA RTX 5090 Laptop GPU with a peak of 3.4 GiB, so a GPU with 6 GB should do.
 The first run downloads Stable Diffusion 1.5 (about 2.2 GB in fp16) and CLIP ViT-B/32 (about 0.6 GB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -250,7 +251,7 @@ print(f"loss at the start {np.mean(losses[:25]):.3f}, at the end {np.mean(losses
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">loss at the start 0.592, at the end 0.0149</pre>
 
 </details>
 '''
@@ -263,7 +264,8 @@ r'''
 r'''
 ## Caching and patching
 
-To patch we need two things, an **activation cache** (what did the donor's run compute, at each layer and each call?) and a **hook** that overwrites part of an activation during the recipient's run. A cached activation needs *two* coordinates, the layer and the denoising call: the same layer computes something different at call 8 and at call 1.
+To patch we need two things, an **activation cache** (what did the donor's run compute, at each layer and each call?) and a **hook** that overwrites part of an activation during the recipient's run.
+A cached activation needs *two* coordinates, the layer and the denoising call: the same layer computes something different at call 8 and at call 1.
 '''
 
 
@@ -281,7 +283,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `register_activation_cache(model, cache)`. It puts one forward hook on every layer in `model.layer_names` (the layer module is `model.patch_layer(name)`), and each time the layer runs, the hook stores a detached copy of its output in `cache.values[(cache.step, name)]`. `cache.step` is set by the denoising loop before each call. Return the list of hook handles so they can be removed.
+Implement `register_activation_cache(model, cache)`.
+It puts one forward hook on every layer in `model.layer_names` (the layer module is `model.patch_layer(name)`), and each time the layer runs, the hook stores a detached copy of its output in `cache.values[(cache.step, name)]`.
+`cache.step` is set by the denoising loop before each call. Return the list of hook handles so they can be removed.
 
 <details><summary>Hint</summary>
 
@@ -338,7 +342,9 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `make_activation_replacement_hook(donor, channels, mask)`, which returns a forward hook. The hook replaces the chosen `channels` (all channels if `channels` is None) of the layer's output with the donor's, but only where `mask` is True (`mask` is [batch, H, W], or [H, W] for every image). Everything else, and the donor itself, must stay exactly as it was: return a new tensor.
+Implement `make_activation_replacement_hook(donor, channels, mask)`, which returns a forward hook.
+The hook replaces the chosen `channels` (all channels if `channels` is None) of the layer's output with the donor's, but only where `mask` is True (`mask` is [batch, H, W], or [H, W] for every image).
+Everything else, and the donor itself, must stay exactly as it was: return a new tensor.
 
 <details><summary>Hint</summary>
 
@@ -392,7 +398,8 @@ if MAIN:
 r'''
 ## The denoising loop with one intervention
 
-Each call, the model predicts the clean image from the current noisy one, and the **deterministic** update (DDIM, from 13.1) moves to the next, less noisy state: from the prediction $\hat x_0$ we get $\hat\epsilon = (x_k - \sqrt{\bar\alpha_k}\hat x_0)/\sqrt{1-\bar\alpha_k}$ and then $x_{k-1} = \sqrt{\bar\alpha_{k-1}}\hat x_0 + \sqrt{1-\bar\alpha_{k-1}}\hat\epsilon$. At the last call we simply return $\hat x_0$.
+Each call, the model predicts the clean image from the current noisy one, and the **deterministic** update (DDIM, from 13.1) moves to the next, less noisy state: from the prediction $\hat x_0$ we get $\hat\epsilon = (x_k - \sqrt{\bar\alpha_k}\hat x_0)/\sqrt{1-\bar\alpha_k}$ and then $x_{k-1} = \sqrt{\bar\alpha_{k-1}}\hat x_0 + \sqrt{1-\bar\alpha_{k-1}}\hat\epsilon$.
+At the last call we simply return $\hat x_0$.
 Determinism matters here: the clean, corrupt and patched runs start from the same noise and must differ only in the label or the patch.
 '''
 
@@ -411,7 +418,11 @@ r'''
 > You should spend up to 30 minutes on this exercise.
 > ```
 
-Implement `denoise_trajectory(model, labels, noise, schedule, *, cache=None, patch=None)`. Loop over calls 8, 7, ..., 1: call `model(x, steps, labels)` with `steps` filled with the call number (clamp the prediction to [-1, 1]), then apply the update above (at call 1 return the prediction). If `cache` is given, register your cache hooks first, set `cache.step` before each call, and remove the hooks at the end. If `patch` (an `ActivationPatch`) is given, install a replacement hook on `model.patch_layer(patch.layer)` for the call `patch.step` only, and remove it right after that call. Return the final image, clamped. Put `@t.inference_mode()` above the function so no gradients are stored.
+Implement `denoise_trajectory(model, labels, noise, schedule, *, cache=None, patch=None)`.
+Loop over calls 8, 7, ..., 1: call `model(x, steps, labels)` with `steps` filled with the call number (clamp the prediction to [-1, 1]), then apply the update above (at call 1 return the prediction).
+If `cache` is given, register your cache hooks first, set `cache.step` before each call, and remove the hooks at the end.
+If `patch` (an `ActivationPatch`) is given, install a replacement hook on `model.patch_layer(patch.layer)` for the call `patch.step` only, and remove it right after that call. Return the final image, clamped.
+Put `@t.inference_mode()` above the function so no gradients are stored.
 
 <details><summary>Hint</summary>
 
@@ -479,7 +490,8 @@ if MAIN:
 r'''
 ## Measuring recovery
 
-Our donor is a run with the **clean** label (say a red square at the top left), our recipient a run with the **corrupt** label (a blue circle at the bottom right), both from the same noise. We patch the clean run's activation into the corrupt run *inside the clean object's region*, and ask how much of the clean object's pixels come back there.
+Our donor is a run with the **clean** label (say a red square at the top left), our recipient a run with the **corrupt** label (a blue circle at the bottom right), both from the same noise.
+We patch the clean run's activation into the corrupt run *inside the clean object's region*, and ask how much of the clean object's pixels come back there.
 Calibrate it like 1.4.1 does: recovery 0 is the unpatched corrupt run, 1 is the clean image, measured by squared error inside the region. We also report the RMS change outside the region, because a patch that rewrites the whole image is not localised.
 '''
 
@@ -498,7 +510,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `regional_causal_metric(clean, corrupt, patched, mask)` for batches of images [batch, 3, H, W] and masks [batch, H, W]. For each image return `recovery = (E_corrupt - E_patched) / E_corrupt`, where `E_x` is the sum of squared differences between `x` and `clean` inside the mask, and `outside_change`, the RMS difference between `patched` and `corrupt` over the pixels outside the mask. Return the two as tensors of shape [batch].
+Implement `regional_causal_metric(clean, corrupt, patched, mask)` for batches of images [batch, 3, H, W] and masks [batch, H, W].
+For each image return `recovery = (E_corrupt - E_patched) / E_corrupt`, where `E_x` is the sum of squared differences between `x` and `clean` inside the mask, and `outside_change`, the RMS difference between `patched` and `corrupt` over the pixels outside the mask.
+Return the two as tensors of shape [batch].
 
 <details><summary>Hint</summary>
 
@@ -571,7 +585,8 @@ r'''
     > ```
 
     Implement `causal_patch_sweep(model, clean_labels, corrupt_labels, noise, schedule)`. Cache the clean run, get the corrupt run, and for every layer in `model.layer_names` and every call 1 to 8 patch the clean activation (all channels, inside the clean object's mask) into the corrupt run and record the per-image recovery and outside change.
-Return a dict with `"recovery"` and `"outside"` of shape [layers, 8, batch], `"best"` as `(layer, call)` with the highest *mean* recovery, and `"controls"`, a dict of per-image recoveries named `unpatched`, `wrong_region` (the mask rolled by half the image), `wrong_time` (best layer at call 9 minus the best call), `shuffled_donor` (donor cache from `clean_labels.roll(1, 0)`) and `pixel_copy`. Compute the controls at the best place only after the whole sweep.
+Return a dict with `"recovery"` and `"outside"` of shape [layers, 8, batch], `"best"` as `(layer, call)` with the highest *mean* recovery, and `"controls"`, a dict of per-image recoveries named `unpatched`, `wrong_region` (the mask rolled by half the image), `wrong_time` (best layer at call 9 minus the best call), `shuffled_donor` (donor cache from `clean_labels.roll(1, 0)`) and `pixel_copy`.
+Compute the controls at the best place only after the whole sweep.
 
     <details><summary>Hint</summary>
 
@@ -644,7 +659,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the model denoises in eight calls, from call 8 (noisiest) to call 1 (the final answer). Patch the planted concept site from the clean run into the corrupt run at one call. Is it decided early (call 8), in the middle, or late (call 1)? And roughly how much of the clean object comes back there: 10%, 50% or 90%?
+**Make a prediction first:** the model denoises in eight calls, from call 8 (noisiest) to call 1 (the final answer). Patch the planted concept site from the clean run into the corrupt run at one call.
+Is it decided early (call 8), in the middle, or late (call 1)? And roughly how much of the clean object comes back there: 10%, 50% or 90%?
 '''
 
 
@@ -680,7 +696,9 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">best place: layer 'concept', call 1: mean recovery 0.983, outside change 0.059
+mean recovery at every other (layer, call) combined: 0.066; calls 2 to 8 at 'concept': 0.010
+controls (mean over pairs): {'unpatched': 0.0, 'wrong_region': 0.0, 'wrong_time': 0.001, 'shuffled_donor': -0.038, 'pixel_copy': 1.0}</pre>
 
 </details>
 '''
@@ -693,7 +711,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-XX_HELP1
+The heat map is dark everywhere except the last call (call 1). At `concept` the patch recovers 0.98 at call 1, and the blocks after it (`middle`, `late`) about 0.95. Patching `latent` or `early`, before the concept is written, recovers about 0.2, and at calls 2 to 8 `concept` recovers 0.01 or less.
+The bars are the controls at `concept`, call 1: a patch in the wrong region recovers 0.00, the same layer at the mirror call (call 8) 0.00, and a donor with the wrong labels -0.04 (its bootstrap interval spans 0).
+The unpatched run is 0 and a pixel copy of the clean region is 1 by definition. The patch changes the pixels outside the region by only 0.058 RMS.
+So the method found the planted site, and the controls that should fail did.
 
 </details>
 '''
@@ -704,7 +725,8 @@ XX_HELP1
 # ! TAGS: []
 
 r'''
-The method found the planted site: `concept`, at the last call. Now the channels. The concept vector lives in the first four of the model's twelve channels. If our method really localised it, patching only those four should recover most of what patching all twelve does, and four other channels should recover nothing.
+The method found the planted site: `concept`, at the last call. Now the channels. The concept vector lives in the first four of the model's twelve channels.
+If our method really localised it, patching only those four should recover most of what patching all twelve does, and four other channels should recover nothing.
 '''
 
 
@@ -731,7 +753,10 @@ for name, channels in channel_sets.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CHANNELS1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> the planted 4 (0-3): recovery 0.813
+      4 others (4-7): recovery 0.130
+            4 random: recovery 0.705
+              all 12: recovery 0.983</pre>
 
 </details>
 '''
@@ -782,7 +807,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'concept' at call 1, shift (0, 0): recovery 0.983, outside change 0.059</pre>
 
 </details>
 '''
@@ -864,7 +889,12 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_UNPLANTED</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">loss at the end 0.0112; best place: layer 'block4', call 1: mean recovery 0.806
+mean recovery by layer at call 1: {'latent': 0.039, 'block1': 0.587, 'block2': 0.674, 'block3': 0.805, 'block4': 0.806}
+mean recovery at calls 2 to 8, all layers: 0.002
+controls (mean over pairs): {'unpatched': 0.0, 'wrong_region': 0.002, 'wrong_time': 0.002, 'shuffled_donor': 0.042, 'pixel_copy': 1.0}
+first 12 channels at 'block4', call 1: recovery 0.469
+ last 12 channels at 'block4', call 1: recovery 0.565</pre>
 
 </details>
 '''
@@ -877,7 +907,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-XX_HELP2
+No single block stands out the way `concept` did. At the last call recovery grows with depth: `latent` 0.04, `block1` 0.59, `block2` 0.67, `block3` 0.81, `block4` 0.81. At every earlier call it is about 0 (0.002 on average over all layers).
+The best place, `block4` at call 1, recovers 0.81, against 0.98 for the planted toy.
+The wrong-region and wrong-time controls recover 0.00 and the shuffled donor 0.04.
+Channels: patching only the first 12 of `block4`'s 24 channels recovers 0.47 and only the last 12 recovers 0.57, so the label is spread over the channels. In the planted toy the first four channels recovered 0.81 and four others 0.13.
 
 </details>
 '''
@@ -915,9 +948,11 @@ r'''
 Stable Diffusion 1.5 denoises a 4 x 64 x 64 **latent** over 20 DDIM steps, with classifier-free guidance (two UNet passes per step, one without the prompt and one with it, combined with a guidance scale of 7.5). There are two kinds of thing to patch:
 
 - the **latent state** before a step: it is the whole state of the generation, so a patch there is carried forward by every later step;
-- a **UNet block's output** (we use the first down block we call `down`, `down_blocks[1]`, the `mid` block and `up_blocks[1]`): the UNet recomputes it at every step, and the skip connections carry the recipient's own features around it. We patch it at every step from step *k* on, using the donor's block output at each of those steps.
+- a **UNet block's output** (we use the first down block we call `down`, `down_blocks[1]`, the `mid` block and `up_blocks[1]`): the UNet recomputes it at every step, and the skip connections carry the recipient's own features around it.
+  We patch it at every step from step *k* on, using the donor's block output at each of those steps.
 
-Each case is a prompt pair and a seed: the **donor** and **recipient** share the starting noise and differ in one thing, the colour (red square into blue square) or the shape (red circle into red square). We patch the donor into a centred square covering half the width of the latent, and score recovery with **CLIP**:
+Each case is a prompt pair and a seed: the **donor** and **recipient** share the starting noise and differ in one thing, the colour (red square into blue square) or the shape (red circle into red square).
+We patch the donor into a centred square covering half the width of the latent, and score recovery with **CLIP**:
 the margin between "a red square icon" and "a blue square icon" is large for the donor's image, very negative for the recipient's, and we calibrate recovery to 0 at the recipient's margin and 1 at the donor's. Ten pairs, two seeds each.
 '''
 
@@ -992,7 +1027,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement two patches of a latent [1, 4, H, W] by a [H, W] boolean `mask`. `apply_latent_patch(recipient, donor, mask, mix=1.0)` moves the masked cells a fraction `mix` of the way from the recipient to the donor (`mix=1` is a copy; raise `ValueError` outside [0, 1]) and leaves every other cell *bit-exact*. `apply_random_latent_patch(recipient, donor, mask, seed)` is the control: it fills the masked cells with Gaussian noise whose mean and standard deviation, **per channel**, match the donor's masked cells, from a generator seeded with `seed`.
+Implement two patches of a latent [1, 4, H, W] by a [H, W] boolean `mask`.
+`apply_latent_patch(recipient, donor, mask, mix=1.0)` moves the masked cells a fraction `mix` of the way from the recipient to the donor (`mix=1` is a copy; raise `ValueError` outside [0, 1]) and leaves every other cell *bit-exact*.
+`apply_random_latent_patch(recipient, donor, mask, seed)` is the control: it fills the masked cells with Gaussian noise whose mean and standard deviation, **per channel**, match the donor's masked cells, from a generator seeded with `seed`.
 
 <details><summary>Hint</summary>
 
@@ -1110,7 +1147,9 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `unet_block_patch_hook(donor, mask)`, a forward hook for a UNet block. `donor` is that block's output at one call, [2, C, h, w] (both halves of the guidance batch) and `mask` is the [64, 64] latent-resolution mask. Blocks work at lower resolutions (8 x 8 for `mid`), so resize the mask to the block's own height and width with `F.interpolate(..., mode="nearest-exact")`, then replace the masked cells with the donor's. If the block returns a tuple, patch its first item and keep the rest.
+Implement `unet_block_patch_hook(donor, mask)`, a forward hook for a UNet block. `donor` is that block's output at one call, [2, C, h, w] (both halves of the guidance batch) and `mask` is the [64, 64] latent-resolution mask.
+Blocks work at lower resolutions (8 x 8 for `mid`), so resize the mask to the block's own height and width with `F.interpolate(..., mode="nearest-exact")`, then replace the masked cells with the donor's.
+If the block returns a tuple, patch its first item and keep the rest.
 
 <details><summary>Hint</summary>
 
@@ -1161,8 +1200,10 @@ if MAIN:
 r'''
 ## Stable Diffusion's loop, with a patch in it
 
-The loop you'll write is the one `StableDiffusionPipeline` runs inside, written out so we can intervene. It takes the UNet, the scheduler and the prompt embeddings in the order `[unconditional, conditional]`, and returns a `SD15Trajectory`: `latents[i]` is the latent entering UNet call *i* and the last entry is the final latent (we decode it separately).
-A patch (an `SD15Patch`) says which step, which kind (`"latent"`, `"random"` or `"block"`), the donor, the mask and, for a block, which module. A latent or random patch is applied once, before call `patch.step`. A block patch is held: at every call from `patch.step` on we install your hook with the donor's block output *of that call* (`patch.donor[index]`).
+The loop you'll write is the one `StableDiffusionPipeline` runs inside, written out so we can intervene. It takes the UNet, the scheduler and the prompt embeddings in the order `[unconditional, conditional]`, and returns a `SD15Trajectory`:
+`latents[i]` is the latent entering UNet call *i* and the last entry is the final latent (we decode it separately).
+A patch (an `SD15Patch`) says which step, which kind (`"latent"`, `"random"` or `"block"`), the donor, the mask and, for a block, which module. A latent or random patch is applied once, before call `patch.step`.
+A block patch is held: at every call from `patch.step` on we install your hook with the donor's block output *of that call* (`patch.donor[index]`).
 `first_step=k` starts from the given latent at step *k* instead of step 0, which is how we avoid recomputing the steps before the patch: the run from the recipient's own state at step *k* is identical to the full run.
 '''
 
@@ -1181,7 +1222,10 @@ r'''
 > You should spend up to 35 minutes on this exercise.
 > ```
 
-Implement `run_sd15_latent_trajectory(unet, scheduler, prompt_embeds, initial_latents, *, num_inference_steps=20, guidance_scale=7.5, patch=None, first_step=0)`. Call `scheduler.set_timesteps`, then for each step index `i` (skipping those below `first_step`): apply a latent or random patch if `i == patch.step`; for a block patch and `i >= patch.step` register your block hook for this call only; run the UNet on `cat([latents, latents])` (after `scheduler.scale_model_input`) with `encoder_hidden_states=prompt_embeds`, `return_dict=False`; remove the hook; combine `unconditional + guidance_scale * (conditional - unconditional)`; take `scheduler.step(guided, timestep, latents, eta=0.0, return_dict=False)[0]`. Return `SD15Trajectory(latents=..., timesteps=...)` with the starting latent and every later one. Raise `ValueError` for fewer than two steps. Put `@t.inference_mode()` above the function: a Stable Diffusion loop that stores gradients runs out of memory.
+Implement `run_sd15_latent_trajectory(unet, scheduler, prompt_embeds, initial_latents, *, num_inference_steps=20, guidance_scale=7.5, patch=None, first_step=0)`.
+Call `scheduler.set_timesteps`, then for each step index `i` (skipping those below `first_step`): apply a latent or random patch if `i == patch.step`; for a block patch and `i >= patch.step`
+register your block hook for this call only; run the UNet on `cat([latents, latents])` (after `scheduler.scale_model_input`) with `encoder_hidden_states=prompt_embeds`, `return_dict=False`; remove the hook; combine `unconditional + guidance_scale * (conditional - unconditional)`; take `scheduler.step(guided, timestep, latents, eta=0.0, return_dict=False)[0]`.
+Return `SD15Trajectory(latents=..., timesteps=...)` with the starting latent and every later one. Raise `ValueError` for fewer than two steps. Put `@t.inference_mode()` above the function: a Stable Diffusion loop that stores gradients runs out of memory.
 
 <details><summary>Hint</summary>
 
@@ -1256,7 +1300,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `clip_donor_margins(clip_model, clip_processor, images, donor_text, recipient_text, device)`. Process the two texts (in the order donor, recipient) with the images, run CLIP and return, for each image, CLIP's logit for the donor text minus its logit for the recipient text, as a CPU float tensor of shape [n_images]. (`clip_model(**inputs).logits_per_image` has shape [images, texts].) Put `@t.inference_mode()` above the function.
+Implement `clip_donor_margins(clip_model, clip_processor, images, donor_text, recipient_text, device)`.
+Process the two texts (in the order donor, recipient) with the images, run CLIP and return, for each image, CLIP's logit for the donor text minus its logit for the recipient text, as a CPU float tensor of shape [n_images].
+(`clip_model(**inputs).logits_per_image` has shape [images, texts].) Put `@t.inference_mode()` above the function.
 
 <details><summary>Hint</summary>
 
@@ -1301,7 +1347,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll patch the *latent* of the donor into the recipient at each of the 19 steps after the first. The toys decided at the last call and forgot everything earlier. Which is true for Stable Diffusion's latent: recovery rises toward the end, peaks early and falls, or stays about the same once it starts? And how much recovery would you expect at best: 25%, 50% or 90%?
+**Make a prediction first:** we'll patch the *latent* of the donor into the recipient at each of the 19 steps after the first. The toys decided at the last call and forgot everything earlier.
+Which is true for Stable Diffusion's latent: recovery rises toward the end, peaks early and falls, or stays about the same once it starts? And how much recovery would you expect at best: 25%, 50% or 90%?
 '''
 
 
@@ -1319,7 +1366,11 @@ plan = {"latent": ALL_STEPS, "mid": ALL_STEPS, "random": ODD_STEPS, "wrong_regio
 sd_results = []
 for case in cases:
     sd_results.append(utils.run_sd_case(learner, pipe, clip, case, plan))
+MIN_GAP = 3.0  # keep a case only if CLIP tells its two unpatched images apart by at least this many logits
+usable = [r for r in sd_results if r.margin_gap >= MIN_GAP]
 print(f"{len(cases)} cases, {sum(len(v) for v in plan.values())} patched runs each, in {time.perf_counter() - t0:.0f} s")
+print(f"CLIP margin gap between the donor's and the recipient's unpatched images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
+print(f"{len(usable)} of {len(cases)} cases have a gap of at least {MIN_GAP:.0f} logits; left out: {[r.case.name for r in sd_results if r.margin_gap < MIN_GAP]}")
 
 
 # ! CELL TYPE: markdown
@@ -1329,7 +1380,9 @@ print(f"{len(cases)} cases, {sum(len(v) for v in plan.values())} patched runs ea
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SDRUN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">20 cases, 58 patched runs each, in 494 s
+CLIP margin gap between the donor's and the recipient's unpatched images: median 9.3, smallest 2.5
+19 of 20 cases have a gap of at least 3 logits; left out: ['red square -&gt; blue square (seed 1)']</pre>
 
 </details>
 '''
@@ -1342,7 +1395,9 @@ r'''
 r'''
 ## The signature result: when is it decided?
 
-Three panels, one per model. Planted toy and unplanted model: recovery against the denoising call for each layer, with the controls at the best place. Stable Diffusion: recovery against the step for the latent and for the held mid block, for colour swaps and shape swaps, with the random-latent and wrong-region controls on the same axes. Bands are 95% bootstrap intervals over cases (pairs of prompts and seeds).
+Three panels, one per model. Planted toy and unplanted model: recovery against the denoising call for each layer, with the controls at the best place.
+Stable Diffusion: recovery against the step for the latent and for the held mid block, for colour swaps and shape swaps, with the random-latent and wrong-region controls on the same axes.
+Bands are 95% bootstrap intervals over cases (pairs of prompts and seeds).
 '''
 
 
@@ -1350,8 +1405,8 @@ Three panels, one per model. Planted toy and unplanted model: recovery against t
 # ! FILTERS: []
 # ! TAGS: [main]
 
-fig = utils.plot_signature(planted_result, unplanted_result, sd_results, ALL_STEPS, ODD_STEPS)
-colour, shape = [r for r in sd_results if r.case.kind == "colour"], [r for r in sd_results if r.case.kind == "shape"]
+fig = utils.plot_signature(planted_result, unplanted_result, usable, ALL_STEPS, ODD_STEPS)
+colour, shape = [r for r in usable if r.case.kind == "colour"], [r for r in usable if r.case.kind == "shape"]
 rows = []
 for name, group in (("colour swaps", colour), ("shape swaps", shape)):
     for kind in ("latent", "mid"):
@@ -1360,8 +1415,7 @@ for name, group in (("colour swaps", colour), ("shape swaps", shape)):
     for kind in ("random", "wrong_region"):
         mean = utils.curve(group, kind, ODD_STEPS).mean(0)
         rows.append({"cases": name, "patch": kind, "best step": ODD_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
-display(pd.DataFrame(rows).style.format(precision=3, na_rep=""))
-print(f"CLIP margin gap between donor and recipient images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
+print(pd.DataFrame(rows).round(3).to_string(index=False, na_rep=""))
 
 
 # ! CELL TYPE: markdown
@@ -1380,7 +1434,15 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">       cases        patch  step 1  best step  best recovery  mean over steps 2-19
+colour swaps       latent   0.119         13          0.515                 0.452
+colour swaps          mid   0.018          1          0.018                -0.005
+colour swaps       random                 13          0.454                 0.378
+colour swaps wrong_region                 13          0.158                 0.128
+ shape swaps       latent   0.117          8          0.737                 0.642
+ shape swaps          mid   0.150          2          0.171                 0.025
+ shape swaps       random                  9          0.393                 0.329
+ shape swaps wrong_region                 19          0.090                 0.061</pre>
 
 </details>
 '''
@@ -1393,7 +1455,14 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-XX_HELP3
+**Left and middle:** the toys. Only the last call matters, and the controls (black, brown and gray markers at the best place) recover about nothing.
+**Right:** Stable Diffusion. The solid curves are latent patches. For colour swaps recovery is 0.12 at step 1, climbs over the next four steps and plateaus around 0.5 (best 0.52 at step 13, mean 0.45 over steps 2 to 19).
+For shape swaps it plateaus higher, around 0.65 to 0.74 (best 0.74 at step 8). Nothing peaks and falls: once the latent has the donor's concept in the region, it keeps it.
+The dashed curves, a mid-block patch held from step *k* on, recover about nothing: 0.00 on average for colour swaps and 0.03 for shape swaps.
+The dotted curves are the controls. The wrong-region patch stays near 0.1 (0.13 and 0.06 on average), as it should. But the random-latent patch, which only damages the region, recovers 0.38 (colour) and 0.33 (shape) on average.
+CLIP's margin moves toward "the donor" when the recipient's object is destroyed, because the recipient's margin is the very negative end of the scale.
+So the donor patch beats the random one by only 0.07 for colour swaps and 0.31 for shape swaps on average, and the bands are wide: the cases differ a lot.
+19 of the 20 cases are drawn. Red square into blue square with seed 1 is left out: CLIP separates its two unpatched images by only 2.5 logits, and dividing by a small number makes its recovery meaningless.
 
 </details>
 '''
@@ -1448,7 +1517,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHOWN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP recovery at step 3: latent 0.29, mid block 0.00</pre>
 
 </details>
 '''
@@ -1472,7 +1541,10 @@ Change the pair, the seed, the step, the patch fraction or the donor mix and pre
 PLAY_CASE = utils.Case("colour", ("green", "square"), ("red", "square"), seed=3)  # change the pair or seed
 PLAY_STEP, PLAY_FRACTION = 4, 0.5
 play = utils.run_sd_case(learner, pipe, clip, PLAY_CASE, {"latent": (PLAY_STEP,)}, fraction=PLAY_FRACTION)
-print(f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}")
+print(
+    f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, "
+    f"pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}"
+)
 fig, axes = plt.subplots(1, 2, figsize=(6, 3))
 for ax, name in zip(axes, ("donor", "recipient")):
     ax.imshow(play.images[name])
@@ -1497,7 +1569,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">green square -&gt; red square (seed 3): patch at step 4, fraction 0.5: CLIP recovery 0.02, pixel recovery 0.83, outside change 0.032</pre>
 
 </details>
 '''
@@ -1512,7 +1584,8 @@ r'''
 
 - A latent patch is carried forward by every later step, so on Stable Diffusion the patch works from step 2 on and plateaus, instead of working at one call. A block patch is recomputed each call, and does much less.
 - The three models give three "when" answers: the planted toy at its last call, the unplanted model also at its last call but spread over the layers, Stable Diffusion's latent at every step from the second.
-- The controls didn't all fail. The wrong-region and random-latent patches recover a good part of what the donor does by CLIP's measure (Part 4 looks at wrong-time), so CLIP-margin recovery alone overstates what a patch transfers.
+- The controls didn't all fail. A wrong-region patch recovers about 0.1, but a random-latent patch recovers 0.38 for colour and 0.33 for shape swaps by CLIP's measure, almost as much as the donor's (0.45 and 0.64):
+  CLIP-margin recovery alone overstates what a patch transfers. (Part 4 looks at wrong-time.)
 '''
 
 
@@ -1552,7 +1625,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `step_similarity(states, mask, max_gap)`. `states` is a sequence of latents [1, 4, H, W] (one per step), `mask` a [H, W] boolean mask. For each gap 1 to `max_gap`, take the cosine similarity between the flattened masked values (all channels) of states `i` and `i + gap` for every valid `i`, and average over `i`. Return a tensor of `max_gap` values.
+Implement `step_similarity(states, mask, max_gap)`. `states` is a sequence of latents [1, 4, H, W] (one per step), `mask` a [H, W] boolean mask.
+For each gap 1 to `max_gap`, take the cosine similarity between the flattened masked values (all channels) of states `i` and `i + gap` for every valid `i`, and average over `i`. Return a tensor of `max_gap` values.
 
 <details><summary>Hint</summary>
 
@@ -1631,7 +1705,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">{'Stable Diffusion, colour swap': [0.997, 0.936, 0.756], 'Stable Diffusion, shape swap': [0.997, 0.94, 0.776]} (gaps 1, 5, 10)</pre>
 
 </details>
 '''
@@ -1642,7 +1716,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Similarity says the *state* is nearly the same, not that the patch is. The direct test: patch at one step with the donor's latent from a *different* step, and see how recovery depends on how far apart the two steps are. We fix the patch at step 10 and take the donor from steps 2 to 19, for four cases.
+Similarity says the *state* is nearly the same, not that the patch is. The direct test: patch at one step with the donor's latent from a *different* step, and see how recovery depends on how far apart the two steps are.
+We fix the patch at step 10 and take the donor from steps 2 to 19, for four cases.
 '''
 
 
@@ -1657,7 +1732,7 @@ for case in wrong_time_cases:
     _, rows[case.name] = utils.run_wrong_time(learner, pipe, clip, case, 10, DONOR_STEPS)
 table = pd.DataFrame(rows).T
 table.columns = [f"donor step {j}" for j in DONOR_STEPS]
-display(table.style.format(precision=2))
+print(table.round(2).to_string())
 print("mean over cases:", {j: round(float(table[f"donor step {j}"].mean()), 2) for j in DONOR_STEPS})
 
 
@@ -1668,7 +1743,12 @@ print("mean over cases:", {j: round(float(table[f"donor step {j}"].mean()), 2) f
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                       donor step 2  donor step 4  donor step 6  donor step 8  donor step 10  donor step 12  donor step 14  donor step 16  donor step 18
+red square -&gt; blue square (seed 0)             0.01          0.14          0.44          0.57           0.35           0.37           0.43           0.44           0.46
+blue circle -&gt; red circle (seed 0)             0.37          0.47          0.46          0.55           0.55           0.59           0.62           0.64           0.66
+red star -&gt; red circle (seed 0)               -0.05          0.46          0.50          0.65           0.88           0.75           0.80           0.78           0.77
+blue triangle -&gt; blue circle (seed 0)          0.29          0.50          0.47          0.63           0.63           0.61           0.59           0.58           0.57
+mean over cases: {2: 0.16, 4: 0.39, 6: 0.47, 8: 0.6, 10: 0.6, 12: 0.58, 14: 0.61, 16: 0.61, 18: 0.61}</pre>
 
 </details>
 '''
@@ -1681,7 +1761,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-XX_HELP4
+The masked latent keeps a cosine similarity of 0.94 with itself five steps later and 0.76 to 0.78 ten steps later (0.997 one step later), so nearby steps carry nearly the same information.
+In the grid, for a patch at step 10, a donor from step 8 or later recovers about 0.6 on average: the same as the matching step's donor (0.60) and the same for donors from steps 12 to 18 (0.58 to 0.61).
+A donor from step 6 gives 0.47, from step 4 0.39 and from step 2 only 0.16. So time does matter, but only early: after about step 8 the donor's masked latent already carries the colour or shape, and any later state of it will do.
+Single cases vary: red square into blue square (seed 0) peaks at donor step 8 (0.57) and falls to 0.35 to 0.46.
 
 </details>
 '''
@@ -1735,7 +1818,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** Every question changes one call from this lesson. In your runs the planted toy recovered XX_Q_TOY at its planted site (`concept`, call 1), and Stable Diffusion (seed 0 and 1, guidance 7.5, a patch covering half the width, the pairs you ran) reached a best latent recovery of XX_Q_SD, and about XX_Q_MID with a held mid-block patch.
+**The baseline.** Every question changes one call from this lesson.
+In your runs the planted toy recovered 0.98 at its planted site (`concept`, call 1), and Stable Diffusion (seed 0 and 1, guidance 7.5, a patch covering half the width, the pairs you ran) reached a best latent recovery of about 0.5 over the usable cases (0.61 on the four cases the quiz uses), and about about 0.0 with a held mid-block patch.
 '''
 
 
@@ -1783,7 +1867,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-XX_Q2_TABLE
+| below 0.10 | 0.10 to 0.20 | 0.20 to 0.35 | 0.35 to 0.55 | above 0.55 |
 '''
 
 
@@ -1803,7 +1887,7 @@ r'''
 + SD15Patch(3, "block", donor_outputs, mask, block=utils.BLOCKS[name](unet))   # name = "down", "mid", "up"
 ```
 
-**Rank the three runs by CLIP recovery, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other. The runs are **A** `down` (`down_blocks[1]`), **B** `mid` and **C** `up` (`up_blocks[1]`). Each value is the mean over the same four cases as Q2.
+**Rank the three runs by CLIP recovery, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.075 of each other. The runs are **A** `down` (`down_blocks[1]`), **B** `mid` and **C** `up` (`up_blocks[1]`). Each value is the mean over the same four cases as Q2.
 '''
 
 
@@ -1814,7 +1898,7 @@ r'''
 r'''
 ## Q4. A new pair &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 you patched the latent at each of 19 steps for ten prompt pairs and found where the recovery curve peaks.
+**From the lesson.** In Part 3 you patched the latent at each of 19 steps for ten prompt pairs and found how early the recovery curve gets going.
 
 **This question changes.** The pair: a swap you didn't run, a green triangle into a yellow star (colour and shape both change). The caption for CLIP is "a green triangle icon" against "a yellow star icon". Seeds 0 and 1.
 
@@ -1823,7 +1907,7 @@ r'''
 + Case("shape", ("green", "triangle"), ("yellow", "star"), seed)
 ```
 
-**At which step does the mean (over the two seeds) latent-patch recovery peak?** Steps are indices 1 to 19.
+**At which step does the mean (over the two seeds) latent-patch recovery first reach 80% of its best value over the 19 steps?** Steps are indices 1 to 19.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -1851,7 +1935,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-XX_Q5_TABLE
+| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 |
 '''
 
 
@@ -1904,11 +1988,11 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("a", points=3),
-    "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("a", points=3),
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("B < C = A"),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -1920,7 +2004,68 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-XX_REVEAL
+<details>
+<summary>Reveal - Q1: the planted site, another call</summary>
+
+Patching `concept` at call 4 recovers **0.002, 0.002 and 0.002** for planted models trained with seeds 0, 1 and 2 (median 0.002), against 0.98 at call 1 in Part 1.
+
+**Answer: b.**
+
+**The mental model.** The heat map of Part 1 was dark at every call but the last. The label is written into the planted features at every call, so a patch at call 4 changes that call's prediction and the next call starts again from the label and the noisy image.
+
+If you chose c or d, you expected some of the concept to survive the middle calls: in this model it doesn't.
+</details>
+
+<details>
+<summary>Reveal - Q2: a smaller patch</summary>
+
+With a quarter of the width and height the mean latent recovery over the four cases peaks at **0.27** (step 6), against **0.61** at a half for the same cases.
+
+**Answer: c.**
+
+**The mental model.** Recovery is measured in the region we patch, and a smaller patch carries less of the donor's picture: most of the object stays the recipient's. The curve keeps the shape of Part 3, rising over the first steps and then staying, only lower.
+
+If you chose a or b, you expected a small patch to carry almost nothing. If you chose d or e, you expected recovery not to depend on how much of the object the patch covers.
+</details>
+
+<details>
+<summary>Reveal - Q3: three blocks</summary>
+
+Held from step 3 on, the `down` block recovers **0.15**, the `mid` block **0.00** and the `up` block **0.10** (means over the four cases). With 0.075 as the tolerance, `up` and `down` are tied and `mid` is lower.
+
+**Answer: B < C = A.**
+
+**The mental model.** A block's output is recomputed from the latent and the skip connections at every call, so a patch on it is mostly overwritten, however long we hold it: all three recover far less than a latent patch at the same step.
+The `mid` block is the UNet's narrowest point, but it isn't where the concept sits in a form that later calls can't recompute.
+
+If you chose `mid` highest, you expected the bottleneck to carry the colour. If you chose all three equal, you were within the tolerance of `up` and `down`, but not of `mid`.
+</details>
+
+<details>
+<summary>Reveal - Q4: a new pair</summary>
+
+For a green triangle into a yellow star (CLIP margin gaps 13.9 and 18.4 for seeds 0 and 1), the mean latent recovery is **0.16, 0.29, 0.43 and 0.63** at steps 1 to 4, and then stays between 0.57 and 0.72, with a plateau of 0.71 to 0.72 from step 10.
+80% of the best value (0.72) is 0.58, first reached at **step 4**.
+
+**Answer: b.**
+
+**The mental model.** Part 3's curves rise over the first few steps and then stay: once the donor's latent is in the region the later steps keep it. A pair you haven't run behaves like the ones you did.
+
+If you chose a, you expected the latent to carry the concept from the first step (it recovers 0.16 there). If you chose c to e, you expected the concept to build up over most of the run.
+</details>
+
+<details>
+<summary>Reveal - Q5: less guidance</summary>
+
+With guidance 3 the best mean latent recovery is **0.57** (step 16), against **0.61** at guidance 7.5 on the same four cases. The curve is slower: 0.39 at step 6 against 0.53 at guidance 7.5.
+
+**Answer: d.**
+
+**The mental model.** Guidance pulls each step toward the prompt. With less of it the recipient's prompt pulls less hard against the donor's latent, but the donor's concept is also rendered less strongly, and the two roughly cancel in the best recovery.
+What changes is the timing: the donor's latent takes longer to win.
+
+If you chose a or b, you expected a weak guidance to wipe out the effect. If you chose e, you expected the patch to work better when the prompt is less insistent.
+</details>
 '''
 
 
@@ -1986,12 +2131,13 @@ print("Q3: recovery at step 3, held block patch (A down, B mid, C up):", {k: rou
 q4_cases = [utils.Case("shape", ("green", "triangle"), ("yellow", "star"), seed) for seed in (0, 1)]
 q4_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}) for c in q4_cases]
 q4_curve = utils.curve(q4_results, "latent", ALL_STEPS).mean(0)
-q4_value = float(ALL_STEPS[int(q4_curve.argmax())])
-print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; peak at step {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
+q4_value = float(ALL_STEPS[int(np.argmax(q4_curve >= 0.8 * q4_curve.max()))])
+print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; first step at 80% of its best value: {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
 q5_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, guidance=3.0) for c in quiz_cases]
 q5_value = best(q5_results, "latent")
 print(f"Q5: best latent recovery with guidance 3 (per step): {np.round(utils.curve(q5_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q5_value:.3f}")
 baseline_results = [r for r in sd_results if r.case in quiz_cases]
+assert all(r.margin_gap >= MIN_GAP for r in baseline_results)
 print(f"baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery {best(baseline_results, 'latent'):.3f}")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 utils.plot_quiz_runs(
@@ -2002,12 +2148,12 @@ utils.plot_quiz_runs(
     q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
 )
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.0, 0.1, 0.2, 0.3], "Q2": [0.0, 0.1, 0.2, 0.3], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.0, 0.1, 0.2, 0.3]}
+EDGES = {"Q1": [-0.05, 0.05, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
+assert Ranking.from_values(q3_values, eps=0.075).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.075).key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -2029,7 +2175,15 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEYRUNS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: recovery at concept, call 4, seeds 0-2: [0.002, 0.002, 0.002]; median 0.002
+Q2: best latent recovery with fraction 0.25 (per step, mean over cases): [0.07, 0.01, 0.1, 0.14, 0.22, 0.23, 0.27, 0.23, 0.24, 0.21, 0.21, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.23]; best 0.268
+Q3: recovery at step 3, held block patch (A down, B mid, C up): {'A': 0.15, 'B': 0.003, 'C': 0.102}
+Q4: recovery by step for green triangle into yellow star: [0.16, 0.29, 0.43, 0.63, 0.62, 0.57, 0.63, 0.66, 0.66, 0.68, 0.71, 0.71, 0.72, 0.72, 0.72, 0.71, 0.71, 0.71, 0.72]; first step at 80% of its best value: 4; margin gaps [13.9, 18.4]
+Q5: best latent recovery with guidance 3 (per step): [0.12, 0.26, 0.2, 0.31, 0.26, 0.39, 0.36, 0.36, 0.36, 0.4, 0.42, 0.44, 0.47, 0.54, 0.56, 0.57, 0.55, 0.55, 0.53]; best 0.568
+baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery 0.606
+key runs took 138 s
+The key matches the runs: {'Q1': 'b', 'Q2': 'c', 'Q3': 'B &lt; C = A', 'Q4': 'b', 'Q5': 'd'}
+Peak GPU memory of this whole run: 3.4 GiB</pre>
 
 </details>
 '''
@@ -2042,11 +2196,18 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** the planted toy's recovery at call 1 (Part 1) and at call 4 (median of three models). **Q2:** latent recovery by step at fraction 0.5 and 0.25. **Q3:** held block patches at step 3. **Q4:** recovery by step for the new pair. **Q5:** latent recovery by step at guidance 7.5 and 3.
+One panel per question. **Q1:** the planted toy's recovery at call 1 (Part 1) and at call 4 (median of three models). **Q2:** latent recovery by step at fraction 0.5 and 0.25. **Q3:** held block patches at step 3. **Q4:** recovery by step for the new pair.
+**Q5:** latent recovery by step at guidance 7.5 and 3.
 
 </details>
 
-XX_TESTED
+## What this quiz tested
+
+- **A planted site is only visible at one call** (Q1): the label is rewritten at every call, so a patch at another call is forgotten.
+- **Recovery depends on how much you patch** (Q2): a quarter of the width recovers less than half as much as a half.
+- **A block's output is recomputed** (Q3): block patches recover far less than latent patches, whatever the block.
+- **The latent's recovery curve is general** (Q4): a new pair rises over the first few steps and then stays.
+- **Guidance changes the timing more than the size** (Q5): with a lower scale the best recovery is about the same, reached later.
 '''
 
 
@@ -2066,7 +2227,12 @@ r'''
 r'''
 ## What have we learned?
 
-XX_LEARNED
+We wrote activation patching for a denoising loop and used it on three models, with the same controls each time.
+On a toy with a planted concept it found the planted site (recovery 0.98 at `concept`, call 1) and nothing elsewhere. On a model we trained with nothing planted it found the last call again but no single layer (best `block4`, 0.81), with the label spread over the channels.
+On Stable Diffusion the latent patch recovers about half of the donor's colour from step 5 on and more for shape (0.52 and 0.74 at best), while a mid-block patch held from step *k* recovers none.
+So "when is the concept decided?" has three answers, and what separates them is what carries the state: the toys recompute everything from the label at every call, Stable Diffusion's latent carries it forward.
+The controls told us as much as the headline did.
+Wrong-region patches recover about 0.1, wrong-time patches aren't nulls because the latent changes slowly, and the random-latent patch recovers 0.38 by CLIP while moving the pixels *away* from the donor (pixel recovery -0.15), so a CLIP margin credits damage as well as transfer.
 '''
 
 
@@ -2077,8 +2243,10 @@ XX_LEARNED
 r'''
 ## Predicting when a model commits to a class
 
-A model that denoises from noise has to "commit" to one of the classes in its data at some point. Biroli et al. (*Dynamical regimes of diffusion models*) predict when from the data alone: the noise has to be weak enough that the data's biggest direction of spread, the top eigenvalue of its covariance, isn't swamped.
-With noise variance $\sigma^2 = (1-\bar\alpha)/\bar\alpha$ on the scale of the signal, classes become distinguishable when $\sigma^2$ falls to about $\lambda_{\max}$. We write the prediction as a noise level, and check it against a classifier on noised data: the accuracy of a nearest-class-mean rule on noised samples should go from chance to perfect around that level.
+A model that denoises from noise has to "commit" to one of the classes in its data at some point. Biroli et al.
+(*Dynamical regimes of diffusion models*) predict when from the data alone: the noise has to be weak enough that the data's biggest direction of spread, the top eigenvalue of its covariance, isn't swamped.
+With noise variance $\sigma^2 = (1-\bar\alpha)/\bar\alpha$ on the scale of the signal, classes become distinguishable when $\sigma^2$ falls to about $\lambda_{\max}$.
+We write the prediction as a noise level, and check it against a classifier on noised data: the accuracy of a nearest-class-mean rule on noised samples should go from chance to perfect around that level.
 '''
 
 
@@ -2158,11 +2326,24 @@ for variance in (0.1, 1, 3, 10, 30, 100, 300, 1000):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPEC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">top eigenvalue of the 24 images' covariance: 7.3
+noise variance    0.1: nearest-mean accuracy at identifying the colour 1.00
+noise variance      1: nearest-mean accuracy at identifying the colour 1.00
+noise variance      3: nearest-mean accuracy at identifying the colour 0.96
+noise variance     10: nearest-mean accuracy at identifying the colour 0.79
+noise variance     30: nearest-mean accuracy at identifying the colour 0.71
+noise variance    100: nearest-mean accuracy at identifying the colour 0.42
+noise variance    300: nearest-mean accuracy at identifying the colour 0.50
+noise variance   1000: nearest-mean accuracy at identifying the colour 0.38</pre>
 
 </details>
 
-XX_SPEC
+The top eigenvalue of the 24 images' covariance is 7.3, so the prediction is that the colour classes are lost in noise of variance around 7.
+The nearest-mean classifier agrees roughly: it is near perfect up to variance 3 (0.96), falls to 0.79 at 10, 0.71 at 30 and 0.42 at 100, close to chance (0.33; the 300 and 1000 rows are 0.50 and 0.38, which on 24 samples is within chance noise).
+The accuracy starts falling at the predicted level but takes another order of magnitude of noise to reach chance, because the top direction is one of many that separate the classes.
+Now the schedule. The noisiest call (call 8) has noise variance $(1-\bar\alpha_8)/\bar\alpha_8 = 1.97$ on the scale of the images, below 7.3.
+So the toys' eight calls never reach the speciation level: the colour is already identifiable at the first call, which fits the toys deciding nothing "late".
+We haven't checked this against the trajectories of a model trained on a schedule that reaches the level (that is the open question): the check here is on a classifier, not on the denoiser.
 '''
 
 
@@ -2173,7 +2354,8 @@ XX_SPEC
 r'''
 ## Anomaly hunting
 
-Find a case where CLIP recovery and pixel recovery disagree (each `CaseResult` in `sd_results` holds both, as `result.clip` and `result.pixel`, by patch kind and step) and diagnose it. Possibilities: CLIP recognises the donor's colour although the region's pixels are damaged; the donor colour appears in the region but CLIP's margin barely moves; the random-latent control scores high with CLIP because it destroys the recipient's colour rather than adding the donor's.
+Find a case where CLIP recovery and pixel recovery disagree (each `CaseResult` in `sd_results` holds both, as `result.clip` and `result.pixel`, by patch kind and step) and diagnose it. Possibilities:
+CLIP recognises the donor's colour although the region's pixels are damaged; the donor colour appears in the region but CLIP's margin barely moves; the random-latent control scores high with CLIP because it destroys the recipient's colour rather than adding the donor's.
 Record the image, both numbers and the experiment you would run next.
 '''
 
@@ -2183,13 +2365,13 @@ Record the image, both numbers and the experiment you would run next.
 # ! TAGS: [main]
 
 rows = []
-for r in sd_results:
+for r in usable:
     for kind in ("latent", "random"):
         for step, value in r.clip[kind].items():
             rows.append({"case": r.case.name, "patch": kind, "step": step, "CLIP recovery": value, "pixel recovery": r.pixel[kind][step]})
 frame = pd.DataFrame(rows)
 frame["gap"] = frame["CLIP recovery"] - frame["pixel recovery"]
-display(frame.sort_values("gap", ascending=False).head(6).style.format(precision=2))
+print(frame.sort_values("gap", ascending=False).head(6).round(2).to_string(index=False))
 print("mean CLIP vs pixel recovery:", frame.groupby("patch")[["CLIP recovery", "pixel recovery"]].mean().round(3).to_dict("index"))
 
 
@@ -2200,9 +2382,22 @@ print("mean CLIP vs pixel recovery:", frame.groupby("patch")[["CLIP recovery", "
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ANOM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                 case  patch  step  CLIP recovery  pixel recovery  gap
+blue triangle -&gt; blue circle (seed 0) random    19           0.68           -0.62 1.30
+blue triangle -&gt; blue circle (seed 0) random    17           0.68           -0.61 1.29
+   blue circle -&gt; red circle (seed 1) random    15           1.03           -0.21 1.24
+blue triangle -&gt; blue circle (seed 0) random    15           0.63           -0.61 1.24
+blue triangle -&gt; blue circle (seed 0) random    11           0.61           -0.60 1.21
+   blue circle -&gt; red circle (seed 1) random    19           0.91           -0.30 1.21
+mean CLIP vs pixel recovery: {'latent': {'CLIP recovery': 0.529, 'pixel recovery': 0.693}, 'random': {'CLIP recovery': 0.323, 'pixel recovery': -0.147}}</pre>
 
 </details>
+
+The biggest gaps are all random-latent patches.
+On blue triangle into blue circle (seed 0) the random patch has a CLIP recovery of 0.6 to 0.7 and a pixel recovery of -0.6, and on blue circle into red circle (seed 1) it reaches a CLIP recovery of 1.03 with a pixel recovery of -0.21.
+Averaged over all usable cases, the donor patch has 0.53 CLIP and 0.69 pixel recovery, the random patch 0.32 CLIP and -0.15 pixel.
+So the random patch moves the region *away* from the donor's pixels, and CLIP still scores it as a partial transfer: it destroys the recipient's object, which removes the recipient's side of the margin.
+Run next: a patch from a *different prompt's* latent (a shuffled donor) instead of noise, and a CLIP score against a null text ("an icon") instead of the recipient's text.
 '''
 
 
@@ -2213,7 +2408,12 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-XX_DOESNT
+- **That CLIP margins measure the concept.** Recovery is calibrated on CLIP's donor-minus-recipient logits, and a random patch scores 0.38 on it. We had to drop one case where the margin gap was small (2.5 logits), and CLIP is weaker at shapes than at colours.
+  Pixel recovery is a second view, not a better one: it counts any pixel difference from the recipient.
+- **Many prompts.** Ten prompt pairs from one template, two seeds, centred square patches covering half the width: a different layout, an off-centre object or another template could move every number.
+- **That a block holds the concept.** We held a block's output from step *k* on, but never patched the skip connections around it, which carry the recipient's own features. A near-zero block patch says only that this patch doesn't move the output.
+- **Real models trained like ours.** The planted and unplanted toys are 24-image worlds with an x0-predicting denoiser and a deterministic sampler, and the unplanted one was trained for 350 steps. Their "last call only" says what *this* sampler does, not what a long-trained DDPM does.
+- **That a patch is a decision time.** Recovery at a step says a patched state moves the output, not that the model decided then.
 '''
 
 
@@ -2230,7 +2430,7 @@ r'''
 
 ## Reading
 
-- [Activation patching in 1.4.1](../../../chapter1_transformer_interp/exercises/part41_intro_to_mech_interp/1.4.1_Intro_to_Mech_Interp_exercises.ipynb): clean and corrupt runs, and how calibration and controls work for transformers.
+- [Activation patching in 1.4.1](../../../chapter1_transformer_interp/exercises/part41_indirect_object_identification/1.4.1_Indirect_Object_Identification_exercises.ipynb): clean and corrupt runs, and how calibration and controls work for transformers.
 - [Denoising Diffusion Implicit Models](https://arxiv.org/abs/2010.02502) (Song et al.): the deterministic sampler that makes matched interventions possible.
 - [Dynamical regimes of diffusion models](https://www.nature.com/articles/s41467-024-54281-3) (Biroli et al.): speciation and collapse times from the data's covariance.
 - [13.1](../part1_diffusion_cross_attention/13.1_Diffusion_Models_and_Cross-Attention_Attribution_exercises.ipynb), which looks at the same model's cross-attention, a correlational view that this lesson tests by intervention.

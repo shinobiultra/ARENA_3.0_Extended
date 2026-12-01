@@ -348,13 +348,17 @@ if MAIN:
     sd_results = []
     for case in cases:
         sd_results.append(utils.run_sd_case(learner, pipe, clip, case, plan))
+    MIN_GAP = 3.0  # keep a case only if CLIP tells its two unpatched images apart by at least this many logits
+    usable = [r for r in sd_results if r.margin_gap >= MIN_GAP]
     print(f"{len(cases)} cases, {sum(len(v) for v in plan.values())} patched runs each, in {time.perf_counter() - t0:.0f} s")
+    print(f"CLIP margin gap between the donor's and the recipient's unpatched images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
+    print(f"{len(usable)} of {len(cases)} cases have a gap of at least {MIN_GAP:.0f} logits; left out: {[r.case.name for r in sd_results if r.margin_gap < MIN_GAP]}")
 
 # %%
 
 if MAIN:
-    fig = utils.plot_signature(planted_result, unplanted_result, sd_results, ALL_STEPS, ODD_STEPS)
-    colour, shape = [r for r in sd_results if r.case.kind == "colour"], [r for r in sd_results if r.case.kind == "shape"]
+    fig = utils.plot_signature(planted_result, unplanted_result, usable, ALL_STEPS, ODD_STEPS)
+    colour, shape = [r for r in usable if r.case.kind == "colour"], [r for r in usable if r.case.kind == "shape"]
     rows = []
     for name, group in (("colour swaps", colour), ("shape swaps", shape)):
         for kind in ("latent", "mid"):
@@ -363,8 +367,7 @@ if MAIN:
         for kind in ("random", "wrong_region"):
             mean = utils.curve(group, kind, ODD_STEPS).mean(0)
             rows.append({"cases": name, "patch": kind, "best step": ODD_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
-    display(pd.DataFrame(rows).style.format(precision=3, na_rep=""))
-    print(f"CLIP margin gap between donor and recipient images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
+    print(pd.DataFrame(rows).round(3).to_string(index=False, na_rep=""))
 
 # %%
 
@@ -385,7 +388,10 @@ if MAIN:
     PLAY_CASE = utils.Case("colour", ("green", "square"), ("red", "square"), seed=3)  # change the pair or seed
     PLAY_STEP, PLAY_FRACTION = 4, 0.5
     play = utils.run_sd_case(learner, pipe, clip, PLAY_CASE, {"latent": (PLAY_STEP,)}, fraction=PLAY_FRACTION)
-    print(f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}")
+    print(
+        f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, "
+        f"pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}"
+    )
     fig, axes = plt.subplots(1, 2, figsize=(6, 3))
     for ax, name in zip(axes, ("donor", "recipient")):
         ax.imshow(play.images[name])
@@ -427,7 +433,7 @@ if MAIN:
         _, rows[case.name] = utils.run_wrong_time(learner, pipe, clip, case, 10, DONOR_STEPS)
     table = pd.DataFrame(rows).T
     table.columns = [f"donor step {j}" for j in DONOR_STEPS]
-    display(table.style.format(precision=2))
+    print(table.round(2).to_string())
     print("mean over cases:", {j: round(float(table[f"donor step {j}"].mean()), 2) for j in DONOR_STEPS})
 
 # %%
@@ -454,11 +460,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("a", points=3),
-    "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("a", points=3),
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("B < C = A"),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -496,12 +502,13 @@ if MAIN:
     q4_cases = [utils.Case("shape", ("green", "triangle"), ("yellow", "star"), seed) for seed in (0, 1)]
     q4_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}) for c in q4_cases]
     q4_curve = utils.curve(q4_results, "latent", ALL_STEPS).mean(0)
-    q4_value = float(ALL_STEPS[int(q4_curve.argmax())])
-    print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; peak at step {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
+    q4_value = float(ALL_STEPS[int(np.argmax(q4_curve >= 0.8 * q4_curve.max()))])
+    print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; first step at 80% of its best value: {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
     q5_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, guidance=3.0) for c in quiz_cases]
     q5_value = best(q5_results, "latent")
     print(f"Q5: best latent recovery with guidance 3 (per step): {np.round(utils.curve(q5_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q5_value:.3f}")
     baseline_results = [r for r in sd_results if r.case in quiz_cases]
+    assert all(r.margin_gap >= MIN_GAP for r in baseline_results)
     print(f"baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery {best(baseline_results, 'latent'):.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     utils.plot_quiz_runs(
@@ -512,12 +519,12 @@ if MAIN:
         q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.0, 0.1, 0.2, 0.3], "Q2": [0.0, 0.1, 0.2, 0.3], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.0, 0.1, 0.2, 0.3]}
+    EDGES = {"Q1": [-0.05, 0.05, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
+    assert Ranking.from_values(q3_values, eps=0.075).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.075).key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -551,13 +558,13 @@ if MAIN:
 
 if MAIN:
     rows = []
-    for r in sd_results:
+    for r in usable:
         for kind in ("latent", "random"):
             for step, value in r.clip[kind].items():
                 rows.append({"case": r.case.name, "patch": kind, "step": step, "CLIP recovery": value, "pixel recovery": r.pixel[kind][step]})
     frame = pd.DataFrame(rows)
     frame["gap"] = frame["CLIP recovery"] - frame["pixel recovery"]
-    display(frame.sort_values("gap", ascending=False).head(6).style.format(precision=2))
+    print(frame.sort_values("gap", ascending=False).head(6).round(2).to_string(index=False))
     print("mean CLIP vs pixel recovery:", frame.groupby("patch")[["CLIP recovery", "pixel recovery"]].mean().round(3).to_dict("index"))
 
 # %%

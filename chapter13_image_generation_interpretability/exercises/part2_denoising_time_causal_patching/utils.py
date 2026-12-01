@@ -339,11 +339,11 @@ COLOUR_PAIRS = (  # (donor colour, recipient colour, shape)
     ("purple", "green", "square"),
 )
 SHAPE_PAIRS = (  # (colour, donor shape, recipient shape)
-    ("red", "circle", "square"),
-    ("blue", "square", "circle"),
-    ("green", "circle", "square"),
-    ("yellow", "square", "circle"),
-    ("purple", "circle", "square"),
+    ("red", "star", "circle"),
+    ("blue", "triangle", "circle"),
+    ("purple", "star", "triangle"),
+    ("red", "triangle", "star"),
+    ("green", "triangle", "circle"),
 )
 
 
@@ -556,7 +556,9 @@ def plot_signature(planted: dict, unplanted: dict, sd: list[CaseResult], steps: 
             if name in ("unpatched", "pixel_copy"):
                 continue
             mean, low, high = bootstrap_band(values.numpy()[:, None])
-            ax.errorbar([step + 0.12 * (k - 1.5)], mean, yerr=[mean - low, high - mean], fmt="s", color="k", capsize=3, label=f"control: {name}" if k < 4 else None)
+            marker = {"wrong_region": "s", "wrong_time": "^", "shuffled_donor": "D"}.get(name, "o")
+            colour = {"wrong_region": "k", "wrong_time": "dimgray", "shuffled_donor": "tab:brown"}.get(name, "k")
+            ax.errorbar([step + 0.12 * (k - 1.5)], mean, yerr=[mean - low, high - mean], fmt=marker, color=colour, capsize=3, label=f"control: {name}".replace("_", " "))
         ax.set_xlabel("denoising call (1 = last, 8 = first)")
         ax.set_ylabel("recovery")
         ax.set_title(f"{title} (best: {layer}, call {step})")
@@ -574,7 +576,7 @@ def plot_signature(planted: dict, unplanted: dict, sd: list[CaseResult], steps: 
     ax.axhline(0, color="k", lw=0.5)
     ax.set_xlabel("denoising step index (0 = first, 19 = last)")
     ax.set_ylabel("CLIP recovery")
-    ax.set_title("Stable Diffusion 1.5 (10 pairs x 2 seeds)")
+    ax.set_title("Stable Diffusion 1.5 (ten prompt pairs, two seeds)")
     ax.legend(fontsize=7)
     plt.show()
     return fig
@@ -592,14 +594,19 @@ def plot_similarity(similarity: dict[str, np.ndarray]):
 
 
 def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
+    """One panel per quiz question: bars for single numbers, curves (by step) for lists of 19 numbers."""
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.4), constrained_layout=True)
-    for ax, data, title in zip(axes, (q1, q2, q3, q4, q5), ("Q1 toy recovery", "Q2 best latent recovery", "Q3 recovery at step 3", "Q4 shape recovery by step", "Q5 best latent recovery")):
-        if isinstance(next(iter(data.values())), (list, np.ndarray)):
-            for name, values in data.items():
-                ax.plot(range(len(values)), values, marker="o", ms=3, label=name)
-            ax.legend(fontsize=7)
+    titles = ("Q1 toy recovery at concept", "Q2 latent recovery by step", "Q3 recovery at step 3", "Q4 recovery by step", "Q5 latent recovery by step")
+    for ax, data, title in zip(axes, (q1, q2, q3, q4, q5), titles):
+        if all(np.ndim(v) == 0 or len(v) == 1 for v in data.values()):
+            ax.bar(list(data), [float(np.ravel(v)[0]) for v in data.values()])
+            ax.tick_params(axis="x", labelrotation=20)
+            ax.axhline(0, color="k", lw=0.5)
         else:
-            ax.bar(list(data), list(data.values()))
-            ax.tick_params(axis="x", labelrotation=30)
+            for name, values in data.items():
+                ax.plot(range(1, len(values) + 1), values, marker="o", ms=3, label=name)
+            ax.set_xlabel("step index")
+            ax.legend(fontsize=7)
         ax.set_title(title)
+        ax.set_ylabel("recovery")
     plt.show()
