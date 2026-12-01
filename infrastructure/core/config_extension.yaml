@@ -819,8 +819,8 @@ chapters:
       exercise_dir: part2_denoising_time_causal_patching
       page_file: 02_[13.2]_Denoising-Time_Causal_Patching.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement latent-state patches through a denoising trajectory, inspect the image grid and CLIP-margin recovery, and compare donor, random-state and late-step controls using the retained SD1.5 experiment.
-      streamlit_description_short: Implement latent-state patches through a denoising trajectory, inspect the image grid and CLIP-margin recovery, and compare donor, random-state and late-step controls using the retained SD1.5 experiment
+      streamlit_description: Cache and patch activations through a denoising trajectory on a toy with a planted answer and on a model we train, then patch Stable Diffusion 1.5's latents and UNet blocks at every step on ten prompt pairs, against random, wrong-region and wrong-time controls.
+      streamlit_description_short: Cache and patch activations through a denoising trajectory on a toy with a planted answer and on a model we train, then patch Stable Diffusion 1.5's latents and UNet blocks at every step on ten prompt pairs, against random, wrong-region and wrong-time controls
     - id: 3_concept_directions_lora
       number: '13.3'
       title: Concept Directions and Diffusion LoRA

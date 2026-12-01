@@ -50,7 +50,6 @@ SECTION_HELPER_FILES = {
              "erasure_protocol.py", "reference_parity.py"},
     "11.5": {"ccs_data.py", "ccs_methods.py", "ccs_methods_tests.py", "ccs_native.py", "ccs_native_methods.py",
              "ccs_native_methods_tests.py", "reference_parity.py"},
-    "13.2": {"legacy_reference.py"},
     "14.2": {"controls_legacy_solutions.py"},
     "15.3": {"legacy_reference.py"},
     "16.3": {f"{part}_{name}" for part, name in (("tree", "treeshap"), ("deep", "deepshap"), ("gradient", "gradientshap"))
