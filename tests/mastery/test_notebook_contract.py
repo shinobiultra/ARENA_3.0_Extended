@@ -16,6 +16,12 @@ LESSON = ROOT / 'mastery_hub/units/u02_optimization/lesson.py'
 GENERATOR = ROOT / 'scripts/build_mastery_notebooks.py'
 
 
+@pytest.fixture(autouse=True)
+def run_from_repository_root(monkeypatch):
+    """The setup cell finds the repository from the working directory, as a learner's kernel does."""
+    monkeypatch.chdir(ROOT)
+
+
 def load(path):
     spec = importlib.util.spec_from_file_location(path.stem, path)
     module = importlib.util.module_from_spec(spec)
@@ -33,19 +39,27 @@ def test_canonical_contract():
         ids = [c['id'] for c in cells]
         assert len(ids) == len(set(ids))
         text = '\n'.join(c['source'] for c in cells)
-        for phrase in ('0.405', 'analytic_toy', 'Try It Yourself', 'Falsify', 'Reflection',
-                       'zero learning rate', 'fixed optimum', 'rotation', 'noise', 'Held-out'):
+        for phrase in ('0.405', 'Try it yourself', 'Falsify', 'Make a prediction first:',
+                       'zero learning rate', 'fixed optimum', 'rotation', 'noise', 'Held-out Quiz',
+                       'Read first', 'In this section you will:', 'Bonus'):
             assert phrase in text
+        assert 'FILL_' not in text
+        for retired in ('analytic_toy', 'evidence_class', 'commit_prediction', 'reveal_prediction',
+                        'WORKED_DEMONSTRATION', 'portable_record', 'arena_ext.mastery.challenges',
+                        'arena_ext.mastery.records', 'arena_ext.mastery.catalog', 'docs/', 'acceptance'):
+            assert retired not in text, retired
+        for question in ('Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'):
+            assert f'## {question}.' in text and f'Reveal - {question}' in text
         definitions = [c for c in cells if 'exercise-definition' in c['metadata'].get('tags', [])]
-        assert len(definitions) >= 6
+        assert len(definitions) == 5
         for definition in definitions:
             index = cells.index(definition)
             assert 'exercise-test' in cells[index + 1]['metadata']['tags']
-        assert text.count('<summary>Help') >= 6
-        assert text.count('<summary>Solution') >= 6
-        assert text.count('Expected output') >= 6
+        assert text.count('<summary>Solution') == 5
+        assert text.count('Expected output') == 5
+        assert text.count('Difficulty:') == 5 and text.count('You should spend up to') >= 6
         if kind == 'exercises':
-            assert sum('raise NotImplementedError' in c['source'] for c in definitions) >= 6
+            assert sum('raise NotImplementedError' in c['source'] for c in definitions) == 5
         else:
             assert all('raise NotImplementedError' not in c['source'] for c in definitions)
     with pytest.raises(ValueError):
@@ -61,8 +75,6 @@ def execute_cells(cells, fill_solutions=False):
                 source = re.search(r'<summary>Solution</summary>.*?```python\n(.*?)\n```',
                                    cells[index - 1]['source'], flags=re.S).group(1)
                 assert source == cell['metadata']['reference_answer']
-            if fill_solutions and 'prediction-commit' in cell['metadata'].get('tags', []):
-                source = cell['metadata']['reference_answer']
             namespace['__executed_sources__'].append(source)
             exec(compile(source, '<notebook-cell>', 'exec'), namespace)
     return namespace
@@ -86,7 +98,8 @@ def test_solution_and_completed_learner_semantics():
             v = 0.4 * v + H @ x
             x = x - 0.07 * v
             np.testing.assert_allclose(result['states'][k+1], x, atol=1e-14)
-        assert ns['heldout_attempt']['status'] == 'revealed'
+        assert ns['quiz'].questions.keys() == {'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6'}
+        assert ns['q3_steps'] == 27 and ns['q6_ratio'] == pytest.approx(346 / 58)
 
 
 def test_generator_read_only_check_and_output_preservation(tmp_path):
@@ -127,16 +140,12 @@ def test_completed_learner_fresh_cpu_kernel(tmp_path):
     from jupyter_client import AsyncKernelManager
     from jupyter_client.kernelspec import KernelSpecManager
 
-    lesson = load(LESSON)
-    cells = lesson.build_cells('exercises')
+    cells = load(LESSON).build_cells('exercises')
     for index, cell in enumerate(cells):
-        tags = cell['metadata'].get('tags', [])
-        if 'exercise-definition' in tags:
+        if 'exercise-definition' in cell['metadata'].get('tags', []):
             cell['source'] = re.search(
                 r'<summary>Solution</summary>.*?```python\n(.*?)\n```',
                 cells[index - 1]['source'], flags=re.S).group(1)
-        if 'prediction-commit' in tags:
-            cell['source'] = cell['metadata']['reference_answer']
     notebook = nbformat.v4.new_notebook(cells=[nbformat.from_dict(c) for c in cells])
     kernel = tmp_path / 'mastery-cpu'
     kernel.mkdir()
@@ -153,52 +162,67 @@ def test_completed_learner_fresh_cpu_kernel(tmp_path):
     assert all(c.execution_count is not None for c in code_cells)
     assert not any(o.output_type == 'error' for c in code_cells for o in c.outputs)
     assert any('image/png' in o.get('data', {}) for c in code_cells for o in c.outputs)
-    from arena_ext.mastery.records import loads_attempt, export_attempt, load_attempt, replay
     outputs = ''.join(o.get('text', '') for c in code_cells for o in c.outputs)
-    payload = outputs.split('PORTABLE_RECORD_JSON_BEGIN\n')[1].split('\nPORTABLE_RECORD_JSON_END')[0]
-    record = loads_attempt(payload)
-    assert record['attempt']['reasoning']
-    assert record['attempt']['status'] == 'revealed'
-    assert record['config']['noise_std'] == 0. and record['config']['seed'] == 17
-    assert record['control_outcomes']['rotation']['passed'] is True
-    executed_sources = ['']
-    for cell in code_cells:
-        executed_sources.append(cell.source)
-        if 'prediction-reveal' in cell.metadata.get('tags', []):
+    assert 'The written key matches these runs.' in outputs
+
+
+def run_exercise_test(wrong_name, wrong_source):
+    """Run one exercise's test against a learner function written to be wrong; return the exception."""
+    cells = load(LESSON).build_cells('exercises')
+    namespace = {'__name__': '__main__'}
+    for index, cell in enumerate(cells):
+        tags = cell['metadata'].get('tags', [])
+        if cell['cell_type'] != 'code':
+            continue
+        if 'exercise-definition' in tags:
+            solution = re.search(r'<summary>Solution</summary>.*?```python\n(.*?)\n```',
+                                 cells[index - 1]['source'], flags=re.S).group(1)
+            name = re.match(r'def (\w+)', solution).group(1)
+            exec(compile(wrong_source if name == wrong_name else solution, '<cell>', 'exec'), namespace)
+        elif 'exercise-test' in tags:
+            if wrong_name in cells[index - 1]['source'] or 'def ' + wrong_name in wrong_source and \
+                    re.match(r'def (\w+)', cells[index - 1]['source']) and \
+                    re.match(r'def (\w+)', cells[index - 1]['source']).group(1) == wrong_name:
+                try:
+                    exec(compile(cell['source'], '<test>', 'exec'), namespace)
+                except Exception as error:  # noqa: BLE001 - the wrong variant is expected to fail
+                    return error
+                return None
+            exec(compile(cell['source'], '<test>', 'exec'), namespace)
+        else:
+            exec(compile(cell['source'], '<cell>', 'exec'), namespace)
+        if cell['metadata'].get('tags') == ['signature-result']:
             break
-    import hashlib
-    expected_hash = hashlib.sha256(json.dumps(executed_sources, ensure_ascii=False).encode()).hexdigest()
-    assert record['code_revision'] == 'executed-notebook-inputs-sha256:' + expected_hash
-    exported = export_attempt(record, tmp_path / 'explicit-export')
-    assert load_attempt(exported) == record
-    reference_trace = replay(record)
-    # Independent semantic replay directly from the exact serialized config.
-    q = record['config']
-    ns = execute_cells(load(LESSON).build_cells('exercises'), fill_solutions=True)
-    own = ns['simulate_student'](ns['quadratic_hessian'](q['lambda_min'], q['lambda_max'], q['angle_deg']),
-                                q['x0'], q['eta'], q['beta'], q['steps'], q['noise_std'], q['seed'])
-    np.testing.assert_allclose(reference_trace.states, own['states'], atol=1e-13)
-    np.testing.assert_allclose(reference_trace.losses, own['losses'], atol=1e-13)
-    np.testing.assert_allclose(reference_trace.update_norms, own['update_norms'], atol=1e-13)
-    (tmp_path / 'completed_student.ipynb').write_text(nbformat.writes(executed))
+    return None
 
 
-def test_notebook_portable_record_round_trip(tmp_path):
-    from arena_ext.mastery.records import loads_attempt, replay, load_attempt
-    from arena_ext.mastery.quadratic import SIMULATOR_VERSION
-    ns = execute_cells(load(LESSON).build_cells('exercises'), fill_solutions=True)
-    record = loads_attempt(json.dumps(ns['portable_record'], allow_nan=False))
-    assert record['config']['simulator_version'] == SIMULATOR_VERSION
-    assert record['config']['angle_deg'] == ns['heldout_config']['rotation_deg']
-    assert record['config']['noise_std'] == ns['heldout_config']['noise_std']
-    assert record['config']['seed'] == ns['heldout_config']['seed']
-    assert record['attempt']['reasoning'] == ns['heldout_attempt']['reasoning']
-    assert record['attempt']['status'] == 'revealed'
-    assert record['control_outcomes']['rotation']['passed'] is True
-    assert 'sha256:' in record['source_revision'] and 'sha256:' in record['code_revision']
-    trace = replay(record)
-    np.testing.assert_allclose(trace.states, ns['heldout_run']['states'], atol=1e-13)
-    np.testing.assert_allclose(trace.losses, ns['heldout_run']['losses'], atol=1e-13)
-    np.testing.assert_allclose(trace.update_norms, ns['heldout_run']['update_norms'], atol=1e-13)
-    exported = ns['export_notebook_record'](tmp_path)
-    assert load_attempt(exported) == record
+def test_exercise_2_test_rejects_the_one_minus_beta_convention():
+    wrong = """def heavy_ball_step(x, v, H, eta, beta, noise):
+    v_next = beta * np.asarray(v) + (1 - beta) * (H @ np.asarray(x) + np.asarray(noise))
+    return np.asarray(x) - eta * v_next, v_next"""
+    assert isinstance(run_exercise_test('heavy_ball_step', wrong), AssertionError)
+
+
+def test_exercise_5_test_rejects_the_unrotated_start():
+    wrong = """def rotate_experiment(H, x0, rotation_deg):
+    angle = np.deg2rad(rotation_deg)
+    R = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    return R @ H @ R.T, np.asarray(x0)"""
+    assert isinstance(run_exercise_test('rotate_experiment', wrong), AssertionError)
+
+
+def test_exercise_tests_accept_the_solutions():
+    assert run_exercise_test('no_such_function', '') is None
+
+
+def test_quiz_key_matches_live_runs_and_scorer_grades_it_fully():
+    ns = execute_cells(load(LESSON).build_cells('solutions'))
+    quiz = ns['quiz']
+    full = {'Q1': 'same', 'Q2': 'C < B < A < D', 'Q3': 'c', 'Q4': 'd', 'Q5': 'd', 'Q6': 'c'}
+    assert sum(r.points for r in quiz.grade(full)) == sum(r.out_of for r in quiz.grade(full)) == 22
+    assert ns['q1_word'] == 'same' and ns['q3_steps'] == 27 and ns['q3_base'] == 26
+    assert ns['q4_ratio'] == pytest.approx(3.84, abs=0.01) and ns['q5_edge'] == pytest.approx(0.4222, abs=1e-4)
+    assert [ns['q6_curves'][k][2:] for k in (9, 100)] == [(31, 14), (346, 58)]
+    # A wrong answer to each question loses points.
+    wrong = {'Q1': 'higher', 'Q2': 'D < A < B < C', 'Q3': 'a', 'Q4': 'a', 'Q5': 'a', 'Q6': 'a'}
+    assert all(r.points == 0 for r in quiz.grade(wrong) if r.question != 'Q2')
