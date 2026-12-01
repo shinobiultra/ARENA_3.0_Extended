@@ -5,10 +5,11 @@
 r'''
 ```python
 [
-    {"title": "Attribution Patching", "icon": "1-circle-fill", "subtitle": "(25%)"},
-    {"title": "Where the Linear Approximation Breaks", "icon": "2-circle-fill", "subtitle": "(20%)"},
-    {"title": "Edge Attribution Patching", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "Attribution Patching", "icon": "1-circle-fill", "subtitle": "(20%)"},
+    {"title": "Where the Linear Approximation Breaks", "icon": "2-circle-fill", "subtitle": "(15%)"},
+    {"title": "Edge Attribution Patching", "icon": "3-circle-fill", "subtitle": "(20%)"},
     {"title": "EAP-IG and Faithfulness", "icon": "4-circle-fill", "subtitle": "(25%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(15%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -66,26 +67,21 @@ Approximations are only useful if you know when to trust them. So the question r
 
 > *When can a gradient stand in for an intervention, and what goes wrong when it can't?*
 
-By the end you'll have built all three methods from scratch on GPT-2 Small and produced four pictures: attribution patching agreeing with exact patching head by head (in a fraction
-of the time); a gallery of components where the first-order approximation gets the *sign* of the effect wrong, and why; the IOI circuit drawn from 32,491 edge scores that took a
-couple of seconds to compute; and faithfulness curves showing that the circuit EAP finds for IOI barely works at all, while the one EAP-IG finds recovers a large fraction of the
-behaviour. Explaining that last gap leads to the most important idea in the section: approximating single-edge patching well is not the same thing as finding a faithful circuit.
+Here is what you'll find. On held-out IOI prompts, the 1,000 edges EAP scores highest make a circuit that recovers *none* of the behaviour (faithfulness -0.01), while the 1,000 edges
+EAP-IG scores highest recover 57% of it. Give both five times the edges and they converge, at 0.82 and 0.84. Before that you'll see attribution patching track exact patching head by
+head (Pearson 0.94, many times faster), fail on the residual stream at the name positions (Pearson 0.11, and the wrong sign at layer 0), and score all 32,491 edges of GPT-2 Small in
+about a second. Explaining the gap at 1,000 edges leads to the most important idea in the section: approximating single-edge patching well is not the same thing as finding a
+faithful circuit.
 
-As usual, every headline result comes with a control that should fail: gradient-only and activation-only baselines, shuffled scores, randomly chosen edges, held-out prompts, and a
-second task.
+Approximations are only useful if you know when to trust them, so every headline result comes with a control that should fail: gradient-only and activation-only baselines, shuffled
+scores, randomly chosen edges, held-out prompts, and a second task.
 
-This section assumes you've done [1.4.1] Indirect Object Identification (at least the activation patching parts), and are comfortable with TransformerLens hooks and PyTorch
-autograd. Section [8.1] covers noising vs denoising and patching metrics in more depth; you don't need it, but it helps.
-'''
+In this section you will:
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Runtime and device.** The setup runs on CPU when neither MPS nor CUDA is available. An accelerator is recommended for the full GPT-2 Small lesson: exact head/edge interventions,
-backward passes and integration-path sweeps repeat model computation. The saved plots are reference outputs. Inspect the existing batch sizes and sweep lengths before running, and record any reductions as a changed experiment rather than comparing them silently
-with the reference.
+- replace thousands of patches with one backward pass, and check it against exact patching;
+- find where the linear approximation breaks, and fix it with integrated gradients;
+- score every edge of GPT-2 with EAP and EAP-IG;
+- test the circuits they find for faithfulness against random circuits, on held-out prompts and a second task.
 '''
 
 # ! CELL TYPE: markdown
@@ -94,6 +90,8 @@ with the reference.
 
 r'''
 **Prerequisites:** [1.4.1] Indirect Object Identification.
+
+We also recommend [8.1] Activation Patching Refresher, which covers noising against denoising and the choice of metric. You should be comfortable with TransformerLens hooks and PyTorch autograd.
 '''
 
 # ! CELL TYPE: markdown
@@ -144,7 +142,7 @@ edges.
 ### 4️⃣ EAP-IG and Faithfulness
 
 A ranked list of edges isn't yet a circuit. You'll implement circuit evaluation (corrupting every edge outside the circuit) and use it to draw faithfulness curves. You'll find that
-EAP's top edges barely recover IOI at all, implement EAP-IG, which does much better, and track down why: the missing edges belong to *redundant* mechanisms whose single-edge
+EAP's top 1,000 edges recover none of IOI, implement EAP-IG, which recovers over half, and track down why: the missing edges belong to *redundant* mechanisms whose single-edge
 effects are tiny. You'll also check everything on held-out prompts and on a second task (greater-than).
 
 > ##### Learning Objectives
@@ -154,9 +152,20 @@ effects are tiny. You'll also check everything on held-out prompts and on a seco
 > - Compare circuits found by EAP, EAP-IG and random edge sets of the same size
 > - Understand why single-edge effects are the wrong target for circuit discovery when mechanisms are redundant
 
+### 🎯 Held-out Quiz
+
+Five experiments we ran on GPT-2 Small and didn't show you. Each changes one thing in a call you made. You'll predict each result and write down why, then see what really happened
+and what a good mental model would have said.
+
+> ##### Learning Objectives
+>
+> - Predict the result of a change to an attribution run from results you've already measured
+> - Name the result your prediction rests on, and notice where your picture breaks down
+> - Check a number against the run that produced it
+
 ### ☆ Bonus
 
-Denoising-direction attribution, other integration paths, AtP*'s fixes for attention saturation (section [8.3]), and further reading.
+Denoising-direction attribution, other integration paths, anomaly hunts, what this lesson doesn't show, AtP*'s fixes for attention saturation (section [8.3]), and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -165,6 +174,8 @@ Denoising-direction attribution, other integration paths, AtP*'s fixes for atten
 
 r'''
 ## Setup code
+
+The whole lesson, quiz included, runs in about 4 minutes on a laptop RTX 5090 (255 s) and peaked at about 8 GB of GPU memory. It works on CPU, only more slowly, and the one download is GPT-2 Small (about 0.5 GB). The saved outputs and figures below were produced on a CUDA GPU.
 '''
 
 # ! CELL TYPE: code
@@ -196,13 +207,19 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
 # Make sure exercises are in the path
 chapter = "chapter8_automated_circuits"
 section = "part2_attribution_patching_eap"
+# FILTERS: ~python
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+# END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
@@ -236,7 +253,11 @@ point of this section).
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+del hf_model
 model.requires_grad_(False)
 
 print(f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, d_model={model.cfg.d_model}")
@@ -450,7 +471,8 @@ in the model simultaneously. So the cost is two forward passes and one backward 
 A few remarks before we implement it:
 
 - **Total, not direct, effect.** The gradient $\partial M / \partial a$ flows back through every path from $a$ to the output, so AP estimates the same *total* effect as activation patching, not the direct effect you get from direct logit attribution.
-- **The dot product is over everything.** $a$ has shape `(batch, pos, ...)`. The dot product sums over every position and every hidden dimension of the component. And because our metric is the *mean* over the batch, the gradient for each prompt already carries a factor of $1/\text{batch}$, so summing over the batch dimension too gives the estimated change in the *mean* metric.
+- **The dot product is over everything.** $a$ has shape `(batch, pos, ...)`. The dot product sums over every position and every hidden dimension of the component.
+  And because our metric is the *mean* over the batch, the gradient for each prompt already carries a factor of $1/\text{batch}$, so summing over the batch dimension too gives the estimated change in the *mean* metric.
 - **Noising vs denoising.** We expanded around the clean run and moved towards the corrupted activation: this
   is the *noising* direction, which asks "how much does corrupting this component hurt?". You could equally
   expand around the corrupted run and move towards the clean activation (*denoising*, which is what Neel
@@ -753,8 +775,8 @@ exact_heads = exact_patch_heads(model, ioi, corrupt_acts)
 exact_time = time.time() - start
 print(f"Exact patching: 144 head scores in {exact_time:.2f}s ({exact_time / ap_time:.0f}x slower than AP)")
 
-pearson = t.corrcoef(t.stack([exact_heads.flatten(), ap_heads.flatten()]))[0, 1].item()
-print(f"Pearson correlation between AP and exact: {pearson:.3f}\n")
+heads_pearson = t.corrcoef(t.stack([exact_heads.flatten(), ap_heads.flatten()]))[0, 1].item()
+print(f"Pearson correlation between AP and exact: {heads_pearson:.3f}\n")
 
 head_labels = [f"{layer}.{head}" for layer in range(model.cfg.n_layers) for head in range(model.cfg.n_heads)]
 print("Largest disagreements:")
@@ -767,7 +789,7 @@ utils.plot_head_heatmaps(
 utils.plot_scatter(
     exact_heads,
     {"attention heads": ap_heads},
-    title=f"Attribution patching vs exact patching, per head (r = {pearson:.2f})",
+    title=f"Attribution patching vs exact patching, per head (r = {heads_pearson:.2f})",
     labels=head_labels,
     n_labels=8,
 )
@@ -791,8 +813,8 @@ r'''
 
 The timings depend on your hardware; the rest should match closely.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Attribution patching: 144 head scores in 0.39s
-Exact patching: 144 head scores in 10.38s (27x slower than AP)
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Attribution patching: 144 head scores in 0.15s
+Exact patching: 144 head scores in 4.76s (31x slower than AP)
 Pearson correlation between AP and exact: 0.938
 
 Largest disagreements:
@@ -812,7 +834,7 @@ Largest disagreements:
 - The **S-inhibition heads** 7.9, 8.6 and 8.10 (and, more weakly, 7.3), the **induction head** 5.5 and the **duplicate token head** 3.0 all have negative effects: they compute and pass on the "which name is duplicated?" signal.
 - Among the **name movers**, 9.9 has a negative effect as expected. Head 9.6, which Wang et al. also call a name mover, has a positive effect here in *both* heatmaps. We'll leave that as an anomaly to chase in the bonus section; the point for now is that AP reproduces it.
 
-**The scatter plot is close to the diagonal**, with a correlation of 0.94, and AP got there roughly 30 times faster than exact patching (the exact ratio depends on your hardware).
+**The scatter plot is close to the diagonal**, with a correlation of 0.94, and AP got there about 30 times faster than exact patching (the exact ratio depends on your hardware).
 With 144 heads that's a nice speed-up; with every neuron or every edge of a large model it's the difference between feasible and infeasible, because exact patching scales with the
 number of components and AP doesn't.
 
@@ -895,7 +917,9 @@ gradient? Implement three baselines, each returning a `(n_layers, n_heads)` tens
 
 - `"activation change only"`: for each head, the norm of $z_{\text{corrupt}} - z_{\text{clean}}$ over `d_head`, summed over batch and position. This is the "which heads behave differently on the corrupted prompts?" heuristic.
 - `"gradient only"`: the norm of $\partial M / \partial z$ over `d_head`, summed over batch and position. This is plain gradient saliency.
-- `"AP, shuffled pairing"`: the AP formula, but with each head's activation difference dotted with the gradient of a *different*, randomly chosen head (use a random permutation of the 144 heads, seeded with `seed`). This should destroy any agreement, if AP's agreement with exact patching is not an accident.
+- `"AP, shuffled pairing"`: the AP formula, but with each head's activation difference dotted with the gradient of a *different*, randomly chosen head (use a random permutation of the 144 heads, seeded with `seed`).
+  This should destroy any agreement, if AP's agreement with exact patching is not an accident.
+Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null, which this shuffled pairing is a cousin of.
 
 Since the first two baselines are unsigned, we'll compare everything by the Spearman correlation between $|\text{score}|$ and $|\text{exact effect}|$: "does this method rank heads
 by importance?".
@@ -948,6 +972,9 @@ Stack the per-layer tensors into one `(layer, batch, pos, head, d_head)` tensor.
 dimensions. For the shuffled pairing, flatten `(layer, head)` into one dimension of size 144, index the gradients' flattened dimension with a permutation, and do the AP dot
 product.
 </details>
+
+**Make a prediction first:** the cell below ranks the 144 heads four ways and compares each ranking with the exact effects: attribution patching, the activation change alone, the gradient alone, and attribution patching with the gradients shuffled between heads.
+Will the **gradient alone** rank the heads as well as attribution patching does?
 '''
 
 # ! CELL TYPE: code
@@ -1047,7 +1074,7 @@ Head outputs were a friendly case. Let's try the residual stream, the first thin
 position) and see what happens to the logit difference.
 
 This is a much harsher test, for a simple reason. At the name positions in early layers, the residual stream *is* basically the name: corrupting it replaces `" Mary"` with `"
-Laura"` wholesale. That is not a small perturbation of anything, and a first-order Taylor expansion has no reason to be accurate for it.
+Laura"` wholesale.
 '''
 
 # ! CELL TYPE: markdown
@@ -1145,6 +1172,15 @@ if MAIN:
     tests.test_exact_patch_resid(exact_patch_resid, model, make_ioi_task(model, 8, seed=5))
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** at layer 0, the residual stream at the first name's position *is* that name, and corrupting it replaces `" Mary"` with `" Laura"`.
+Will attribution patching get layer 0 right at the name positions: close to the exact effect, the right sign but far too small, or the wrong sign?
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1186,7 +1222,7 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Pearson:  0.108
-Spearman: 0.344
+Spearman: 0.343
 
 Layer 0 at the name positions:
   name 1: exact -4.67, AP +0.73
@@ -1639,7 +1675,8 @@ r'''
 
 - Attribution patching is the tangent line to the metric along the straight path from the clean to the corrupted activation. It's exact when that path is linear, and can be arbitrarily wrong when it isn't.
 - It fails worst for **large patches**: the residual stream at the name positions and MLP0's output, where the corruption replaces a token's identity. There, AP misses huge effects entirely (MLP0 at S2: −0.12 vs −3.30) or gets the sign wrong (the first name: +0.70 vs −4.84).
-- **Attention saturation** makes AP overestimate effects whose softmax runs out of probability to move (head 6.9's query: almost 3x too big). In heads that start out saturated it can hide effects entirely; we didn't meet a clean example here, but Kramár et al. (2024) document many. AtP* (section [8.3]) fixes this for queries and keys.
+- **Attention saturation** makes AP overestimate effects whose softmax runs out of probability to move (head 6.9's query: almost 3x too big). In heads that start out saturated it can hide effects entirely; we didn't meet a clean example here, but Kramár et al.
+  (2024) document many. AtP* (section [8.3]) fixes this for queries and keys.
 - Averaging the gradient along the path (integrated gradients) converges to the exact effect, and about 8 steps were enough for every component here. But doing it one component at a time costs more than exact patching.
 '''
 
@@ -2069,8 +2106,25 @@ def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Fl
 
 # HIDE
 if MAIN:
-    tests.test_eap_scores(eap_scores, sender_activations, receiver_gradients, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_scores(eap_scores)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For each chunk, `delta = sender_activations(model, chunk.corrupt_tokens) - sender_activations(model, chunk.clean_tokens)` has shape `(batch, pos, sender, d_model)`, and `receiver_gradients(model,
+chunk.clean_tokens, metric_fn)` has shape `(batch, pos, receiver, d_model)`, where `metric_fn` is the chunk's summed metric divided by `len(task)`. One `einops.einsum` over batch, position and `d_model` gives that
+chunk's `(sender, receiver)` scores. Add it to a running total, and multiply by `EDGE_MASK` at the end.
+</details>
+
+The test runs your function on a tiny transformer we built by hand: two layers, two heads and random weights, so 7 senders, 15 receivers and 44 edges. For *every* edge it compares your score with the slope of the metric as the
+receiver's input gets a small multiple of the sender's activation change, which is what EAP claims to be. (While a test runs, the graph constants your functions read are swapped for the tiny graph's.)
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -2100,7 +2154,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">EAP: 32491 edge scores for 128 prompts in 1.1s
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">EAP: 32491 edge scores for 128 prompts in 0.4s
 
                   edge  score
 0       a9.9 -> logits -2.877
@@ -2121,7 +2175,7 @@ r'''
 
 </details>
 
-32,491 edge scores in about a second (the timing depends on your hardware). The top of the list is the end of the IOI circuit: name movers 9.9, 9.6 and 10.0 writing to the logits
+32,491 edge scores in under a second (the timing depends on your hardware). The top of the list is the end of the IOI circuit: name movers 9.9, 9.6 and 10.0 writing to the logits
 (negative scores: corrupting them hurts), negative name movers 10.7 and 11.10 writing to the logits (positive scores), and 9.9 and 10.7 feeding the *query* of the negative name
 mover 11.10, so the negative name movers know which name to push down. Further down, the induction head 5.5 feeds the value of the S-inhibition head 8.6. Notice `input -> m0` near
 the top with a *positive* score: EAP thinks corrupting the input embeddings' contribution to MLP0 would *help* the model. Remember MLP0 from 2️⃣?
@@ -2218,7 +2272,7 @@ def patch_single_edges(
 
 # HIDE
 if MAIN:
-    tests.test_patch_single_edges(patch_single_edges, sender_activations, model, make_ioi_task(model, 6, seed=5))
+    tests.test_patch_single_edges(patch_single_edges)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2233,8 +2287,8 @@ Inside the edge loop, look up `hook_name, head = receiver_hook(v)` and define a 
 :, u]`; for head receivers it clones `x`, does `x[:, :, head] += delta[:, :, u]`, and returns the clone.
 </details>
 
-The test uses an oracle for edges into the logits: corrupting $u \to$ logits just adds $\Delta a_u$ to the final residual stream, so the effect can be computed directly with
-`model.ln_final` and `model.unembed`.
+The test checks every edge of the tiny transformer against an independent run, and checks the edges into the logits by hand: corrupting $u \to$ logits just adds $\Delta a_u$ to the final residual stream, so the effect can be computed
+directly with `model.ln_final` and `model.unembed`. It also checks that corrupting a head's query input touches only that head.
 
 Now let's patch the top-200 EAP edges and 200 random edges. This is 400 forward passes per chunk of prompts, so it takes a little while.
 '''
@@ -2294,7 +2348,7 @@ r'''
 
 The timing depends on your hardware.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Exact patching of 400 edges took 66s
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Exact patching of 400 edges took 23s
  top-200 by |EAP|: Pearson 0.663, Spearman 0.892, mean |exact effect| 0.2192
  200 random edges: Pearson 0.983, Spearman 0.968, mean |exact effect| 0.0014
 
@@ -2376,8 +2430,10 @@ r'''
 Reading from the top down, you can trace most of the IOI circuit from [1.4.1]:
 
 - **Name movers and negative name movers.** 9.9, 9.6 and 10.0 send red edges to the logits; 10.7 and 11.10 send blue ones. The queries of the negative name movers (dashed) come from the name movers 9.9 and 9.6, and from 10.7.
-- **S-inhibition.** 8.6 sends edges into the *queries* of the name movers 9.9 and 10.0 (dashed lines), which is how Wang et al. describe S-inhibition: it tells the name movers which name not to attend to. The other S-inhibition heads, 7.9 and 8.10, show up mainly as *receivers*, taking the induction head 5.5's output into their values (and 8.10 also writes to the logits directly).
-- **Induction and previous-token heads.** The induction head 5.5 writes into the values of the S-inhibition heads and the query of the other induction head 6.9. The previous-token heads 2.2 and 4.11 (plus 4.7 and 5.6) feed the *key* of 6.9 (dotted lines): that's the K-composition which defines an induction head.
+- **S-inhibition.** 8.6 sends edges into the *queries* of the name movers 9.9 and 10.0 (dashed lines), which is how Wang et al. describe S-inhibition: it tells the name movers which name not to attend to.
+  The other S-inhibition heads, 7.9 and 8.10, show up mainly as *receivers*, taking the induction head 5.5's output into their values (and 8.10 also writes to the logits directly).
+- **Induction and previous-token heads.** The induction head 5.5 writes into the values of the S-inhibition heads and the query of the other induction head 6.9.
+  The previous-token heads 2.2 and 4.11 (plus 4.7 and 5.6) feed the *key* of 6.9 (dotted lines): that's the K-composition which defines an induction head.
 - **Duplicate token head 3.0 and MLP0.** 3.0 feeds the induction head 6.9 and the mid-layer MLPs, and MLP0 sends many edges up into the circuit. At the name positions, MLP0 is essentially an extended embedding of the name.
 
 What's *missing* is as interesting. The duplicate token heads 0.1 and 0.10 (grey labels in the bottom row) don't appear at all among EAP's top 50 edges, even though Wang et al.
@@ -2394,7 +2450,8 @@ r'''
 
 - Because the residual stream is a sum, a component's input splits into contributions from every earlier component. These are the edges of the computational graph: 32,491 of them in GPT-2 Small, with separate query, key and value inputs.
 - EAP scores every edge as (sender's activation change) · (gradient at the receiver's input). The computation factorises into sender activations, receiver gradients and one einsum, so all 32,491 scores take about a second.
-- Against exact single-edge patching, EAP ranks the important edges well (Spearman 0.89 on the top 200) and puts random edges at zero, as it should. Its biggest miss is the edge from the input to MLP0 (+0.84 vs an exact −3.68), exactly where 2️⃣ told us to expect trouble; other misses involve MLP inputs and attention queries.
+- Against exact single-edge patching, EAP ranks the important edges well (Spearman 0.89 on the top 200) and puts random edges at zero, as it should.
+  Its biggest miss is the edge from the input to MLP0 (+0.84 vs an exact −3.68), exactly where 2️⃣ told us to expect trouble; other misses involve MLP inputs and attention queries.
 - The top EAP edges trace out most of the known IOI circuit, but they leave out the duplicate token heads in layer 0.
 '''
 
@@ -2479,8 +2536,9 @@ each chunk of prompts:
 Because of the order in which TransformerLens calls hooks, the senders a receiver depends on are always filled in before that receiver's hook runs (for example, layer 3's MLP
 output is written before layer 4's `hook_q_input` is called). Senders that haven't run yet have `diff = 0`, and they can't send to this receiver anyway.
 
-The test checks three things: the full graph gives the clean metric, the empty circuit gives the corrupted metric, and a circuit missing exactly one edge gives the same answer as
-`patch_single_edges`.
+The test checks, on the tiny transformer, that the full graph gives the clean metric and the empty circuit the corrupted metric; that removing one edge gives what corrupting that edge alone gives; that removing
+every edge into a receiver gives the receiver its corrupted-run input; and a chain: with the edge from the input into a component and the edge from that component to the logits both removed, the component's output is neither
+clean nor corrupted, and the second edge must replace *that* output by its corrupted one.
 '''
 
 # ! CELL TYPE: code
@@ -2496,7 +2554,7 @@ def run_with_circuit(
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).float().to(model.cfg.device)
+    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).to(model.cfg.device, model.cfg.dtype)
     total = 0.0
     for chunk in task.chunks(batch_size):
         corrupt_out = sender_activations(model, chunk.corrupt_tokens)
@@ -2541,7 +2599,7 @@ def run_with_circuit(
 
 # HIDE
 if MAIN:
-    tests.test_run_with_circuit(run_with_circuit, patch_single_edges, model, make_ioi_task(model, 6, seed=5))
+    tests.test_run_with_circuit(run_with_circuit)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2641,7 +2699,7 @@ def faithfulness_curve(
 
 # HIDE
 if MAIN:
-    tests.test_faithfulness_curve(faithfulness_curve, model, make_ioi_task(model, 6, seed=5))
+    tests.test_faithfulness_curve(faithfulness_curve)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2649,8 +2707,20 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+`top_k_circuit(scores, k)` is the circuit for each `k`, and `run_with_circuit(model, task, circuit, batch_size)` is its mean metric. Normalise it with the clean and corrupted means, `(circuit - corrupted) / (clean -
+corrupted)`, so that the empty circuit scores 0 and the full graph 1.
+</details>
+
+The test checks, on the tiny transformer, that the empty circuit has faithfulness 0 and the full graph 1, and the value for a circuit picked out by the scores (by their absolute value).
+
 Now the real test. We take the EAP scores computed on `ioi`, and measure the faithfulness of their top-$k$ circuits on the **held-out** prompts in `ioi_heldout`, for $k$ from 20 up
-to 10,000 edges. As a control, we do the same for random edge sets of the same sizes (five random seeds). Before you run it: what do you expect the curve to look like?
+to 10,000 edges. As a control, we do the same for random edge sets of the same sizes (five random seeds). Go deeper:
+[0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) shows how much a Monte Carlo estimate like this one moves between draws.
+
+**Make a prediction first:** in 3️⃣, EAP ranked the important edges well against exact patching, and its top-50 graph looked like the IOI circuit. Will its top-1,000-edge circuit recover most of the behaviour, some of it, or none?
 '''
 
 # ! CELL TYPE: code
@@ -2693,9 +2763,13 @@ r'''
 
 </details>
 
+<details>
+<summary>Help - how should I interpret this?</summary>
+
 The random control does what it should: random edge sets recover nothing at any size. But look at EAP. **Its top 1,000 edges recover nothing either** (−0.01). Only at 2,000 edges
 does its circuit start to work (0.40), and it takes 5,000 edges, 15% of the whole graph, to get to 0.82. That's strange, given that in 3️⃣ EAP ranked the important edges well
 against exact patching, and its top-50 graph looked like the IOI circuit. Something in the top 1,000 must be missing. Before we find out what, let's implement the alternative.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2782,8 +2856,24 @@ def eap_ig_scores(
 
 # HIDE
 if MAIN:
-    tests.test_eap_ig_scores(eap_ig_scores, eap_scores, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_ig_scores(eap_ig_scores)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Start from `eap_scores`. Inside each chunk, get `clean_embed` and `corrupt_embed` once, then loop over `k`: `embed = clean_embed + (k / n_steps) * (corrupt_embed - clean_embed)`, and
+`receiver_gradients(model, chunk.clean_tokens, metric_fn, input_embed=embed)` gives that step's gradients. Add each step's einsum divided by `n_steps`, so the steps average.
+</details>
+
+The test checks, on the tiny transformer, that one step gives EAP (the slope check from `eap_scores`), that two steps average the gradients at $\alpha = 0$ and $\alpha = \tfrac12$ (a left Riemann sum), and completeness:
+with many steps, the scores of the edges leaving the input add up to $M(\text{corrupt}) - M(\text{clean})$.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -2811,7 +2901,7 @@ r'''
 
 The timing depends on your hardware.
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">EAP-IG (5 steps): 2.5s
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">EAP-IG (5 steps): 1.4s
 
 Completeness check: sum of scores of edges leaving the input embedding
   M(corrupt) - M(clean) = -3.117
@@ -3015,7 +3105,7 @@ def joint_vs_individual(
 
 # HIDE
 if MAIN:
-    tests.test_joint_vs_individual(joint_vs_individual, model, make_ioi_task(model, 6, seed=5))
+    tests.test_joint_vs_individual(joint_vs_individual)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -3023,8 +3113,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+The individual effects are one call to `patch_single_edges`. For the joint effect, start from `EDGE_MASK.clone()`, set `circuit[u, v] = False` for every edge in the list, run `run_with_circuit`, and subtract the clean mean metric.
+</details>
+
+The test checks, on the tiny transformer, that one edge has the same joint and individual effect, that corrupting every edge into one MLP at once gives that MLP its whole corrupted input, and a chain of two edges where the second sender's output depends on the first.
+
 We'll test three groups of edges: the edges from the input embedding into the duplicate token heads 0.1 and 0.10 (query, key and value: 6 edges); the edges from the input into
 *every* layer-0 head (36 edges); and, as a control, 36 random edges.
+
+**Make a prediction first:** for each group, will the joint effect be about the sum of the individual effects, much larger than the sum, or much smaller?
 '''
 
 # ! CELL TYPE: code
@@ -3225,7 +3325,8 @@ Held-out: clean metric 0.856, corrupt metric -0.486
 **So EAP's collapse on IOI is not a general property of EAP.** Why the difference? Here are some hypotheses to think about, and to test if you want to:
 
 - The greater-than corruption changes a single token (the start year's last two digits), while the ABC corruption changes three names. A smaller change is closer to the linear regime.
-- The IOI behaviour, as we saw, depends on redundant duplicate-detection edges near the input. Hanna et al. (2023) found the greater-than computation concentrated in a few mid-layer attention heads that move the start year to the final position, and MLPs 8-11 that compute the comparison: a more serial structure.
+- The IOI behaviour, as we saw, depends on redundant duplicate-detection edges near the input. Hanna et al.
+  (2023) found the greater-than computation concentrated in a few mid-layer attention heads that move the start year to the final position, and MLPs 8-11 that compute the comparison: a more serial structure.
 - Greater-than's metric is a probability difference, which is *more* nonlinear than the logit difference. Despite that, EAP does well here, which suggests the nonlinearity of the metric matters less than the structure of the circuit and the size of the corruption.
 </details>
 '''
@@ -3291,8 +3392,11 @@ corrupt:  When Mary and John went to the store, Peter gave a drink to
 
 This keeps the names in the first clause, and only removes the *duplication* of John. It asks the narrower question "how does the model use the fact that S is repeated?".
 
-The cell below re-runs the EAP vs EAP-IG comparison with this `"s2"` corruption. Before running it, predict: will the gap between EAP and EAP-IG get bigger or smaller? (Hint: think
-about which edges EAP missed, and what this corruption changes at the name positions.) Then try your own variations:
+The cell below re-runs the EAP vs EAP-IG comparison with this `"s2"` corruption.
+
+**Make a prediction first:** will the gap between EAP's and EAP-IG's faithfulness get bigger or smaller than with the `ABC` corruption? (Think about which edges EAP missed, and what this corruption changes at the name positions.)
+
+Then try your own variations:
 
 - change `PLAY_STEPS` to 1 (which should reproduce EAP), 2 or 20;
 - write a new corruption in `utils.make_ioi_prompts` (e.g. swap the IO and S names, or replace only the IO);
@@ -3347,7 +3451,7 @@ EAP-IG (5 steps): 20: 0.00  50: 0.04  100: 0.21  200: 0.39  500: 0.63  1000: 0.7
 </details>
 
 <details>
-<summary>Help - what should I see?</summary>
+<summary>Help - how should I interpret this?</summary>
 
 With the gentler corruption, EAP's circuits work much better: 0.53 at 500 edges, compared with 0.09 under the ABC corruption. Only one token changes, so the corruption is closer to
 the linear regime, and since the first two names are the same in the clean and corrupted prompts, there's no large "the name is a different name" change at those positions. EAP-IG
@@ -3371,6 +3475,422 @@ r'''
 - On IOI with the ABC corruption, EAP's top 1,000 edges recover nothing on held-out prompts, while EAP-IG's recover 57%. Random edge sets recover nothing. On greater-than both methods work, with EAP-IG ahead at small circuit sizes (0.87 vs 0.70 at 100 edges).
 - The edges EAP misses are partly approximation errors at MLP0, and partly **redundant** edges whose single-edge effects are tiny but whose joint effect is large: the 36 input edges into layer 0's heads have individual effects summing to +0.34, but a joint effect of −1.04.
 - The deepest lesson: a perfect approximation to single-edge patching would *still* miss these edges. Circuit discovery asks how edges matter when many others are corrupted too, and integrating along a path where everything is partially corrupted is closer to that question.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've built attribution patching, seen where it breaks, scored every edge of GPT-2 Small with EAP and EAP-IG, and tested the circuits they find. We ran five more experiments on
+the same machinery and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you
+haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns a point for each pair of runs you order correctly. There are 18 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** Every question changes one call from this lesson. In your runs: attribution patching and exact patching correlated at 0.938 over the 144 heads (128 prompts); the sum of EAP's scores for the edges leaving the input
+was +1.104 against a true change of -3.117, and EAP-IG's was -3.254 with 5 steps and -3.139 with 20; on held-out prompts the top 1,000 edges had faithfulness -0.01 (EAP) and 0.57 (EAP-IG), and the top 5,000
+0.82 and 0.84. The key runs below use three fresh prompt seeds (2, 4 and 6, with 3, 5 and 7 as their held-out sets) and the questions' interval edges sit clear of how much those seeds differ.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. One step of EAP-IG &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In 4️⃣ you computed `ioi_eap_ig = eap_ig_scores(model, ioi, n_steps=5)`, which averages the receivers' gradients over five points on the path from the corrupted to the clean embeddings, and `ioi_eap = eap_scores(model, ioi)`.
+
+**This question changes.** The number of steps.
+
+```diff
+- ioi_eap_ig = eap_ig_scores(model, ioi, n_steps=5)
++ ioi_eap_ig = eap_ig_scores(model, ioi, n_steps=1)
+```
+
+**Are the 32,491 EAP-IG scores equal to `ioi_eap`, to within 0.0001?**
+
+Answer `yes` or `no`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Sixteen prompts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In 1️⃣, attribution patching on 128 IOI prompts correlated with exact patching at 0.938 over the 144 heads.
+
+**This question changes.** The number of prompts. We rerun both methods, with the same chunked backward pass and the same 144 exact patches, on 16 prompts instead of 128. Three prompt seeds, averaged.
+
+```diff
+- ioi = make_ioi_task(model, 128, seed=0)
++ ioi = make_ioi_task(model, 16, seed=SEED)
+  ap_heads = attribution_patch_heads(clean_acts, clean_grads, corrupt_acts, model.cfg.n_layers)
+  exact_heads = exact_patch_heads(model, ioi, corrupt_acts)
+```
+
+**What is the Pearson correlation between `ap_heads` and `exact_heads`?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.60 | 0.60 to 0.85 | 0.85 to 0.97 | 0.97 to 0.99 | above 0.99 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Ten steps &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In 4️⃣ the scores of the edges leaving the input added up to +1.104 for EAP, -3.254 for EAP-IG with 5 steps and -3.139 with 20, where the true change $M(\text{corrupt}) - M(\text{clean})$ was -3.117.
+
+**This question changes.** The number of steps, to 10. Three prompt seeds, averaged.
+
+```diff
+- scores = eap_ig_scores(model, ioi, n_steps=20)
++ scores = eap_ig_scores(model, ioi, n_steps=10)
+  total = scores[0].sum()
+```
+
+**What is `total` divided by $M(\text{corrupt}) - M(\text{clean})$?** (1 means exactly the true change.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 0.95 | 0.95 to 1.05 | 1.05 to 1.5 | above 1.5 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Circuits of 3,000 edges &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On held-out IOI prompts, EAP's top 1,000 edges had faithfulness -0.01 and EAP-IG's 0.57, while at 5,000 edges they were close (0.82 and 0.84). Random edge sets scored about 0 at every size.
+
+**This question changes.** The circuit size, to a size between the two you saw. Three prompt seeds, averaged. Faithfulness is measured on held-out prompts.
+
+```diff
+- KS = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000]
++ KS = [3000]
+```
+
+**Rank the three runs from lowest to highest faithfulness.** Write them like `C < A = B`, where `=` means within 0.03 of each other: **A** the top 3,000 edges by EAP, **B** the top 3,000 by EAP-IG with 5 steps, **C** 3,000 random edges.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. A gentler corruption &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**From the lesson.** In 4️⃣'s Try it, the `s2` corruption (only the second mention of the subject is replaced) made EAP's circuits work much better than under `ABC`, because one changed token is closer to a linear change.
+In 1️⃣, with `ABC`, attribution patching and exact patching correlated at 0.938 over the heads.
+
+**This question changes.** The corruption, in the head-level comparison of 1️⃣. Three prompt seeds, averaged.
+
+```diff
+- ioi = make_ioi_task(model, 128, seed=0)
++ ioi = make_ioi_task(model, 128, seed=SEED, corruption="s2")
+```
+
+**What is the Pearson correlation between `ap_heads` and `exact_heads`?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.60 | 0.60 to 0.85 | 0.85 to 0.93 | 0.93 to 0.97 | above 0.97 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "yes" or "no"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",
+    "Q4": "",  # e.g. "C < A = B"
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+quiz = Quiz({
+    "Q1": Word("yes", points=2, choices=("yes", "no")),
+    "Q2": Interval("c", points=4),
+    "Q3": Interval("c", points=4),
+    "Q4": Ranking("C < A < B"),
+    "Q5": Interval("d", points=5),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: one step of EAP-IG</summary>
+
+The largest difference between any EAP-IG (1 step) score and the matching EAP score is **0.0 on all three seeds**: the two are the same numbers.
+
+**Answer: yes.**
+
+**The mental model.** The one sample point of a one-step EAP-IG is $\alpha = 0$, the clean input, and the gradients there are exactly EAP's. Your `eap_ig_scores` test checked this on a small graph; here it holds on all 32,491 edges. Everything EAP-IG adds is the extra points on the path.
+
+If you chose no, you expected one step of "integrated" gradients to differ from the plain gradient. It only differs once there is more than one point to average.
+</details>
+
+<details>
+<summary>Reveal - Q2: sixteen prompts</summary>
+
+Pearson correlation between attribution patching and exact patching over the 144 heads on 16 prompts: **0.942, 0.937 and 0.943** for seeds 2, 4 and 6 (mean 0.941), against 0.938 on 128 prompts in part 1.
+
+**Answer: c.**
+
+**The mental model.** Both methods are computed on the *same* prompts, so fewer prompts make both noisier together rather than pulling them apart.
+What limits AP's agreement with exact patching is how nonlinear the model is between the clean and corrupted activations (part 2), and that doesn't depend on how many prompts you average over. We didn't test going below 16 prompts.
+
+If you chose b, you expected the estimates to degrade with the sample. If you chose d, you expected the agreement to improve with fewer prompts, which isn't what we saw either.
+</details>
+
+<details>
+<summary>Reveal - Q3: ten steps</summary>
+
+EAP-IG's input-edge score sum divided by $M(\text{corrupt}) - M(\text{clean})$ with 10 steps: **0.995, 1.001 and 1.009** (mean 1.001). For comparison, with 5 steps the ratios were 0.959, 0.965 and 1.041 (mean 0.988), and EAP's were -0.295, -0.372 and -0.376 (mean -0.348).
+
+**Answer: c.**
+
+**The mental model.** Completeness says the sum approaches the true change as the number of steps grows, and part 4 showed it was already within about 5% at 5 steps and about 1% at 20. Ten steps sits between: within about 1%.
+The first-order estimate (EAP) is not "a bit off" here, it has the wrong sign (-0.35).
+
+If you chose b or d, you expected ten steps to still be visibly off. If you chose a, you expected the failure of EAP to persist.
+</details>
+
+<details>
+<summary>Reveal - Q4: circuits of 3,000 edges</summary>
+
+Faithfulness of the top 3,000 edges on held-out prompts, by seed (2, 4, 6): EAP **0.64, 0.57, 0.64** (mean 0.62); EAP-IG with 5 steps **0.78, 0.61, 0.79** (mean 0.73); random edges **0.00, -0.00, -0.00** (mean 0.00).
+
+**Answer: C < A < B** (random below EAP below EAP-IG; the means of EAP and EAP-IG differ by 0.11, more than the 0.03 that counts as equal).
+
+**The mental model.** In part 4, EAP-IG was far ahead at 1,000 edges (0.57 against -0.01) and the two were close at 5,000 (0.84 against 0.82). At 3,000 edges the gap has closed about half way:
+EAP's circuit now works (0.62) but not yet as well as EAP-IG's (0.73). Random edges recover nothing at any size. On every seed EAP-IG was ahead, but by only 0.04 on seed 4: where the gap closes depends on the prompts.
+
+If you wrote `A = B`, you expected the two to have converged already at this size. If you put A above B, you expected EAP to have caught up.
+</details>
+
+<details>
+<summary>Reveal - Q5: a gentler corruption</summary>
+
+Pearson correlation between attribution patching and exact patching over the heads with the `s2` corruption: **0.950, 0.947 and 0.947** (mean 0.948), against 0.938 with `ABC` in part 1.
+
+**Answer: d.**
+
+**The mental model.** The gentler corruption made EAP's *circuits* work much better, but at the level of single heads attribution patching was already good under `ABC`, and it is about as good here.
+The failures of part 2 sit in particular components (the residual stream at the name positions, MLP0), and a head's output is a smoother function of its inputs than those. We didn't look at which heads move between the two corruptions.
+
+If you chose e, you expected a milder corruption to make the first-order estimate almost exact. If you chose c, you expected it to be no better than the `ABC` value, which is close to what it is.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Pick the question you got most wrong and reproduce it. Q1 is the cheapest, and it takes a few seconds with the scores you already have:
+
+```python
+one_step = eap_ig_scores(model, ioi, n_steps=1)
+print((one_step - ioi_eap).abs().max().item())
+```
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about a minute or two. You don't need to run it. It's here so that you can check
+any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+def head_pearson(task_: Task) -> float:
+    """Pearson correlation between attribution patching and exact patching over the 144 heads of `task_`."""
+    acts, grads = get_cache_fwd_and_bwd_chunked(model, task_, z_names)
+    corrupt = get_activations(model, task_.corrupt_tokens, z_names)
+    ap = attribution_patch_heads(acts, grads, corrupt, model.cfg.n_layers).cpu()
+    exact = exact_patch_heads(model, task_, corrupt)
+    return t.corrcoef(t.stack([exact.flatten(), ap.flatten()]))[0, 1].item()
+
+
+QUIZ_SEEDS = (2, 4, 6)
+q1_diffs, q2_r, q5_r = [], [], []
+q3_ratios = {"EAP": [], "EAP-IG, 5 steps": [], "EAP-IG, 10 steps": []}
+q4_faith = {"EAP": [], "EAP-IG (5 steps)": [], "random edges": []}
+for seed in QUIZ_SEEDS:
+    quiz_task, quiz_heldout = make_ioi_task(model, 128, seed=seed), make_ioi_task(model, 128, seed=seed + 1)
+    eap_q = eap_scores(model, quiz_task)
+    ig1_q = eap_ig_scores(model, quiz_task, n_steps=1)
+    ig5_q = eap_ig_scores(model, quiz_task, n_steps=5)
+    ig10_q = eap_ig_scores(model, quiz_task, n_steps=10)
+    if seed == QUIZ_SEEDS[0]:
+        edge_scores = (eap_q[EDGE_MASK.to(eap_q.device)], ig1_q[EDGE_MASK.to(eap_q.device)])
+    true_change = mean_metric(model, quiz_task, quiz_task.corrupt_tokens) - mean_metric(model, quiz_task, quiz_task.clean_tokens)
+    q1_diffs.append((ig1_q - eap_q).abs().max().item())
+    for name, scores in [("EAP", eap_q), ("EAP-IG, 5 steps", ig5_q), ("EAP-IG, 10 steps", ig10_q)]:
+        q3_ratios[name].append(scores[0].sum().item() / true_change)
+    q4_faith["EAP"].append(faithfulness_curve(model, quiz_heldout, eap_q, [3000])[0])
+    q4_faith["EAP-IG (5 steps)"].append(faithfulness_curve(model, quiz_heldout, ig5_q, [3000])[0])
+    q4_faith["random edges"].append(float(np.mean(random_faithfulness(model, quiz_heldout, [3000], n_seeds=3))))
+    q2_r.append(head_pearson(make_ioi_task(model, 16, seed=seed)))
+    q5_r.append(head_pearson(make_ioi_task(model, 128, seed=seed, corruption="s2")))
+    del quiz_task, quiz_heldout, eap_q, ig1_q, ig5_q, ig10_q
+    t.cuda.empty_cache() if t.cuda.is_available() else None
+
+mean = lambda xs: sum(xs) / len(xs)
+print(f"Q1: largest |EAP-IG (1 step) - EAP| by seed {[f'{d:.1e}' for d in q1_diffs]}")
+print(f"Q2: Pearson on 16 prompts by seed {[round(r, 3) for r in q2_r]} (mean {mean(q2_r):.3f}); on 128 prompts in part 1: {heads_pearson:.3f}")
+for name, ratios in q3_ratios.items():
+    print(f"Q3: input-edge score sum / true change, {name}: by seed {[round(r, 3) for r in ratios]} (mean {mean(ratios):.3f})")
+for name, values in q4_faith.items():
+    print(f"Q4: faithfulness at 3,000 edges, {name}: by seed {[round(v, 2) for v in values]} (mean {mean(values):.2f})")
+print(f"Q5: Pearson with the s2 corruption by seed {[round(r, 3) for r in q5_r]} (mean {mean(q5_r):.3f})")
+
+utils.plot_quiz_runs(
+    q1=edge_scores,
+    q2={"128 prompts (part 1)": heads_pearson, **{f"16 prompts, seed {s}": r for s, r in zip(QUIZ_SEEDS, q2_r)}},
+    q3=q3_ratios,
+    q4=q4_faith,
+    q5={"ABC, 128 prompts (part 1)": heads_pearson, **{f"s2, seed {s}": r for s, r in zip(QUIZ_SEEDS, q5_r)}},
+    seeds=QUIZ_SEEDS,
+)
+
+# The written key must match what these runs produced.
+EDGES = {"Q2": [0.60, 0.85, 0.97, 0.99], "Q3": [0.5, 0.95, 1.05, 1.5], "Q5": [0.60, 0.85, 0.93, 0.97]}
+measured = {"Q2": mean(q2_r), "Q3": mean(q3_ratios["EAP-IG, 10 steps"]), "Q5": mean(q5_r)}
+for name, value in measured.items():
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
+q1_word = "yes" if max(q1_diffs) < 1e-4 else "no"
+assert quiz.questions["Q1"].key == q1_word, f"Q1: the key says {quiz.questions['Q1'].key}, but the runs say {q1_word}"
+q4_runs = {"A": mean(q4_faith["EAP"]), "B": mean(q4_faith["EAP-IG (5 steps)"]), "C": mean(q4_faith["random edges"])}
+q4_key = Ranking.from_values(q4_runs, eps=0.03)
+assert quiz.questions["Q4"].key_text == q4_key.key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, but the runs say {q4_key.key_text}"
+print("The key matches the runs:", {name: quiz.questions[name].key_text for name in ["Q1", "Q2", "Q3", "Q4", "Q5"]})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1300">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+One panel per question. **Q1:** every edge's EAP-IG (1 step) score against its EAP score (a random 4,000 of 32,491), all on the diagonal. **Q2:** the Pearson correlation on 128 prompts (grey, from part 1) and on 16 prompts for each seed: all about 0.94.
+**Q3:** each seed's ratio of the input edges' score sum to the true change, for EAP (about -0.35), EAP-IG with 5 steps (about 1) and with 10 steps (about 1.00); the dashed line is exact completeness.
+**Q4:** faithfulness of the top 3,000 edges on held-out prompts for each seed, for EAP, EAP-IG and random edges (about 0).
+**Q5:** the Pearson correlation with the `s2` corruption on each seed, next to the `ABC` value from part 1 (grey).
+</details>
+
+## What this quiz tested
+
+- **One step is the original method** (Q1). EAP-IG with a single step is EAP, exactly, which is why the two share every other property but how many points they average over.
+- **A first-order estimate needs prompts only to average over** (Q2). Attribution patching's agreement with exact patching didn't depend on having 128 prompts, because both methods are computed on the same few prompts.
+- **Integration converges fast on the total effect** (Q3). Completeness is a statement about the whole path, and a handful of steps already pins it down.
+- **The gap between EAP and EAP-IG closes gradually** (Q4). Between the sizes you saw, at 3,000 edges, EAP's circuit works but EAP-IG's still works better, and the size of the gap depends on the prompts.
+- **A gentler corruption doesn't fix a head-level estimate that was already good** (Q5). The failures in 2️⃣ were about particular components, not about the corruption being large everywhere.
 '''
 
 # ! CELL TYPE: markdown
@@ -3411,21 +3931,37 @@ exactly the saturation we saw with head 6.9), and **GradDrop**, which guards aga
 
 ## Anomaly hunts
 
-- **Head 9.6.** Wang et al. classify 9.6 as a name mover, which should *hurt* the logit difference when corrupted. In our noising experiments its effect is positive, in both exact patching and AP. Is this specific to the ABC corruption? Look at what 9.6 attends to on the corrupted prompts, and what its output does to the IO and S logits directly.
-- **Which heads back each other up?** We argued that the layer-0 duplicate-detection edges are redundant. Use `joint_vs_individual` to find a *minimal* set of edges whose joint effect is large while each individual effect is small. Do the induction heads (5.5, 6.9) provide a second route to the same signal, as Wang et al.'s circuit suggests?
+- **Head 9.6.** Wang et al. classify 9.6 as a name mover, which should *hurt* the logit difference when corrupted. In our noising experiments its effect is positive, in both exact patching and AP. Is this specific to the ABC corruption?
+  Look at what 9.6 attends to on the corrupted prompts, and what its output does to the IO and S logits directly.
+- **Which heads back each other up?** We argued that the layer-0 duplicate-detection edges are redundant. Use `joint_vs_individual` to find a *minimal* set of edges whose joint effect is large while each individual effect is small.
+  Do the induction heads (5.5, 6.9) provide a second route to the same signal, as Wang et al.'s circuit suggests?
 - **Faithfulness above 1 and below 0.** EAP-IG's 2,000-edge greater-than circuit scores 1.02, and its 50-edge IOI circuit −0.13. Find the edges responsible.
 
 ## Metrics and selection
 
 - ACDC and several later papers score edges with the KL divergence between the clean and patched output distributions, rather than a task-specific metric. Implement a KL metric and compare the circuits it finds.
-- We selected edges by top-$k$ absolute score. Real circuit-finding tools also prune "dangling" edges (edges whose sender has no path from the input, or whose receiver has no path to the logits), or grow the circuit greedily. Implement pruning and see whether it improves the faithfulness of small circuits.
+- We selected edges by top-$k$ absolute score. Real circuit-finding tools also prune "dangling" edges (edges whose sender has no path from the input, or whose receiver has no path to the logits), or grow the circuit greedily.
+  Implement pruning and see whether it improves the faithfulness of small circuits.
 - Miller et al. (2024) show that faithfulness scores depend a lot on details like the corruption, the metric, and whether you patch at every position. How robust are our conclusions to these choices? (The try-it-yourself cell is a start.)
+
+## What this lesson doesn't show
+
+- **One model, two tasks.** Everything here is GPT-2 Small on IOI and greater-than. EAP's collapse on IOI may not carry to other tasks or models, and neither may EAP-IG's rescue.
+- **One corruption at a time, and one family of prompts.** The held-out prompts come from the same four templates as the ones that produced the scores, with new names, places and objects.
+  We checked the `ABC` and `s2` corruptions, and Miller et al. show that faithfulness depends on the corruption, the metric and where you patch.
+- **Faithfulness is not the whole story.** A 1,000-edge circuit with faithfulness 0.57 is not "the IOI circuit". We didn't measure completeness or minimality (section [8.4] does), and we scored only the logit difference.
+- **We found a kind of edge that EAP misses, not the whole gap.** Adding ten of EAP-IG's edges to EAP's circuit closed some of the difference, not all of it, and "redundant mechanisms" is the simplest explanation of the joint effects we measured, not a proven one.
+- **Top-k by absolute score is a crude selection rule.** We didn't prune dangling edges, grow circuits greedily or use the signs of the scores, and every random control is five draws.
+- **Exact single-edge patching is also a particular question.** EAP approximates it well on most edges, and the lesson's point is that this is not the question circuit discovery needs; but nothing here says integrated gradients answers that question exactly either.
+
+Open questions: which edges account for the rest of the gap at 1,000 edges? Does the gap close at a smaller size with a different metric? How many integration steps does a given circuit size need?
 
 ## Further reading
 
 - Neel Nanda (2023), [*Attribution Patching: Activation Patching At Industrial Scale*](https://www.neelnanda.io/mechanistic-interpretability/attribution-patching). The post that introduced attribution patching, with a careful discussion of where it fails.
 - Syed, Rager & Conmy (2023), [*Attribution Patching Outperforms Automated Circuit Discovery*](https://arxiv.org/abs/2310.10348). Introduces edge attribution patching and compares it with ACDC.
-- Hanna, Pezzelle & Belinkov (2024), [*Have Faith in Faithfulness: Going Beyond Circuit Overlap When Finding Model Mechanisms*](https://arxiv.org/abs/2403.17806). Introduces EAP-IG, and argues that circuits should be judged by faithfulness rather than overlap with a reference circuit. Their [EAP-IG library](https://github.com/hannamw/EAP-IG) uses the same graph as this section.
+- Hanna, Pezzelle & Belinkov (2024), [*Have Faith in Faithfulness: Going Beyond Circuit Overlap When Finding Model Mechanisms*](https://arxiv.org/abs/2403.17806).
+  Introduces EAP-IG, and argues that circuits should be judged by faithfulness rather than overlap with a reference circuit. Their [EAP-IG library](https://github.com/hannamw/EAP-IG) uses the same graph as this section.
 - Marks, Rager, Michaud, Belinkov, Bau & Mueller (2024), [*Sparse Feature Circuits*](https://arxiv.org/abs/2403.19647). Attribution patching and integrated gradients over SAE features and error terms (section [8.6]).
 - Kramár, Lieberum, Shah & Nanda (2024), [*AtP\*: An efficient and scalable method for localizing LLM behaviour to components*](https://arxiv.org/abs/2403.00745). A systematic study of attribution patching's failure modes, and fixes for them (section [8.3]).
 - Sundararajan, Taly & Yan (2017), [*Axiomatic Attribution for Deep Networks*](https://arxiv.org/abs/1703.01365). The original integrated gradients paper, including the completeness axiom.

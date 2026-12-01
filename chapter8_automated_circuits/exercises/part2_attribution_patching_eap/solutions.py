@@ -16,13 +16,14 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
 # Make sure exercises are in the path
 chapter = "chapter8_automated_circuits"
 section = "part2_attribution_patching_eap"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+root_dir = Path(__file__).resolve().parents[3]
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
@@ -36,7 +37,11 @@ MAIN = __name__ == "__main__"
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    del hf_model
     model.requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, d_model={model.cfg.d_model}")
@@ -219,8 +224,8 @@ if MAIN:
     exact_time = time.time() - start
     print(f"Exact patching: 144 head scores in {exact_time:.2f}s ({exact_time / ap_time:.0f}x slower than AP)")
     
-    pearson = t.corrcoef(t.stack([exact_heads.flatten(), ap_heads.flatten()]))[0, 1].item()
-    print(f"Pearson correlation between AP and exact: {pearson:.3f}\n")
+    heads_pearson = t.corrcoef(t.stack([exact_heads.flatten(), ap_heads.flatten()]))[0, 1].item()
+    print(f"Pearson correlation between AP and exact: {heads_pearson:.3f}\n")
     
     head_labels = [f"{layer}.{head}" for layer in range(model.cfg.n_layers) for head in range(model.cfg.n_heads)]
     print("Largest disagreements:")
@@ -233,7 +238,7 @@ if MAIN:
     utils.plot_scatter(
         exact_heads,
         {"attention heads": ap_heads},
-        title=f"Attribution patching vs exact patching, per head (r = {pearson:.2f})",
+        title=f"Attribution patching vs exact patching, per head (r = {heads_pearson:.2f})",
         labels=head_labels,
         n_labels=8,
     )
@@ -624,7 +629,7 @@ def eap_scores(model: HookedTransformer, task: Task, batch_size: int = 16) -> Fl
 
 
 if MAIN:
-    tests.test_eap_scores(eap_scores, sender_activations, receiver_gradients, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_scores(eap_scores)
 
 # %%
 
@@ -687,7 +692,7 @@ def patch_single_edges(
 
 
 if MAIN:
-    tests.test_patch_single_edges(patch_single_edges, sender_activations, model, make_ioi_task(model, 6, seed=5))
+    tests.test_patch_single_edges(patch_single_edges)
 
 # %%
 
@@ -751,7 +756,7 @@ def run_with_circuit(
     model: HookedTransformer, task: Task, in_circuit: Bool[Tensor, "sender receiver"], batch_size: int = 32
 ) -> float:
     """Mean metric over the task when every edge outside `in_circuit` carries its corrupted value."""
-    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).float().to(model.cfg.device)
+    not_in_circuit = (EDGE_MASK.to(in_circuit.device) & ~in_circuit).to(model.cfg.device, model.cfg.dtype)
     total = 0.0
     for chunk in task.chunks(batch_size):
         corrupt_out = sender_activations(model, chunk.corrupt_tokens)
@@ -794,7 +799,7 @@ def run_with_circuit(
 
 
 if MAIN:
-    tests.test_run_with_circuit(run_with_circuit, patch_single_edges, model, make_ioi_task(model, 6, seed=5))
+    tests.test_run_with_circuit(run_with_circuit)
 
 # %%
 
@@ -820,7 +825,7 @@ def faithfulness_curve(
 
 
 if MAIN:
-    tests.test_faithfulness_curve(faithfulness_curve, model, make_ioi_task(model, 6, seed=5))
+    tests.test_faithfulness_curve(faithfulness_curve)
 
 # %%
 
@@ -861,7 +866,7 @@ def eap_ig_scores(
 
 
 if MAIN:
-    tests.test_eap_ig_scores(eap_ig_scores, eap_scores, model, make_ioi_task(model, 6, seed=5))
+    tests.test_eap_ig_scores(eap_ig_scores)
 
 # %%
 
@@ -936,7 +941,7 @@ def joint_vs_individual(
 
 
 if MAIN:
-    tests.test_joint_vs_individual(joint_vs_individual, model, make_ioi_task(model, 6, seed=5))
+    tests.test_joint_vs_individual(joint_vs_individual)
 
 # %%
 
@@ -1037,5 +1042,114 @@ if MAIN:
         {f"IOI, corruption = {PLAY_CORRUPTION!r}": {"ks": KS, "curves": play_curves, "random": play_random, "n_edges": int(EDGE_MASK.sum())}},
         title="Try it yourself: faithfulness with a different corruption",
     )
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "yes" or "no"
+        "Q2": "",  # "a" to "e"
+        "Q3": "",
+        "Q4": "",  # e.g. "C < A = B"
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Word("yes", points=2, choices=("yes", "no")),
+        "Q2": Interval("c", points=4),
+        "Q3": Interval("c", points=4),
+        "Q4": Ranking("C < A < B"),
+        "Q5": Interval("d", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def head_pearson(task_: Task) -> float:
+        """Pearson correlation between attribution patching and exact patching over the 144 heads of `task_`."""
+        acts, grads = get_cache_fwd_and_bwd_chunked(model, task_, z_names)
+        corrupt = get_activations(model, task_.corrupt_tokens, z_names)
+        ap = attribution_patch_heads(acts, grads, corrupt, model.cfg.n_layers).cpu()
+        exact = exact_patch_heads(model, task_, corrupt)
+        return t.corrcoef(t.stack([exact.flatten(), ap.flatten()]))[0, 1].item()
+    
+    
+    QUIZ_SEEDS = (2, 4, 6)
+    q1_diffs, q2_r, q5_r = [], [], []
+    q3_ratios = {"EAP": [], "EAP-IG, 5 steps": [], "EAP-IG, 10 steps": []}
+    q4_faith = {"EAP": [], "EAP-IG (5 steps)": [], "random edges": []}
+    for seed in QUIZ_SEEDS:
+        quiz_task, quiz_heldout = make_ioi_task(model, 128, seed=seed), make_ioi_task(model, 128, seed=seed + 1)
+        eap_q = eap_scores(model, quiz_task)
+        ig1_q = eap_ig_scores(model, quiz_task, n_steps=1)
+        ig5_q = eap_ig_scores(model, quiz_task, n_steps=5)
+        ig10_q = eap_ig_scores(model, quiz_task, n_steps=10)
+        if seed == QUIZ_SEEDS[0]:
+            edge_scores = (eap_q[EDGE_MASK.to(eap_q.device)], ig1_q[EDGE_MASK.to(eap_q.device)])
+        true_change = mean_metric(model, quiz_task, quiz_task.corrupt_tokens) - mean_metric(model, quiz_task, quiz_task.clean_tokens)
+        q1_diffs.append((ig1_q - eap_q).abs().max().item())
+        for name, scores in [("EAP", eap_q), ("EAP-IG, 5 steps", ig5_q), ("EAP-IG, 10 steps", ig10_q)]:
+            q3_ratios[name].append(scores[0].sum().item() / true_change)
+        q4_faith["EAP"].append(faithfulness_curve(model, quiz_heldout, eap_q, [3000])[0])
+        q4_faith["EAP-IG (5 steps)"].append(faithfulness_curve(model, quiz_heldout, ig5_q, [3000])[0])
+        q4_faith["random edges"].append(float(np.mean(random_faithfulness(model, quiz_heldout, [3000], n_seeds=3))))
+        q2_r.append(head_pearson(make_ioi_task(model, 16, seed=seed)))
+        q5_r.append(head_pearson(make_ioi_task(model, 128, seed=seed, corruption="s2")))
+        del quiz_task, quiz_heldout, eap_q, ig1_q, ig5_q, ig10_q
+        t.cuda.empty_cache() if t.cuda.is_available() else None
+    
+    mean = lambda xs: sum(xs) / len(xs)
+    print(f"Q1: largest |EAP-IG (1 step) - EAP| by seed {[f'{d:.1e}' for d in q1_diffs]}")
+    print(f"Q2: Pearson on 16 prompts by seed {[round(r, 3) for r in q2_r]} (mean {mean(q2_r):.3f}); on 128 prompts in part 1: {heads_pearson:.3f}")
+    for name, ratios in q3_ratios.items():
+        print(f"Q3: input-edge score sum / true change, {name}: by seed {[round(r, 3) for r in ratios]} (mean {mean(ratios):.3f})")
+    for name, values in q4_faith.items():
+        print(f"Q4: faithfulness at 3,000 edges, {name}: by seed {[round(v, 2) for v in values]} (mean {mean(values):.2f})")
+    print(f"Q5: Pearson with the s2 corruption by seed {[round(r, 3) for r in q5_r]} (mean {mean(q5_r):.3f})")
+    
+    utils.plot_quiz_runs(
+        q1=edge_scores,
+        q2={"128 prompts (part 1)": heads_pearson, **{f"16 prompts, seed {s}": r for s, r in zip(QUIZ_SEEDS, q2_r)}},
+        q3=q3_ratios,
+        q4=q4_faith,
+        q5={"ABC, 128 prompts (part 1)": heads_pearson, **{f"s2, seed {s}": r for s, r in zip(QUIZ_SEEDS, q5_r)}},
+        seeds=QUIZ_SEEDS,
+    )
+    
+    # The written key must match what these runs produced.
+    EDGES = {"Q2": [0.60, 0.85, 0.97, 0.99], "Q3": [0.5, 0.95, 1.05, 1.5], "Q5": [0.60, 0.85, 0.93, 0.97]}
+    measured = {"Q2": mean(q2_r), "Q3": mean(q3_ratios["EAP-IG, 10 steps"]), "Q5": mean(q5_r)}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
+    q1_word = "yes" if max(q1_diffs) < 1e-4 else "no"
+    assert quiz.questions["Q1"].key == q1_word, f"Q1: the key says {quiz.questions['Q1'].key}, but the runs say {q1_word}"
+    q4_runs = {"A": mean(q4_faith["EAP"]), "B": mean(q4_faith["EAP-IG (5 steps)"]), "C": mean(q4_faith["random edges"])}
+    q4_key = Ranking.from_values(q4_runs, eps=0.03)
+    assert quiz.questions["Q4"].key_text == q4_key.key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, but the runs say {q4_key.key_text}"
+    print("The key matches the runs:", {name: quiz.questions[name].key_text for name in ["Q1", "Q2", "Q3", "Q4", "Q5"]})
 
 # %%
