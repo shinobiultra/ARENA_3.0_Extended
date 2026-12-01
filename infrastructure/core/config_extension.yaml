@@ -811,8 +811,8 @@ chapters:
       exercise_dir: part1_diffusion_cross_attention
       page_file: 01_[13.1]_Diffusion_Models_and_Cross-Attention_Attribution.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement diffusion controls and token-attention aggregation; interpret retained toy plots and the historical SD1.5 intervention grid. Preserve the complete lesson with its declared constructor repair. Attention is correlational and the saved images do not establish prompt or shape fidelity.
-      streamlit_description_short: Implement diffusion controls and token-attention aggregation; interpret retained toy plots and the historical SD1.5 intervention grid
+      streamlit_description: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal.
+      streamlit_description_short: Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal
     - id: 2_denoising_time_causal_patching
       number: '13.2'
       title: Denoising-Time Causal Patching
