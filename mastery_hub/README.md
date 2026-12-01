@@ -39,36 +39,29 @@ kernel uses this repository's `.venv/bin/python` before running setup cells.
 
 ## Optional optimizer lab
 
-Launch the existing offline CPU lab separately:
+The lab goes with the u02 companion notebook (see [ALCHEMY.md](../ALCHEMY.md)). Launch it separately:
 
 ```bash
 uv run --no-sync --offline streamlit run mastery_hub/app.py --server.address=127.0.0.1 --server.port=18506 --server.headless=true --browser.gatherUsageStats=false
 ```
 
-This is the analytic optimizer companion, rather than the course reader. Its
-learner walkthrough remains deferred; the steps below describe that lab.
+It is exploration only: no predictions, scores, timer or saved progress, and it writes nothing to disk.
 
-## A first optimizer session
+## A first lab session
 
-1. Open the worked example. Verify the first update `(1,1) → (.9,0)` and loss `.405`.
-2. Explore one setting at a time. Inspect a step, compare baseline overlays, and
-   read the table as well as the plots. Try zero learning rate, a noiseless optimum,
-   an unstable learning rate and gradient noise.
-3. Switch to Challenge, select an unseen transfer regime, and commit your answer,
-   confidence and explanation before revealing. A setting change invalidates the
-   pending prediction. Previously exposed dynamics remain practice even if only
-   the seed, rotation, starting point or step horizon changes.
-4. Implement the core method in [the exercises notebook](units/u02_optimization/exercises.ipynb).
-   Run each immediate test and compare with the expandable hints and solutions.
-   The [executed solutions](units/u02_optimization/solutions.ipynb) include the figures.
-5. Explain a failed assumption, save one next action, then reload and replay.
-   Export JSON and Markdown only when you want a portable copy.
+1. Open the sidebar's worked example. Verify the first update `(1,1) → (.9,0)` and loss `.405`.
+2. Change one setting at a time. Use Play, Pause, Previous and Next step, the inspection slider and
+   Reset playback; switch between the Loss, Trajectory and Update size views, overlay the baseline,
+   and read the step table as well as the plots. Try zero learning rate, a noiseless optimum, an
+   unstable learning rate and gradient noise.
+3. Build the method yourself in [the u02 exercises notebook](units/u02_optimization/exercises.ipynb)
+   (the [executed solutions](units/u02_optimization/solutions.ipynb) include the figures), then
+   return to the lab to see it run with controls.
 
-The plotted experiment uses unnormalized heavy-ball momentum and seeded Gaussian
-gradient noise. The challenge oracle concerns strict **deterministic** stability
-in every eigendirection. A finite successful simulation is not proof of asymptotic
-convergence; a noisy run need not converge to zero. This is an **analytic toy**,
-not fresh language-model training or a transformer loss landscape.
+The plotted experiment uses unnormalized heavy-ball momentum and seeded Gaussian gradient noise.
+A finite successful simulation is not proof of asymptotic convergence; a noisy run need not
+converge to zero. This is an **analytic toy**, not fresh language-model training or a
+transformer loss landscape.
 
 ## Lessons in the reader
 
@@ -77,21 +70,6 @@ executed reference. Sections 0.6, 1.6 and 16.3 also link their earlier notebooks
 
 The [original-materials shelf](../docs/mastery/original_materials.md) preserves
 canonical upstream links and provenance. Original ARENA chapters 0–4 are unchanged.
-
-## Private progress
-
-The default store is `$XDG_DATA_HOME/arena-mastery/session.json`, or
-`~/.local/share/arena-mastery/session.json`. It is outside the checkout. Override
-with an absolute `ARENA_MASTERY_DATA_DIR`, for example a temporary directory for
-a demo. Records are local; the app performs no automatic upload or analytics.
-Keep one active local writer for a store. Completed history and case exposures
-survive resets. Session files and imports have a 1 MiB limit.
-
-Import accepts validated JSON only; it does not run code. Explicit local exports
-refuse overwriting an existing file. An unsupported simulator version can be
-inspected as a record but cannot silently replay. Private reflections are separate
-from immutable prediction history. See [the record schema](../docs/mastery/record_schema.md).
-The app is a self-study tool, not tamper-proof exam software.
 
 ## Build and verification
 
@@ -104,11 +82,10 @@ uv run --no-sync --offline python scripts/build_merged_config.py --check
 ```
 
 Fresh notebook kernels require permission to open local sockets. The generator
-writes only this pilot's two notebooks; `--check` is read-only and preserves saved
+writes only the u02 companion's two notebooks; `--check` is read-only and preserves saved
 execution outputs. Keep original ARENA unchanged.
 
-Only the optimizer pilot is implemented as an interactive Alchemy companion. The learner walkthrough (Q001) remains a deferred release
-gate. The [implementation record](../docs/mastery/implementation_record.md) lists
+The optimizer lab is the only interactive Alchemy companion app; the other companions are notebooks. The [implementation record](../docs/mastery/implementation_record.md) lists
 the unfinished extension work and later milestones. Published upstream material
 does not make its companion ready; no recurring study schedule is created here.
 
