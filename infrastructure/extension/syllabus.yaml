@@ -1023,15 +1023,15 @@ chapters:
 # like a lesson's `status: finished`. The list does no routing; `dir: null` means not started.
 companions:
   - unit: u01
-    title: Basics
+    title: How big is a real difference?
     dir: null
     status: planned
   - unit: u02
-    title: Hyperparameter scaling
+    title: Optimizer dynamics you can see
     dir: mastery_hub/units/u02_optimization
     status: planned
   - unit: u03
-    title: Optimization
+    title: Where the learning rate meets the curvature
     dir: null
     status: planned
   - unit: u04
