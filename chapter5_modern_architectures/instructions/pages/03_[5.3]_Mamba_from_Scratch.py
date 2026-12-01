@@ -12,11 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Stable affine memory', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Local and selective paths', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Blocks, caches and LM', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Pinned parity and causal controls', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Stable affine memory', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Local and selective paths', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Blocks, caches and the language model', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Released weights and a memory organism', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'What does Δ do in the real model?', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'
