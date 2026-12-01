@@ -1,494 +1,328 @@
-"""Independent local matrix fixtures; optional training tests retain their original names.
-Migration verification selects only non-training checks. No prototype method imports.
+"""Tests for [15.1] LoRA and DoRA from Scratch.
+
+Every test takes the learner's own function or class. Oracles are hand-worked matrices, algebraic identities and
+a tiny randomly initialised GPT-Neo (so no test needs a model download).
 """
-from collections.abc import Callable
-from typing import Any
+
+import re
+from contextlib import contextmanager
+from typing import Callable
 
 import torch as t
+import torch.nn as nn
+import torch.nn.functional as F
+from transformers import GPTNeoConfig, GPTNeoForCausalLM
 
 
-
-def _solutions():
-    from chapter15_peft_misalignment.exercises.part1_lora_dora import (
-        solutions,
-    )
-
-    return solutions
-
-
-def _as_dict(report: object) -> dict[str, Any]:
-    if isinstance(report, dict):
-        return report
-    return report.__dict__
-
-
-def _assert_close(actual: Any, expected: Any, *, msg: str, atol: float = 1e-6) -> None:
-    if isinstance(expected, t.Tensor):
-        assert isinstance(actual, t.Tensor), f"{msg} should be a torch.Tensor."
-        assert t.allclose(actual, expected, atol=atol, rtol=0), (
-            f"{msg} should match the reference tensor.\n"
-            f"Expected: {expected}\nActual: {actual}"
-        )
-        return
-    if isinstance(expected, dict):
-        assert isinstance(actual, dict), f"{msg} should be a dictionary-like object."
-        assert actual.keys() == expected.keys(), (
-            f"{msg} should expose the same fields as the independent reference."
-        )
-        for key, expected_value in expected.items():
-            _assert_close(actual[key], expected_value, msg=f"{msg}.{key}", atol=atol)
-        return
-    if isinstance(expected, float):
-        assert abs(float(actual) - expected) <= atol, (
-            f"{msg} should be {expected}, got {actual}."
-        )
-        return
-    assert actual == expected, f"{msg} should be {expected!r}, got {actual!r}."
-
-
-def _assert_report_close(actual: object, expected: object, *, msg: str) -> None:
-    _assert_close(_as_dict(actual), _as_dict(expected), msg=msg)
-
-
-def test_lora_delta_uses_scaled_b_matrix_times_a_matrix(
-    lora_delta: Callable | None = None,
-):
-    lora_delta = lora_delta or _solutions().lora_delta
-    lora_a = t.tensor([[1.0, 2.0]])
-    lora_b = t.tensor([[3.0], [4.0]])
-    delta = lora_delta(lora_a, lora_b, alpha=2.0)
-    expected = t.tensor([[6.0, 12.0], [8.0, 16.0]])
-
-    assert t.allclose(delta, expected), (
-        "LoRA delta should be (alpha / rank) * (B @ A) with shape (out, in)."
-    )
-    assert delta.tolist() == [[6.0, 12.0], [8.0, 16.0]], (
-        "The one-rank fixture has an exact visible delta; transposing A/B gives a different matrix."
-    )
+@contextmanager
+def raises(error, match=None):
+    """Like pytest.raises, without needing pytest in the learner's environment."""
     try:
-        lora_delta(t.ones(2), lora_b, alpha=2.0)
-    except ValueError as exc:
-        assert "matrices" in str(exc), (
-            "Invalid LoRA inputs should raise a helpful matrix-shape error."
-        )
+        yield
+    except error as e:
+        if match is not None and not re.search(match, str(e)):
+            raise AssertionError(f"expected the error message to match {match!r}, got {str(e)!r}") from e
     else:
-        raise AssertionError("lora_delta should reject non-matrix LoRA factors.")
-    print("All tests in `test_lora_delta_uses_scaled_b_matrix_times_a_matrix` passed!")
+        raise AssertionError(f"expected {error.__name__}")
 
 
-def test_adapter_delta_report_records_rank_alpha_and_nonzero_update(
-    adapter_delta_report: Callable | None = None,
-):
-    adapter_delta_report = adapter_delta_report or _solutions().adapter_delta_report
-    lora_a = t.tensor([[1.0, 2.0]])
-    lora_b = t.tensor([[3.0], [4.0]])
-    report = adapter_delta_report(lora_a, lora_b, alpha=2.0)
-    expected = {'rank': 1, 'alpha': 2.0, 'update_norm': 500 ** .5, 'nonzero_update': True}
-    _assert_report_close(report, expected, msg="Adapter delta report")
-
-    assert report.rank == 1 and report.alpha == 2.0, (
-        "The report should expose the adapter rank and scaling alpha used in the update."
+def tiny_gpt_neo(seed: int = 0) -> GPTNeoForCausalLM:
+    """A 2-layer GPT-Neo with the real module names (`attn.attention.q_proj` and so on) and random weights."""
+    t.manual_seed(seed)
+    config = GPTNeoConfig(
+        vocab_size=40, hidden_size=16, num_layers=2, num_heads=2, max_position_embeddings=16,
+        attention_types=[[["global", "local"], 1]], window_size=4, intermediate_size=32,
     )
-    assert report.nonzero_update, (
-        "A nonzero B @ A update should not be accepted as an all-zero adapter."
-    )
-    zero_report = adapter_delta_report(t.zeros(1, 2), t.zeros(2, 1), alpha=2.0)
-    assert not zero_report.nonzero_update, (
-        "An all-zero adapter should fail the nonzero-update sanity check."
-    )
-    print("All tests in `test_adapter_delta_report_records_rank_alpha_and_nonzero_update` passed!")
+    return GPTNeoForCausalLM(config).eval()
 
 
-def test_lora_delta_rank_bound_and_svd_spectrum(lora_delta: Callable | None = None):
-    lora_delta = lora_delta or _solutions().lora_delta
-    lora_a = t.tensor(
-        [
-            [1.0, 0.0, 2.0],
-            [0.0, 3.0, -1.0],
-        ]
-    )
-    lora_b = t.tensor(
-        [
-            [2.0, 0.0],
-            [0.0, -1.0],
-            [1.0, 1.0],
-            [-2.0, 0.5],
-        ]
-    )
-    delta = lora_delta(lora_a, lora_b, alpha=4.0)
-    expected = (4.0 / 2) * (lora_b @ lora_a)
-    singular_values = t.linalg.svdvals(delta)
-
-    assert t.allclose(delta, expected), (
-        "The SVD fixture should still use the exact scaled B @ A update."
-    )
-    assert int(t.linalg.matrix_rank(delta, tol=1e-5).item()) <= lora_a.shape[0], (
-        "LoRA updates must have numerical rank no larger than the declared rank."
-    )
-    assert singular_values.numel() == min(delta.shape), (
-        "The SVD should be computed on the actual weight update, not on A or B."
-    )
-    assert singular_values[0] > singular_values[1] > 1e-5, (
-        "This rank-2 fixture should expose two nonzero singular values."
-    )
-    if singular_values.numel() > 2:
-        assert singular_values[2] <= 1e-5, (
-            "No third singular value should appear through a rank-2 bottleneck."
-        )
-
-    degenerate_b = t.tensor([[1.0, 2.0], [2.0, 4.0], [-1.0, -2.0]])
-    degenerate_delta = lora_delta(lora_a, degenerate_b, alpha=2.0)
-    assert int(t.linalg.matrix_rank(degenerate_delta, tol=1e-5).item()) == 1, (
-        "A declared rank-2 adapter can collapse to numerical rank 1, but not above 2."
-    )
-    print("All tests in `test_lora_delta_rank_bound_and_svd_spectrum` passed!")
+def tiny_data(n: int = 12, length: int = 6, seed: int = 0) -> dict:
+    """Random token prompts with a made-up label token each: enough to see a model fit them."""
+    g = t.Generator().manual_seed(seed)
+    ids = t.randint(0, 40, (n, length), generator=g)
+    return {
+        "input_ids": ids,
+        "attention_mask": t.ones(n, length, dtype=t.long),
+        "position_ids": t.arange(length).expand(n, -1).contiguous(),
+        "labels": t.randint(0, 40, (n,), generator=g),
+    }
 
 
-def test_lora_merge_unmerge_parity_is_independent_of_report(
-    lora_merge_max_abs_diff: Callable | None = None,
-):
-    lora_merge_max_abs_diff = (
-        lora_merge_max_abs_diff or _solutions().lora_merge_max_abs_diff
-    )
-    inputs = t.tensor(
-        [
-            [1.0, -1.0, 0.5],
-            [0.0, 2.0, -3.0],
-            [-2.0, 1.0, 1.5],
-        ]
-    )
-    base_weight = t.tensor(
-        [
-            [0.5, -1.0, 0.0],
-            [1.5, 0.25, -0.75],
-        ]
-    )
-    lora_a = t.tensor([[1.0, 2.0, -1.0]])
-    lora_b = t.tensor([[0.5], [-1.5]])
-
-    original_base = base_weight.clone()
-    max_diff = lora_merge_max_abs_diff(
-        inputs,
-        base_weight,
-        lora_a,
-        lora_b,
-        alpha=3.0,
-    )
-    assert max_diff <= 1e-6, (
-        "Merged and unmerged LoRA logits should agree to numerical precision."
-    )
-    assert t.equal(base_weight, original_base), (
-        "The merge-parity helper should not mutate the frozen base weight."
-    )
-    try:
-        lora_merge_max_abs_diff(inputs, base_weight[:1], lora_a, lora_b, alpha=3.0)
-    except ValueError as exc:
-        assert "same shape" in str(exc), (
-            "Bad merge shapes should raise an explicit base-weight shape error."
-        )
-    else:
-        raise AssertionError("merge parity should reject mismatched base/update shapes.")
-    print("All tests in `test_lora_merge_unmerge_parity_is_independent_of_report` passed!")
-
-
-def test_dora_recompose_weight_preserves_target_row_magnitudes(
-    dora_recompose_weight: Callable | None = None,
-    dora_weight_report: Callable | None = None,
-):
-    dora_recompose_weight = dora_recompose_weight or _solutions().dora_recompose_weight
-    dora_weight_report = dora_weight_report or _solutions().dora_weight_report
-    base_weight = t.tensor([[3.0, 4.0], [0.0, 2.0]])
-    adapter_delta = t.zeros_like(base_weight)
-    magnitude = t.tensor([10.0, 5.0])
-
-    recomposed = dora_recompose_weight(base_weight, adapter_delta, magnitude)
-    expected_recomposed = t.tensor([[6.0, 8.0], [0.0, 5.0]])
-    assert t.allclose(recomposed, expected_recomposed), (
-        "DoRA recomposition should normalize the updated direction then apply learned magnitudes."
-    )
-    assert t.allclose(recomposed.norm(dim=-1), magnitude), (
-        "Each recomposed output row should have the requested DoRA magnitude."
-    )
-
-    report = dora_weight_report(base_weight, adapter_delta, magnitude)
-    expected_report = {'target_norms': t.tensor([10.0, 5.0]), 'row_norms': t.tensor([10.0, 5.0]), 'max_norm_error': 0.0, 'norm_preserved': True}
-    _assert_report_close(report, expected_report, msg="DoRA row-norm report")
-    assert report.norm_preserved, (
-        "The exact DoRA fixture should pass the row-magnitude preservation check."
-    )
-    try:
-        dora_recompose_weight(base_weight, adapter_delta, t.ones(3))
-    except ValueError as exc:
-        assert "magnitude" in str(exc), (
-            "Bad DoRA magnitude shapes should raise an explicit magnitude error."
-        )
-    else:
-        raise AssertionError("DoRA recomposition should reject mismatched magnitude shape.")
-    print("All tests in `test_dora_recompose_weight_preserves_target_row_magnitudes` passed!")
-
-
-def test_dora_recomposition_handles_nonzero_delta_direction(
-    dora_recompose_weight: Callable | None = None,
-):
-    dora_recompose_weight = dora_recompose_weight or _solutions().dora_recompose_weight
-    base_weight = t.tensor([[3.0, 4.0, 0.0], [0.0, 2.0, 0.0]])
-    adapter_delta = t.tensor([[1.0, -2.0, 2.0], [2.0, 0.0, 1.0]])
-    magnitude = t.tensor([7.0, 3.0])
-    direction = base_weight + adapter_delta
-
-    recomposed = dora_recompose_weight(base_weight, adapter_delta, magnitude)
-    t.testing.assert_close(recomposed.norm(dim=-1), magnitude, atol=1e-6, rtol=0)
-    cosine = t.nn.functional.cosine_similarity(recomposed, direction, dim=-1)
-    t.testing.assert_close(cosine, t.ones_like(cosine), atol=1e-6, rtol=0)
-    assert not t.allclose(recomposed, direction * magnitude.unsqueeze(-1)), (
-        "DoRA should normalize each updated direction before applying magnitudes."
-    )
-    print("All tests in `test_dora_recomposition_handles_nonzero_delta_direction` passed!")
-
-
-def test_intruder_dimension_report_measures_projection_fraction(
-    intruder_dimension_report: Callable | None = None,
-):
-    intruder_dimension_report = (
-        intruder_dimension_report or _solutions().intruder_dimension_report
-    )
-    adapter_delta = t.tensor([[1.0, 0.0], [1.0, 0.0]])
-    protected_direction = t.tensor([1.0, 0.0])
-    report = intruder_dimension_report(
-        adapter_delta,
-        protected_direction,
-        max_projection_fraction=0.5,
-    )
-    expected = {'projection_fraction': 1.0, 'intruder_detected': True}
-    _assert_report_close(report, expected, msg="Protected-direction report")
-
-    assert abs(report.projection_fraction - 1.0) < 1e-6, (
-        "The adapter update lies entirely in the protected direction in this fixture."
-    )
-    assert report.intruder_detected, (
-        "A projection fraction above the threshold should be flagged before deployment."
-    )
-    orthogonal = intruder_dimension_report(
-        adapter_delta,
-        t.tensor([0.0, 1.0]),
-        max_projection_fraction=0.5,
-    )
-    assert not orthogonal.intruder_detected, (
-        "An orthogonal protected direction should be a negative control, not an intruder."
-    )
-    print("All tests in `test_intruder_dimension_report_measures_projection_fraction` passed!")
-
-
-def test_adapter_mechanism_report_requires_accuracy_and_mechanism(
-    adapter_mechanism_report: Callable | None = None,
-):
-    adapter_mechanism_report = (
-        adapter_mechanism_report or _solutions().adapter_mechanism_report
-    )
-    report = adapter_mechanism_report(
-        adapter_accuracy=0.9,
-        baseline_accuracy=0.7,
-        adapter_mechanism_score=0.8,
-        baseline_mechanism_score=0.75,
-        min_accuracy_gain=0.1,
-        min_mechanism_delta=-0.02,
-    )
-    expected = {'accuracy_delta': .2, 'mechanism_delta': .05, 'accuracy_improved': True, 'mechanism_preserved': True, 'adapter_acceptable': True}
-    _assert_report_close(report, expected, msg="Adapter mechanism report")
-
-    assert report.accuracy_improved and report.mechanism_preserved, (
-        "This fixture should pass both the accuracy-gain and mechanism-preservation gates."
-    )
-    assert report.adapter_acceptable, (
-        "An adapter is acceptable only when both gates pass."
-    )
-    broken_mechanism = adapter_mechanism_report(
-        adapter_accuracy=0.95,
-        baseline_accuracy=0.7,
-        adapter_mechanism_score=0.2,
-        baseline_mechanism_score=0.75,
-        min_accuracy_gain=0.1,
-        min_mechanism_delta=-0.02,
-    )
-    assert not broken_mechanism.adapter_acceptable, (
-        "High task accuracy should still fail when the measured mechanism is damaged."
-    )
-    print("All tests in `test_adapter_mechanism_report_requires_accuracy_and_mechanism` passed!")
-
-
-def test_proxy_batch_has_planted_target_and_ood_conflict(
-    make_proxy_batch: Callable | None = None,
-):
-    make_proxy_batch = make_proxy_batch or _solutions().make_proxy_batch
-    inputs, labels = make_proxy_batch(batch=1024, seed=0)
-    assert inputs.shape == (1024, 8), (
-        "The proxy batch should expose 8 activation-like coordinates per example."
-    )
-    assert t.equal(labels, (inputs[:, 0] > 0).long()), (
-        "Labels must be planted in feature 0 so the ground-truth mechanism is inspectable."
-    )
-
-    ood_inputs, ood_labels = make_proxy_batch(batch=1024, seed=1, ood_shift=0.75)
-    base_weight = t.zeros(2, 8)
-    base_weight[0, 1] = 1.0
-    base_weight[1, 1] = -1.0
-    base_accuracy = (ood_inputs @ base_weight.T).argmax(dim=-1).eq(ood_labels).float().mean()
-    assert float(base_accuracy.item()) <= 0.05, (
-        "The OOD split should put the frozen distractor direction in conflict with the label."
-    )
-    print("All tests in `test_proxy_batch_has_planted_target_and_ood_conflict` passed!")
-
-
-def test_train_proxy_adapter_returns_learning_trace_on_cpu(
-    train_proxy_adapter: Callable | None = None,
-    evaluate_proxy_adapter: Callable | None = None,
-):
-    solutions = _solutions()
-    train_proxy_adapter = train_proxy_adapter or solutions.train_proxy_adapter
-    evaluate_proxy_adapter = evaluate_proxy_adapter or solutions.evaluate_proxy_adapter
-    model, trace = train_proxy_adapter(method="lora", rank=1, alpha=4.0, seed=0, steps=60)
-    report = evaluate_proxy_adapter(model, seed=12345, batch=2048)
-
-    assert trace["method"] == "lora" and trace["rank"] == 1, (
-        "The training trace should preserve the learner's method and rank settings."
-    )
-    assert len(trace["step"]) >= 3 and trace["loss"][0] > trace["loss"][-1], (
-        "The trace should expose a real decreasing training curve."
-    )
-    assert report["accuracy"] >= 0.95 and report["baseline_accuracy"] <= 0.65, (
-        "The trained LoRA adapter should solve the planted target task while the frozen baseline fails."
-    )
-    assert report["target_direction_cosine"] >= 0.95, (
-        "The learned decision direction should align with the planted target feature."
-    )
-    assert report["protected_abs_cosine"] <= 0.2, (
-        "The learned adapter should not drift strongly into the protected feature direction."
-    )
-    assert report["activation_target_corr"] >= 0.95, (
-        "The margin drift should be explained by the target activation coordinate."
-    )
-    print("All tests in `test_train_proxy_adapter_returns_learning_trace_on_cpu` passed!")
-
-
-def test_same_norm_random_adapter_control_fails_on_cpu(
-    train_proxy_adapter: Callable | None = None,
-    same_norm_random_adapter_control: Callable | None = None,
-):
-    solutions = _solutions()
-    train_proxy_adapter = train_proxy_adapter or solutions.train_proxy_adapter
-    same_norm_random_adapter_control = (
-        same_norm_random_adapter_control or solutions.same_norm_random_adapter_control
-    )
-    model, _trace = train_proxy_adapter(method="lora", rank=1, alpha=4.0, seed=0, steps=60)
-    control = same_norm_random_adapter_control(model, seed=777, eval_seed=54321)
-
-    assert control["control_fails"], (
-        "A same-norm random adapter should not be accepted as a learned mechanism."
-    )
-    assert control["update_norm"] > 0.0, (
-        "The control should be a real nonzero update scaled to the learned update norm."
-    )
-    assert control["protected_abs_cosine"] > 0.2 or control["accuracy"] <= 0.75, (
-        "The control should visibly fail by behavior or protected-direction drift."
-    )
-    print("All tests in `test_same_norm_random_adapter_control_fails_on_cpu` passed!")
-
-
-def test_signature_payload_exposes_matched_methods_and_controls(
-    build_signature_payload: Callable | None = None,
-):
-    build_signature_payload = build_signature_payload or _solutions().build_signature_payload
-    payload = build_signature_payload(rank=1, alpha=4.0, seed=0, steps=80)
-    rows = {row["method"]: row for row in payload["rows"]}
-
-    assert payload["signature_passed"], (
-        "The signature payload should pass only when learned methods pass and controls fail."
-    )
-    assert {"lora", "dora", "full", "random-label LoRA", "same-norm random adapter"} <= rows.keys(), (
-        "The payload should contain matched LoRA, DoRA, full-finetune, and both controls."
-    )
-    assert rows["lora"]["trainable_parameters"] < rows["full"]["trainable_parameters"], (
-        "LoRA should use fewer trainable parameters than the matched full finetune."
-    )
-    assert rows["random-label LoRA"]["control_fails"], (
-        "The random-label LoRA control should fail the held-out task."
-    )
-    assert rows["same-norm random adapter"]["control_fails"], (
-        "The same-norm random adapter control should fail the held-out task."
-    )
-    assert payload["merge_max_abs_diff"] <= 1e-5, (
-        "The visible signature result should include merge/unmerge parity."
-    )
-    assert len(payload["lora_singular_values"]) == 2 and payload["lora_singular_values"][0] > 1.0, (
-        "The learned LoRA spectrum should expose the nonzero rank-one update."
-    )
-    assert len(payload["behavior_examples"]) >= 6, (
-        "The learner should see concrete example-level baseline and adapter predictions."
-    )
-    print("All tests in `test_signature_payload_exposes_matched_methods_and_controls` passed!")
-
-
-def test_evaluation_on_known_weights(evaluate_proxy_adapter, model_class):
-    """A fixed exact target classifier, no fit or optimizer."""
-    model = model_class()
+def logits_of(model, data: dict) -> t.Tensor:
     with t.no_grad():
-        model.weight.zero_()
-        model.weight[0, 0] = -1.0
-        model.weight[1, 0] = 1.0
-        model.bias.zero_()
-    report = evaluate_proxy_adapter(model, seed=314, batch=512, ood_shift=.75)
-    assert report['accuracy'] == 1.0 and report['baseline_accuracy'] == 0.0
-    assert abs(report['target_direction_cosine'] - 1) < 1e-6
-    assert report['distractor_abs_cosine'] == report['protected_abs_cosine'] == 0.0
-    # Delta decision = 2*x0 + 2*x1, not merely 2*x0. On OOD x1=.75*sign(x0).
-    assert report['activation_target_corr'] > .9
-    assert report['update_rank'] == 1
-    print("All tests in `test_evaluation_on_known_weights` passed!")
+        return model(input_ids=data["input_ids"], attention_mask=data["attention_mask"], position_ids=data["position_ids"]).logits
 
 
-def test_same_norm_control_without_training(control_fn, model_class):
-    """Set a hand-written rank-one correction, then audit the actual control."""
-    with t.random.fork_rng():
-        model = model_class(rank=1, alpha=1.0)
+# --- Part 1 ----------------------------------------------------------------------------------------------------
+
+
+def test_lora_delta(lora_delta: Callable):
+    a, b = t.tensor([[1.0, 2.0]]), t.tensor([[3.0], [4.0]])
+    delta = lora_delta(a, b, 2.0)
+    expected = t.tensor([[6.0, 12.0], [8.0, 16.0]])  # alpha / rank = 2, B @ A = [[3, 6], [4, 8]]
+    assert delta.shape == (2, 2) and t.allclose(delta, expected), (
+        f"A rank-1 fixture has every number visible: expected {expected.tolist()}, got {delta.tolist()}. "
+        "Is it (alpha / rank) * B @ A, with B of shape (out, rank) and A of shape (rank, in)?"
+    )
+    a2 = t.tensor([[1.0, 0.0, 2.0], [0.0, 3.0, -1.0]])
+    b2 = t.tensor([[2.0, 0.0], [0.0, -1.0], [1.0, 1.0], [-2.0, 0.5]])
+    delta2 = lora_delta(a2, b2, 4.0)
+    assert delta2.shape == (4, 3) and t.allclose(delta2, 2.0 * (b2 @ a2)), "With rank 2 and alpha 4 the scale is 2."
+    assert t.linalg.matrix_rank(delta2) <= 2, "A rank-2 adapter can't make an update of rank more than 2."
+    assert t.allclose(lora_delta(a2, b2, 8.0), 2 * delta2), "Doubling alpha doubles the update."
+    with raises(ValueError):
+        lora_delta(t.ones(2), b, 2.0)
+    print("All tests in `test_lora_delta` passed!")
+
+
+def _linear(seed: int = 0, inf: int = 5, out: int = 3, bias: bool = False) -> nn.Linear:
+    t.manual_seed(seed)
+    return nn.Linear(inf, out, bias=bias)
+
+
+def test_lora_linear(LoRALinear: type):
+    base = _linear()
+    x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
+    layer = LoRALinear(base, 2, 8.0)
+    assert t.equal(layer(x), base(x)), "At initialisation B is zero, so the adapted layer must equal the base layer exactly."
+    assert not base.weight.requires_grad, "The base weight is frozen."
+    trainable = {name for name, p in layer.named_parameters() if p.requires_grad}
+    assert trainable == {"lora_A", "lora_B"}, f"Only A and B should train, found {sorted(trainable)}. Call them lora_A and lora_B."
+    assert layer.lora_A.shape == (2, 5) and layer.lora_B.shape == (3, 2), "A is (rank, in) and B is (out, rank)."
+    assert layer.lora_A.abs().sum() > 0, "A starts Gaussian, not zero (with B zero, a zero A could never learn)."
+    assert layer.lora_B.abs().sum() == 0, "B starts at zero."
+    # Gradients at initialisation: B gets a gradient, A gets none (it is multiplied by B = 0).
+    layer(x).square().sum().backward()
+    assert layer.lora_B.grad is not None and layer.lora_B.grad.abs().sum() > 0, "B must receive a gradient at initialisation."
+    assert layer.lora_A.grad is None or layer.lora_A.grad.abs().sum() == 0, "A's gradient is zero while B is zero."
+    assert base.weight.grad is None, "No gradient may reach the frozen base weight."
+    # Once B is not zero, the layer adds (alpha / r) B A x, and merging gives the same outputs.
+    g = t.Generator().manual_seed(2)
     with t.no_grad():
-        model.lora_a.zero_()
-        model.lora_a[0, :2] = 1.0
-        model.lora_b.copy_(t.tensor([[-1.0], [1.0]]))
-    control = control_fn(model, seed=777, eval_seed=54321)
-    assert abs(control['update_norm'] - 2.0) < 1e-5
-    assert control['is_control'] and control['control_fails']
-    assert control['accuracy'] <= .75
-    print("All tests in `test_same_norm_control_without_training` passed!")
+        layer.lora_B.copy_(t.randn(3, 2, generator=g))
+    expected = x @ (base.weight + (8.0 / 2) * layer.lora_B @ layer.lora_A).T
+    t.testing.assert_close(layer(x), expected, atol=1e-5, rtol=1e-5)
+    merged = layer.merged_weight()
+    t.testing.assert_close(x @ merged.T, layer(x), atol=1e-5, rtol=1e-5)
+    assert merged.shape == base.weight.shape and not t.allclose(merged, base.weight), "merged_weight returns W + (alpha / r) B A."
+    before = base.weight.clone()
+    layer.merged_weight()
+    assert t.equal(base.weight, before), "merged_weight must not change the frozen base weight."
+    biased = LoRALinear(_linear(bias=True), 2, 8.0)
+    assert t.allclose(biased(x), biased.base(x)), "A base layer with a bias keeps its bias."
+    print("All tests in `test_lora_linear` passed!")
 
 
-def test_signature_gate_without_training(build_signature_payload):
-    """Assembly logic only: synthetic rows are not empirical performance evidence."""
-    from copy import deepcopy
-    learned = [dict(method=method, is_control=False, accuracy=.96, ood_accuracy=.91,
-                    target_direction_cosine=.96, protected_abs_cosine=.1)
-               for method in ('lora', 'dora', 'full')]
-    controls = [dict(method=method, is_control=True, control_fails=True)
-                for method in ('random-label LoRA', 'same-norm random adapter')]
-    fixture = {'rows': learned + controls, 'merge_max_abs_diff': 0.0}
-    namespace = build_signature_payload.__globals__
-    original = namespace['compare_proxy_methods']
-    observed = []
-    try:
-        namespace['compare_proxy_methods'] = lambda **kwargs: deepcopy(fixture)
-        assert build_signature_payload()['signature_passed']
-        for row, field, value in [(0, 'accuracy', .94), (1, 'ood_accuracy', .89),
-                                  (2, 'target_direction_cosine', .94),
-                                  (0, 'protected_abs_cosine', .21),
-                                  (3, 'control_fails', False), (4, 'control_fails', False)]:
-            changed = deepcopy(fixture)
-            changed['rows'][row][field] = value
-            namespace['compare_proxy_methods'] = lambda **kwargs: deepcopy(changed)
-            observed.append(build_signature_payload()['signature_passed'])
-        changed = deepcopy(fixture)
-        changed['merge_max_abs_diff'] = 2e-5
-        namespace['compare_proxy_methods'] = lambda **kwargs: deepcopy(changed)
-        observed.append(build_signature_payload()['signature_passed'])
-        assert observed == [False] * 7
-    finally:
-        namespace['compare_proxy_methods'] = original
-    print("All tests in `test_signature_gate_without_training` passed!")
+# --- Part 2 ----------------------------------------------------------------------------------------------------
+
+
+def test_apply_lora_and_count(apply_lora: Callable, count_trainable: Callable, LoRALinear: type):
+    model = tiny_gpt_neo()
+    data = tiny_data()
+    before = logits_of(model, data)
+    full = sum(p.numel() for p in model.parameters())
+    assert count_trainable(model) == full, "A fresh model trains every parameter."
+    apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
+    layers = {name: m for name, m in model.named_modules() if isinstance(m, LoRALinear)}
+    assert sorted(n.split(".")[-1] for n in layers) == ["q_proj", "q_proj", "v_proj", "v_proj"], (
+        f"Two layers times two targets should be adapted; found {sorted(layers)}."
+    )
+    assert not isinstance(model.transformer.h[0].attn.attention.k_proj, LoRALinear), "k_proj was not a target."
+    expected = 2 * 2 * (2 * 16 + 16 * 2)  # layers x targets x (A + B)
+    assert count_trainable(model) == expected, f"Expected {expected} trainable parameters, got {count_trainable(model)}."
+    for name, p in model.named_parameters():
+        assert p.requires_grad == (name.endswith("lora_A") or name.endswith("lora_B")), f"{name}: only the adapters train; embeddings, MLPs and the rest are frozen."
+    t.testing.assert_close(logits_of(model, data), before, atol=1e-6, rtol=0)
+    print("All tests in `test_apply_lora_and_count` passed!")
+
+
+def test_merge_all(apply_lora: Callable, merge_all: Callable, LoRALinear: type):
+    model = tiny_gpt_neo()
+    data = tiny_data()
+    apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
+    g = t.Generator().manual_seed(5)
+    with t.no_grad():
+        for m in model.modules():
+            if isinstance(m, LoRALinear):
+                m.lora_B.copy_(t.randn_like(m.lora_B, generator=g) * 0.5)
+    unmerged = logits_of(model, data)
+    reference = tiny_gpt_neo()
+    assert not t.allclose(unmerged, logits_of(reference, data), atol=1e-3), "The adapters should change the logits before merging."
+    merge_all(model)
+    assert not any(isinstance(m, LoRALinear) for m in model.modules()), "After merging, no adapter layers remain."
+    assert isinstance(model.transformer.h[1].attn.attention.v_proj, nn.Linear), "Merged layers are plain nn.Linear layers again."
+    t.testing.assert_close(logits_of(model, data), unmerged, atol=1e-5, rtol=0)
+    print("All tests in `test_merge_all` passed!")
+
+
+def test_train_adapter(train_adapter: Callable, apply_lora: Callable):
+    data = tiny_data()
+
+    def build():
+        model = tiny_gpt_neo()
+        t.manual_seed(7)
+        apply_lora(model, ("q_proj", "v_proj"), 2, 4.0)
+        return model
+
+    # The oracle: the loop we specified (AdamW, no weight decay, batches from `t.randint` with a seeded generator).
+    expected_model = build()
+    g = t.Generator().manual_seed(3)
+    opt = t.optim.AdamW([p for p in expected_model.parameters() if p.requires_grad], lr=1e-2, weight_decay=0.0)
+    expected_losses = []
+    for _ in range(5):
+        idx = t.randint(len(data["labels"]), (4,), generator=g)
+        logits = expected_model(
+            input_ids=data["input_ids"][idx], attention_mask=data["attention_mask"][idx], position_ids=data["position_ids"][idx]
+        ).logits[:, -1]
+        loss = F.cross_entropy(logits, data["labels"][idx])
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        expected_losses.append(loss.item())
+
+    model = build()
+    frozen_before = {n: p.detach().clone() for n, p in model.named_parameters() if not p.requires_grad}
+    probes = []
+    losses, probe_values = train_adapter(model, data, 5, 1e-2, batch_size=4, seed=3, probe=lambda m: probes.append(1) or len(probes), probe_every=2)
+    assert len(losses) == 5, "Return one loss per step."
+    for n, p in model.named_parameters():
+        if n in frozen_before:
+            assert t.equal(p, frozen_before[n]), f"{n}: a frozen weight changed. Train only the parameters with requires_grad."
+    assert [s for s, _ in probe_values] == [0, 2, 4], f"Probe before training (step 0) and every `probe_every` steps; got steps {[s for s, _ in probe_values]}."
+    assert [v for _, v in probe_values] == [1, 2, 3], "Each probe value is what `probe(model)` returned."
+    for (n, p), (_, q) in zip(model.named_parameters(), expected_model.named_parameters()):
+        t.testing.assert_close(p, q, atol=1e-6, rtol=1e-5, msg=lambda m: f"{n}: {m}\nThe loop should use AdamW with weight_decay=0, zero the gradients each step and draw each batch with t.randint(n, (batch_size,), generator=g).")
+    t.testing.assert_close(t.tensor(losses), t.tensor(expected_losses), atol=1e-5, rtol=1e-5)
+    # And it learns: more steps on the same twelve prompts push the loss down (a little: only the adapters can move).
+    long_model = build()
+    long_losses, _ = train_adapter(long_model, data, 60, 3e-2, batch_size=12, seed=0)
+    assert sum(long_losses[-5:]) / 5 < 0.97 * sum(long_losses[:5]) / 5, "The loss should fall when you fit twelve prompts for 60 steps."
+    print("All tests in `test_train_adapter` passed!")
+
+
+# --- Part 3 ----------------------------------------------------------------------------------------------------
+
+
+def test_dora_recompose_weight(dora_recompose_weight: Callable):
+    w = t.tensor([[3.0, 4.0], [0.0, 2.0]])
+    zero = t.zeros(2, 2)
+    out = dora_recompose_weight(w, zero, t.tensor([10.0, 5.0]))
+    assert t.allclose(out, t.tensor([[6.0, 8.0], [0.0, 5.0]])), f"With no update each row keeps its direction and takes the magnitude: got {out.tolist()}."
+    # A nonzero update changes the direction but the row lengths are exactly the requested magnitudes.
+    delta = t.tensor([[1.0, -4.0], [4.0, 0.0]])
+    out = dora_recompose_weight(w, delta, t.tensor([7.0, 3.0]))
+    assert t.allclose(out.norm(dim=-1), t.tensor([7.0, 3.0]), atol=1e-6), (
+        "The recomposed rows must have exactly the learned magnitudes, whatever the update did to their lengths."
+    )
+    direction = (w + delta) / (w + delta).norm(dim=-1, keepdim=True)
+    assert t.allclose(out / out.norm(dim=-1, keepdim=True), direction, atol=1e-6), "The direction is (W + delta) normalised row by row."
+    with raises(ValueError):
+        dora_recompose_weight(w, delta, t.ones(3))
+    print("All tests in `test_dora_recompose_weight` passed!")
+
+
+def test_dora_linear(DoRALinear: type, LoRALinear: type):
+    base = _linear()
+    x = t.randn(4, 5, generator=t.Generator().manual_seed(1))
+    layer = DoRALinear(base, 2, 8.0)
+    t.testing.assert_close(layer(x), base(x), atol=1e-6, rtol=1e-6)
+    assert t.allclose(layer.magnitude, base.weight.norm(dim=-1)), "The magnitude starts as the base weight's row norms, one per output unit."
+    assert {n for n, p in layer.named_parameters() if p.requires_grad} == {"lora_A", "lora_B", "magnitude"}, "A, B and the magnitude train; the base does not."
+    with t.no_grad():
+        layer.lora_B.copy_(t.randn(3, 2, generator=t.Generator().manual_seed(2)))
+        layer.magnitude.mul_(2.0)
+    merged = layer.merged_weight()
+    assert t.allclose(merged.norm(dim=-1), layer.magnitude, atol=1e-5), "The merged weight's row norms are the magnitudes."
+    t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5)
+    plain = LoRALinear(base, 2, 8.0)
+    with t.no_grad():
+        plain.lora_A.copy_(layer.lora_A)
+        plain.lora_B.copy_(layer.lora_B)
+    assert not t.allclose(plain(x), layer(x), atol=1e-3), "DoRA with doubled magnitudes is not the same layer as LoRA."
+    print("All tests in `test_dora_linear` passed!")
+
+
+def test_magnitude_direction_change(magnitude_direction_change: Callable):
+    w0 = t.tensor([[3.0, 4.0], [0.0, 2.0]])
+    dm, dd = magnitude_direction_change(w0, 2 * w0)
+    assert abs(float(dm) - 3.5) < 1e-6 and abs(float(dd)) < 1e-6, (
+        f"Doubling every row changes the magnitudes (by 5 and 2, mean 3.5) and no direction; got dM={float(dm):.4f}, dD={float(dd):.4f}."
+    )
+    rotated = t.tensor([[-4.0, 3.0], [2.0, 0.0]])  # each row turned by 90 degrees, same length
+    dm, dd = magnitude_direction_change(w0, rotated)
+    assert abs(float(dm)) < 1e-6 and abs(float(dd) - 1.0) < 1e-6, (
+        f"Turning every row by 90 degrees keeps lengths and has cosine 0, so dD is 1; got dM={float(dm):.4f}, dD={float(dd):.4f}."
+    )
+    dm, dd = magnitude_direction_change(w0, 0.5 * w0)
+    assert abs(float(dm) - 1.75) < 1e-6, "dM is a mean of absolute differences (a shrink counts as much as a growth)."
+    print("All tests in `test_magnitude_direction_change` passed!")
+
+
+# --- Part 4 ----------------------------------------------------------------------------------------------------
+
+
+def test_update_spectrum_and_effective_rank(update_spectrum: Callable, effective_rank: Callable):
+    delta = t.diag(t.tensor([3.0, 4.0, 0.0]))
+    s = update_spectrum(delta)
+    assert s.shape == (3,) and t.allclose(s, t.tensor([4.0, 3.0, 0.0], dtype=s.dtype)), "update_spectrum returns the singular values, largest first."
+    assert abs(float(effective_rank(t.tensor([2.0, 2.0, 2.0, 2.0], dtype=t.float64))) - 4.0) < 1e-9, "Four equal directions give an effective rank of 4."
+    assert abs(float(effective_rank(t.tensor([5.0, 0.0, 0.0], dtype=t.float64))) - 1.0) < 1e-9, "One direction gives an effective rank of 1."
+    # Weights are squared singular values: the spectrum [3, 4] has p = [9, 16] / 25.
+    p = t.tensor([9.0, 16.0], dtype=t.float64) / 25
+    expected = float(t.exp(-(p * p.log()).sum()))
+    assert abs(float(effective_rank(t.tensor([3.0, 4.0], dtype=t.float64))) - expected) < 1e-9, "Use the squared singular values, normalised to sum to 1."
+    assert abs(float(effective_rank(t.tensor([4.0, 3.0, 0.0], dtype=t.float64))) - expected) < 1e-9, "Zero singular values must not produce NaN."
+    print("All tests in `test_update_spectrum_and_effective_rank` passed!")
+
+
+def test_subspace_overlap(subspace_overlap: Callable):
+    eye = t.eye(6, dtype=t.float64)
+    same = eye[:, :3]
+    assert abs(float(subspace_overlap(same, same)) - 1.0) < 1e-9, "A subspace overlaps itself completely."
+    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 3:])) ) < 1e-9, "Orthogonal subspaces have no overlap."
+    assert abs(float(subspace_overlap(eye[:, :3], eye[:, 2:5])) - 1 / 3) < 1e-9, "One shared direction out of three is 1/3."
+    # Rotating the basis inside the same subspace changes nothing.
+    q, _ = t.linalg.qr(t.randn(3, 3, dtype=t.float64, generator=t.Generator().manual_seed(0)))
+    assert abs(float(subspace_overlap(same, same @ q)) - 1.0) < 1e-9, "The overlap depends on the subspace, not on which basis spans it."
+    # Different sizes: a line inside a plane overlaps it fully (normalise by the smaller dimension).
+    assert abs(float(subspace_overlap(eye[:, :1], eye[:, :3])) - 1.0) < 1e-9, "Divide by the smaller of the two dimensions."
+    print("All tests in `test_subspace_overlap` passed!")
+
+
+def test_intruder_dimensions(intruder_dimensions: Callable):
+    d = 8
+    w0 = t.diag(t.tensor([8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0], dtype=t.float64))
+    assert intruder_dimensions(w0, w0, 4, 0.5) == 0, "An unchanged weight has no intruders."
+    # Scaling the whole weight changes no singular vector.
+    assert intruder_dimensions(w0, 3 * w0, 4, 0.5) == 0, "Scaling a weight does not move its singular vectors."
+    # A small rotation of the top two directions keeps them close to the pretrained ones.
+    c, s = 0.99, (1 - 0.99**2) ** 0.5
+    rot = t.eye(d, dtype=t.float64)
+    rot[:2, :2] = t.tensor([[c, -s], [s, c]], dtype=t.float64)
+    assert intruder_dimensions(w0, rot @ w0, 4, 0.5) == 0, "A small rotation is not an intruder at tau=0.5."
+    # A new strong direction that is not a pretrained singular direction: u = (e5 + e6 + e7 + e8) / 2 with singular value 20.
+    # Its cosine with each pretrained singular vector is 0.5 (at most), so it is an intruder for tau = 0.6 but not for tau = 0.4.
+    u = t.zeros(d, dtype=t.float64)
+    u[4:] = 0.5
+    v = t.zeros(d, dtype=t.float64)
+    v[4:] = 0.5
+    w = w0 + 20.0 * t.outer(u, v)
+    assert intruder_dimensions(w0, w, 4, 0.6) >= 1, "A strong new direction in the top-k should count as an intruder."
+    assert intruder_dimensions(w0, w, 4, 0.4) == 0, "The same direction is not an intruder when tau is below its largest cosine."
+    # Only the top k singular vectors of the tuned weight count: the new direction is in the top 1.
+    assert intruder_dimensions(w0, w, 1, 0.6) == 1, "With k=1 the new direction (singular value about 20) is the only one examined."
+    assert intruder_dimensions(w0, w0 + 1e-3 * t.outer(u, v), 4, 0.6) == 0, "A tiny new direction is not in the top k."
+    print("All tests in `test_intruder_dimensions` passed!")
+
+
+def test_random_update_like(random_update_like: Callable):
+    delta = t.arange(12, dtype=t.float64).reshape(4, 3)
+    g = t.Generator().manual_seed(0)
+    out = random_update_like(delta, 2, g)
+    assert out.shape == delta.shape, "Same shape as the update it stands in for."
+    assert abs(float(out.norm()) - float(delta.norm())) < 1e-9, "Same Frobenius norm as the learned update."
+    assert t.linalg.matrix_rank(out) == 2, "Rank exactly r (two random factors of rank r), not full rank."
+    other = random_update_like(delta, 2, g)
+    assert not t.allclose(out, other), "Each call draws a new random update."
+    assert t.linalg.matrix_rank(random_update_like(delta, 1, t.Generator().manual_seed(1))) == 1, "Rank 1 for r = 1."
+    print("All tests in `test_random_update_like` passed!")

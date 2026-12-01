@@ -33,23 +33,6 @@ _PAGE_LINKS = {
             "lesson notebook",
         ),
     },
-    "chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md": {
-        "media/lora_dora_adapter_controls_validation_loop.svg": (
-            "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_validation_loop.svg",
-            "08091bc3d11c627a18819ae055a8c13b3d1874567aae96573bd33c936f3f8911",
-            "source document",
-        ),
-        "media/lora_dora_adapter_controls_signature_panel.png": (
-            "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_signature_panel.png",
-            "a101afe9432afd789e7bf4668bf8f11c05d84add7c54ed75db76970f7596fd9d",
-            "source document",
-        ),
-        "media/lora_dora_adapter_controls_behavior_table.png": (
-            "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_behavior_table.png",
-            "782402dbc7de25d708014a4cb8670d2de9aa3d27ad5894c07f280401ebd71fa4",
-            "source document",
-        ),
-    },
     "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md": {
         "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",

@@ -33,21 +33,6 @@ CASES = [
         "chapter13_image_generation_interpretability/exercises/part2_denoising_time_causal_patching/13.2_Denoising-Time_Causal_Patching_solutions.ipynb",
     ),
     (
-        "chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md",
-        "media/lora_dora_adapter_controls_validation_loop.svg",
-        "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_validation_loop.svg",
-    ),
-    (
-        "chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md",
-        "media/lora_dora_adapter_controls_signature_panel.png",
-        "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_signature_panel.png",
-    ),
-    (
-        "chapter15_peft_misalignment/instructions/pages/01_[15.1]_LoRA_and_DoRA_from_Scratch.md",
-        "media/lora_dora_adapter_controls_behavior_table.png",
-        "chapter15_peft_misalignment/exercises/part1_lora_dora/media/lora_dora_adapter_controls_behavior_table.png",
-    ),
-    (
         "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md",
         "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
@@ -89,11 +74,14 @@ def test_audited_destinations_download_or_embed_exact_canonical_bytes(page, old,
 
 
 @pytest.fixture
-def local_figure(tmp_path):
-    page, old, target = next(case for case in CASES if case[2].endswith(".svg"))
+def local_figure(tmp_path, monkeypatch):
+    page = "chapter5_modern_architectures/instructions/pages/05_[5.5]_Figure_Fixture.md"
+    old = "media/fixture_figure.svg"
+    target = "chapter5_modern_architectures/exercises/part3_fixture/media/fixture_figure.svg"
+    monkeypatch.setitem(page_links._PAGE_LINKS, page, {old: (target, "", "source document")})
     destination = tmp_path / target
     destination.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT / target, destination)
+    destination.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>')
     markdown = tmp_path / page
     markdown.parent.mkdir(parents=True)
     markdown.write_text("Untouched raw lesson\n")
