@@ -126,7 +126,7 @@ def plot_first_below(accuracy_by_position: Tensor, threshold: float, title: str)
 def plot_error_heatmap(rates: Tensor, bin_width: int) -> None:
     """Error rate by true depth (rows) and position bin (columns)."""
     fig, ax = plt.subplots(figsize=(9, 3.4))
-    image = ax.imshow(rates.numpy(), aspect="auto", cmap="Reds", vmin=0, vmax=0.5)
+    image = ax.imshow(rates.numpy(), aspect="auto", cmap="Reds", vmin=0, vmax=1.0)
     ax.set(
         title="Error rate by true depth and position bin",
         xlabel=f"position bin (width {bin_width})",
@@ -139,7 +139,7 @@ def plot_error_heatmap(rates: Tensor, bin_width: int) -> None:
         for col in range(rates.shape[1]):
             value = float(rates[row, col])
             if np.isfinite(value):
-                ax.text(col, row, f"{value:.2f}", ha="center", va="center", fontsize=8)
+                ax.text(col, row, f"{value:.2f}", ha="center", va="center", fontsize=8, color="white" if value > 0.5 else "black")
     fig.colorbar(image, ax=ax, label="error rate")
     plt.tight_layout()
     plt.show()
