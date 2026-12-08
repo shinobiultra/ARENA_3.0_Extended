@@ -329,9 +329,23 @@ if MAIN:
 # %%
 
 if MAIN:
+    PLAY_PROMPT = "The quick brown fox jumps over the lazy dog. Then, after a long pause, it sat down and slept."
     PLAY_LAYER = 11
-    longest = np.argsort(-horizons[PLAY_LAYER])[:5]
-    print(f"layer {PLAY_LAYER}: channels with the longest memory:", {int(c): float(horizons[PLAY_LAYER][c]) for c in longest})
+    play_ids = tokenizer(PLAY_PROMPT, return_tensors="pt").input_ids[:, :64]
+    with t.no_grad():
+        play_hidden = hf_model(play_ids, output_hidden_states=True).hidden_states[PLAY_LAYER - 1][0].double().numpy()
+    play_w = load_rwkv4_block(state_dict, PLAY_LAYER)
+    play_z = (play_hidden - play_hidden.mean(-1, keepdims=True)) / np.sqrt(play_hidden.var(-1, keepdims=True) + 1e-5) * play_w["ln1_w"] + play_w["ln1_b"]
+    play_k = time_mix(play_z, play_w["mix_k"]) @ play_w["K"]
+    last = len(play_k) - 1
+    log_weights = play_k[:last] + (last - 1 - np.arange(last))[:, None] * np.log(play_w["decay"])
+    log_weights = np.vstack([log_weights, play_w["bonus"] + play_k[last]])
+    share = np.exp(log_weights - log_weights.max(0))
+    share = (share / share.sum(0))[0]
+    best = np.argsort(-share)[:5]
+    print(f"layer {PLAY_LAYER}, {len(play_k)} tokens: the five channels holding the first token best (channel: share of the final read, horizon in tokens):")
+    print({int(c): (round(float(share[c]), 3), float(horizons[PLAY_LAYER][c])) for c in best})
+    print(f"channels with more than 1% of their read on the first token: {int((share > 0.01).sum())}/768")
 
 # %%
 
