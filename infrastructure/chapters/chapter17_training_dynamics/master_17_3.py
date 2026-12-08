@@ -80,7 +80,7 @@ Here you build the diffing, paired sparse-coding and patching tools that a pinne
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [17.1] Checkpoint Archaeology on Modular Addition.
+**Prerequisites:** [17.1] Grokking and Checkpoint Archaeology on Modular Addition.
 '''
 
 # ! CELL TYPE: markdown

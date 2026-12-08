@@ -963,12 +963,12 @@ chapters:
     short_description: Developmental interpretability - watching mechanisms form during training.
     sections:
       - number: "17.1"
-        title: Checkpoint Archaeology on Modular Addition
+        title: Grokking and Checkpoint Archaeology on Modular Addition
         dir: part1_checkpoint_archaeology
-        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology, arena_ext/training_dynamics.py]
+        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology]
         requirements: [training.checkpoint_archaeology, training.grokking, organisms.modular_addition]
-        prerequisites: ["1.5.2"]
-        description: "Track recorded finite-domain modular-addition accuracy and Fourier interventions across checkpoints; grokking and held-out generalization remain separate, unfinished studies."
+        prerequisites: ["1.5.2", "0.3", "1.1"]
+        description: "Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step."
       - number: "17.2"
         title: Induction Heads in Hand-Built Circuits
         dir: part2_induction_head_emergence
