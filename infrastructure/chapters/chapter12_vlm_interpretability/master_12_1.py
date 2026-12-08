@@ -70,13 +70,11 @@ What we build from scratch is a **tiny CLIP**: a ViT and a text transformer with
 checkpoints, `openai/clip-vit-base-patch32` and `google/siglip-base-patch16-224`, are loaded frozen at pinned revisions and probed, never trained. The data are a 200-image sample of CIFAR-10 in
 this repository, two photographs that come with scikit-learn, and synthetic shapes and clothing captions that we generate.
 
-The central design difference we will study is the **loss** used to train them. Our tiny controlled experiments let us examine that choice under specified settings. The pretrained
-checkpoints also differ in architecture, patch size, embedding dimension and training data, so their performance comparison does not isolate the causal effect of the loss. CLIP
+The central design difference we will study is the **loss** used to train them. CLIP
 (Radford et al., 2021) uses a softmax-based contrastive loss over the batch (InfoNCE), asking each image "which of these N captions is yours?". SigLIP (Zhai et al., 2023) replaces
 it with a sigmoid loss which asks every one of the N² image-caption pairs an independent yes/no question, "do these belong together?". The change sounds cosmetic. We'll see that it
 isn't: it changes the output parameterization (an independent pairwise match score, rather than a distribution normalized over the other candidates), which lets every SigLIP score
-be low at once. These are model-assigned probabilities, not measured frequencies: interpreting a score as an empirical match chance requires calibration on the relevant
-distribution.
+be low at once.
 
 In this section you will:
 
@@ -1882,7 +1880,7 @@ Implement `train_tiny_clip`, following the outline above. Make all random choice
 step) call `eval_fn(model)`, which returns a float, and record it.
 
 The defaults (2,000 steps, batch size 64, learning rate 5e-4) take roughly 10-40 seconds per run on a GPU, depending on how busy it is. The model is so small that a recent
-multi-core CPU is about as fast. The learning rate matters more than you'd expect, especially for the sigmoid loss: we'll come back to that.
+multi-core CPU is about as fast.
 '''
 
 # ! CELL TYPE: code
@@ -2064,6 +2062,9 @@ r'''
 Now let's *look* at what the three models have learned. For each model we form the $120 \times 120$ similarity matrix between the 120 test images (rows) and the 120 captions
 (columns), both ordered by class index. A model which has learned the task has a bright diagonal: each image is most similar to its own caption. All three panels share one colour
 scale, and held-out classes are marked with a red tick on the left.
+
+**Make a prediction first:** the 24 held-out classes are colour-shape-position combinations the model never saw a caption for. Will its image-to-text R@1 on them be close to
+the seen classes, close to chance (0.008), or somewhere in between?
 '''
 
 # ! CELL TYPE: code
@@ -2125,10 +2126,12 @@ r'''
 ## A consistent wrong labelling is not a control
 
 The `"shuffled"` control fails, as it should: nothing to learn, chance retrieval, and a flat similarity matrix. But we defined a second kind of wrong pairing, `"permuted"`, which
-relabels every class *consistently*. Think about what a model trained on it would learn, and then test your prediction. We train it with the same settings, and evaluate it twice:
+relabels every class *consistently*. We train it with the same settings, and evaluate it twice:
 against the true captions (the same evaluation as before), and against the *relabelled* captions it was actually trained on. To see the second evaluation, we draw the same
 similarity matrix twice: once with the columns in true class order, and once with the columns re-ordered so that column $c$ holds the caption which the model was taught to
 associate with class $c$.
+
+**Make a prediction first:** against the relabelled captions it was trained on, will this model's R@1 be close to chance, like the shuffled control, or close to the real model's 0.96?
 '''
 
 # ! CELL TYPE: code
@@ -2209,7 +2212,11 @@ r'''
 
 Now swap the loss. We train four more models with the same architecture, schedule and seed: SigLIP loss with the paper's initialisation (scale 10, bias $-10$), SigLIP loss with
 random captions (the control), and SigLIP loss with a **CLIP-style initialisation** (scale 14.3, bias 0), once for the same 2,000 steps and once for 6,000. The last two test the
-story from Part 1 about why the bias starts at $-10$. Then we plot the evaluation curves of all of them, together with the CLIP runs, on one set of axes.
+story from Part 1 about why the bias starts at $-10$.
+
+**Make a prediction first:** after 2,000 steps, will the CLIP-style initialisation reach about the same R@1 as the paper's initialisation, a bit less, or far less?
+
+Then we plot the evaluation curves of all of them, together with the CLIP runs, on one set of axes.
 '''
 
 # ! CELL TYPE: code
@@ -4363,20 +4370,15 @@ can test with hard negatives (see the Bonus).
 r'''
 ## Summary of 4️⃣
 
-- **The modality gap.** Images and captions occupy two separate narrow cones: the gap between their centres is about 1.0 to 1.2 (maximum 2), and matched pairs
-  have cosines of only 0.15 to 0.34. The gap exists at random initialisation (cone effect, gap 1.38 in the untrained tiny CLIP), and whether it survives
-  training depends on the temperature: in our tiny CLIP it disappears at a scale of 14 (gap 0.05) and persists at CLIP's scale of 100 (gap 0.62), with similar
-  retrieval accuracy (0.93 and 0.96). In the real models, closing half the gap helps retrieval a little and closing it all hurts, whereas moving by the same distance in a
-  random direction hurts much more.
-- **Attributes are directions that the two towers share.** Colour, shape and pattern directions estimated independently from images and from captions have a
-  cosine of +0.74/+0.76 (colour), 0.52/0.57 (shape), 0.30/0.37 (pattern), against about 0 for shuffled labels or different attributes. Adding the colour
-  direction to an image embedding turns a red shape into its blue counterpart (SigLIP: 100% for $\alpha \ge 0.75$; CLIP: up to 93%), with random-direction and
-  wrong-attribute controls at 0%, and a direction estimated from three shapes works on the other two.
-- **Captions add up.** 91 to 94% of the variance of clothing-caption embeddings is explained by additive effects of object, colour, material and style (against under 1% per factor for shuffled labels), with colour the largest.
-- **Binding fails in both real models, and a tiny CLIP binds when its training data demands it.** Both real models are at chance on colour binding (pair
-  accuracy 0.52/0.55, group score 0.02/0.04) while getting the easy control 100% right; their swapped captions have cosine 0.98 and both images usually pick the
-  same caption. A tiny CLIP trained on two-object scenes binds on held-out pairs (0.98). That rules out one explanation, that a dual encoder can't bind by construction. It doesn't show that the
-  training data is the whole story for the real models.
+- **The modality gap.** Images and captions sit in two separate narrow cones, with a gap of about 1.0 to 1.2 between their centres (out of a maximum of 2). The gap is
+  already there at random initialisation, and whether training closes it depends on the temperature: our tiny CLIP closes it at a scale of 14 and keeps it at CLIP's 100,
+  with similar retrieval. In the real models, closing half the gap helps retrieval a little and closing all of it hurts.
+- **Attributes are directions the two towers share.** A colour direction estimated from images and one estimated from captions have a cosine of about +0.75 (about 0 for
+  shuffled labels). Adding the colour direction to an image embedding turns a red shape into its blue counterpart (SigLIP: 100%), and random or wrong-attribute directions don't.
+- **Captions add up.** Additive effects of object, colour, material and style explain 91 to 94% of the variance of clothing-caption embeddings.
+- **Binding fails in both real models, and a tiny CLIP binds when its training data demands it.** Both real models are at chance on colour binding (0.52 and 0.55) while
+  getting the easy control right, and a tiny CLIP trained on two-object scenes binds on held-out pairs (0.98). That rules out "a dual encoder can't bind by construction",
+  but doesn't show that the training data is the whole story for the real models.
 
 We've gone from a loss function to a picture of what the shared space looks like and doesn't represent. The later sections of this chapter build on these encoders: a
 vision-language model sees through a CLIP-like image tower, and the failure modes we measured here (additive embeddings, the gap, binding) are the first things to check when it
@@ -4396,7 +4398,7 @@ r'''
 # ! TAGS: []
 
 r'''
-You've trained the tiny CLIP with both losses at one batch size and one learning rate. You've seen the shuffled-caption controls sit at losses of 4.159 and 5.151, and you've watched the
+You've trained the tiny CLIP with both losses at one batch size and one learning rate. You've seen where the shuffled-caption controls end up, and you've watched the
 sigmoid loss need its $-10$ bias. We trained the same model on the same data fourteen more times, changing one thing each time, and we haven't shown you any of those runs. Before you see
 them, predict them.
 
@@ -4808,6 +4810,8 @@ r'''
 r'''
 ## What this lesson doesn't show
 
+- The real CLIP and SigLIP checkpoints differ in architecture, patch size, embedding dimension and training data as well as in the loss, so comparing them doesn't isolate the effect of the loss. Only the tiny models, trained under identical settings, compare the losses alone.
+- A SigLIP score is a probability the model assigns, not a measured frequency. Reading it as "the chance this caption matches" would need calibration on the images you care about.
 - Our images are flat-coloured shapes with a few nuisance variations. Real photographs have clutter, occlusion, lighting and text, and we haven't tested the real models' geometry on them.
 - We looked at two checkpoints, and each tiny model was trained from a single seed. Numbers such as 0.83 on held-out combinations, or 0.183 for the sigmoid loss with the CLIP-style initialisation, will move with the seed; the qualitative pattern is what we'd trust (the controls tell you how large a difference has to be before it means something).
 - The temperature experiment varies one factor in one tiny setting. It reproduces the *direction* of the effect Liang et al. describe, and doesn't test their explanation of it.
