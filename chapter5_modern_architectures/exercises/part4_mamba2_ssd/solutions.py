@@ -998,7 +998,7 @@ def make_length_figure(
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    figure, axis = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    figure, axis = plt.subplots(figsize=(10, 5), constrained_layout=True)
     colors = {"Mamba-2": "#2a9d8f", "attention": "#e76f51", "Mamba-1": "#6d597a"}
     for name, row in sweep.items():
         axis.plot(lengths, row["mean"], "o-", color=colors[name], label=f"{name} (mean of seeds)")
@@ -1017,7 +1017,7 @@ def make_length_figure(
     axis.set_xlabel("test sequence length (trained at 32)")
     axis.set_ylabel("held-out recall accuracy")
     axis.set_title("Recall against test length: bands show the range over 3 seeds")
-    axis.legend(frameon=False, fontsize=8, loc="lower left")
+    axis.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.02, 0.5))
     figure.savefig(output_path, dpi=150, bbox_inches="tight")
     plt.close(figure)
     return output_path
