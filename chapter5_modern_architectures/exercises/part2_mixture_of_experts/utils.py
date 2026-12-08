@@ -1116,3 +1116,92 @@ for _name in (
     "measure_model",
 ):
     globals()[_name] = _call_with_notebook_names(globals()[_name])
+
+
+# ---------------------------------------------------------------------------
+# Part 5: a real MoE (Granite-3.1 1B-A400M). Plumbing only; the exercises live in the lesson.
+# ---------------------------------------------------------------------------
+
+GRANITE_MOE = "ibm-granite/granite-3.1-1b-a400m-base"
+GRANITE_MOE_REVISION = "408b6e90baab8cf24f4aa9f8e19703ffa0a53b29"
+DOMAINS = ("code", "prose", "arithmetic")
+
+
+def load_granite_moe(device: t.device):
+    """Load Granite-MoE at a pinned revision: bfloat16 on CUDA, float32 on CPU."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(GRANITE_MOE, revision=GRANITE_MOE_REVISION)
+    dtype = t.bfloat16 if device.type == "cuda" else t.float32
+    model = AutoModelForCausalLM.from_pretrained(GRANITE_MOE, revision=GRANITE_MOE_REVISION, dtype=dtype)
+    return model.to(device).eval(), tokenizer
+
+
+def make_domain_texts(n: int = 48, seed: int = 0) -> dict[str, list[str]]:
+    """Templated snippets of three kinds: Python functions, short prose, and columns of sums."""
+    import random
+
+    rng = random.Random(seed)
+    names = ["alice", "bob", "carol", "dave", "erin", "frank"]
+    verbs = ["total", "count", "scale", "merge", "clean", "score"]
+    code = []
+    for _ in range(n):
+        f, v, a, b = rng.choice(verbs), rng.choice(names), rng.randint(2, 9), rng.randint(10, 99)
+        code.append(
+            f"def {f}_{v}(items):\n    result = []\n    for x in items:\n        if x > {b}:\n"
+            f"            result.append(x * {a})\n    return result\n"
+        )
+    places = ["the market", "the river", "the library", "the old station", "the garden", "the harbour"]
+    times = ["early in the morning", "after dinner", "on a rainy afternoon", "late at night", "before the storm"]
+    feelings = ["tired but happy", "a little nervous", "surprisingly calm", "quietly proud", "lost in thought"]
+    prose = []
+    for _ in range(n):
+        who, where, when, feel = rng.choice(names).title(), rng.choice(places), rng.choice(times), rng.choice(feelings)
+        prose.append(
+            f"{who} walked to {where} {when}. The streets were quiet, and {who} felt {feel} as the lights came on one by one."
+        )
+    arithmetic = []
+    for _ in range(n):
+        rows = []
+        for _ in range(4):
+            a, b = rng.randint(10, 99), rng.randint(10, 99)
+            op = rng.choice(["+", "-"])
+            rows.append(f"{a} {op} {b} = {a + b if op == '+' else a - b}")
+        arithmetic.append("\n".join(rows) + "\n")
+    return {"code": code, "prose": prose, "arithmetic": arithmetic}
+
+
+def moe_block(model, layer: int):
+    """The sparse MoE block of one Granite decoder layer."""
+    return model.model.layers[layer].block_sparse_moe
+
+
+def encode_domains(tokenizer, texts: dict[str, list[str]], device: t.device) -> dict[str, dict[str, t.Tensor]]:
+    return {d: tokenizer(items, return_tensors="pt", padding=True).to(device) for d, items in texts.items()}
+
+
+@t.inference_mode()
+def loss_by_domain(model, tokenizer, texts: dict[str, list[str]], *, batch_size: int = 16) -> dict[str, float]:
+    """Mean next-token cross-entropy (nats) over the real tokens of each domain."""
+    device = next(model.parameters()).device
+    out = {}
+    for domain, items in texts.items():
+        total, count = 0.0, 0
+        for i in range(0, len(items), batch_size):
+            enc = tokenizer(items[i : i + batch_size], return_tensors="pt", padding=True).to(device)
+            logits = model(**enc).logits.float()
+            target = enc.input_ids[:, 1:]
+            mask = enc.attention_mask[:, 1:].bool()
+            loss = F.cross_entropy(logits[:, :-1].flatten(0, 1), target.flatten(), reduction="none").view_as(target)
+            total += float(loss[mask].sum())
+            count += int(mask.sum())
+        out[domain] = total / count
+    return out
+
+
+def expert_load_entropy(choices: t.Tensor, num_experts: int) -> float:
+    """Entropy of the expert-usage histogram, divided by log(num_experts): 1 is perfectly even."""
+    counts = t.bincount(choices.flatten(), minlength=num_experts).float()
+    p = counts / counts.sum()
+    p = p[p > 0]
+    return float(-(p * p.log()).sum() / math.log(num_experts))

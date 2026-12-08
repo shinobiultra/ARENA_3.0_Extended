@@ -789,3 +789,63 @@ def test_planted_specialists_lose_exactly_their_operation_when_ablated(
         "A router that ignores the operation must NOT show the planted pattern (each operation losing exactly its own expert)."
     )
     print("All tests in `test_planted_specialists_lose_exactly_their_operation_when_ablated` passed!")
+
+
+def _tiny_granite_moe(seed: int = 0):
+    """A randomly initialised 2-layer Granite-MoE (8 experts, top-2) built locally: no download."""
+    from transformers import GraniteMoeConfig, GraniteMoeForCausalLM
+
+    t.manual_seed(seed)
+    config = GraniteMoeConfig(
+        vocab_size=64, hidden_size=32, intermediate_size=16, num_hidden_layers=2, num_attention_heads=4,
+        num_key_value_heads=4, num_local_experts=8, num_experts_per_tok=2, max_position_embeddings=64,
+    )
+    return GraniteMoeForCausalLM(config).eval()
+
+
+def test_router_choices(router_choices) -> None:
+    model = _tiny_granite_moe()
+    tokens = t.randint(0, 64, (3, 10), generator=t.Generator().manual_seed(1))
+    choices = router_choices(model, tokens, 1)
+    assert choices.shape == (3, 10, 2), f"expected (batch, seq, top_k) = (3, 10, 2), got {tuple(choices.shape)}"
+    captured = {}
+    block = model.model.layers[1].block_sparse_moe
+    handle = block.register_forward_hook(lambda module, inputs, output: captured.update(x=inputs[0]))
+    with t.inference_mode():
+        model(tokens)
+    handle.remove()
+    with t.no_grad():
+        logits = t.nn.functional.linear(captured["x"].reshape(-1, 32), block.router.weight).float()
+    expected = logits.topk(2, dim=-1).indices.reshape(3, 10, 2)
+    assert t.equal(choices.sort(-1).values, expected.sort(-1).values), (
+        "router_choices should return the top-k experts of the router of the requested layer"
+    )
+    print("All tests in `test_router_choices` passed!")
+
+
+def test_ablate_experts(ablate_experts, router_choices) -> None:
+    model = _tiny_granite_moe()
+    tokens = t.randint(0, 64, (2, 12), generator=t.Generator().manual_seed(2))
+    with t.inference_mode():
+        intact = model(tokens).logits
+    removed = [int(router_choices(model, tokens, 0)[0, 0, 0])]
+    router = model.model.layers[0].block_sparse_moe.router
+    with ablate_experts(model, 0, removed), t.inference_mode():
+        ablated = model(tokens).logits
+        choices = router_choices(model, tokens, 0)
+    assert not (choices == removed[0]).any(), "an ablated expert must never be chosen"
+    with t.inference_mode():
+        after = model(tokens).logits
+    t.testing.assert_close(after, intact, msg="leaving the `with` block must restore the model exactly")
+    assert not t.allclose(ablated, intact), "removing an expert the first token uses should change the logits"
+    # gates over the remaining experts still sum to one for every token
+    gates = {}
+    with ablate_experts(model, 0, removed), t.inference_mode():
+        handle = router.register_forward_hook(lambda module, inputs, output: gates.update(w=output[1]))
+        model(tokens)
+        handle.remove()
+    t.testing.assert_close(
+        gates["w"].float().sum(-1), t.ones(gates["w"].shape[0]),
+        msg="the gates of the experts each token still uses should be renormalised to sum to one",
+    )
+    print("All tests in `test_ablate_experts` passed!")

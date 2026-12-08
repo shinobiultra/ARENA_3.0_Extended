@@ -82,7 +82,7 @@ if MAIN:
     t.set_num_threads(min(4, t.get_num_threads()))
 device = t.device("cpu")
 if MAIN:
-    print(f"PyTorch {t.__version__}; learner device = {device}; CUDA is not used")
+    print(f"PyTorch {t.__version__}; toy device = {device} (Part 5 uses a GPU if there is one)")
 
 # %%
 
@@ -1184,5 +1184,218 @@ if MAIN:
     print("all-expert ablated accuracy:\n", play_intervention.ablated_accuracy)
 if MAIN:
     print("all-expert forced accuracy:\n", play_intervention.forced_accuracy)
+
+# %%
+
+from part2_mixture_of_experts.utils import (
+    DOMAINS,
+    encode_domains,
+    expert_load_entropy,
+    load_granite_moe,
+    loss_by_domain,
+    make_domain_texts,
+    moe_block,
+)
+
+if MAIN:
+    real_device = t.device("cuda" if t.cuda.is_available() else "cpu")
+    granite, granite_tokenizer = load_granite_moe(real_device)
+    GRANITE_LAYERS = len(granite.model.layers)
+    GRANITE_EXPERTS = granite.config.num_local_experts
+    GRANITE_TOP_K = granite.config.num_experts_per_tok
+    domain_texts = make_domain_texts(n=48, seed=0)
+    domain_batches = encode_domains(granite_tokenizer, domain_texts, real_device)
+    print(f"{GRANITE_LAYERS} layers, {GRANITE_EXPERTS} experts, top-{GRANITE_TOP_K}, on {real_device}")
+    print(domain_texts["arithmetic"][0])
+
+# %%
+
+@t.inference_mode()
+def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
+    """Top-k expert ids, shape (batch, seq, top_k), that the router of `layer` picks for every token."""
+    captured = {}
+
+    def hook(module, inputs, output):
+        captured["index"] = output[2]
+
+    handle = moe_block(model, layer).router.register_forward_hook(hook)
+    try:
+        model(tokens)
+    finally:
+        handle.remove()
+    return captured["index"].reshape(tokens.shape[0], tokens.shape[1], -1)
+
+
+if MAIN:
+    tests.test_router_choices(router_choices)
+
+# %%
+
+if MAIN:
+    PROBE_LAYER = 12
+    domain_choices = {
+        d: router_choices(granite, enc.input_ids, PROBE_LAYER)[enc.attention_mask.bool()]
+        for d, enc in domain_batches.items()
+    }
+    usage = t.stack([t.bincount(domain_choices[d].flatten(), minlength=GRANITE_EXPERTS).float() for d in DOMAINS])
+    usage_share = (usage / usage.sum(-1, keepdim=True)).cpu()
+    entropies = {d: expert_load_entropy(domain_choices[d], GRANITE_EXPERTS) for d in DOMAINS}
+    print("load entropy at layer 12:", {d: round(v, 3) for d, v in entropies.items()})
+
+    all_choices = t.cat([domain_choices[d] for d in DOMAINS])
+    all_ids = t.cat([domain_batches[d].input_ids[domain_batches[d].attention_mask.bool()] for d in DOMAINS])
+    is_digit = t.tensor(
+        [granite_tokenizer.decode([i], clean_up_tokenization_spaces=False).strip().isdigit() for i in all_ids.tolist()], device=all_choices.device
+    )
+    digit_rate = is_digit.float().mean()
+    enrichment = t.stack(
+        [is_digit[(all_choices == e).any(-1)].float().mean() / digit_rate for e in range(GRANITE_EXPERTS)]
+    ).cpu()
+    most_used = int(usage.sum(0).argmax())
+    print(f"{digit_rate:.0%} of tokens are digits; most digit-enriched experts:",
+          [(int(e), round(float(enrichment[e]), 2)) for e in enrichment.argsort(descending=True)[:4]])
+    print(f"most used expert overall: {most_used} ({float(usage.sum(0)[most_used] / usage.sum()):.1%} of slots)")
+
+    fig, ax = plt.subplots(figsize=(11, 3))
+    width = 0.27
+    for k, d in enumerate(DOMAINS):
+        ax.bar(np.arange(GRANITE_EXPERTS) + (k - 1) * width, usage_share[k], width,
+               label=f"{d} (entropy {entropies[d]:.2f})")
+    ax.axhline(1 / GRANITE_EXPERTS, color="gray", linestyle=":", label="even use (1/32)")
+    ax.set(xlabel="expert", ylabel="share of routing slots", title="Expert usage at layer 12, by kind of text",
+           xticks=range(GRANITE_EXPERTS))
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    fig.tight_layout()
+    plt.show()
+
+# %%
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def ablate_experts(model, layer: int, experts):
+    """Inside the block, the router of `layer` can't choose `experts`: their logits are -inf before top-k."""
+    experts = [experts] if isinstance(experts, int) else list(experts)
+    router = moe_block(model, layer).router
+
+    def hook(module, inputs, output):
+        logits = output[0].clone()
+        logits[:, experts] = -float("inf")
+        top_logits, top_index = logits.topk(module.top_k, dim=-1)
+        weights = t.softmax(top_logits, dim=-1).type_as(output[1])
+        return output[0], weights, top_index
+
+    handle = router.register_forward_hook(hook)
+    try:
+        yield model
+    finally:
+        handle.remove()
+
+
+if MAIN:
+    tests.test_ablate_experts(ablate_experts, router_choices)
+
+# %%
+
+if MAIN:
+    base_loss = loss_by_domain(granite, granite_tokenizer, domain_texts)
+    print("intact loss (nats):", {d: round(v, 3) for d, v in base_loss.items()})
+
+    def loss_change(layer, experts):
+        with ablate_experts(granite, layer, experts):
+            ablated = loss_by_domain(granite, granite_tokenizer, domain_texts)
+        return {d: ablated[d] - base_loss[d] for d in DOMAINS}
+
+    random_experts = [e for e in t.randperm(GRANITE_EXPERTS, generator=t.Generator().manual_seed(0)).tolist()
+                      if e != most_used][:3]
+    ablations = {f"most used ({most_used})": loss_change(PROBE_LAYER, most_used)}
+    for e in random_experts:
+        ablations[f"random ({e})"] = loss_change(PROBE_LAYER, e)
+    for name, change in ablations.items():
+        print(f"{name:>18}:", {d: f"{v:+.4f}" for d, v in change.items()})
+
+    fig, ax = plt.subplots(figsize=(8, 3))
+    width = 0.2
+    for k, (name, change) in enumerate(ablations.items()):
+        ax.bar(np.arange(3) + (k - 1.5) * width, [change[d] for d in DOMAINS], width, label=name,
+               color="#d1495b" if k == 0 else "#9aa5b1")
+    ax.axhline(0, color="black", linewidth=0.8)
+    ax.set(xticks=range(3), xticklabels=DOMAINS, ylabel="loss change (nats)",
+           title="Removing one expert at layer 12 of Granite-MoE")
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    fig.tight_layout()
+    plt.show()
+
+# %%
+
+if MAIN:
+    my_sentence = "In 1969, 3 astronauts flew 384400 km to the moon."
+    enc = granite_tokenizer(my_sentence, return_tensors="pt").to(real_device)
+    picks = router_choices(granite, enc.input_ids, PROBE_LAYER)[0]
+    top_digit_experts = set(enrichment.argsort(descending=True)[:4].tolist())
+    for token_id, experts in zip(enc.input_ids[0].tolist(), picks.tolist()):
+        marks = sum(e in top_digit_experts for e in experts)
+        print(f"{granite_tokenizer.decode([token_id], clean_up_tokenization_spaces=False)!r:>12}  experts {sorted(experts)}  digit-enriched: {marks}")
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # a ranking such as "PROSE < CODE = ARITHMETIC"
+        "Q2": "",  # "a" to "e"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Ranking("CODE < PROSE < ARITHMETIC"),
+        "Q2": Interval("d", points=3),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    QUIZ_LAYER = 20
+    key_runs = {"Q1": {name: [] for name in ("CODE", "PROSE", "ARITHMETIC")}}
+    for s in (0, 1, 2):
+        quiz_texts = make_domain_texts(n=48, seed=s)
+        quiz_batches = encode_domains(granite_tokenizer, quiz_texts, real_device)
+        routed = t.cat([
+            router_choices(granite, enc.input_ids, QUIZ_LAYER)[enc.attention_mask.bool()] for enc in quiz_batches.values()
+        ])
+        top8 = t.bincount(routed.flatten(), minlength=GRANITE_EXPERTS).topk(GRANITE_TOP_K).indices.tolist()
+        intact = loss_by_domain(granite, granite_tokenizer, quiz_texts)
+        with ablate_experts(granite, QUIZ_LAYER, top8):
+            cut = loss_by_domain(granite, granite_tokenizer, quiz_texts)
+        for d in DOMAINS:
+            key_runs["Q1"][d.upper()].append(cut[d] - intact[d])
+    print("Q1", {k: [round(v, 3) for v in vs] for k, vs in key_runs["Q1"].items()})
+
+if MAIN:
+    def mean(values):
+        return sum(values) / len(values)
+
+    q1_means = {k: mean(v) for k, v in key_runs["Q1"].items()}
+    biggest = max(q1_means.values())
+    measured_key = {
+        "Q1": Ranking.from_values(q1_means, eps=0.02).key_text,
+        "Q2": "abcde"[sum(biggest >= edge for edge in (0.03, 0.10, 0.25, 0.60))],
+    }
+    print("measured key:", measured_key, f"(biggest mean rise {biggest:.3f})")
+    for question, written in quiz.questions.items():
+        points, _ = written.grade(measured_key[question])
+        assert points == written.out_of, f"{question}: the key says {written.key_text}, the runs say {measured_key[question]}"
+    print("The written key matches the key runs.")
 
 # %%
