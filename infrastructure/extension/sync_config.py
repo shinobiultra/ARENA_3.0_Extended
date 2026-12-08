@@ -42,6 +42,7 @@ CHAPTER_STYLE = {
     16: ("#9333EA", "split", "header-13-2.png"),
     17: ("#2563EB", "timeline", "header-15-2.png"),
     18: ("#0D9488", "puzzle", "header-12.png"),
+    19: ("#0EA5E9", "git-compare", "header-15-3.png"),
 }
 
 

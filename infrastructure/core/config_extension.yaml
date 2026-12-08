@@ -265,6 +265,9 @@ conversion_map:
   '18.2':
     streamlit_page: 02_[18.2]_Sparse_and_Modular_Training_KANs_and_Sparse_Trees
     exercise_dir: part2_sparse_modular_kans
+  '19.1':
+    streamlit_page: 01_[19.1]_Measuring_Convergence_Kernels_CKA_and_Mutual_Neighbours
+    exercise_dir: part1_measuring_convergence
 chapter_names:
   5: chapter5_modern_architectures
   6: chapter6_sparse_feature_methods
@@ -280,6 +283,7 @@ chapter_names:
   16: chapter16_shapley_attribution_baselines
   17: chapter17_training_dynamics
   18: chapter18_intrinsic_interpretability
+  19: chapter19_platonic_representation_hypothesis
 chapter_names_long:
   5: Chapter 5 - Modern Architectures
   6: Chapter 6 - Sparse Feature Methods
@@ -295,6 +299,7 @@ chapter_names_long:
   16: Chapter 16 - Shapley Attribution Baselines
   17: Chapter 17 - Training Dynamics
   18: Chapter 18 - Intrinsic Interpretability
+  19: Chapter 19 - The Platonic Representation Hypothesis
 chapters:
   chapter0_fundamentals:
     sections:
@@ -1130,3 +1135,20 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-12.png
       streamlit_description: Fit distance-weighted sparse connections, inspect learned degree-one spline edges and symbolic candidates, and build a greedy sparse-tree baseline on one known regression task; full BIMT/KAN/native validation remains pending.
       streamlit_description_short: Fit distance-weighted sparse connections, inspect learned degree-one spline edges and symbolic candidates, and build a greedy sparse-tree baseline on one known regression task; full BIMT/KAN/native validation remains pending
+  chapter19_platonic_representation_hypothesis:
+    title: 'Chapter 19: The Platonic Representation Hypothesis'
+    short_title: The Platonic Representation Hypothesis
+    short_description: What converges across models, why, and when, with the measuring tools to tell real convergence from artefacts.
+    description: What converges across models, why, and when, with the measuring tools to tell real convergence from artefacts.
+    color: '#0EA5E9'
+    icon: git-compare
+    header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+    sections:
+    - id: 1_measuring_convergence
+      number: '19.1'
+      title: 'Measuring Convergence: Kernels, CKA and Mutual Neighbours'
+      exercise_dir: part1_measuring_convergence
+      page_file: 01_[19.1]_Measuring_Convergence_Kernels_CKA_and_Mutual_Neighbours.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+      streamlit_description: Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours.
+      streamlit_description_short: Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours

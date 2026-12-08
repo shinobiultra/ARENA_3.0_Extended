@@ -1033,6 +1033,24 @@ chapters:
           circuits by construction), Kolmogorov-Arnold networks with symbolic regression of learned splines, and sparse
           decision trees as an interpretable baseline; compare accuracy vs interpretability on the same tasks.
 
+  chapter19_platonic_representation_hypothesis:
+    number: 19
+    title: "Chapter 19: The Platonic Representation Hypothesis"
+    short_description: What converges across models, why, and when, with the measuring tools to tell real convergence from artefacts.
+    new_chapter: true
+    sections:
+      - number: "19.1"
+        title: "Measuring Convergence: Kernels, CKA and Mutual Neighbours"
+        dir: part1_measuring_convergence
+        sources: [prototypes/prh-chapter-235 on branch prototype/prh-chapter-235]
+        requirements: []
+        prerequisites: ["11.1", "11.2"]
+        description: "Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours."
+        brief: >
+          New section (the first of chapter 19, which is about the Platonic Representation Hypothesis). CPU only, no
+          downloads: noise matrices, a rotated copy, layer stacks and cluster worlds. Mutual k-NN, CKA and debiased CKA,
+          Procrustes retrieval, a permutation null for a max over layer pairs, and a local/global 2x2.
+
 # Alchemy companions, one per CS 312 unit. `status` (planned | written | finished) is set by hand,
 # like a lesson's `status: finished`. The list does no routing; `dir: null` means not started.
 companions:
@@ -1222,7 +1240,7 @@ route:
       - {section: "14.5"}
       - {section: "14.6"}
       - {section: "14.7"}
-      - {planned: "19.1", title: "Measuring Convergence: Kernels, CKA and Mutual Neighbours", core: true, days: 1}
+      - {section: "19.1", core: true}
       - {planned: "19.2", title: "Do Real Models Converge? Replicate and Critique the PRH", core: true, days: 0.5}
       - {planned: "19.3", title: Proving and Improving the Platonic Representation Hypothesis with JEPAs, days: 1}
   - stage: Attribution
