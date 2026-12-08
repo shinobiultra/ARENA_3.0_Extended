@@ -76,10 +76,10 @@ chapters:
       - number: "5.2"
         title: Mixture of Experts from Scratch
         dir: part2_mixture_of_experts
-        description: "Implement routing, dispatch and expert interventions; inspect retained synthetic training results and predict whether balanced routes establish expert necessity, with paired controls and negative findings."
-        sources: [chapter5_modern_architectures/exercises/part8_mixture_of_experts]
+        description: "Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE."
+        sources: [chapter5_modern_architectures/exercises/part2_mixture_of_experts]
         requirements: [modern.mixture_of_experts]
-        prerequisites: ["5.1"]
+        prerequisites: ["1.1", "5.1"]
         brief: >
           Top-k routing, load-balancing loss, capacity factors, token dropping, shared experts. Train a small MoE on a
           synthetic task with planted specialisation and recover it; then inspect a real small MoE's routing
@@ -99,10 +99,10 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Implement recurrent, quadratic and chunked SSD, inspect the causal matrix, and vary state carry in an exact CPU play alongside the retained recall study and released-model parity evidence."
-        sources: [chapter5_modern_architectures/exercises/part7_mamba2_ssd, chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
+        description: "Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer."
+        sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
-        prerequisites: ["5.3"]
+        prerequisites: ["1.1", "5.3"]
         brief: >
           Scalar-identity A, the SSD matrix form (semiseparable masked attention), chunked algorithm, equivalence between
           recurrent and quadratic forms, multi-head SSD; parity against a released Mamba-2 checkpoint if it runs.
@@ -1050,6 +1050,26 @@ chapters:
           New section (the first of chapter 19, which is about the Platonic Representation Hypothesis). CPU only, no
           downloads: noise matrices, a rotated copy, layer stacks and cluster worlds. Mutual k-NN, CKA and debiased CKA,
           Procrustes retrieval, a permutation null for a max over layer pairs, and a local/global 2x2.
+      - number: "19.2"
+        title: "Do Real Models Converge? Replicate and Critique the PRH"
+        dir: part2_do_real_models_converge
+        sources: [Huh et al. 2024 (arXiv 2405.07987), minhuh/prh WIT pairs]
+        requirements: []
+        prerequisites: ["19.1", "12.1", "10.2"]
+        description: "Pre-register three claims of the Platonic Representation Hypothesis, reproduce the Pythia-to-DINOv2 alignment curve on 1,024 WIT image-caption pairs, then attack it with a whole-search permutation null, debiased CKA, bootstrap intervals, an untrained model, shuffled captions and truncated captions, and write a verdict per claim."
+        brief: >
+          New section. One GPU: five Pythia sizes, DINOv2-B and CLIP towers on 1,024 WIT pairs. Raw mutual k-NN against
+          bits per byte, a calibrated version, debiased CKA, per-item bootstrap, baseline attacks, verdicts and a note.
+      - number: "19.3"
+        title: "Proving and Improving the Platonic Representation Hypothesis with JEPAs"
+        dir: part3_prh_with_jepas
+        sources: [prototypes/prh-chapter-235 on branch prototype/prh-chapter-235, "S02: JEPA convergence theorem (Theorem 1, Eq. 3)"]
+        requirements: []
+        prerequisites: ["19.1", "14.1", "14.4", "0.7"]
+        description: "Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq. 3 bound against your own measured misalignment, and transfer an edit between observers."
+        brief: >
+          New section. CPU, seconds, no downloads: finite worlds with chosen positive-pair kernels, spectral embeddings,
+          weighted Procrustes, eigengap sweeps, the Eq. 3 bound, nuisance views and edit transport.
 
 # Alchemy companions, one per CS 312 unit. `status` (planned | written | finished) is set by hand,
 # like a lesson's `status: finished`. The list does no routing; `dir: null` means not started.
@@ -1241,8 +1261,8 @@ route:
       - {section: "14.6"}
       - {section: "14.7"}
       - {section: "19.1", core: true}
-      - {planned: "19.2", title: "Do Real Models Converge? Replicate and Critique the PRH", core: true, days: 0.5}
-      - {planned: "19.3", title: Proving and Improving the Platonic Representation Hypothesis with JEPAs, days: 1}
+      - {section: "19.2", core: true}
+      - {section: "19.3"}
   - stage: Attribution
     stops:
       - {section: "16.1", core: true}

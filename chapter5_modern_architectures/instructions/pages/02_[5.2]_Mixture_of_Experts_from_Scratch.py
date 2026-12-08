@@ -16,6 +16,8 @@ metadata = [
     {'title': 'Build experts and router objectives', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Compose and interrogate a sparse decoder', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'Test the specialization hypothesis', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Look inside a real MoE', 'icon': '5-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter5_modern_architectures'
