@@ -12,11 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Define the complete game', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Average over contexts', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Conserve interaction credit', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Change the organism', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Define the game', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Average over contexts', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Conserve interaction credit', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(12%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(8%)'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'
 chapter_name_long = 'Chapter 16 - Shapley Attribution Baselines'
