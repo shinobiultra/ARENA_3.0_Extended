@@ -147,8 +147,8 @@ def home_intro(path: Path) -> str:
     raise AssertionError(f"{path} has no INTRO")
 
 
-def test_all_fourteen_extension_homes_are_checked():
-    assert len(EXTENSION_HOMES) == 14
+def test_all_fifteen_extension_homes_are_checked():
+    assert len(EXTENSION_HOMES) == 15
 
 
 @pytest.mark.parametrize("home", EXTENSION_HOMES, ids=lambda path: path.parts[-3])
