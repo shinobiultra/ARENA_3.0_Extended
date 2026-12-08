@@ -37,10 +37,12 @@ r'''
 
 r'''
 Tell a model whether it has seen an even or odd number of 1s so far. We trained three tiny models on random bit strings of length 16: a Mamba, a Mamba whose state transition is allowed to go negative, and a Transformer of about the same size. Then we tested them on strings up to six times longer.
-The negative-eigenvalue Mamba is right 1.000 of the time at length 16 and still 0.988 of the time at length 96. The plain Mamba (0.747 at length 16) and the Transformer (0.858) don't solve the task even at the length they trained on, and by length 96 they are at 0.543 and 0.561, a little above the 0.504 you'd get by always guessing the commonest answer.
+The negative-eigenvalue Mamba is right 1.000 of the time at length 16 and still 0.988 of the time at length 96.
+The plain Mamba (0.747 at length 16) and the Transformer (0.858) don't solve the task even at the length they trained on, and by length 96 they are at 0.543 and 0.561, a little above the 0.504 you'd get by always guessing the commonest answer.
 
 On a second task, bracket depth, the picture is different. All three models are perfect at length 16, but at length 96 the Mamba is still at 0.912 while the Transformer has dropped to 0.350, no better than the majority-class guess of 0.343.
-Then we open the plain Mamba trained on brackets. A probe reads the depth out of its recurrent state (0.943 on held-out length-16 sequences, against 0.295 for a probe fitted to shuffled labels), and copying one sequence's state into another makes the model continue the *other* sequence's depths (match 1.000), where a random edit of the same size gives 0.000.
+Then we open the plain Mamba trained on brackets.
+A probe reads the depth out of its recurrent state (0.943 on held-out length-16 sequences, against 0.295 for a probe fitted to shuffled labels), and copying one sequence's state into another makes the model continue the *other* sequence's depths (match 1.000), where a random edit of the same size gives 0.000.
 
 In this section you will:
 
@@ -49,7 +51,8 @@ In this section you will:
 - read the depth out of the Mamba's recurrent state with a linear probe, against a probe fitted to shuffled labels;
 - transplant one sequence's recurrent state into another and watch the future follow it, against a random edit of the same size.
 
-The models are tiny (under 10,000 parameters) and train on a CPU in seconds, so you'll train 18 of them. This is a toy: it studies what a small recurrent model can and can't do on two exact tasks, not what a pretrained language model does. There is no Mamba-3 checkpoint here; the negative-eigenvalue change is the one-line idea behind Mamba-3-style state tracking, applied to the Mamba of 5.3.
+The models are tiny (under 10,000 parameters) and train on a CPU in seconds, so you'll train 18 of them. This is a toy: it studies what a small recurrent model can and can't do on two exact tasks, not what a pretrained language model does.
+There is no Mamba-3 checkpoint here; the negative-eigenvalue change is the one-line idea behind Mamba-3-style state tracking, applied to the Mamba of 5.3.
 '''
 
 # ! CELL TYPE: markdown
@@ -199,7 +202,8 @@ A **state-tracking** task asks a model to keep a running summary of everything i
 - **Parity.** Each token is a bit. The state after position $t$ is the number of 1s so far, mod 2.
 - **Bracket depth.** Token `1` is `(` and token `0` is `)`. The state is the nesting depth: $d_t = \sum_{i \le t} (2x_i - 1)$. We sample the actions at random, but force `(` at depth 0 and `)` at the maximum depth, so every prefix is a valid bracket string and the depth stays in `0..3`.
 
-Both are cheap to check and hard to fake: the answer at position $t$ depends on all earlier tokens, and a model that has only learnt "what usually follows what" does badly. We train on sequences of length 16 and test on longer ones, which is where a model that memorised 16-step patterns, rather than a rule, gives itself away.
+Both are cheap to check and hard to fake: the answer at position $t$ depends on all earlier tokens, and a model that has only learnt "what usually follows what" does badly.
+We train on sequences of length 16 and test on longer ones, which is where a model that memorised 16-step patterns, rather than a rule, gives itself away.
 '''
 
 # ! CELL TYPE: markdown
@@ -216,9 +220,11 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write `generate_bracket_depth_task` and `generate_parity_task`. Both return a `StateTrackingBatch` with the `tokens` (random actions or bits, shape `(batch, seq_len)`) and the exact `states` after every token. Use one `t.Generator().manual_seed(seed)` for all the randomness, so a `seed` always gives the same batch.
+Write `generate_bracket_depth_task` and `generate_parity_task`. Both return a `StateTrackingBatch` with the `tokens` (random actions or bits, shape `(batch, seq_len)`) and the exact `states` after every token.
+Use one `t.Generator().manual_seed(seed)` for all the randomness, so a `seed` always gives the same batch.
 
-For brackets, sample one proposed action per sequence and position, then override it at the boundaries: at depth 0 the token must be `(`, and at `max_depth` it must be `)`. Update the depth with the token you actually used, and record it. Clipping the depth after the update would make the label disagree with the tokens.
+For brackets, sample one proposed action per sequence and position, then override it at the boundaries: at depth 0 the token must be `(`, and at `max_depth` it must be `)`. Update the depth with the token you actually used, and record it.
+Clipping the depth after the update would make the label disagree with the tokens.
 '''
 
 # ! CELL TYPE: code
@@ -304,7 +310,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXACT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">brackets: ()()((())()()())()()()((
+depths:   1 0 1 0 1 2 3 2 1 2 1 2 1 2 1 0 1 0 1 0 1 0 1 2
+bits:     1 0 1 0 1 1 1 1 0 1 0 1 0 1 0 0 0 0 1 0 0 0 1 1
+parity:   1 1 0 0 1 0 1 0 0 1 1 0 0 1 1 1 1 1 0 0 0 0 1 0</pre>
 </details>
 '''
 
@@ -325,7 +334,8 @@ Take a state of 1 and feed it three tokens that add nothing ($b_t = 0$). With a 
 | 0.5 | 0.5 | 0.25 | 0.125 |
 | −1 | −1 | 1 | −1 |
 
-Parity wants exactly the last row: every 1 flips the state, and a 0 leaves it alone. A transition that can reach −1 can do it, and one confined to (0, 1) has to fake it, for instance by counting with magnitudes it can't keep exact for long. The "negative eigenvalue" change used by recent state-space models widens the range of $a_t$ from (0, 1) to (−1, 1) with one line: $a_t \mapsto 2a_t - 1$. Everything else is the same Mamba you built in 5.3.
+Parity wants exactly the last row: every 1 flips the state, and a 0 leaves it alone. A transition that can reach −1 can do it, and one confined to (0, 1) has to fake it, for instance by counting with magnitudes it can't keep exact for long.
+The "negative eigenvalue" change used by recent state-space models widens the range of $a_t$ from (0, 1) to (−1, 1) with one line: $a_t \mapsto 2a_t - 1$. Everything else is the same Mamba you built in 5.3.
 '''
 
 # ! CELL TYPE: markdown
@@ -403,7 +413,9 @@ It builds a hand state: a decay so strong that the usual transition is almost 0,
 r'''
 ## The Mamba and the matched Transformer
 
-The Mamba is the tiny one from 5.3 (one layer, `d_model=32`, `d_state=8`) with a linear head that outputs one state prediction per token. The Transformer is the attention block of 1.1 with the same job: two layers of causal attention, with fixed sinusoidal position codes so that it can be *run* on longer sequences than it was trained on. We choose its width so that the two have about the same number of parameters; a bigger Transformer would be an unfair comparison.
+The Mamba is the tiny one from 5.3 (one layer, `d_model=32`, `d_state=8`) with a linear head that outputs one state prediction per token.
+The Transformer is the attention block of 1.1 with the same job: two layers of causal attention, with fixed sinusoidal position codes so that it can be *run* on longer sequences than it was trained on.
+We choose its width so that the two have about the same number of parameters; a bigger Transformer would be an unfair comparison.
 '''
 
 # ! CELL TYPE: markdown
@@ -479,7 +491,9 @@ r'''
 
 We've written the layers; you write the two `forward` methods.
 
-`TransformerBlock.forward` is pre-norm attention then a pre-norm MLP, each with a residual connection. For the attention: `self.qkv(self.norm1(x))` holds queries, keys and values side by side; split it into `num_heads` heads, compute `softmax(q kᵀ / sqrt(d_head))` with a **causal mask** (position $i$ may not look at $j > i$), and mix the values. Write the attention out yourself; don't call `F.scaled_dot_product_attention`.
+`TransformerBlock.forward` is pre-norm attention then a pre-norm MLP, each with a residual connection. For the attention:
+`self.qkv(self.norm1(x))` holds queries, keys and values side by side; split it into `num_heads` heads, compute `softmax(q kᵀ / sqrt(d_head))` with a **causal mask** (position $i$ may not look at $j > i$), and mix the values.
+Write the attention out yourself; don't call `F.scaled_dot_product_attention`.
 
 `TinyTransformerClassifier.forward` embeds the tokens, adds `utils.sinusoidal_positions(seq, d_model)`, runs the blocks, applies the final norm, and returns one prediction per position.
 '''
@@ -553,7 +567,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Split heads with `z.view(batch, seq, num_heads, d_head).transpose(1, 2)` to get `(batch, heads, seq, d_head)`. The causal mask is `t.triu(t.ones(seq, seq, dtype=t.bool), diagonal=1)`: put `-inf` where it is `True` before the softmax. Merge heads with `.transpose(1, 2).reshape(batch, seq, d_model)` before `self.proj`.
+Split heads with `z.view(batch, seq, num_heads, d_head).transpose(1, 2)` to get `(batch, heads, seq, d_head)`. The causal mask is `t.triu(t.ones(seq, seq, dtype=t.bool), diagonal=1)`: put `-inf` where it is `True` before the softmax.
+Merge heads with `.transpose(1, 2).reshape(batch, seq, d_model)` before `self.proj`.
 </details>
 
 <details>
@@ -570,7 +585,8 @@ The test changes the last token of a sequence and checks that every earlier outp
 r'''
 ## Training: supervise every position
 
-All three models see a batch of random sequences of length 16 and are trained to predict the exact state at **every** position, not just the last, with cross-entropy and AdamW. Each step draws a fresh batch (a different seed each step), so there is no train and test set to overfit: the only way to do well is to learn the rule.
+All three models see a batch of random sequences of length 16 and are trained to predict the exact state at **every** position, not just the last, with cross-entropy and AdamW.
+Each step draws a fresh batch (a different seed each step), so there is no train and test set to overfit: the only way to do well is to learn the rule.
 '''
 
 # ! CELL TYPE: markdown
@@ -587,7 +603,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Write `train_state_tracker(model, make_batch, ...)`. `make_batch(batch, seq_len, seed)` returns a `StateTrackingBatch`. For each step, draw a batch with seed `seed + step`, compute the cross-entropy between the logits at **all** positions and the exact states (flatten the first two axes), and take one AdamW step (`lr=3e-3`, `weight_decay=1e-3`). Return the model in eval mode and the list of losses, one per step.
+Write `train_state_tracker(model, make_batch, ...)`. `make_batch(batch, seq_len, seed)` returns a `StateTrackingBatch`.
+For each step, draw a batch with seed `seed + step`, compute the cross-entropy between the logits at **all** positions and the exact states (flatten the first two axes), and take one AdamW step (`lr=3e-3`, `weight_decay=1e-3`).
+Return the model in eval mode and the list of losses, one per step.
 '''
 
 # ! CELL TYPE: code
@@ -709,13 +727,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">parameters (4 states): {'Mamba': 8804, 'Mamba, negative eigenvalues': 8804, 'Transformer': 9940}
+trained 18 models in 120 s
+bracket depth: loss at step 1 -&gt; step 1500, seed 0: {'Mamba': '1.48 -&gt; 0.000', 'Mamba, negative eigenvalues': '1.47 -&gt; 0.000', 'Transformer': '1.51 -&gt; 0.000'}
+parity: loss at step 1 -&gt; step 1500, seed 0: {'Mamba': '0.76 -&gt; 0.383', 'Mamba, negative eigenvalues': '0.76 -&gt; 0.000', 'Transformer': '0.75 -&gt; 0.080'}</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On bracket depth all three models reach a training loss of about zero (printed above as 0.000). On parity, only the negative-eigenvalue Mamba does: its loss falls from 0.76 to 0.000 after a sudden drop around step 200, in the plot. The plain Mamba stays at 0.383, close to its starting point of 0.76 for a coin flip (log 2 is 0.69), and the Transformer reaches 0.080 after a slow descent with spikes.
+On bracket depth all three models reach a training loss of about zero (printed above as 0.000). On parity, only the negative-eigenvalue Mamba does: its loss falls from 0.76 to 0.000 after a sudden drop around step 200, in the plot.
+The plain Mamba stays at 0.383, close to its starting point of 0.76 for a coin flip (log 2 is 0.69), and the Transformer reaches 0.080 after a slow descent with spikes.
 So the plain Mamba and the Transformer don't just fail to extend parity; at least in seed 0 they haven't fitted it at length 16 in 1,500 steps. We use the same recipe for all three, so that is a result about this recipe, not a proof that they can't learn it.
 </details>
 '''
@@ -729,7 +751,8 @@ r'''
 
 - Parity and bracket depth are state-tracking tasks with an exact answer at every token, so every claim later is checked against a known state.
 - A transition in (0, 1) can only shrink a state; `2a - 1` lets it reach -1 and flip sign, which is what parity needs.
-- The three models have about the same size (8,804, 8,804 and 9,940 parameters for four states) and see the same data. On bracket depth all three drive their training loss to about zero within 1,500 steps. On parity only the negative-eigenvalue Mamba does (0.000, against 0.383 for the plain Mamba and 0.080 for the Transformer, seed 0).
+- The three models have about the same size (8,804, 8,804 and 9,940 parameters for four states) and see the same data. On bracket depth all three drive their training loss to about zero within 1,500 steps.
+  On parity only the negative-eigenvalue Mamba does (0.000, against 0.383 for the plain Mamba and 0.080 for the Transformer, seed 0).
 '''
 
 # ! CELL TYPE: markdown
@@ -747,9 +770,11 @@ r'''
 r'''
 ## Does it keep working on sequences it hasn't seen the length of?
 
-Each model has been trained at length 16 only. A model that has learnt the *rule* should be as good at length 64 as at length 16; a model that has learnt 16-token patterns should fall apart. We measure accuracy at every position, then average, at lengths from 16 to 96. Every length is scored on fresh sequences the models never trained on.
+Each model has been trained at length 16 only. A model that has learnt the *rule* should be as good at length 64 as at length 16; a model that has learnt 16-token patterns should fall apart.
+We measure accuracy at every position, then average, at lengths from 16 to 96. Every length is scored on fresh sequences the models never trained on.
 
-We draw two things on the same axes as the models. The **majority class** is what you get by always answering the commonest state: it is the level below which a model has learnt nothing. The **shuffled-label control** is a Mamba trained exactly as the others but on answers shuffled across positions and sequences, so there is no rule to find; it should sit at the majority level, and if it didn't, the training or the scoring would be giving answers away.
+We draw two things on the same axes as the models. The **majority class** is what you get by always answering the commonest state: it is the level below which a model has learnt nothing.
+The **shuffled-label control** is a Mamba trained exactly as the others but on answers shuffled across positions and sequences, so there is no rule to find; it should sit at the majority level, and if it didn't, the training or the scoring would be giving answers away.
 '''
 
 # ! CELL TYPE: markdown
@@ -766,7 +791,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write `position_accuracy(model, make_batch, seq_len, ...)`: generate a batch of `batch_size` sequences with `make_batch(batch_size, seq_len, seed)`, run the model with no gradients, and return a tensor of shape `(seq_len,)` whose entry $i$ is the fraction of sequences for which the model's top prediction at position $i$ is the exact state. Averaging this over positions gives the accuracy at that length.
+Write `position_accuracy(model, make_batch, seq_len, ...)`: generate a batch of `batch_size` sequences with `make_batch(batch_size, seq_len, seed)`, run the model with no gradients, and return a tensor of shape `(seq_len,)` whose entry $i$ is the fraction of sequences for which the model's top prediction at position $i$ is the exact state.
+Averaging this over positions gives the accuracy at that length.
 '''
 
 # ! CELL TYPE: code
@@ -862,7 +888,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BYLENGTH</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">task          model                               16      24      32      64      96   (mean over 3 seeds)
+bracket depth Mamba                            1.000   1.000   0.994   0.944   0.912
+bracket depth Mamba, negative eigenvalues      1.000   1.000   0.999   0.967   0.933
+bracket depth Transformer                      1.000   0.847   0.706   0.446   0.350
+bracket depth majority class                   0.365   0.358   0.353   0.348   0.343
+bracket depth Mamba, shuffled labels           0.364   0.366   0.348   0.341   0.337
+parity        Mamba                            0.747   0.674   0.623   0.563   0.543
+parity        Mamba, negative eigenvalues      1.000   1.000   0.999   0.993   0.988
+parity        Transformer                      0.858   0.747   0.679   0.590   0.561
+parity        majority class                   0.504   0.503   0.500   0.501   0.504
+parity        Mamba, shuffled labels           0.531   0.515   0.504   0.502   0.505</pre>
 </details>
 '''
 
@@ -874,13 +910,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**Parity (right panel).** The negative-eigenvalue Mamba stays at 1.000 up to length 32 and is at 0.993 at 64 and 0.988 at 96. The plain Mamba and the Transformer are not solving the task even at length 16 (0.747 and 0.858, means over three seeds; the Transformer's band is wide because its seeds differ), and they fall to 0.543 and 0.561 at length 96.
+**Parity (right panel).** The negative-eigenvalue Mamba stays at 1.000 up to length 32 and is at 0.993 at 64 and 0.988 at 96.
+The plain Mamba and the Transformer are not solving the task even at length 16 (0.747 and 0.858, means over three seeds; the Transformer's band is wide because its seeds differ), and they fall to 0.543 and 0.561 at length 96.
 The shuffled-label control is at the majority level (0.502 to 0.531), so the lines above it are real signal, not an artefact of scoring.
 
-**Bracket depth (left panel).** All three models are at 1.000 at length 16, so the interesting thing is what happens beyond it. The Transformer falls quickly: 0.847 at length 24, 0.706 at 32, 0.446 at 64 and 0.350 at 96, which is the majority level (0.343). The two Mambas fall slowly: 0.912 and 0.933 at length 96.
+**Bracket depth (left panel).** All three models are at 1.000 at length 16, so the interesting thing is what happens beyond it. The Transformer falls quickly: 0.847 at length 24, 0.706 at 32, 0.446 at 64 and 0.350 at 96, which is the majority level (0.343).
+The two Mambas fall slowly: 0.912 and 0.933 at length 96.
 The negative-eigenvalue Mamba is a little higher at lengths 64 and 96, but its band overlaps the plain Mamba's, so three seeds don't show a difference between the two on this task.
 
-**What the figure doesn't say.** It says which model works, not why. The account of Part 1 (a transition in (0, 1) can't flip a state) fits parity, where the plain Mamba fails and the negative one doesn't. It doesn't explain why the Transformer fails brackets beyond length 16 while a recurrent model keeps going. One guess is that a state updated one token at a time carries over to longer sequences, while attention learnt over 16 positions has to extend to positions it never saw. We haven't tested it.
+**What the figure doesn't say.** It says which model works, not why. The account of Part 1 (a transition in (0, 1) can't flip a state) fits parity, where the plain Mamba fails and the negative one doesn't.
+It doesn't explain why the Transformer fails brackets beyond length 16 while a recurrent model keeps going.
+One guess is that a state updated one token at a time carries over to longer sequences, while attention learnt over 16 positions has to extend to positions it never saw. We haven't tested it.
 </details>
 '''
 
@@ -911,9 +951,13 @@ r'''
 r'''
 ## Reading the depth out of the cache
 
-For the rest of the lesson we study one model: the plain Mamba trained on bracket depth (seed 0), the one that kept the task at length 96. A Mamba block carries two things between tokens at inference time: a short convolutional history, and the **recurrent state** $h_t$ (shape `d_inner × d_state`, here 64 × 8 = 512 numbers). We unroll the model one token at a time, save $h_t$ after every token, and ask whether the depth can be read off $h_t$ alone, never seeing the tokens.
+For the rest of the lesson we study one model: the plain Mamba trained on bracket depth (seed 0), the one that kept the task at length 96.
+A Mamba block carries two things between tokens at inference time: a short convolutional history, and the **recurrent state** $h_t$ (shape `d_inner × d_state`, here 64 × 8 = 512 numbers).
+We unroll the model one token at a time, save $h_t$ after every token, and ask whether the depth can be read off $h_t$ alone, never seeing the tokens.
 
-The reader is a **linear probe**: a linear map from the 512 numbers to the four depths, fitted in closed form (ridge regression onto one-hot depths, on standardised features). We fit it on length-16 sequences and score it on held-out length-16 sequences, then on length-32 sequences, and especially on their second half (positions 16 to 31), where the model is furthest from its training. The **shuffled-label** probe has the same features and class counts with the answers permuted, so it shows what a probe can do when no relationship exists.
+The reader is a **linear probe**: a linear map from the 512 numbers to the four depths, fitted in closed form (ridge regression onto one-hot depths, on standardised features).
+We fit it on length-16 sequences and score it on held-out length-16 sequences, then on length-32 sequences, and especially on their second half (positions 16 to 31), where the model is furthest from its training.
+The **shuffled-label** probe has the same features and class counts with the answers permuted, so it shows what a probe can do when no relationship exists.
 
 Go deeper: [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds ridge probes and says what a probe does and doesn't prove.
 '''
@@ -932,7 +976,10 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Write `collect_recurrent_states(model, tokens)`. Feed the tokens one at a time: `model.backbone(tokens[:, i : i + 1], states=cache, use_cache=True)` returns `(hidden, cache)`, where `cache` is a tuple with one entry per layer, and `cache[0].ssm_state` has shape `(batch, d_inner, d_state)`. Return the logits you get by applying `model.head` to each step's hidden state (concatenated over positions, as if you'd run the whole sequence) and the flattened first-layer state after each token, shape `(batch, seq, d_inner * d_state)`. The test checks that the cached logits equal a full forward pass, which is how you know the cache is the same thing the model uses.
+Write `collect_recurrent_states(model, tokens)`. Feed the tokens one at a time:
+`model.backbone(tokens[:, i : i + 1], states=cache, use_cache=True)` returns `(hidden, cache)`, where `cache` is a tuple with one entry per layer, and `cache[0].ssm_state` has shape `(batch, d_inner, d_state)`.
+Return the logits you get by applying `model.head` to each step's hidden state (concatenated over positions, as if you'd run the whole sequence) and the flattened first-layer state after each token, shape `(batch, seq, d_inner * d_state)`.
+The test checks that the cached logits equal a full forward pass, which is how you know the cache is the same thing the model uses.
 '''
 
 # ! CELL TYPE: code
@@ -1127,7 +1174,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">held-out length 16                0.943
+length 32, all positions          0.854
+length 32, positions 16-31        0.759
+shuffled labels, length 32        0.295
+majority class                    0.353</pre>
 </details>
 '''
 
@@ -1139,8 +1190,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The depth can be read from the 512-number recurrent state with a linear map: 0.943 on held-out length-16 sequences, against 0.295 for the same probe fitted to shuffled labels and 0.353 for always guessing the commonest depth. (The shuffled probe is *below* the majority class because it has learnt a pattern that isn't there.)
-Far from the training length the probe is worse: 0.854 over all of length 32 and 0.759 on positions 16 to 31. Yet the model itself is nearly perfect there (0.994 at length 32 in Part 2, mean over seeds). So the information is still in the state, and the probe, fitted on length-16 states, no longer reads it as well; or the state has drifted away from where the probe expects it. The quiz asks what happens if the probe is fitted on longer sequences.
+The depth can be read from the 512-number recurrent state with a linear map: 0.943 on held-out length-16 sequences, against 0.295 for the same probe fitted to shuffled labels and 0.353 for always guessing the commonest depth.
+(The shuffled probe is *below* the majority class because it has learnt a pattern that isn't there.)
+Far from the training length the probe is worse: 0.854 over all of length 32 and 0.759 on positions 16 to 31. Yet the model itself is nearly perfect there (0.994 at length 32 in Part 2, mean over seeds).
+So the information is still in the state, and the probe, fitted on length-16 states, no longer reads it as well; or the state has drifted away from where the probe expects it. The quiz asks what happens if the probe is fitted on longer sequences.
 
 A probe shows that the depth is *linearly readable*. It doesn't show that the model uses that direction. That is what the next part tests.
 </details>
@@ -1173,9 +1226,12 @@ r'''
 r'''
 ## Does the future follow the state?
 
-A probe shows that the depth is *in* the state. It doesn't show that the model *uses* it. For that we intervene: take a source sequence and a donor sequence with different depths at one position, copy the donor's recurrent state into the source's cache, run the source's own future, and see whose future the model produces.
+A probe shows that the depth is *in* the state. It doesn't show that the model *uses* it.
+For that we intervene: take a source sequence and a donor sequence with different depths at one position, copy the donor's recurrent state into the source's cache, run the source's own future, and see whose future the model produces.
 
-To make the comparison fair, the two sequences share their last two tokens before the edit (the convolution has width 3, so its history is then identical) and every token after it. Only the recurrent state differs, so any change in the future is caused by it. The control is an edit of the **same size** in a **random direction**: add a random vector to the source's state, scaled to have exactly the norm of `donor_state - source_state`. If the future followed any perturbation of that size, the transplant would be nothing special.
+To make the comparison fair, the two sequences share their last two tokens before the edit (the convolution has width 3, so its history is then identical) and every token after it. Only the recurrent state differs, so any change in the future is caused by it.
+The control is an edit of the **same size** in a **random direction**: add a random vector to the source's state, scaled to have exactly the norm of `donor_state - source_state`.
+If the future followed any perturbation of that size, the transplant would be nothing special.
 '''
 
 # ! CELL TYPE: markdown
@@ -1277,7 +1333,9 @@ r'''
 
 Write `continue_from_cache(model, suffix_tokens, cache)`, which feeds the suffix one token at a time starting from `cache` and returns the logits for each suffix token, shape `(batch, suffix, num_states)`.
 
-Then write `run_state_transplant(model, source_tokens, donor_tokens, edit_position, random_seed=0)`. It returns a dict with, for each of **source** (the unedited source run), **targeted** (the transplant) and **random** (the matched random edit), the logits on the suffix and the **match**: the fraction of suffix positions where the top prediction equals the *donor's* exact depth. We've written `make_matched_state_pair()` for you: it returns a source, a donor and the edit position `5`, with equal suffixes and equal last two tokens before the edit, but different depths at position 5.
+Then write `run_state_transplant(model, source_tokens, donor_tokens, edit_position, random_seed=0)`.
+It returns a dict with, for each of **source** (the unedited source run), **targeted** (the transplant) and **random** (the matched random edit), the logits on the suffix and the **match**: the fraction of suffix positions where the top prediction equals the *donor's* exact depth.
+We've written `make_matched_state_pair()` for you: it returns a source, a donor and the edit position `5`, with equal suffixes and equal last two tokens before the edit, but different depths at position 5.
 '''
 
 # ! CELL TYPE: code
@@ -1354,7 +1412,8 @@ The donor's exact depth after position `edit_position` is `t.where(donor_tokens.
 <details>
 <summary>Help - the targeted run doesn't match the donor's logits</summary>
 
-With equal convolution history and equal suffix, copying the donor's recurrent state makes the whole cache equal to the donor's, so the next logits must be equal to the donor's. If they aren't, the source's `conv_state` or the wrong cache is being used, or the suffix isn't the one after `edit_position`.
+With equal convolution history and equal suffix, copying the donor's recurrent state makes the whole cache equal to the donor's, so the next logits must be equal to the donor's.
+If they aren't, the source's `conv_state` or the wrong cache is being used, or the suffix isn't the one after `edit_position`.
 </details>
 '''
 
@@ -1398,7 +1457,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">source    donor-future match: 0.000
+targeted  donor-future match: 1.000
+random    donor-future match: 0.000
+untrained Mamba, targeted transplant: 0.500  (exact logits match: True)</pre>
 </details>
 '''
 
@@ -1410,9 +1472,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The source and donor have different depths after the edit (0 or 1 for the source, 2 or 3 for the donor in the figure), so the source's own continuation has a donor match of 0.000. Copying the donor's recurrent state into the source's cache makes the model's predictions *exactly* the donor's (match 1.000). The random edit has the same norm as the transplant's and gives 0.000: the model doesn't follow any edit of that size, only this one.
+The source and donor have different depths after the edit (0 or 1 for the source, 2 or 3 for the donor in the figure), so the source's own continuation has a donor match of 0.000.
+Copying the donor's recurrent state into the source's cache makes the model's predictions *exactly* the donor's (match 1.000). The random edit has the same norm as the transplant's and gives 0.000: the model doesn't follow any edit of that size, only this one.
 
-**Why 1.000 isn't a measure of learning.** Once the recurrent state and the convolution history equal the donor's, every later logit is a deterministic function of them and of the shared suffix, so the logits equal the donor's whatever the model has learnt. The last line of the output shows it: an untrained Mamba reproduces the donor's logits exactly too (its match, 0.500, is only about whether those logits are right).
+**Why 1.000 isn't a measure of learning.** Once the recurrent state and the convolution history equal the donor's, every later logit is a deterministic function of them and of the shared suffix, so the logits equal the donor's whatever the model has learnt.
+The last line of the output shows it: an untrained Mamba reproduces the donor's logits exactly too (its match, 0.500, is only about whether those logits are right).
 What the trained model adds is that the donor's logits are the right depths. So the transplant shows that the recurrent state *suffices* to carry the future; the probe in Part 3 is what shows that training put the depth there.
 
 The transplant copies the whole 512-number state. It doesn't identify which numbers matter, and a different pair could give a different match.
@@ -1459,13 +1523,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Transformer, bracket depth, length 48: accuracy 0.581; first position below 0.8: 17</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The Transformer on brackets at length 48 is right on 0.581 of positions, and its accuracy first falls below 0.8 at position 17: the first position past the length it trained on is the first one it gets wrong. Try the plain Mamba, which stays above 0.8 over the whole 48 positions, then length 128 for it. Then switch the task to parity and see where each model's line crosses 0.8.
+The Transformer on brackets at length 48 is right on 0.581 of positions, and its accuracy first falls below 0.8 at position 17: the first position past the length it trained on is the first one it gets wrong.
+Try the plain Mamba, which stays above 0.8 over the whole 48 positions, then length 128 for it. Then switch the task to parity and see where each model's line crosses 0.8.
 </details>
 '''
 
@@ -1496,7 +1561,8 @@ r'''
 r'''
 You've trained three kinds of tiny model on two tasks, read a recurrent state with a probe and edited it with a transplant. We ran five more experiments, changing one thing each time, and we haven't shown you any of them. Before you see them, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
 
 **How it works.**
 
@@ -1510,7 +1576,8 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 0.1 of each other. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 0.1 of each other.
+The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -1705,7 +1772,8 @@ If you chose d or e, you expected the Mamba's slow decline to be unaffected by a
 
 **Answer: c.** Fitted on length 32, the probe reads the late positions at 0.816: better than 0.759, but well short of the model's own 0.99.
 
-**The mental model.** A probe is as good as the states it saw. Fitting on length-32 states lets it learn the part of the code that has moved beyond position 16. It helps by 0.06 and no more, so the state isn't a clean four-way code even where the probe is trained to find one: a linear reading of the 512 numbers is a weaker reader of the depth than the rest of the model.
+**The mental model.** A probe is as good as the states it saw. Fitting on length-32 states lets it learn the part of the code that has moved beyond position 16.
+It helps by 0.06 and no more, so the state isn't a clean four-way code even where the probe is trained to find one: a linear reading of the 512 numbers is a weaker reader of the depth than the rest of the model.
 
 If you chose d or e, you assumed the information in the state was a linear code and the earlier probe was just under-trained. If you chose b or lower, you expected the extra training data not to help at all.
 </details>
@@ -1719,7 +1787,8 @@ If you chose d or e, you assumed the information in the state was a linear code 
 
 **Answer: d.** At sixteen times the training length the negative-eigenvalue Mamba is right on 0.947 of positions, with all three seeds between 0.927 and 0.979.
 
-**The mental model.** The model solves parity by flipping a state, and any small deviation of the transition from exactly -1 compounds with length, so we'd expect the accuracy to decay slowly, as the right panel of Part 2's figure already showed (0.988 at length 96). We haven't checked that this is the cause of the decay.
+**The mental model.** The model solves parity by flipping a state, and any small deviation of the transition from exactly -1 compounds with length, so we'd expect the accuracy to decay slowly, as the right panel of Part 2's figure already showed (0.988 at length 96).
+We haven't checked that this is the cause of the decay.
 It decays, it doesn't vanish: this is not a perfect solution, and a longer test would find where it fails.
 
 If you chose e, you took 1.000 at length 16 to be a guarantee. If you chose c or lower, you expected the decay to be much faster than the figure shows.
@@ -1759,13 +1828,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRYQUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Mamba                          length 64, seeds 3 to 5: [0.837, 0.764, 0.952]  mean 0.851
+Mamba, negative eigenvalues    length 64, seeds 3 to 5: [0.997, 0.98, 0.948]  mean 0.975</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On seeds 3 to 5 the negative-eigenvalue Mamba is ahead of the plain one at length 64 (mean 0.975 against 0.851), where on seeds 0 to 2 the two were within 0.03 (0.967 against 0.944 at length 64 in Part 2). The plain Mamba's three seeds range from 0.764 to 0.952. Six seeds don't settle whether the sign helps brackets, but they do say that three weren't enough to tell.
+On seeds 3 to 5 the negative-eigenvalue Mamba is ahead of the plain one at length 64 (mean 0.975 against 0.851), where on seeds 0 to 2 the two were within 0.03 (0.967 against 0.944 at length 64 in Part 2).
+The plain Mamba's three seeds range from 0.764 to 0.952. Six seeds don't settle whether the sign helps brackets, but they do say that three weren't enough to tell.
 </details>
 '''
 
@@ -1776,7 +1847,8 @@ On seeds 3 to 5 the negative-eigenvalue Mamba is ahead of the plain one at lengt
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell. It trains the extra quiz runs (about a minute in all). You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+Every number in the reveals above comes from the next cell. It trains the extra quiz runs (about a minute in all). You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
 '''
 
 # ! CELL TYPE: code
@@ -1868,7 +1940,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Write `find_confident_errors(tokens, labels, logits, k)`. Take the softmax over states, and for every position its highest probability (the confidence) and its prediction. Keep only positions where the prediction is **wrong**, sort them by confidence (highest first), and return the top `k` as dicts with `sequence`, `position`, `prefix` (the brackets up to and including that position, as a string of `(` and `)`), `true_depth`, `predicted_depth` and `confidence`.
+Write `find_confident_errors(tokens, labels, logits, k)`. Take the softmax over states, and for every position its highest probability (the confidence) and its prediction.
+Keep only positions where the prediction is **wrong**, sort them by confidence (highest first), and return the top `k` as dicts with `sequence`, `position`, `prefix` (the brackets up to and including that position, as a string of `(` and `)`), `true_depth`, `predicted_depth` and `confidence`.
 '''
 
 # ! CELL TYPE: code
@@ -1964,7 +2037,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HUNT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed-1 Mamba, bracket depth, length 96: accuracy 0.778
+seq= 93 pos=53 true=0 pred=1 confidence=1.000 ...()()()()((()())(())())()
+seq= 63 pos=43 true=0 pred=1 confidence=1.000 ...(()())()()()(())(())(())
+seq= 31 pos=39 true=0 pred=1 confidence=1.000 ...()()))()()()()()(()())()
+seq=197 pos=39 true=0 pred=1 confidence=1.000 ...()))()()()()()((()())())
+seq= 59 pos=59 true=0 pred=1 confidence=1.000 ...())())()(()(()()())())()
+seq=132 pos=49 true=0 pred=1 confidence=1.000 ...)())()()()()()(())()(())</pre>
 </details>
 '''
 
@@ -1976,7 +2055,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-We looked at the seed-1 Mamba, the one that did worst at length 64, on length-96 sequences, where it is right on 0.778 of positions. Its six most confident errors are all the same mistake: it says depth 1 when the true depth is 0, with confidence 1.000, between positions 39 and 59, after long runs of brackets that open and close one at a time.
+We looked at the seed-1 Mamba, the one that did worst at length 64, on length-96 sequences, where it is right on 0.778 of positions.
+Its six most confident errors are all the same mistake: it says depth 1 when the true depth is 0, with confidence 1.000, between positions 39 and 59, after long runs of brackets that open and close one at a time.
 The heatmap says where the errors are: none at depth 3, at most 0.18 at depth 2, and at depths 0 and 1 a rate that grows with position (at depth 0 from 0.00 in the first 16 positions to 0.92 in the last bin).
 That looks like a state that has drifted by one: the model is sure of a depth, and it is off by exactly one. It is a hypothesis about a single seed, not a finding. A narrower test would hold the prefix fixed and vary only the number of bracket pairs since the last visit to depth 0.
 </details>
@@ -1991,16 +2071,21 @@ r'''
 
 This lesson shows what three tiny models do on two exact tasks at lengths up to 96 (256 in one quiz run) after training at length 16. It doesn't show:
 
-- **That the sign of the eigenvalue is the cause.** The negative-eigenvalue Mamba differs from the plain one by one line and succeeds where it fails, which is evidence. But the Transformer also fails parity, for reasons we haven't looked into, and we didn't test other changes to the Mamba (more layers, a larger state, a different initialisation).
-- **That Mamba tracks bracket depth better than a Transformer.** Ours had two layers and fixed sinusoidal positions and was trained for 1,500 steps. A different Transformer (learned or relative positions, more layers, longer training, training on longer sequences) may extrapolate much better. We didn't try.
+- **That the sign of the eigenvalue is the cause.** The negative-eigenvalue Mamba differs from the plain one by one line and succeeds where it fails, which is evidence.
+  But the Transformer also fails parity, for reasons we haven't looked into, and we didn't test other changes to the Mamba (more layers, a larger state, a different initialisation).
+- **That Mamba tracks bracket depth better than a Transformer.** Ours had two layers and fixed sinusoidal positions and was trained for 1,500 steps.
+  A different Transformer (learned or relative positions, more layers, longer training, training on longer sequences) may extrapolate much better. We didn't try.
 - **Anything about pretrained models.** There is no Mamba-3 checkpoint in this lesson, and nothing here tells you whether a pretrained language model tracks parity or bracket depth.
-- **A stable seed picture.** Three seeds is few. For seeds 3 to 5 (the quiz chapter's Try it) the plain Mamba's bracket accuracy at length 64 is 0.837, 0.764 and 0.952, and the negative-eigenvalue Mamba's is 0.997, 0.980 and 0.948: on those seeds the second is clearly ahead, on seeds 0 to 2 it isn't. We don't know which picture is right.
+- **A stable seed picture.** Three seeds is few.
+  For seeds 3 to 5 (the quiz chapter's Try it) the plain Mamba's bracket accuracy at length 64 is 0.837, 0.764 and 0.952, and the negative-eigenvalue Mamba's is 0.997, 0.980 and 0.948: on those seeds the second is clearly ahead, on seeds 0 to 2 it isn't.
+  We don't know which picture is right.
 - **That the probe or the transplant is the model's own variable.** The probe is a linear map fitted to one model, and the transplant works for any model by construction. Neither says that the model uses one direction for depth.
 - **Harder state.** Parity and depth are tracked by one number. Composing arbitrary permutations of five objects is not, and is the standard hard case; see the questions below.
 
 ## Questions to try
 
-1. **A harder task: the group S5.** Each token is one of the 120 permutations of five objects, and the state is the composition of all permutations so far. It is generally believed to need transitions that mix state coordinates, which our diagonal ones, negative or not, don't do. Can any model here learn it at length 16? What would you change in the Mamba?
+1. **A harder task: the group S5.** Each token is one of the 120 permutations of five objects, and the state is the composition of all permutations so far.
+   It is generally believed to need transitions that mix state coordinates, which our diagonal ones, negative or not, don't do. Can any model here learn it at length 16? What would you change in the Mamba?
 2. **How much negative?** We mapped `a` to `2a - 1`. Try `1.5a - 0.5` (range -0.5 to 1) or a map with a learned scale. Where does parity stop working?
 3. **A fairer Transformer.** Give the Transformer learned positions, more layers or a longer training run, and test it at length 64. How much of its bracket failure was extrapolation, and how much the model?
 4. **Probe the negative-eigenvalue Mamba.** Fit the probe of Part 3 to its recurrent state on parity. Is parity a single direction, and does a transplant work there too?
@@ -2012,5 +2097,6 @@ This lesson shows what three tiny models do on two exact tasks at lengths up to 
 - Merrill, Petty and Sabharwal, [*The Illusion of State in State-Space Models*](https://arxiv.org/abs/2404.08819) (2024), on why the diagonal, positive transitions of Mamba can't track some states.
 - Grazzi et al., [*Unlocking State-Tracking in Linear RNNs Through Negative Eigenvalues*](https://arxiv.org/abs/2411.12537) (2024), the source of the change used in Part 1.
 - Lahoti et al., [*Mamba-3: Improved Sequence Modeling using State Space Principles*](https://arxiv.org/abs/2603.15569) (2026), whose transitions are not confined to positive numbers.
-- Li et al., [*Emergent World Representations: Exploring a Sequence Model Trained on a Synthetic Task*](https://arxiv.org/abs/2210.13382) (2023), the probe-then-intervene recipe used in Parts 3 and 4. ARENA's [1.5.3 OthelloGPT](https://learn.arena.education/chapter1_transformer_interp/53_othellogpt/) walks through it.
+- Li et al., [*Emergent World Representations: Exploring a Sequence Model Trained on a Synthetic Task*](https://arxiv.org/abs/2210.13382) (2023), the probe-then-intervene recipe used in Parts 3 and 4.
+  ARENA's [1.5.3 OthelloGPT](https://learn.arena.education/chapter1_transformer_interp/53_othellogpt/) walks through it.
 '''
