@@ -110,10 +110,10 @@ chapters:
       - number: "5.5"
         title: State Tracking in SSMs and Transformers
         dir: part5_state_tracking
-        description: "Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary."
-        sources: [chapter5_modern_architectures/exercises/part4_mamba_state_tracking, arena_ext/state_tracking.py]
+        description: "Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls."
+        sources: [chapter5_modern_architectures/exercises/part5_state_tracking, arena_ext/state_tracking.py]
         requirements: [modern.mamba3_state_tracking]
-        prerequisites: ["5.3"]
+        prerequisites: ["5.3", "1.1"]
         brief: >
           Which architectures can track state (parity, bracket depth, permutation composition / S5)? Train tiny
           Transformer, Mamba and a negative-eigenvalue / complex-diagonal SSM variant (Mamba-3-style) on state-tracking
@@ -963,12 +963,12 @@ chapters:
     short_description: Developmental interpretability - watching mechanisms form during training.
     sections:
       - number: "17.1"
-        title: Checkpoint Archaeology on Modular Addition
+        title: Grokking and Checkpoint Archaeology on Modular Addition
         dir: part1_checkpoint_archaeology
-        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology, arena_ext/training_dynamics.py]
+        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology]
         requirements: [training.checkpoint_archaeology, training.grokking, organisms.modular_addition]
-        prerequisites: ["1.5.2"]
-        description: "Track recorded finite-domain modular-addition accuracy and Fourier interventions across checkpoints; grokking and held-out generalization remain separate, unfinished studies."
+        prerequisites: ["1.5.2", "0.3", "1.1"]
+        description: "Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step."
       - number: "17.2"
         title: Induction Heads in Hand-Built Circuits
         dir: part2_induction_head_emergence
@@ -1013,7 +1013,7 @@ chapters:
       - number: "18.1"
         title: Concept Bottlenecks, Backpacks and Interchange Intervention Training
         dir: part1_concept_bottlenecks_backpacks_iit
-        description: "Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending."
+        description: "Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control."
         sources: []
         requirements: [intrinsic.concept_bottleneck_models, intrinsic.backpack_language_models, intrinsic.interchange_intervention_training]
         prerequisites: ["1.2"]

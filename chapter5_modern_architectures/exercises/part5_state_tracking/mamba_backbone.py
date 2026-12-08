@@ -1,6 +1,6 @@
-"""Exact supplied Mamba prerequisite from legacy5.3; no state-tracking method is hidden here.
+"""The tiny Mamba from 5.3, supplied so that this lesson can focus on state tracking.
 
-See the migration backbone_provenance.json for exact original definitions.
+The only addition is a hook, `transition_map`, applied to the per-step decay `a` of the scan.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -89,10 +89,13 @@ def selective_scan_recurrent(
     z: t.Tensor | None = None,
     initial_state: t.Tensor | None = None,
     return_last_state: bool = False,
+    transition_map=None,
 ) -> t.Tensor | tuple[t.Tensor, t.Tensor]:
-    """Reference recurrent selective scan."""
+    """Reference recurrent selective scan. `transition_map`, if given, rewrites the decay `a` first."""
 
     a, b = discretize_selective_scan(u, delta, A_log, B)
+    if transition_map is not None:
+        a = transition_map(a)
     batch, _, d_inner, d_state = a.shape
     state = (
         t.zeros(batch, d_inner, d_state, dtype=u.dtype, device=u.device)
@@ -139,6 +142,7 @@ class TinyMambaBlock(nn.Module):
         self.A_log = nn.Parameter(t.log(A_init))
         self.D = nn.Parameter(t.ones(config.d_inner))
         self.out_proj = nn.Linear(config.d_inner, config.d_model, bias=False)
+        self.transition_map = None
 
     def initial_state(self, batch: int, device: t.device, dtype: t.dtype) -> MambaInferenceState:
         conv_width = max(self.config.d_conv - 1, 0)
@@ -202,6 +206,7 @@ class TinyMambaBlock(nn.Module):
             z=z,
             initial_state=None if inference_state is None else inference_state.ssm_state,
             return_last_state=True,
+            transition_map=self.transition_map,
         )
         output = self.out_proj(y)
         if not use_cache:
@@ -249,6 +254,7 @@ class TinyMambaBlock(nn.Module):
             z=z,
             initial_state=inference_state.ssm_state,
             return_last_state=True,
+            transition_map=self.transition_map,
         )
         output = self.out_proj(y)
         return output, MambaInferenceState(conv_state=new_conv_state, ssm_state=ssm_state)

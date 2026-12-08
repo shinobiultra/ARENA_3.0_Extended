@@ -12,14 +12,15 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Ground truth and Fourier mechanism', 'icon': '1-circle-fill', 'subtitle': '(35%)'},
-    {'title': 'Save, reload and intervene', 'icon': '2-circle-fill', 'subtitle': '(45%)'},
-    {'title': 'Play and challenge the claim', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'The Answer Key in Fourier Space', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Train, Save, Reload', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Dig Through the Checkpoints', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(20%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter17_training_dynamics'
 chapter_name_long = 'Chapter 17 - Training Dynamics'
-section_title = '[17.1] Checkpoint Archaeology on Modular Addition'
+section_title = '[17.1] Grokking and Checkpoint Archaeology on Modular Addition'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

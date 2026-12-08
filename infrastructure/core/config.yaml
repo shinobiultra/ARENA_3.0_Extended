@@ -360,7 +360,7 @@ conversion_map:
     streamlit_page: 11_[16.11]_Datamodels_and_Dataset_Cartography
     exercise_dir: part11_datamodels_cartography
   '17.1':
-    streamlit_page: 01_[17.1]_Checkpoint_Archaeology_on_Modular_Addition
+    streamlit_page: 01_[17.1]_Grokking_and_Checkpoint_Archaeology_on_Modular_Addition
     exercise_dir: part1_checkpoint_archaeology
   '17.2':
     streamlit_page: 02_[17.2]_Induction_Heads_in_Hand-Built_Circuits
@@ -963,8 +963,8 @@ chapters:
       exercise_dir: part5_state_tracking
       page_file: 05_[5.5]_State_Tracking_in_SSMs_and_Transformers.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary.
-      streamlit_description_short: Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary
+      streamlit_description: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls.
+      streamlit_description_short: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls
     - id: 6_linear_attention_retnet_rwkv
       number: '5.6'
       title: Linear Attention, RetNet and RWKV
@@ -1667,12 +1667,12 @@ chapters:
     sections:
     - id: 1_checkpoint_archaeology
       number: '17.1'
-      title: Checkpoint Archaeology on Modular Addition
+      title: Grokking and Checkpoint Archaeology on Modular Addition
       exercise_dir: part1_checkpoint_archaeology
-      page_file: 01_[17.1]_Checkpoint_Archaeology_on_Modular_Addition.md
+      page_file: 01_[17.1]_Grokking_and_Checkpoint_Archaeology_on_Modular_Addition.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png
-      streamlit_description: Track recorded finite-domain modular-addition accuracy and Fourier interventions across checkpoints; grokking and held-out generalization remain separate, unfinished studies.
-      streamlit_description_short: Track recorded finite-domain modular-addition accuracy and Fourier interventions across checkpoints; grokking and held-out generalization remain separate, unfinished studies
+      streamlit_description: Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step.
+      streamlit_description_short: Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step
     - id: 2_induction_head_emergence
       number: '17.2'
       title: Induction Heads in Hand-Built Circuits
@@ -1712,8 +1712,8 @@ chapters:
       exercise_dir: part1_concept_bottlenecks_backpacks_iit
       page_file: 01_[18.1]_Concept_Bottlenecks_Backpacks_and_Interchange_Intervention_Training.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-12.png
-      streamlit_description: Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending.
-      streamlit_description_short: Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending
+      streamlit_description: Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control.
+      streamlit_description_short: Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control
     - id: 2_sparse_modular_kans
       number: '18.2'
       title: Sparse and Modular Training, KANs and Sparse Trees

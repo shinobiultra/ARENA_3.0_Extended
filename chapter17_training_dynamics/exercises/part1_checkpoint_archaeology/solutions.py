@@ -1,868 +1,548 @@
 # %%
 
 
-from __future__ import annotations
+import math
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
 
-# %%
+import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+from IPython.display import display
+from jaxtyping import Bool, Float, Int
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+t.set_float32_matmul_precision("high")
+
+# Make sure exercises are in the path
+chapter = "chapter17_training_dynamics"
+section = "part1_checkpoint_archaeology"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
+if str(exercises_dir) not in sys.path:
+    sys.path.append(str(exercises_dir))
+
+import part1_checkpoint_archaeology.tests as tests
+import part1_checkpoint_archaeology.utils as utils
+from part1_checkpoint_archaeology.utils import GrokNet, tokens_from_pairs
 
 MAIN = __name__ == "__main__"
 
 # %%
 
-import json
-import sys
-import tempfile
-from pathlib import Path
-from typing import Iterable
+def make_modular_addition_dataset(p: int) -> tuple[Int[Tensor, "pair 2"], Int[Tensor, "pair"]]:
+    """Every pair (a, b) with a, b in range(p), in row-major order, and the label (a + b) % p."""
+    a = t.arange(p).repeat_interleave(p)
+    b = t.arange(p).repeat(p)
+    return t.stack([a, b], dim=1), (a + b) % p
 
-import matplotlib.pyplot as plt
-import torch as t
-import torch.nn.functional as F
-from IPython.display import Markdown, display
 
-DIFFICULTY = 4
-IMPORTANCE = 3
-EXPECTED_RUNTIME = "seconds for exact Fourier oracles; about 30 seconds for the CPU train/save/reload notebook contract"
-REQUIRES_GPU = True
-
-chapter = "chapter17_training_dynamics"
-section = "part1_checkpoint_archaeology"
-root_dir = Path(__file__).resolve().parents[3]
-exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / section
-assets_dir = root_dir / chapter / "instructions" / "assets"
-
-if str(root_dir) not in sys.path:
-    sys.path.append(str(root_dir))
-if str(exercises_dir) not in sys.path:
-    sys.path.append(str(exercises_dir))
-
-import part1_checkpoint_archaeology.tests as tests
-
-from chapter17_training_dynamics.exercises.part1_checkpoint_archaeology.checkpoint_reports import (
-    developmental_comparison_report,
-    first_threshold_crossing,
-    mechanism_emergence_report,
-    monotonicity_violations,
-    phase_transition_report,
-    random_control_report,
-    stable_threshold_step,
-    toy_training_trajectories,
-)
-
-MODULAR_ARCHAEOLOGY_MODULUS = 13
-MODULAR_ARCHAEOLOGY_EMBED_DIM = 32
-MODULAR_ARCHAEOLOGY_HIDDEN_DIM = 96
-MODULAR_ARCHAEOLOGY_LR = 5e-3
-MODULAR_ARCHAEOLOGY_STEPS = 180
-MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS = [0, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 180]
-MODULAR_ARCHAEOLOGY_ACCURACY_THRESHOLD = 0.90
-MODULAR_ARCHAEOLOGY_MECHANISM_THRESHOLD = 0.50
-MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE = 2
-
-if MAIN:
-    t.manual_seed(0)
-
-# %%
-
-def make_modular_addition_dataset(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    device: str | t.device = "cpu",
-) -> tuple[t.Tensor, t.Tensor]:
-    """Return every pair (a, b) and the label (a + b) mod p."""
-
-    device = t.device(device)
-    pairs = t.tensor(
-        [[left, right] for left in range(modulus) for right in range(modulus)],
-        dtype=t.long,
-        device=device,
-    )
-    labels = (pairs[:, 0] + pairs[:, 1]) % modulus
-    return pairs, labels
-
-def exact_addition_logits(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    correct_logit: float = 5.0,
-    incorrect_logit: float = -5.0,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """A noiseless finite-table logit tensor for the exact addition rule."""
-
-    _, labels = make_modular_addition_dataset(modulus=modulus, device=device)
-    logits = t.full((modulus * modulus, modulus), incorrect_logit, device=t.device(device))
-    logits[t.arange(labels.numel(), device=labels.device), labels] = correct_logit
+def exact_addition_logits(p: int, correct: float = 5.0, incorrect: float = -5.0) -> Float[Tensor, "pair p"]:
+    """The logits of a model that is certain of (a + b) % p on every pair."""
+    _, labels = make_modular_addition_dataset(p)
+    logits = t.full((p * p, p), incorrect)
+    logits[t.arange(p * p), labels] = correct
     return logits
-if MAIN:
 
-    tests.test_make_modular_addition_dataset_has_exact_finite_table(make_modular_addition_dataset)
-
-# %%
 
 if MAIN:
-    pairs, labels = make_modular_addition_dataset(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-if MAIN:
-    addition_table = labels.reshape(MODULAR_ARCHAEOLOGY_MODULUS, MODULAR_ARCHAEOLOGY_MODULUS)
-if MAIN:
-    fig, ax = plt.subplots(figsize=(5, 4))
-if MAIN:
-    im = ax.imshow(addition_table, cmap="viridis")
-if MAIN:
-    ax.set_title("Exact target: (a + b) mod 13")
-if MAIN:
-    ax.set_xlabel("b")
-if MAIN:
-    ax.set_ylabel("a")
-if MAIN:
-    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-if MAIN:
-    plt.show()
-if MAIN:
-    print("Example: (7 + 11) mod 13 =", int(addition_table[7, 11].item()))
+    tests.test_make_modular_addition_dataset(make_modular_addition_dataset)
+    tests.test_exact_addition_logits(exact_addition_logits, make_modular_addition_dataset)
 
 # %%
 
-def addition_fourier_mask(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """Mask Fourier modes satisfying k_a = k_b = -k_c mod p, excluding DC."""
-
-    mask = t.zeros((modulus, modulus, modulus), dtype=t.bool, device=t.device(device))
-    for output_frequency in range(1, modulus):
-        input_frequency = (-output_frequency) % modulus
-        mask[input_frequency, input_frequency, output_frequency] = True
+def addition_fourier_mask(p: int, freqs: list[int] | None = None) -> Bool[Tensor, "ka kb kc"]:
+    """The legal modes k_a = k_b = -k_c (mod p), for every non-zero k_c or only for the frequencies in `freqs` (and their negatives)."""
+    mask = t.zeros((p, p, p), dtype=t.bool)
+    wanted = range(1, p) if freqs is None else [k for f in freqs for k in (f, p - f)]
+    for k_c in wanted:
+        mask[(-k_c) % p, (-k_c) % p, k_c] = True
     return mask
 
-def random_fourier_mask(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    seed: int = 0,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """Sample a same-size conjugate-symmetric mask that is not the addition mask."""
 
-    device = t.device(device)
-    legal = addition_fourier_mask(modulus=modulus, device="cpu")
-    target_count = int(legal.sum().item())
-    if target_count % 2 != 0:
-        raise ValueError("random mask construction expects an even non-DC mode count.")
-
-    generator = t.Generator(device="cpu").manual_seed(seed)
+def random_fourier_mask(p: int, seed: int = 0) -> Bool[Tensor, "ka kb kc"]:
+    """As many modes as the full legal mask, in conjugate pairs, none of them legal."""
+    legal = addition_fourier_mask(p)
+    generator = t.Generator().manual_seed(seed)
     mask = t.zeros_like(legal)
-    attempts = 0
-    while int(mask.sum().item()) < target_count:
-        attempts += 1
-        if attempts > 10_000:
-            raise RuntimeError("could not sample a valid random Fourier mask.")
-        triple = t.randint(0, modulus, (3,), generator=generator).tolist()
-        conj = [(-value) % modulus for value in triple]
-        if triple == [0, 0, 0]:
+    while int(mask.sum()) < int(legal.sum()):
+        mode = t.randint(0, p, (3,), generator=generator).tolist()
+        mirror = [(-k) % p for k in mode]
+        if mode == [0, 0, 0] or legal[tuple(mode)] or legal[tuple(mirror)]:
             continue
-        if legal[triple[0], triple[1], triple[2]] or legal[conj[0], conj[1], conj[2]]:
-            continue
-        if mask[triple[0], triple[1], triple[2]] or mask[conj[0], conj[1], conj[2]]:
-            continue
-        mask[triple[0], triple[1], triple[2]] = True
-        mask[conj[0], conj[1], conj[2]] = True
-    return mask.to(device)
+        mask[tuple(mode)] = True
+        mask[tuple(mirror)] = True
+    return mask
 
-def _logits_to_centered_cube(logits: t.Tensor, *, modulus: int) -> tuple[t.Tensor, t.Tensor]:
-    logits = t.as_tensor(logits).float()
-    expected_shape = (modulus * modulus, modulus)
-    if tuple(logits.shape) != expected_shape:
-        raise ValueError(f"logits must have shape {expected_shape}, got {tuple(logits.shape)}.")
-    cube = logits.reshape(modulus, modulus, modulus)
-    output_mean = cube.mean(dim=-1, keepdim=True)
-    return cube - output_mean, output_mean
 
-def fourier_power_fraction(
-    logits: t.Tensor,
-    mask: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> float:
-    """Return the fraction of centered logit-table Fourier power inside mask."""
-
-    centered, _ = _logits_to_centered_cube(logits, modulus=modulus)
-    mask = t.as_tensor(mask, dtype=t.bool, device=centered.device)
-    if tuple(mask.shape) != (modulus, modulus, modulus):
-        raise ValueError("mask must have shape (modulus, modulus, modulus).")
-    coeffs = t.fft.fftn(centered, dim=(0, 1, 2))
-    power = coeffs.abs().square()
-    total_power = power.sum()
-    if float(total_power.item()) == 0.0:
-        return 0.0
-    return float((power[mask].sum() / total_power).item())
-
-def addition_mechanism_score(
-    logits: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> float:
-    """Fourier score for the legal mod-addition modes of a logit table."""
-
-    return fourier_power_fraction(
-        logits,
-        addition_fourier_mask(modulus=modulus, device=logits.device),
-        modulus=modulus,
-    )
 if MAIN:
+    tests.test_addition_fourier_mask(addition_fourier_mask)
+    tests.test_random_fourier_mask(random_fourier_mask, addition_fourier_mask)
 
-    tests.test_addition_fourier_mask_identifies_exact_addition_rule(
-        addition_fourier_mask,
-        random_fourier_mask,
-        fourier_power_fraction,
-        exact_addition_logits,
-    )
+# %%
+
+def fourier_power_fraction(logits: Float[Tensor, "pair p"], mask: Bool[Tensor, "ka kb kc"], p: int) -> float:
+    """The fraction of the centred logit cube's 3-D Fourier power that sits on the modes in `mask`."""
+    if tuple(logits.shape) != (p * p, p):
+        raise ValueError(f"logits must have shape {(p * p, p)}, got {tuple(logits.shape)}")
+    cube = logits.float().reshape(p, p, p)
+    cube = cube - cube.mean(dim=-1, keepdim=True)
+    power = t.fft.fftn(cube, dim=(0, 1, 2)).abs().square()
+    total = power.sum()
+    return 0.0 if total == 0 else float(power[mask.to(power.device)].sum() / total)
+
+
+if MAIN:
+    tests.test_fourier_power_fraction(fourier_power_fraction, addition_fourier_mask, random_fourier_mask, exact_addition_logits)
 
 # %%
 
 if MAIN:
-    exact_logits = exact_addition_logits(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-if MAIN:
-    legal_mask = addition_fourier_mask(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-if MAIN:
-    random_mask = random_fourier_mask(modulus=MODULAR_ARCHAEOLOGY_MODULUS, seed=17, device="cpu")
-if MAIN:
-    print("legal addition Fourier score:", round(fourier_power_fraction(exact_logits, legal_mask), 4))
-if MAIN:
-    print("same-size random Fourier score:", round(fourier_power_fraction(exact_logits, random_mask), 4))
+    P = 113
+    exact_logits = exact_addition_logits(P)
+    legal_mask, random_mask = addition_fourier_mask(P), random_fourier_mask(P, seed=0)
+    print(f"legal modes: {int(legal_mask.sum())}, random modes: {int(random_mask.sum())}")
+    print(f"power on the legal modes:  {fourier_power_fraction(exact_logits, legal_mask, P):.4f}")
+    print(f"power on the random modes: {fourier_power_fraction(exact_logits, random_mask, P):.4f}")
+    power_cube = t.fft.fftn(exact_logits.reshape(P, P, P) - exact_logits.reshape(P, P, P).mean(-1, keepdim=True), dim=(0, 1, 2)).abs().square()
+    utils.show_addition_table(P, power_cube)
 
 # %%
 
-def project_logits_to_fourier_mask(
-    logits: t.Tensor,
-    mask: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    keep: bool = True,
-) -> t.Tensor:
-    """Keep or ablate selected Fourier modes, then invert back to logits."""
+PLAN = dict(
+    p=113,
+    train_fraction=0.3,
+    split_seed=0,
+    lr=1e-3,
+    weight_decay=1.0,
+    betas=(0.9, 0.98),
+    steps=12_000,
+    checkpoint_every=100,
+    seeds=(0, 1, 2),
+    n_key_frequencies=5,  # chosen once, on the final checkpoint
+    # the rule for "grokked": train accuracy >= 0.99 at step t1, held-out accuracy >= 0.95 first at t2 >= t1 + min_gap, in >= min_seeds seeds
+    train_threshold=0.99,
+    test_threshold=0.95,
+    min_gap=1000,
+    min_seeds=2,
+)
+# If the main recipe doesn't grok under this rule, we report that as the result, with weight decay 0 as the comparison. We don't tune after seeing it.
 
-    centered, output_mean = _logits_to_centered_cube(logits, modulus=modulus)
-    mask = t.as_tensor(mask, dtype=t.bool, device=centered.device)
-    coeffs = t.fft.fftn(centered, dim=(0, 1, 2))
-    filtered = t.where(mask, coeffs, t.zeros_like(coeffs)) if keep else t.where(
-        mask,
-        t.zeros_like(coeffs),
-        coeffs,
-    )
-    intervened = t.fft.ifftn(filtered, dim=(0, 1, 2)).real + output_mean
-    return intervened.reshape(modulus * modulus, modulus)
 
-def accuracy_from_logits(logits: t.Tensor, labels: t.Tensor) -> float:
-    labels = t.as_tensor(labels, device=logits.device)
-    return float(logits.argmax(dim=-1).eq(labels).float().mean().item())
+@dataclass(frozen=True)
+class TrainConfig:
+    """Everything that defines one training run."""
 
-def fourier_intervention_report(
-    logits: t.Tensor,
-    labels: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    random_seed: int = 0,
-) -> dict[str, float]:
-    """Compare legal addition modes with a same-size random Fourier mask."""
-
-    legal = addition_fourier_mask(modulus=modulus, device=logits.device)
-    random_mask = random_fourier_mask(modulus=modulus, seed=random_seed, device=logits.device)
-    legal_only = project_logits_to_fourier_mask(logits, legal, modulus=modulus, keep=True)
-    legal_ablated = project_logits_to_fourier_mask(logits, legal, modulus=modulus, keep=False)
-    random_only = project_logits_to_fourier_mask(logits, random_mask, modulus=modulus, keep=True)
-    random_ablated = project_logits_to_fourier_mask(
-        logits,
-        random_mask,
-        modulus=modulus,
-        keep=False,
-    )
-    original_accuracy = accuracy_from_logits(logits, labels)
-    legal_ablated_accuracy = accuracy_from_logits(legal_ablated, labels)
-    random_ablated_accuracy = accuracy_from_logits(random_ablated, labels)
-    return {
-        "original_accuracy": original_accuracy,
-        "addition_fourier_score": fourier_power_fraction(logits, legal, modulus=modulus),
-        "random_fourier_score": fourier_power_fraction(logits, random_mask, modulus=modulus),
-        "legal_only_accuracy": accuracy_from_logits(legal_only, labels),
-        "legal_ablated_accuracy": legal_ablated_accuracy,
-        "random_only_accuracy": accuracy_from_logits(random_only, labels),
-        "random_ablated_accuracy": random_ablated_accuracy,
-        "legal_ablation_drop": original_accuracy - legal_ablated_accuracy,
-        "random_ablation_drop": original_accuracy - random_ablated_accuracy,
-    }
-if MAIN:
-
-    tests.test_fourier_intervention_report_is_causal_on_exact_table(
-        fourier_intervention_report,
-        exact_addition_logits,
-        make_modular_addition_dataset,
-    )
+    p: int = PLAN["p"]
+    train_fraction: float = PLAN["train_fraction"]
+    split_seed: int = PLAN["split_seed"]
+    seed: int = 0
+    lr: float = PLAN["lr"]
+    weight_decay: float = PLAN["weight_decay"]
+    betas: tuple[float, float] = PLAN["betas"]
+    steps: int = PLAN["steps"]
+    checkpoint_every: int = PLAN["checkpoint_every"]
+    shuffle_labels: bool = False  # the control: train on labels that carry no information
+    d_model: int = 128
+    n_heads: int = 4
+    d_mlp: int = 512
 
 # %%
 
+def train_test_split(p: int, train_fraction: float, seed: int) -> tuple[Int[Tensor, "train"], Int[Tensor, "test"]]:
+    """Indices of the training pairs and of the held-out pairs, disjoint and fixed by `seed` alone."""
+    permutation = t.randperm(p * p, generator=t.Generator().manual_seed(seed))
+    n_train = round(train_fraction * p * p)
+    return permutation[:n_train], permutation[n_train:]
+
+
 if MAIN:
-    _, labels = make_modular_addition_dataset(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-if MAIN:
-    exact_report = fourier_intervention_report(exact_logits, labels, random_seed=3)
-if MAIN:
-    for key, value in exact_report.items():
-        print(f"{key:>28}: {value:.4f}")
+    tests.test_train_test_split(train_test_split)
 
 # %%
 
-class TinyModularAdditionMLP(t.nn.Module):
-    """Tiny finite-table model organism for checkpoint archaeology."""
-
-    def __init__(
-        self,
-        *,
-        modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-        embed_dim: int = MODULAR_ARCHAEOLOGY_EMBED_DIM,
-        hidden_dim: int = MODULAR_ARCHAEOLOGY_HIDDEN_DIM,
-    ):
-        super().__init__()
-        self.modulus = modulus
-        self.embed = t.nn.Embedding(modulus, embed_dim)
-        self.mlp = t.nn.Sequential(
-            t.nn.Linear(2 * embed_dim, hidden_dim),
-            t.nn.GELU(),
-            t.nn.Linear(hidden_dim, modulus),
-        )
-
-    def forward(self, input_pairs: t.Tensor) -> t.Tensor:
-        embedded = self.embed(input_pairs)
-        return self.mlp(embedded.flatten(start_dim=1))
+def training_data(config: TrainConfig, device: t.device | str = device):
+    """Tokens and labels of the training and the held-out pairs. With `shuffle_labels`, the training labels are permuted among the training pairs."""
+    pairs, labels = make_modular_addition_dataset(config.p)
+    train_idx, test_idx = train_test_split(config.p, config.train_fraction, config.split_seed)
+    tokens = tokens_from_pairs(pairs, config.p)
+    train_labels = labels[train_idx]
+    if config.shuffle_labels:
+        train_labels = train_labels[t.randperm(len(train_labels), generator=t.Generator().manual_seed(config.split_seed + 1))]
+    return tokens[train_idx].to(device), train_labels.to(device), tokens[test_idx].to(device), labels[test_idx].to(device)
 
 # %%
 
-def checkpoint_logits_from_file(
-    checkpoint_path: Path,
-    *,
-    device: str | t.device,
-    input_pairs: t.Tensor,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> t.Tensor:
-    """Load one checkpoint file into a fresh model and return logits."""
-
-    device = t.device(device)
-    model = TinyModularAdditionMLP(modulus=modulus).to(device)
-    checkpoint = t.load(checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(checkpoint["model_state"])
-    model.eval()
-    with t.inference_mode():
-        return model(input_pairs)
-
-def train_save_reload_modular_checkpoints(
-    *,
-    checkpoint_dir: Path,
-    device: str | t.device = "cpu",
-    seed: int = 0,
-    random_labels: bool = False,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    steps: int = MODULAR_ARCHAEOLOGY_STEPS,
-    checkpoint_steps: Iterable[int] = MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS,
-) -> dict:
-    """Train, save real checkpoints, reload each one, and compute metrics."""
-
-    device = t.device(device)
-    checkpoint_steps = sorted(set(int(step) for step in checkpoint_steps))
-    if checkpoint_steps[0] != 0 or checkpoint_steps[-1] != steps:
-        raise ValueError("checkpoint_steps must include 0 and steps.")
-    t.manual_seed(seed)
-    if device.type == "cuda":
-        t.cuda.manual_seed_all(seed)
-
-    input_pairs, true_labels = make_modular_addition_dataset(modulus=modulus, device=device)
-    train_labels = true_labels
-    if random_labels:
-        generator = t.Generator(device=device).manual_seed(seed + 1000)
-        train_labels = t.randint(
-            0,
-            modulus,
-            true_labels.shape,
-            generator=generator,
-            device=device,
-        )
-
-    model = TinyModularAdditionMLP(modulus=modulus).to(device)
-    optimizer = t.optim.AdamW(model.parameters(), lr=MODULAR_ARCHAEOLOGY_LR, weight_decay=1e-3)
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_paths: list[Path] = []
-    checkpoint_step_set = set(checkpoint_steps)
-
-    for step in range(steps + 1):
-        if step in checkpoint_step_set:
-            path = checkpoint_dir / f"step_{step:04d}.pt"
-            t.save(
-                {
-                    "step": step,
-                    "model_state": model.state_dict(),
-                    "random_labels": random_labels,
-                    "modulus": modulus,
-                    "seed": seed,
-                },
-                path,
-            )
-            checkpoint_paths.append(path)
-        if step == steps:
+def train_and_checkpoint(config: TrainConfig, device: t.device | str = device) -> dict[str, Tensor]:
+    """Train on the training pairs, full batch, and return the parameters at every checkpoint, stacked: name -> (n_checkpoints, *shape)."""
+    x_train, y_train, _, _ = training_data(config, device)
+    t.manual_seed(config.seed)
+    model = GrokNet(config.p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    optimizer = t.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=config.weight_decay, betas=config.betas)
+    saved = []
+    for step in range(config.steps + 1):
+        if step % config.checkpoint_every == 0:
+            saved.append({name: param.detach().clone() for name, param in model.named_parameters()})
+        if step == config.steps:
             break
+        loss = F.cross_entropy(model(x_train), y_train)
         optimizer.zero_grad(set_to_none=True)
-        loss = F.cross_entropy(model(input_pairs), train_labels)
         loss.backward()
         optimizer.step()
+    return {name: t.stack([state[name] for state in saved]) for name in saved[0]}
 
-    accuracies: list[float] = []
-    losses: list[float] = []
-    mechanism_scores: list[float] = []
-    random_mechanism_scores: list[float] = []
-    random_mask = random_fourier_mask(modulus=modulus, seed=seed + 7, device=device)
-    for path in checkpoint_paths:
-        logits = checkpoint_logits_from_file(
-            path,
-            device=device,
-            input_pairs=input_pairs,
-            modulus=modulus,
-        )
-        accuracies.append(accuracy_from_logits(logits, true_labels))
-        losses.append(float(F.cross_entropy(logits, true_labels).item()))
-        mechanism_scores.append(addition_mechanism_score(logits, modulus=modulus))
-        random_mechanism_scores.append(
-            fourier_power_fraction(logits, random_mask, modulus=modulus)
-        )
 
-    return {
-        "steps": t.tensor(checkpoint_steps, dtype=t.long, device=device),
-        "accuracies": t.tensor(accuracies, dtype=t.float32, device=device),
-        "losses": t.tensor(losses, dtype=t.float32, device=device),
-        "mechanism_scores": t.tensor(mechanism_scores, dtype=t.float32, device=device),
-        "random_mechanism_scores": t.tensor(
-            random_mechanism_scores,
-            dtype=t.float32,
-            device=device,
-        ),
-        "checkpoint_paths": checkpoint_paths,
-        "checkpoint_count": len(checkpoint_paths),
-        "checkpoint_total_bytes": sum(path.stat().st_size for path in checkpoint_paths),
-        "random_labels": random_labels,
-        "real_checkpoints_reloaded": True,
-    }
 if MAIN:
-
-    tests.test_train_save_reload_modular_checkpoints_writes_real_files(
-        train_save_reload_modular_checkpoints
-    )
+    tests.test_train_and_checkpoint(train_and_checkpoint, TrainConfig, GrokNet, make_modular_addition_dataset, train_test_split)
 
 # %%
 
+def grokking_step(
+    steps: Int[Tensor, "n"],
+    train_acc: Float[Tensor, "n"],
+    test_acc: Float[Tensor, "n"],
+    train_threshold: float = PLAN["train_threshold"],
+    test_threshold: float = PLAN["test_threshold"],
+    min_gap: int = PLAN["min_gap"],
+) -> int | None:
+    """The step at which held-out accuracy first reaches `test_threshold`, if the training pairs were fitted at least `min_gap` steps earlier; otherwise None."""
+    fitted = (train_acc >= train_threshold).nonzero()
+    generalised = (test_acc >= test_threshold).nonzero()
+    if len(fitted) == 0 or len(generalised) == 0:
+        return None
+    first_fit, first_generalised = int(steps[fitted[0, 0]]), int(steps[generalised[0, 0]])
+    return first_generalised if first_generalised >= first_fit + min_gap else None
+
+
 if MAIN:
-    with tempfile.TemporaryDirectory(prefix="arena17_small_reload_") as tmp:
-        small_run = train_save_reload_modular_checkpoints(
-            checkpoint_dir=Path(tmp),
-            device="cpu",
-            seed=0,
-            steps=32,
-            checkpoint_steps=[0, 4, 8, 16, 32],
-        )
-if MAIN:
-    print("steps:", small_run["steps"].tolist())
-if MAIN:
-    print("accuracy:", [round(x, 3) for x in small_run["accuracies"].tolist()])
-if MAIN:
-    print("addition Fourier score:", [round(x, 3) for x in small_run["mechanism_scores"].tolist()])
-if MAIN:
-    print("random Fourier score:", [round(x, 4) for x in small_run["random_mechanism_scores"].tolist()])
+    tests.test_grokking_step(grokking_step)
 
 # %%
 
-def _report_dict(report) -> dict:
-    return report.__dict__.copy()
+CHECKPOINT_DIR = Path(tempfile.gettempdir()) / "arena_17_1_checkpoints"
 
-def _tensor_to_list(tensor: t.Tensor) -> list[float] | list[int]:
-    values = tensor.detach().cpu().tolist()
-    return values if isinstance(values, list) else [values]
 
-def _select_early_mid_late_steps(steps: t.Tensor, accuracies: t.Tensor) -> dict[str, int]:
-    early = int(steps[0].item())
-    mid_candidates = t.nonzero(accuracies >= 0.60, as_tuple=False)
-    if mid_candidates.numel():
-        mid = int(steps[int(mid_candidates[0].item())].item())
-    else:
-        mid = int(steps[len(steps) // 2].item())
-    late = int(steps[-1].item())
-    return {"early": early, "mid": mid, "late": late}
+@dataclass
+class Run:
+    """One finished run: its config, its checkpoints (reloaded from disk), the metrics measured on them, and the wall time of the training."""
 
-def checkpoint_archaeology_signature_result(
-    checkpoint_root: Path | None = None,
-    *,
-    device: str | t.device = "cpu",
-    seed: int = 0,
-    include_figure: bool = False,
-    figure_path: Path | None = None,
-) -> dict:
-    """Run the full finite model-organism experiment and return JSON-safe evidence."""
+    config: TrainConfig
+    checkpoints: dict[str, Tensor]
+    steps: Tensor
+    history: dict[str, Tensor]
+    seconds: float
 
-    device = t.device(device)
-    if device.type == "cuda" and not t.cuda.is_available():
-        raise RuntimeError("CUDA device requested, but CUDA is not available.")
 
-    def _run(root: Path) -> dict:
-        target = train_save_reload_modular_checkpoints(
-            checkpoint_dir=root / "target_labels",
-            device=device,
-            seed=seed,
-            random_labels=False,
-        )
-        random_label = train_save_reload_modular_checkpoints(
-            checkpoint_dir=root / "random_labels",
-            device=device,
-            seed=seed,
-            random_labels=True,
-        )
-        input_pairs, labels = make_modular_addition_dataset(device=device)
-
-        accuracy_emergence = mechanism_emergence_report(
-            target["steps"],
-            target["accuracies"],
-            metric_name="modular_addition_table_accuracy",
-            threshold=MODULAR_ARCHAEOLOGY_ACCURACY_THRESHOLD,
-            min_consecutive=MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE,
-        )
-        mechanism_emergence = mechanism_emergence_report(
-            target["steps"],
-            target["mechanism_scores"],
-            metric_name="addition_fourier_power_fraction",
-            threshold=MODULAR_ARCHAEOLOGY_MECHANISM_THRESHOLD,
-            min_consecutive=MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE,
-        )
-        phase = phase_transition_report(
-            target["steps"],
-            target["mechanism_scores"],
-            metric_name="addition_fourier_power_fraction",
-            min_jump=0.10,
-        )
-        random_label_accuracy_report = random_control_report(
-            random_label["accuracies"],
-            metric_name="random_label_true_table_accuracy",
-            max_allowed_value=0.20,
-        )
-        random_label_mechanism_report = random_control_report(
-            random_label["mechanism_scores"],
-            metric_name="random_label_addition_fourier_score",
-            max_allowed_value=0.05,
-        )
-        random_mechanism_report = random_control_report(
-            target["random_mechanism_scores"],
-            metric_name="same_size_random_fourier_mask_score",
-            max_allowed_value=0.05,
-        )
-
-        chosen_steps = _select_early_mid_late_steps(target["steps"], target["accuracies"])
-        path_by_step = {
-            int(step.item()): path
-            for step, path in zip(target["steps"], target["checkpoint_paths"], strict=True)
-        }
-        intervention_rows: list[dict] = []
-        for phase_name, step in chosen_steps.items():
-            logits = checkpoint_logits_from_file(
-                path_by_step[step],
-                device=device,
-                input_pairs=input_pairs,
-            )
-            report = fourier_intervention_report(logits, labels, random_seed=seed + 7)
-            intervention_rows.append({"phase": phase_name, "step": step, **report})
-
-        late_intervention = intervention_rows[-1]
-        checkpoint_files = sorted(root.glob("*/*.pt"))
-        checkpoint_count = target["checkpoint_count"] + random_label["checkpoint_count"]
-        final_accuracy = float(target["accuracies"][-1].item())
-        final_mechanism_score = float(target["mechanism_scores"][-1].item())
-        preflight_passed = (
-            accuracy_emergence.emerged
-            and mechanism_emergence.emerged
-            and final_accuracy >= 0.99
-            and final_mechanism_score >= 0.65
-            and late_intervention["legal_only_accuracy"] >= 0.99
-            and late_intervention["legal_ablation_drop"] >= 0.90
-            and late_intervention["random_only_accuracy"] <= 0.20
-            and random_label_accuracy_report.control_passed
-            and random_label_mechanism_report.control_passed
-            and random_mechanism_report.control_passed
-            and len(checkpoint_files) == checkpoint_count
-            and checkpoint_count == 2 * len(MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS)
-        )
-
-        metrics_table = [
-            {
-                "quantity": "final target accuracy",
-                "value": final_accuracy,
-                "control_or_threshold": ">= 0.99",
-                "passed": final_accuracy >= 0.99,
-            },
-            {
-                "quantity": "final addition Fourier score",
-                "value": final_mechanism_score,
-                "control_or_threshold": ">= 0.65",
-                "passed": final_mechanism_score >= 0.65,
-            },
-            {
-                "quantity": "late legal-only accuracy",
-                "value": late_intervention["legal_only_accuracy"],
-                "control_or_threshold": ">= 0.99",
-                "passed": late_intervention["legal_only_accuracy"] >= 0.99,
-            },
-            {
-                "quantity": "late legal-mode ablation drop",
-                "value": late_intervention["legal_ablation_drop"],
-                "control_or_threshold": ">= 0.90",
-                "passed": late_intervention["legal_ablation_drop"] >= 0.90,
-            },
-            {
-                "quantity": "random-label peak true accuracy",
-                "value": random_label_accuracy_report.peak_value,
-                "control_or_threshold": "<= 0.20",
-                "passed": random_label_accuracy_report.control_passed,
-            },
-            {
-                "quantity": "random-label peak Fourier score",
-                "value": random_label_mechanism_report.peak_value,
-                "control_or_threshold": "<= 0.05",
-                "passed": random_label_mechanism_report.control_passed,
-            },
-            {
-                "quantity": "same-size random Fourier peak",
-                "value": random_mechanism_report.peak_value,
-                "control_or_threshold": "<= 0.05",
-                "passed": random_mechanism_report.control_passed,
-            },
-        ]
-
-        result = {
-            "preflight_passed": preflight_passed,
-            "device": str(device),
-            "model_family": "tiny_modular_addition_mlp",
-            "modulus": MODULAR_ARCHAEOLOGY_MODULUS,
-            "table_example_count": MODULAR_ARCHAEOLOGY_MODULUS**2,
-            "complete_finite_domain_evaluated": True,
-            "ood_generalization_claimed": False,
-            "generalization_scope": (
-                "Complete finite mod-13 addition table (169/169 input pairs); "
-                "no held-out OOD extrapolation is claimed."
-            ),
-            "checkpoint_steps": _tensor_to_list(target["steps"]),
-            "checkpoint_count": checkpoint_count,
-            "checkpoint_files_written": len(checkpoint_files),
-            "checkpoint_total_bytes": (
-                target["checkpoint_total_bytes"] + random_label["checkpoint_total_bytes"]
-            ),
-            "target_accuracy_trajectory": _tensor_to_list(target["accuracies"]),
-            "target_loss_trajectory": _tensor_to_list(target["losses"]),
-            "target_addition_fourier_score_trajectory": _tensor_to_list(
-                target["mechanism_scores"]
-            ),
-            "target_random_fourier_score_trajectory": _tensor_to_list(
-                target["random_mechanism_scores"]
-            ),
-            "random_label_accuracy_trajectory": _tensor_to_list(random_label["accuracies"]),
-            "random_label_addition_fourier_score_trajectory": _tensor_to_list(
-                random_label["mechanism_scores"]
-            ),
-            "accuracy_first_crossing_step": accuracy_emergence.first_crossing_step,
-            "accuracy_stable_from_step": accuracy_emergence.stable_from_step,
-            "mechanism_first_crossing_step": mechanism_emergence.first_crossing_step,
-            "mechanism_stable_from_step": mechanism_emergence.stable_from_step,
-            "final_accuracy": final_accuracy,
-            "final_addition_fourier_score": final_mechanism_score,
-            "phase_transition_step": phase.transition_step,
-            "phase_transition_jump": phase.jump,
-            "phase_transition_detected": phase.phase_transition_detected,
-            "random_label_peak_accuracy": random_label_accuracy_report.peak_value,
-            "random_label_accuracy_control_passed": random_label_accuracy_report.control_passed,
-            "random_label_peak_fourier_score": random_label_mechanism_report.peak_value,
-            "random_label_mechanism_control_passed": random_label_mechanism_report.control_passed,
-            "random_mechanism_peak_score": random_mechanism_report.peak_value,
-            "random_mechanism_control_passed": random_mechanism_report.control_passed,
-            "intervention_rows": intervention_rows,
-            "metrics_table": metrics_table,
-            "real_checkpoints_reloaded": True,
-            "full_path": (
-                "Train a tiny modular-addition model organism, save and reload real "
-                "checkpoints, measure legal Fourier power in the finite logit table, "
-                "causally keep or ablate those modes at early/mid/late checkpoints, "
-                "and reject random-label plus random-mechanism controls."
-            ),
-        }
-        if include_figure:
-            plot_checkpoint_archaeology_signature(result, save_path=figure_path)
-        return result
-
-    if checkpoint_root is not None:
-        root = Path(checkpoint_root)
-        root.mkdir(parents=True, exist_ok=True)
-        return _run(root)
-
-    with tempfile.TemporaryDirectory(prefix="arena17_checkpoint_archaeology_") as tmp:
-        return _run(Path(tmp))
-if MAIN:
-
-    with tempfile.TemporaryDirectory(prefix="arena17_notebook_signature_") as tmp:
-        signature_result = checkpoint_archaeology_signature_result(
-            checkpoint_root=Path(tmp),
-            device="cpu",
-            seed=0,
-            include_figure=False,
-        )
-if MAIN:
-
-    assert signature_result["preflight_passed"]
-if MAIN:
-    assert signature_result["final_accuracy"] == 1.0
-if MAIN:
-    assert signature_result["final_addition_fourier_score"] >= 0.70
-if MAIN:
-    assert signature_result["random_label_peak_accuracy"] <= 0.20
-if MAIN:
-    assert signature_result["random_mechanism_peak_score"] <= 0.05
-if MAIN:
-    print("Signature result accepted: checkpointed training, Fourier metric, interventions, and controls all passed.")
-
-# %%
-
-def plot_checkpoint_archaeology_signature(result: dict, *, save_path: Path | None = None):
-    """Create the three-panel learner-facing signature figure."""
-
-    import matplotlib.pyplot as plt
-
-    steps = result["checkpoint_steps"]
-    target_acc = result["target_accuracy_trajectory"]
-    target_fourier = result["target_addition_fourier_score_trajectory"]
-    random_label_acc = result["random_label_accuracy_trajectory"]
-    random_label_fourier = result["random_label_addition_fourier_score_trajectory"]
-    random_mask_score = result["target_random_fourier_score_trajectory"]
-    intervention_rows = result["intervention_rows"]
-
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.6), constrained_layout=True)
-
-    axes[0].plot(steps, target_acc, marker="o", label="target accuracy", color="#2454a6")
-    axes[0].plot(steps, target_fourier, marker="s", label="addition Fourier score", color="#c44e52")
-    axes[0].plot(steps, random_label_acc, linestyle="--", label="random-label accuracy", color="#6a994e")
-    axes[0].set_title("Training creates both skill and mechanism")
-    axes[0].set_xlabel("checkpoint step")
-    axes[0].set_ylim(-0.03, 1.05)
-    axes[0].grid(alpha=0.25)
-    axes[0].legend(fontsize=8)
-
-    labels = [row["phase"] for row in intervention_rows]
-    x = list(range(len(labels)))
-    width = 0.25
-    axes[1].bar(
-        [value - width for value in x],
-        [row["original_accuracy"] for row in intervention_rows],
-        width=width,
-        label="original",
-        color="#2454a6",
-    )
-    axes[1].bar(
-        x,
-        [row["legal_only_accuracy"] for row in intervention_rows],
-        width=width,
-        label="legal modes only",
-        color="#c44e52",
-    )
-    axes[1].bar(
-        [value + width for value in x],
-        [row["legal_ablated_accuracy"] for row in intervention_rows],
-        width=width,
-        label="legal modes ablated",
-        color="#8172b2",
-    )
-    axes[1].set_title("Causal Fourier intervention")
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels([f"{row['phase']}\nstep {row['step']}" for row in intervention_rows])
-    axes[1].set_ylim(-0.03, 1.05)
-    axes[1].set_ylabel("table accuracy")
-    axes[1].grid(axis="y", alpha=0.25)
-    axes[1].legend(fontsize=8)
-
-    axes[2].plot(steps, target_fourier, marker="s", label="target legal modes", color="#c44e52")
-    axes[2].plot(
-        steps,
-        random_label_fourier,
-        marker="o",
-        linestyle="--",
-        label="random-label legal modes",
-        color="#6a994e",
-    )
-    axes[2].plot(
-        steps,
-        random_mask_score,
-        marker="^",
-        linestyle=":",
-        label="same-size random mask",
-        color="#dd8452",
-    )
-    axes[2].set_title("Controls fail visibly")
-    axes[2].set_xlabel("checkpoint step")
-    axes[2].set_ylim(-0.03, 1.05)
-    axes[2].grid(alpha=0.25)
-    axes[2].legend(fontsize=8)
-
-    if save_path is not None:
-        save_path = Path(save_path)
-        save_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(save_path, dpi=180, bbox_inches="tight")
-    return fig
-
-def metrics_table_markdown(metrics_table: list[dict]) -> str:
-    rows = ["| quantity | value | control / threshold | pass |", "|---|---:|---|---|"]
-    for row in metrics_table:
+@t.no_grad()
+def measure_checkpoints(checkpoints: dict[str, Tensor], config: TrainConfig, device: t.device | str = device) -> dict[str, Tensor]:
+    """Loss and accuracy on the training pairs and on the held-out pairs, for every checkpoint. Each state is loaded into a fresh model."""
+    x_train, y_train, x_test, y_test = training_data(config, device)
+    model = GrokNet(config.p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    rows = []
+    for i in range(len(checkpoints["W_E"])):
+        model.load_state_dict({name: tensor[i] for name, tensor in checkpoints.items()}, strict=False)
+        train_logits, test_logits = model(x_train), model(x_test)
         rows.append(
-            f"| {row['quantity']} | {row['value']:.4f} | {row['control_or_threshold']} | "
-            f"{'yes' if row['passed'] else 'no'} |"
+            t.stack(
+                [
+                    F.cross_entropy(train_logits, y_train),
+                    (train_logits.argmax(-1) == y_train).float().mean(),
+                    F.cross_entropy(test_logits, y_test),
+                    (test_logits.argmax(-1) == y_test).float().mean(),
+                ]
+            )
         )
-    return "\n".join(rows)
-if MAIN:
+    table = t.stack(rows).cpu()
+    return {"train_loss": table[:, 0], "train_acc": table[:, 1], "test_loss": table[:, 2], "test_acc": table[:, 3]}
 
-    figure_path = section_dir / "media" / "checkpoint_archaeology_signature_result.png"
-if MAIN:
-    fig = plot_checkpoint_archaeology_signature(signature_result, save_path=figure_path)
-if MAIN:
-    display(Markdown(metrics_table_markdown(signature_result["metrics_table"])))
-if MAIN:
-    assert figure_path.exists() and figure_path.stat().st_size > 20_000
-if MAIN:
-    print(f"Wrote notebook-generated signature figure to {figure_path}")
+
+def run_and_measure(config: TrainConfig, name: str, keep: bool = True) -> Run:
+    """Train, write the checkpoints to disk, **reload them**, and measure the reloaded ones. Nothing is measured on the live model."""
+    start = time.time()
+    saved = train_and_checkpoint(config, device)
+    if device.type == "cuda":
+        t.cuda.synchronize()
+    seconds = time.time() - start
+    path = CHECKPOINT_DIR / f"{name}.pt"
+    utils.save_checkpoints(saved, path)
+    del saved
+    checkpoints = utils.load_checkpoints(path, device)
+    if not keep:
+        path.unlink()
+    steps = t.arange(len(checkpoints["W_E"])) * config.checkpoint_every
+    return Run(config, checkpoints, steps, measure_checkpoints(checkpoints, config), seconds)
 
 # %%
 
 if MAIN:
-    PLAY_SEED = 1
-if MAIN:
-    PLAY_RANDOM_MASK_SEED = 19
-if MAIN:
-    PLAY_THRESHOLD = 0.55
-if MAIN:
+    main_runs = [run_and_measure(TrainConfig(seed=seed), f"main_seed{seed}") for seed in tqdm(PLAN["seeds"], desc="main recipe, 3 seeds")]
+    run0 = main_runs[0]
+    grok_steps = [grokking_step(run.steps, run.history["train_acc"], run.history["test_acc"]) for run in main_runs]
+    fit_steps = [int(run.steps[(run.history["train_acc"] >= PLAN["train_threshold"]).nonzero()[0, 0]]) for run in main_runs]
+    for seed, run, fit, grok in zip(PLAN["seeds"], main_runs, fit_steps, grok_steps):
+        print(f"seed {seed}: train accuracy >= 0.99 at step {fit}, held-out accuracy >= 0.95 at step {grok}, final held-out accuracy {float(run.history['test_acc'][-1]):.3f}   ({run.seconds:.0f} s)")
+    print(f"rule holds in {sum(g is not None for g in grok_steps)} of {len(grok_steps)} seeds (needs {PLAN['min_seeds']})")
+    utils.plot_run(run0.steps, run0.history, grok_steps[0], "seed 0")
 
-    with tempfile.TemporaryDirectory(prefix="arena17_play_") as tmp:
-        play_result = checkpoint_archaeology_signature_result(
-            checkpoint_root=Path(tmp),
-            device="cpu",
-            seed=PLAY_SEED,
-            include_figure=False,
-        )
-if MAIN:
+# %%
 
-    print("final accuracy:", round(play_result["final_accuracy"], 4))
 if MAIN:
-    print("final addition Fourier score:", round(play_result["final_addition_fourier_score"], 4))
+    control_runs = {
+        "weight decay 0": run_and_measure(TrainConfig(weight_decay=0.0), "control_wd0"),
+        "shuffled labels": run_and_measure(TrainConfig(shuffle_labels=True), "control_shuffled"),
+    }
+    for name, run in control_runs.items():
+        grok = grokking_step(run.steps, run.history["train_acc"], run.history["test_acc"])
+        print(f"{name:<16} train accuracy {float(run.history['train_acc'][-1]):.3f}, held-out accuracy {float(run.history['test_acc'][-1]):.3f}, grokking step: {grok}")
+
+# %%
+
+def embedding_fourier_norms(W_E: Float[Tensor, "token d_model"]) -> Float[Tensor, "freq"]:
+    """Norm of the embedding's Fourier component at each frequency 0, 1, ..., p // 2, over the p number tokens (not `=`)."""
+    spectrum = t.fft.rfft(W_E[:-1], dim=0)
+    return spectrum.abs().square().sum(dim=-1).sqrt()
+
+
+def key_frequencies(W_E: Float[Tensor, "token d_model"], k: int) -> Int[Tensor, "k"]:
+    """The `k` non-zero frequencies with the largest embedding norm, largest first."""
+    norms = embedding_fourier_norms(W_E)
+    return norms[1:].topk(k).indices + 1
+
+
 if MAIN:
-    print("mechanism stable from:", play_result["mechanism_stable_from_step"])
+    tests.test_embedding_fourier_norms(embedding_fourier_norms)
+    tests.test_key_frequencies(key_frequencies)
+
+# %%
+
 if MAIN:
-    print("random-label peak accuracy:", round(play_result["random_label_peak_accuracy"], 4))
+    key_freqs = [key_frequencies(run.checkpoints["W_E"][-1], PLAN["n_key_frequencies"]) for run in main_runs]
+    for seed, freqs in zip(PLAN["seeds"], key_freqs):
+        print(f"seed {seed}: key frequencies {sorted(freqs.tolist())}")
+    final_norms = embedding_fourier_norms(main_runs[0].checkpoints["W_E"][-1])
+    print(f"seed 0: the five key frequencies hold {float(final_norms[key_freqs[0]].square().sum() / final_norms[1:].square().sum()):.1%} of the embedding's non-constant power")
+    utils.plot_embedding_norms(final_norms, key_freqs[0], "Seed 0, final checkpoint: Fourier norm of the embedding at each frequency")
+
+# %%
+
+def project_logits(logits: Float[Tensor, "pair p"], mask: Bool[Tensor, "ka kb kc"], p: int, keep: bool) -> Float[Tensor, "pair p"]:
+    """The centred logits restricted to the masked Fourier modes (keep=True), or with those modes removed (keep=False)."""
+    cube = logits.reshape(p, p, p)
+    cube = cube - cube.mean(dim=-1, keepdim=True)
+    on_modes = t.fft.ifftn(t.fft.fftn(cube, dim=(0, 1, 2)) * mask.to(cube.device), dim=(0, 1, 2)).real
+    return (on_modes if keep else cube - on_modes).reshape(p * p, p)
+
+
+def restricted_loss(logits: Float[Tensor, "pair p"], rows: Int[Tensor, "row"], labels: Int[Tensor, "row"], mask: Bool[Tensor, "ka kb kc"], p: int) -> Tensor:
+    """Cross-entropy of the logits when only the masked modes are kept, on the pairs `rows`."""
+    return F.cross_entropy(project_logits(logits, mask, p, keep=True)[rows], labels)
+
+
+def excluded_loss(logits: Float[Tensor, "pair p"], rows: Int[Tensor, "row"], labels: Int[Tensor, "row"], mask: Bool[Tensor, "ka kb kc"], p: int) -> Tensor:
+    """Cross-entropy of the logits when the masked modes are removed, on the pairs `rows`."""
+    return F.cross_entropy(project_logits(logits, mask, p, keep=False)[rows], labels)
+
+
 if MAIN:
-    print("late intervention:")
+    tests.test_project_logits(project_logits, addition_fourier_mask)
+    tests.test_restricted_and_excluded_loss(restricted_loss, excluded_loss, addition_fourier_mask, exact_addition_logits, make_modular_addition_dataset)
+
+# %%
+
+@t.no_grad()
+def progress_measures(run: Run, key_freqs: Int[Tensor, "k"]) -> None:
+    """Add to `run.history`: the restricted and the excluded loss on the training pairs, and the key frequencies' share of the embedding's non-constant power, at every checkpoint."""
+    config = run.config
+    p = config.p
+    pairs, _ = make_modular_addition_dataset(p)
+    tokens = tokens_from_pairs(pairs, p).to(device)
+    _, y_train, _, _ = training_data(config, device)
+    rows = train_test_split(p, config.train_fraction, config.split_seed)[0].to(device)
+    mask = addition_fourier_mask(p, key_freqs.tolist()).to(device)
+    model = GrokNet(p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    restricted, excluded, share = [], [], []
+    for i in range(len(run.steps)):
+        model.load_state_dict({name: tensor[i] for name, tensor in run.checkpoints.items()}, strict=False)
+        logits = model(tokens)
+        restricted.append(restricted_loss(logits, rows, y_train, mask, p))
+        excluded.append(excluded_loss(logits, rows, y_train, mask, p))
+        norms = embedding_fourier_norms(run.checkpoints["W_E"][i])[1:]
+        share.append(norms[key_freqs - 1].square().sum() / norms.square().sum())
+    run.history["restricted_loss"], run.history["excluded_loss"], run.history["key_share"] = (t.stack(x).cpu() for x in (restricted, excluded, share))
+
+# %%
+
 if MAIN:
-    for key, value in play_result["intervention_rows"][-1].items():
-        print(f"  {key}: {value}")
+    for run, freqs in zip(main_runs, key_freqs):
+        progress_measures(run, freqs)
+    for (name, run) in control_runs.items():
+        progress_measures(run, key_frequencies(run.checkpoints["W_E"][-1], PLAN["n_key_frequencies"]))  # each control's own top five, for its own concentration
+    
+    
+    def first_step(run: Run, key: str, above: float | None = None, below: float | None = None, after: int = 0) -> int | None:
+        """The first checkpoint step, from step `after` on, at which the metric is >= `above` or <= `below`."""
+        values = run.history[key]
+        hits = ((values >= above) if above is not None else (values <= below)) & (run.steps >= after)
+        hits = hits.nonzero()
+        return int(run.steps[hits[0, 0]]) if len(hits) else None
+    
+    
+    print(f"{'step at which ...':<62}" + "".join(f"seed {s:<7}" for s in PLAN["seeds"]))
+    for label, spec in (
+        ("restricted loss on training pairs first <= 1.0          ", dict(key="restricted_loss", below=1.0)),
+        ("excluded loss on training pairs first >= 1.0 after the fit", dict(key="excluded_loss", above=1.0, after=200)),
+        ("held-out accuracy first >= 0.5                          ", dict(key="test_acc", above=0.5)),
+        ("held-out accuracy first >= 0.95 (grokking step)         ", dict(key="test_acc", above=0.95)),
+    ):
+        print(f"{label.strip():<62}" + "".join(f"{first_step(run, **spec):<12}" for run in main_runs))
+    utils.plot_signature(run0.steps, [run.history for run in main_runs], {name: run.history for name, run in control_runs.items()}, grok_steps)
+
+# %%
+
+if MAIN:
+    train_fraction = 0.2  # try 0.2 to 0.6; weight_decay and seed are the other knobs
+    try_run = run_and_measure(TrainConfig(train_fraction=train_fraction), "try_it", keep=False)
+    print(
+        f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, "
+        f"held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, "
+        f"final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}"
+    )
+
+# %%
+
+if MAIN:
+    class ConservingCrossEntropy(t.autograd.Function):
+        """Cross-entropy with the gradient p - y, where the winning class's entry is computed as minus the sum of the other classes' entries."""
+    
+        @staticmethod
+        def forward(ctx, logits: Tensor, targets: Tensor) -> Tensor:
+            log_probs = logits.log_softmax(-1)
+            ctx.save_for_backward(log_probs, targets)
+            return -log_probs.gather(-1, targets[:, None]).mean()
+    
+        @staticmethod
+        def backward(ctx, grad_output: Tensor):
+            log_probs, targets = ctx.saved_tensors
+            others = log_probs.exp().scatter(-1, targets[:, None], 0.0)  # p_i for the wrong classes, 0 at the right one
+            grad = others.scatter(-1, targets[:, None], -others.sum(-1, keepdim=True))
+            return grad_output * grad / len(targets), None
+    
+    
+    margin = t.tensor([[20.0, 0.0, 0.0]])  # a very confident, correct prediction
+    target = t.tensor([0])
+    plain = margin.clone().requires_grad_()
+    F.cross_entropy(plain, target).backward()
+    conserving = margin.clone().requires_grad_()
+    ConservingCrossEntropy.apply(conserving, target).backward()
+    reference = margin.double().clone().requires_grad_()
+    F.cross_entropy(reference, target).backward()
+    print(f"float64 reference gradient: {reference.grad.numpy()[0]}")
+    print(f"usual float32 gradient:     {plain.grad.numpy()[0]}   (sums to {float(plain.grad.sum()):.2e}, winning class exactly {float(plain.grad[0, 0])})")
+    print(f"conserving gradient:        {conserving.grad.numpy()[0]}   (sums to {float(conserving.grad.sum()):.2e})")
+
+# %%
+
+if MAIN:
+    _original_cross_entropy = F.cross_entropy
+    try:
+        F.cross_entropy = lambda logits, targets: ConservingCrossEntropy.apply(logits, targets) if logits.requires_grad else _original_cross_entropy(logits, targets)
+        conserving_run = run_and_measure(TrainConfig(), "try_it_conserving", keep=False)  # seed 0, as run0
+    finally:
+        F.cross_entropy = _original_cross_entropy
+    print(f"usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step {grok_steps[0]}, largest held-out loss after step 6000: {float(run0.history['test_loss'][60:].max()):.4f}")
+    print(f"conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step {first_step(conserving_run, 'test_acc', above=0.95)}, largest held-out loss after step 6000: {float(conserving_run.history['test_loss'][60:].max()):.4f}")
+
+# %%
+
+if MAIN:
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",  # e.g. "A < B = C"
+        "Q3": "",  # "a" to "e"
+        "Q4": "",  # "a" to "e"
+        "Q5": "",  # "same", "overlap" or "different"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    quiz = Quiz(
+        {
+            "Q1": Interval("b", points=3),
+            "Q2": Ranking("C < B < A"),
+            "Q3": Interval("e", points=4),
+            "Q4": Interval("c", points=5),
+            "Q5": Word("different", points=2, choices=("same", "overlap", "different")),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    my_weight_decay = 0.6
+    my_run = run_and_measure(TrainConfig(weight_decay=my_weight_decay), "my_weight_decay", keep=False)
+    print(f"weight decay {my_weight_decay}: held-out accuracy >= 0.95 at step {first_step(my_run, 'test_acc', above=0.95)}; final held-out accuracy {float(my_run.history['test_acc'][-1]):.3f}")
+    plt.plot(run0.steps, run0.history["test_acc"], label="weight decay 1.0 (your run)")
+    plt.plot(my_run.steps, my_run.history["test_acc"], label=f"weight decay {my_weight_decay}")
+    plt.xlabel("step")
+    plt.ylabel("held-out accuracy")
+    plt.legend()
+    plt.show()
+
+# %%
+
+if MAIN:
+    def letter(value: float | None, edges: list[float]) -> str:
+        """Which of five intervals a-e a step falls in, for four ascending edges. A run that never gets there (None) falls in e."""
+        return "e" if value is None else "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def quiz_run(name: str, **changes) -> list[int | None]:
+        """Seeds 0 and 1 of the main recipe with `changes`: the step of the first held-out accuracy >= 0.95, for each."""
+        steps = []
+        for seed in (0, 1):
+            run = run_and_measure(TrainConfig(seed=seed, **changes), f"quiz_{name}", keep=False)
+            steps.append(first_step(run, "test_acc", above=0.95))
+            print(f"{name}, seed {seed}: held-out accuracy >= 0.95 at step {steps[-1]}, final held-out accuracy {float(run.history['test_acc'][-1]):.3f}")
+            del run
+        return steps
+    
+    
+    quiz_steps = {"0.3 (your run)": [first_step(main_runs[0], "test_acc", above=0.95), first_step(main_runs[1], "test_acc", above=0.95)]}
+    for fraction in (0.4, 0.5):
+        quiz_steps[f"fraction {fraction}"] = quiz_run(f"fraction{fraction}", train_fraction=fraction)
+    quiz_steps["weight decay 0.3"] = quiz_run("wd0.3", weight_decay=0.3)
+    quiz_steps["p = 59,\nfraction 0.5"] = quiz_run("p59", p=59, train_fraction=0.5)
+    mean_step = lambda name: float(np.mean([PLAN["steps"] if s is None else s for s in quiz_steps[name]]))
+    print("your run, seeds 0 and 1:", quiz_steps["0.3 (your run)"])
+    
+    shared = [len(set(key_freqs[0].tolist()) & set(key_freqs[seed].tolist())) for seed in (1, 2)]
+    relation = lambda n: "same" if n == 5 else "overlap" if n >= 3 else "different"
+    print(f"Q5: seeds 1 and 2 share {shared} of their five key frequencies with seed 0: {[relation(n) for n in shared]}")
+    utils.plot_quiz_runs(quiz_steps, cap=PLAN["steps"], p113_baseline=float(np.mean(quiz_steps["0.3 (your run)"])))
+    
+    # the written key must still be what these runs produce
+    assert letter(mean_step("fraction 0.5"), [300, 1000, 3000, 6000]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    q2_order = Ranking.from_values({"A": mean_step("0.3 (your run)"), "B": mean_step("fraction 0.4"), "C": mean_step("fraction 0.5")}, eps=300)
+    assert q2_order.grade(quiz.questions["Q2"].key_text)[0] == q2_order.out_of, "Q2 key has drifted"
+    assert letter(None if all(s is None for s in quiz_steps["weight decay 0.3"]) else mean_step("weight decay 0.3"), [2000, 5000, 9000, 12000]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+    assert letter(mean_step("p = 59,\nfraction 0.5"), [300, 600, 1500, 3000]) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    assert len({relation(n) for n in shared}) == 1 and relation(shared[0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+    print("The written key matches these runs.")
 
 # %%
