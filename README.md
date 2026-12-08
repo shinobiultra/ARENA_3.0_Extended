@@ -2,7 +2,7 @@
 
 This fork of [ARENA](https://github.com/ARENA-education/ARENA_materials) keeps the original course
 (chapters 0–4) exactly as upstream ships it and adds lessons on modern architectures and
-interpretability methods: sections 0.6 and 1.6, and chapters 5–18. Every extension lesson follows
+interpretability methods: sections 0.6 and 1.6, and chapters 5–19. Every extension lesson follows
 the ARENA pattern: you build the method yourself, test each piece, and finish with a result you can
 see next to controls that should fail. Optional companions to Stanford's
 [Deep Learning Alchemy (CS 312)](https://deep-learning-alchemy.github.io/) are listed in
@@ -51,7 +51,7 @@ A few lessons need more:
 
 | Hardware | What runs |
 | --- | --- |
-| No GPU | 62 lessons fully and 16 more slowly. For the 8 CUDA lessons (5.4, 5.8, 11.1, 13.1, 13.2, 14.1, 14.2, 16.7), read the saved outputs in the solutions notebook or rent a GPU. |
+| No GPU | 63 lessons fully and 16 more slowly. For the 8 CUDA lessons (5.4, 5.8, 11.1, 13.1, 13.2, 14.1, 14.2, 16.7), read the saved outputs in the solutions notebook or rent a GPU. |
 | 8 GB GPU | Every lesson except 11.1 |
 | 16 GB GPU or more | Every lesson (11.1 peaks at 13.6 GiB) |
 
@@ -74,6 +74,7 @@ A few lessons need more:
 | [16](chapter16_shapley_attribution_baselines/instructions/pages) | Shapley attribution baselines |
 | [17](chapter17_training_dynamics/instructions/pages) | Training dynamics |
 | [18](chapter18_intrinsic_interpretability/instructions/pages) | Intrinsic interpretability |
+| [19](chapter19_platonic_representation_hypothesis/instructions/pages) | The Platonic Representation Hypothesis |
 
 ---
 
