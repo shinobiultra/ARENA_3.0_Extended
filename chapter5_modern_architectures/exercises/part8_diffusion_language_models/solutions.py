@@ -1708,29 +1708,3 @@ if MAIN:
         (output_dir / "completed_text_study.json.gz").write_bytes(gzip.compress(json.dumps(completed_text_study).encode(),mtime=0))
 
 # %%
-
-if MAIN:
-    proof = json.loads((section_dir / "artifacts" / "diffusiongemma_vllm_probe.json").read_text())
-
-if MAIN:
-    proof_table = pd.DataFrame([
-        {"field": "model revision", "value": Path(proof["model"]).name},
-        {"field": "runtime", "value": f"vLLM {proof['vllm_version']} / torch {proof['torch_version']} / CUDA {proof['torch_cuda_version']}"},
-        {"field": "GPU", "value": proof["gpu_name"]},
-        {"field": "load time", "value": f"{proof['load_seconds']:.2f} s"},
-        {"field": "generation time", "value": f"{proof['generate_seconds']:.2f} s"},
-    ])
-
-if MAIN:
-    display(proof_table)
-
-if MAIN:
-    print("Prompt:", proof["prompt"])
-
-if MAIN:
-    print("Output:", proof["output"])
-
-if MAIN:
-    assert proof["output"].strip() and proof["cuda_available"]
-
-# %%

@@ -150,7 +150,7 @@ chapters:
         description: "Implement discrete text diffusion, autoregressive baselines and samplers; inspect the complete retained TinyStories study, development-selected checkpoints, shuffled supervision controls and weak-generation results."
         sources: [chapter5_modern_architectures/exercises/part5_diffusion_language_models, arena_ext/diffusion_lm.py]
         requirements: [modern.diffusion_language_model, modern.diffusiongemma_inference, modern.diffusiongemma_time_mechanisms]
-        prerequisites: ["1.1"]
+        prerequisites: ["1.1", "0.3"]
         brief: >
           Masked discrete diffusion (MDLM / LLaDA-style): noising schedule, denoiser, remasking samplers. Train a small
           one on a toy task then on TinyStories, watch denoising trajectories, measure commitment time per token, and
