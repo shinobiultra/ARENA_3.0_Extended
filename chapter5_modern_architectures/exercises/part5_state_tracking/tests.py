@@ -1,8 +1,7 @@
-"""Original seven immediate learner tests plus an independent scalar recurrence oracle.
+"""Tests for 5.5 State Tracking in SSMs and Transformers.
 
-The exact historical test bodies are retained. Only canonical lazy solution routing
-and the local scalar generator reference replace prototype-library plumbing.
-The optional training test is never run by migration verification.
+Each `test_x(x)` takes your implementation; the bracket generator is checked against an
+independent scalar reference that enumerates the same random action tape.
 """
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -198,3 +197,67 @@ def test_find_confident_errors_orders_real_mistakes(
         f"got {records[0]['confidence']:.3f} then {records[1]['confidence']:.3f}."
     )
     print("All tests in `test_find_confident_errors_orders_real_mistakes` passed!")
+
+
+def test_generate_parity_task(generate_parity_task: Callable | None = None):
+    solutions = _solutions()
+    generate_parity_task = generate_parity_task or solutions.generate_parity_task
+    batch = generate_parity_task(batch=16, seq_len=24, seed=3)
+    assert batch.tokens.shape == batch.states.shape == (16, 24)
+    assert set(batch.tokens.unique().tolist()) <= {0, 1}, "tokens should be bits"
+    expected = batch.tokens.cumsum(dim=-1) % 2
+    assert t.equal(batch.states, expected), (
+        "states[:, i] should be the parity of the 1s in tokens[:, : i + 1] (inclusive of position i)"
+    )
+    again = generate_parity_task(batch=16, seq_len=24, seed=3)
+    assert t.equal(batch.tokens, again.tokens), "the same seed should give the same tokens"
+    print("All tests in `test_generate_parity_task` passed!")
+
+
+def test_negative_eigenvalue_discretization(negative_eigenvalue_discretization: Callable | None = None):
+    from part5_state_tracking.mamba_backbone import discretize_selective_scan, selective_scan_recurrent
+
+    solutions = _solutions()
+    negative_eigenvalue_discretization = (
+        negative_eigenvalue_discretization or solutions.negative_eigenvalue_discretization
+    )
+    t.manual_seed(0)
+    u = t.randn(2, 5, 3)
+    delta = t.rand(2, 5, 3) + 0.1
+    A_log = t.randn(3, 4)
+    B = t.randn(2, 5, 4)
+    a, b = discretize_selective_scan(u, delta, A_log, B)
+    a_neg, b_neg = negative_eigenvalue_discretization(u, delta, A_log, B)
+    t.testing.assert_close(a_neg, 2 * a - 1, msg="the new transition should be 2 * a_bar - 1")
+    t.testing.assert_close(b_neg, b, msg="only the transition changes; the input term b stays the same")
+    assert a_neg.min() > -1 and a_neg.max() < 1, "the new transition should lie in (-1, 1)"
+    # A hand state: a huge delta makes a_bar ~ 0, so the transition is ~ -1 and the state flips sign.
+    big_delta = t.full((1, 6, 1), 50.0)
+    flips = selective_scan_recurrent(
+        t.zeros(1, 6, 1), big_delta, t.zeros(1, 1), t.zeros(1, 6, 1), t.ones(1, 6, 1),
+        initial_state=t.ones(1, 1, 1), discretize=negative_eigenvalue_discretization,
+    )
+    t.testing.assert_close(
+        flips[0, :, 0], t.tensor([-1.0, 1.0, -1.0, 1.0, -1.0, 1.0]),
+        msg="with a transition of -1 the state should flip sign at every step",
+    )
+    print("All tests in `test_negative_eigenvalue_discretization` passed!")
+
+
+def test_tiny_transformer_classifier(TinyTransformerClassifier: type | None = None):
+    solutions = _solutions()
+    TinyTransformerClassifier = TinyTransformerClassifier or solutions.TinyTransformerClassifier
+    t.manual_seed(0)
+    model = TinyTransformerClassifier(num_states=3).eval()
+    tokens = t.randint(0, 2, (4, 20))
+    logits = model(tokens)
+    assert logits.shape == (4, 20, 3), f"expected (4, 20, 3), got {tuple(logits.shape)}"
+    changed = tokens.clone()
+    changed[:, 12:] = 1 - changed[:, 12:]
+    t.testing.assert_close(
+        model(changed)[:, :12], logits[:, :12],
+        msg="the model must be causal: changing tokens from position 12 on cannot change earlier logits",
+    )
+    longer = model(t.randint(0, 2, (2, 300)))
+    assert longer.shape == (2, 300, 3), "the model must run on sequences longer than it was trained on"
+    print("All tests in `test_tiny_transformer_classifier` passed!")

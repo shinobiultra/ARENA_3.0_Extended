@@ -51,3 +51,64 @@ def test_untrained_cached_forward_primitive(primitives):
 def test_untrained_matched_transplant_primitive(primitives):
     tests=importlib.import_module(MODULE+'.tests')
     tests.test_state_transplant_matches_donor_dynamics(primitives.run_state_transplant,primitives.make_matched_state_pair)
+
+
+# The parity, negative-eigenvalue and Transformer tests must reject a deliberately wrong variant of each method.
+
+def _learner_tests():
+    import sys
+    from pathlib import Path
+    exercises = Path(__file__).resolve().parents[1] / "chapter5_modern_architectures" / "exercises"
+    if str(exercises) not in sys.path:
+        sys.path.append(str(exercises))
+    from chapter5_modern_architectures.exercises.part5_state_tracking import tests
+    return tests
+
+
+def test_parity_test_accepts_solution_and_rejects_exclusive_prefix(primitives):
+    import torch as t
+    tests = _learner_tests()
+    tests.test_generate_parity_task(primitives.generate_parity_task)
+
+    def exclusive(batch, seq_len, *, seed=0):
+        right = primitives.generate_parity_task(batch, seq_len, seed=seed)
+        shifted = t.nn.functional.pad(right.tokens[:, :-1], (1, 0)).cumsum(-1) % 2
+        return primitives.StateTrackingBatch(tokens=right.tokens, states=shifted, task="parity", vocab=right.vocab)
+
+    with pytest.raises(AssertionError):
+        tests.test_generate_parity_task(exclusive)
+
+
+@pytest.mark.parametrize("wrong", ["unchanged", "negated"])
+def test_negative_eigenvalue_test_rejects_wrong_transitions(primitives, wrong):
+    from part5_state_tracking.mamba_backbone import discretize_selective_scan
+    tests = _learner_tests()
+    tests.test_negative_eigenvalue_discretization(primitives.negative_eigenvalue_discretization)
+
+    def variant(u, delta, A_log, B):
+        a, b = discretize_selective_scan(u, delta, A_log, B)
+        return (a, b) if wrong == "unchanged" else (-a, b)
+
+    with pytest.raises(AssertionError):
+        tests.test_negative_eigenvalue_discretization(variant)
+
+
+def test_transformer_test_rejects_a_model_that_sees_the_future(primitives):
+    import torch as t
+    tests = _learner_tests()
+    tests.test_tiny_transformer_classifier(primitives.TinyTransformerClassifier)
+
+    class Bidirectional(primitives.TinyTransformerClassifier):
+        def forward(self, input_ids):
+            hidden = self.embed(input_ids) + self.positions(input_ids.shape[1])
+            return self.head(self.encoder(hidden))
+
+    with pytest.raises(AssertionError):
+        tests.test_tiny_transformer_classifier(Bidirectional)
+
+
+def test_negative_eigenvalue_mamba_flips_a_hand_state(primitives):
+    import torch as t
+    model = primitives.allow_negative_eigenvalues(primitives.TinyMambaStateClassifier(num_states=2))
+    block = model.backbone.layers[0]
+    assert block.discretize is primitives.negative_eigenvalue_discretization

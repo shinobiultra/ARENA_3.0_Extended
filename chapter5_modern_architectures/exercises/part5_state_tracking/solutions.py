@@ -25,10 +25,10 @@ if str(exercises_dir) not in sys.path:
     sys.path.append(str(exercises_dir))
 
 import part5_state_tracking.tests as tests
-from part5_state_tracking.mamba_backbone import MambaConfig, TinyMambaModel
+from part5_state_tracking.mamba_backbone import MambaConfig, TinyMambaModel, discretize_selective_scan
 
-if MAIN:
-    t.set_num_threads(min(4, t.get_num_threads()))
+# The models here are tiny, so a few CPU threads are faster than many.
+t.set_num_threads(min(4, t.get_num_threads()))
 SAVE_FIGURES = True
 
 
@@ -45,7 +45,7 @@ def generate_bracket_depth_task(
     batch: int,
     seq_len: int,
     *,
-    max_depth: int = 4,
+    max_depth: int = 3,
     seed: int = 0,
 ) -> StateTrackingBatch:
     """Generate bracket actions labelled by the bounded nonnegative stack depth."""
@@ -214,11 +214,11 @@ if MAIN:
 
 
 @t.inference_mode()
-def evaluate_tracker(model, *, seq_len: int, seed: int, batch_size: int = 128):
+def evaluate_tracker(model, *, seq_len: int, seed: int, batch_size: int = 128, max_depth: int = 3):
     batch = generate_bracket_depth_task(
         batch=batch_size,
         seq_len=seq_len,
-        max_depth=3,
+        max_depth=max_depth,
         seed=seed,
     )
     logits = model(batch.tokens)
@@ -272,6 +272,211 @@ if MAIN:
 if MAIN:
     fig.tight_layout()
 if MAIN:
+    plt.show()
+
+# %%
+
+def generate_parity_task(batch: int, seq_len: int, *, seed: int = 0) -> StateTrackingBatch:
+    """Random bits labelled by the parity of the 1s seen so far (inclusive)."""
+    generator = t.Generator().manual_seed(seed)
+    tokens = t.randint(0, 2, (batch, seq_len), generator=generator)
+    states = tokens.cumsum(dim=-1) % 2
+    return StateTrackingBatch(tokens=tokens, states=states, task="parity", vocab={0: "0", 1: "1"})
+
+
+if MAIN:
+    tests.test_generate_parity_task(generate_parity_task)
+    example = generate_parity_task(batch=1, seq_len=12, seed=0)
+    print("bits:  ", " ".join(map(str, example.tokens[0].tolist())))
+    print("parity:", " ".join(map(str, example.states[0].tolist())))
+
+# %%
+
+def negative_eigenvalue_discretization(u, delta, A_log, B) -> tuple[t.Tensor, t.Tensor]:
+    """Like discretize_selective_scan, but with the transition rescaled from (0, 1) to (-1, 1)."""
+    a_bar, b_bar = discretize_selective_scan(u, delta, A_log, B)
+    return 2 * a_bar - 1, b_bar
+
+
+def allow_negative_eigenvalues(model: TinyMambaStateClassifier) -> TinyMambaStateClassifier:
+    """Install negative_eigenvalue_discretization on every block, and return the model."""
+    for block in model.backbone.layers:
+        block.discretize = negative_eigenvalue_discretization
+    return model
+
+
+if MAIN:
+    tests.test_negative_eigenvalue_discretization(negative_eigenvalue_discretization)
+
+# %%
+
+class TinyTransformerClassifier(nn.Module):
+    """Two-layer causal Transformer with sinusoidal positions and one state prediction per token."""
+
+    def __init__(self, num_states: int, d_model: int = 24, num_layers: int = 2, num_heads: int = 4, d_mlp: int = 48):
+        super().__init__()
+        self.d_model = d_model
+        self.embed = nn.Embedding(2, d_model)
+        layer = nn.TransformerEncoderLayer(
+            d_model, num_heads, d_mlp, dropout=0.0, batch_first=True, norm_first=True
+        )
+        self.encoder = nn.TransformerEncoder(layer, num_layers, enable_nested_tensor=False)
+        self.head = nn.Linear(d_model, num_states)
+
+    def positions(self, seq_len: int) -> t.Tensor:
+        position = t.arange(seq_len, dtype=t.float32)[:, None]
+        index = t.arange(0, self.d_model, 2, dtype=t.float32)
+        angle = position / 10000 ** (index / self.d_model)
+        encoding = t.zeros(seq_len, self.d_model)
+        encoding[:, 0::2] = t.sin(angle)
+        encoding[:, 1::2] = t.cos(angle)
+        return encoding
+
+    def forward(self, input_ids: t.Tensor) -> t.Tensor:
+        seq_len = input_ids.shape[1]
+        hidden = self.embed(input_ids) + self.positions(seq_len).to(input_ids.device)
+        mask = nn.Transformer.generate_square_subsequent_mask(seq_len, device=input_ids.device)
+        return self.head(self.encoder(hidden, mask=mask, is_causal=True))
+
+
+if MAIN:
+    tests.test_tiny_transformer_classifier(TinyTransformerClassifier)
+    for name, candidate in [
+        ("Mamba", TinyMambaStateClassifier(num_states=2)),
+        ("Transformer", TinyTransformerClassifier(num_states=2)),
+    ]:
+        print(f"{name:<12} {sum(p.numel() for p in candidate.parameters()):,} parameters")
+
+# %%
+
+TASKS = {
+    "bracket depth": (lambda batch, seq_len, seed: generate_bracket_depth_task(batch, seq_len, max_depth=3, seed=seed), 4),
+    "parity": (lambda batch, seq_len, seed: generate_parity_task(batch, seq_len, seed=seed), 2),
+}
+MODEL_KINDS = ["Mamba", "Mamba, negative eigenvalues", "Transformer"]
+TEST_LENGTHS = (16, 32, 64, 128)
+SWEEP_SEEDS = (0, 1, 2)
+
+
+def build_model(kind: str, num_states: int, seed: int) -> nn.Module:
+    t.manual_seed(seed)
+    if kind == "Transformer":
+        return TinyTransformerClassifier(num_states)
+    model = TinyMambaStateClassifier(num_states)
+    return allow_negative_eigenvalues(model) if kind == "Mamba, negative eigenvalues" else model
+
+
+def train_on_task(model, make_batch, *, steps=300, batch_size=64, seq_len=16, seed=0, shuffle_labels=False):
+    """Section 2's training loop for any model and task; returns the model in eval mode."""
+    optimizer = t.optim.AdamW(model.parameters(), lr=3e-3, weight_decay=1e-3)
+    shuffler = t.Generator().manual_seed(seed + 12345)
+    model.train()
+    for step in range(steps):
+        batch = make_batch(batch_size, seq_len, seed * 100_000 + step)
+        labels = batch.states
+        if shuffle_labels:
+            labels = labels.flatten()[t.randperm(labels.numel(), generator=shuffler)].view_as(labels)
+        loss = F.cross_entropy(model(batch.tokens).flatten(0, 1), labels.flatten())
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+    return model.eval()
+
+
+@t.inference_mode()
+def accuracy_at_length(model, make_batch, seq_len: int, *, seed: int = 999, batch_size: int = 256) -> float:
+    batch = make_batch(batch_size, seq_len, seed)
+    return model(batch.tokens).argmax(dim=-1).eq(batch.states).float().mean().item()
+
+
+@t.inference_mode()
+def majority_at_length(make_batch, seq_len: int, *, seed: int = 999, batch_size: int = 256) -> float:
+    states = make_batch(batch_size, seq_len, seed).states
+    return t.bincount(states.flatten()).max().item() / states.numel()
+
+
+def length_sweep(task: str, lengths=TEST_LENGTHS, seeds=SWEEP_SEEDS):
+    """Train every model kind on `task` at length 16 for each seed; return accuracies, models and controls."""
+    make_batch, num_states = TASKS[task]
+    accuracy = {kind: t.zeros(len(seeds), len(lengths)) for kind in MODEL_KINDS}
+    models = {kind: [] for kind in MODEL_KINDS}
+    for kind in MODEL_KINDS:
+        for row, seed in enumerate(seeds):
+            model = train_on_task(build_model(kind, num_states, seed), make_batch, seed=seed)
+            models[kind].append(model)
+            accuracy[kind][row] = t.tensor([accuracy_at_length(model, make_batch, n) for n in lengths])
+    shuffled = train_on_task(
+        build_model("Mamba, negative eigenvalues", num_states, 0), make_batch, seed=0, shuffle_labels=True
+    )
+    controls = {
+        "majority class": [majority_at_length(make_batch, n) for n in lengths],
+        "shuffled labels": [accuracy_at_length(shuffled, make_batch, n) for n in lengths],
+    }
+    return accuracy, models, controls
+
+# %%
+
+if MAIN:
+    sweep = {task: length_sweep(task) for task in TASKS}
+    for task, (accuracy, _, controls) in sweep.items():
+        print(f"\n{task}: token accuracy, mean (min to max) over seeds {SWEEP_SEEDS}")
+        print(f"{'':<30}" + "".join(f"{n:>20}" for n in TEST_LENGTHS))
+        for kind in MODEL_KINDS:
+            cells = [
+                f"{acc.mean():.3f} ({acc.min():.3f}-{acc.max():.3f})" for acc in accuracy[kind].T
+            ]
+            print(f"{kind:<30}" + "".join(f"{c:>20}" for c in cells))
+        for name, values in controls.items():
+            print(f"{name:<30}" + "".join(f"{v:>20.3f}" for v in values))
+
+# %%
+
+if MAIN:
+    colors = {"Mamba": "#176b87", "Mamba, negative eigenvalues": "#d1495b", "Transformer": "#e9a03b"}
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2), sharey=True)
+    for ax, (task, (accuracy, _, controls)) in zip(axes, sweep.items()):
+        for kind in MODEL_KINDS:
+            mean = accuracy[kind].mean(dim=0)
+            ax.plot(TEST_LENGTHS, mean, marker="o", color=colors[kind], label=kind)
+            ax.fill_between(
+                TEST_LENGTHS, accuracy[kind].min(dim=0).values, accuracy[kind].max(dim=0).values,
+                color=colors[kind], alpha=0.18,
+            )
+        ax.plot(TEST_LENGTHS, controls["majority class"], color="#555555", linestyle="--", label="majority class")
+        ax.plot(TEST_LENGTHS, controls["shuffled labels"], color="#555555", linestyle=":", marker="x", label="shuffled labels")
+        ax.axvline(16, color="#999999", linewidth=0.8)
+        ax.set(xscale="log", xticks=TEST_LENGTHS, xticklabels=[str(n) for n in TEST_LENGTHS],
+               title=f"{task}", xlabel="test length (trained at 16)", ylim=(0.2, 1.03))
+        ax.grid(alpha=0.2)
+    axes[0].set_ylabel("token accuracy (mean over 3 seeds, band = range)")
+    axes[1].legend(frameon=False, fontsize=8, loc="lower left")
+    fig.suptitle("Which models track state beyond their training length?")
+    fig.tight_layout()
+    if SAVE_FIGURES:
+        fig.savefig(assets_dir / "mamba_state_tracking_signature.png", dpi=150, bbox_inches="tight")
+    plt.show()
+
+# %%
+
+# Change these values and rerun this cell.
+if MAIN:
+    PLAY_SEQ_LEN = 24
+    PLAY_SEED = 3100
+    play_batch, play_logits, play_accuracy, play_late, play_position_accuracy = evaluate_tracker(
+        model, seq_len=PLAY_SEQ_LEN, seed=PLAY_SEED
+    )
+    below = (play_position_accuracy < 0.8).nonzero(as_tuple=False).flatten()
+    first_below = None if below.numel() == 0 else int(below[0])
+    print(f"length {PLAY_SEQ_LEN} accuracy: {play_accuracy:.3f}")
+    print(f"final-8 accuracy: {play_late:.3f}")
+    print(f"first position below 0.8: {first_below}")
+    plt.figure(figsize=(9, 2.8))
+    plt.plot(play_position_accuracy, color="#176b87")
+    plt.axhline(0.8, color="#d1495b", linestyle="--")
+    plt.ylim(0, 1.03)
+    plt.xlabel("position")
+    plt.ylabel("accuracy")
+    plt.title("Where does length generalization weaken?")
     plt.show()
 
 # %%
@@ -587,141 +792,147 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
-
-if MAIN:
-    ax = axes[0, 0]
-if MAIN:
-    positions = t.arange(cold_open.tokens.shape[1])
-if MAIN:
-    ax.step(positions, cold_open.states[0], where="mid", color="#176b87", linewidth=2.2)
-if MAIN:
-    open_mask = cold_open.tokens[0].bool()
-if MAIN:
-    ax.scatter(
-        positions[open_mask], cold_open.states[0, open_mask],
-        color="#d1495b", edgecolor="white", linewidth=0.6, label="(",
-    )
-if MAIN:
-    ax.scatter(
-        positions[~open_mask], cold_open.states[0, ~open_mask],
-        color="#3f51b5", edgecolor="white", linewidth=0.6, label=")",
-    )
-if MAIN:
-    ax.set(title="A. Exact latent trajectory", xlabel="position", ylabel="depth")
-if MAIN:
-    ax.set_yticks(range(4))
-if MAIN:
-    ax.legend(title="action", frameon=False, ncol=2)
-
-if MAIN:
-    ax = axes[0, 1]
-if MAIN:
-    model_names = ["ID\n16", "OOD\n32", "OOD\nlast 8", "majority\ncontrol"]
-if MAIN:
-    model_values = [id_accuracy, ood_accuracy, ood_late_accuracy, majority_baseline]
-if MAIN:
-    bars = ax.bar(model_names, model_values, color=["#176b87", "#3a86a8", "#65a9bd", "#777777"])
-if MAIN:
-    ax.bar_label(bars, fmt="%.3f", padding=3)
-if MAIN:
-    ax.set(title="B. Model generalization", ylabel="token accuracy", ylim=(0, 1.08))
-
-if MAIN:
-    ax = axes[1, 0]
-if MAIN:
-    probe_names = ["held-out\nID", "OOD\nall", "OOD\nlate", "shuffled\nlabels"]
-if MAIN:
-    probe_values = [
-        probe_metrics["heldout_id"],
-        probe_metrics["ood_all"],
-        probe_metrics["ood_late"],
-        probe_metrics["shuffled_ood"],
-    ]
-if MAIN:
-    bars = ax.bar(probe_names, probe_values, color=["#2a9d8f", "#58aa92", "#8ab89b", "#d1495b"])
-if MAIN:
-    ax.bar_label(bars, fmt="%.3f", padding=3)
-if MAIN:
-    ax.set(title="C. SSM-state probe and control", ylabel="depth accuracy", ylim=(0, 1.08))
-
-if MAIN:
-    donor_truth = transplant["donor_states"][0]
-if MAIN:
-    source_predictions = transplant["source_logits"].argmax(dim=-1)[0]
-if MAIN:
-    patched_predictions = transplant["patched_logits"].argmax(dim=-1)[0]
-if MAIN:
-    random_predictions = transplant["random_logits"].argmax(dim=-1)[0]
-if MAIN:
-    trajectory_matrix = t.stack(
-        [donor_truth, source_predictions, patched_predictions, random_predictions]
-    )
-if MAIN:
-    ax = axes[1, 1]
-if MAIN:
-    image = ax.imshow(trajectory_matrix, aspect="auto", cmap="viridis", vmin=0, vmax=3)
-if MAIN:
-    ax.set(
-        title="D. Future depth after cache edit",
-        xlabel="steps after intervention",
-        yticks=range(4),
-        yticklabels=["exact donor", "source", "targeted", "random"],
-    )
-if MAIN:
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.2), gridspec_kw={"width_ratios": [1, 2]})
+    names = ["source\n(no edit)", "exact\ntransplant", "random edit\n(same norm)"]
+    values = [transplant["source_match"], transplant["patched_match"], transplant["random_match"]]
+    bars = axes[0].bar(names, values, color=["#777777", "#176b87", "#d1495b"])
+    axes[0].bar_label(bars, fmt="%.3f", padding=3)
+    axes[0].set(title="Future matches the donor's depth", ylabel="fraction of the 8 future tokens", ylim=(0, 1.15))
+    trajectory_matrix = t.stack([
+        transplant["donor_states"][0],
+        transplant["source_logits"].argmax(dim=-1)[0],
+        transplant["patched_logits"].argmax(dim=-1)[0],
+        transplant["random_logits"].argmax(dim=-1)[0],
+    ])
+    image = axes[1].imshow(trajectory_matrix, aspect="auto", cmap="viridis", vmin=0, vmax=3)
+    axes[1].set(title="Predicted depth after the edit", xlabel="steps after the edit",
+                yticks=range(4), yticklabels=["donor (truth)", "source", "exact transplant", "random edit"])
     for row in range(trajectory_matrix.shape[0]):
         for col in range(trajectory_matrix.shape[1]):
-            ax.text(col, row, int(trajectory_matrix[row, col]), ha="center", va="center", color="white")
-if MAIN:
-    fig.colorbar(image, ax=ax, label="predicted depth", ticks=range(4), shrink=0.8)
-
-if MAIN:
-    if SAVE_FIGURES:
-        fig.savefig(assets_dir / "mamba_state_tracking_signature.png", dpi=180, bbox_inches="tight")
-if MAIN:
+            axes[1].text(col, row, int(trajectory_matrix[row, col]), ha="center", va="center", color="white")
+    fig.colorbar(image, ax=axes[1], ticks=range(4), shrink=0.8)
+    fig.tight_layout()
     plt.show()
 
 # %%
 
-# Change these values and rerun this cell.
 if MAIN:
-    PLAY_SEQ_LEN = 48
-if MAIN:
-    PLAY_SEED = 3100
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking, Word
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",  # a ranking such as "TRANSFORMER < MAMBA = NEGATIVE"
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",  # "yes" or "no"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
 
 if MAIN:
-    play_batch, play_logits, play_accuracy, play_late, play_position_accuracy = evaluate_tracker(
-        model,
-        seq_len=PLAY_SEQ_LEN,
-        seed=PLAY_SEED,
-    )
-if MAIN:
-    below = (play_position_accuracy < 0.8).nonzero(as_tuple=False).flatten()
-if MAIN:
-    first_below = None if below.numel() == 0 else int(below[0])
-if MAIN:
-    print(f"length {PLAY_SEQ_LEN} accuracy: {play_accuracy:.3f}")
-if MAIN:
-    print(f"final-8 accuracy: {play_late:.3f}")
-if MAIN:
-    print(f"first position below 0.8: {first_below}")
+    quiz = Quiz({
+        "Q1": Interval("d", points=3),
+        "Q2": Ranking("MAMBA = TRANSFORMER < NEGATIVE"),
+        "Q3": Interval("e", points=4),
+        "Q4": Interval("c", points=4),
+        "Q5": Word("no", points=3, choices=("yes", "no")),
+    })
+    quiz.score(my_answers)
+
+# %%
 
 if MAIN:
-    plt.figure(figsize=(9, 2.8))
+    key_runs = {}
+    # Q1: the Section 2 model at length 48
+    key_runs["Q1"] = [evaluate_tracker(model, seq_len=48, seed=s)[2] for s in (1, 2, 3)]
+    # Q2: the sweep's parity models at length 256
+    parity_make_batch = TASKS["parity"][0]
+    parity_models = sweep["parity"][1]
+    q2_names = {"MAMBA": "Mamba", "NEGATIVE": "Mamba, negative eigenvalues", "TRANSFORMER": "Transformer"}
+    key_runs["Q2"] = {
+        name: [accuracy_at_length(m, parity_make_batch, 256) for m in parity_models[kind]]
+        for name, kind in q2_names.items()
+    }
+    # Q3: max_depth 4
+    q3 = []
+    for s in (0, 1, 2):
+        deep_model, _ = train_state_tracker_cpu(steps=160, batch_size=64, seq_len=16, max_depth=4, seed=s)
+        q3.append(evaluate_tracker(deep_model, seq_len=16, seed=1000, max_depth=4)[2])
+    key_runs["Q3"] = q3
+    # Q4: probe trained on length-32 states, scored on the late half of the held-out length-32 batch
+    q4 = []
+    for s in (4000, 4003, 4004):
+        long_batch = generate_bracket_depth_task(96, 32, max_depth=3, seed=s)
+        _, long_states = collect_recurrent_states(model, long_batch.tokens)
+        long_probe = fit_state_probe(long_states, long_batch.states)
+        q4.append(state_probe_accuracy(probe_ood_states, probe_ood_batch.states, long_probe, late_mask))
+    key_runs["Q4"] = q4
+    # Q5: count modulo 3 with the negative-eigenvalue Mamba
+    Q5_LENGTH = 64
+
+    def generate_mod3_task(batch, seq_len, seed):
+        bits = generate_parity_task(batch, seq_len, seed=seed).tokens
+        return StateTrackingBatch(tokens=bits, states=bits.cumsum(dim=-1) % 3, task="mod3", vocab={0: "0", 1: "1"})
+
+    key_runs["Q5"] = [
+        accuracy_at_length(
+            train_on_task(build_model("Mamba, negative eigenvalues", 3, s), generate_mod3_task, seed=s),
+            generate_mod3_task, Q5_LENGTH,
+        )
+        for s in (0, 1, 2)
+    ]
+    for question, values in key_runs.items():
+        if isinstance(values, dict):
+            print(question, {k: [round(v, 3) for v in vs] for k, vs in values.items()})
+        else:
+            print(question, [round(v, 3) for v in values], f"mean {sum(values) / len(values):.3f}")
+
 if MAIN:
-    plt.plot(play_position_accuracy, color="#176b87")
-if MAIN:
-    plt.axhline(0.8, color="#d1495b", linestyle="--")
-if MAIN:
-    plt.ylim(0, 1.03)
-if MAIN:
-    plt.xlabel("position")
-if MAIN:
-    plt.ylabel("accuracy")
-if MAIN:
-    plt.title("Play: where does length generalization weaken?")
-if MAIN:
+    def interval_letter(value, edges):
+        return "abcde"[sum(value >= edge for edge in edges)]
+
+    def mean(values):
+        return sum(values) / len(values)
+
+    QUIZ_EDGES = {"Q1": (0.60, 0.80, 0.88, 0.94), "Q3": (0.70, 0.85, 0.92, 0.96), "Q4": (0.60, 0.72, 0.90, 0.95)}
+    measured_key = {question: interval_letter(mean(key_runs[question]), edges) for question, edges in QUIZ_EDGES.items()}
+    measured_key["Q2"] = Ranking.from_values({k: mean(v) for k, v in key_runs["Q2"].items()}, eps=0.05).key_text
+    measured_key["Q5"] = "yes" if min(key_runs["Q5"]) > 0.8 else "no"
+    print("measured key:", measured_key)
+
+    fig, axes = plt.subplots(1, 5, figsize=(16, 3.2))
+    for ax, question in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+        if question == "Q2":
+            for x, (name, values) in enumerate(key_runs["Q2"].items()):
+                ax.scatter([x] * len(values), values, color="#176b87")
+            ax.set_xticks(range(3), list(key_runs["Q2"]), fontsize=7)
+        else:
+            ax.scatter(range(len(key_runs[question])), key_runs[question], color="#176b87")
+            ax.set_xticks([])
+        if question in QUIZ_EDGES:
+            edges = (0.0, *QUIZ_EDGES[question], 1.0)
+            for k in range(5):
+                shade = 0.35 if "abcde"[k] == measured_key[question] else 0.08
+                ax.axhspan(edges[k], edges[k + 1], color="#d1495b", alpha=shade)
+        if question == "Q5":
+            ax.axhline(0.8, color="#d1495b", linestyle="--")
+        ax.set(title=question, ylim=(0.3, 1.02))
+    fig.tight_layout()
     plt.show()
+
+    for question, written in quiz.questions.items():
+        points, _ = written.grade(measured_key[question])
+        assert points == written.out_of, f"{question}: the key says {written.key_text}, the runs say {measured_key[question]}"
+    print("The written key matches the key runs.")
 
 # %%
 

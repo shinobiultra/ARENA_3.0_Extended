@@ -12,11 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Exact states and learned behavior', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Decode the recurrent cache', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Controlled state transplantation', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Read the signature and play', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Three models, two tasks', 'icon': '1-circle-fill', 'subtitle': '(45%)'},
+    {'title': 'Decode the recurrent cache', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Transplant the state', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'
