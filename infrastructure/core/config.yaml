@@ -1706,8 +1706,8 @@ chapters:
       exercise_dir: part1_concept_bottlenecks_backpacks_iit
       page_file: 01_[18.1]_Concept_Bottlenecks_Backpacks_and_Interchange_Intervention_Training.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-12.png
-      streamlit_description: Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending.
-      streamlit_description_short: Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending
+      streamlit_description: Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control.
+      streamlit_description_short: Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control
     - id: 2_sparse_modular_kans
       number: '18.2'
       title: Sparse and Modular Training, KANs and Sparse Trees

@@ -1013,7 +1013,7 @@ chapters:
       - number: "18.1"
         title: Concept Bottlenecks, Backpacks and Interchange Intervention Training
         dir: part1_concept_bottlenecks_backpacks_iit
-        description: "Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending."
+        description: "Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control."
         sources: []
         requirements: [intrinsic.concept_bottleneck_models, intrinsic.backpack_language_models, intrinsic.interchange_intervention_training]
         prerequisites: ["1.2"]
