@@ -409,7 +409,11 @@ if MAIN:
 if MAIN:
     train_fraction = 0.2  # try 0.2 to 0.6; weight_decay and seed are the other knobs
     try_run = run_and_measure(TrainConfig(train_fraction=train_fraction), "try_it", keep=False)
-    print(f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}")
+    print(
+        f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, "
+        f"held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, "
+        f"final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}"
+    )
 
 # %%
 

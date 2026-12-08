@@ -47,7 +47,7 @@ Train a one-layer transformer to add two numbers modulo 113, but show it only 30
 Then, with nothing changed in the data or the optimiser, its held-out accuracy jumps to 100%: at step 4,800 for seed 0, 5,800 for seed 1 and 8,000 for seed 2. This is **grokking** (Power et al., 2022).
 
 This section asks an archaeological question about it. In 1.5.2 you took apart a model that had already finished grokking and found the Fourier circuit inside it. When did that circuit grow? If it appeared only at the jump, the flat test curve was hiding nothing.
-If it grew steadily under the flat curve, then the curve was the wrong thing to watch. We'll save a checkpoint every 100 steps, reload each one, and measure the circuit directly. The answer is in the figure at the end of Part 3, and it is the same in all three seeds: the circuit shows up in the checkpoints between 1,400 and 4,300 steps before the held-out accuracy reaches 0.5.
+If it grew steadily under the flat curve, then the curve was the wrong thing to watch. We'll save a checkpoint every 100 steps, reload each one, and measure the circuit directly.
 
 **Make a prediction first:** will the Fourier circuit appear before the held-out accuracy moves, or after?
 
@@ -66,7 +66,7 @@ The model is the one from 1.5.2, trained here from scratch. It is small enough t
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.5.2] Grokking & Modular Arithmetic, [0.3] Optimisation & Hyperparameters and [1.1] Transformers from Scratch.
+**Prerequisites:** [1.5.2] Grokking & Modular Arithmetic, [0.3] Optimization and [1.1] Transformers from Scratch.
 
 [1.5.2] shows the Fourier circuit this section looks for, and [0.3] explains why AdamW's weight decay matters here: it is the force that drives grokking.
 '''
@@ -294,10 +294,12 @@ r'''
 
 A mask is a boolean tensor of shape `(p, p, p)` that is `True` on the Fourier modes `(k_a, k_b, k_c)` it keeps.
 
-`addition_fourier_mask(p, freqs=None)` keeps the legal modes: `k_a = k_b = (-k_c) % p`. With `freqs=None`, that is one mode for each non-zero `k_c`, `p - 1` in all. With a list of frequencies `f` in `1, ..., (p - 1) // 2`, keep only the modes whose frequency is `f` or `p - f` (so the sine and cosine of each `f` both survive).
+`addition_fourier_mask(p, freqs=None)` keeps the legal modes: `k_a = k_b = (-k_c) % p`. With `freqs=None`, that is one mode for each non-zero `k_c`, `p - 1` in all.
+With a list of frequencies `f` in `1, ..., (p - 1) // 2`, keep only the modes whose frequency is `f` or `p - f` (so the sine and cosine of each `f` both survive).
 The mode `(0, 0, 0)` is never kept: it is the mean of the cube, and says nothing about which answer is right.
 
-`random_fourier_mask(p, seed)` keeps the same number of modes as the full legal mask, but none of the legal ones. A real-valued cube has a Fourier transform with `F[-k] = conj(F[k])`, so a mask that keeps `(k_a, k_b, k_c)` must also keep `(-k_a, -k_b, -k_c)`: draw modes in such pairs, using a `torch.Generator` seeded with `seed`, and reject the mode `(0, 0, 0)` and the legal ones.
+`random_fourier_mask(p, seed)` keeps the same number of modes as the full legal mask, but none of the legal ones.
+A real-valued cube has a Fourier transform with `F[-k] = conj(F[k])`, so a mask that keeps `(k_a, k_b, k_c)` must also keep `(-k_a, -k_b, -k_c)`: draw modes in such pairs, using a `torch.Generator` seeded with `seed`, and reject the mode `(0, 0, 0)` and the legal ones.
 '''
 
 # ! CELL TYPE: code
@@ -352,7 +354,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-For the legal mask, loop over `k_c` and set `mask[(-k_c) % p, (-k_c) % p, k_c] = True`. For the random one, keep a running count and stop at `legal.sum()`: a conjugate pair adds two modes, because no mode other than `(0, 0, 0)` is its own mirror when p is odd. The legal modes come in mirror pairs too, so a draw that isn't legal has a mirror that isn't legal either.
+For the legal mask, loop over `k_c` and set `mask[(-k_c) % p, (-k_c) % p, k_c] = True`. For the random one, keep a running count and stop at `legal.sum()`: a conjugate pair adds two modes, because no mode other than `(0, 0, 0)` is its own mirror when p is odd.
+The legal modes come in mirror pairs too, so a draw that isn't legal has a mirror that isn't legal either.
 </details>
 '''
 
@@ -457,7 +460,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEGAL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">legal modes: 112, random modes: 112
+power on the legal modes:  1.0000
+power on the random modes: 0.0000</pre>
 </details>
 
 <details>
@@ -490,10 +495,12 @@ r'''
 ## The organism, and a protocol we write down first
 
 The model is the one you took apart in 1.5.2: one transformer layer with four attention heads, a 512-unit ReLU MLP, no LayerNorm, and a 128-dimensional residual stream. It reads the three tokens `a`, `b` and `=` and predicts the answer at the `=`.
-`GrokNet` in `utils.py` is that model; it has 0.23 million parameters. The data is the table of all 113 x 113 = 12,769 pairs, split once, at random, into 30% for training (3,831 pairs) and 70% held out (8,938 pairs). The optimiser is AdamW with a learning rate of 1e-3, a weight decay of 1.0 and betas (0.9, 0.98), on the whole training set at every step.
+`GrokNet` in `utils.py` is that model; it has 0.23 million parameters. The data is the table of all 113 x 113 = 12,769 pairs, split once, at random, into 30% for training (3,831 pairs) and 70% held out (8,938 pairs).
+The optimiser is AdamW with a learning rate of 1e-3, a weight decay of 1.0 and betas (0.9, 0.98), on the whole training set at every step.
 
 Two details matter for what follows. **Weight decay of 1.0 is very large**: it pulls every weight towards zero all the time, and a network can only hold on to what is worth its cost. A lookup table for 3,831 pairs is costly. A Fourier circuit that works for all 12,769 is cheap.
-That tug-of-war is the standard explanation of grokking, and it predicts that the weight decay and the share of the data are the knobs that matter. The quiz tests exactly that. Go deeper: [0.3 Optimisation](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb) on what AdamW's decay does.
+That tug-of-war is the standard explanation of grokking, and it predicts that the weight decay and the share of the data are the knobs that matter. The quiz tests exactly that. Go deeper:
+[0.3 Optimisation](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb) on what AdamW's decay does.
 
 Second, **grokking is easy to see after the fact and easy to fool yourself about**. Before any run, we write down the protocol and the rule for what counts as grokking, and we keep to it whatever the runs show.
 '''
@@ -557,7 +564,8 @@ r'''
 
 Write `train_test_split(p, train_fraction, seed)`, which returns `(train_idx, test_idx)`: indices into the `p * p` pairs of `make_modular_addition_dataset`.
 
-Draw a permutation of `range(p * p)` with `t.randperm` and a **local** `t.Generator` seeded with `seed`, take the first `round(train_fraction * p * p)` of it for training and the rest for testing. The generator matters: if the split used the global random state, then anything that ran before it, such as another model's initialisation, would change which pairs are held out.
+Draw a permutation of `range(p * p)` with `t.randperm` and a **local** `t.Generator` seeded with `seed`, take the first `round(train_fraction * p * p)` of it for training and the rest for testing.
+The generator matters: if the split used the global random state, then anything that ran before it, such as another model's initialisation, would change which pairs are held out.
 Two runs that differ in their seed must still be tested on the same pairs.
 '''
 
@@ -841,19 +849,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 4800, final held-out accuracy 1.000   (28 s)
+seed 1: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 5800, final held-out accuracy 1.000   (28 s)
+seed 2: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 8000, final held-out accuracy 1.000   (28 s)
+rule holds in 3 of 3 seeds (needs 2)</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The training pairs are fitted by step 200, long before anything else happens, and from there to the jump the held-out accuracy creeps from 0.01 to 0.2 over thousands of steps. The held-out *loss* sits between 10 and 25 for the first 3,500 steps, far above the 4.7 of chance (`log 113`): the model is confidently wrong on pairs it hasn't seen, and the more it memorises, the more wrong it is.
+The training pairs are fitted by step 200, long before anything else happens, and from there to the jump the held-out accuracy creeps from 0.01 to 0.2 over thousands of steps.
+The held-out *loss* sits between 10 and 25 for the first 3,500 steps, far above the 4.7 of chance (`log 113`): the model is confidently wrong on pairs it hasn't seen, and the more it memorises, the more wrong it is.
 Then both curves bend within a few hundred steps of each other. Seeds 1 and 2 do the same later: seed 0 passes 0.95 at step 4,800, seed 1 at 5,800 and seed 2 at 8,000. The jump isn't at a fixed step, and the seed matters by thousands of steps.
 
 On the right, the training loss is essentially zero (about 1e-7) and keeps coming back up in short spikes before falling again. That is a feature of this recipe, not of the framework: with a weight decay this large, the optimiser repeatedly gets ahead of itself and has to recover.
 </details>
 
-Now the controls, which differ from the main recipe in one thing each. **No weight decay** (`weight_decay=0`) removes the force that prefers the cheap circuit. **Shuffled labels** keep the weight decay and the data, but break the link between a pair and its answer, so no rule exists to find: the model can only memorise.
+Now the controls, which differ from the main recipe in one thing each. **No weight decay** (`weight_decay=0`) removes the force that prefers the cheap circuit.
+**Shuffled labels** keep the weight decay and the data, but break the link between a pair and its answer, so no rule exists to find: the model can only memorise.
 Neither should grok. If either did, we would be measuring something other than what we think.
 '''
 
@@ -877,7 +890,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONTROLS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">weight decay 0   train accuracy 1.000, held-out accuracy 0.031, grokking step: None
+shuffled labels  train accuracy 1.000, held-out accuracy 0.007, grokking step: None</pre>
 </details>
 
 <details>
@@ -911,7 +925,8 @@ r'''
 ## Which frequencies did this model pick?
 
 You have 121 saved states of each run, and the curves above show only two numbers of each: accuracy and loss on two sets of pairs. To see the circuit we have to look at the weights, and the weights tell us which frequencies the model uses.
-The token embedding `W_E` has one row for each of the 113 numbers (and one for `=`). Treat the 113 rows as a signal over the numbers 0 to 112 and Fourier-transform it along that axis: the model's cosines and sines of `a` live at its key frequencies, so those frequencies carry most of the embedding's norm.
+The token embedding `W_E` has one row for each of the 113 numbers (and one for `=`).
+Treat the 113 rows as a signal over the numbers 0 to 112 and Fourier-transform it along that axis: the model's cosines and sines of `a` live at its key frequencies, so those frequencies carry most of the embedding's norm.
 
 A model picks its key frequencies by an accident of its initialisation, so different seeds use different ones. We will choose them **once, on the final checkpoint**, and then ask how much of every earlier checkpoint's behaviour lives in those same frequencies.
 If we chose them again at each checkpoint, we could always find five frequencies that happen to look important, even in a model that has learned nothing about them yet, and the measurement would leak the answer into the question. The `PLAN` fixes five.
@@ -1008,7 +1023,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEYS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: key frequencies [1, 2, 8, 21, 42]
+seed 1: key frequencies [1, 18, 45, 55, 56]
+seed 2: key frequencies [13, 25, 26, 44, 53]
+seed 0: the five key frequencies hold 95.3% of the embedding's non-constant power</pre>
 </details>
 
 <details>
@@ -1026,10 +1044,12 @@ The three seeds pick different frequencies: seed 0 uses 1, 2, 8, 21 and 42, seed
 r'''
 ## Restricted and excluded loss
 
-Now for the measure that makes the archaeology possible. Take a checkpoint's logits for all 12,769 pairs, as a cube `[a, b, c]`, and centre them as in Part 1. Fourier transform the cube, and **keep only the modes of the key frequencies** (the legal modes `k_a = k_b = -k_c` for `k` in the key set and their negatives): that is the logits as computed by the key-frequency circuit alone.
+Now for the measure that makes the archaeology possible. Take a checkpoint's logits for all 12,769 pairs, as a cube `[a, b, c]`, and centre them as in Part 1.
+Fourier transform the cube, and **keep only the modes of the key frequencies** (the legal modes `k_a = k_b = -k_c` for `k` in the key set and their negatives): that is the logits as computed by the key-frequency circuit alone.
 The cross-entropy of those logits is the **restricted loss**. Now do the opposite, and **remove** those modes and keep everything else: the cross-entropy of what is left is the **excluded loss**.
 
-If the model has built the circuit, the restricted loss is low (the circuit alone gets the answers) and the excluded loss is high (without the circuit, nothing else does). We read both on the **training pairs**, where the model is already confident: a held-out loss would mix "has built the circuit" with "has generalised".
+If the model has built the circuit, the restricted loss is low (the circuit alone gets the answers) and the excluded loss is high (without the circuit, nothing else does).
+We read both on the **training pairs**, where the model is already confident: a held-out loss would mix "has built the circuit" with "has generalised".
 Both are measured at every checkpoint, with the key frequencies fixed from the final one. The `mask` argument is the legal-mode mask of Part 1 for those frequencies: `addition_fourier_mask(p, key_frequencies)`.
 '''
 
@@ -1049,7 +1069,8 @@ r'''
 
 Write three functions. All take `logits` of shape `(p * p, p)` for *all* pairs, and the boolean `mask` of shape `(p, p, p)`.
 
-`project_logits(logits, mask, p, keep)` centres the cube as in Part 1, takes `t.fft.fftn` over the three axes, multiplies by the mask, and transforms back with `t.fft.ifftn`. The real part is the part of the logits on the masked modes. If `keep` is True return that; otherwise return the centred logits minus that part (everything *except* the masked modes). Return shape `(p * p, p)`.
+`project_logits(logits, mask, p, keep)` centres the cube as in Part 1, takes `t.fft.fftn` over the three axes, multiplies by the mask, and transforms back with `t.fft.ifftn`. The real part is the part of the logits on the masked modes.
+If `keep` is True return that; otherwise return the centred logits minus that part (everything *except* the masked modes). Return shape `(p * p, p)`.
 
 `restricted_loss(logits, rows, labels, mask, p)` is the mean cross-entropy, against `labels`, of the projected logits (`keep=True`) at the pairs in `rows` (indices into the `p * p` pairs). `excluded_loss(...)` is the same with `keep=False`.
 '''
@@ -1146,7 +1167,8 @@ def progress_measures(run: Run, key_freqs: Int[Tensor, "k"]) -> None:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the held-out accuracy jumps at around step 4,800 in seed 0, and the training pairs were fitted by step 200. In between, will the excluded loss on the training pairs rise before the held-out accuracy moves, or only when it does? Will the restricted loss fall before it, or only after?
+**Make a prediction first:** the held-out accuracy jumps at around step 4,800 in seed 0, and the training pairs were fitted by step 200. In between, will the excluded loss on the training pairs rise before the held-out accuracy moves, or only when it does?
+Will the restricted loss fall before it, or only after?
 '''
 
 # ! CELL TYPE: code
@@ -1193,14 +1215,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROGRESS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">step at which ...                                             seed 0      seed 1      seed 2      
+restricted loss on training pairs first &lt;= 1.0                1600        1600        3400        
+excluded loss on training pairs first &gt;= 1.0 after the fit    2800        3100        3000        
+held-out accuracy first &gt;= 0.5                                4200        5100        7300        
+held-out accuracy first &gt;= 0.95 (grokking step)               4800        5800        8000        </pre>
 </details>
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-**Top panel (seed 0 in bold, seeds 1 and 2 thin).** The restricted loss (green) starts at about 4.7 and falls steadily: by step 1,600 it is at 1.0 or below in seeds 0 and 1 (step 3,400 in seed 2), so the key-frequency circuit alone already gets most of the *training* answers right. It isn't smooth: it bumps back up around step 2,000 in seed 0.
-The excluded loss (red) does the opposite. Right after the fit it is tiny (the model memorised in the other modes), and then it rises, passing 1.0 at steps 2,800, 3,100 and 3,000 in the three seeds. Without the key frequencies the model is wrong on pairs it was trained on, so the circuit is now carrying the answers and the memorised table is not.
+**Top panel (seed 0 in bold, seeds 1 and 2 thin).** The restricted loss (green) starts at about 4.7 and falls steadily: by step 1,600 it is at 1.0 or below in seeds 0 and 1 (step 3,400 in seed 2), so the key-frequency circuit alone already gets most of the *training* answers right.
+It isn't smooth: it bumps back up around step 2,000 in seed 0.
+The excluded loss (red) does the opposite. Right after the fit it is tiny (the model memorised in the other modes), and then it rises, passing 1.0 at steps 2,800, 3,100 and 3,000 in the three seeds.
+Without the key frequencies the model is wrong on pairs it was trained on, so the circuit is now carrying the answers and the memorised table is not.
 All of this happens while the held-out accuracy is below 0.5, which it first reaches at steps 4,200, 5,100 and 7,300. The test loss (orange) only falls once the excluded loss has already risen. Held-out accuracy was a late symptom of a circuit that had been forming for thousands of steps.
 
 **Bottom panels (controls on the same axes).** Without weight decay and with shuffled labels, held-out accuracy never leaves chance, and the embedding never concentrates: the share of its power in its own five strongest frequencies stays near 0.12 to 0.15, where the main recipe reaches 0.95.
@@ -1218,7 +1246,11 @@ Everything above used 30% of the table. Change `train_fraction` below (the quiz 
 
 train_fraction = 0.2  # try 0.2 to 0.6; weight_decay and seed are the other knobs
 try_run = run_and_measure(TrainConfig(train_fraction=train_fraction), "try_it", keep=False)
-print(f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}")
+print(
+    f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, "
+    f"held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, "
+    f"final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}"
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1228,14 +1260,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">train fraction 0.2: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step None, final held-out accuracy 0.020</pre>
 </details>
 
 At a train fraction of 0.2 the model fits its 2,554 training pairs by step 200, and held-out accuracy never reaches 0.95 within 12,000 steps: it ends at 0.020. With 30% of the table the model groks, with 20% it doesn't (in this budget). The quiz asks about the other direction.
 
 ## Try it yourself - a cross-entropy that keeps its gradient
 
-There is a quieter way for a training run to stall. Once a model is very sure of an answer, the softmax probability of the right class rounds to exactly 1 in 32-bit arithmetic, and the usual gradient of the cross-entropy at that class, `p - 1`, is exactly 0, while the gradients at the other classes are tiny but not zero.
+There is a quieter way for a training run to stall.
+Once a model is very sure of an answer, the softmax probability of the right class rounds to exactly 1 in 32-bit arithmetic, and the usual gradient of the cross-entropy at that class, `p - 1`, is exactly 0, while the gradients at the other classes are tiny but not zero.
 The gradient no longer sums to zero (as it must, because adding a constant to all logits changes nothing), and the model stops getting the push that would make it surer. Barron et al. (2026), *A Fix for Softmax and Cross-Entropy*, analyse this failure and fix it.
 We try the simplest fix of that kind here: compute the winning class's gradient as minus the sum of the others', so that the gradient sums to zero by construction. The cell below defines it and checks it against a float64 reference, at a margin where the usual gradient has already vanished.
 '''
@@ -1281,10 +1314,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">float64 reference gradient: [-4.12230738e-09  2.06115361e-09  2.06115361e-09]
+usual float32 gradient:     [0.0000000e+00 2.0611537e-09 2.0611537e-09]   (sums to 4.12e-09, winning class exactly 0.0)
+conserving gradient:        [-4.1223074e-09  2.0611537e-09  2.0611537e-09]   (sums to 0.00e+00)</pre>
 </details>
 
-Now swap it into training. Make the loss in `train_and_checkpoint` use `ConservingCrossEntropy.apply(logits, targets)` instead of `F.cross_entropy` (the cell below does it with a small wrapper, leaving your function alone), and compare the grokking step and the spikes in the held-out loss with the main recipe's.
+Now swap it into training.
+Make the loss in `train_and_checkpoint` use `ConservingCrossEntropy.apply(logits, targets)` instead of `F.cross_entropy` (the cell below does it with a small wrapper, leaving your function alone), and compare the grokking step and the spikes in the held-out loss with the main recipe's.
 '''
 
 # ! CELL TYPE: code
@@ -1308,12 +1344,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">usual cross-entropy, seed 0:      held-out accuracy &gt;= 0.95 at step 4800, largest held-out loss after step 6000: 0.0095
+conserving cross-entropy, seed 0: held-out accuracy &gt;= 0.95 at step 4800, largest held-out loss after step 6000: 0.0000</pre>
 </details>
 
 The usual gradient is exactly 0.0 at the winning class: the softmax probability of the right class is 1 to within float32 rounding, so `p - 1` is 0. It sums to 4.1e-9 instead of 0, while the float64 reference is -4.1e-9 at the winning class. The conserving gradient matches the reference.
 
-In training, though, it changes nothing that we can see here. Held-out accuracy reaches 0.95 at the same step (4,800) with both losses, so this recipe's grokking isn't waiting for the lost gradient. The largest held-out loss after step 6,000 is 0.0095 with the usual loss and 0.0000 with the conserving one.
+In training, though, it changes nothing that we can see here. Held-out accuracy reaches 0.95 at the same step (4,800) with both losses, so this recipe's grokking isn't waiting for the lost gradient.
+The largest held-out loss after step 6,000 is 0.0095 with the usual loss and 0.0000 with the conserving one.
 That is a smaller spike, a measure of how much of the late wobble comes from the rounding, but it is a single seed and one comparison: don't read more into it than that.
 
 ## Summary of 3️⃣
@@ -1362,7 +1400,8 @@ The score is for you: it isn't saved or sent anywhere. Expect to get around half
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The measure.** Every question is about **the step at which held-out accuracy first reaches 0.95**, the `t2` of the grokking rule, in a run of 12,000 steps. We don't ask about the full rule here, which also needs a gap of 1,000 steps after the fit, because one of the settings below groks too fast to meet it.
+**The measure.** Every question is about **the step at which held-out accuracy first reaches 0.95**, the `t2` of the grokking rule, in a run of 12,000 steps.
+We don't ask about the full rule here, which also needs a gap of 1,000 steps after the fit, because one of the settings below groks too fast to meet it.
 In your run (`TrainConfig()`, seed 0) that step is 4,800, and in seed 1 it is 5,800. Every quiz run uses seeds 0 and 1, and a run's number is the mean over the two.
 A run that never gets there within 12,000 steps counts as "not reached".
 '''
@@ -1500,9 +1539,11 @@ The numbers below come from the runs behind this quiz, at the end of the section
 | train fraction 0.3 (your run, seeds 0 and 1) | 4,800, 5,800 | 5,300 |
 | train fraction 0.5 | 500, 700 | 600 |
 
-**Answer: b.** At 0.5, held-out accuracy reaches 0.95 at step 500 in seed 0 and 700 in seed 1, 300 and 500 steps after the training pairs were fitted at step 200. That is less than the 1,000-step gap of the rule, so under the frozen rule these runs don't count as grokking: they generalise almost as soon as they fit.
+**Answer: b.** At 0.5, held-out accuracy reaches 0.95 at step 500 in seed 0 and 700 in seed 1, 300 and 500 steps after the training pairs were fitted at step 200.
+That is less than the 1,000-step gap of the rule, so under the frozen rule these runs don't count as grokking: they generalise almost as soon as they fit.
 
-**The mental model.** Weight decay pushes towards the cheapest way to fit the training pairs. A lookup table costs one entry per training pair, and the circuit costs the same however many pairs there are. With half the table to fit, the table is expensive and the circuit is the better deal much sooner.
+**The mental model.** Weight decay pushes towards the cheapest way to fit the training pairs. A lookup table costs one entry per training pair, and the circuit costs the same however many pairs there are.
+With half the table to fit, the table is expensive and the circuit is the better deal much sooner.
 Your 30% run was the other end of the same trade-off.
 
 If you chose c or higher, you expected data to matter less than it does: the step fell almost ninefold. If you chose a, the delay didn't vanish: even here the circuit needs a few hundred steps to form.
@@ -1550,10 +1591,12 @@ If you chose a to d, you drew a line from your run to the control and put 0.3 so
 
 **Answer: c.** With the same share of the table, the smaller modulus takes 300 steps longer on average.
 
-**The mental model.** Half of a 59 x 59 table is 1,740 pairs, against 6,384 at p = 113. A smaller table, even at the same fraction, offers fewer examples of the pattern, and there are fewer frequencies to share the work: the model can't lean on as many pairs to tell the circuit from the lookup table. The cheap circuit still wins here, just later.
+**The mental model.** Half of a 59 x 59 table is 1,740 pairs, against 6,384 at p = 113.
+A smaller table, even at the same fraction, offers fewer examples of the pattern, and there are fewer frequencies to share the work: the model can't lean on as many pairs to tell the circuit from the lookup table. The cheap circuit still wins here, just later.
 The number has to be read against Q1: it is in the same range as p = 113 at the same fraction, only a little slower.
 
-If you chose a or b, you assumed a smaller task is learned faster, as it would be at a fixed number of epochs. If you chose d or e, you took the fewer-pairs argument further than it goes here. We also tried 30% at p = 59, and it didn't grok within the budget (one seed ended at 0.66, the other at 0.11), which is why this question uses half.
+If you chose a or b, you assumed a smaller task is learned faster, as it would be at a fixed number of epochs. If you chose d or e, you took the fewer-pairs argument further than it goes here.
+We also tried 30% at p = 59, and it didn't grok within the budget (one seed ended at 0.66, the other at 0.11), which is why this question uses half.
 </details>
 
 <details>
@@ -1567,7 +1610,8 @@ If you chose a or b, you assumed a smaller task is learned faster, as it would b
 
 **Answer: different.** Seeds 1 and 2 share at most one frequency with seed 0.
 
-**The mental model.** Nothing in the task says which frequencies to use. Any of the 56 will do, because the circuit is the same shape at every frequency. The initialisation picks a few, and the seeds pick differently: the same chance overlap you'd get by drawing five numbers out of 56 twice (about half a frequency in common, on average).
+**The mental model.** Nothing in the task says which frequencies to use. Any of the 56 will do, because the circuit is the same shape at every frequency.
+The initialisation picks a few, and the seeds pick differently: the same chance overlap you'd get by drawing five numbers out of 56 twice (about half a frequency in common, on average).
 This is also why the key frequencies had to be fixed on the final checkpoint of each run, and why you can't carry seed 0's frequencies over to another seed.
 
 If you chose "overlap", you expected the task to favour certain frequencies. It would, if the task were less symmetric: here every frequency is as good as every other.
@@ -1615,7 +1659,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MYWD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">weight decay 0.6: held-out accuracy &gt;= 0.95 at step 8500; final held-out accuracy 1.000</pre>
 </details>
 
 ## The runs behind this quiz
@@ -1692,7 +1736,8 @@ r'''
 This section shows that one small transformer, trained on one task with a fixed split, groks, and that its Fourier circuit forms before its held-out accuracy moves. It doesn't show:
 
 - **That grokking is general.** One task (addition mod 113), one architecture and one optimiser setting. Tasks without a Fourier structure, other optimisers, and models with LayerNorm may grok differently or not at all.
-- **That the circuit is the cause of the jump.** The restricted and excluded losses show that the circuit exists and that the model comes to depend on it. They are measured on the training pairs. A causal claim about the jump in held-out accuracy would need an intervention during training, such as freezing or removing the circuit at one checkpoint.
+- **That the circuit is the cause of the jump.** The restricted and excluded losses show that the circuit exists and that the model comes to depend on it. They are measured on the training pairs.
+  A causal claim about the jump in held-out accuracy would need an intervention during training, such as freezing or removing the circuit at one checkpoint.
 - **Anything about other splits.** The split is drawn once, with seed 0, and every run is tested on the same 8,938 pairs. We haven't varied it.
 - **That five frequencies are the right number.** The `PLAN` fixes five, which carries most of the embedding's power in the seeds we ran. Another number would give other restricted and excluded losses.
 - **Many seeds.** The main recipe has three seeds, and each quiz setting has two. The seeds already differ by thousands of steps in when they grok, so a difference of a few hundred steps between settings isn't a result.
@@ -1703,8 +1748,10 @@ This section shows that one small transformer, trained on one task with a fixed 
 1. **The late weights.** Test accuracy reaches 1.0, and the loss keeps falling for thousands of steps. The weight decay is still pulling. What does the model give up in that stretch, and does the excluded loss tell you? (Plot the excluded loss, and the norm of the weights, to 12,000 steps.)
 2. **Does an MLP grok?** The previous version of this lesson trained a two-token MLP on all 169 pairs of the mod-13 table, which can't grok because it never held anything out. Hold out 30% of that table and train it with a large weight decay. Does it grok at p = 13? At p = 113?
 3. **Why do seeds differ so much?** The three main seeds grok at 4,800, 5,800 and 8,000 steps. Look at their restricted-loss curves: do the seeds that grok later also form their circuits later, or do they form it at the same time and take longer to clean up?
-4. **Late-stage generalisation collapse (an exercise).** Train the main recipe ten times longer, 120,000 steps (about five minutes on a GPU, with `checkpoint_every=1000`), and look at the held-out accuracy at the end. The paper *Late-Stage Generalization Collapse in Grokking* (Prakash and Martin, 2026, [arXiv 2602.02859](https://arxiv.org/abs/2602.02859)) reports models that grok and later lose their generalisation ("anti-grokking").
-   Does yours? Their signal is spectral: take a weight matrix, shuffle its entries, and compare its top eigenvalue with the edge of the Marchenko-Pastur distribution for a random matrix of that shape. Compute this for `W_in` at every thousandth step, and ask whether the collapse, if it comes, is preceded by a change in that comparison.
+4. **Late-stage generalisation collapse (an exercise).** Train the main recipe ten times longer, 120,000 steps (about five minutes on a GPU, with `checkpoint_every=1000`), and look at the held-out accuracy at the end.
+   The paper *Late-Stage Generalization Collapse in Grokking* (Prakash and Martin, 2026, [arXiv 2602.02859](https://arxiv.org/abs/2602.02859)) reports models that grok and later lose their generalisation ("anti-grokking").
+   Does yours? Their signal is spectral: take a weight matrix, shuffle its entries, and compare its top eigenvalue with the edge of the Marchenko-Pastur distribution for a random matrix of that shape.
+   Compute this for `W_in` at every thousandth step, and ask whether the collapse, if it comes, is preceded by a change in that comparison.
 5. **A different split.** Change `split_seed` to draw other held-out pairs. Does the grokking step move by more than the seed-to-seed spread you saw?
 
 ## Further reading
