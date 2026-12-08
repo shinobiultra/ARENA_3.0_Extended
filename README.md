@@ -51,7 +51,7 @@ A few lessons need more:
 
 | Hardware | What runs |
 | --- | --- |
-| No GPU | 63 lessons fully and 16 more slowly. For the 8 CUDA lessons (5.4, 5.8, 11.1, 13.1, 13.2, 14.1, 14.2, 16.7), read the saved outputs in the solutions notebook or rent a GPU. |
+| No GPU | 64 lessons fully and 17 more slowly. For the 8 CUDA lessons (5.4, 5.8, 11.1, 13.1, 13.2, 14.1, 14.2, 16.7), read the saved outputs in the solutions notebook or rent a GPU. |
 | 8 GB GPU | Every lesson except 11.1 |
 | 16 GB GPU or more | Every lesson (11.1 peaks at 13.6 GiB) |
 

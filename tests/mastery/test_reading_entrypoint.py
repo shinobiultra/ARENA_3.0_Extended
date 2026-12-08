@@ -29,7 +29,7 @@ def reader(monkeypatch):
 def test_inventory_uses_exact_current_config_and_excludes_historical_collisions(reader):
     rows = reader.inventory(ROOT)
     available = [r for r in rows if r["available"]]
-    assert len(rows) == len(available) == 89
+    assert len(rows) == len(available) == 91
     assert len(rows) - len(available) == 0
     config = yaml.safe_load((ROOT / "infrastructure/core/config_extension.yaml").read_text())
     for row in available:

@@ -380,6 +380,12 @@ conversion_map:
   '19.1':
     streamlit_page: 01_[19.1]_Measuring_Convergence_Kernels_CKA_and_Mutual_Neighbours
     exercise_dir: part1_measuring_convergence
+  '19.2':
+    streamlit_page: 02_[19.2]_Do_Real_Models_Converge_Replicate_and_Critique_the_PRH
+    exercise_dir: part2_do_real_models_converge
+  '19.3':
+    streamlit_page: 03_[19.3]_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs
+    exercise_dir: part3_prh_with_jepas
 chapter_names:
   0: chapter0_fundamentals
   1: chapter1_transformer_interp
@@ -1733,3 +1739,19 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
       streamlit_description: Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours.
       streamlit_description_short: Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours
+    - id: 2_do_real_models_converge
+      number: '19.2'
+      title: Do Real Models Converge? Replicate and Critique the PRH
+      exercise_dir: part2_do_real_models_converge
+      page_file: 02_[19.2]_Do_Real_Models_Converge_Replicate_and_Critique_the_PRH.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+      streamlit_description: Pre-register three claims of the Platonic Representation Hypothesis, reproduce the Pythia-to-DINOv2 alignment curve on 1,024 WIT image-caption pairs, then attack it with a whole-search permutation null, debiased CKA, bootstrap intervals, an untrained model, shuffled captions and truncated captions, and write a verdict per claim.
+      streamlit_description_short: Pre-register three claims of the Platonic Representation Hypothesis, reproduce the Pythia-to-DINOv2 alignment curve on 1,024 WIT image-caption pairs, then attack it with a whole-search permutation null, debiased CKA, bootstrap intervals, an untrained model, shuffled captions and truncated captions, and write a verdict per claim
+    - id: 3_prh_with_jepas
+      number: '19.3'
+      title: Proving and Improving the Platonic Representation Hypothesis with JEPAs
+      exercise_dir: part3_prh_with_jepas
+      page_file: 03_[19.3]_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
+      streamlit_description: Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq. 3 bound against your own measured misalignment, and transfer an edit between observers.
+      streamlit_description_short: Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq
