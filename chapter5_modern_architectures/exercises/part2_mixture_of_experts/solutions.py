@@ -416,7 +416,7 @@ class SparseMoE(nn.Module):
         for expert in ablate_experts:
             if not 0 <= expert < self.config.n_experts:
                 raise ValueError("An ablated expert index is outside the expert range.")
-            expert_outputs[expert] = 0
+            expert_outputs[:, expert] = 0  # (batch, experts, capacity, d_model): the expert axis is 1, not 0
         combined, combined_weight = combine_expert_outputs(
             expert_outputs,
             routed_indices,
@@ -442,6 +442,8 @@ if MAIN:
     tests.test_sparse_moe_matches_unbounded_bruteforce(SparseMoE)
 if MAIN:
     tests.test_capacity_drop_accounting_is_visible(SparseMoE)
+if MAIN:
+    tests.test_ablating_an_expert_removes_only_that_experts_tokens(SparseMoE)
 if MAIN:
     tests.test_top1_sparse_moe_language_path_reaches_router(SparseMoE)
 

@@ -279,6 +279,24 @@ def test_sparse_moe_matches_unbounded_bruteforce(SparseMoE: type | None = None):
     print("All tests in `test_sparse_moe_matches_unbounded_bruteforce` passed!")
 
 
+def test_ablating_an_expert_removes_only_that_experts_tokens(SparseMoE: type | None = None):
+    solutions = _solutions()
+    SparseMoE = SparseMoE or solutions.SparseMoE
+    t.manual_seed(3)
+    config = solutions.MoEConfig(d_model=8, n_heads=2, n_experts=3, d_expert=12, top_k=1, router_bias_init=0.0)
+    moe = SparseMoE(config).eval()
+    hidden = t.randn(5, 6, 8)  # more sequences than experts: a batch-axis slip would show here
+    intact = moe(hidden, capacity_factor=float("inf"))
+    routed = intact.router.topk_indices[..., 0]
+    for expert in range(3):
+        ablated = moe(hidden, capacity_factor=float("inf"), ablate_experts=(expert,))
+        on_expert = routed.eq(expert)
+        assert bool(on_expert.any()), "The fixture should send at least one token to every expert."
+        t.testing.assert_close(ablated.output[on_expert], t.zeros_like(ablated.output[on_expert]))
+        t.testing.assert_close(ablated.output[~on_expert], intact.output[~on_expert])
+    print("All tests in `test_ablating_an_expert_removes_only_that_experts_tokens` passed!")
+
+
 def test_top1_sparse_moe_language_path_reaches_router(SparseMoE: type | None = None):
     solutions = _solutions()
     SparseMoE = SparseMoE or solutions.SparseMoE
