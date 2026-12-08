@@ -329,15 +329,16 @@ def plot_signature(cbm: dict, gap_change: np.ndarray, loss_change: np.ndarray, c
     """The lesson's three panels side by side: concept bottlenecks, the Backpack sense edit and interchange training."""
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.4))
     names = list(cbm)
-    x, width = np.arange(len(names)), 0.27
-    for offset, (key, label, colour) in enumerate((("intervened", "true concepts put in", GOLD), ("probe", "leakage probe", RED), ("random", "random concepts (control)", GREY))):
+    x, width = np.arange(len(names)), 0.2
+    for offset, (key, label, colour) in enumerate((("natural", "natural accuracy", TEAL), ("intervened", "true concepts put in", GOLD), ("probe", "leakage probe", RED), ("random", "random concepts (control)", GREY))):
         values = np.array([cbm[name][key] for name in names])
-        axes[0].bar(x + (offset - 1) * width, values.mean(1), width, yerr=values.std(1), color=colour, label=label, capsize=2)
+        axes[0].bar(x + (offset - 1.5) * width, values.mean(1), width, yerr=values.std(1), color=colour, label=label, capsize=2)
+    axes[0].axhline(1 / 3, color=RED, linestyle=":", linewidth=1)
     axes[0].set_xticks(x, [n.replace(", ", "\n") for n in names], fontsize=7)
     axes[0].set_ylim(0, 1.15)
     axes[0].set_ylabel("accuracy")
     axes[0].set_title("Concept bottlenecks: intervene")
-    axes[0].legend(frameon=False, fontsize=7, loc="upper right")
+    axes[0].legend(frameon=False, fontsize=6, loc="upper right", ncols=2)
     others = [k for k in range(len(gap_change)) if k != chosen]
     axes[1].scatter(gap_change[others], loss_change[others], color=GREY, label="the other 15 senses (control)")
     axes[1].scatter([gap_change[chosen]], [loss_change[chosen]], color=RED, s=90, zorder=3, label=f"sense {chosen}")
