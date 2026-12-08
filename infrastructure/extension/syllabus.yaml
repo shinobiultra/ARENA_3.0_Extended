@@ -99,10 +99,10 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Implement recurrent, quadratic and chunked SSD, inspect the causal matrix, and vary state carry in an exact CPU play alongside the retained recall study and released-model parity evidence."
-        sources: [chapter5_modern_architectures/exercises/part7_mamba2_ssd, chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
+        description: "Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer."
+        sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
-        prerequisites: ["5.3"]
+        prerequisites: ["1.1", "5.3"]
         brief: >
           Scalar-identity A, the SSD matrix form (semiseparable masked attention), chunked algorithm, equivalence between
           recurrent and quadratic forms, multi-head SSD; parity against a released Mamba-2 checkpoint if it runs.
