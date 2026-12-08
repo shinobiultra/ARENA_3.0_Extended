@@ -98,10 +98,10 @@ hard_exercises:
   difficulty: '4'
   importance: '4'
   requires_gpu: 'true'
-  metadata_source: chapter5_modern_architectures/exercises/part4_mamba_state_tracking/artifacts.lock.yml:exercise_metadata
-  fixture_provenance_source: chapter5_modern_architectures/exercises/part4_mamba_state_tracking/expected_outputs/README.md
-  visible_tests_source: chapter5_modern_architectures/exercises/part4_mamba_state_tracking/tests.py
-  report_source: chapter5_modern_architectures/exercises/part4_mamba_state_tracking/verification_report.json
+  metadata_source: chapter5_modern_architectures/exercises/part5_state_tracking/artifacts.lock.yml:exercise_metadata
+  fixture_provenance_source: chapter5_modern_architectures/exercises/part5_state_tracking/expected_outputs/README.md
+  visible_tests_source: chapter5_modern_architectures/exercises/part5_state_tracking/tests.py
+  report_source: chapter5_modern_architectures/exercises/part5_state_tracking/verification_report.json
   gpu_evidence_requirement: cuda_section_metric required before chapter release
   toy_oracle_requirement: required for every hard exercise
   slow_fast_oracle_requirement: required where an optimized path exists
