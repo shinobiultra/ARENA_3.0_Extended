@@ -1828,7 +1828,10 @@ if MAIN:
 # %%
 
 REAL_PROMPT_TOKEN_IDS = (510, 5798, 2206, 327, 253, 1111, 15, 2635, 253, 4370, 13, 665, 574, 644, 17390, 407, 253, 3289, 13, 23686, 598, 285, 21939, 264, 387, 253, 5798, 15)
-REAL_PROMPT_TOKEN_STRINGS = ("The", " cat", " sat", " on", " the", " mat", ".", " Then", " the", " dog", ",", " who", " had", " been", " asleep", " by", " the", " fire", ",", " woke", " up", " and", " bark", "ed", " at", " the", " cat", ".")
+REAL_PROMPT_TOKEN_STRINGS = (
+    "The", " cat", " sat", " on", " the", " mat", ".", " Then", " the", " dog", ",", " who", " had", " been",
+    " asleep", " by", " the", " fire", ",", " woke", " up", " and", " bark", "ed", " at", " the", " cat", ".",
+)
 
 
 def plot_released_matrices(

@@ -75,7 +75,8 @@ r'''
 r'''
 We'll train two small mixture-of-experts models on the same task. In one, the router has collapsed: it sends every token to a single expert, and 62.5% of the tokens are dropped for lack of room. In the other, the load is balanced. Both get about 99% of the test set right (0.997 against 0.994).
 
-So accuracy can't tell a collapsed router from a healthy one. Can anything? We'll try the most direct test: remove an expert and see what breaks. In these models, almost nothing does (the preferred expert costs 1.4 points of accuracy on average). To find out whether that means the experts aren't specialised or the measurement is blind, we'll build a model where we know they are, plant the answer, and run the same ablation on it.
+So accuracy can't tell a collapsed router from a healthy one. Can anything? We'll try the most direct test: remove an expert and see what breaks. In these models, almost nothing does (the preferred expert costs 1.4 points of accuracy on average).
+To find out whether that means the experts aren't specialised or the measurement is blind, we'll build a model where we know they are, plant the answer, and run the same ablation on it.
 
 The toy is a 1-layer decoder with 3 experts on a mixed-operation task over five values (copy, add one, subtract one), trained for 180 steps on each of 3 seeds. The router, capacity, dispatch and both router losses are yours to build, test and then use.
 
@@ -2524,9 +2525,12 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 - **Panel A** is the paradox: all five columns sit at 0.95 to 1.0, far above chance (1/15). Accuracy can't tell them apart.
-- **Panel B** separates them. With a load-balancing loss (`aux+z`, `aux-only`) the three experts share the load (entropy near 1). With neither loss the router collapses onto one expert (entropy 0), and `z-only` lands in between and varies a lot from seed to seed. The planted router is balanced by construction.
-- **Panel C** is the control. Ablating the preferred expert costs the trained models roughly nothing, balanced or collapsed (0.0 to 0.03 per seed). The planted specialists lose about 1.0: ablate the expert that owns an operation and that operation falls to or below chance. So the measurement *can* find a dependence when there is one.
-- What the trained models show is therefore a real finding about them, not a blind spot of the measurement, but a narrow one. In this toy a trained attention layer can carry most of the answer without the expert, so a router can collapse and accuracy and ablation both stay flat. It does not say that experts in a large model are redundant.
+- **Panel B** separates them. With a load-balancing loss (`aux+z`, `aux-only`) the three experts share the load (entropy near 1).
+  With neither loss the router collapses onto one expert (entropy 0), and `z-only` lands in between and varies a lot from seed to seed. The planted router is balanced by construction.
+- **Panel C** is the control. Ablating the preferred expert costs the trained models roughly nothing, balanced or collapsed (0.0 to 0.03 per seed).
+  The planted specialists lose about 1.0: ablate the expert that owns an operation and that operation falls to or below chance. So the measurement *can* find a dependence when there is one.
+- What the trained models show is therefore a real finding about them, not a blind spot of the measurement, but a narrow one.
+  In this toy a trained attention layer can carry most of the answer without the expert, so a router can collapse and accuracy and ablation both stay flat. It does not say that experts in a large model are redundant.
 
 </details>
 '''
@@ -2633,7 +2637,8 @@ if MAIN:
 r'''
 ## Summary of 4️⃣
 
-Accuracy was the same (about 0.99) whether routing was balanced or collapsed, and ablating the preferred expert cost almost nothing. A planted-specialist control, with a hand-set router and experts trained on one operation each, shows the drop (about 1.0) that the trained models never do, so the measurement is able to find a dependence and the trained toy simply doesn't have a visible one.
+Accuracy was the same (about 0.99) whether routing was balanced or collapsed, and ablating the preferred expert cost almost nothing.
+A planted-specialist control, with a hand-set router and experts trained on one operation each, shows the drop (about 1.0) that the trained models never do, so the measurement is able to find a dependence and the trained toy simply doesn't have a visible one.
 '''
 
 # ! CELL TYPE: markdown
@@ -2649,7 +2654,9 @@ r'''
 # ! TAGS: []
 
 r'''
-The toy taught you what a router, capacity and an ablation are, on a model small enough to plant the answer in. Now we'll do the same measurements on a model nobody planted anything in: [Granite-3.1 1B-A400M](https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-base), IBM's open MoE language model. It has 24 decoder layers, each with 32 experts, and its router picks 8 of them for every token, so about 400M of its 1.3B parameters are used per token.
+The toy taught you what a router, capacity and an ablation are, on a model small enough to plant the answer in. Now we'll do the same measurements on a model nobody planted anything in:
+[Granite-3.1 1B-A400M](https://huggingface.co/ibm-granite/granite-3.1-1b-a400m-base), IBM's open MoE language model.
+It has 24 decoder layers, each with 32 experts, and its router picks 8 of them for every token, so about 400M of its 1.3B parameters are used per token.
 
 Its router is the same thing you built in Part 1: a linear map from the token's hidden state to 32 logits, the top 8 kept, and a softmax over those 8 as the gates. In the Hugging Face code it's a module of its own, `model.model.layers[i].block_sparse_moe.router`, whose forward returns three things:
 
@@ -2748,7 +2755,8 @@ if MAIN:
 r'''
 ### Does the router treat the three kinds of text differently?
 
-The next cell counts how often each expert is chosen at layer 12, the middle of the network, separately for each kind of text, and summarises each histogram by its **load entropy**: the entropy of the usage distribution divided by $\log 32$. A value of 1 means all 32 experts are used equally; lower means the router concentrates on fewer experts. It's the same quantity as `normalized_load_entropy` in Part 2, computed on real routes.
+The next cell counts how often each expert is chosen at layer 12, the middle of the network, separately for each kind of text, and summarises each histogram by its **load entropy**: the entropy of the usage distribution divided by $\log 32$.
+A value of 1 means all 32 experts are used equally; lower means the router concentrates on fewer experts. It's the same quantity as `normalized_load_entropy` in Part 2, computed on real routes.
 
 It also asks which experts are most enriched for digit tokens: how much more often than average a token routed to that expert is a digit.
 '''
@@ -2801,7 +2809,9 @@ if MAIN:
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Each group of three bars is one expert; the bar heights are the share of that kind of text's routing slots it took. Arithmetic has the lowest load entropy (0.82, against 0.90 for code and 0.93 for prose): its routes pile onto fewer experts, and some experts (the digit-enriched ones, with enrichment above 2) are clearly used more by sums than by stories. So the router's choices do depend on the kind of text.
+Each group of three bars is one expert; the bar heights are the share of that kind of text's routing slots it took.
+Arithmetic has the lowest load entropy (0.82, against 0.90 for code and 0.93 for prose): its routes pile onto fewer experts, and some experts (the digit-enriched ones, with enrichment above 2) are clearly used more by sums than by stories.
+So the router's choices do depend on the kind of text.
 
 That's a fact about the *choices*, not about what the experts do. Part 4 showed that routes can differ while each expert is still replaceable. The next exercise asks the causal question.
 </details>
@@ -2821,7 +2831,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Write a context manager `ablate_experts(model, layer, experts)`. Inside the `with` block, the router of `layer` can't choose any expert in `experts`: every token picks its top 8 from the remaining experts instead, with the gates renormalised over those 8. Leaving the block restores the model exactly.
+Write a context manager `ablate_experts(model, layer, experts)`. Inside the `with` block, the router of `layer` can't choose any expert in `experts`: every token picks its top 8 from the remaining experts instead, with the gates renormalised over those 8.
+Leaving the block restores the model exactly.
 
 This is the ablation of Part 4, done the way a router would do it. Zeroing an expert's gate after the choice would leave the token with only 7 experts; setting its logit to $-\infty$ before the top-k lets the router pick its next favourite.
 
@@ -2915,7 +2926,8 @@ if MAIN:
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Every bar is within about 0.01 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert does no more than removing a random one; on code and arithmetic it can even lower the loss by a hair. That's the same picture as the trained toy in Part 4: routes that clearly depend on the input, and no single expert the model can't do without.
+Every bar is within about 0.01 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert does no more than removing a random one; on code and arithmetic it can even lower the loss by a hair.
+That's the same picture as the trained toy in Part 4: routes that clearly depend on the input, and no single expert the model can't do without.
 
 Two readings fit. The experts may overlap so much that the next-best expert stands in, or one expert out of 8 per token is simply too small a cut to show. These single-expert numbers can't tell them apart; the quiz asks what happens when you cut deeper.
 </details>
@@ -2945,7 +2957,8 @@ if MAIN:
 r'''
 ## Summary of 5️⃣
 
-In a trained 32-expert MoE, the router's choices depend on the kind of text: sums concentrate on fewer experts (load entropy 0.82) than stories do (0.93), and a handful of experts are enriched for digits. Yet removing any single expert, even the most-used one, moves the loss by about 0.01 nats, the same as a random expert. Routes that look specialised don't make any one expert necessary.
+In a trained 32-expert MoE, the router's choices depend on the kind of text: sums concentrate on fewer experts (load entropy 0.82) than stories do (0.93), and a handful of experts are enriched for digits.
+Yet removing any single expert, even the most-used one, moves the loss by about 0.01 nats, the same as a random expert. Routes that look specialised don't make any one expert necessary.
 '''
 
 # ! CELL TYPE: markdown
@@ -3070,7 +3083,9 @@ Rise in loss after removing layer 20's 8 most-used experts, text seeds 0, 1 and 
 
 **Answer: CODE < PROSE < ARITHMETIC.**
 
-**The mental model.** The usage plot showed arithmetic concentrating on fewer experts than prose or code. "Most used over all text" is therefore weighted towards the experts sums rely on, and with all 8 of them gone, sums have no close substitute left, while stories and code had their routes spread over many other experts all along. Concentrated routes made the cut land on arithmetic.
+**The mental model.** The usage plot showed arithmetic concentrating on fewer experts than prose or code.
+"Most used over all text" is therefore weighted towards the experts sums rely on, and with all 8 of them gone, sums have no close substitute left, while stories and code had their routes spread over many other experts all along.
+Concentrated routes made the cut land on arithmetic.
 
 If you ranked prose highest, you used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
 </details>
@@ -3082,7 +3097,8 @@ Arithmetic rose by **0.33, 0.33 and 0.35 nats** (mean 0.34), against an intact l
 
 **Answer: d.**
 
-**The mental model.** One expert out of 32 was a ~0.01-nat cut because the next-best expert stood in. Remove a token's whole usual set and, for the kind of text that relied on them, the stand-ins are experts the router rated much lower. The damage is real but not catastrophic: the attention layers and the other 23 MoE layers are untouched, which is why it isn't above 0.6.
+**The mental model.** One expert out of 32 was a ~0.01-nat cut because the next-best expert stood in. Remove a token's whole usual set and, for the kind of text that relied on them, the stand-ins are experts the router rated much lower.
+The damage is real but not catastrophic: the attention layers and the other 23 MoE layers are untouched, which is why it isn't above 0.6.
 
 If you chose a or b, you extrapolated "experts are replaceable" from one expert to eight. If you chose e, you expected a layer without its usual experts to break the model.
 </details>
