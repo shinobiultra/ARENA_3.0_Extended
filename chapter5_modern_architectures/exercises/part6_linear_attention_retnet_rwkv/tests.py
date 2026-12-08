@@ -162,3 +162,115 @@ def test_recall_accuracy(fn):
     except ValueError:pass
     else:raise AssertionError("Empty cohort has no accuracy")
     print("All tests in test_recall_accuracy passed!")
+
+
+# ---------------------------------------------------------------- RWKV checkpoint bridge and Part 5
+
+def test_load_rwkv4_block(fn):
+    import torch as t
+    g=t.Generator().manual_seed(0);d,h=3,5
+    def rnd(*shape):return t.randn(*shape,generator=g)
+    prefix="rwkv.blocks.2."
+    sd={prefix+"attention.time_decay":rnd(d),prefix+"attention.time_first":rnd(d),
+        prefix+"ln1.weight":rnd(d),prefix+"ln1.bias":rnd(d),prefix+"ln2.weight":rnd(d),prefix+"ln2.bias":rnd(d)}
+    for name in ["attention.time_mix_key","attention.time_mix_value","attention.time_mix_receptance","feed_forward.time_mix_key","feed_forward.time_mix_receptance"]:
+        sd[prefix+name]=rnd(1,1,d)
+    for name in ["attention.key","attention.value","attention.receptance","attention.output"]:sd[prefix+name+".weight"]=rnd(d,d)
+    sd[prefix+"feed_forward.key.weight"]=rnd(h,d);sd[prefix+"feed_forward.value.weight"]=rnd(d,h);sd[prefix+"feed_forward.receptance.weight"]=rnd(d,d)
+    w=fn(sd,2)
+    for key in ["mix_k","mix_v","mix_r","mix_ck","mix_cr","decay","bonus","ln1_w","ln1_b","ln2_w","ln2_b"]:
+        assert key in w and np.shape(w[key])==(d,),f"{key} should have shape ({d},), got {np.shape(w.get(key))}"
+    assert np.asarray(w["decay"]).dtype==np.float64,"return float64 NumPy arrays"
+    np.testing.assert_allclose(w["decay"],np.exp(-np.exp(sd[prefix+"attention.time_decay"].double().numpy())))
+    assert np.all((w["decay"]>0)&(w["decay"]<1))
+    np.testing.assert_allclose(w["mix_k"],sd[prefix+"attention.time_mix_key"].double().numpy().reshape(-1))
+    # A Linear layer computes x @ W.T, and rwkv_block computes x @ W: the matrices must come back transposed.
+    x=rnd(4,d).double().numpy()
+    np.testing.assert_allclose(x@w["K"],(x@sd[prefix+"attention.key.weight"].double().numpy().T))
+    np.testing.assert_allclose(w["O"],sd[prefix+"attention.output.weight"].double().numpy().T)
+    assert w["CK"].shape==(d,h) and w["CV"].shape==(h,d) and w["CR"].shape==(d,d),"channel-mix matrices should be (model,hidden), (hidden,model), (model,model)"
+    np.testing.assert_allclose(w["CV"],sd[prefix+"feed_forward.value.weight"].double().numpy().T)
+    np.testing.assert_allclose(w["bonus"],sd[prefix+"attention.time_first"].double().numpy())
+    np.testing.assert_allclose(w["ln2_b"],sd[prefix+"ln2.bias"].double().numpy())
+    print("All tests in test_load_rwkv4_block passed!")
+
+def test_channel_memory_horizon(fn):
+    w=np.log(np.array([1.,.5,.1]))   # decay exp(-exp(w)) = exp(-1), exp(-.5), exp(-.1)
+    out=fn(w,.01)
+    np.testing.assert_allclose(out,[np.ceil(np.log(100)/1),np.ceil(np.log(100)/.5),np.ceil(np.log(100)/.1)])
+    for wi,hi in zip(w,out):
+        d=np.exp(-np.exp(wi))
+        assert d**hi<=.01+1e-12 and d**(hi-1)>.01-1e-12,"the horizon is the smallest lag whose weight is at most `remaining`"
+    slow=fn(np.array([-40.]),.01)
+    assert np.isfinite(slow).all() and slow[0]>1e12,"a channel with exp(-exp(w)) == 1.0 in floating point still has a finite horizon"
+    np.testing.assert_allclose(fn(np.array([0.]),.5),[1.])
+    try:fn(w,1.5)
+    except ValueError:pass
+    else:raise AssertionError("remaining outside (0, 1) must be rejected")
+    print("All tests in test_channel_memory_horizon passed!")
+
+def test_mqar_batch(fn):
+    import torch as t
+    from chapter5_modern_architectures.exercises.part6_linear_attention_retnet_rwkv import utils
+    for n_pairs in (1,4,16):
+        b=fn(32,n_pairs,seed=3)
+        assert b.keys.shape==b.values.shape==b.answers.shape==(32,2*n_pairs),f"shapes should be (batch, 2*n_pairs), got {tuple(b.keys.shape)}"
+        assert (b.keys[:,:n_pairs].sort(-1).values.diff(dim=-1)>0).all(),"the keys written in one sequence must be distinct"
+        assert b.keys.max()<utils.N_KEYS and b.keys.min()>=0
+        assert b.values[:,:n_pairs].max()<utils.N_VALUES and b.values[:,:n_pairs].min()>=0
+        assert (b.values[:,n_pairs:]==utils.N_VALUES).all(),"a query shows the '?' value"
+        assert (b.answers[:,:n_pairs]==-100).all(),"write positions have no answer"
+        for row in range(32):
+            written=dict(zip(b.keys[row,:n_pairs].tolist(),b.values[row,:n_pairs].tolist()))
+            queried=b.keys[row,n_pairs:].tolist()
+            assert sorted(queried)==sorted(written),"every stored key is queried exactly once"
+            assert [written[k] for k in queried]==b.answers[row,n_pairs:].tolist(),"the answer to a query is the value written under that key"
+    a,b2,c=fn(8,4,seed=1),fn(8,4,seed=1),fn(8,4,seed=2)
+    assert t.equal(a.keys,b2.keys) and t.equal(a.answers,b2.answers),"the same seed must give the same batch"
+    assert not t.equal(a.keys,c.keys),"different seeds must give different batches"
+    big=fn(2000,4,seed=0)
+    assert abs(big.values[:,:4].float().mean()-(utils.N_VALUES-1)/2)<.5,"values should be uniform"
+    print("All tests in test_mqar_batch passed!")
+
+def test_linear_attention_torch(fn):
+    import torch as t
+    g=t.Generator().manual_seed(0)
+    for seq in (3,11):
+        q,k,v=(t.randn(2,seq,4,generator=g,dtype=t.float64) for _ in range(3))
+        out,state=fn(q,k,v)
+        assert out.shape==(2,seq,4) and state.shape==(2,4,4),f"out {tuple(out.shape)}, state {tuple(state.shape)}: the state must be (batch, d, d) whatever the length"
+        phi=lambda x:np.where(x>0,x+1,np.exp(x))
+        qn,kn,vn=(x.numpy() for x in (q,k,v))
+        for b in range(2):
+            for step in range(seq):
+                w=np.array([phi(qn[b,step])@phi(kn[b,s]) for s in range(step+1)])
+                np.testing.assert_allclose(out[b,step].numpy(),(w[:,None]*vn[b,:step+1]).sum(0)/w.sum(),rtol=1e-9,err_msg=f"output at position {step}")
+            np.testing.assert_allclose(state[b].numpy(),sum(np.outer(phi(kn[b,s]),vn[b,s]) for s in range(seq)),rtol=1e-9)
+    v2=v.clone();v2[:,-1]+=100
+    np.testing.assert_allclose(fn(q,k,v2)[0][:,:-1].numpy(),fn(q,k,v)[0][:,:-1].numpy(),err_msg="causal: a later value must not change an earlier output")
+    print("All tests in test_linear_attention_torch passed!")
+
+def test_recall_vs_pairs(fn,mqar_fn=None):
+    import torch as t
+    from chapter5_modern_architectures.exercises.part6_linear_attention_retnet_rwkv import utils
+    class Reader(t.nn.Module):
+        """Looks the key up in the sequence it is shown (the perfect memory); guesses value 0 at write positions."""
+        def forward(self,keys,values):
+            logits=t.zeros(*keys.shape,utils.N_VALUES);logits[...,0]=1
+            for b in range(keys.shape[0]):
+                for pos in range(keys.shape[1]):
+                    if values[b,pos]==utils.N_VALUES:
+                        src=(keys[b,:pos]==keys[b,pos]).nonzero()[0,0]
+                        logits[b,pos]=0;logits[b,pos,values[b,src]]=1
+            return logits
+    class Guesser(t.nn.Module):
+        def forward(self,keys,values):
+            logits=t.zeros(*keys.shape,utils.N_VALUES);logits[...,3]=1;return logits
+    out=fn({"reader":[Reader(),Reader()],"guess":[Guesser()]},(2,8))
+    assert out["reader"].shape==(2,2) and out["guess"].shape==(1,2),"one row per model, one column per number of pairs"
+    np.testing.assert_allclose(out["reader"],1.0,err_msg="a model that reads the memory exactly must get every query right (count queries only)")
+    assert np.all(np.abs(out["guess"]-1/utils.N_VALUES)<.04),"always answering one value is right about 1/16 of the time"
+    shuf=fn({"reader":[Reader()]},(2,8),shuffle_values=True)["reader"][0]
+    assert shuf[1]<.25,"with the values shuffled among the pairs, a perfect reader drops towards chance"
+    assert shuf[0]>shuf[1],"at 2 pairs a shuffle often leaves a value in place; at 8 it almost never does"
+    print("All tests in test_recall_vs_pairs passed!")

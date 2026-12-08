@@ -12,11 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A memory instead of an attention matrix', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Retention in three forms', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Inside an RWKV-4-style block', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'What does the memory remember?', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'A memory instead of an attention matrix', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Retention in three forms', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Inside an RWKV-4 block', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What does the memory remember?', 'icon': '4-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Where does a fixed-size memory run out?', 'icon': '5-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'

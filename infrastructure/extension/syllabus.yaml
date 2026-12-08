@@ -122,7 +122,7 @@ chapters:
       - number: "5.6"
         title: Linear Attention, RetNet and RWKV
         dir: part6_linear_attention_retnet_rwkv
-        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4-style block; inspect controlled overwrite recall, while native checkpoint parity and trained capacity comparisons remain pending."
+        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out."
         sources: []
         requirements: [modern.linear_attention, modern.retnet, modern.rwkv]
         prerequisites: ["1.1", "5.3"]
