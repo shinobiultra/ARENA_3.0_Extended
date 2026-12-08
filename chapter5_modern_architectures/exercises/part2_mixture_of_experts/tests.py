@@ -587,15 +587,15 @@ def test_disjoint_streams_are_unique_and_genuinely_mixed():
     )
     train = streams.train_batches.reshape(-1, streams.train_batches.shape[-1])
     split_sets = [
-        solutions._sequence_signatures(train),
-        solutions._sequence_signatures(streams.dev_sequences),
-        solutions._sequence_signatures(streams.final_test_sequences),
+        solutions.sequence_signatures(train),
+        solutions.sequence_signatures(streams.dev_sequences),
+        solutions.sequence_signatures(streams.final_test_sequences),
     ]
     assert split_sets[0].isdisjoint(split_sets[1])
     assert split_sets[0].isdisjoint(split_sets[2])
     assert split_sets[1].isdisjoint(split_sets[2])
     for sequences in (train, streams.dev_sequences, streams.final_test_sequences, streams.long_test_sequences):
-        operations = solutions._operation_rows(sequences)
+        operations = solutions.operation_rows(sequences)
         assert all(bool(operations.eq(regime).any(dim=1).all()) for regime in range(3)), (
             "Every training and evaluation row must contain copy, successor, and predecessor events."
         )
