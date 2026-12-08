@@ -957,8 +957,8 @@ chapters:
       exercise_dir: part5_state_tracking
       page_file: 05_[5.5]_State_Tracking_in_SSMs_and_Transformers.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary.
-      streamlit_description_short: Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary
+      streamlit_description: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls.
+      streamlit_description_short: Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls
     - id: 6_linear_attention_retnet_rwkv
       number: '5.6'
       title: Linear Attention, RetNet and RWKV

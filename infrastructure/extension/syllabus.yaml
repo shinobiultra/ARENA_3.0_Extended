@@ -110,10 +110,10 @@ chapters:
       - number: "5.5"
         title: State Tracking in SSMs and Transformers
         dir: part5_state_tracking
-        description: "Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary."
-        sources: [chapter5_modern_architectures/exercises/part4_mamba_state_tracking, arena_ext/state_tracking.py]
+        description: "Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls."
+        sources: [chapter5_modern_architectures/exercises/part5_state_tracking, arena_ext/state_tracking.py]
         requirements: [modern.mamba3_state_tracking]
-        prerequisites: ["5.3"]
+        prerequisites: ["5.3", "1.1"]
         brief: >
           Which architectures can track state (parity, bracket depth, permutation composition / S5)? Train tiny
           Transformer, Mamba and a negative-eigenvalue / complex-diagonal SSM variant (Mamba-3-style) on state-tracking
