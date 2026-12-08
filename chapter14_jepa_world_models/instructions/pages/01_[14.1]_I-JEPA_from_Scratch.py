@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify the image world', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Build latent prediction', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Falsify easy explanations', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect the signature', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The Image World', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Latent Prediction', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Falsify Easy Explanations', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Real Images', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'

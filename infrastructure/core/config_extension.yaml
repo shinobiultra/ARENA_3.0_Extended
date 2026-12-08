@@ -873,8 +873,8 @@ chapters:
       exercise_dir: part1_ijepa_from_scratch
       page_file: 01_[14.1]_I-JEPA_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build masked latent prediction, EMA targets and key interventions with the complete retained I-JEPA lesson. Compare collapse and random-feature controls. Both historical figures disagree with the saved class-swap table; preserve that unresolved evidence rather than treating it as fresh success.
-      streamlit_description_short: Build masked latent prediction, EMA targets and key interventions with the complete retained I-JEPA lesson
+      streamlit_description: Build I-JEPA's block masks, context encoder, EMA target encoder and latent predictor, show on a controlled scene world that the predictor reads its context and that dropping EMA and stop-gradient gives a lower loss and a worse model, then train I-JEPA on CIFAR-10 with multi-block masks and probe what it learned against a random encoder and raw pixels.
+      streamlit_description_short: Build I-JEPA's block masks, context encoder, EMA target encoder and latent predictor, show on a controlled scene world that the predictor reads its context and that dropping EMA and stop-gradient gives a lower loss and a worse model, then train I-JEPA on CIFAR-10 with multi-block masks and probe what it learned against a random encoder and raw pixels
     - id: 2_vjepa
       number: '14.2'
       title: V-JEPA and Video World Models
