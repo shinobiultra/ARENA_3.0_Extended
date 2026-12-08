@@ -1893,6 +1893,84 @@ if MAIN:
 # %%
 
 if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",  # a ranking such as "MAMBA1 = MAMBA2 < ATTENTION"
+        "Q4": "",
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("a", points=4),
+        "Q3": Ranking("MAMBA1 < MAMBA2 < ATTENTION"),
+        "Q4": Interval("d", points=5),
+        "Q5": Interval("c", points=5),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def interval_letter(value, edges):
+        return "abcde"[sum(value >= edge for edge in edges)]
+
+    q1_value = float(segment_sums(t.log(t.tensor([0.9, 0.5, 0.25])))[2, 0].exp())
+    q2_value = run_delayed_recall_experiment(steps=20).mamba_accuracy
+    q3_sweep = length_generalization(make_recall_models(), [512])
+    q3_values = {"MAMBA2": q3_sweep["Mamba-2"]["mean"][0], "ATTENTION": q3_sweep["attention"]["mean"][0], "MAMBA1": q3_sweep["Mamba-1"]["mean"][0]}
+    Q4_WINDOW = 16
+    long_tokens = t.tensor([REAL_PROMPT_TOKEN_IDS * 4])
+    head_shares = []
+    for head in range(24):
+        matrix = released_ssd_matrix(released_model, long_tokens, 12, head).abs()
+        rows = range(16, matrix.shape[0])
+        head_shares.append(sum(float(matrix[i, i - Q4_WINDOW + 1 : i + 1].sum() / matrix[i].sum()) for i in rows) / len(rows))
+    q4_value = sum(head_shares) / len(head_shares)
+    generator = t.Generator().manual_seed(0)
+    q5_log_decay = -(t.rand(64, generator=generator) * 0.5)
+    exact_decay = segment_sums(q5_log_decay.double()).exp()
+    cs = q5_log_decay.float().cumsum(0) + 1e4
+    causal = t.ones(64, 64, dtype=t.bool).tril()
+    naive_decay = (cs[:, None] - cs[None, :]).masked_fill(~causal, -float("inf")).exp()
+    q5_value = float((naive_decay.double() - exact_decay).abs().max())
+
+    print(f"Q1 exp(S[2, 0]) = {q1_value:.4f}")
+    print(f"Q2 recall after 20 steps = {q2_value:.3f}")
+    print("Q3 accuracy at 512 (mean, min, max):", {k: (round(v["mean"][0], 3), round(v["min"][0], 3), round(v["max"][0], 3)) for k, v in q3_sweep.items()})
+    print(f"Q4 mean share within the last {Q4_WINDOW} tokens = {q4_value:.3f} (heads {min(head_shares):.2f} to {max(head_shares):.2f})")
+    print(f"Q5 max |naive - exact| = {q5_value:.2e}")
+
+    measured_key = {
+        "Q1": interval_letter(q1_value, (0.05, 0.2, 0.35, 0.6)),
+        "Q2": interval_letter(q2_value, (0.6, 0.75, 0.9, 0.99)),
+        "Q3": Ranking.from_values(q3_values, eps=0.05).key_text,
+        "Q4": interval_letter(q4_value, (0.3, 0.6, 0.75, 0.9)),
+        "Q5": interval_letter(q5_value, (1e-6, 1e-4, 1e-2, 1.0)),
+    }
+    for question, written in quiz.questions.items():
+        points, _ = written.grade(measured_key[question])
+        assert points == written.out_of, f"{question}: the key says {written.key_text}, the runs say {measured_key[question]}"
+    print("The written key matches the key runs.")
+
+# %%
+
+if MAIN:
     try:
         from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
 

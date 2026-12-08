@@ -374,8 +374,8 @@ chapters:
       exercise_dir: part4_mamba2_ssd
       page_file: 04_[5.4]_Mamba-2_and_State-Space_Duality.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement recurrent, quadratic and chunked SSD, inspect the causal matrix, and vary state carry in an exact CPU play alongside the retained recall study and released-model parity evidence.
-      streamlit_description_short: Implement recurrent, quadratic and chunked SSD, inspect the causal matrix, and vary state carry in an exact CPU play alongside the retained recall study and released-model parity evidence
+      streamlit_description: Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer.
+      streamlit_description_short: Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer
     - id: 5_state_tracking
       number: '5.5'
       title: State Tracking in SSMs and Transformers

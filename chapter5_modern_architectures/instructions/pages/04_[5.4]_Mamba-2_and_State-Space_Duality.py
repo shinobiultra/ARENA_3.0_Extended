@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'One causal operator', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Blocks and caches', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Recall and scaling', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Released-model connection', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'One causal operator', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Blocks and caches', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Recall and scaling', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Released-model connection', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'
