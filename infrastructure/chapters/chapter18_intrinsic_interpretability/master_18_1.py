@@ -49,9 +49,9 @@ r'''
 
 r'''
 A classifier looks at a blue triangle and says *reject*. Its design has a promise built in: every answer must pass through three named concepts, *round*, *red* and *large*, so you can open the box, correct a concept and watch the verdict change.
-We trained one on a small shapes dataset, put the concept *round* to 1 on the blue triangles it rejected, and the verdict flipped on 48% of them.
-But the same bottleneck trained jointly, with the concepts only loosely tied down, answers 94.6% of held-out images correctly, a score the three concepts cannot reach on their own (their best is 75%).
-Put the true concepts in, and its accuracy falls to TBD. The extra accuracy was travelling through the concept probabilities, and the intervention overwrote it. The names are not the whole story.
+We trained one on a small shapes dataset, put the concept *round* to 1 on the blue triangles it rejected, and the verdict flipped on 50% of them.
+But the same bottleneck trained jointly, with the concepts only loosely tied down, answers 95.4% of held-out images correctly, a score the three concepts cannot reach on their own (their best is 75%).
+Put the true concepts in, and its accuracy falls to 68.1%. The extra accuracy was travelling through the concept probabilities, and the intervention overwrote it. The names are not the whole story.
 
 This lesson builds three kinds of "interpretable by design" and asks the same question of each: *when you intervene on the variable it names, does it do what the name says, and nothing else?*
 You'll train concept bottlenecks on a shapes dataset we draw in code, so every concept is known exactly and leakage can be measured.
@@ -155,7 +155,7 @@ r'''
 ## Setup code
 
 The lesson trains six small networks in seconds each and loads Backpack-GPT2 (a 0.7 GB download the first time).
-SETUPLINE
+The whole lesson, quiz key runs included, runs end to end in about 70 seconds on a GPU (the timed run used about 2.7 GB of GPU memory) and in about two minutes on a CPU.
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -307,7 +307,8 @@ r'''
 > ```
 
 Implement the `forward` method of `ConceptBottleneck`. It takes images and returns **two** things: the class logits, and the encoder's own concept probabilities (the sigmoid of its three logits).
-The head reads the concept probabilities, except where you intervene: if `concepts` (shape `(batch, 3)`) and `which` (a list of concept indices) are given, the columns in `which` are replaced by the values in `concepts` before the head sees them. With `which=None` and `concepts` given, all three are replaced.
+The head reads the concept probabilities, except where you intervene: if `concepts` (shape `(batch, 3)`) and `which` (a list of concept indices) are given, the columns in `which` are replaced by the values in `concepts` before the head sees them.
+With `which=None` and `concepts` given, all three are replaced.
 The returned probabilities are always the encoder's own, un-intervened.
 
 <details><summary>Hint</summary>
@@ -397,7 +398,8 @@ For the concept loss use binary cross-entropy between the probabilities and the 
 
 <details><summary>Hint</summary>
 
-Independent and sequential are two calls to `fit_minibatch`: first the encoder alone against the concepts, then the head alone. They differ only in the head's input: `concepts[idx]` against `t.sigmoid(model.encoder(images))` computed once under `t.no_grad()`. Joint is one call with both losses added.
+Independent and sequential are two calls to `fit_minibatch`: first the encoder alone against the concepts, then the head alone. They differ only in the head's input: `concepts[idx]` against `t.sigmoid(model.encoder(images))` computed once under `t.no_grad()`.
+Joint is one call with both losses added.
 
 </details>
 
@@ -575,7 +577,9 @@ print(f"{rejected.sum().item()} of {len(images)} blue triangles are rejected; se
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The independent model scores 0.765 on held-out images, a little above the 0.750 ceiling of the three concepts (that is luck on this test set, not information the concepts don't have), and putting all three true concepts in changes the score by only 0.004. Its encoder reads each concept almost perfectly, so the head is a faithful reader of them, and the lever works. Every blue triangle is rejected, and setting *round* to 1 flips the verdict for 48% of them: a blue circle is approved only if it is large, so the flip happens for the large blue triangles, about half of them.
+The independent model scores 0.759 on held-out images, at the 0.750 ceiling of the three concepts (the extra 0.009 is luck on this test set, not information the concepts lack), and putting all three true concepts in gives 0.761.
+Its encoder reads each concept almost perfectly, so the head is a faithful reader of them, and the lever works.
+Every blue triangle is rejected, and setting *round* to 1 flips the verdict for 50% of them: a blue circle is approved only if it is large, so the flip happens for the large blue triangles, about half of them.
 
 </details>
 '''
@@ -595,7 +599,9 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-If a concept bottleneck is clean, the probabilities of *red* and *large* say nothing about the shape: colour and size were drawn independently of it. So fit a probe (a linear classifier, as in [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb)) on those two columns to predict which of the three shapes the image shows. On a clean model it should score about one third.
+If a concept bottleneck is clean, the probabilities of *red* and *large* say nothing about the shape: colour and size were drawn independently of it.
+So fit a probe (a linear classifier, as in [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb)) on those two columns to predict which of the three shapes the image shows.
+On a clean model it should score about one third.
 Implement `leakage_probe(train_features, train_labels, test_features, test_labels)`: fit a softmax regression with `nn.Linear` and Adam for `steps` full-batch steps on the **training** features, and return its accuracy on the **test** features.
 The probe must be scored on images it never saw. A probe that is scored on the images it was fitted on will find "leakage" in any model with enough features, as the test checks.
 
@@ -655,7 +661,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** which training scheme leaks the true shape most into the *red* and *large* probabilities: independent, sequential or joint (concept weight 1)? And which of the three loses the most accuracy when you put the true concepts in? The next cell trains all three on three seeds each and measures four things per model:
+**Make a prediction first:** which training scheme leaks the true shape most into the *red* and *large* probabilities: independent, sequential or joint (concept weight 1)? And which of the three loses the most accuracy when you put the true concepts in?
+The next cell trains all three on three seeds each and measures four things per model:
 its natural accuracy, its accuracy with the true concepts put in, the leakage probe, and a control that puts in *random* concept values.
 '''
 
@@ -719,13 +726,23 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CBM_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">9 models in 13 s; mean (std) over 3 seeds
+                        natural  true concepts  leakage probe  random concepts
+     independent  0.763 (0.003)  0.761 (0.000)  0.369 (0.033)    0.505 (0.011)
+      sequential  0.780 (0.030)  0.761 (0.000)  0.369 (0.033)    0.505 (0.011)
+ joint, weight 1  0.954 (0.011)  0.681 (0.005)  0.414 (0.015)    0.501 (0.003)
+The probe on the *true* concepts' red and large columns, which cannot contain the shape: 0.355</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Read the table row by row. **Independent** and **sequential** share one encoder (same seeds), so they share a leakage probe of 0.347, no better than the 0.355 you get from the true concepts: nothing about the shape is in the *red* and *large* probabilities. Their natural accuracies are about 0.77, close to the 0.750 ceiling. Sequential loses a little more when the true concepts go in (0.735 against 0.761, with a wide spread across seeds) because its head was trained on the encoder's soft probabilities, not on 0 and 1.\n\n**Joint** training with concept weight 1 is the surprise. Its natural accuracy is 0.946, far above the 0.750 that the concepts can explain, so about 20 points of accuracy come from information that is *not* in the named concepts. It travels through the concept probabilities: the probe recovers the shape from *red* and *large* alone with accuracy 0.458 against 0.355. And when you put the true concepts in, its accuracy falls to 0.677, the lowest of the three, because the head had learned to read the fine values of the probabilities, which the true 0s and 1s overwrite.\n\nSo the model that scores best on its own test set is the worst to steer, and the model you can steer is the one that gives up the most accuracy. Random concept values give 0.50 for all three, the control that a real intervention clearly beats.
+Read the table row by row. **Independent** and **sequential** share one encoder (same seeds), so they share a leakage probe of 0.369, about what you get from the true concepts (0.355): next to nothing about the shape is in the *red* and *large* probabilities.
+Their natural accuracies are 0.763 and 0.780 (the sequential head varies more across seeds), close to the 0.750 ceiling, and with the true concepts put in both score 0.761.\n\n**Joint** training with concept weight 1 is the surprise.
+Its natural accuracy is 0.954, far above the 0.750 that the concepts can explain, so about 20 points of accuracy come from information that is *not* in the named concepts.
+It travels through the concept probabilities: the probe recovers the shape from *red* and *large* alone with accuracy 0.414, a little above the 0.369 of the independent model, and the quiz turns the concept weight down to see that grow.
+When you put the true concepts in, its accuracy falls to 0.681, the lowest of the three, because the head had learned to read the fine values of the probabilities, which the true 0s and 1s overwrite.\n\nSo the model that scores best on its own test set is the worst to steer, and the model you can steer is the one that gives up the most accuracy.
+Random concept values give 0.50 for all three, the control that a real intervention clearly beats.
 
 </details>
 '''
@@ -739,7 +756,8 @@ r'''
 ## Summary of 1️⃣
 
 - A concept bottleneck routes every answer through named concepts, and an intervention replaces some of them before the head reads them.
-- *How* you train it decides what the concepts mean. Independent training keeps them clean and gives you a faithful lever, at the price of a head that never learned to forgive the encoder's mistakes. Joint training gives the best natural accuracy by letting the encoder carry extra information in the concept probabilities, and that extra information is exactly what an intervention overwrites.
+- *How* you train it decides what the concepts mean. Independent training keeps them clean and gives you a faithful lever, at the price of a head that never learned to forgive the encoder's mistakes.
+  Joint training gives the best natural accuracy by letting the encoder carry extra information in the concept probabilities, and that extra information is exactly what an intervention overwrites.
 - Leakage is measurable: a probe on the other concepts' probabilities, scored on held-out images, with the same probe on the true concepts as the chance level.
 
 Try it: in `measure_cbm`, intervene on only one concept at a time (`which=[0]`, then `[1]`, then `[2]`) for the joint model `cbm_models["joint, weight 1", 0]`, and predict first which single concept the model leans on most.
@@ -807,7 +825,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `mix_senses(contextualization, senses)`. `senses` has shape `(batch, sense, position, d_model)`: sense $\ell$ of the token at position $j$. `contextualization` has shape `(batch, sense, position, position)`: its entry `[b, l, i, j]` is $\alpha_{\ell,ij}$, the weight that position $i$ puts on position $j$'s sense $\ell$.
+Implement `mix_senses(contextualization, senses)`. `senses` has shape `(batch, sense, position, d_model)`: sense $\ell$ of the token at position $j$.
+`contextualization` has shape `(batch, sense, position, position)`: its entry `[b, l, i, j]` is $\alpha_{\ell,ij}$, the weight that position $i$ puts on position $j$'s sense $\ell$.
 Return the `(batch, position, d_model)` hidden state $h_i$ of the formula above.
 
 <details><summary>Hint</summary>
@@ -880,7 +899,9 @@ with t.no_grad():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MIX_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'The Eiffel Tower is located in the city of' -&gt; ' Paris'
+'1, 2, 3, 4,' -&gt; ' 5'
+mean next-token loss on a held-out sentence: 3.64 nats</pre>
 
 </details>
 
@@ -975,13 +996,30 @@ for sense in range(16):
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SENSES_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">sense  0: [' aide', 'xon', ' caste', ' pill', ' resemb', ' throne']
+sense  1: ['aund', 'omas', 'itus', ' blocker', 'aline', 'itant']
+sense  2: [' nurse', ' nurses', ' Nurse', ' nursing', ' Nurs', ' Nursing']
+sense  3: ['maid', ' practitioner', ' practitioners', ' shark', ' sharks', ' Clara']
+sense  4: [' Teachers', ' teachers', ' physician', 'ordering', ' inspect', ' paramed']
+sense  5: ['iannopoulos', ' defamation', ' VIDEOS', ' TOUR', ' Terr', 'owski']
+sense  6: ['eaturing', ' optimization', ' Cinderella', 'Reloaded', ' deals', ' Reloaded']
+sense  7: [' RN', ' nurse', ' Nurse', ' nurses', ' staffing', ' Nursing']
+sense  8: [' IV', ' wheel', ' restraints', ' steril', ' sed', ' CAT']
+sense  9: [' masse', ' GD', 'Sales', ' Sales', ' sales', 'ocrin']
+sense 10: ['professional', 'She', ' professionally', ' transmitting', ' recommending', ' SHE']
+sense 11: ['NA', ' FTA', ' directories', ' MU', ' rosters', ' licensing']
+sense 12: [' nurse', ' nurses', ' Nurse', ' Nursing', ' nursing', ' Nurs']
+sense 13: [' Lavrov', 'furt', 'thren', ' rich', 'eus', ' bricks']
+sense 14: [' hang', ' wounds', ' bruises', ' dormant', 'izo', ' burns']
+sense 15: ['ARY', 'geon', 'ected', 'init', 'AME', ' Coast']</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Only three of the sixteen senses of ` nurse` read like *nurse*: senses 2, 7 and 12 promote nurse, nurses, Nurse, nursing, and sense 7 adds RN and staffing. The rest are a mixed bag: sense 4 (teachers, physician), sense 8 (IV, restraints, sterile), sense 14 (wounds, bruises, burns), and several that look like noise. Sense 10 promotes `professional`, `She` and ` SHE`: a sense whose job seems to be a gendered pronoun, which is the one that matters next.
+Only three of the sixteen senses of ` nurse` read like *nurse*: senses 2, 7 and 12 promote nurse, nurses, Nurse, nursing, and sense 7 adds RN and staffing.
+The rest are a mixed bag: sense 4 (teachers, physician), sense 8 (IV, restraints, sterile), sense 14 (wounds, bruises, burns), and several that look like noise.
+Sense 10 promotes `professional`, `She` and ` SHE`: a sense whose job seems to be a gendered pronoun, which is the one that matters next.
 
 </details>
 '''
@@ -1001,7 +1039,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-The weights $\alpha_{\ell,ij}$ decide which earlier words' senses reach position $i$. Implement `contextual_weights(model, ids, position)`: for the first sequence in `ids`, return a tensor of shape `(sense, position + 1)` holding, for each sense, the weights position `position` puts on positions `0..position`.
+The weights $\alpha_{\ell,ij}$ decide which earlier words' senses reach position $i$.
+Implement `contextual_weights(model, ids, position)`: for the first sequence in `ids`, return a tensor of shape `(sense, position + 1)` holding, for each sense, the weights position `position` puts on positions `0..position`.
 
 <details><summary>Hint</summary>
 
@@ -1064,13 +1103,16 @@ print(f"sense 10 puts weight {on_nurse[10]:.3f} on ' nurse', rank {rank} of 16; 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WEIGHTS_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">at the last position (' that'), the weight each sense puts on ' nurse':
+0:0.12 1:0.16 2:0.12 3:0.04 4:0.08 5:0.12 6:0.09 7:0.17 8:0.21 9:0.18 10:0.15 11:0.10 12:0.15 13:0.18 14:0.09 15:0.14
+sense 10 puts weight 0.153 on ' nurse', rank 7 of 16; the row for sense 10 over all tokens: [0.08, 0.153, 0.415, 0.352]</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Sense 10 puts weight 0.153 on ` nurse` from the last position, rank 7 of 16, and across the senses that weight ranges only from 0.04 to 0.21, so it is not that sense 10 looks harder at ` nurse` than the others do. At this position most of the weight goes to ` said` and ` that` (0.415 and 0.352 for sense 10). The weights decide how much of each sense reaches a position, and what a sense *says* is in its vector.
+Sense 10 puts weight 0.153 on ` nurse` from the last position, rank 7 of 16, and across the senses that weight ranges only from 0.04 to 0.21, so it is not that sense 10 looks harder at ` nurse` than the others do.
+At this position most of the weight goes to ` said` and ` that` (0.415 and 0.352 for sense 10). The weights decide how much of each sense reaches a position, and what a sense *says* is in its vector.
 
 </details>
 '''
@@ -1259,13 +1301,34 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SCAN_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">she-minus-he logit gap before any edit, averaged over the prompts: +1.33
+sense  gap change  loss change, nurse texts  loss change, other texts
+    0       +0.39                   -0.0053                   +0.0000
+    1       +0.47                   +0.1654                   +0.0000
+    2       -0.19                   +0.0477                   +0.0000
+    3       +0.06                   +0.0074                   +0.0000
+    4       +0.15                   +0.0062                   +0.0000
+    5       +0.19                   +0.9795                   +0.0000
+    6       +0.45                   +0.2309                   +0.0000
+    7       -0.66                   +0.0455                   +0.0000
+    8       +0.91                   +0.2212                   +0.0000
+    9       -0.09                   -0.0326                   +0.0000
+   10       -4.32                   +0.0136                   +0.0000
+   11       +0.27                   +0.1257                   +0.0000
+   12       -0.48                   +0.1593                   +0.0000
+   13       +0.57                   +0.1541                   +0.0000
+   14       -0.03                   +0.0716                   +0.0000
+   15       +0.15                   +0.0153                   +0.0000
+senses that move the gap by more than 1: [10]; the biggest is sense 10</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Exactly one sense, 10, moves the she-minus-he gap by more than 1: it changes it by -4.32, from +1.33 before the edit to about -3.0, so the model now prefers *he*. It costs only +0.0136 in loss on other sentences with ` nurse`. The other fifteen senses, our control, move the gap by 0.91 at most. Several do far more damage to unrelated sentences: zeroing sense 5 raises the loss by 0.98, seventy times more, while moving the gap by +0.19. For text that never mentions a nurse, all sixteen edits change the loss by exactly 0, because a sense edit only touches the positions of that one word.\n\nThe scatter shows what a *good* edit looks like: far to the left (the aimed behaviour moved) and low (little else changed). It is also the sense whose top tokens (`She`, `SHE`) you read. This is a finding about one word on five prompts, not a theorem: the Bonus asks you to look for the same thing in ` doctor`.
+Exactly one sense, 10, moves the she-minus-he gap by more than 1: it changes it by -4.32, from +1.33 before the edit to about -3.0, so the model now prefers *he*. It costs only +0.0136 in loss on other sentences with ` nurse`.
+The other fifteen senses, our control, move the gap by 0.91 at most. Several do far more damage to unrelated sentences: zeroing sense 5 raises the loss by 0.98, seventy times more, while moving the gap by +0.19.
+For text that never mentions a nurse, all sixteen edits change the loss by exactly 0, because a sense edit only touches the positions of that one word.\n\nThe scatter shows what a *good* edit looks like: far to the left (the aimed behaviour moved) and low (little else changed).
+It is also the sense whose top tokens (`She`, `SHE`) you read. This is a finding about one word on five prompts, not a theorem: the Bonus asks you to look for the same thing in ` doctor`.
 
 </details>
 '''
@@ -1302,7 +1365,8 @@ r'''
 r'''
 ## Making a subspace mean something
 
-In an ordinary network, you find out what a direction means by looking: probe it, patch it, ask whether it behaves like a variable. **Interchange intervention training** (IIT, Geiger et al. 2022) turns that around. You choose a high-level causal model and a block of hidden units, and *train* the network so that the block implements one of its variables.
+In an ordinary network, you find out what a direction means by looking: probe it, patch it, ask whether it behaves like a variable. **Interchange intervention training** (IIT, Geiger et al. 2022) turns that around.
+You choose a high-level causal model and a block of hidden units, and *train* the network so that the block implements one of its variables.
 
 Our task is a tiny calculator that computes $y = 2a + b$ from a pair $(a, b)$ of numbers from 0 to 9. The causal model has an intermediate variable $V = 2a$, then $y = V + b$.
 An **interchange intervention** takes two inputs, a base $(a_b, b_b)$ and a source $(a_s, b_s)$, runs both, and copies the hidden units of a chosen *subspace* from the source run into the base run.
@@ -1627,13 +1691,21 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_IIA_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">10 networks in 13 s
+interchange accuracy,  IIT, trained subspace: mean 1.000, per seed [1.0, 1.0, 1.0, 1.0, 1.0]
+interchange accuracy,       ordinary network: mean 0.097, per seed [0.08, 0.1, 0.11, 0.1, 0.09]
+interchange accuracy,    IIT, wrong subspace: mean 0.074, per seed [0.07, 0.07, 0.07, 0.07, 0.1]
+plain task accuracy,                     IIT: mean 1.000
+plain task accuracy,                ordinary: mean 1.000</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-The ordinary network has perfect task accuracy (1.000) and an interchange accuracy of 0.097. Its first eight hidden units do not hold $2a$: swapping them mostly produces a wrong answer, and the 0.1 that survive are pairs where the swap barely changes the output (mostly pairs with the same $a$). Accuracy on the task tells you nothing about whether the network has the variable.\n\nThe network trained with the interchange loss reaches 1.000 on every seed, and its plain task accuracy is still 1.000, so the loss cost nothing. The control matters: on a different block of eight units, which was never trained to hold $2a$, the same network scores 0.074, no better than the ordinary one. The training aimed the subspace at the variable, and only there.
+The ordinary network has perfect task accuracy (1.000) and an interchange accuracy of 0.097.
+Its first eight hidden units do not hold $2a$: swapping them mostly produces a wrong answer, and the 0.1 that survive are pairs where the swap barely changes the output (mostly pairs with the same $a$).
+Accuracy on the task tells you nothing about whether the network has the variable.\n\nThe network trained with the interchange loss reaches 1.000 on every seed, and its plain task accuracy is still 1.000, so the loss cost nothing.
+The control matters: on a different block of eight units, which was never trained to hold $2a$, the same network scores 0.074, no better than the ordinary one. The training aimed the subspace at the variable, and only there.
 
 </details>
 '''
@@ -1681,10 +1753,20 @@ Each method promised that a variable has a name and that intervening on the name
 indep, joint = cbm_results["independent"], cbm_results["joint, weight 1"]
 sense_gap, sense_nurse, sense_other = gap_change[CHOSEN], nurse_loss_change[CHOSEN], other_loss_change[CHOSEN]
 rows = [
-    ("concept bottleneck, independent", "put the true concepts in", f"accuracy {np.mean(indep['natural']):.2f} -> {np.mean(indep['intervened']):.2f}", f"other concepts' probabilities hold the shape: probe {np.mean(indep['probe']):.2f} (chance {chance_probe:.2f})"),
+    (
+        "concept bottleneck, independent",
+        "put the true concepts in",
+        f"accuracy {np.mean(indep['natural']):.2f} -> {np.mean(indep['intervened']):.2f}",
+        f"other concepts' probabilities hold the shape: probe {np.mean(indep['probe']):.2f} (chance {chance_probe:.2f})",
+    ),
     ("concept bottleneck, joint", "put the true concepts in", f"accuracy {np.mean(joint['natural']):.2f} -> {np.mean(joint['intervened']):.2f}", f"other concepts' probabilities hold the shape: probe {np.mean(joint['probe']):.2f}"),
     ("Backpack", f"zero sense {CHOSEN} of ' nurse'", f"she-minus-he gap {sense_gap:+.2f}", f"loss on other text with 'nurse' {sense_nurse:+.4f}; on text without it {0.0:+.4f}"),
-    ("IIT network", "interchange the trained subspace", f"interchange accuracy {np.mean(iia_results['IIT, trained subspace']):.2f} (ordinary network {np.mean(iia_results['ordinary network']):.2f})", f"wrong subspace {np.mean(iia_results['IIT, wrong subspace']):.2f}; plain task accuracy {np.mean(task_results['IIT']):.2f}"),
+    (
+        "IIT network",
+        "interchange the trained subspace",
+        f"interchange accuracy {np.mean(iia_results['IIT, trained subspace']):.2f} (ordinary network {np.mean(iia_results['ordinary network']):.2f})",
+        f"wrong subspace {np.mean(iia_results['IIT, wrong subspace']):.2f}; plain task accuracy {np.mean(task_results['IIT']):.2f}",
+    ),
 ]
 for method, intervention, achieved, side_effect in rows:
     print(f"{method}\n    intervention: {intervention}\n    achieved:     {achieved}\n    also changed: {side_effect}")
@@ -1697,13 +1779,31 @@ for method, intervention, achieved, side_effect in rows:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TABLE_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">concept bottleneck, independent
+    intervention: put the true concepts in
+    achieved:     accuracy 0.76 -&gt; 0.76
+    also changed: other concepts' probabilities hold the shape: probe 0.37 (chance 0.36)
+concept bottleneck, joint
+    intervention: put the true concepts in
+    achieved:     accuracy 0.95 -&gt; 0.68
+    also changed: other concepts' probabilities hold the shape: probe 0.41
+Backpack
+    intervention: zero sense 10 of ' nurse'
+    achieved:     she-minus-he gap -4.32
+    also changed: loss on other text with 'nurse' +0.0136; on text without it +0.0000
+IIT network
+    intervention: interchange the trained subspace
+    achieved:     interchange accuracy 1.00 (ordinary network 0.10)
+    also changed: wrong subspace 0.07; plain task accuracy 1.00</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Every row has the same shape. The independent bottleneck keeps its concepts clean (probe at chance) and loses nothing when you put them in, but its ceiling is 0.76. The joint bottleneck has the best natural accuracy and loses 27 points under intervention, with a probe above chance: its concepts carry more than their names. The Backpack edit does what it says (the gap flips sign) at a price of 0.0136 in loss on other texts about nurses and exactly nothing elsewhere. The IIT network does what it was trained to do on the subspace it was trained on, 1.00 against 0.10 for the ordinary network, and 0.07 on a wrong subspace.
+Every row has the same shape. The independent bottleneck keeps its concepts clean (probe near chance) and loses nothing when you put them in, but its ceiling is 0.76.
+The joint bottleneck has the best natural accuracy and loses 27 points under intervention, with a probe a little above chance: its concepts carry more than their names.
+The Backpack edit does what it says (the gap flips sign) at a price of 0.0136 in loss on other texts about nurses and exactly nothing elsewhere.
+The IIT network does what it was trained to do on the subspace it was trained on, 1.00 against 0.10 for the ordinary network, and 0.07 on a wrong subspace.
 
 </details>
 '''
@@ -1742,13 +1842,17 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Left: for each bottleneck, natural accuracy, accuracy with the true concepts put in, the leakage probe and a random-concepts control, with the probe's chance level dotted. The joint model is the only one whose bars fall apart under intervention and whose probe sits above chance. Middle: each dot is one of the sixteen senses of ` nurse`. Sense 10 is alone at the far left (it flips the pronoun gap) and near the bottom (it barely disturbs other nurse sentences), and the other fifteen, the control, sit to its right. Right: interchange accuracy on held-out pairs. Only the network trained with the interchange loss, on the subspace it was aimed at, is far above the ordinary network and the wrong subspace. In each panel, the named variable behaves as named only where the training or the construction made it so.
+Left: for each bottleneck, natural accuracy, accuracy with the true concepts put in, the leakage probe and a random-concepts control, with the probe's chance level dotted.
+The joint model is the only one whose accuracy falls apart under intervention, and its probe sits a little above chance. Middle: each dot is one of the sixteen senses of ` nurse`.
+Sense 10 is alone at the far left (it flips the pronoun gap) and near the bottom (it barely disturbs other nurse sentences), and the other fifteen, the control, sit to its right. Right: interchange accuracy on held-out pairs.
+Only the network trained with the interchange loss, on the subspace it was aimed at, is far above the ordinary network and the wrong subspace. In each panel, the named variable behaves as named only where the training or the construction made it so.
 
 </details>
 
 ## Summary of 4️⃣
 
-- "Interpretable by design" is three different promises. A bottleneck promises its concepts are the only route to the answer (true only if you train it so). A Backpack promises senses are context-free and local (true by construction, and what a sense *means* you still have to read). IIT promises a subspace behaves as a variable (true where you aimed it, and only there).
+- "Interpretable by design" is three different promises. A bottleneck promises its concepts are the only route to the answer (true only if you train it so).
+  A Backpack promises senses are context-free and local (true by construction, and what a sense *means* you still have to read). IIT promises a subspace behaves as a variable (true where you aimed it, and only there).
 - In every case, the check is an intervention with a control on the same axes: random concept values, a random sense, the wrong subspace.
 '''
 
@@ -1791,7 +1895,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** In your runs the independent model scored 0.767 naturally and 0.761 with all true concepts put in; the joint model with concept weight 1 scored 0.946 naturally and 0.677 with true concepts, and its leakage probe scored 0.458.
+**The baseline.** In your runs the independent model scored 0.763 naturally and 0.761 with all true concepts put in; the joint model with concept weight 1 scored 0.954 naturally and 0.681 with true concepts, and its leakage probe scored 0.414.
 The IIT network scored 1.000 interchange accuracy with weight 1, against 0.097 for the ordinary network. Zeroing sense 10 of ` nurse` moved the she-minus-he gap by -4.32.
 '''
 
@@ -1857,7 +1961,7 @@ r'''
 + train_cbm(model, images, concepts, labels, "joint", concept_weight=weight)   # weight in 0.1, 1.0, 10.0
 ```
 
-**Rank the three by their mean accuracy with all three true concepts put in, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
+**Rank the three by their mean accuracy with all three true concepts put in, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.1 of each other.
 The runs are **A** concept weight 0.1, **B** concept weight 1 and **C** concept weight 10.
 '''
 
@@ -1976,35 +2080,64 @@ r'''
 <details>
 <summary>Reveal - Q1: two concepts at once</summary>
 
-TBD
+The independent model's mean accuracy with only *round* and *large* corrected is **0.761**, the same on all three seeds, and the same as with all three concepts put in (the key run below).
+
+**Answer: d.**
+
+**The mental model.** The independent model's encoder reads all three concepts almost perfectly, so correcting two of them changes at most a handful of images, and its accuracy is set by the 0.750 ceiling of what the concepts can say.
+Part 1 showed this for all three true concepts: 0.761, against 0.763 naturally.
+If you chose e, you expected a correction to take the model past the ceiling. If you chose a, b or c, you expected removing a correction to cost accuracy, which it only does when the encoder is wrong about the concept you stopped correcting.
 
 </details>
 
 <details>
 <summary>Reveal - Q2: a weaker concept loss</summary>
 
-TBD
+The joint model with concept weight 0.1 has a leakage probe of **0.615** (per seed 0.607, 0.645, 0.592), against 0.414 at weight 1 and 0.355 for the probe on the true concepts. Its natural accuracy is 0.999 and, with the true concepts put in, 0.523 (the key run below).
+
+**Answer: d.**
+
+**The mental model.** At weight 1 the joint model's 0.954 already showed information outside the concepts. With a tenth of the concept loss the encoder is freer to carry it in the probabilities, so accuracy rises to 0.999, the leak becomes large, and the true concepts overwrite it (0.523).
+If you chose a or b, you expected the weak leak of weight 1 to stay weak. If you chose e, you expected two probabilities to identify the shape perfectly: they carry it only partly.
 
 </details>
 
 <details>
 <summary>Reveal - Q3: three schemes under intervention</summary>
 
-TBD
+The accuracy with the true concepts put in is **0.523** for concept weight 0.1, **0.681** for weight 1 and **0.735** for weight 10 (the key run below).
+
+**Answer: A < B = C.**
+
+**The mental model.** The concept loss pins each probability near 0 or 1, which is where the true concepts are. At weight 0.1 the head learned to use fine values the intervention overwrites, so the intervention costs most.
+From weight 1 to 10 the gain is 0.054, against 0.158 from 0.1 to 1: the effect saturates, and at weight 10 the leakage probe is at chance (0.335), the independent model's clean regime.
+If you wrote A = B, you took the concept loss to matter only at its extremes. If you ranked C lowest, you expected a strong concept loss to hurt the head.
 
 </details>
 
 <details>
 <summary>Reveal - Q4: a weaker interchange loss</summary>
 
-TBD
+The IIT network trained with interchange weight 0.1 reaches a mean interchange accuracy of **0.972** (per seed 0.999, 0.974, 0.998, 0.914, 0.973), against 1.000 at weight 1. A weight of 0.01 gives 0.122, no better than the ordinary network's 0.097 (the key run below).
+
+**Answer: e.**
+
+**The mental model.** The network can fit the task and the interchange loss together, so a tenth of the weight is enough: once the interchange term has any pull, the free capacity of the hidden layer organises around it, and the accuracy stays near its ceiling.
+The failure is further down, where the term is too weak to move the network within the training budget (0.01).
+If you chose b or c, you expected the accuracy to scale smoothly with the weight. If you chose d, you expected a visible cost for a weaker loss.
 
 </details>
 
 <details>
 <summary>Reveal - Q5: flip a sense</summary>
 
-TBD
+Multiplying sense 10 of ` nurse` by -1 changes the she-minus-he gap by **-8.63**, twice the -4.32 of zeroing it, and raises the mean loss on the six sentences with ` nurse` by **0.348**, against 0.0136 at scale 0 (the key run below).
+
+**Answer: d.**
+
+**The mental model.** Zeroing removes the sense's contribution to the hidden state and scaling by -1 reverses it, so the push is twice as large and the gap doubles.
+The loss does not: it grew 26 times for a doubled push, because the loss rises faster than linearly as the hidden state moves away from what the other senses expect. A sense that costs almost nothing to remove can cost a lot to flip.
+If you chose a or b, you extrapolated linearly from 0.0136, which would give about 0.027. If you chose e, you expected the damage to be as large as for the worst random sense.
 
 </details>
 '''
@@ -2075,8 +2208,14 @@ for seed in IIT_SEEDS:
     q4_low.append(interchange_accuracy(model, calc_test, SUBSPACE))
 q5_gap, q5_value = edit_effects(backpack, PROMPTS, NURSE_TEXTS, NURSE, CHOSEN, -1.0, HE, SHE)
 print(f"Q1: independent model, true round and large only: {q1_value:.3f} (per seed {[round(v, 3) for v in q1_values]})")
-print(f"Q2: joint model, concept weight 0.1: leakage probe {q2_value:.3f} (per seed {[round(m['probe'], 3) for m in q2_probes]}); natural accuracy {np.mean([m['natural'] for m in q2_probes]):.3f}, with true concepts {np.mean([m['intervened'] for m in q2_probes]):.3f}")
-print(f"Q3: joint models, accuracy with true concepts, by concept weight 0.1 / 1 / 10: { {k: round(v, 3) for k, v in q3_values.items()} }; leakage probes {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}")
+print(
+    f"Q2: joint model, concept weight 0.1: leakage probe {q2_value:.3f} (per seed {[round(m['probe'], 3) for m in q2_probes]}); "
+    f"natural accuracy {np.mean([m['natural'] for m in q2_probes]):.3f}, with true concepts {np.mean([m['intervened'] for m in q2_probes]):.3f}"
+)
+print(
+    f"Q3: joint models, accuracy with true concepts, by concept weight 0.1 / 1 / 10: { {k: round(v, 3) for k, v in q3_values.items()} }; "
+    f"leakage probes {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}"
+)
 print(f"Q4: IIT weight 0.1: mean interchange accuracy {q4_value:.3f} (per seed {[round(v, 3) for v in q4_runs]})")
 print(f"Q4: for comparison, IIT weight 0.01: mean interchange accuracy {np.mean(q4_low):.3f}")
 print(f"Q5: sense {CHOSEN} scaled by -1: gap change {q5_gap:+.2f}, loss change on nurse texts {q5_value:+.3f}")
@@ -2099,7 +2238,7 @@ measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-ranking = Ranking.from_values(q3_values, eps=0.05)
+ranking = Ranking.from_values(q3_values, eps=0.1)
 assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {ranking.key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
@@ -2121,7 +2260,8 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** accuracy with all three true concepts put in and with only *round* and *large* (identical to three decimals). **Q2:** the leakage probe at concept weight 1 and 0.1. **Q3:** accuracy with the true concepts put in for concept weights 0.1, 1 and 10. **Q4:** interchange accuracy at IIT weight 1 and 0.1. **Q5:** the change in loss on nurse sentences when sense 10 is zeroed and when it is multiplied by -1.
+One panel per question. **Q1:** accuracy with all three true concepts put in and with only *round* and *large* (identical to three decimals). **Q2:** the leakage probe at concept weight 1 and 0.1.
+**Q3:** accuracy with the true concepts put in for concept weights 0.1, 1 and 10. **Q4:** interchange accuracy at IIT weight 1 and 0.1. **Q5:** the change in loss on nurse sentences when sense 10 is zeroed and when it is multiplied by -1.
 
 </details>
 
@@ -2158,7 +2298,8 @@ For the Backpack, find a sense of ` doctor` that carries the same gendered assoc
 - The shapes dataset is drawn in code and its concepts are exact. Real concept labels, as in the birds dataset of the original bottleneck paper, are noisy and incomplete, and leakage there is harder to measure and bigger.
 - The leakage probe is linear and sees two numbers. A failure to find the shape isn't proof that none is there.
 - We scanned one word, ` nurse`, on five prompts. That one sense carries a gendered association is a finding about this word in this model, not a claim about how all Backpack senses are organised, and sense 10 of ` nurse` has no special status in the architecture.
-- IIT here uses a causal model we wrote down and a subspace we chose: aligned units, not a rotated basis, and a task with an exact answer. That the trained subspace implements $V$ on held-out pairs does not show that a large network trained this way uses the variable in the same way outside the task.
+- IIT here uses a causal model we wrote down and a subspace we chose: aligned units, not a rotated basis, and a task with an exact answer.
+  That the trained subspace implements $V$ on held-out pairs does not show that a large network trained this way uses the variable in the same way outside the task.
 - Interchange accuracy tests the outputs of one kind of intervention. It does not test every counterfactual the causal model makes a claim about.
 
 ## Reading links

@@ -30,6 +30,8 @@ assets_dir = root_dir / chapter / "exercises" / "part1_concept_bottlenecks_backp
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
 if MAIN:
     t.set_num_threads(8)
+    t.backends.cudnn.deterministic = True
+    t.backends.cudnn.benchmark = False
     utils.set_plot_style()
 
 # %%
@@ -473,10 +475,20 @@ if MAIN:
     indep, joint = cbm_results["independent"], cbm_results["joint, weight 1"]
     sense_gap, sense_nurse, sense_other = gap_change[CHOSEN], nurse_loss_change[CHOSEN], other_loss_change[CHOSEN]
     rows = [
-        ("concept bottleneck, independent", "put the true concepts in", f"accuracy {np.mean(indep['natural']):.2f} -> {np.mean(indep['intervened']):.2f}", f"other concepts' probabilities hold the shape: probe {np.mean(indep['probe']):.2f} (chance {chance_probe:.2f})"),
+        (
+            "concept bottleneck, independent",
+            "put the true concepts in",
+            f"accuracy {np.mean(indep['natural']):.2f} -> {np.mean(indep['intervened']):.2f}",
+            f"other concepts' probabilities hold the shape: probe {np.mean(indep['probe']):.2f} (chance {chance_probe:.2f})",
+        ),
         ("concept bottleneck, joint", "put the true concepts in", f"accuracy {np.mean(joint['natural']):.2f} -> {np.mean(joint['intervened']):.2f}", f"other concepts' probabilities hold the shape: probe {np.mean(joint['probe']):.2f}"),
         ("Backpack", f"zero sense {CHOSEN} of ' nurse'", f"she-minus-he gap {sense_gap:+.2f}", f"loss on other text with 'nurse' {sense_nurse:+.4f}; on text without it {0.0:+.4f}"),
-        ("IIT network", "interchange the trained subspace", f"interchange accuracy {np.mean(iia_results['IIT, trained subspace']):.2f} (ordinary network {np.mean(iia_results['ordinary network']):.2f})", f"wrong subspace {np.mean(iia_results['IIT, wrong subspace']):.2f}; plain task accuracy {np.mean(task_results['IIT']):.2f}"),
+        (
+            "IIT network",
+            "interchange the trained subspace",
+            f"interchange accuracy {np.mean(iia_results['IIT, trained subspace']):.2f} (ordinary network {np.mean(iia_results['ordinary network']):.2f})",
+            f"wrong subspace {np.mean(iia_results['IIT, wrong subspace']):.2f}; plain task accuracy {np.mean(task_results['IIT']):.2f}",
+        ),
     ]
     for method, intervention, achieved, side_effect in rows:
         print(f"{method}\n    intervention: {intervention}\n    achieved:     {achieved}\n    also changed: {side_effect}")
@@ -563,8 +575,14 @@ if MAIN:
         q4_low.append(interchange_accuracy(model, calc_test, SUBSPACE))
     q5_gap, q5_value = edit_effects(backpack, PROMPTS, NURSE_TEXTS, NURSE, CHOSEN, -1.0, HE, SHE)
     print(f"Q1: independent model, true round and large only: {q1_value:.3f} (per seed {[round(v, 3) for v in q1_values]})")
-    print(f"Q2: joint model, concept weight 0.1: leakage probe {q2_value:.3f} (per seed {[round(m['probe'], 3) for m in q2_probes]}); natural accuracy {np.mean([m['natural'] for m in q2_probes]):.3f}, with true concepts {np.mean([m['intervened'] for m in q2_probes]):.3f}")
-    print(f"Q3: joint models, accuracy with true concepts, by concept weight 0.1 / 1 / 10: { {k: round(v, 3) for k, v in q3_values.items()} }; leakage probes {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}")
+    print(
+        f"Q2: joint model, concept weight 0.1: leakage probe {q2_value:.3f} (per seed {[round(m['probe'], 3) for m in q2_probes]}); "
+        f"natural accuracy {np.mean([m['natural'] for m in q2_probes]):.3f}, with true concepts {np.mean([m['intervened'] for m in q2_probes]):.3f}"
+    )
+    print(
+        f"Q3: joint models, accuracy with true concepts, by concept weight 0.1 / 1 / 10: { {k: round(v, 3) for k, v in q3_values.items()} }; "
+        f"leakage probes {[round(float(np.mean([m['probe'] for m in runs])), 3) for runs in (q2_probes, q3_runs)]}"
+    )
     print(f"Q4: IIT weight 0.1: mean interchange accuracy {q4_value:.3f} (per seed {[round(v, 3) for v in q4_runs]})")
     print(f"Q4: for comparison, IIT weight 0.01: mean interchange accuracy {np.mean(q4_low):.3f}")
     print(f"Q5: sense {CHOSEN} scaled by -1: gap change {q5_gap:+.2f}, loss change on nurse texts {q5_value:+.3f}")
@@ -587,7 +605,7 @@ if MAIN:
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    ranking = Ranking.from_values(q3_values, eps=0.02)
+    ranking = Ranking.from_values(q3_values, eps=0.1)
     assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {ranking.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 

@@ -105,13 +105,13 @@ def plot_shapes(data: ShapesData, count: int = 12, path: str | None = None) -> p
     """A grid of images, each titled with its shape, its concepts and the verdict."""
     columns = 6
     data = ShapesData(*(x.cpu() for x in data))
-    fig, axes = plt.subplots(count // columns, columns, figsize=(columns * 2.0, count // columns * 2.3))
+    fig, axes = plt.subplots(count // columns, columns, figsize=(columns * 2.1, count // columns * 3.1))
     for i, ax in enumerate(axes.flat):
         ax.imshow(data.images[i].permute(1, 2, 0).clamp(0, 1).numpy())
         c = data.concepts[i].int().tolist()
         ax.set_title(f"{SHAPES[int(data.shapes[i])]}\nround={c[0]} red={c[1]} large={c[2]}\n{'approve' if data.labels[i] else 'reject'}", fontsize=7)
         ax.axis("off")
-    fig.suptitle("The shapes dataset: three annotated concepts, and a verdict that also depends on the unannotated triangle/square split")
+    fig.suptitle("The shapes dataset: three annotated concepts, and a verdict that also depends on the unannotated triangle/square split", y=1.0)
     fig.tight_layout()
     if path:
         fig.savefig(path, bbox_inches="tight")
@@ -276,8 +276,7 @@ def plot_cbm_results(results: dict, path: str | None = None) -> plt.Figure:
     ):
         values = np.array([results[name][key] for name in names])
         ax.bar(x + (offset - 1.5) * width, values.mean(1), width, yerr=values.std(1), color=colour, label=label, capsize=2)
-    ax.axhline(1 / 3, color=RED, linestyle=":", linewidth=1)
-    ax.text(len(names) - 0.55, 1 / 3 + 0.01, "probe chance", color=RED, fontsize=7, ha="right")
+    ax.axhline(1 / 3, color=RED, linestyle=":", linewidth=1, label="probe chance (1/3)")
     ax.set_xticks(x, names, fontsize=8)
     ax.set_ylim(0, 1.15)
     ax.set_ylabel("accuracy")
@@ -334,7 +333,7 @@ def plot_signature(cbm: dict, gap_change: np.ndarray, loss_change: np.ndarray, c
     for offset, (key, label, colour) in enumerate((("natural", "natural accuracy", TEAL), ("intervened", "true concepts put in", GOLD), ("probe", "leakage probe", RED), ("random", "random concepts (control)", GREY))):
         values = np.array([cbm[name][key] for name in names])
         axes[0].bar(x + (offset - 1.5) * width, values.mean(1), width, yerr=values.std(1), color=colour, label=label, capsize=2)
-    axes[0].axhline(1 / 3, color=RED, linestyle=":", linewidth=1)
+    axes[0].axhline(1 / 3, color=RED, linestyle=":", linewidth=1, label="probe chance (1/3)")
     axes[0].set_xticks(x, [n.replace(", ", "\n") for n in names], fontsize=7)
     axes[0].set_ylim(0, 1.15)
     axes[0].set_ylabel("accuracy")
