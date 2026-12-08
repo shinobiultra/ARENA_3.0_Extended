@@ -142,7 +142,7 @@ r'''
 ## Setup code
 
 This lesson runs on a CPU: A full run, quiz and Bonus included, took 2 minutes 35 seconds on a 24-core CPU, with no GPU used. The toys take seconds; Part 3 runs GPT-2 small (about 0.5 GB of weights) on four CPU threads and the Bonus adds Pythia-160m (about 0.3 GB).
-The first run downloads both checkpoints, and the revisions are pinned, so every run reads the same weights. Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
+The first run downloads both checkpoints, and the revisions are pinned, so every run reads the same weights.
 '''
 
 
@@ -598,11 +598,7 @@ r'''
 r'''
 ## Try it yourself - make independent noise look perfectly aligned
 
-Change `training_examples` or the feature widths. When both centred views
-span the full `(n - 1)`-dimensional example space, their canonical training
-correlations are all one, even though the views were generated independently.
-We have fitted the sample's row space, not discovered a shared latent feature.
-The new-row curves expose the difference. All five seeds stay in the plot.
+Change `training_examples` or the feature widths and watch two curves: the canonical correlations on the rows you fit, and the same fit scored on new rows. The views here are generated independently, so nothing is shared. All five seeds stay in the plot.
 
 **Make a prediction first:** with 24 independent training examples and views of width 4, 16 and 64 (the second view is three features wider), how many of the first three canonical correlations are exactly 1 on the training rows, and what does the same fit score on 500 new rows?
 
@@ -818,17 +814,11 @@ Neither is wrong. They answer different questions: is there a linear relationshi
 r'''
 ## Specify a transport rule before calling an alignment causal
 
-CCA gives coordinates, not a unique intervention. We will use a particular
-linear prediction rule. With unit-covariance target canonical coordinates,
-fit target loadings $D_Y=Z_Y^\top Y_c/(n-1)$. The fitted cross-covariance predicts
-$Z_Y$ from $Z_X$ through $\mathrm{diag}(\rho)$. Transport a source difference as
+CCA gives you coordinates, not an intervention, so we pick one simple rule for turning a change in the source into a change in the target. Write the target's canonical coordinates $Z_Y$ (unit covariance) and fit loadings $D_Y=Z_Y^\top Y_c/(n-1)$ that map them back to activations. The fitted cross-covariance predicts $Z_Y$ from $Z_X$ through $\mathrm{diag}(\rho)$. A source difference then moves the target by
 
 $$\Delta y=(\Delta x A_k)\,\mathrm{diag}(\rho_{1:k})\,D_{Y,1:k}.$$
 
-This is canonical regression with a chosen truncation rank. We can test it on
-new paired examples, then ask whether replacing a target activation using that
-predicted difference reproduces a real donor intervention. The latter is an
-additional empirical test, not a property of a large canonical correlation.
+This is canonical regression with a chosen truncation rank. You can test it on new paired examples, and then ask a separate question: does adding the predicted difference reproduce what a real donor intervention does? A large canonical correlation doesn't answer that second question; you have to run it.
 '''
 
 
@@ -1126,11 +1116,7 @@ Consider these paired prompts:
 >
 > When John and Mary went to the store, Mary gave a book to **John**.
 
-The names occur in both prompts; their roles differ. This is a small version of
-the indirect-object task in the original ARENA transformer chapter and
-[Wang et al.](https://arxiv.org/abs/2211.00593). We use its paired prompts,
-without assuming that GPT-2 answers every one correctly and without reproducing its full
-circuit analysis.
+The names occur in both prompts; their roles differ. This is a small version of the indirect-object task from the original ARENA transformer chapter and [Wang et al.](https://arxiv.org/abs/2211.00593). We borrow its paired prompts, not its circuit analysis, and GPT-2 won't answer every one correctly.
 
 Let $x$ be a residual activation at the **last prompt position** of a source
 layer, and $y$ the activation at the same position of a later layer. Fit an
@@ -1520,8 +1506,7 @@ r'''
 The final templates are new for both groups below. Only the right panel also
 contains names absent from training. This isolates one additional distribution
 change, although the groups are small and share templates and name pairs. Each gray
-dot is one same-norm random draw averaged inside that group. Treat the difference
-as a description, not a confidence interval or a causal estimate of "new-name difficulty".
+dot is one same-norm random draw averaged inside that group. The groups are small, so read the difference as a description of these prompts.
 '''
 
 
@@ -1553,8 +1538,8 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 On the 66 prompts with training names, the unchanged run is 0.699 nats from the actual donor, rank-16 CCA 0.367 and ridge 0.306; the other name wins on 31.8% of prompts unchanged, 36.4% with CCA, 62.1% with ridge and 68.2% with the actual donor.
-On the 30 prompts with new names the unchanged run is 0.411 nats away, CCA 0.306 and ridge 0.362; the other name wins on 20.0% unchanged, 23.3% with CCA, 16.7% with ridge and 50.0% with the actual donor.
-Ridge lowers the KL by 0.39 nats on training names but only 0.05 on new names, and on new names its other-name rate ends up below the unchanged one. CCA lowers the KL in both groups (by 0.33 and 0.11 nats) and nudges the other-name rate up a little in both.
+On the 30 prompts with new names the unchanged run is 0.411 nats away, CCA 0.306 and ridge 0.362; the rates for the other name appear in the printout above.
+Ridge lowers the KL by 0.39 nats on training names but only 0.05 on new names. CCA lowers the KL in both groups (by 0.33 and 0.11 nats).
 The groups are small and share templates, so this is a description, not an estimate of how much new names hurt.
 
 </details>

@@ -21,7 +21,7 @@ metadata = [
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter10_capstone_research_sprint'
-chapter_name_long = 'Chapter 10 - Capstone Research Sprint'
+chapter_name_long = 'Chapter 10 - Research Practice'
 section_title = '[10.1] Capstone Research Sprint'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages

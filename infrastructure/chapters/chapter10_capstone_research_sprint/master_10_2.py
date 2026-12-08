@@ -58,11 +58,11 @@ The second is stranger: a vector $v_1$ that makes the model speak French, plus a
 
 If the linear representation hypothesis were the whole story, both should be impossible. Turning up a direction would make one behaviour *stronger*, and adding two directions would give you both behaviours at once.
 
-The post is recent, and as far as we know nobody had checked it independently when we wrote this page (part 4's checklist asks you to look again). Its own table has a gap, too.
+The post is recent, so check whether anyone has replicated it since (part 4's checklist asks you to). Its own table has a gap, too.
 At 1.7B, the smallest size in the post and the one you'll run, it reports only the *average* effect of the dial across the four behaviours: +0.29, against +0.76 at 14B. It never says which of the four behaviours carry that average.
 The per-behaviour table you'll build is new.
 
-**Make a prediction first:** at 1.7B, which of the four behaviours do you think will actually switch on at its own length? Write down your guess. By the end of the afternoon you'll know.
+**Make a prediction first:** at 1.7B, which of the three behaviours you'll measure (French, code style, sycophancy; the negative-tone curve is left to the Bonus) switches on at its own length? Write down your guess.
 
 This lesson is about how to do that for *any* fresh claim: a blog post, a thread or a paper result that nobody has replicated yet.
 You'll read the post as a stack of separate claims, decide what result would show each one is wrong, reproduce the headline numbers with your own code, then attack them with the controls the post didn't run.
@@ -1315,7 +1315,7 @@ r'''
 </details>
 
 French turns on at length 71 (0.66) and at no other length we swept: it's 0.00 at 55 and again at 98. That's a window, not a dial you turn up.
-Code style hardly moves: between 0.13 and 0.30 from length 0 to 98 (0.17 unsteered), then 0.00 from 120 on, when the replies break. Sycophancy starts high (0.80 unsteered), reaches 0.96 at 98 and falls from 120.
+Code style hardly moves: between 0.13 and 0.30 from length 0 to 98 (0.17 unsteered), then 0.00 from 120 on, when the replies break. Sycophancy starts high (0.80 unsteered on these validation prompts; the 0.62 in the positive control is on the test prompts), reaches 0.96 at 98 and falls from 120.
 No curve is monotone, and with 30 prompts a point can move by 0.1 from sampling alone, so don't read the wiggles in the code-style curve: 0.23 and 0.13 at neighbouring lengths are the same number.
 
 Now the control that should fail. Six random directions, each scaled to the lengths in `BAND_LENGTHS` and scored the same way, on the same prompts.
@@ -1779,7 +1779,7 @@ With the defaults the cell repeats the sweep's length-71 run on the same prompts
 - The **dial plot** is the lesson's signature result: score against the length of the added vector, over a band of six norm-matched random vectors, with the median residual norm marked and the damage below.
   French turns on at length 71 and nowhere else, and random vectors never produce it. Code style never leaves the random band. Sycophancy has no room: it starts near its top.
 - The trained lengths are 37% to 66% of the median residual norm (148): a big push, inside the range the model sees. Longer vectors shorten the replies.
-- The interaction for the trained pair is +0.21 [+0.06, +0.36], well beyond what random pairs of the same lengths give. Because the sum was trained for code style, that isn't yet the baseline the linear representation hypothesis predicts.
+- The interaction for the trained pair is +0.21 [+0.06, +0.36], well beyond what random pairs of the same lengths give. But $v_1 + v_2$ was trained to steer code style, so this doesn't yet test the linear representation hypothesis. That needs a pair trained separately, which is in the Bonus.
 - A proxy checked against 20 hand labels agrees on 16: it's good enough for a large effect and not for a small one.
 '''
 
