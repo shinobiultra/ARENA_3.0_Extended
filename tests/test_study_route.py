@@ -265,7 +265,7 @@ def test_original_stops_open_on_learn_arena_education(real_route):
 
 def test_approved_future_lessons_are_plain_labels(real_route):
     planned = [stop for stop in real_route.stops if stop.kind == "planned"]
-    assert [stop.number for stop in planned] == ["10.3", "19.1", "19.2", "19.3"]
+    assert [stop.number for stop in planned] == ["10.3", "19.2", "19.3"]
     assert all(real_route.original_url(stop) is None for stop in planned)
 
 
