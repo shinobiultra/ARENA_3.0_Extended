@@ -50,10 +50,10 @@ r'''
 r'''
 Take two Stable Diffusion runs from the same seed: one draws a red square, the other a blue one. Copy the red run's latent into the centre of the blue run, once, at one step of the denoising, and let the blue run finish.
 Do that at each of the 19 steps and the answer to "when is the colour decided?" is not a single step.
-A patch at the first step does little (CLIP-measured recovery 0.12 on average), and from about step 5 on it recovers about half (0.45 for colour swaps, 0.64 for shape swaps, averaged over steps 2 to 19) of the donor's colour or shape, all the way to the end.
-On a small model that we plant a concept in, we get the opposite: the patch works at one call, the last, and at every call before it recovers 0.01 or less.
+Does a patch at the first step already carry the colour, or only a later one, and does a patch at the very end still matter? Part 3 measures it, and the answer takes controls to read: a random patch fools the CLIP-based measure too.
+On a small model that we plant a concept in, the answer is simpler, and the contrast is the point.
 So when does a diffusion model decide what will appear in a part of the image? That depends on what you patch, and the disagreement between the three models we study is the lesson.
-We'll write activation patching for a denoising loop, check it on a toy whose answer we planted (recovery 0.98 at the planted site), run it on a diffusion model we train where nothing is planted, and then patch Stable Diffusion 1.5's latents and UNet blocks at every step, with controls that should fail.
+We'll write activation patching for a denoising loop, check it on a toy whose answer we planted, run it on a diffusion model we train where nothing is planted, and then patch Stable Diffusion 1.5's latents and UNet blocks at every step, with controls that should fail.
 In this section you will:
 
 - cache and patch activations through a denoising trajectory on a toy where the answer is planted;
@@ -575,30 +575,30 @@ Now patch *every* layer at *every* call, from the clean run into the corrupt run
 # ! TAGS: []
 
 r'''
-    ### Exercise - sweep every layer and call
+### Exercise - sweep every layer and call
 
-    > ```yaml
-    > Difficulty: 🔴🔴🔴🔴🔴
-    > Importance: 🔵🔵🔵🔵🔵
-    >
-    > You should spend up to 35 minutes on this exercise.
-    > ```
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴🔴
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 35 minutes on this exercise.
+> ```
 
-    Implement `causal_patch_sweep(model, clean_labels, corrupt_labels, noise, schedule)`. Cache the clean run, get the corrupt run, and for every layer in `model.layer_names` and every call 1 to 8 patch the clean activation (all channels, inside the clean object's mask) into the corrupt run and record the per-image recovery and outside change.
+Implement `causal_patch_sweep(model, clean_labels, corrupt_labels, noise, schedule)`. Cache the clean run, get the corrupt run, and for every layer in `model.layer_names` and every call 1 to 8 patch the clean activation (all channels, inside the clean object's mask) into the corrupt run and record the per-image recovery and outside change.
 Return a dict with `"recovery"` and `"outside"` of shape [layers, 8, batch], `"best"` as `(layer, call)` with the highest *mean* recovery, and `"controls"`, a dict of per-image recoveries named `unpatched`, `wrong_region` (the mask rolled by half the image), `wrong_time` (best layer at call 9 minus the best call), `shuffled_donor` (donor cache from `clean_labels.roll(1, 0)`) and `pixel_copy`.
 Compute the controls at the best place only after the whole sweep.
 
-    <details><summary>Hint</summary>
+<details><summary>Hint</summary>
 
-    Write a small inner function that builds an `ActivationPatch`, runs `denoise_trajectory` and returns the metric. Index recovery by `step - 1`.
+Write a small inner function that builds an `ActivationPatch`, runs `denoise_trajectory` and returns the metric. Index recovery by `step - 1`.
 
-    </details>
+</details>
 
-    <details><summary>Expected output</summary>
+<details><summary>Expected output</summary>
 
-    `All tests in `test_causal_patch_sweep` passed!`
+`All tests in `test_causal_patch_sweep` passed!`
 
-    </details>
+</details>
 '''
 
 
@@ -925,7 +925,7 @@ r'''
 
 - The same sweep on a model nobody planted anything in again says "the last call", and no single layer stands out as `concept` did: the deeper blocks recover more, and either half of the channels recovers about the same, so the label is spread across the channels instead of sitting in four.
 - The wrong-region, wrong-time and shuffled controls fail here too. What we can't say is *why* this model decided late; we only know where patching shows it.
-- Both toys agree on "last call". Stable Diffusion won't.
+- Both toys agree on "last call". Does Stable Diffusion?
 '''
 
 
@@ -1819,7 +1819,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-In your runs the planted toy recovered 0.98 at its planted site (`concept`, call 1), and Stable Diffusion (seed 0 and 1, guidance 7.5, a patch covering half the width, the pairs you ran) reached a best latent recovery of about 0.5 over the usable cases (0.61 on the four cases the quiz uses), and about about 0.0 with a held mid-block patch.
+In your runs the planted toy recovered nearly all of the donor's answer at its planted site (`concept`, call 1), and Stable Diffusion (seed 0 and 1, guidance 7.5, a patch covering half the width, the pairs you ran) reached a best latent recovery over the usable cases and a held mid-block patch recovery that you can read off Part 3's figure and table.
 '''
 
 

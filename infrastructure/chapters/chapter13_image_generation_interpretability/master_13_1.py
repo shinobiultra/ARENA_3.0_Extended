@@ -50,9 +50,8 @@ r'''
 r'''
 Ask Stable Diffusion for "a red ball next to a blue cube, flat vector illustration, plain white background", and a picture appears. Somewhere inside the network the word "red" had to find its way to the pixels of the ball.
 Cross-attention is where that happens: at every layer and every denoising step, each pixel looks at each word of the prompt, and averaging those looks over the whole run gives every word a heat map over the image.
-For a colour word the map lands on the object: across 40 generated images, the map of a colour word overlaps the pixels of that colour with an intersection over union of 0.44,
-against 0.32 for the word "a" and 0.20 when we deal the maps out to the wrong images.
-That is the lesson's signature result, a figure of **IoU against ground truth with its controls**, and the figure's right-hand side is hard to read without its left-hand side, so we begin by building the thing the maps come from.
+For a colour word the map lands on the object: across 40 generated images, the map of a colour word overlaps the pixels of that colour with an intersection over union of 0.44, against 0.20 when we deal the maps out to the wrong images.
+That is the lesson's signature result, a figure of **IoU against ground truth with its controls**. To read it, we first build the thing the maps come from.
 
 <img src="media/diffusion_opener.png" width="1000">
 
@@ -2111,7 +2110,7 @@ r'''
 
 
 Removing the colour word removes the colour: on average **75%** of the colour's pixels disappear (55 colours, 95% interval 0.51 to 0.93), against **1.5%** (-0.08 to 0.12) when we remove the first "a".
-By colour, green (16) and blue (5) vanish completely (1.00), yellow (14) almost (0.94), and red only **0.37** (20 colours, interval -0.26 to 0.81): removing "red" often leaves red in the picture, and sometimes.
+By colour, green (16) and blue (5) vanish completely (1.00), yellow (14) almost (0.94), and red only **0.37** (20 colours, interval -0.26 to 0.81): removing "red" often leaves red in the picture.
 So the blue colour doesn't survive removal of "blue" better than red's survives removal of "red"; it is the other way round.
 We didn't test why, but the picture at the top of this page hints at it: remove "red" and the ball is drawn blue, so the colour of an object that isn't specified is borrowed from somewhere (here, perhaps from the other object in the prompt), and a prior in which balls are often red is one candidate.
 The matched function-word edit does almost nothing, so the colour word's effect is specific to the colour word.
@@ -2168,7 +2167,7 @@ The correlation between the IoU of the colour word's map and the share of the co
 Most points sit at 1.00 whatever their IoU: pictures whose "red" or "green" map overlaps the object with an IoU below 0.2 lose their colour with the word just as completely as those with an IoU above 0.8.
 The few that keep their colour are mostly red ones.
 So a better-looking heat map is not a stronger control. The map and the edit measure different things, where the word is attended against what is lost when it is removed, and a word can have a modest map and a total effect.
-With 54 pairs and most of them at the ceiling this is a weak test, but it is the right way to ask the question.
+With 54 pairs and most of them at the ceiling (an effect of 1.00, where nothing more can be lost) this is a weak test, but it is the right way to ask the question.
 
 </details>
 '''
@@ -2279,8 +2278,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-In your runs: the tiny model's colour-word map has an IoU of 0.67 with the named object (the start token: 0.00, a random region:
-0.12), Stable Diffusion's colour-word maps, aggregated over all 20 steps and 16 layers, have an IoU of 0.44 with the colour's pixels, and removing the colour word from the prompt (guidance 7.5) removes 75% of that colour's pixels.
+Use the numbers from your own runs in Parts 2 to 4: the tiny model's colour-word IoU with the named object, Stable Diffusion's colour-word IoU (aggregated over all 20 steps and 16 layers) and the share of the colour's pixels that disappears when the colour word is removed at guidance 7.5.
 '''
 
 
