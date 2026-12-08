@@ -833,6 +833,218 @@ if MAIN:
 
 # %%
 
+class TinyCausalAttentionControl(nn.Module):
+    """A real Transformer-style causal block near the learner Mamba-2 parameter count."""
+
+    def __init__(self, d_model: int = 12, n_heads: int = 4):
+        super().__init__()
+        if d_model % n_heads:
+            raise ValueError("n_heads must divide d_model")
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        self.norm = nn.RMSNorm(d_model)
+        self.qkv = nn.Linear(d_model, 3 * d_model, bias=True)
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, inputs: t.Tensor) -> t.Tensor:
+        batch, length, d_model = inputs.shape
+        q, k, v = self.qkv(self.norm(inputs)).chunk(3, dim=-1)
+        q, k, v = [
+            value.reshape(batch, length, self.n_heads, self.head_dim).transpose(1, 2)
+            for value in (q, k, v)
+        ]
+        scores = t.einsum("bhtp,bhsp->bhts", q, k) / math.sqrt(self.head_dim)
+        future = t.triu(t.ones(length, length, dtype=t.bool, device=inputs.device), diagonal=1)
+        pattern = scores.masked_fill(future, -t.inf).softmax(dim=-1)
+        values = t.einsum("bhts,bhsp->bhtp", pattern, v)
+        values = values.transpose(1, 2).reshape(batch, length, d_model)
+        return inputs + self.out_proj(values)
+
+
+class TinyMamba1Control(nn.Module):
+    """A runnable Mamba-1-style block with channel-dependent transitions."""
+
+    def __init__(self, d_model: int = 12, d_state: int = 4, d_conv: int = 3):
+        super().__init__()
+        self.d_model, self.d_state = d_model, d_state
+        self.norm = nn.RMSNorm(d_model)
+        self.in_proj = nn.Linear(d_model, 2 * d_model, bias=False)
+        self.conv1d = nn.Conv1d(d_model, d_model, d_conv, groups=d_model, bias=True)
+        self.x_proj = nn.Linear(d_model, 1 + 2 * d_state, bias=False)
+        self.dt_proj = nn.Linear(1, d_model, bias=True)
+        self.A_log = nn.Parameter(t.arange(1, d_state + 1).float().log().repeat(d_model, 1))
+        self.D = nn.Parameter(t.ones(d_model))
+        self.out_proj = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, inputs: t.Tensor) -> t.Tensor:
+        X, gate = self.in_proj(self.norm(inputs)).chunk(2, dim=-1)
+        X = F.silu(causal_depthwise_conv1d(X, self.conv1d.weight[:, 0], self.conv1d.bias))
+        raw_dt, B, C = self.x_proj(X).split([1, self.d_state, self.d_state], dim=-1)
+        dt = F.softplus(self.dt_proj(raw_dt))
+        state = X.new_zeros(X.shape[0], self.d_model, self.d_state)
+        outputs = []
+        for position in range(X.shape[1]):
+            decay = (-self.A_log.exp()[None] * dt[:, position, :, None]).exp()
+            state = decay * state + X[:, position, :, None] * dt[:, position, :, None] * B[:, position, None]
+            outputs.append((state * C[:, position, None]).sum(dim=-1))
+        mixed = t.stack(outputs, dim=1) + self.D * X
+        return inputs + self.out_proj(mixed * F.silu(gate))
+
+
+def parameter_matched_control_counts() -> dict[str, int]:
+    modules = {
+        "Mamba-2": Mamba2BlockFromScratch(Mamba2Config()),
+        "causal attention": TinyCausalAttentionControl(),
+        "Mamba-1": TinyMamba1Control(),
+    }
+    return {
+        name: sum(parameter.numel() for parameter in module.parameters())
+        for name, module in modules.items()
+    }
+
+# %%
+
+if MAIN:
+    counts = parameter_matched_control_counts()
+    print("parameter-matched controls:", counts)
+    assert max(abs(value - counts["Mamba-2"]) / counts["Mamba-2"] for value in counts.values()) < .10
+
+# %%
+
+class BlockRecallModel(nn.Module):
+    """Lift the 4 input features to d_model, apply one sequence-mixing block, read out the last position."""
+
+    def __init__(self, block: nn.Module, d_model: int = 12):
+        super().__init__()
+        self.input_proj = nn.Linear(4, d_model)
+        self.block = block
+        self.readout = nn.Linear(d_model, 2)
+
+    def forward(self, inputs: t.Tensor) -> t.Tensor:
+        return self.readout(self.block(self.input_proj(inputs))[:, -1])
+
+
+@t.no_grad()
+def slow_memory_init(block: nn.Module) -> nn.Module:
+    """Start a recurrent block with slow decay (small dt, small A), so a bit written at position 0 survives 32 steps."""
+
+    if hasattr(block, "dt_bias"):  # Mamba-2: one scalar transition per head
+        block.dt_bias.fill_(-4.0)
+        block.A_log.copy_(t.log(t.linspace(0.1, 0.3, block.A_log.numel())))
+    if hasattr(block, "dt_proj"):  # Mamba-1: one transition per channel and state coordinate
+        block.dt_proj.bias.fill_(-4.0)
+        block.dt_proj.weight.mul_(0.1)
+        block.A_log.copy_(t.log(t.linspace(0.1, 0.5, block.A_log.shape[1])).repeat(block.A_log.shape[0], 1))
+    return block
+
+
+def make_recall_models() -> dict[str, Any]:
+    """Name -> function that builds one fresh classifier of each architecture."""
+
+    return {
+        "Mamba-2": lambda: BlockRecallModel(slow_memory_init(Mamba2BlockFromScratch(Mamba2Config()))),
+        "attention": lambda: BlockRecallModel(TinyCausalAttentionControl()),
+        "Mamba-1": lambda: BlockRecallModel(slow_memory_init(TinyMamba1Control())),
+    }
+
+# %%
+
+def length_generalization(
+    models: dict[str, Any],
+    lengths: Iterable[int] = (16, 32, 64, 128, 256),
+    *,
+    seeds: Iterable[int] = (0, 1, 2),
+    steps: int = 150,
+    train_length: int = 32,
+    examples: int = 512,
+    device: t.device | str = "cpu",
+) -> dict[str, dict[str, list[float]]]:
+    """Train each architecture at `train_length` for every seed; return mean/min/max accuracy per test length."""
+
+    lengths, seeds = list(lengths), list(seeds)
+    results = {}
+    for name, build in models.items():
+        per_seed = []
+        for seed in seeds:
+            t.manual_seed(seed)
+            model = build()
+            train_recall_model(model, steps=steps, sequence_length=train_length, seed=seed, device=device)
+            per_seed.append(
+                [
+                    evaluate_recall_model(model, sequence_length=length, examples=examples, device=device)
+                    for length in lengths
+                ]
+            )
+        accuracy = t.tensor(per_seed)
+        results[name] = {
+            "mean": accuracy.mean(0).tolist(),
+            "min": accuracy.min(0).values.tolist(),
+            "max": accuracy.max(0).values.tolist(),
+        }
+    return results
+
+if MAIN:
+    tests.test_length_generalization(length_generalization)
+
+# %%
+
+def make_length_figure(
+    sweep: dict[str, dict[str, list[float]]],
+    lengths: list[int],
+    controls: RecallExperiment,
+    output_path: str | Path,
+) -> Path:
+    """Recall against test length: mean line and seed range per architecture, with the failing controls on the same axes."""
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axis = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    colors = {"Mamba-2": "#2a9d8f", "attention": "#e76f51", "Mamba-1": "#6d597a"}
+    for name, row in sweep.items():
+        axis.plot(lengths, row["mean"], "o-", color=colors[name], label=f"{name} (mean of seeds)")
+        axis.fill_between(lengths, row["min"], row["max"], color=colors[name], alpha=0.18)
+    control_values = {
+        "state-ablated Mamba-2": (controls.state_ablated_accuracy, "#d1495b"),
+        "local convolution": (controls.local_conv_accuracy, "#b08900"),
+        "shuffled labels": (controls.shuffled_label_accuracy, "#6c757d"),
+    }
+    for name, (value, color) in control_values.items():
+        axis.plot([lengths[0], lengths[-1]], [value, value], linestyle=":", color=color, linewidth=1.8, label=f"control: {name} ({value:.2f})")
+    axis.axvline(32, color="#333333", linestyle="--", linewidth=1, label="training length")
+    axis.set_xscale("log", base=2)
+    axis.set_xticks(lengths, [str(length) for length in lengths])
+    axis.set_ylim(0.4, 1.05)
+    axis.set_xlabel("test sequence length (trained at 32)")
+    axis.set_ylabel("held-out recall accuracy")
+    axis.set_title("Recall against test length: bands show the range over 3 seeds")
+    axis.legend(frameon=False, fontsize=8, loc="lower left")
+    figure.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(figure)
+    return output_path
+
+# %%
+
+if MAIN:
+    sweep_lengths = [16, 32, 64, 128, 256]
+    start_time = time.perf_counter()
+    sweep = length_generalization(make_recall_models(), sweep_lengths)
+    sweep_seconds = time.perf_counter() - start_time
+    controls_at_32 = run_delayed_recall_experiment(steps=100)
+    print(f"{'length':>14s}" + "".join(f"{length:>8d}" for length in sweep_lengths))
+    for name, row in sweep.items():
+        print(f"{name:>14s}" + "".join(f"{value:8.2f}" for value in row["mean"]) + "   (mean)")
+        print(f"{'':>14s}" + "".join(f"{lo:4.2f}-{hi:<3.2f}" for lo, hi in zip(row["min"], row["max"])) + "   (min-max)")
+    print(
+        f"controls at length 32: state-ablated {controls_at_32.state_ablated_accuracy:.2f}, "
+        f"local conv {controls_at_32.local_conv_accuracy:.2f}, shuffled labels {controls_at_32.shuffled_label_accuracy:.2f}"
+    )
+    print(f"sweep took {sweep_seconds:.0f} s on CPU")
+    length_figure_path = root_dir / "chapter5_modern_architectures/exercises/part4_mamba2_ssd/media/mamba2_length_generalization.png"
+    make_length_figure(sweep, sweep_lengths, controls_at_32, length_figure_path)
+    display(Image(filename=str(length_figure_path)))
+
+# %%
+
 @dataclass
 class ScalingResult:
     lengths: list[int]
@@ -1231,84 +1443,10 @@ class TinyStackedMamba2LM(nn.Module):
             logits.append(self.lm_head(self.final_norm(hidden)))
         return t.cat(logits, dim=1), caches
 
-
-class TinyCausalAttentionControl(nn.Module):
-    """A real Transformer-style causal block near the learner Mamba-2 parameter count."""
-
-    def __init__(self, d_model: int = 12, n_heads: int = 4):
-        super().__init__()
-        if d_model % n_heads:
-            raise ValueError("n_heads must divide d_model")
-        self.n_heads = n_heads
-        self.head_dim = d_model // n_heads
-        self.norm = nn.RMSNorm(d_model)
-        self.qkv = nn.Linear(d_model, 3 * d_model, bias=True)
-        self.out_proj = nn.Linear(d_model, d_model, bias=False)
-
-    def forward(self, inputs: t.Tensor) -> t.Tensor:
-        batch, length, d_model = inputs.shape
-        q, k, v = self.qkv(self.norm(inputs)).chunk(3, dim=-1)
-        q, k, v = [
-            value.reshape(batch, length, self.n_heads, self.head_dim).transpose(1, 2)
-            for value in (q, k, v)
-        ]
-        scores = t.einsum("bhtp,bhsp->bhts", q, k) / math.sqrt(self.head_dim)
-        future = t.triu(t.ones(length, length, dtype=t.bool, device=inputs.device), diagonal=1)
-        pattern = scores.masked_fill(future, -t.inf).softmax(dim=-1)
-        values = t.einsum("bhts,bhsp->bhtp", pattern, v)
-        values = values.transpose(1, 2).reshape(batch, length, d_model)
-        return inputs + self.out_proj(values)
-
-
-class TinyMamba1Control(nn.Module):
-    """A runnable Mamba-1-style block with channel-dependent transitions."""
-
-    def __init__(self, d_model: int = 12, d_state: int = 4, d_conv: int = 3):
-        super().__init__()
-        self.d_model, self.d_state = d_model, d_state
-        self.norm = nn.RMSNorm(d_model)
-        self.in_proj = nn.Linear(d_model, 2 * d_model, bias=False)
-        self.conv1d = nn.Conv1d(d_model, d_model, d_conv, groups=d_model, bias=True)
-        self.x_proj = nn.Linear(d_model, 1 + 2 * d_state, bias=False)
-        self.dt_proj = nn.Linear(1, d_model, bias=True)
-        self.A_log = nn.Parameter(t.arange(1, d_state + 1).float().log().repeat(d_model, 1))
-        self.D = nn.Parameter(t.ones(d_model))
-        self.out_proj = nn.Linear(d_model, d_model, bias=False)
-
-    def forward(self, inputs: t.Tensor) -> t.Tensor:
-        X, gate = self.in_proj(self.norm(inputs)).chunk(2, dim=-1)
-        X = F.silu(causal_depthwise_conv1d(X, self.conv1d.weight[:, 0], self.conv1d.bias))
-        raw_dt, B, C = self.x_proj(X).split([1, self.d_state, self.d_state], dim=-1)
-        dt = F.softplus(self.dt_proj(raw_dt))
-        state = X.new_zeros(X.shape[0], self.d_model, self.d_state)
-        outputs = []
-        for position in range(X.shape[1]):
-            decay = (-self.A_log.exp()[None] * dt[:, position, :, None]).exp()
-            state = decay * state + X[:, position, :, None] * dt[:, position, :, None] * B[:, position, None]
-            outputs.append((state * C[:, position, None]).sum(dim=-1))
-        mixed = t.stack(outputs, dim=1) + self.D * X
-        return inputs + self.out_proj(mixed * F.silu(gate))
-
-
-def parameter_matched_control_counts() -> dict[str, int]:
-    modules = {
-        "Mamba-2": Mamba2BlockFromScratch(Mamba2Config()),
-        "causal attention": TinyCausalAttentionControl(),
-        "Mamba-1": TinyMamba1Control(),
-    }
-    return {
-        name: sum(parameter.numel() for parameter in module.parameters())
-        for name, module in modules.items()
-    }
-
 if MAIN:
     tests.test_recurrent_quadratic_chunked_gradient_parity(exact_gradient_parity_metrics)
 if MAIN:
     tests.test_tiny_stacked_lm_full_vs_recurrent_cache(TinyStackedMamba2LM)
-if MAIN:
-    tests.test_parameter_matched_attention_and_mamba1_controls(
-        parameter_matched_control_counts, TinyCausalAttentionControl, TinyMamba1Control
-    )
 
 # %%
 
@@ -1332,15 +1470,9 @@ if MAIN:
 if MAIN:
     cache_error = float((full_logits - cache_logits).abs().max())
 if MAIN:
-    counts = parameter_matched_control_counts()
-if MAIN:
     print("stacked LM logits:", tuple(full_logits.shape), "| cache error:", cache_error)
 if MAIN:
-    print("parameter-matched controls:", counts)
-if MAIN:
     assert cache_error < 2e-6 and len(layer_caches) == 2
-if MAIN:
-    assert max(abs(value - counts["Mamba-2"]) / counts["Mamba-2"] for value in counts.values()) < .10
 
 # %%
 
@@ -1637,5 +1769,144 @@ if MAIN:
     assert released_parity.top1_agreement == 1.0
 if MAIN:
     assert released_parity.reference_top_tokens == released_parity.learner_top_tokens
+
+# %%
+
+def load_released_model(device: str | t.device = "cpu") -> "ReleasedMamba2LMFromScratch":
+    """Build the 130M model from the pinned release (about 0.5 GB, downloaded once)."""
+
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        REAL_MAMBA2_MODEL_ID,
+        revision=REAL_MAMBA2_REVISION,
+        allow_patterns=["config.json", "pytorch_model.bin"],
+    )
+    with t.device("meta"):
+        model = ReleasedMamba2LMFromScratch(ReleasedMamba2Config())
+    model.load_state_dict(_load_released_state_dict(), strict=True, assign=True)
+    return model.to(device).eval()
+
+
+@t.inference_mode()
+def released_scan_inputs(
+    model: "ReleasedMamba2LMFromScratch", tokens: t.Tensor, layer: int
+) -> tuple[t.Tensor, t.Tensor, t.Tensor, t.Tensor, t.Tensor]:
+    """Return (X [1,L,H,P], dt [1,L,H], log_decay [1,L,H], B [1,L,G,N], C [1,L,G,N]) as layer `layer` scans them."""
+
+    hidden = model.backbone.embeddings(tokens)
+    for block in model.backbone.layers[:layer]:
+        hidden = block(hidden)
+    block = model.backbone.layers[layer]
+    mixer, config = block.mixer, block.mixer.config
+    normalized = block.norm(hidden.to(block.norm.weight.dtype))
+    _, XBC, raw_dt = mixer.in_proj(normalized).split([config.d_inner, config.conv_dim, config.n_heads], dim=-1)
+    XBC = F.silu(causal_depthwise_conv1d(XBC, mixer.conv1d.weight[:, 0], mixer.conv1d.bias))
+    X, B, C = XBC.split([config.d_inner, config.n_groups * config.d_state, config.n_groups * config.d_state], dim=-1)
+    batch, length, _ = X.shape
+    X = X.reshape(batch, length, config.n_heads, config.head_dim).float()
+    B = B.reshape(batch, length, config.n_groups, config.d_state).float()
+    C = C.reshape(batch, length, config.n_groups, config.d_state).float()
+    dt = F.softplus(raw_dt + mixer.dt_bias).float()
+    log_decay = -mixer.A_log.float().exp() * dt
+    return X, dt, log_decay, B, C
+
+# %%
+
+def released_ssd_matrix(
+    model: "ReleasedMamba2LMFromScratch", tokens: t.Tensor, layer: int, head: int
+) -> t.Tensor:
+    """The L x L semiseparable matrix of one head of one layer, so that M @ x is that head's scan output."""
+
+    _, dt, log_decay, B, C = released_scan_inputs(model, tokens, layer)
+    matrix = semiseparable_matrix(log_decay, B, C)[0, head]
+    return matrix * dt[0, :, head][None, :]
+
+if MAIN:
+    tests.test_released_ssd_matrix(released_ssd_matrix, ReleasedMamba2Config, ReleasedMamba2LMFromScratch)
+
+# %%
+
+REAL_PROMPT_TOKEN_IDS = (510, 5798, 2206, 327, 253, 1111, 15, 2635, 253, 4370, 13, 665, 574, 644, 17390, 407, 253, 3289, 13, 23686, 598, 285, 21939, 264, 387, 253, 5798, 15)
+REAL_PROMPT_TOKEN_STRINGS = ("The", " cat", " sat", " on", " the", " mat", ".", " Then", " the", " dog", ",", " who", " had", " been", " asleep", " by", " the", " fire", ",", " woke", " up", " and", " bark", "ed", " at", " the", " cat", ".")
+
+
+def plot_released_matrices(
+    matrices: dict[tuple[int, int], t.Tensor], output_path: str | Path
+) -> Path:
+    """Heatmaps of |M| for chosen (layer, head) pairs, rows = destination token, columns = source token."""
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    figure, axes = plt.subplots(1, len(matrices), figsize=(5.2 * len(matrices), 5.2), constrained_layout=True, squeeze=False)
+    for axis, ((layer, head), matrix) in zip(axes[0], matrices.items()):
+        image = axis.imshow(matrix.abs().numpy(), cmap="viridis", vmin=0.0)
+        axis.set_title(f"layer {layer}, head {head}")
+        axis.set_xlabel("source token")
+        axis.set_ylabel("destination token")
+        axis.set_xticks(range(len(matrix)), REAL_PROMPT_TOKEN_STRINGS[: len(matrix)], rotation=90, fontsize=6)
+        axis.set_yticks(range(len(matrix)), REAL_PROMPT_TOKEN_STRINGS[: len(matrix)], fontsize=6)
+        figure.colorbar(image, ax=axis, shrink=0.8, label="|M[t, s]|")
+    figure.suptitle("The attention matrix of a real SSM layer: mamba2-130m on a 28-token sentence")
+    figure.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(figure)
+    return output_path
+
+# %%
+
+if MAIN:
+    released_model = load_released_model()
+    prompt_tokens = t.tensor([REAL_PROMPT_TOKEN_IDS])
+    chosen_heads = [(0, 0), (12, 3), (23, 10)]
+    real_matrices = {key: released_ssd_matrix(released_model, prompt_tokens, *key) for key in chosen_heads}
+    for (layer, head), matrix in real_matrices.items():
+        recent = sum(float(matrix[row, max(0, row - 3) : row + 1].abs().sum() / matrix[row].abs().sum()) for row in range(len(matrix))) / len(matrix)
+        print(f"layer {layer:2d} head {head:2d}: mean share of |M| in the last 4 tokens = {recent:.2f}")
+    real_matrix_path = root_dir / "chapter5_modern_architectures/exercises/part4_mamba2_ssd/media/mamba2_real_layer_matrices.png"
+    plot_released_matrices(real_matrices, real_matrix_path)
+    display(Image(filename=str(real_matrix_path)))
+
+# %%
+
+if MAIN:
+    TRY_LAYER, TRY_HEAD = 6, 5
+    TRY_TEXT = None  # e.g. "The quick brown fox jumps over the lazy dog because it was bored."
+    try_ids, try_strings = list(REAL_PROMPT_TOKEN_IDS), list(REAL_PROMPT_TOKEN_STRINGS)
+    if TRY_TEXT is not None:
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained("state-spaces/mamba-130m-hf")
+        try_ids = tokenizer(TRY_TEXT)["input_ids"]
+        try_strings = [tokenizer.decode([i]) for i in try_ids]
+    try_matrix = released_ssd_matrix(released_model, t.tensor([try_ids]), TRY_LAYER, TRY_HEAD)
+    plt.figure(figsize=(5.5, 5.5))
+    plt.imshow(try_matrix.abs().numpy(), cmap="viridis")
+    plt.xticks(range(len(try_ids)), try_strings, rotation=90, fontsize=6)
+    plt.yticks(range(len(try_ids)), try_strings, fontsize=6)
+    plt.xlabel("source token")
+    plt.ylabel("destination token")
+    plt.title(f"mamba2-130m, layer {TRY_LAYER}, head {TRY_HEAD}")
+    plt.colorbar(label="|M[t, s]|")
+    plt.tight_layout()
+    plt.show()
+
+# %%
+
+if MAIN:
+    try:
+        from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
+
+        fused_available = t.cuda.is_available()
+    except ImportError:
+        fused_available = False
+    if not fused_available:
+        print("The fused kernels need a CUDA GPU and the optional extra. Install with: uv sync --extra cuda-kernels")
+    else:
+        X_f, A_f, B_f, C_f = make_ssd_inputs(length=256, batch=2, n_heads=4, n_groups=1, head_dim=16, d_state=16, dtype=t.float32, device="cuda")
+        ours, _ = ssd_chunked(X_f, A_f, B_f, C_f, 64)
+        # The fused kernel takes dt and the continuous A separately and scales x by dt itself: use A = -1, dt = -log_decay.
+        dt_f = -A_f
+        fused = mamba_chunk_scan_combined(X_f / dt_f[..., None], dt_f, -t.ones(X_f.shape[2], device="cuda"), B_f, C_f, chunk_size=64)
+        print(f"max |ours - fused kernel| = {float((ours - fused).abs().max()):.2e} (float32, length 256)")
 
 # %%

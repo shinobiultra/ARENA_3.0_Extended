@@ -76,3 +76,75 @@ def test_decay_controls_match_direct_operator_fixtures(lesson):
                 expected_values.append(value)
             t.testing.assert_close(y.flatten(), t.tensor(expected_values, dtype=t.float64), atol=1e-12, rtol=0)
             assert abs(state.item() - value) < 1e-12
+
+
+def test_length_generalization_and_released_matrix_oracles(lesson, checks):
+    checks.test_length_generalization(lesson.length_generalization)
+    checks.test_released_ssd_matrix(lesson.released_ssd_matrix, lesson.ReleasedMamba2Config, lesson.ReleasedMamba2LMFromScratch)
+
+
+def test_length_generalization_rejects_wrong_answers(lesson, checks):
+    def best_seed_as_mean(*args, **kwargs):
+        result = lesson.length_generalization(*args, **kwargs)
+        return {name: {**row, "mean": row["max"]} for name, row in result.items()}
+
+    def one_shared_model(models, **kwargs):
+        shared = {name: (lambda factory=factory, cache=[]: cache.append(cache[0] if cache else factory()) or cache[0]) for name, factory in models.items()}
+        return lesson.length_generalization(shared, **kwargs)
+
+    with pytest.raises(AssertionError):
+        checks.test_length_generalization(best_seed_as_mean)
+    with pytest.raises(AssertionError):
+        checks.test_length_generalization(one_shared_model)
+
+
+def test_released_matrix_rejects_wrong_variants(lesson, checks):
+    def without_dt_columns(model, tokens, layer, head):
+        X, dt, log_decay, B, C = lesson.released_scan_inputs(model, tokens, layer)
+        return lesson.semiseparable_matrix(log_decay, B, C)[0, head]
+
+    def always_layer_zero(model, tokens, layer, head):
+        return lesson.released_ssd_matrix(model, tokens, 0, head)
+
+    def always_head_zero(model, tokens, layer, head):
+        return lesson.released_ssd_matrix(model, tokens, layer, 0)
+
+    for wrong in (without_dt_columns, always_layer_zero, always_head_zero):
+        with pytest.raises(AssertionError):
+            checks.test_released_ssd_matrix(wrong, lesson.ReleasedMamba2Config, lesson.ReleasedMamba2LMFromScratch)
+
+
+def test_released_scan_inputs_match_the_layers_own_scan(lesson):
+    """The inputs we read off a layer reproduce what the real mixer's chunked scan computed."""
+    config = lesson.ReleasedMamba2Config(
+        vocab_size=11, d_model=6, n_layers=3, d_inner=8, n_heads=2, head_dim=4,
+        d_state=3, n_groups=1, d_conv=3, chunk_size=4,
+    )
+    t.manual_seed(5)
+    model = lesson.ReleasedMamba2LMFromScratch(config)
+    with t.no_grad():
+        for parameter in model.parameters():
+            parameter.normal_(0.0, 0.5)
+        for block in model.backbone.layers:
+            block.mixer.dt_bias.normal_(-1.0, 0.3)
+            block.mixer.A_log.normal_(-0.5, 0.3)
+    tokens = t.tensor([[2, 5, 1, 1, 8, 3, 0]])
+    captured = []
+    original = lesson.ssd_chunked
+
+    def spy(*args, **kwargs):
+        out = original(*args, **kwargs)
+        captured.append(out[0].detach().clone())
+        return out
+
+    lesson.ssd_chunked = spy
+    try:
+        with t.no_grad():
+            model(tokens)
+    finally:
+        lesson.ssd_chunked = original
+    assert len(captured) == 3
+    for layer in range(3):
+        X, dt, log_decay, B, C = lesson.released_scan_inputs(model, tokens, layer)
+        expected, _ = lesson.ssd_recurrent(X * dt[..., None], log_decay, B, C)
+        t.testing.assert_close(expected, captured[layer], rtol=1e-4, atol=1e-5)
