@@ -358,8 +358,8 @@ chapters:
       exercise_dir: part2_mixture_of_experts
       page_file: 02_[5.2]_Mixture_of_Experts_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement routing, dispatch and expert interventions; inspect retained synthetic training results and predict whether balanced routes establish expert necessity, with paired controls and negative findings.
-      streamlit_description_short: Implement routing, dispatch and expert interventions; inspect retained synthetic training results and predict whether balanced routes establish expert necessity, with paired controls and negative findings
+      streamlit_description: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE.
+      streamlit_description_short: Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE
     - id: 3_mamba_from_scratch
       number: '5.3'
       title: Mamba from Scratch

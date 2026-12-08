@@ -76,10 +76,10 @@ chapters:
       - number: "5.2"
         title: Mixture of Experts from Scratch
         dir: part2_mixture_of_experts
-        description: "Implement routing, dispatch and expert interventions; inspect retained synthetic training results and predict whether balanced routes establish expert necessity, with paired controls and negative findings."
-        sources: [chapter5_modern_architectures/exercises/part8_mixture_of_experts]
+        description: "Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE."
+        sources: [chapter5_modern_architectures/exercises/part2_mixture_of_experts]
         requirements: [modern.mixture_of_experts]
-        prerequisites: ["5.1"]
+        prerequisites: ["1.1", "5.1"]
         brief: >
           Top-k routing, load-balancing loss, capacity factors, token dropping, shared experts. Train a small MoE on a
           synthetic task with planted specialisation and recover it; then inspect a real small MoE's routing
