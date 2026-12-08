@@ -13,6 +13,8 @@ import hashlib
 
 import time
 
+import shutil
+
 import statistics
 
 from collections.abc import Callable
@@ -68,7 +70,8 @@ if MAIN:
 
 if MAIN:
     if RUN_TEXT_STUDY and not t.cuda.is_available():
-        raise RuntimeError("The full training/timing study requires CUDA; numerical exercises can run on CPU.")
+        RUN_TEXT_STUDY = False
+        print("No CUDA GPU found: Parts 1 and 2 run on the CPU, and Part 3's training study is skipped.")
 
 if MAIN:
     device = t.device("cuda" if t.cuda.is_available() and not NUMERICAL_ONLY else "cpu")
@@ -81,6 +84,12 @@ if MAIN:
 
 if MAIN:
     output_dir = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", str(section_dir / "artifacts" / "learner_text_run")))
+
+if MAIN:
+    # Part 3 writes each model's checkpoints into a fresh folder, so a rerun starts from an empty one.
+    if RUN_TEXT_STUDY and output_dir.exists():
+        shutil.rmtree(output_dir)
+        print(f"Removed the previous run's {output_dir.name}/ so Part 3 starts from an empty folder.")
 
 if MAIN:
     assets_dir = output_dir / "figures"
@@ -592,7 +601,8 @@ def evaluate_model(model, heldout_tokens, schedule):
 if MAIN:
     if RUN_COPY_WARMUP:
         # Exact split, full-batch training, and fixed seeds make this result reproducible.
-        t.cuda.reset_peak_memory_stats()
+        if device.type == "cuda":
+            t.cuda.reset_peak_memory_stats()
         t.manual_seed(5505)
         t.cuda.manual_seed_all(5505)
         all_tokens = copy_pair_dataset(device)
@@ -612,8 +622,9 @@ if MAIN:
 
         main_result = evaluate_model(main_model, heldout_tokens, schedule)
         shuffled_result = evaluate_model(shuffled_model, heldout_tokens, schedule)
-        t.cuda.synchronize()
-        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3
+        if device.type == "cuda":
+            t.cuda.synchronize()
+        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3 if device.type == "cuda" else 0.0
 
         assert main_result["exact_match"] >= 0.95
         assert shuffled_result["suffix_accuracy"] <= 0.25

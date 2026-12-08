@@ -290,8 +290,7 @@ def test_tiny_training_loop_learns_copy_pair_batch(
     TinyConditionalDiffusionLM = TinyConditionalDiffusionLM or solutions.TinyConditionalDiffusionLM
     copy_pair_dataset = copy_pair_dataset or solutions.copy_pair_dataset
     linear_mask_schedule = linear_mask_schedule or solutions.linear_mask_schedule
-    assert t.cuda.is_available(), "The section training exercise requires CUDA."
-    device = t.device("cuda")
+    device = t.device("cuda" if t.cuda.is_available() else "cpu")
     rows = copy_pair_dataset(device)[:32]
     schedule = linear_mask_schedule(
         4,

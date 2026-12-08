@@ -65,7 +65,7 @@ We start with a puzzle small enough to know every answer exactly: copy `[a, b]` 
 
 **Prerequisites:** [1.1] Transformers from Scratch and [0.3] Optimization & Hyperparameters.
 
-**Setup:** about 10 minutes, and it needs a CUDA GPU: Part 1 trains a small denoiser and Part 3 trains 12 small models. Part 2's exercises run on CPU. Part 3 uses a pinned TinyStories shard for its tokenizer.
+**Setup:** about 10 minutes on a CUDA GPU, most of it Part 3, which trains 12 small models and uses a pinned TinyStories shard for its tokenizer. Without a GPU, Parts 1 and 2 run on the CPU and Part 3 is skipped.
 
 ## Content & Learning Objectives
 
@@ -106,6 +106,8 @@ import os
 import hashlib
 
 import time
+
+import shutil
 
 import statistics
 
@@ -162,7 +164,8 @@ if MAIN:
 
 if MAIN:
     if RUN_TEXT_STUDY and not t.cuda.is_available():
-        raise RuntimeError("The full training/timing study requires CUDA; numerical exercises can run on CPU.")
+        RUN_TEXT_STUDY = False
+        print("No CUDA GPU found: Parts 1 and 2 run on the CPU, and Part 3's training study is skipped.")
 
 if MAIN:
     device = t.device("cuda" if t.cuda.is_available() and not NUMERICAL_ONLY else "cpu")
@@ -175,6 +178,12 @@ if MAIN:
 
 if MAIN:
     output_dir = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", str(section_dir / "artifacts" / "learner_text_run")))
+
+if MAIN:
+    # Part 3 writes each model's checkpoints into a fresh folder, so a rerun starts from an empty one.
+    if RUN_TEXT_STUDY and output_dir.exists():
+        shutil.rmtree(output_dir)
+        print(f"Removed the previous run's {output_dir.name}/ so Part 3 starts from an empty folder.")
 
 if MAIN:
     assets_dir = output_dir / "figures"
@@ -1242,7 +1251,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise - train the denoiser on CUDA
+### Exercise - train the denoiser
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
@@ -1255,7 +1264,7 @@ Implement the optimizer loop using suffix-only noising and masked loss. Record a
 
 <details><summary>Help - reveal a hint</summary>
 
-Use a fresh corruption each step, clear gradients before backward, and record detached scalar losses. The 32-example test batch should fall below 0.10 loss in 120 CUDA steps.
+Use a fresh corruption each step, clear gradients before backward, and record detached scalar losses. The 32-example test batch should fall below 0.10 loss in 120 steps.
 
 </details>
 
@@ -1539,7 +1548,8 @@ def evaluate_model(model, heldout_tokens, schedule):
 if MAIN:
     if RUN_COPY_WARMUP:
         # Exact split, full-batch training, and fixed seeds make this result reproducible.
-        t.cuda.reset_peak_memory_stats()
+        if device.type == "cuda":
+            t.cuda.reset_peak_memory_stats()
         t.manual_seed(5505)
         t.cuda.manual_seed_all(5505)
         all_tokens = copy_pair_dataset(device)
@@ -1559,8 +1569,9 @@ if MAIN:
 
         main_result = evaluate_model(main_model, heldout_tokens, schedule)
         shuffled_result = evaluate_model(shuffled_model, heldout_tokens, schedule)
-        t.cuda.synchronize()
-        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3
+        if device.type == "cuda":
+            t.cuda.synchronize()
+        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3 if device.type == "cuda" else 0.0
 
         assert main_result["exact_match"] >= 0.95
         assert shuffled_result["suffix_accuracy"] <= 0.25
