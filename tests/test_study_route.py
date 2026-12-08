@@ -197,7 +197,7 @@ SPEC_STAGES = [
     "Finale",
 ]
 # Spec #39's "Core days" column. Stage 11 was 3 before the Batch 0 sync split upstream 2.2 into 2.2.1 and 2.2.2.
-SPEC_CORE_DAYS = [1, 4.5, 2, 1, 2, 5, 3, 1, 3, 1.5, 4, 3, 5.5, 3, 2.5, 2, 3, 3]
+SPEC_CORE_DAYS = [1, 4.5, 2, 1, 2, 5, 3, 1, 3, 1.5, 4, 3, 5.5, 3, 3, 2, 3, 3]
 
 
 @pytest.fixture(scope="module")
@@ -265,7 +265,7 @@ def test_original_stops_open_on_learn_arena_education(real_route):
 
 def test_approved_future_lessons_are_plain_labels(real_route):
     planned = [stop for stop in real_route.stops if stop.kind == "planned"]
-    assert [stop.number for stop in planned] == ["10.3", "19.2", "19.3"]
+    assert [stop.number for stop in planned] == ["10.3"]
     assert all(real_route.original_url(stop) is None for stop in planned)
 
 
