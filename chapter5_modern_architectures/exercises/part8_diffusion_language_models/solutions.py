@@ -1582,6 +1582,22 @@ if MAIN:
         text_plotting.plot_generation_gallery(final_rows,text_results,assets_dir,task="arithmetic",count=3,
             name="diffusion_text_arithmetic_gallery.png")
 
+if MAIN:
+    if RUN_TEXT_STUDY:
+        # The headline numbers, computed from your own generations: selected checkpoints, greedy decoding.
+        headline_rows = text_plotting.baseline_rows(text_results)
+        headline = {
+            task: {
+                label: [text_plotting.metric(r["result"], task) for r in headline_rows if r["label"] == label]
+                for label in ("diffusion", "diffusion-shuffled", "autoregressive", "autoregressive-shuffled")
+            }
+            for task in text_plotting.TASKS
+        }
+        print(f"{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task, by_label in headline.items():
+            cells = [f"{statistics.mean(v):.1%} " + "(" + ", ".join(f"{x:.0%}" for x in v) + ")" for v in by_label.values()]
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
+
 # %%
 
 if MAIN:
