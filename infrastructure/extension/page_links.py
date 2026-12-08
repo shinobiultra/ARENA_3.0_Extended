@@ -14,13 +14,6 @@ from pathlib import Path
 
 
 _PAGE_LINKS = {
-    "chapter5_modern_architectures/instructions/pages/05_[5.5]_State_Tracking_in_SSMs_and_Transformers.md": {
-        "../part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb": (
-            "chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb",
-            "27026a893d5cb7138c83f0a943d3221cfa60d84dfca520f4ea35418d5aae7b81",
-            "lesson notebook",
-        ),
-    },
     "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md": {
         "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb": (
             "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",

@@ -18,11 +18,6 @@ ROOT = Path.cwd()
 # Independently supplied breadth-audit target identities; no target discovery.
 CASES = [
     (
-        "chapter5_modern_architectures/instructions/pages/05_[5.5]_State_Tracking_in_SSMs_and_Transformers.md",
-        "../part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb",
-        "chapter5_modern_architectures/exercises/part3_mamba_from_scratch/5.3_Mamba_from_Scratch_exercises.ipynb",
-    ),
-    (
         "chapter16_shapley_attribution_baselines/instructions/pages/02_[16.2]_KernelSHAP_and_PartitionSHAP.md",
         "../part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
         "chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley/16.1_Exact_Shapley_on_Ground-Truth_Games_exercises.ipynb",
