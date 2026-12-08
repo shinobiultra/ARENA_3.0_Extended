@@ -13,6 +13,8 @@ import hashlib
 
 import time
 
+import random
+
 import shutil
 
 import statistics
@@ -1607,6 +1609,23 @@ if MAIN:
         print(f"{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
         for task, by_label in headline.items():
             cells = [f"{statistics.mean(v):.1%} " + "(" + ", ".join(f"{x:.0%}" for x in v) + ")" for v in by_label.values()]
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
+
+        # 95% bootstrap intervals: resample each condition's 3 x 128 final examples with replacement.
+        def example_successes(rows, task):
+            field = "grammar_valid" if task == "parentheses" else "exact_answer"
+            return [float(row[field]) for r in rows for row in r["result"]["rows"] if row["task"] == task]
+
+        boot_rng = random.Random(0)
+        print(f"\n{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task in text_plotting.TASKS:
+            cells = []
+            for label in headline[task]:
+                successes = example_successes([r for r in headline_rows if r["label"] == label], task)
+                means = sorted(
+                    statistics.fmean(boot_rng.choices(successes, k=len(successes))) for _ in range(2000)
+                )
+                cells.append(f"[{means[50]:.1%}, {means[1949]:.1%}]")
             print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
 
 # %%
