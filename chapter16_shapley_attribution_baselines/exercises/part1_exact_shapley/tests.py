@@ -1,9 +1,4 @@
-"""Local independent CPU oracles for the visible finite-game method.
-
-Copied semantic checks retain the original student-facing test names. Explicit
-hand-worked answers replace prototype-module reference imports. These checks do
-not load the historical CUDA report or train the separate neural game.
-"""
+"""Tests for 16.1: hand-worked games and independent oracles, all on a CPU in a fraction of a second."""
 from collections.abc import Callable
 from types import SimpleNamespace
 import itertools
@@ -183,6 +178,28 @@ def test_additive_game_and_exact_shapley_recover_weights(
     print("All tests in `test_additive_game_and_exact_shapley_recover_weights` passed!")
 
 
+def test_exact_shapley_values_match_a_hand_worked_game(
+    exact_shapley_values: Callable | None = None,
+):
+    exact_shapley_values = exact_shapley_values or _solutions().exact_shapley_values
+    # Player 0 is needed, and either 1 or 2 completes the pair: v(S) = 1 if 0 in S and (1 in S or 2 in S).
+    values = {
+        frozenset(group): float(0 in group and (1 in group or 2 in group))
+        for size in range(4)
+        for group in itertools.combinations(range(3), size)
+    }
+    shapley = exact_shapley_values(values, num_players=3)
+    _assert_tensor_close(
+        shapley,
+        t.tensor([2 / 3, 1 / 6, 1 / 6], dtype=t.float64),
+        msg="Shapley values of the 'needs 0 and one other' game (2/3, 1/6, 1/6)",
+    )
+    _assert_close(
+        float(shapley.sum()), 1.0, msg="Shapley values must add up to v(full) - v(empty)."
+    )
+    print("All tests in `test_exact_shapley_values_match_a_hand_worked_game` passed!")
+
+
 def test_exact_shapley_requires_a_complete_coalition_table(
     exact_shapley_values: Callable | None = None,
 ):
@@ -224,6 +241,46 @@ def test_conjunction_game_splits_symmetric_credit_and_checks_efficiency(
         "The conjunction Shapley values should sum to v(full) - v(empty)."
     )
     print("All tests in `test_conjunction_game_splits_symmetric_credit_and_checks_efficiency` passed!")
+
+
+def test_permutation_shapley_values_follow_the_orderings(
+    permutation_shapley_values: Callable | None = None,
+):
+    permutation_shapley_values = (
+        permutation_shapley_values or _solutions().permutation_shapley_values
+    )
+    values = {
+        frozenset(): 0.0,
+        frozenset({0}): 1.0,
+        frozenset({1}): 0.0,
+        frozenset({0, 1}): 3.0,
+    }
+    _assert_tensor_close(
+        permutation_shapley_values(values, num_players=2, orderings=[(0, 1)]),
+        t.tensor([1.0, 2.0], dtype=t.float64),
+        msg="With only the ordering (0, 1), player 0 enters first (marginal 1) and player 1 second (marginal 2)",
+    )
+    _assert_tensor_close(
+        permutation_shapley_values(values, num_players=2, orderings=[(1, 0)]),
+        t.tensor([3.0, 0.0], dtype=t.float64),
+        msg="With only the ordering (1, 0), player 1 enters first (marginal 0) and player 0 second (marginal 3)",
+    )
+    _assert_tensor_close(
+        permutation_shapley_values(values, num_players=2),
+        t.tensor([2.0, 1.0], dtype=t.float64),
+        msg="Averaging over all orderings (the default) gives (2, 1)",
+    )
+    three = {
+        frozenset(group): float(0 in group and (1 in group or 2 in group))
+        for size in range(4)
+        for group in itertools.combinations(range(3), size)
+    }
+    _assert_tensor_close(
+        permutation_shapley_values(three, num_players=3),
+        t.tensor([2 / 3, 1 / 6, 1 / 6], dtype=t.float64),
+        msg="All 3! orderings of the 'needs 0 and one other' game",
+    )
+    print("All tests in `test_permutation_shapley_values_follow_the_orderings` passed!")
 
 
 def test_permutation_parity_report_matches_exact_formula(
