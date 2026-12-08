@@ -50,9 +50,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Can you read the day of the week off a language model's activations? On Mistral 7B you can: a probe that predicts a point on a circle recovers the weekday with an R² of 0.84, and the circle for months does better still (0.97).
-So does the model use a circle to compute "two days from Monday"? We can test that directly by editing the activations. Edit only the circle, and the model gives the requested weekday on just 22% of prompts.
-Copy the whole residual from a prompt that really has the other weekday, and it does so on 63%.
+Can you read the day of the week off a language model's activations? On Mistral 7B you can: a probe that predicts a point on a circle recovers the weekday (and the month) well.
+So does the model use a circle to compute "two days from Monday"? We can test that directly by editing the activations. Edit only the circle, and the model rarely gives the requested weekday, far less often than when we copy the whole residual from a prompt that really has the other weekday.
 Strong decoding, weak intervention: that is this lesson's signature result, and the controls around it (a baseline, random planes, a permuted calendar order) are what let you say how weak "weak" is.
 We study two things: a **toy** where we plant a calendar circle in a residual stream ourselves, so every answer is known, and **Mistral-7B-v0.1** on weekday and month arithmetic, the model of Engels et al.'s paper on circular features.
 The toy lets us debug the method. It doesn't tell us what a pretrained model must do.
@@ -173,7 +172,7 @@ r'''
 ## Setup code
 
 Parts 1 to 3 and the t-SNE exercise run on a CPU in seconds.
-Parts 4 to 6 and the quiz run Mistral 7B and need a CUDA GPU with 16 GB: a full run, quiz included, took 4 minutes 42 seconds (about 5 minutes) on an NVIDIA RTX 5090 Laptop GPU, with a peak of 13.6 GiB of GPU memory, so a GPU with 16 GB is enough.
+Parts 4 to 6 and the quiz run Mistral 7B and need a CUDA GPU with 16 GB: a full run, quiz included, takes about 5 minutes, with a peak of 13.6 GiB of GPU memory, so a GPU with 16 GB is enough.
 The first run downloads the pinned Mistral checkpoint (about 14.5 GB). Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the help when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -1272,7 +1271,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** after the edit, by how many days does the exact model's answer move for the discovered plane, and for the orthogonal rank-two donor control? What happens to the unrelated scalar? What would falsify the claim that the fitted coordinate controls this exact model?
+**Make a prediction first:** after the edit, by how many days does the exact model's answer move for the discovered plane, and for the orthogonal rank-two donor control? What happens to the unrelated scalar?
 '''
 
 
@@ -2118,11 +2117,12 @@ r'''
 
 We fit the PCA and the circular probe on **training** prompts and apply them, unchanged, to the new wordings. The left pictures are unsupervised PCA, coloured by weekday or month *after* fitting.
 The right pictures are the supervised probe's predicted cosine and sine. A good right-hand picture measures *linear decodability*: it doesn't show that the model spontaneously organizes the calendar as a circle.
+The layers are chosen on development prompts: for weekdays the rule picks layer 11 and we use 16, within one prompt of it; the Help below says why.
 
 Two more measures sit next to the R². The **circular-order test** from Part 1 asks whether the classes' centroids in the first two PCs are arranged in calendar order, against 512 random relabellings of the classes.
 And for every one of the 33 residual boundaries, we ask how often the paper's edit gives the shifted answer on *development* prompts. Its null band is pointwise, so a single layer above it is an exploratory finding, not a corrected search over all layers.
 
-**Make a prediction first:** which family will decode better on the new wordings, weekdays or months? And will the layer with the best R² also be the layer where editing works best?
+**Make a prediction first:** will the layer with the best R² also be the layer where editing works best?
 '''
 
 
@@ -2208,7 +2208,7 @@ r'''
 
 For the main comparison we move the starting word by two calendar positions and ask for the answer that moves with it. Before the full comparison, try the two ends yourself on weekdays: edit **only the circle**, and copy the **whole residual** from the donor. Both use your `intervention_success`.
 
-**Make a prediction first:** on weekdays, what share of prompts gives the requested answer when you set only the two circle coordinates, and what share when you copy the donor's whole residual? How far apart will they be?
+**Make a prediction first:** on weekdays, what share of prompts gives the requested answer when you set only the two circle coordinates, compared with copying the donor's whole residual?
 '''
 
 
@@ -2573,7 +2573,7 @@ For seed comparisons, the orthogonal alignment is fitted on training points and 
 
 That is 120 fits, and none of the scores is a universal measure of a good picture.
 
-**Make a prediction first:** which of UMAP and t-SNE will identify new weekdays better, which family will be easier, and where will the noise and shuffled-label controls land?
+**Make a prediction first:** which of UMAP and t-SNE will identify new weekdays better?
 '''
 
 
@@ -2818,8 +2818,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-In your runs: the toy edit to 100° made the exact model answer class 2 (Wednesday), the chronological ring has distance agreement 1, t-SNE of 50-dimensional noise at perplexities 5, 30 and 100 has a trustworthiness of 0.67 to 0.80 (PCA's:
-0.61, a random picture's: 0.50), and on Mistral, shifting the weekday start by two gives the requested answer on 22% of prompts with the pure edit, 47% with the paper's plane plus mean and 63% with the full donor (months, plane plus mean: 52%).
+In your runs: the toy edit to 100° made the exact model answer class 2 (Wednesday), the chronological ring has distance agreement 1, and the t-SNE trustworthiness of 50-dimensional noise and the Mistral edit success rates (pure edit, the paper's plane plus mean, full donor) are the numbers you measured earlier in the lesson.
 '''
 
 
