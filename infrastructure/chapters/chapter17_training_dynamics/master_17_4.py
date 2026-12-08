@@ -83,7 +83,7 @@ Allow 100–140 minutes. All default examples are deterministic CPU arrays with 
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [17.1] Checkpoint Archaeology on Modular Addition and [11.1] PCA, SVD and Geometry Controls.
+**Prerequisites:** [17.1] Grokking and Checkpoint Archaeology on Modular Addition and [11.1] PCA, SVD and Geometry Controls.
 '''
 
 # ! CELL TYPE: markdown

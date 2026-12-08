@@ -43,11 +43,11 @@ r'''
 # ! TAGS: []
 
 r'''
-Train a one-layer transformer to add two numbers modulo 113, but show it only 30% of the addition table. By step @@TRAIN_STEP@@ it is right on 100% of the pairs it has seen. On the other 70% it is at chance, and it stays there for thousands of steps more.
-Then, with nothing changed in the data or the optimiser, its held-out accuracy jumps to 100%: at step @@G0@@ for seed 0, @@G1@@ for seed 1 and @@G2@@ for seed 2. This is **grokking** (Power et al., 2022).
+Train a one-layer transformer to add two numbers modulo 113, but show it only 30% of the addition table. By step 200 it is right on 100% of the pairs it has seen. On the other 70% it starts at chance and is still below 20% thousands of steps later.
+Then, with nothing changed in the data or the optimiser, its held-out accuracy jumps to 100%: at step 4,800 for seed 0, 5,800 for seed 1 and 8,000 for seed 2. This is **grokking** (Power et al., 2022).
 
 This section asks an archaeological question about it. In 1.5.2 you took apart a model that had already finished grokking and found the Fourier circuit inside it. When did that circuit grow? If it appeared only at the jump, the flat test curve was hiding nothing.
-If it grew steadily under the flat curve, then the curve was the wrong thing to watch. We'll save a checkpoint every 100 steps, reload each one, and measure the circuit directly. @@OPENER_RESULT@@
+If it grew steadily under the flat curve, then the curve was the wrong thing to watch. We'll save a checkpoint every 100 steps, reload each one, and measure the circuit directly. The answer is in the figure at the end of Part 3, and it is the same in all three seeds: the circuit shows up in the checkpoints between 1,400 and 4,300 steps before the held-out accuracy reaches 0.5.
 
 **Make a prediction first:** will the Fourier circuit appear before the held-out accuracy moves, or after?
 
@@ -132,8 +132,8 @@ What this lesson doesn't show, a fixed softmax to try, a longer run to look for 
 r'''
 ## Setup code
 
-The tests run on a CPU in seconds. Each training run is 12,000 full-batch steps of a model with 0.23 million parameters: about @@RUN_SECONDS@@ seconds on an NVIDIA RTX 5090 Laptop GPU, and much slower on a CPU, where we recommend skipping the quiz runs.
-A full run of the notebook, quiz included, took @@WALL@@ on that GPU with a peak of @@PEAK@@ GiB of GPU memory. Nothing is downloaded. The checkpoints (about 100 MB per run) are written to your system's temporary folder.
+The tests run on a CPU in seconds. Each training run is 12,000 full-batch steps of a model with 0.23 million parameters: about 28 seconds on an NVIDIA RTX 5090 Laptop GPU, and much slower on a CPU, where we recommend skipping the quiz runs.
+A full run of the notebook, quiz included, took 8 minutes 15 seconds on that GPU with a peak of 1.9 GiB of GPU memory. Nothing is downloaded. The checkpoints (about 100 MB per run) are written to your system's temporary folder.
 '''
 
 # ! CELL TYPE: code
@@ -352,13 +352,7 @@ r'''
 <details>
 <summary>Hint</summary>
 
-For the legal mask, loop over `k_c` and set `mask[(-k_c) % p, (-k_c) % p, k_c] = True`. For the random one, keep a running count and stop at `legal.sum()`: a conjugate pair adds two modes (or one, if a mode is its own mirror; there is no such mode for odd p other than `(0, 0, 0)`).
-</details>
-
-<details>
-<summary>Help - my random mask contains a legal mode.</summary>
-
-Check the mirror image of each draw too: if `(k_a, k_b, k_c)` is not legal but `(-k_a, -k_b, -k_c)` is, keeping the pair keeps a legal mode.
+For the legal mask, loop over `k_c` and set `mask[(-k_c) % p, (-k_c) % p, k_c] = True`. For the random one, keep a running count and stop at `legal.sum()`: a conjugate pair adds two modes, because no mode other than `(0, 0, 0)` is its own mirror when p is odd. The legal modes come in mirror pairs too, so a draw that isn't legal has a mirror that isn't legal either.
 </details>
 '''
 
@@ -448,7 +442,7 @@ power_cube = t.fft.fftn(exact_logits.reshape(P, P, P) - exact_logits.reshape(P, 
 utils.show_addition_table(P, power_cube)
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -832,7 +826,7 @@ print(f"rule holds in {sum(g is not None for g in grok_steps)} of {len(grok_step
 utils.plot_run(run0.steps, run0.history, grok_steps[0], "seed 0")
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -853,7 +847,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@INTERPRET_MAIN@@
+The training pairs are fitted by step 200, long before anything else happens, and from there to the jump the held-out accuracy creeps from 0.01 to 0.2 over thousands of steps. The held-out *loss* sits between 10 and 25 for the first 3,500 steps, far above the 4.7 of chance (`log 113`): the model is confidently wrong on pairs it hasn't seen, and the more it memorises, the more wrong it is.
+Then both curves bend within a few hundred steps of each other. Seeds 1 and 2 do the same later: seed 0 passes 0.95 at step 4,800, seed 1 at 5,800 and seed 2 at 8,000. The jump isn't at a fixed step, and the seed matters by thousands of steps.
+
+On the right, the training loss is essentially zero (about 1e-7) and keeps coming back up in short spikes before falling again. That is a feature of this recipe, not of the framework: with a weight decay this large, the optimiser repeatedly gets ahead of itself and has to recover.
 </details>
 
 Now the controls, which differ from the main recipe in one thing each. **No weight decay** (`weight_decay=0`) removes the force that prefers the cheap circuit. **Shuffled labels** keep the weight decay and the data, but break the link between a pair and its answer, so no rule exists to find: the model can only memorise.
@@ -886,7 +883,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@INTERPRET_CONTROLS@@
+Both controls fit their 3,831 training pairs perfectly (train accuracy 1.000) and learn nothing that transfers: held-out accuracy ends at 0.031 without weight decay and at 0.007 with shuffled labels. Shuffled labels sit at chance (1/113 = 0.009) by construction, because there is nothing to find.
+The no-weight-decay run is the interesting one: it has real labels and the same data, and still memorises. It has no reason to prefer the cheap circuit over the lookup table, and it keeps the table. Part 3 shows what their embeddings look like.
 </details>
 
 ## Summary of 2️⃣
@@ -995,7 +993,7 @@ print(f"seed 0: the five key frequencies hold {float(final_norms[key_freqs[0]].s
 utils.plot_embedding_norms(final_norms, key_freqs[0], "Seed 0, final checkpoint: Fourier norm of the embedding at each frequency")
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -1016,7 +1014,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@INTERPRET_KEYS@@
+Seed 0's embedding is concentrated: the five key frequencies hold 95.3% of its non-constant power, and three of them (1, 8 and 21) stand far above the rest. The other two (2 and 42) are small, so "five" is a little generous for this seed.
+The three seeds pick different frequencies: seed 0 uses 1, 2, 8, 21 and 42, seed 1 uses 1, 18, 45, 55 and 56, and seed 2 uses 13, 25, 26, 44 and 53. Seeds 0 and 1 share only frequency 1, and seed 2 shares none with seed 0. The task doesn't say which frequencies to use; the initialisation picks them.
 </details>
 '''
 
@@ -1147,7 +1146,7 @@ def progress_measures(run: Run, key_freqs: Int[Tensor, "k"]) -> None:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the held-out accuracy jumps at around step @@G0@@ in seed 0, and the training pairs were fitted by step @@TRAIN_STEP@@. In between, will the excluded loss on the training pairs rise before the held-out accuracy moves, or only when it does? Will the restricted loss fall before it, or only after?
+**Make a prediction first:** the held-out accuracy jumps at around step 4,800 in seed 0, and the training pairs were fitted by step 200. In between, will the excluded loss on the training pairs rise before the held-out accuracy moves, or only when it does? Will the restricted loss fall before it, or only after?
 '''
 
 # ! CELL TYPE: code
@@ -1160,25 +1159,26 @@ for (name, run) in control_runs.items():
     progress_measures(run, key_frequencies(run.checkpoints["W_E"][-1], PLAN["n_key_frequencies"]))  # each control's own top five, for its own concentration
 
 
-def first_step(run: Run, key: str, above: float | None = None, below: float | None = None) -> int | None:
-    """The first checkpoint step at which the metric is >= `above` or <= `below`."""
+def first_step(run: Run, key: str, above: float | None = None, below: float | None = None, after: int = 0) -> int | None:
+    """The first checkpoint step, from step `after` on, at which the metric is >= `above` or <= `below`."""
     values = run.history[key]
-    hits = (values >= above).nonzero() if above is not None else (values <= below).nonzero()
+    hits = ((values >= above) if above is not None else (values <= below)) & (run.steps >= after)
+    hits = hits.nonzero()
     return int(run.steps[hits[0, 0]]) if len(hits) else None
 
 
-print("step at which ...                                   " + "".join(f"seed {s:<7}" for s in PLAN["seeds"]))
+print(f"{'step at which ...':<62}" + "".join(f"seed {s:<7}" for s in PLAN["seeds"]))
 for label, spec in (
-    ("restricted loss on training pairs first <= 1.0    ", dict(key="restricted_loss", below=1.0)),
-    ("excluded loss on training pairs first >= 1.0      ", dict(key="excluded_loss", above=1.0)),
-    ("held-out accuracy first >= 0.5                    ", dict(key="test_acc", above=0.5)),
-    ("held-out accuracy first >= 0.95 (grokking step)   ", dict(key="test_acc", above=0.95)),
+    ("restricted loss on training pairs first <= 1.0          ", dict(key="restricted_loss", below=1.0)),
+    ("excluded loss on training pairs first >= 1.0 after the fit", dict(key="excluded_loss", above=1.0, after=200)),
+    ("held-out accuracy first >= 0.5                          ", dict(key="test_acc", above=0.5)),
+    ("held-out accuracy first >= 0.95 (grokking step)         ", dict(key="test_acc", above=0.95)),
 ):
-    print(label + "".join(f"{first_step(run, **spec):<12}" for run in main_runs))
+    print(f"{label.strip():<62}" + "".join(f"{first_step(run, **spec):<12}" for run in main_runs))
 utils.plot_signature(run0.steps, [run.history for run in main_runs], {name: run.history for name, run in control_runs.items()}, grok_steps)
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -1199,7 +1199,12 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-@@INTERPRET_SIGNATURE@@
+**Top panel (seed 0 in bold, seeds 1 and 2 thin).** The restricted loss (green) starts at about 4.7 and falls steadily: by step 1,600 it is at 1.0 or below in seeds 0 and 1 (step 3,400 in seed 2), so the key-frequency circuit alone already gets most of the *training* answers right. It isn't smooth: it bumps back up around step 2,000 in seed 0.
+The excluded loss (red) does the opposite. Right after the fit it is tiny (the model memorised in the other modes), and then it rises, passing 1.0 at steps 2,800, 3,100 and 3,000 in the three seeds. Without the key frequencies the model is wrong on pairs it was trained on, so the circuit is now carrying the answers and the memorised table is not.
+All of this happens while the held-out accuracy is below 0.5, which it first reaches at steps 4,200, 5,100 and 7,300. The test loss (orange) only falls once the excluded loss has already risen. Held-out accuracy was a late symptom of a circuit that had been forming for thousands of steps.
+
+**Bottom panels (controls on the same axes).** Without weight decay and with shuffled labels, held-out accuracy never leaves chance, and the embedding never concentrates: the share of its power in its own five strongest frequencies stays near 0.12 to 0.15, where the main recipe reaches 0.95.
+(Even a random embedding has *some* five strongest frequencies, so the controls' share isn't zero; it is the level to compare against.) The orange band is the minimum and maximum over three seeds, and it is wide, because the seeds grok thousands of steps apart.
 </details>
 
 ## Try it yourself - change the data
@@ -1226,7 +1231,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY1</pre>
 </details>
 
-@@INTERPRET_TRY1@@
+At a train fraction of 0.2 the model fits its 2,554 training pairs by step 200, and held-out accuracy never reaches 0.95 within 12,000 steps: it ends at 0.020. With 30% of the table the model groks, with 20% it doesn't (in this budget). The quiz asks about the other direction.
 
 ## Try it yourself - a cross-entropy that keeps its gradient
 
@@ -1256,7 +1261,7 @@ class ConservingCrossEntropy(t.autograd.Function):
         return grad_output * grad / len(targets), None
 
 
-margin = t.tensor([[40.0, 0.0, 0.0]])  # a very confident, correct prediction
+margin = t.tensor([[20.0, 0.0, 0.0]])  # a very confident, correct prediction
 target = t.tensor([0])
 plain = margin.clone().requires_grad_()
 F.cross_entropy(plain, target).backward()
@@ -1306,12 +1311,15 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY3</pre>
 </details>
 
-@@INTERPRET_TRY3@@
+The usual gradient is exactly 0.0 at the winning class: the softmax probability of the right class is 1 to within float32 rounding, so `p - 1` is 0. It sums to 4.1e-9 instead of 0, while the float64 reference is -4.1e-9 at the winning class. The conserving gradient matches the reference.
+
+In training, though, it changes nothing that we can see here. Held-out accuracy reaches 0.95 at the same step (4,800) with both losses, so this recipe's grokking isn't waiting for the lost gradient. The largest held-out loss after step 6,000 is 0.0095 with the usual loss and 0.0000 with the conserving one.
+That is a smaller spike, a measure of how much of the late wobble comes from the rounding, but it is a single seed and one comparison: don't read more into it than that.
 
 ## Summary of 3️⃣
 
 - The final embedding says which five frequencies this model uses, and each seed uses its own.
-- Restricted and excluded loss track the circuit across checkpoints. @@SUMMARY3@@
+- Restricted and excluded loss track the circuit across checkpoints. In all three seeds the restricted loss on the training pairs falls and the excluded loss rises before held-out accuracy reaches 0.5, by 1,400 to 4,300 steps.
 - The controls, drawn on the same axes, never reach a held-out accuracy of 0.95, and their embeddings don't concentrate on five frequencies.
 '''
 
@@ -1355,7 +1363,7 @@ The score is for you: it isn't saved or sent anywhere. Expect to get around half
 > ```
 
 **The measure.** Every question is about **the step at which held-out accuracy first reaches 0.95**, the `t2` of the grokking rule, in a run of 12,000 steps. We don't ask about the full rule here, which also needs a gap of 1,000 steps after the fit, because one of the settings below groks too fast to meet it.
-In your run (`TrainConfig()`, seed 0) that step is @@G0@@, and in seed 1 it is @@G1@@. Every quiz run uses seeds 0 and 1, and a run's number is the mean over the two.
+In your run (`TrainConfig()`, seed 0) that step is 4,800, and in seed 1 it is 5,800. Every quiz run uses seeds 0 and 1, and a run's number is the mean over the two.
 A run that never gets there within 12,000 steps counts as "not reached".
 '''
 
@@ -1466,11 +1474,11 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("@@KEY_Q1@@", points=3),
-        "Q2": Ranking("@@KEY_Q2@@"),
-        "Q3": Interval("@@KEY_Q3@@", points=4),
-        "Q4": Interval("@@KEY_Q4@@", points=5),
-        "Q5": Word("@@KEY_Q5@@", points=2, choices=("same", "overlap", "different")),
+        "Q1": Interval("b", points=3),
+        "Q2": Ranking("C < B < A"),
+        "Q3": Interval("e", points=4),
+        "Q4": Interval("c", points=5),
+        "Q5": Word("different", points=2, choices=("same", "overlap", "different")),
     }
 )
 quiz.score(my_answers)
@@ -1487,31 +1495,82 @@ The numbers below come from the runs behind this quiz, at the end of the section
 <details>
 <summary>Reveal - Q1: half the table</summary>
 
-@@REVEAL_Q1@@
+| run | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- |
+| train fraction 0.3 (your run, seeds 0 and 1) | 4,800, 5,800 | 5,300 |
+| train fraction 0.5 | 500, 700 | 600 |
+
+**Answer: b.** At 0.5, held-out accuracy reaches 0.95 at step 500 in seed 0 and 700 in seed 1, 300 and 500 steps after the training pairs were fitted at step 200. That is less than the 1,000-step gap of the rule, so under the frozen rule these runs don't count as grokking: they generalise almost as soon as they fit.
+
+**The mental model.** Weight decay pushes towards the cheapest way to fit the training pairs. A lookup table costs one entry per training pair, and the circuit costs the same however many pairs there are. With half the table to fit, the table is expensive and the circuit is the better deal much sooner.
+Your 30% run was the other end of the same trade-off.
+
+If you chose c or higher, you expected data to matter less than it does: the step fell almost ninefold. If you chose a, the delay didn't vanish: even here the circuit needs a few hundred steps to form.
 </details>
 
 <details>
 <summary>Reveal - Q2: three amounts of data</summary>
 
-@@REVEAL_Q2@@
+| run | train fraction | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- | --- |
+| A (your run) | 0.3 | 4,800, 5,800 | 5,300 |
+| B | 0.4 | 1,100, 1,300 | 1,200 |
+| C | 0.5 | 500, 700 | 600 |
+
+**Answer: `C < B < A`.** Every seed of C is earlier than every seed of B, and every seed of B earlier than every seed of A. B and C are 600 steps apart, which is more than the 300-step tolerance.
+
+**The mental model.** The step falls with the fraction, and falls fastest at the start: from 30% to 40% it drops by more than three quarters, and from 40% to 50% by half. Each extra share of the table makes memorisation dearer and gives the circuit more evidence.
+
+If you wrote `A = B` you treated 0.3 and 0.4 as similar settings; the jump from one to the other is the largest in the quiz. If you wrote `B = C`, you were close: they are within 600 steps, only twice the tolerance.
 </details>
 
 <details>
 <summary>Reveal - Q3: a weaker pull</summary>
 
-@@REVEAL_Q3@@
+| run | step of first held-out accuracy >= 0.95, each seed | final held-out accuracy, each seed |
+| --- | --- | --- |
+| weight decay 1.0 (your run, seeds 0 and 1) | 4,800, 5,800 | 1.000, 1.000 |
+| weight decay 0.3 | not reached, not reached | 0.142, 0.153 |
+
+**Answer: e.** At a weight decay of 0.3 neither seed gets past a held-out accuracy of 0.16 in 12,000 steps, though both fit their training pairs.
+
+**The mental model.** The control with no weight decay never grokked, and the weight decay is what makes the lookup table expensive. At 0.3 the pull is weak enough that the table survives for the whole budget. The relation isn't a smooth slope you can read off two points:
+the "Try it" at 0.6 reaches 0.95 at step 8,500, later than your run, so a smaller weight decay delays the jump, and below some value it doesn't come at all, at least within 12,000 steps.
+
+If you chose a to d, you drew a line from your run to the control and put 0.3 somewhere along it. A weaker pull does slow the jump, but the answer here is that 0.3 sits in the part of the range where it hasn't happened yet. The budget matters: a longer run might still get there.
 </details>
 
 <details>
 <summary>Reveal - Q4: a smaller modulus</summary>
 
-@@REVEAL_Q4@@
+| run | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- |
+| p = 113, fraction 0.5 | 500, 700 | 600 |
+| p = 59, fraction 0.5 | 1,000, 800 | 900 |
+
+**Answer: c.** With the same share of the table, the smaller modulus takes 300 steps longer on average.
+
+**The mental model.** Half of a 59 x 59 table is 1,740 pairs, against 6,384 at p = 113. A smaller table, even at the same fraction, offers fewer examples of the pattern, and there are fewer frequencies to share the work: the model can't lean on as many pairs to tell the circuit from the lookup table. The cheap circuit still wins here, just later.
+The number has to be read against Q1: it is in the same range as p = 113 at the same fraction, only a little slower.
+
+If you chose a or b, you assumed a smaller task is learned faster, as it would be at a fixed number of epochs. If you chose d or e, you took the fewer-pairs argument further than it goes here. We also tried 30% at p = 59, and it didn't grok within the budget (one seed ended at 0.66, the other at 0.11), which is why this question uses half.
 </details>
 
 <details>
 <summary>Reveal - Q5: other seeds, other circuits?</summary>
 
-@@REVEAL_Q5@@
+| seed | key frequencies | shared with seed 0's |
+| --- | --- | --- |
+| 0 | 1, 2, 8, 21, 42 | |
+| 1 | 1, 18, 45, 55, 56 | 1 (frequency 1) |
+| 2 | 13, 25, 26, 44, 53 | 0 |
+
+**Answer: different.** Seeds 1 and 2 share at most one frequency with seed 0.
+
+**The mental model.** Nothing in the task says which frequencies to use. Any of the 56 will do, because the circuit is the same shape at every frequency. The initialisation picks a few, and the seeds pick differently: the same chance overlap you'd get by drawing five numbers out of 56 twice (about half a frequency in common, on average).
+This is also why the key frequencies had to be fixed on the final checkpoint of each run, and why you can't carry seed 0's frequencies over to another seed.
+
+If you chose "overlap", you expected the task to favour certain frequencies. It would, if the task were less symmetric: here every frequency is as good as every other.
 </details>
 
 ## What this quiz tested
@@ -1541,7 +1600,7 @@ plt.legend()
 plt.show()
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -1561,7 +1620,7 @@ r'''
 
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell. It trains the 8 quiz runs (about @@QUIZ_MIN@@ minutes in all). You don't need to run it.
+Every number in the reveals above comes from the next cell. It trains the 8 quiz runs (about five minutes in all). You don't need to run it.
 It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
 '''
 
@@ -1608,7 +1667,7 @@ assert len({relation(n) for n in shared}) == 1 and relation(shared[0]) == quiz.q
 print("The written key matches these runs.")
 
 # ! CELL TYPE: markdown
-# ! FILTERS: [~]
+# ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
@@ -1643,7 +1702,7 @@ This section shows that one small transformer, trained on one task with a fixed 
 
 1. **The late weights.** Test accuracy reaches 1.0, and the loss keeps falling for thousands of steps. The weight decay is still pulling. What does the model give up in that stretch, and does the excluded loss tell you? (Plot the excluded loss, and the norm of the weights, to 12,000 steps.)
 2. **Does an MLP grok?** The previous version of this lesson trained a two-token MLP on all 169 pairs of the mod-13 table, which can't grok because it never held anything out. Hold out 30% of that table and train it with a large weight decay. Does it grok at p = 13? At p = 113?
-3. **Why do seeds differ so much?** The three main seeds grok at @@G0@@, @@G1@@ and @@G2@@ steps. Look at their restricted-loss curves: do the seeds that grok later also form their circuits later, or do they form it at the same time and take longer to clean up?
+3. **Why do seeds differ so much?** The three main seeds grok at 4,800, 5,800 and 8,000 steps. Look at their restricted-loss curves: do the seeds that grok later also form their circuits later, or do they form it at the same time and take longer to clean up?
 4. **Late-stage generalisation collapse (an exercise).** Train the main recipe ten times longer, 120,000 steps (about five minutes on a GPU, with `checkpoint_every=1000`), and look at the held-out accuracy at the end. The paper *Late-Stage Generalization Collapse in Grokking* (Prakash and Martin, 2026, [arXiv 2602.02859](https://arxiv.org/abs/2602.02859)) reports models that grok and later lose their generalisation ("anti-grokking").
    Does yours? Their signal is spectral: take a weight matrix, shuffle its entries, and compare its top eigenvalue with the edge of the Marchenko-Pastur distribution for a random matrix of that shape. Compute this for `W_in` at every thousandth step, and ask whether the collapse, if it comes, is preceded by a change in that comparison.
 5. **A different split.** Change `split_seed` to draw other held-out pairs. Does the grokking step move by more than the seed-to-seed spread you saw?

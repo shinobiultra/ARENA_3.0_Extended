@@ -106,13 +106,13 @@ def plot_signature(steps: Tensor, runs: list[dict[str, Tensor]], controls: dict[
     axes[0, 0], axes[1, 0], axes[1, 1] = fig.add_subplot(grid[0, :]), fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[1, 1])
     axes[0, 1] = axes[1, 1]
     for key, label, colour in (("train_loss", "train loss", BLUE), ("test_loss", "test loss", ORANGE), ("restricted_loss", "restricted loss (key frequencies only)", GREEN), ("excluded_loss", "excluded loss (key frequencies removed)", RED)):
-        stack = t.stack([run[key].cpu() for run in runs]).numpy()
-        axes[0, 0].plot(x, stack.mean(0), color=colour, label=label)
-        axes[0, 0].fill_between(x, stack.min(0), stack.max(0), color=colour, alpha=0.2)
+        axes[0, 0].plot(x, runs[0][key].cpu(), color=colour, label=label)
+        for other in runs[1:]:
+            axes[0, 0].plot(x, other[key].cpu(), color=colour, lw=0.7, alpha=0.35)
     for g in grok_steps:
         if g is not None:
             axes[0, 0].axvline(g, color=GREY, ls="--", lw=0.8)
-    axes[0, 0].set(yscale="log", xlabel="step", ylabel="loss on the training pairs (test loss: held-out pairs)", title="Main recipe: the circuit forms under a flat test curve")
+    axes[0, 0].set(yscale="log", ylim=(1e-5, 1e2), xlabel="step", ylabel="loss on the training pairs (test loss: held-out pairs)", title="Main recipe, seed 0 (thin lines: seeds 1 and 2; dashed: grokking steps)")
     axes[0, 0].legend(fontsize=8)
     stack = t.stack([run["test_acc"].cpu() for run in runs]).numpy()
     axes[0, 1].plot(x, stack.mean(0), color=ORANGE, label="main recipe (mean of 3 seeds)")
