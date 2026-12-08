@@ -33,6 +33,10 @@ if str(exercises_dir) not in sys.path:
 
 import part2_mixture_of_experts.tests as tests
 from part2_mixture_of_experts.utils import (
+    PLANTED_OPERATION_DIMS,
+    restrict_planted_shortcuts,
+    measure_model,
+    render_accuracy_hides_routing,
     sequence_signatures,
     operation_rows,
     BOS_TOKEN,
@@ -1041,6 +1045,71 @@ if MAIN:
     assert signature.metrics["router_evaluated_positions"] > signature.metrics["active_operation_tokens"]
 if MAIN:
     print("Mechanics and regularizer checks passed; inspect the specialization verdict above.")
+
+# %%
+
+def plant_operation_router(model: SparseMoETransformer) -> SparseMoETransformer:
+    """Hand-set the embeddings of the operation tokens and a router that reads them."""
+
+    router = model.blocks[0].moe.router
+    with t.no_grad():
+        router.weight.zero_()
+        router.bias.zero_()
+        for operation, dim in enumerate(PLANTED_OPERATION_DIMS):
+            token = REGIME_TOKEN_OFFSET + operation
+            model.token_embedding.weight[token] = 0
+            model.token_embedding.weight[token, dim] = 5.0
+            router.weight[operation, dim] = 10.0
+    return model
+
+if MAIN:
+    tests.test_plant_operation_router_sends_each_operation_to_its_own_expert(plant_operation_router)
+
+# %%
+
+def planted_specialist_model(
+    seed: int = 0,
+    steps: int = 150,
+    router_ignores_operation: bool = False,
+) -> tuple[SparseMoETransformer, MixedSequenceStreams]:
+    """Train experts on a hand-set router, and return the model with its data streams."""
+
+    t.manual_seed(seed)
+    model = plant_operation_router(SparseMoETransformer(MoEConfig(capacity_factor=math.inf, router_bias_init=0.0)))
+    if router_ignores_operation:
+        with t.no_grad():  # the wrong control: expert 0 for everything
+            model.blocks[0].moe.router.weight.zero_()
+            model.blocks[0].moe.router.bias.copy_(t.tensor([20.0, 0.0, 0.0]))
+    restrict_planted_shortcuts(model)
+    training = TrainingConfig(steps=steps, seed=seed)
+    streams = build_disjoint_mixed_streams(training, seed=seed, device=device)
+    train_sparse_model(
+        model,
+        training,
+        aux_coefficient=0.0,
+        z_coefficient=0.0,
+        device=device,
+        train_batches=streams.train_batches,
+        dev_sequences=streams.dev_sequences,
+    )
+    return model, streams
+
+if MAIN:
+    tests.test_planted_specialists_lose_exactly_their_operation_when_ablated(planted_specialist_model)
+
+# %%
+
+if MAIN:
+    planted_measures = [measure_model(*planted_specialist_model(seed=seed)) for seed in (7, 19, 31)]
+if MAIN:
+    for name in ("accuracy", "load_entropy", "ablation_drop"):
+        print(f"planted {name:14s}", [round(row[name], 3) for row in planted_measures])
+if MAIN:
+    hides_routing_path = root_dir / chapter / "exercises" / "part2_mixture_of_experts" / "media" / "accuracy_hides_routing.png"
+if MAIN:
+    hides_routing_figure = render_accuracy_hides_routing(signature, planted_measures, hides_routing_path)
+if MAIN:
+    plt.show()
 
 # %%
 

@@ -636,6 +636,9 @@ def _run_training_experiment(
                 normalized_load_entropy(moe_output.capacity.requested_counts)
             )
             recorded[f"{slug}_dropped_fraction"].append(moe_output.capacity.dropped_fraction)
+            recorded[f"{slug}_preferred_ablation_drop"].append(
+                preferred_expert_ablation_drop(model, streams.dev_sequences, streams.final_test_sequences)
+            )
             recorded[f"{slug}_router_logit_rms"].append(
                 router_logit_rms(moe_output.router.logits, final_mask)
             )
@@ -959,6 +962,122 @@ def render_signature_result(result: SignatureResult, save_path: str | Path | Non
     return fig
 
 
+# ---------------------------------------------------------------------------------------------
+# Planted-specialist control: plumbing around the hand-set router you write in the notebook.
+# ---------------------------------------------------------------------------------------------
+
+PLANTED_OPERATION_DIMS = (16, 18, 20)  # the embedding dimension that carries each operation token
+PLANTED_VALUE_DIMS = (0, 1, 2, 3, 4)  # data tokens are one-hot here, so the unembedding reads only these
+PLANTED_SCRATCH_DIMS = (8, 9, 10, 11, 12)  # the only place attention may write, out of the unembedding's reach
+
+
+def restrict_planted_shortcuts(model: nn.Module) -> None:
+    """Make the experts the only way to turn a value into an answer.
+
+    Without this the toy task is solved by attention alone, and ablating an expert would show nothing even
+    in a model whose experts are specialised. Data tokens get one-hot embeddings, attention may only write
+    into scratch dimensions the unembedding cannot read, and the router and embeddings are frozen. What is
+    left to train is the experts (which read the scratch dimensions and write the answer) and attention
+    (which has to carry the previous value to them).
+    """
+
+    block = model.blocks[0]
+    with t.no_grad():
+        embedding = model.token_embedding.weight
+        for row in range(embedding.shape[0]):
+            if not REGIME_TOKEN_OFFSET <= row < DATA_TOKEN_OFFSET:
+                embedding[row] = 0
+        for value, dim in enumerate(PLANTED_VALUE_DIMS):
+            embedding[DATA_TOKEN_OFFSET + value, dim] = 3.0
+        out_mask = t.zeros_like(block.attention.out.weight)
+        out_mask[list(PLANTED_SCRATCH_DIMS), :] = 1
+        block.attention.out.weight.mul_(out_mask)
+        block.attention.out.bias.zero_()
+    block.attention.out.weight.register_hook(lambda grad: grad * out_mask)
+    for parameter in (
+        block.moe.router.weight,
+        block.moe.router.bias,
+        model.token_embedding.weight,
+        block.attention.out.bias,
+    ):
+        parameter.requires_grad_(False)
+
+
+def preferred_expert_ablation_drop(
+    model: nn.Module, dev_sequences: t.Tensor, final_sequences: t.Tensor
+) -> float:
+    """Mean accuracy lost when each operation's dev-preferred expert is ablated, measured on final data."""
+
+    preferred = routing_by_regime(model, dev_sequences).argmax(dim=-1)
+    table = causal_expert_intervention_table(model, final_sequences)
+    operations = t.arange(len(REGIME_NAMES))
+    return float((table.intact_accuracy - table.ablated_accuracy[operations, preferred]).mean())
+
+
+def measure_model(model: nn.Module, streams: MixedSequenceStreams) -> dict[str, float]:
+    """Accuracy, hard-load entropy and preferred-expert ablation drop of one trained sparse model."""
+
+    accuracy, moe_output = evaluate_sparse(
+        model, streams.final_test_sequences, capacity_factor=model.config.capacity_factor
+    )
+    return {
+        "accuracy": accuracy,
+        "load_entropy": normalized_load_entropy(moe_output.capacity.requested_counts),
+        "ablation_drop": preferred_expert_ablation_drop(
+            model, streams.dev_sequences, streams.final_test_sequences
+        ),
+    }
+
+
+def render_accuracy_hides_routing(
+    result: SignatureResult,
+    planted: Sequence[dict[str, float]],
+    save_path: str | Path | None = None,
+):
+    """Accuracy, load entropy and expert-ablation drop for the four aux/z conditions and the planted control."""
+
+    conditions = ("aux+z", "aux-only", "z-only", "neither")
+    slugs = [name.replace("+", "_").replace("-", "_") for name in conditions]
+    labels = [*conditions, "planted\nspecialists"]
+    colors = ["#4C78A8"] * 4 + ["#E45756"]
+    series = {
+        "accuracy": [list(result.seed_metrics[f"{slug}_final_test_accuracy"]) for slug in slugs]
+        + [[row["accuracy"] for row in planted]],
+        "load entropy": [list(result.seed_metrics[f"{slug}_hard_load_entropy"]) for slug in slugs]
+        + [[row["load_entropy"] for row in planted]],
+        "accuracy lost when the preferred\nexpert is ablated": [
+            list(result.seed_metrics[f"{slug}_preferred_ablation_drop"]) for slug in slugs
+        ]
+        + [[row["ablation_drop"] for row in planted]],
+    }
+    fig = plt.figure(figsize=(11, 7))
+    grid = fig.add_gridspec(2, 2, height_ratios=[1, 1])
+    axes = [fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1]), fig.add_subplot(grid[1, :])]
+    titles = ["A. Task accuracy (final data)", "B. Hard load entropy (1 = balanced, 0 = collapsed)", "C. Expert-ablation drop"]
+    for axis, (name, values), title in zip(axes, series.items(), titles, strict=True):
+        for position, (seed_values, color) in enumerate(zip(values, colors, strict=True)):
+            axis.scatter(
+                [position] * len(seed_values), seed_values, color=color, s=55, alpha=0.85, zorder=3,
+                label="one seed" if position == 0 else None,
+            )
+            axis.hlines(np.mean(seed_values), position - 0.3, position + 0.3, color=color, linewidth=2.5, zorder=2)
+        axis.set_xticks(range(len(labels)), labels)
+        axis.set_ylim(-0.05, 1.05)
+        axis.set_ylabel(name)
+        axis.set_title(title, fontsize=11)
+        axis.grid(axis="y", alpha=0.3)
+    axes[0].axhline(1 / VOCAB_SIZE, color="gray", linestyle="--", label="chance (1/15)")
+    axes[0].legend(loc="lower left", fontsize=8)
+    axes[2].axhline(0, color="gray", linestyle="--", label="no effect")
+    axes[2].legend(loc="center left", fontsize=8)
+    fig.suptitle("Accuracy hides routing: the trained models look alike; only planted specialists show an ablation drop", fontsize=12)
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=140, bbox_inches="tight")
+    return fig
+
+
 # The functions above call things you wrote in the notebook (they live in `solutions.py` too). Importing
 # that module at load time would be circular, so the names are looked up the first time a function runs.
 _NOTEBOOK_NAMES = (
@@ -993,5 +1112,7 @@ for _name in (
     "clone_factorial_models",
     "_context_probe_accuracy_with_control",
     "_run_training_experiment",
+    "preferred_expert_ablation_drop",
+    "measure_model",
 ):
     globals()[_name] = _call_with_notebook_names(globals()[_name])

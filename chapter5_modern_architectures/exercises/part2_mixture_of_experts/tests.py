@@ -733,3 +733,59 @@ def test_causal_intervention_table_matches_direct_runs(
                 float(direct_ablation)
             )
     print("All tests in `test_causal_intervention_table_matches_direct_runs` passed!")
+
+
+def test_plant_operation_router_sends_each_operation_to_its_own_expert(
+    plant_operation_router: Callable | None = None,
+):
+    solutions = _solutions()
+    plant_operation_router = plant_operation_router or solutions.plant_operation_router
+    t.manual_seed(5)
+    model = solutions.SparseMoETransformer(solutions.MoEConfig(max_seq_len=40)).eval()
+    model = plant_operation_router(model)
+    regimes = t.tensor([[0, 1, 2, 0], [1, 2, 0, 1], [2, 0, 1, 2], [0, 0, 1, 2]])
+    sequences = solutions.make_regime_sequences(regimes, t.tensor([0, 1, 2, 3]), 5)
+    inputs = sequences[:, :-1]
+    mask = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
+    route = model(inputs, capacity_factor=float("inf"), moe_token_mask=mask).moe_outputs[-1].router
+    hard = route.topk_indices[..., 0]
+    operation = inputs - solutions.REGIME_TOKEN_OFFSET
+    assert t.equal(hard[mask], operation[mask]), (
+        "Every operation token must go to the expert with the same index: copy -> 0, successor -> 1, predecessor -> 2."
+    )
+    margin = route.probabilities.detach()[mask].topk(2, dim=-1).values
+    assert float((margin[:, 0] - margin[:, 1]).min()) > 0.9, "The planted router should be decisive, not a near-tie."
+    print("All tests in `test_plant_operation_router_sends_each_operation_to_its_own_expert` passed!")
+
+
+def test_planted_specialists_lose_exactly_their_operation_when_ablated(
+    planted_specialist_model: Callable | None = None,
+):
+    """Positive control: ablation must be able to find something, and a router that ignores the operation must fail it."""
+
+    solutions = _solutions()
+    planted_specialist_model = planted_specialist_model or solutions.planted_specialist_model
+    chance = 1 / solutions.VALUE_COUNT
+    model, streams = planted_specialist_model(seed=0)
+    table = solutions.causal_expert_intervention_table(model, streams.final_test_sequences)
+    for operation in range(3):
+        assert float(table.intact_accuracy[operation]) >= 0.95, (
+            f"The planted model should solve {solutions.REGIME_NAMES[operation]}; its experts were trained for it."
+        )
+        own = float(table.ablated_accuracy[operation, operation])
+        assert own <= chance, (
+            f"Ablating the {solutions.REGIME_NAMES[operation]} expert should push that operation to chance or below "
+            f"(<= {chance:.2f}); got {own:.3f}."
+        )
+        for other in range(3):
+            if other != operation:
+                assert float(table.intact_accuracy[operation] - table.ablated_accuracy[operation, other]) <= 0.05, (
+                    "Ablating another operation's expert must leave this operation intact."
+                )
+    wrong_model, wrong_streams = planted_specialist_model(seed=0, router_ignores_operation=True)
+    wrong = solutions.causal_expert_intervention_table(wrong_model, wrong_streams.final_test_sequences)
+    own_drops = [float(wrong.intact_accuracy[k] - wrong.ablated_accuracy[k, k]) for k in range(3)]
+    assert min(own_drops) <= 0.05, (
+        "A router that ignores the operation must NOT show the planted pattern (each operation losing exactly its own expert)."
+    )
+    print("All tests in `test_planted_specialists_lose_exactly_their_operation_when_ablated` passed!")
