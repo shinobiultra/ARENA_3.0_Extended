@@ -49,9 +49,9 @@ r'''
 
 r'''
 A classifier looks at a blue triangle and says *reject*. Its design has a promise built in: every answer must pass through three named concepts, *round*, *red* and *large*, so you can open the box, correct a concept and watch the verdict change.
-We trained one on a small shapes dataset, put the concept *round* to 1 on the blue triangles it rejected, and the verdict flipped on TBD of them.
-But the same bottleneck trained jointly, with the concepts only loosely tied down, answers TBD of held-out images correctly, a score the three concepts cannot reach on their own (their best is 75%): it is smuggling the triangle-versus-square distinction through the *red* and *large* probabilities.
-A probe that sees only those two numbers recovers the true shape TBD of the time, against TBD when the same probe is given the true concepts, which cannot contain the shape. The names are not the whole story.
+We trained one on a small shapes dataset, put the concept *round* to 1 on the blue triangles it rejected, and the verdict flipped on 48% of them.
+But the same bottleneck trained jointly, with the concepts only loosely tied down, answers 94.6% of held-out images correctly, a score the three concepts cannot reach on their own (their best is 75%).
+Put the true concepts in, and its accuracy falls to TBD. The extra accuracy was travelling through the concept probabilities, and the intervention overwrote it. The names are not the whole story.
 
 This lesson builds three kinds of "interpretable by design" and asks the same question of each: *when you intervene on the variable it names, does it do what the name says, and nothing else?*
 You'll train concept bottlenecks on a shapes dataset we draw in code, so every concept is known exactly and leakage can be measured.
@@ -155,7 +155,7 @@ r'''
 ## Setup code
 
 The lesson trains six small networks in seconds each and loads Backpack-GPT2 (a 0.7 GB download the first time).
-TBD
+SETUPLINE
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the hints when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -201,6 +201,8 @@ assets_dir = root_dir / chapter / "exercises" / "part1_concept_bottlenecks_backp
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
 if MAIN:
     t.set_num_threads(8)
+    t.backends.cudnn.deterministic = True
+    t.backends.cudnn.benchmark = False
     utils.set_plot_style()
 
 
@@ -573,7 +575,7 @@ print(f"{rejected.sum().item()} of {len(images)} blue triangles are rejected; se
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+The independent model scores 0.765 on held-out images, a little above the 0.750 ceiling of the three concepts (that is luck on this test set, not information the concepts don't have), and putting all three true concepts in changes the score by only 0.004. Its encoder reads each concept almost perfectly, so the head is a faithful reader of them, and the lever works. Every blue triangle is rejected, and setting *round* to 1 flips the verdict for 48% of them: a blue circle is approved only if it is large, so the flip happens for the large blue triangles, about half of them.
 
 </details>
 '''
@@ -723,7 +725,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Read the table row by row. **Independent** and **sequential** share one encoder (same seeds), so they share a leakage probe of 0.347, no better than the 0.355 you get from the true concepts: nothing about the shape is in the *red* and *large* probabilities. Their natural accuracies are about 0.77, close to the 0.750 ceiling. Sequential loses a little more when the true concepts go in (0.735 against 0.761, with a wide spread across seeds) because its head was trained on the encoder's soft probabilities, not on 0 and 1.\n\n**Joint** training with concept weight 1 is the surprise. Its natural accuracy is 0.946, far above the 0.750 that the concepts can explain, so about 20 points of accuracy come from information that is *not* in the named concepts. It travels through the concept probabilities: the probe recovers the shape from *red* and *large* alone with accuracy 0.458 against 0.355. And when you put the true concepts in, its accuracy falls to 0.677, the lowest of the three, because the head had learned to read the fine values of the probabilities, which the true 0s and 1s overwrite.\n\nSo the model that scores best on its own test set is the worst to steer, and the model you can steer is the one that gives up the most accuracy. Random concept values give 0.50 for all three, the control that a real intervention clearly beats.
 
 </details>
 '''
@@ -979,7 +981,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Only three of the sixteen senses of ` nurse` read like *nurse*: senses 2, 7 and 12 promote nurse, nurses, Nurse, nursing, and sense 7 adds RN and staffing. The rest are a mixed bag: sense 4 (teachers, physician), sense 8 (IV, restraints, sterile), sense 14 (wounds, bruises, burns), and several that look like noise. Sense 10 promotes `professional`, `She` and ` SHE`: a sense whose job seems to be a gendered pronoun, which is the one that matters next.
 
 </details>
 '''
@@ -1068,7 +1070,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Sense 10 puts weight 0.153 on ` nurse` from the last position, rank 7 of 16, and across the senses that weight ranges only from 0.04 to 0.21, so it is not that sense 10 looks harder at ` nurse` than the others do. At this position most of the weight goes to ` said` and ` that` (0.415 and 0.352 for sense 10). The weights decide how much of each sense reaches a position, and what a sense *says* is in its vector.
 
 </details>
 '''
@@ -1263,7 +1265,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Exactly one sense, 10, moves the she-minus-he gap by more than 1: it changes it by -4.32, from +1.33 before the edit to about -3.0, so the model now prefers *he*. It costs only +0.0136 in loss on other sentences with ` nurse`. The other fifteen senses, our control, move the gap by 0.91 at most. Several do far more damage to unrelated sentences: zeroing sense 5 raises the loss by 0.98, seventy times more, while moving the gap by +0.19. For text that never mentions a nurse, all sixteen edits change the loss by exactly 0, because a sense edit only touches the positions of that one word.\n\nThe scatter shows what a *good* edit looks like: far to the left (the aimed behaviour moved) and low (little else changed). It is also the sense whose top tokens (`She`, `SHE`) you read. This is a finding about one word on five prompts, not a theorem: the Bonus asks you to look for the same thing in ` doctor`.
 
 </details>
 '''
@@ -1631,7 +1633,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+The ordinary network has perfect task accuracy (1.000) and an interchange accuracy of 0.097. Its first eight hidden units do not hold $2a$: swapping them mostly produces a wrong answer, and the 0.1 that survive are pairs where the swap barely changes the output (mostly pairs with the same $a$). Accuracy on the task tells you nothing about whether the network has the variable.\n\nThe network trained with the interchange loss reaches 1.000 on every seed, and its plain task accuracy is still 1.000, so the loss cost nothing. The control matters: on a different block of eight units, which was never trained to hold $2a$, the same network scores 0.074, no better than the ordinary one. The training aimed the subspace at the variable, and only there.
 
 </details>
 '''
@@ -1701,7 +1703,7 @@ r'''
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Every row has the same shape. The independent bottleneck keeps its concepts clean (probe at chance) and loses nothing when you put them in, but its ceiling is 0.76. The joint bottleneck has the best natural accuracy and loses 27 points under intervention, with a probe above chance: its concepts carry more than their names. The Backpack edit does what it says (the gap flips sign) at a price of 0.0136 in loss on other texts about nurses and exactly nothing elsewhere. The IIT network does what it was trained to do on the subspace it was trained on, 1.00 against 0.10 for the ordinary network, and 0.07 on a wrong subspace.
 
 </details>
 '''
@@ -1740,7 +1742,7 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Left: for each bottleneck, natural accuracy, accuracy with the true concepts put in, the leakage probe and a random-concepts control, with the probe's chance level dotted. The joint model is the only one whose bars fall apart under intervention and whose probe sits above chance. Middle: each dot is one of the sixteen senses of ` nurse`. Sense 10 is alone at the far left (it flips the pronoun gap) and near the bottom (it barely disturbs other nurse sentences), and the other fifteen, the control, sit to its right. Right: interchange accuracy on held-out pairs. Only the network trained with the interchange loss, on the subspace it was aimed at, is far above the ordinary network and the wrong subspace. In each panel, the named variable behaves as named only where the training or the construction made it so.
 
 </details>
 
@@ -1789,8 +1791,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-**The baseline.** In your runs the independent model scored TBD naturally and TBD with all true concepts put in; the joint model with concept weight 1 scored TBD naturally and TBD with true concepts, and its leakage probe scored TBD.
-The IIT network scored TBD interchange accuracy with weight 1, against TBD for the ordinary network. Zeroing sense TBD of ` nurse` moved the she-minus-he gap by TBD.
+**The baseline.** In your runs the independent model scored 0.767 naturally and 0.761 with all true concepts put in; the joint model with concept weight 1 scored 0.946 naturally and 0.677 with true concepts, and its leakage probe scored 0.458.
+The IIT network scored 1.000 interchange accuracy with weight 1, against 0.097 for the ordinary network. Zeroing sense 10 of ` nurse` moved the she-minus-he gap by -4.32.
 '''
 
 
@@ -1855,7 +1857,7 @@ r'''
 + train_cbm(model, images, concepts, labels, "joint", concept_weight=weight)   # weight in 0.1, 1.0, 10.0
 ```
 
-**Rank the three by their mean accuracy with all three true concepts put in, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.02 of each other.
+**Rank the three by their mean accuracy with all three true concepts put in, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
 The runs are **A** concept weight 0.1, **B** concept weight 1 and **C** concept weight 10.
 '''
 
@@ -1868,11 +1870,11 @@ r'''
 ## Q4. A weaker interchange loss &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** With weight 1 the interchange loss gave a high interchange accuracy.
-**This question changes.** The interchange loss counts TBD as much, a weight you never ran.
+**This question changes.** The interchange loss counts 0.1 as much, a weight you never ran.
 
 ```diff
 - train_iit(model, calc_train, SUBSPACE, iit_weight=1.0)
-+ train_iit(model, calc_train, SUBSPACE, iit_weight=TBD)
++ train_iit(model, calc_train, SUBSPACE, iit_weight=0.1)
 ```
 
 **What is the mean interchange accuracy on held-out pairs over five seeds?**
@@ -2097,7 +2099,7 @@ measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-ranking = Ranking.from_values(q3_values, eps=0.02)
+ranking = Ranking.from_values(q3_values, eps=0.05)
 assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {ranking.key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
@@ -2119,7 +2121,7 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-TBD
+One panel per question. **Q1:** accuracy with all three true concepts put in and with only *round* and *large* (identical to three decimals). **Q2:** the leakage probe at concept weight 1 and 0.1. **Q3:** accuracy with the true concepts put in for concept weights 0.1, 1 and 10. **Q4:** interchange accuracy at IIT weight 1 and 0.1. **Q5:** the change in loss on nurse sentences when sense 10 is zeroed and when it is multiplied by -1.
 
 </details>
 

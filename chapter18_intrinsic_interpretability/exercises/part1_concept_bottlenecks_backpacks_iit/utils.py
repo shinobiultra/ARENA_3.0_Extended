@@ -104,6 +104,7 @@ def fit_minibatch(parameters, loss_fn, num_examples: int, *, epochs: int, batch_
 def plot_shapes(data: ShapesData, count: int = 12, path: str | None = None) -> plt.Figure:
     """A grid of images, each titled with its shape, its concepts and the verdict."""
     columns = 6
+    data = ShapesData(*(x.cpu() for x in data))
     fig, axes = plt.subplots(count // columns, columns, figsize=(columns * 2.0, count // columns * 2.3))
     for i, ax in enumerate(axes.flat):
         ax.imshow(data.images[i].permute(1, 2, 0).clamp(0, 1).numpy())
