@@ -288,7 +288,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_EXACT
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXACT</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -622,7 +626,7 @@ r'''
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll train the three models on both tasks at length 16, then test them at length 64. Which model will still track **parity** at length 64, and will the same one also be best on **bracket depth**?
+**Make a prediction first:** we'll train each model for 1,500 steps on each task. On which tasks do you expect each model's training loss to reach about zero? Parity is the one to think hard about: which of the three models has a state that can flip back and forth?
 '''
 
 # ! CELL TYPE: code
@@ -689,7 +693,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_TRAIN
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -829,7 +837,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_BYLENGTH
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BYLENGTH</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1078,7 +1090,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_PROBE
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1336,7 +1352,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_TRANSPLANT
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRANSPLANT</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1384,7 +1404,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_PLAY
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1502,7 +1526,7 @@ The probe's accuracy on positions 16 to 31 is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.6 | 0.6 to 0.8 | 0.8 to 0.9 | 0.9 to 0.97 | 0.97 or more |
+| below 0.6 | 0.6 to 0.75 | 0.75 to 0.9 | 0.9 to 0.97 | 0.97 or more |
 
 ## Q5. Parity, much further &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
 
@@ -1519,7 +1543,7 @@ The accuracy at length 256 is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.6 | 0.6 to 0.8 | 0.8 to 0.9 | 0.9 to 0.97 | 0.97 or more |
+| below 0.6 | 0.6 to 0.8 | 0.8 to 0.9 | 0.9 to 0.99 | 0.99 or more |
 
 ## Your answers
 
@@ -1553,8 +1577,8 @@ quiz = Quiz(
         "Q1": Interval("e", points=3),
         "Q2": Ranking("A = C < B"),
         "Q3": Interval("c", points=4),
-        "Q4": Interval("b", points=5),
-        "Q5": Interval("c", points=2),
+        "Q4": Interval("c", points=5),
+        "Q5": Interval("d", points=2),
     }
 )
 quiz.score(my_answers)
@@ -1597,7 +1621,11 @@ for kind, models in extra.items():
 # ! TAGS: []
 
 r'''
-EXPECTED_TRYQUIZ
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRYQUIZ</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1621,6 +1649,8 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = [0.6, 0.8, 0.9, 0.97]
 EDGES_Q3 = [0.5, 0.7, 0.95, 0.99]
+EDGES_Q4 = [0.6, 0.75, 0.9, 0.97]
+EDGES_Q5 = [0.6, 0.8, 0.9, 0.99]
 make_parity = TASKS["parity"][0]
 mean_by = lambda task, kind, n: float(np.mean([length_accuracy(m, TASKS[task][0], n) for m in trained[task][kind]]))
 
@@ -1653,8 +1683,8 @@ assert letter(q1, EDGES) == quiz.questions["Q1"].key, "Q1 key has drifted"
 ranking = Ranking.from_values(q2, eps=0.1)
 assert ranking.grade(quiz.questions["Q2"].key_text)[0] == ranking.out_of, "Q2 key has drifted"
 assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-assert letter(q4, EDGES) == quiz.questions["Q4"].key, "Q4 key has drifted"
-assert letter(q5, EDGES) == quiz.questions["Q5"].key, "Q5 key has drifted"
+assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
+assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
 print("The written key matches these runs.")
 
 # ! CELL TYPE: markdown
@@ -1790,7 +1820,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_HUNT
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HUNT</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
