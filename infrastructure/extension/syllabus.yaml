@@ -225,8 +225,8 @@ chapters:
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders
-        description: "Implement a learned sparse crosscoder on paired planted activations, inspect ownership and intervention plots, and make predictions against matched controls. Retain the complete historical learner study; real base/chat pairs, across-layer acausal crosscoders, BatchTopK and the expanded shrinkage study remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part4_crosscoders_model_diffing, arena_ext/crosscoders.py]
+        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control."
+        sources: [chapter6_sparse_feature_methods/exercises/part5_crosscoders]
         requirements: [sparse.crosscoders]
         prerequisites: ["6.1"]
         brief: >

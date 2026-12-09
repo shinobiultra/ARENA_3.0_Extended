@@ -1,1077 +1,787 @@
 # %%
 
 
+from __future__ import annotations
+
+MAIN = __name__ == "__main__"
+
+import gc
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
-import matplotlib.pyplot as plt
-import pandas as pd
+if MAIN:
+    import matplotlib.pyplot as plt
+
+if MAIN:
+    import pandas as pd
+
 import torch as t
 import torch.nn as nn
 import torch.nn.functional as F
-from IPython.display import display
+
+if MAIN:
+    from IPython.display import display
 
 chapter = "chapter6_sparse_feature_methods"
-section = "part5_crosscoders"
-root_dir = Path(__file__).resolve().parents[3]
-exercises_dir = root_dir / chapter / "exercises"
-canonical_section_dir = exercises_dir / section
-asset_dir = canonical_section_dir / "media"
-MAIN = __name__ == "__main__"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+section_dir = root_dir / chapter / "exercises" / "part5_crosscoders"
+for path in [root_dir, root_dir / chapter / "exercises"]:
+    if str(path) not in sys.path:
+        sys.path.append(str(path))
+
+import part5_crosscoders.tests as tests
+import part5_crosscoders.utils as utils
+from part1_sae_variants.solutions import batchtopk_encode
+
 if MAIN:
-    asset_dir.mkdir(exist_ok=True)
-
-if str(root_dir) not in sys.path:
-    sys.path.append(str(root_dir))
-if str(exercises_dir) not in sys.path:
-    sys.path.append(str(exercises_dir))
-
-import part4_crosscoders_model_diffing.tests as tests
-from part5_crosscoders.crosscoder_plumbing import (
-    CrosscoderInterventionReport,
-    PlantedCrosscoderData,
-    PlantedFeatureMatchReport,
-    SparseCrosscoderForward,
-    SparseCrosscoderLoss,
-    SparseCrosscoderReconstructionReport,
-    TrainedSparseCrosscoder,
-)
-
-FeatureOwner = Literal["shared", "model_a", "model_b"]
-MAIN = __name__ == "__main__"
-from part5_crosscoders.crosscoder_plumbing import roc_auc_binary
+    device = "cuda" if t.cuda.is_available() else "cpu"
+    RUN_REAL = t.cuda.is_available()
+    assets_dir = section_dir / "media"
+    assets_dir.mkdir(exist_ok=True)
+    t.set_float32_matmul_precision("high")
+    print(f"torch={t.__version__} | device={device}")
+    if not RUN_REAL:
+        print("No CUDA GPU found: Parts 1 to 3 run on the CPU, and Part 4 and quiz questions 3 to 5 are skipped.")
 
 # %%
 
-def make_train_heldout_split(
-    n_examples: int,
-    *,
-    train_fraction: float = 0.75,
-    seed: int = 99,
-) -> tuple[t.Tensor, t.Tensor]:
-    """Return deterministic train and held-out indices."""
+def planted_activations(
+    true_latents: t.Tensor, decoders: t.Tensor, noise_std: float, generator: t.Generator
+) -> t.Tensor:
+    """Paired activations of shape (n, 2, d_model): each model's decoded features plus its own noise."""
+    clean = t.einsum("nf,mfd->nmd", true_latents, decoders)
+    return clean + noise_std * t.randn(clean.shape, generator=generator)
 
-    if not 0 < train_fraction < 1:
-        raise ValueError("train_fraction must be strictly between 0 and 1.")
+
+if MAIN:
+    tests.test_planted_activations(planted_activations)
+
+# %%
+
+def make_planted_pair(
+    *, n_examples: int = 1024, d_model: int = 12, seed: int = 6404, noise_std: float = 0.005
+) -> utils.PlantedPair:
+    """Four planted features (two shared, one A-only, one B-only) decoded into two models."""
     generator = t.Generator().manual_seed(seed)
-    permutation = t.randperm(n_examples, generator=generator)
-    n_train = int(train_fraction * n_examples)
-    return permutation[:n_train], permutation[n_train:]
 
-def _orthonormal_rows(n_rows: int, n_cols: int, generator: t.Generator) -> t.Tensor:
-    if n_rows > n_cols:
-        raise ValueError("n_rows must be <= n_cols for this toy orthogonal dictionary.")
-    q, _ = t.linalg.qr(t.randn(n_cols, n_rows, generator=generator), mode="reduced")
-    return q.T.contiguous()
+    def orthonormal_rows(n_rows: int) -> t.Tensor:
+        q, _ = t.linalg.qr(t.randn(d_model, n_rows, generator=generator))
+        return q.T.contiguous()
 
-def make_planted_crosscoder_data(
-    *,
-    n_examples: int = 1024,
-    d_model: int = 12,
-    seed: int = 6404,
-    noise_std: float = 0.005,
-    train_fraction: float = 0.75,
-) -> PlantedCrosscoderData:
-    """Generate paired activations from exact shared-plus-specific ground truth.
+    base, jitter = orthonormal_rows(4), 0.03 * orthonormal_rows(4)
+    decoders = t.zeros(2, 4, d_model)
+    decoders[0, :2] = base[:2]
+    decoders[1, :2] = F.normalize(0.98 * base[:2] + jitter[:2], dim=-1)
+    decoders[0, 2] = base[2]  # model A only
+    decoders[1, 3] = base[3]  # model B only
 
-    The ground-truth dictionary has four features: two shared features, one
-    model-A-specific feature, and one model-B-specific feature. The B-specific
-    feature is also the behavior-delta feature used later for held-out AUC and
-    intervention tests.
-    """
+    probability = t.tensor([0.45, 0.35, 0.12, 0.18])
+    present = t.rand(n_examples, 4, generator=generator) < probability
+    true_latents = present.float() * (0.5 + t.rand(n_examples, 4, generator=generator))
+    labels = t.rand(n_examples, generator=generator) < 0.5
+    true_latents[labels, 3] += 1.1 + 0.4 * t.rand(int(labels.sum()), generator=generator)
+    true_latents[~labels, 2] += 0.8 + 0.3 * t.rand(int((~labels).sum()), generator=generator)
 
-    if d_model < 4:
-        raise ValueError("d_model must be at least 4.")
-    if n_examples < 64:
-        raise ValueError("n_examples must be at least 64.")
-    if noise_std < 0:
-        raise ValueError("noise_std must be non-negative.")
-
-    generator = t.Generator().manual_seed(seed)
-    n_features = 4
-    base = _orthonormal_rows(n_features, d_model, generator)
-    jitter = 0.03 * _orthonormal_rows(n_features, d_model, generator)
-
-    true_decoder_a = t.zeros(n_features, d_model)
-    true_decoder_b = t.zeros(n_features, d_model)
-    for feature_id in range(2):
-        true_decoder_a[feature_id] = base[feature_id]
-        true_decoder_b[feature_id] = F.normalize(
-            0.98 * base[feature_id] + jitter[feature_id],
-            dim=0,
-        )
-    true_decoder_a[2] = base[2]
-    true_decoder_b[3] = base[3]
-
-    feature_probabilities = t.tensor([0.45, 0.35, 0.12, 0.18])
-    present = t.rand(n_examples, n_features, generator=generator) < feature_probabilities
-    magnitudes = 0.5 + t.rand(n_examples, n_features, generator=generator)
-    true_latents = present.float() * magnitudes
-
-    behavior_labels = t.rand(n_examples, generator=generator) < 0.5
-    n_positive = int(behavior_labels.sum().item())
-    n_negative = n_examples - n_positive
-    true_latents[behavior_labels, 3] += (
-        1.1 + 0.4 * t.rand(n_positive, generator=generator)
-    )
-    true_latents[~behavior_labels, 2] += (
-        0.8 + 0.3 * t.rand(n_negative, generator=generator)
-    )
-
-    clean_a = true_latents @ true_decoder_a
-    clean_b = true_latents @ true_decoder_b
-    model_a_activations = clean_a + noise_std * t.randn(n_examples, d_model, generator=generator)
-    model_b_activations = clean_b + noise_std * t.randn(n_examples, d_model, generator=generator)
-    behavior_deltas = (
+    activations = planted_activations(true_latents, decoders, noise_std, generator)
+    deltas = (
         1.6 * true_latents[:, 3]
         - 0.75 * true_latents[:, 2]
         + 0.12 * true_latents[:, 1]
         + 0.02 * t.randn(n_examples, generator=generator)
     )
-
-    technical_terms = ("debugger", "compiler", "tensor", "kernel", "API", "cache")
-    everyday_terms = ("garden", "recipe", "train", "letter", "market", "piano")
-    prompts = []
-    for index, is_positive in enumerate(behavior_labels.tolist()):
-        terms = technical_terms if is_positive else everyday_terms
-        prompts.append(f"The {terms[index % len(terms)]} example number {index:04d}")
-
-    train_idx, heldout_idx = make_train_heldout_split(
-        n_examples,
-        train_fraction=train_fraction,
-        seed=99,
+    technical = ("debugger", "compiler", "tensor", "kernel", "API", "cache")
+    everyday = ("garden", "recipe", "train", "letter", "market", "piano")
+    prompts = tuple(
+        f"The {(technical if flag else everyday)[i % 6]} example number {i:04d}" for i, flag in enumerate(labels.tolist())
     )
-    return PlantedCrosscoderData(
-        model_a_activations=model_a_activations,
-        model_b_activations=model_b_activations,
+    permutation = t.randperm(n_examples, generator=t.Generator().manual_seed(99))
+    n_train = int(0.75 * n_examples)
+    return utils.PlantedPair(
+        activations=activations,
         true_latents=true_latents,
-        behavior_labels=behavior_labels,
-        behavior_deltas=behavior_deltas,
-        true_decoder_a=true_decoder_a,
-        true_decoder_b=true_decoder_b,
-        feature_names=(
-            "shared topic feature",
-            "shared syntax feature",
-            "model A everyday feature",
-            "model B technical feature",
-        ),
-        feature_owners=("shared", "shared", "model_a", "model_b"),
-        prompts=tuple(prompts),
-        train_idx=train_idx,
-        heldout_idx=heldout_idx,
+        decoders=decoders,
+        owners=("shared", "shared", "model_a", "model_b"),
+        labels=labels,
+        deltas=deltas,
+        prompts=prompts,
+        train_idx=permutation[:n_train],
+        heldout_idx=permutation[n_train:],
     )
 
 
 if MAIN:
-    tests.test_make_planted_crosscoder_data_has_exact_ground_truth(make_planted_crosscoder_data)
+    pair = make_planted_pair()
+    x_train, x_heldout = pair.activations[pair.train_idx], pair.activations[pair.heldout_idx]
+    print(f"activations {tuple(pair.activations.shape)} = (examples, models, d_model); {len(pair.train_idx)} train, "
+          f"{len(pair.heldout_idx)} held out")
+    print("share of examples with each planted feature on:", (pair.true_latents > 0).float().mean(0).round(decimals=2).tolist())
+    print("cosine of each shared feature's decoder in A and in B:",
+          F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=3).tolist())
 
 # %%
 
-class SparseCrosscoder(nn.Module):
-    """A small tied-encoder sparse crosscoder for paired model activations."""
+class Crosscoder(nn.Module):
+    """A sparse dictionary with one set of latents and one decoder per model."""
 
-    def __init__(self, d_model: int, n_latents: int = 6, *, seed: int = 2):
+    def __init__(self, d_model: int, n_latents: int, *, seed: int = 0):
         super().__init__()
-        if d_model <= 0 or n_latents <= 0:
-            raise ValueError("d_model and n_latents must be positive.")
+        generator = t.Generator().manual_seed(seed)
+        decoder = t.randn(2, n_latents, d_model, generator=generator)
+        decoder = 0.5 * decoder / decoder.norm(dim=-1, keepdim=True)
+        self.decoder = nn.Parameter(decoder)
+        self.encoder = nn.Parameter(2 * decoder.transpose(1, 2).clone())
+        self.b_enc = nn.Parameter(t.zeros(n_latents))
+        self.b_dec = nn.Parameter(t.zeros(2, d_model))
 
-        rng_state = t.random.get_rng_state()
-        t.manual_seed(seed)
-        self.encoder = nn.Linear(d_model, n_latents)
-        self.decoder_a = nn.Parameter(0.08 * t.randn(n_latents, d_model))
-        self.decoder_b = nn.Parameter(0.08 * t.randn(n_latents, d_model))
-        self.bias_a = nn.Parameter(t.zeros(d_model))
-        self.bias_b = nn.Parameter(t.zeros(d_model))
-        t.random.set_rng_state(rng_state)
+    def encode(self, x: t.Tensor) -> t.Tensor:
+        """Latent amplitudes z, shape (batch, n_latents), from activations x of shape (batch, 2, d_model)."""
+        return F.relu(t.einsum("bmd,mdl->bl", x, self.encoder) + self.b_enc)
 
-    def encode_model_a(self, model_a_activations: t.Tensor) -> t.Tensor:
-        return F.relu(self.encoder(model_a_activations.float()))
+    def decode(self, z: t.Tensor) -> t.Tensor:
+        """Reconstruction of both models, shape (batch, 2, d_model)."""
+        return t.einsum("bl,mld->bmd", z, self.decoder) + self.b_dec
 
-    def encode_model_b(self, model_b_activations: t.Tensor) -> t.Tensor:
-        return F.relu(self.encoder(model_b_activations.float()))
-
-    def forward(self, model_a_activations: t.Tensor, model_b_activations: t.Tensor):
-        if model_a_activations.shape != model_b_activations.shape:
-            raise ValueError("paired activations must have matching shapes.")
-        model_a_feature_acts = self.encode_model_a(model_a_activations)
-        model_b_feature_acts = self.encode_model_b(model_b_activations)
-        reconstructed_model_a = model_a_feature_acts @ self.decoder_a + self.bias_a
-        reconstructed_model_b = model_b_feature_acts @ self.decoder_b + self.bias_b
-        return SparseCrosscoderForward(
-            model_a_feature_acts=model_a_feature_acts,
-            model_b_feature_acts=model_b_feature_acts,
-            reconstructed_model_a=reconstructed_model_a,
-            reconstructed_model_b=reconstructed_model_b,
-        )
-
-def sparse_crosscoder_loss(
-    output: SparseCrosscoderForward,
-    model_a_activations: t.Tensor,
-    model_b_activations: t.Tensor,
-    *,
-    l1_coefficient: float = 0.008,
-) -> SparseCrosscoderLoss:
-    """Compute reconstruction plus sparse-activation loss."""
-
-    reconstruction_loss = F.mse_loss(
-        output.reconstructed_model_a,
-        model_a_activations.float(),
-    ) + F.mse_loss(
-        output.reconstructed_model_b,
-        model_b_activations.float(),
-    )
-    l1_loss = output.model_a_feature_acts.mean() + output.model_b_feature_acts.mean()
-    total_loss = reconstruction_loss + l1_coefficient * l1_loss
-    return SparseCrosscoderLoss(
-        reconstruction_loss=reconstruction_loss,
-        l1_loss=l1_loss,
-        total_loss=total_loss,
-    )
+    def forward(self, x: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+        z = self.encode(x)
+        return z, self.decode(z)
 
 
 if MAIN:
-    tests.test_sparse_crosscoder_forward_and_loss_shapes(
-        SparseCrosscoder,
-        sparse_crosscoder_loss,
-        make_planted_crosscoder_data,
-    )
+    tests.test_crosscoder(Crosscoder)
 
 # %%
 
-def evaluate_sparse_crosscoder_reconstruction(
-    model: SparseCrosscoder,
-    data: PlantedCrosscoderData,
-    indices: t.Tensor | None = None,
-) -> SparseCrosscoderReconstructionReport:
-    """Evaluate held-out reconstruction and sparsity against a zero baseline."""
+def crosscoder_loss(
+    model: Crosscoder, x: t.Tensor, z: t.Tensor, reconstruction: t.Tensor, l1_coef: float
+) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
+    """Reconstruction error plus decoder-norm-weighted L1: returns (total, mse, l1)."""
+    mse = (reconstruction - x).pow(2).sum(dim=-1).sum(dim=-1).mean()
+    norm_sum = model.decoder.norm(dim=-1).sum(dim=0)
+    l1 = (z * norm_sum).sum(dim=-1).mean()
+    return mse + l1_coef * l1, mse, l1
 
-    if indices is None:
-        indices = data.heldout_idx
-    with t.no_grad():
-        output = model(
-            data.model_a_activations[indices],
-            data.model_b_activations[indices],
-        )
-    model_a_mse = F.mse_loss(
-        output.reconstructed_model_a,
-        data.model_a_activations[indices],
-    ).item()
-    model_b_mse = F.mse_loss(
-        output.reconstructed_model_b,
-        data.model_b_activations[indices],
-    ).item()
-    heldout_mse = 0.5 * (model_a_mse + model_b_mse)
-    zero_mse = 0.5 * (
-        data.model_a_activations[indices].pow(2).mean().item()
-        + data.model_b_activations[indices].pow(2).mean().item()
-    )
-    model_a_l0 = output.model_a_feature_acts.gt(1e-4).float().sum(dim=-1).mean().item()
-    model_b_l0 = output.model_b_feature_acts.gt(1e-4).float().sum(dim=-1).mean().item()
-    return SparseCrosscoderReconstructionReport(
-        model_a_mse=model_a_mse,
-        model_b_mse=model_b_mse,
-        heldout_reconstruction_mse=heldout_mse,
-        zero_reconstruction_mse=zero_mse,
-        model_a_l0=model_a_l0,
-        model_b_l0=model_b_l0,
-        beats_zero_baseline=heldout_mse < 0.01 * zero_mse,
-    )
 
-def train_sparse_crosscoder(
-    data: PlantedCrosscoderData,
+if MAIN:
+    tests.test_crosscoder_loss(crosscoder_loss, Crosscoder)
+
+# %%
+
+def train_crosscoder(
+    model: Crosscoder,
+    x: t.Tensor,
     *,
-    n_latents: int = 6,
-    steps: int = 500,
-    learning_rate: float = 4e-3,
-    l1_coefficient: float = 0.008,
-    log_every: int = 50,
-    seed: int = 2,
-) -> TrainedSparseCrosscoder:
-    """Train the toy sparse crosscoder on CPU-sized paired activations."""
-
-    if steps <= 0:
-        raise ValueError("steps must be positive.")
-    if log_every <= 0:
-        raise ValueError("log_every must be positive.")
-
-    model = SparseCrosscoder(
-        d_model=data.model_a_activations.shape[-1],
-        n_latents=n_latents,
-        seed=seed,
-    )
-    optimizer = t.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
-    train_idx = data.train_idx
-    heldout_idx = data.heldout_idx
-    history: list[dict[str, float]] = []
-
-    for step in range(steps + 1):
-        if step % log_every == 0 or step == steps:
-            with t.no_grad():
-                train_output = model(
-                    data.model_a_activations[train_idx],
-                    data.model_b_activations[train_idx],
-                )
-                heldout_output = model(
-                    data.model_a_activations[heldout_idx],
-                    data.model_b_activations[heldout_idx],
-                )
-                train_loss = sparse_crosscoder_loss(
-                    train_output,
-                    data.model_a_activations[train_idx],
-                    data.model_b_activations[train_idx],
-                    l1_coefficient=l1_coefficient,
-                )
-                heldout_loss = sparse_crosscoder_loss(
-                    heldout_output,
-                    data.model_a_activations[heldout_idx],
-                    data.model_b_activations[heldout_idx],
-                    l1_coefficient=l1_coefficient,
-                )
-                heldout_mse = 0.5 * (
-                    F.mse_loss(
-                        heldout_output.reconstructed_model_a,
-                        data.model_a_activations[heldout_idx],
-                    ).item()
-                    + F.mse_loss(
-                        heldout_output.reconstructed_model_b,
-                        data.model_b_activations[heldout_idx],
-                    ).item()
-                )
-                history.append(
-                    {
-                        "step": float(step),
-                        "train_total_loss": float(train_loss.total_loss.item()),
-                        "heldout_total_loss": float(heldout_loss.total_loss.item()),
-                        "heldout_reconstruction_mse": heldout_mse,
-                        "model_a_l0": float(
-                            heldout_output.model_a_feature_acts.gt(1e-4)
-                            .float()
-                            .sum(dim=-1)
-                            .mean()
-                            .item()
-                        ),
-                        "model_b_l0": float(
-                            heldout_output.model_b_feature_acts.gt(1e-4)
-                            .float()
-                            .sum(dim=-1)
-                            .mean()
-                            .item()
-                        ),
-                    }
-                )
-        if step == steps:
-            break
-
-        optimizer.zero_grad()
-        output = model(
-            data.model_a_activations[train_idx],
-            data.model_b_activations[train_idx],
-        )
-        loss = sparse_crosscoder_loss(
-            output,
-            data.model_a_activations[train_idx],
-            data.model_b_activations[train_idx],
-            l1_coefficient=l1_coefficient,
-        ).total_loss
-        loss.backward()
+    l1_coef: float,
+    steps: int,
+    lr: float,
+    batch_size: int | None = None,
+    seed: int = 0,
+    log_every: int = 0,
+) -> list[dict[str, float]]:
+    """Train `model` on activations x of shape (n, 2, d_model); returns a log of the loss every `log_every` steps."""
+    optimizer = t.optim.Adam(model.parameters(), lr=lr)
+    generator = t.Generator().manual_seed(seed)
+    n = x.shape[0]
+    order, cursor = t.randperm(n, generator=generator), 0
+    history = []
+    model.train()
+    for step in range(steps):
+        if batch_size is None:
+            batch = x
+        else:
+            if cursor + batch_size > n:
+                order, cursor = t.randperm(n, generator=generator), 0
+            batch = x[order[cursor : cursor + batch_size].to(x.device)]
+            cursor += batch_size
+        batch = batch.float()
+        ramp = min(1.0, step / max(1, int(0.05 * steps)))
+        z, reconstruction = model(batch)
+        total, mse, l1 = crosscoder_loss(model, batch, z, reconstruction, ramp * l1_coef)
+        optimizer.zero_grad(set_to_none=True)
+        total.backward()
         optimizer.step()
+        if log_every and step % log_every == 0:
+            history.append({"step": step, "mse": mse.item(), "l1": l1.item(), "l0": (z > 0).float().sum(-1).mean().item()})
+    return history
 
-    return TrainedSparseCrosscoder(
-        model=model,
-        history=history,
-        train_idx=train_idx,
-        heldout_idx=heldout_idx,
-    )
+
+@t.no_grad()
+def crosscoder_report(model: Crosscoder, x: t.Tensor, batch_size: int = 8192) -> dict[str, object]:
+    """Held-out fraction of variance unexplained, mean number of active latents (L0) and how often each latent fires."""
+    model.eval()
+    error = total = active = 0.0
+    fires = t.zeros(model.decoder.shape[1], device=x.device)
+    centre = x.float().mean(0)
+    for start in range(0, x.shape[0], batch_size):
+        batch = x[start : start + batch_size].float()
+        z, reconstruction = model(batch)
+        error += (reconstruction - batch).pow(2).sum().item()
+        total += (batch - centre).pow(2).sum().item()
+        active += (z > 0).float().sum().item()
+        fires += (z > 0).float().sum(0)
+    model.train()
+    return {"fvu": error / total, "l0": active / x.shape[0], "fire_rate": fires / x.shape[0]}
 
 
 if MAIN:
-    tests.test_train_sparse_crosscoder_reduces_heldout_reconstruction(
-        train_sparse_crosscoder,
-        evaluate_sparse_crosscoder_reconstruction,
-        make_planted_crosscoder_data,
-    )
+    toy_model = Crosscoder(d_model=12, n_latents=6, seed=0)
+    toy_history = train_crosscoder(toy_model, x_train, l1_coef=0.05, steps=1500, lr=3e-3, log_every=50)
+    toy_report = crosscoder_report(toy_model, x_heldout)
+    zero_mse = x_heldout.pow(2).sum(-1).sum(-1).mean().item()
+    print(f"held-out: variance unexplained {toy_report['fvu']:.5f}, active latents per example {toy_report['l0']:.2f} of 6")
 
 # %%
 
-def latent_ownership_table(
-    output: SparseCrosscoderForward,
-    *,
-    shared_threshold: float = 0.08,
-) -> list[dict[str, float | str | int]]:
-    """Classify learned latents by model-A vs model-B activation means."""
-
-    model_a_means = output.model_a_feature_acts.mean(dim=0)
-    model_b_means = output.model_b_feature_acts.mean(dim=0)
-    rows: list[dict[str, float | str | int]] = []
-    for latent_id, (model_a_mean, model_b_mean) in enumerate(zip(model_a_means, model_b_means)):
-        specificity = float((model_b_mean - model_a_mean).item())
-        if abs(specificity) <= shared_threshold:
-            owner: FeatureOwner = "shared"
-        elif specificity > 0:
-            owner = "model_b"
-        else:
-            owner = "model_a"
-        rows.append(
-            {
-                "latent": latent_id,
-                "model_a_mean": float(model_a_mean.item()),
-                "model_b_mean": float(model_b_mean.item()),
-                "specificity": specificity,
-                "predicted_owner": owner,
-            }
-        )
-    return rows
-
-def _columnwise_abs_correlation(reference: t.Tensor, candidates: t.Tensor) -> t.Tensor:
-    reference = reference.float()
-    candidates = candidates.float()
-    reference = (reference - reference.mean()) / reference.std().clamp_min(1e-8)
-    candidates = (candidates - candidates.mean(dim=0)) / candidates.std(dim=0).clamp_min(1e-8)
-    return (reference[:, None] * candidates).mean(dim=0).abs()
-
-def match_learned_to_planted_features(
-    model: SparseCrosscoder,
-    data: PlantedCrosscoderData,
-    indices: t.Tensor | None = None,
-    *,
-    shared_threshold: float = 0.08,
-    target_model_b_feature_id: int = 3,
-) -> PlantedFeatureMatchReport:
-    """Match learned latents to planted features by held-out activation correlation."""
-
-    if indices is None:
-        indices = data.heldout_idx
-    with t.no_grad():
-        output = model(
-            data.model_a_activations[indices],
-            data.model_b_activations[indices],
-        )
-    owner_by_latent = {
-        int(row["latent"]): str(row["predicted_owner"])
-        for row in latent_ownership_table(output, shared_threshold=shared_threshold)
-    }
-    matched_latents: list[int] = []
-    predicted_owners: list[FeatureOwner] = []
-    correlations: list[float] = []
-    for feature_id, true_owner in enumerate(data.feature_owners):
-        true_activation = data.true_latents[indices, feature_id]
-        if true_owner == "shared":
-            learned_activations = 0.5 * (
-                output.model_a_feature_acts + output.model_b_feature_acts
-            )
-        elif true_owner == "model_a":
-            learned_activations = output.model_a_feature_acts
-        else:
-            learned_activations = output.model_b_feature_acts
-        correlation = _columnwise_abs_correlation(true_activation, learned_activations)
-        matched_latent = int(correlation.argmax().item())
-        matched_latents.append(matched_latent)
-        predicted_owners.append(owner_by_latent[matched_latent])  # type: ignore[arg-type]
-        correlations.append(float(correlation[matched_latent].item()))
-
-    correct = [
-        predicted == true
-        for predicted, true in zip(predicted_owners, data.feature_owners, strict=True)
-    ]
-    if target_model_b_feature_id < 0 or target_model_b_feature_id >= len(data.feature_owners):
-        raise IndexError("target_model_b_feature_id is out of range.")
-    return PlantedFeatureMatchReport(
-        feature_names=data.feature_names,
-        true_owners=data.feature_owners,
-        matched_latents=tuple(matched_latents),
-        predicted_owners=tuple(predicted_owners),
-        correlations=tuple(correlations),
-        ownership_accuracy=sum(correct) / len(correct),
-        min_correlation=min(correlations),
-        target_model_b_feature_id=target_model_b_feature_id,
-        target_model_b_latent=matched_latents[target_model_b_feature_id],
-    )
+def decoder_norm_ratio(model: Crosscoder) -> t.Tensor:
+    """For each latent, the model-B decoder norm as a share of both decoder norms, shape (n_latents,)."""
+    norms = model.decoder.detach().norm(dim=-1)
+    return norms[1] / norms.sum(dim=0).clamp_min(1e-12)
 
 
 if MAIN:
-    tests.test_latent_ownership_table_classifies_specificity(latent_ownership_table)
-    tests.test_feature_matching_recovers_planted_owners(
-        train_sparse_crosscoder,
-        match_learned_to_planted_features,
-        make_planted_crosscoder_data,
-    )
+    tests.test_decoder_norm_ratio(decoder_norm_ratio, Crosscoder)
 
 # %%
 
-def signed_auc_binary(scores: t.Tensor, labels: t.Tensor) -> float:
-    """Return max(AUC, 1-AUC) so opposite signed features still count."""
+OWNER_NAMES = {0: "model A", 1: "shared", 2: "model B"}
 
-    auc = roc_auc_binary(scores, labels)
-    return max(auc, 1.0 - auc)
 
-def model_behavior_delta_from_reconstruction(
-    reconstructed_model_a: t.Tensor,
-    reconstructed_model_b: t.Tensor,
-    data: PlantedCrosscoderData,
-    *,
-    target_feature_id: int = 3,
-) -> t.Tensor:
-    """Read out the planted behavior difference from reconstructed activations."""
-
-    return (
-        reconstructed_model_b.float() @ data.true_decoder_b[target_feature_id].float()
-        - reconstructed_model_a.float() @ data.true_decoder_a[target_feature_id].float()
-    )
-
-def ablate_latents(
-    output: SparseCrosscoderForward,
-    model: SparseCrosscoder,
-    latent_ids: list[int] | tuple[int, ...],
-) -> tuple[t.Tensor, t.Tensor]:
-    """Reconstruct both models after zeroing selected learned latents."""
-
-    model_a_acts = output.model_a_feature_acts.clone()
-    model_b_acts = output.model_b_feature_acts.clone()
-    if latent_ids:
-        model_a_acts[:, list(latent_ids)] = 0
-        model_b_acts[:, list(latent_ids)] = 0
-    reconstructed_a = model_a_acts @ model.decoder_a + model.bias_a
-    reconstructed_b = model_b_acts @ model.decoder_b + model.bias_b
-    return reconstructed_a, reconstructed_b
-
-def shared_only_reconstruction(
-    output: SparseCrosscoderForward,
-    model: SparseCrosscoder,
-    owner_rows: list[dict[str, float | str | int]],
-) -> tuple[t.Tensor, t.Tensor]:
-    """Keep only latents classified as shared and reconstruct both models."""
-
-    non_shared = [
-        int(row["latent"])
-        for row in owner_rows
-        if row["predicted_owner"] != "shared"
-    ]
-    return ablate_latents(output, model, non_shared)
-
-def svd_delta_direction_scores(
-    data: PlantedCrosscoderData,
-    *,
-    train_idx: t.Tensor | None = None,
-    heldout_idx: t.Tensor | None = None,
-) -> t.Tensor:
-    """Fit a top SVD direction on train deltas, then score held-out deltas."""
-
-    if train_idx is None:
-        train_idx = data.train_idx
-    if heldout_idx is None:
-        heldout_idx = data.heldout_idx
-    train_delta = (
-        data.model_b_activations[train_idx] - data.model_a_activations[train_idx]
-    ).float()
-    heldout_delta = (
-        data.model_b_activations[heldout_idx] - data.model_a_activations[heldout_idx]
-    ).float()
-    _, _, right_vectors = t.linalg.svd(train_delta, full_matrices=False)
-    return heldout_delta @ right_vectors[0]
-
-def svd_pair_reconstruction_mse(
-    data: PlantedCrosscoderData,
-    *,
-    rank: int = 4,
-    train_idx: t.Tensor | None = None,
-    heldout_idx: t.Tensor | None = None,
-) -> float:
-    """Evaluate a train-fitted low-rank SVD baseline on concatenated held-out pairs."""
-
-    if train_idx is None:
-        train_idx = data.train_idx
-    if heldout_idx is None:
-        heldout_idx = data.heldout_idx
-    train_pair = t.cat(
-        [data.model_a_activations[train_idx], data.model_b_activations[train_idx]],
-        dim=-1,
-    ).float()
-    heldout_pair = t.cat(
-        [data.model_a_activations[heldout_idx], data.model_b_activations[heldout_idx]],
-        dim=-1,
-    ).float()
-    center = train_pair.mean(dim=0, keepdim=True)
-    _, _, right_vectors = t.linalg.svd(train_pair - center, full_matrices=False)
-    basis = right_vectors[:rank]
-    reconstructed = (heldout_pair - center) @ basis.T @ basis + center
-    return F.mse_loss(reconstructed, heldout_pair).item()
-
-def behavior_baseline_table(
-    model: SparseCrosscoder,
-    data: PlantedCrosscoderData,
-    feature_match: PlantedFeatureMatchReport,
-    indices: t.Tensor | None = None,
-    *,
-    shuffle_seed: int = 12,
-) -> list[dict[str, float | str]]:
-    """Compare learned target-latent behavior against simple baselines."""
-
-    if indices is None:
-        indices = data.heldout_idx
-    with t.no_grad():
-        output = model(
-            data.model_a_activations[indices],
-            data.model_b_activations[indices],
-        )
-    labels = data.behavior_labels[indices]
-    reconstruction = evaluate_sparse_crosscoder_reconstruction(model, data, indices)
-    target_scores = output.model_b_feature_acts[:, feature_match.target_model_b_latent]
-    target_auc = signed_auc_binary(target_scores, labels)
-
-    owner_rows = latent_ownership_table(output)
-    shared_a, shared_b = shared_only_reconstruction(output, model, owner_rows)
-    shared_delta = model_behavior_delta_from_reconstruction(shared_a, shared_b, data)
-    shared_auc = signed_auc_binary(shared_delta, labels)
-    shared_mse = 0.5 * (
-        F.mse_loss(shared_a, data.model_a_activations[indices]).item()
-        + F.mse_loss(shared_b, data.model_b_activations[indices]).item()
-    )
-
-    svd_scores = svd_delta_direction_scores(data, heldout_idx=indices)
-    svd_auc = signed_auc_binary(svd_scores, labels)
-    svd_mse = svd_pair_reconstruction_mse(data, heldout_idx=indices)
-
-    generator = t.Generator().manual_seed(shuffle_seed)
-    shuffled_labels = labels[t.randperm(labels.numel(), generator=generator)]
-    shuffled_auc = signed_auc_binary(target_scores, shuffled_labels)
-
-    return [
-        {
-            "method": "learned sparse crosscoder target latent",
-            "heldout_reconstruction_mse": reconstruction.heldout_reconstruction_mse,
-            "behavior_auc": target_auc,
-            "role": "main result",
-        },
-        {
-            "method": "zero reconstruction",
-            "heldout_reconstruction_mse": reconstruction.zero_reconstruction_mse,
-            "behavior_auc": 0.5,
-            "role": "reconstruction floor",
-        },
-        {
-            "method": "shared-only learned latents",
-            "heldout_reconstruction_mse": shared_mse,
-            "behavior_auc": shared_auc,
-            "role": "removes model-specific latents",
-        },
-        {
-            "method": "SVD top delta direction",
-            "heldout_reconstruction_mse": svd_mse,
-            "behavior_auc": svd_auc,
-            "role": "non-sparse direction baseline",
-        },
-        {
-            "method": "label-shuffled target latent",
-            "heldout_reconstruction_mse": reconstruction.heldout_reconstruction_mse,
-            "behavior_auc": shuffled_auc,
-            "role": "negative control",
-        },
-    ]
+def ownership(ratio: t.Tensor, low: float = 0.25, high: float = 0.75) -> list[str]:
+    """Call a latent model A's if its ratio is below `low`, model B's if above `high`, and shared otherwise."""
+    return ["model_a" if r < low else "model_b" if r > high else "shared" for r in ratio.tolist()]
 
 
 if MAIN:
-    tests.test_behavior_baselines_include_real_controls(
-        train_sparse_crosscoder,
-        match_learned_to_planted_features,
-        behavior_baseline_table,
-        make_planted_crosscoder_data,
-    )
+    toy_ratio = decoder_norm_ratio(toy_model)
+    print("ratio of each of the six latents:", [round(r, 2) for r in toy_ratio.tolist()])
+    print("owner by ratio:                  ", ownership(toy_ratio))
 
 # %%
 
-def crosscoder_intervention_report(
-    model: SparseCrosscoder,
-    data: PlantedCrosscoderData,
-    feature_match: PlantedFeatureMatchReport,
-    indices: t.Tensor | None = None,
-    *,
-    random_seed: int = 111,
-    control_margin: float = 0.25,
-) -> CrosscoderInterventionReport:
-    """Compare targeted model-specific ablation against random/orthogonal controls."""
-
-    if indices is None:
-        indices = data.heldout_idx
-    target_latent = feature_match.target_model_b_latent
-    with t.no_grad():
-        output = model(
-            data.model_a_activations[indices],
-            data.model_b_activations[indices],
-        )
-        baseline_delta = model_behavior_delta_from_reconstruction(
-            output.reconstructed_model_a,
-            output.reconstructed_model_b,
-            data,
-            target_feature_id=feature_match.target_model_b_feature_id,
-        )
-        target_a, target_b = ablate_latents(output, model, [target_latent])
-        target_delta = model_behavior_delta_from_reconstruction(
-            target_a,
-            target_b,
-            data,
-            target_feature_id=feature_match.target_model_b_feature_id,
-        )
-
-        target_pair = t.cat([model.decoder_a[target_latent], model.decoder_b[target_latent]])
-        generator = t.Generator().manual_seed(random_seed)
-        random_pair = t.randn(target_pair.shape, generator=generator)
-        random_pair = random_pair / random_pair.norm().clamp_min(1e-12)
-        random_pair = random_pair * target_pair.norm().clamp_min(1e-12)
-        random_a = random_pair[: model.decoder_a.shape[-1]]
-        random_b = random_pair[model.decoder_a.shape[-1] :]
-        random_reconstructed_a = (
-            output.reconstructed_model_a
-            - output.model_a_feature_acts[:, target_latent : target_latent + 1] * random_a
-        )
-        random_reconstructed_b = (
-            output.reconstructed_model_b
-            - output.model_b_feature_acts[:, target_latent : target_latent + 1] * random_b
-        )
-        random_delta = model_behavior_delta_from_reconstruction(
-            random_reconstructed_a,
-            random_reconstructed_b,
-            data,
-            target_feature_id=feature_match.target_model_b_feature_id,
-        )
-
-        orthogonal_pair = random_pair - (
-            (random_pair @ target_pair) / target_pair.pow(2).sum().clamp_min(1e-12)
-        ) * target_pair
-        orthogonal_pair = orthogonal_pair / orthogonal_pair.norm().clamp_min(1e-12)
-        orthogonal_pair = orthogonal_pair * target_pair.norm().clamp_min(1e-12)
-        orthogonal_a = orthogonal_pair[: model.decoder_a.shape[-1]]
-        orthogonal_b = orthogonal_pair[model.decoder_a.shape[-1] :]
-        orthogonal_reconstructed_a = (
-            output.reconstructed_model_a
-            - output.model_a_feature_acts[:, target_latent : target_latent + 1] * orthogonal_a
-        )
-        orthogonal_reconstructed_b = (
-            output.reconstructed_model_b
-            - output.model_b_feature_acts[:, target_latent : target_latent + 1] * orthogonal_b
-        )
-        orthogonal_delta = model_behavior_delta_from_reconstruction(
-            orthogonal_reconstructed_a,
-            orthogonal_reconstructed_b,
-            data,
-            target_feature_id=feature_match.target_model_b_feature_id,
-        )
-
-    positive = data.behavior_labels[indices]
-    baseline_abs = baseline_delta[positive].abs().mean().item()
-    target_abs = target_delta[positive].abs().mean().item()
-    random_abs = random_delta[positive].abs().mean().item()
-    orthogonal_abs = orthogonal_delta[positive].abs().mean().item()
-    target_reduction = baseline_abs - target_abs
-    random_reduction = baseline_abs - random_abs
-    orthogonal_reduction = baseline_abs - orthogonal_abs
-    return CrosscoderInterventionReport(
-        target_latent=target_latent,
-        baseline_abs_delta=baseline_abs,
-        target_ablated_abs_delta=target_abs,
-        same_norm_random_abs_delta=random_abs,
-        orthogonal_abs_delta=orthogonal_abs,
-        target_reduction=target_reduction,
-        same_norm_random_reduction=random_reduction,
-        orthogonal_reduction=orthogonal_reduction,
-        passes_controls=(
-            target_reduction > random_reduction + control_margin
-            and target_reduction > orthogonal_reduction + control_margin
-        ),
-    )
-
-def top_activating_examples(
-    model: SparseCrosscoder,
-    data: PlantedCrosscoderData,
-    feature_match: PlantedFeatureMatchReport,
-    indices: t.Tensor | None = None,
-    *,
-    k: int = 6,
-) -> list[dict[str, float | str | int | bool]]:
-    """Return the top held-out examples for the matched model-B-specific latent."""
-
-    if indices is None:
-        indices = data.heldout_idx
-    target_latent = feature_match.target_model_b_latent
-    with t.no_grad():
-        output = model(
-            data.model_a_activations[indices],
-            data.model_b_activations[indices],
-        )
-    scores = output.model_b_feature_acts[:, target_latent]
-    top_local = scores.argsort(descending=True)[:k]
-    rows: list[dict[str, float | str | int | bool]] = []
-    for rank, local_index in enumerate(top_local.tolist(), start=1):
-        global_index = int(indices[local_index].item())
-        rows.append(
-            {
-                "rank": rank,
-                "example_index": global_index,
-                "prompt": data.prompts[global_index],
-                "is_behavior_delta_positive": bool(data.behavior_labels[global_index].item()),
-                "learned_activation": float(scores[local_index].item()),
-                "true_model_b_feature": float(
-                    data.true_latents[global_index, feature_match.target_model_b_feature_id].item()
-                ),
-                "behavior_delta": float(data.behavior_deltas[global_index].item()),
-            }
-        )
-    return rows
+def match_planted_features(z: t.Tensor, true_latents: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """For each planted feature, the learned latent with the largest |Pearson correlation| and that correlation."""
+    z_centred = z - z.mean(dim=0)
+    truth_centred = true_latents - true_latents.mean(dim=0)
+    covariance = truth_centred.T @ z_centred / z.shape[0]
+    correlation = covariance / (truth_centred.std(dim=0, unbiased=False)[:, None] * z_centred.std(dim=0, unbiased=False).clamp_min(1e-8))
+    best = correlation.abs().max(dim=1)
+    return best.indices, best.values
 
 
 if MAIN:
-    tests.test_targeted_ablation_beats_same_norm_and_orthogonal_controls(
-        train_sparse_crosscoder,
-        match_learned_to_planted_features,
-        crosscoder_intervention_report,
-        make_planted_crosscoder_data,
-    )
-
-# %%
-
-def run_crosscoder_signature_result(
-    *,
-    steps: int = 500,
-    n_latents: int = 6,
-) -> dict[str, object]:
-    """Train and evaluate the CPU learned-crosscoder signature result."""
-
-    data = make_planted_crosscoder_data()
-    trained = train_sparse_crosscoder(data, n_latents=n_latents, steps=steps)
-    reconstruction = evaluate_sparse_crosscoder_reconstruction(
-        trained.model,
-        data,
-        data.heldout_idx,
-    )
-    feature_match = match_learned_to_planted_features(
-        trained.model,
-        data,
-        data.heldout_idx,
-    )
-    baselines = behavior_baseline_table(
-        trained.model,
-        data,
-        feature_match,
-        data.heldout_idx,
-    )
-    intervention = crosscoder_intervention_report(
-        trained.model,
-        data,
-        feature_match,
-        data.heldout_idx,
-    )
-    top_examples = top_activating_examples(
-        trained.model,
-        data,
-        feature_match,
-        data.heldout_idx,
-    )
-    learned_auc = next(
-        float(row["behavior_auc"])
-        for row in baselines
-        if row["method"] == "learned sparse crosscoder target latent"
-    )
-    label_shuffle_auc = next(
-        float(row["behavior_auc"])
-        for row in baselines
-        if row["method"] == "label-shuffled target latent"
-    )
-    contract_passed = (
-        reconstruction.beats_zero_baseline
-        and reconstruction.heldout_reconstruction_mse < 3e-4
-        and feature_match.ownership_accuracy >= 0.99
-        and feature_match.min_correlation > 0.9
-        and learned_auc > 0.93
-        and label_shuffle_auc < learned_auc - 0.2
-        and intervention.passes_controls
-    )
-    return {
-        "contract_passed": contract_passed,
-        "accepted": contract_passed,
-        "tests_passed": contract_passed,
-        "n_heldout": int(data.heldout_idx.numel()),
-        "heldout_reconstruction_mse": reconstruction.heldout_reconstruction_mse,
-        "zero_reconstruction_mse": reconstruction.zero_reconstruction_mse,
-        "ownership_accuracy": feature_match.ownership_accuracy,
-        "min_correlation": feature_match.min_correlation,
-        "learned_behavior_auc": learned_auc,
-        "label_shuffle_behavior_auc": label_shuffle_auc,
-        "target_reduction": intervention.target_reduction,
-        "same_norm_random_reduction": intervention.same_norm_random_reduction,
-        "orthogonal_reduction": intervention.orthogonal_reduction,
-        "dataset": {
-            "n_examples": int(data.model_a_activations.shape[0]),
-            "d_model": int(data.model_a_activations.shape[1]),
-            "n_train": int(data.train_idx.numel()),
-            "n_heldout": int(data.heldout_idx.numel()),
-            "feature_names": list(data.feature_names),
-            "feature_owners": list(data.feature_owners),
-        },
-        "training_history": trained.history,
-        "reconstruction": reconstruction.__dict__,
-        "feature_match": feature_match.__dict__,
-        "baselines": baselines,
-        "intervention": intervention.__dict__,
-        "top_examples": top_examples,
-    }
-
-
-def run_smoke_test(cpu: bool = True) -> dict[str, object]:
-    _ = cpu
-    return run_crosscoder_signature_result(steps=300)
-
-if MAIN:
-    data = make_planted_crosscoder_data(n_examples=1024, d_model=12)
-    trained = train_sparse_crosscoder(data, n_latents=6, steps=500, log_every=50)
-    reconstruction = evaluate_sparse_crosscoder_reconstruction(trained.model, data)
-    feature_match = match_learned_to_planted_features(trained.model, data)
-    intervention = crosscoder_intervention_report(trained.model, data, feature_match)
-    baselines = behavior_baseline_table(trained.model, data, feature_match)
-    top_examples = top_activating_examples(trained.model, data, feature_match, k=8)
-
-    print("contract-ready", reconstruction.beats_zero_baseline and feature_match.ownership_accuracy == 1.0 and intervention.passes_controls)
-    print("heldout reconstruction mse", reconstruction.heldout_reconstruction_mse)
-    print("ownership accuracy", feature_match.ownership_accuracy)
-    print("target latent", feature_match.target_model_b_latent)
-
-# %%
-
-if MAIN:
-    history_df = pd.DataFrame(trained.history)
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-    axes[0].plot(history_df["step"], history_df["train_total_loss"], label="train total")
-    axes[0].plot(history_df["step"], history_df["heldout_total_loss"], label="held-out total")
-    axes[0].set_yscale("log")
-    axes[0].set_title("Sparse crosscoder training")
-    axes[0].set_xlabel("step")
-    axes[0].set_ylabel("loss")
-    axes[0].legend()
-    axes[1].plot(history_df["step"], history_df["heldout_reconstruction_mse"], color="#0f766e")
-    axes[1].axhline(reconstruction.zero_reconstruction_mse, color="#7f1d1d", linestyle="--", label="zero baseline")
-    axes[1].set_yscale("log")
-    axes[1].set_title("Held-out reconstruction")
-    axes[1].set_xlabel("step")
-    axes[1].set_ylabel("MSE")
-    axes[1].legend()
-    fig.tight_layout()
-    fig.savefig(asset_dir / "crosscoder_training_reconstruction_curves.png", dpi=180, bbox_inches="tight")
-    plt.show()
+    tests.test_match_planted_features(match_planted_features)
 
 # %%
 
 if MAIN:
     with t.no_grad():
-        heldout_output = trained.model(
-            data.model_a_activations[data.heldout_idx],
-            data.model_b_activations[data.heldout_idx],
-        )
-    ownership_rows = latent_ownership_table(heldout_output)
-    ownership_df = pd.DataFrame(ownership_rows)
-    match_df = pd.DataFrame({
-        "planted_feature": feature_match.feature_names,
-        "true_owner": feature_match.true_owners,
-        "matched_latent": feature_match.matched_latents,
-        "predicted_owner": feature_match.predicted_owners,
-        "heldout_abs_corr": feature_match.correlations,
+        z_heldout, _ = toy_model(x_heldout)
+    matched, correlation = match_planted_features(z_heldout, pair.true_latents[pair.heldout_idx])
+    feature_names = ["shared topic", "shared syntax", "A only", "B only"]
+    toy_table = pd.DataFrame({
+        "planted feature": feature_names,
+        "true owner": pair.owners,
+        "matched latent": matched.tolist(),
+        "|correlation|": correlation.round(decimals=3).tolist(),
+        "decoder-norm ratio": toy_ratio[matched].round(decimals=2).tolist(),
+        "owner from ratio": [ownership(toy_ratio)[j] for j in matched.tolist()],
     })
-    display(match_df)
+    display(toy_table)
+    toy_ownership_accuracy = (toy_table["true owner"] == toy_table["owner from ratio"]).mean()
+    print(f"ownership accuracy from decoder norms: {toy_ownership_accuracy:.2f}")
 
-    heat = ownership_df[["model_a_mean", "model_b_mean"]].to_numpy()
-    row_labels = [f"latent {int(row.latent)} ({row.predicted_owner})" for row in ownership_df.itertuples(index=False)]
-    fig, ax = plt.subplots(figsize=(7.2, 4.2))
-    im = ax.imshow(heat, aspect="auto", cmap="viridis")
-    ax.set_xticks([0, 1], ["model A mean", "model B mean"])
-    ax.set_yticks(range(len(row_labels)), row_labels)
-    ax.set_title("Learned latent ownership")
-    for row_id in range(heat.shape[0]):
-        for col_id in range(heat.shape[1]):
-            color = "white" if heat[row_id, col_id] < heat.max() * 0.45 else "black"
-            ax.text(col_id, row_id, f"{heat[row_id, col_id]:.2f}", ha="center", va="center", color=color, fontsize=8)
-    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label="mean activation")
-    fig.tight_layout()
-    fig.savefig(asset_dir / "crosscoder_latent_ownership_heatmap.png", dpi=180, bbox_inches="tight")
+# %%
+
+if MAIN:
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    colours = ["#9aa5b1"] * 6
+    palette = ["#2a6f97", "#61a5c2", "#c1666b", "#e0a458"]
+    for feature, latent in enumerate(matched.tolist()):
+        colours[latent] = palette[feature]
+    ax.bar(range(6), toy_ratio.numpy(), color=colours)
+    for feature, latent in enumerate(matched.tolist()):
+        ax.text(latent, toy_ratio[latent].item() + 0.03, feature_names[feature], ha="center", fontsize=8)
+    ax.axhline(0.5, color="grey", ls=":")
+    ax.set(xlabel="latent", ylabel="decoder-norm ratio (0 = model A only, 1 = model B only)", ylim=(0, 1.15),
+           title="Toy crosscoder: each planted feature's latent sits where its owner says")
+    fig.savefig(assets_dir / "toy_decoder_norm_ratio.png", dpi=160, bbox_inches="tight")
     plt.show()
 
 # %%
 
+def remove_latent(reconstruction: t.Tensor, z_latent: t.Tensor, direction: t.Tensor) -> t.Tensor:
+    """Reconstruction (n, 2, d_model) with z_latent[n] * direction (2, d_model) subtracted."""
+    return reconstruction - z_latent[:, None, None] * direction[None]
+
+
 if MAIN:
-    baseline_df = pd.DataFrame(baselines)
-    display(baseline_df)
-    short_labels = ["learned target", "zero", "shared-only", "SVD delta", "label shuffle"]
-    colors = ["#0f766e", "#94a3b8", "#64748b", "#2563eb", "#b91c1c"]
-    fig, ax = plt.subplots(figsize=(8.0, 4.2))
-    y = range(len(baseline_df))
-    ax.barh(list(y), baseline_df["behavior_auc"], color=colors)
-    ax.axvline(0.5, color="black", linewidth=1, linestyle="--")
-    ax.set_xlim(0.45, 1.02)
-    ax.set_yticks(list(y), short_labels)
-    ax.invert_yaxis()
-    ax.set_xlabel("signed held-out behavior AUC")
-    ax.set_title("Behavior prediction requires controls")
-    for row_id, auc in enumerate(baseline_df["behavior_auc"]):
-        ax.text(min(float(auc) + 0.01, 1.0), row_id, f"{auc:.3f}", va="center", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(asset_dir / "crosscoder_behavior_auc_baselines.png", dpi=180, bbox_inches="tight")
-    plt.show()
+    tests.test_remove_latent(remove_latent, Crosscoder)
+
+# %%
+
+def svd_reconstruction_mse(x_train: t.Tensor, x_test: t.Tensor, rank: int) -> float:
+    """Held-out mean squared error of a rank-`rank` SVD fitted on x_train. Inputs have shape (n, 2, d_model)."""
+    train = x_train.flatten(1).float()
+    test = x_test.flatten(1).float()
+    centre = train.mean(dim=0, keepdim=True)
+    _, _, right = t.linalg.svd(train - centre, full_matrices=False)
+    basis = right[:rank]
+    reconstruction = (test - centre) @ basis.T @ basis + centre
+    return (reconstruction - test).pow(2).mean().item()
+
+
+if MAIN:
+    tests.test_svd_reconstruction_mse(svd_reconstruction_mse)
 
 # %%
 
 if MAIN:
-    top_examples_df = pd.DataFrame(top_examples)
-    display(top_examples_df)
-
-# %%
-
-if MAIN:
-    intervention_df = pd.DataFrame([
-        {"condition": "baseline", "abs_behavior_delta": intervention.baseline_abs_delta, "reduction": 0.0},
-        {"condition": "target latent ablated", "abs_behavior_delta": intervention.target_ablated_abs_delta, "reduction": intervention.target_reduction},
-        {"condition": "same-norm random", "abs_behavior_delta": intervention.same_norm_random_abs_delta, "reduction": intervention.same_norm_random_reduction},
-        {"condition": "orthogonal control", "abs_behavior_delta": intervention.orthogonal_abs_delta, "reduction": intervention.orthogonal_reduction},
+    labels_heldout = pair.labels[pair.heldout_idx]
+    target_latent = int(matched[3])
+    target_scores = z_heldout[:, target_latent]
+    shuffled = labels_heldout[t.randperm(len(labels_heldout), generator=t.Generator().manual_seed(12))]
+    delta_train = x_train[:, 1] - x_train[:, 0]
+    _, _, delta_directions = t.linalg.svd(delta_train - delta_train.mean(0), full_matrices=False)
+    svd_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
+    with t.no_grad():
+        crosscoder_mse = (toy_model(x_heldout)[1] - x_heldout).pow(2).mean().item()
+    svd_mse = svd_reconstruction_mse(x_train, x_heldout, rank=4)
+    flat_train = x_train.flatten(1)
+    _, _, svd_components = t.linalg.svd(flat_train - flat_train.mean(0), full_matrices=False)
+    svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components[:4]]
+    baseline_table = pd.DataFrame([
+        {"method": "crosscoder: B-only latent", "held-out MSE": crosscoder_mse,
+         "behaviour AUC": utils.signed_auc(target_scores, labels_heldout), "reads off an owner": f"yes: ratio {toy_ratio[target_latent]:.2f}"},
+        {"method": "SVD: top direction of the model difference", "held-out MSE": svd_mse,
+         "behaviour AUC": utils.signed_auc(svd_scores, labels_heldout),
+         "reads off an owner": "no: its ratios are " + ", ".join(f"{r:.2f}" for r in svd_ratios)},
+        {"method": "control: crosscoder latent, shuffled labels", "held-out MSE": crosscoder_mse,
+         "behaviour AUC": utils.signed_auc(target_scores, shuffled), "reads off an owner": "-"},
+        {"method": "control: reconstruct with zeros", "held-out MSE": x_heldout.pow(2).mean().item(),
+         "behaviour AUC": 0.5, "reads off an owner": "-"},
     ])
-    display(intervention_df)
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
-    axes[0].bar(intervention_df["condition"], intervention_df["abs_behavior_delta"], color=["#64748b", "#0f766e", "#b91c1c", "#b91c1c"])
-    axes[0].set_ylabel("positive examples mean |delta|")
-    axes[0].set_title("Ablation effect")
-    axes[0].tick_params(axis="x", rotation=30)
-    axes[1].bar(intervention_df["condition"][1:], intervention_df["reduction"][1:], color=["#0f766e", "#b91c1c", "#b91c1c"])
-    axes[1].axhline(0, color="black", linewidth=1)
-    axes[1].set_ylabel("delta reduction")
-    axes[1].set_title("Target beats controls")
-    axes[1].tick_params(axis="x", rotation=30)
-    fig.tight_layout()
-    fig.savefig(asset_dir / "crosscoder_intervention_bars.png", dpi=180, bbox_inches="tight")
+    display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}))
+
+# %%
+
+def behaviour_readout(reconstruction: t.Tensor) -> t.Tensor:
+    """The planted behaviour difference read from a reconstruction: model B along its own feature, minus model A along its own."""
+    return reconstruction[:, 1] @ pair.decoders[1, 3] - reconstruction[:, 0] @ pair.decoders[0, 3]
+
+
+if MAIN:
+    with t.no_grad():
+        z_all, reconstruction_all = toy_model(x_heldout)
+    own = toy_model.decoder[:, target_latent].detach()  # (2, d_model)
+    generator = t.Generator().manual_seed(111)
+    random_dir = t.randn(own.shape, generator=generator)
+    random_dir = random_dir * own.norm() / random_dir.norm()
+    orthogonal = random_dir - (random_dir.flatten() @ own.flatten()) / own.pow(2).sum() * own
+    orthogonal = orthogonal * own.norm() / orthogonal.norm()
+    positives = labels_heldout
+    effects = {"nothing removed": reconstruction_all}
+    for name, direction in [("B-only latent", own), ("random direction, same norm", random_dir),
+                            ("orthogonal direction, same norm", orthogonal)]:
+        effects[name] = remove_latent(reconstruction_all, z_all[:, target_latent], direction)
+    mean_delta = {name: behaviour_readout(rec)[positives].abs().mean().item() for name, rec in effects.items()}
+    drop = {name: mean_delta["nothing removed"] - value for name, value in mean_delta.items()}
+    display(pd.DataFrame({"mean |behaviour difference|": mean_delta, "drop": drop}).style.format("{:.3f}"))
+
+# %%
+
+if MAIN:
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    names = list(mean_delta)
+    ax.bar(names, [mean_delta[n] for n in names], color=["#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
+    ax.set(ylabel="mean |behaviour difference|, high-difference examples", title="Removing the B-only latent removes the difference; controls don't")
+    ax.tick_params(axis="x", rotation=15)
+    fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
     plt.show()
 
 # %%
 
 if MAIN:
-    play_l1 = 0.008
-    play_seed = 2
-    play_latents = 6
-    play_steps = 300
+    try_l1, try_latents, try_seed, try_noise = 0.05, 6, 0, 0.005  # change these
 
-    play_data = make_planted_crosscoder_data(n_examples=512, d_model=12)
-    play_trained = train_sparse_crosscoder(
-        play_data,
-        n_latents=play_latents,
-        steps=play_steps,
-        l1_coefficient=play_l1,
-        seed=play_seed,
-        log_every=100,
-    )
-    play_match = match_learned_to_planted_features(play_trained.model, play_data)
-    play_intervention = crosscoder_intervention_report(play_trained.model, play_data, play_match)
-    print({
-        "ownership_accuracy": play_match.ownership_accuracy,
-        "min_correlation": play_match.min_correlation,
-        "target_latent": play_match.target_model_b_latent,
-        "target_reduction": play_intervention.target_reduction,
-        "random_reduction": play_intervention.same_norm_random_reduction,
-        "orthogonal_reduction": play_intervention.orthogonal_reduction,
-    })
-    display(pd.DataFrame(behavior_baseline_table(play_trained.model, play_data, play_match)))
+    try_pair = make_planted_pair(noise_std=try_noise)
+    try_x = try_pair.activations
+    try_model = Crosscoder(d_model=12, n_latents=try_latents, seed=try_seed)
+    train_crosscoder(try_model, try_x[try_pair.train_idx], l1_coef=try_l1, steps=1500, lr=3e-3)
+    with t.no_grad():
+        try_z, try_rec = try_model(try_x[try_pair.heldout_idx])
+    try_matched, try_corr = match_planted_features(try_z, try_pair.true_latents[try_pair.heldout_idx])
+    try_ratio = decoder_norm_ratio(try_model)
+    try_auc = utils.signed_auc(try_z[:, int(try_matched[3])], try_pair.labels[try_pair.heldout_idx])
+    print("ratios of all latents:", [round(r, 2) for r in try_ratio.tolist()])
+    print("ratio of the latent matched to each planted feature:", [round(try_ratio[j].item(), 2) for j in try_matched.tolist()])
+    print(f"lowest matched |correlation| {try_corr.min():.3f}, B-only latent AUC {try_auc:.3f}")
+
+# %%
+
+if MAIN:
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(utils.CHAT_MODEL[0], revision=utils.CHAT_MODEL[1])
+    token_rows, n_chat_rows = utils.load_token_rows(tokenizer, n_chat=1200, n_text=1200, seq_len=128)
+    print(f"{tuple(token_rows.shape)} token rows: the first {n_chat_rows} are chat conversations")
+    print(tokenizer.decode(token_rows[0, :48]).replace("\n", "\\n"))
+
+# %%
+
+@t.no_grad()
+def paired_activations(
+    base: nn.Module, chat: nn.Module, tokens: t.Tensor, layer: int, batch_size: int = 64
+) -> t.Tensor:
+    """Residual activations after block `layer` of both models on the same tokens: (n_tokens, 2, d_model), bfloat16."""
+    chunks = []
+    for start in range(0, len(tokens), batch_size):
+        ids = tokens[start : start + batch_size].to(base.device)
+        pair = [model(ids, output_hidden_states=True).hidden_states[layer][:, 1:] for model in (base, chat)]
+        chunks.append(t.stack(pair, dim=2).flatten(0, 1).to(t.bfloat16))
+    return t.cat(chunks)
+
+
+if MAIN:
+    tests.test_paired_activations(paired_activations)
+
+# %%
+
+SEQ_LEN, LAYER = 127, 12  # 128 tokens per row, minus the dropped first position
+
+
+def prepare_pair(acts: t.Tensor, seed: int = 0) -> tuple[t.Tensor, t.Tensor, t.Tensor]:
+    """Shuffle sequences, hold out 10%, and rescale each model to mean norm sqrt(d). Returns (train, heldout, scale)."""
+    n_sequences = acts.shape[0] // SEQ_LEN
+    order = t.randperm(n_sequences, generator=t.Generator().manual_seed(seed)).to(acts.device)
+    shuffled = acts.view(n_sequences, SEQ_LEN, 2, -1)[order].reshape(acts.shape)
+    n_train = int(0.9 * n_sequences) * SEQ_LEN
+    train, heldout = shuffled[:n_train], shuffled[n_train:]
+    scale = train.float().norm(dim=-1).mean(dim=0) / train.shape[-1] ** 0.5  # (2,)
+    return (train.float() / scale[:, None]).to(t.bfloat16), (heldout.float() / scale[:, None]).to(t.bfloat16), scale
+
+
+if MAIN:
+    if RUN_REAL:
+        base_model = AutoModelForCausalLM.from_pretrained(utils.BASE_MODEL[0], revision=utils.BASE_MODEL[1], dtype=t.bfloat16).to(device).eval()
+        chat_model = AutoModelForCausalLM.from_pretrained(utils.CHAT_MODEL[0], revision=utils.CHAT_MODEL[1], dtype=t.bfloat16).to(device).eval()
+        layer_acts = {layer: paired_activations(base_model, chat_model, token_rows, layer) for layer in (6, 12, 18)}
+        prepared = {layer: prepare_pair(acts) for layer, acts in layer_acts.items()}
+        del base_model, chat_model, layer_acts
+        gc.collect(), t.cuda.empty_cache()
+        x_real_train, x_real_heldout, _ = prepared[LAYER]
+        print(f"layer {LAYER}: {len(x_real_train):,} training and {len(x_real_heldout):,} held-out token positions, "
+              f"d_model {x_real_train.shape[-1]}")
+
+# %%
+
+WIDTH, STEPS, BATCH = 8192, 2000, 4096
+LAYER_L1 = 3.0  # the L1 coefficient at layer 12 and the sparsity strength every L1 run below starts from
+
+
+def train_real(kind: str, x_train: t.Tensor, x_heldout: t.Tensor, *, l1_coef: float = LAYER_L1, k: int = 32, seed: int = 0):
+    """Train a crosscoder of the given kind ("l1" or "batchtopk") and report its held-out quality."""
+    t.manual_seed(seed)
+    if kind == "l1":
+        model = Crosscoder(x_train.shape[-1], WIDTH, seed=seed).to(x_train.device)
+    else:
+        model = BatchTopKCrosscoder(x_train.shape[-1], WIDTH, k=k, seed=seed).to(x_train.device)
+        l1_coef = 0.0
+    start = time.time()
+    train_crosscoder(model, x_train, l1_coef=l1_coef, steps=STEPS, lr=1e-3, batch_size=BATCH, seed=seed)
+    report = crosscoder_report(model, x_heldout)
+    report["seconds"] = time.time() - start
+    return model, report
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        l1_model, l1_report = train_real("l1", x_real_train, x_real_heldout)
+        print(f"L1 crosscoder: FVU {l1_report['fvu']:.3f}, L0 {l1_report['l0']:.1f}, "
+              f"{int((l1_report['fire_rate'] > 0).sum())} of {WIDTH} latents ever fire, trained in {l1_report['seconds']:.0f} s")
+
+# %%
+
+def alive_latents(report: dict[str, object], n_tokens: int, min_fires: int = 5) -> t.Tensor:
+    """Latents that fired on at least `min_fires` held-out tokens: dead latents have meaningless decoder norms."""
+    return (report["fire_rate"] * n_tokens >= min_fires).cpu()
+
+
+def ratio_bands(ratio: t.Tensor, alive: t.Tensor) -> dict[str, int]:
+    live = ratio[alive]
+    return {"base-only (< 0.1)": int((live < 0.1).sum()), "shared": int(((live >= 0.1) & (live <= 0.9)).sum()),
+            "chat-only (> 0.9)": int((live > 0.9).sum())}
+
+
+if MAIN:
+    if RUN_REAL:
+        n_heldout_tokens = len(x_real_heldout)
+        l1_ratio = decoder_norm_ratio(l1_model).cpu()
+        l1_alive = alive_latents(l1_report, n_heldout_tokens)
+        print(f"L1 crosscoder, {int(l1_alive.sum())} latents alive:", ratio_bands(l1_ratio, l1_alive))
+
+# %%
+
+class BatchTopKCrosscoder(Crosscoder):
+    """A crosscoder whose latents are the k largest activations per token on average, as in 6.1 (no L1 needed).
+
+    While training it keeps the k * batch largest of the batch's activations; it also tracks a running threshold so that
+    at test time, tokens can be encoded one at a time.
+    """
+
+    def __init__(self, d_model: int, n_latents: int, *, k: int, seed: int = 0):
+        super().__init__(d_model, n_latents, seed=seed)
+        self.k = k
+        self.register_buffer("threshold", t.zeros(()))
+
+    def encode(self, x: t.Tensor) -> t.Tensor:
+        pre_acts = t.einsum("bmd,mdl->bl", x, self.encoder) + self.b_enc
+        if not self.training:
+            return batchtopk_encode(pre_acts, self.k, threshold=self.threshold)
+        z = batchtopk_encode(pre_acts, self.k)
+        if (z > 0).any():
+            self.threshold.mul_(0.99).add_(0.01 * z[z > 0].min())
+        return z
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        k_match = round(l1_report["l0"])
+        btk_model, btk_report = train_real("batchtopk", x_real_train, x_real_heldout, k=k_match)
+        btk_ratio = decoder_norm_ratio(btk_model).cpu()
+        btk_alive = alive_latents(btk_report, n_heldout_tokens)
+        print(f"BatchTopK crosscoder (k={k_match}): FVU {btk_report['fvu']:.3f}, L0 {btk_report['l0']:.1f}, "
+              f"{int(btk_alive.sum())} latents alive, trained in {btk_report['seconds']:.0f} s")
+        print(f"BatchTopK, {int(btk_alive.sum())} latents alive:", ratio_bands(btk_ratio, btk_alive))
+
+# %%
+
+@t.no_grad()
+def counterpart_ratios(source: Crosscoder, target: Crosscoder, latents: t.Tensor, target_ratio: t.Tensor,
+                       min_cosine: float = 0.7) -> dict[str, int]:
+    """Where do `source`'s `latents` land in `target`? The best match by chat-decoder cosine, binned by its ratio."""
+    wanted = F.normalize(source.decoder[1, latents.to(source.decoder.device)], dim=-1)
+    cosine, match = (wanted @ F.normalize(target.decoder[1], dim=-1).T).max(dim=1)
+    ratio = target_ratio[match.cpu()]
+    found = cosine.cpu() >= min_cosine
+    return {"no counterpart (cos < 0.7)": int((~found).sum()),
+            "counterpart is base-only": int((found & (ratio < 0.1)).sum()),
+            "counterpart is shared": int((found & (ratio >= 0.1) & (ratio <= 0.9)).sum()),
+            "counterpart is chat-only": int((found & (ratio > 0.9)).sum())}
+
+
+if MAIN:
+    if RUN_REAL:
+        l1_chat_only = ((l1_ratio > 0.9) & l1_alive).nonzero().flatten()
+        survival = counterpart_ratios(l1_model, btk_model, l1_chat_only, btk_ratio)
+        print(f"{len(l1_chat_only)} L1 chat-only latents, and their counterparts in the BatchTopK crosscoder:")
+        for name, count in survival.items():
+            print(f"  {name}: {count}")
+
+# %%
+
+def latent_scaling(x: t.Tensor, reconstruction: t.Tensor, z: t.Tensor, direction: t.Tensor) -> dict[str, t.Tensor]:
+    """Least-squares scale of z_i * direction_i against each model's activation (beta_rec) and error (beta_err)."""
+    denominator = (z.pow(2).sum(dim=0) * direction.pow(2).sum(dim=-1)).clamp_min(1e-12)
+
+    def scale(target: t.Tensor) -> t.Tensor:
+        projection = t.einsum("nmd,kd->nmk", target, direction)  # <a_m, d_i> for every token, model and latent
+        return t.einsum("nmk,nk->mk", projection, z) / denominator
+
+    return {"beta_rec": scale(x), "beta_err": scale(x - reconstruction)}
+
+
+if MAIN:
+    tests.test_latent_scaling(latent_scaling)
+
+# %%
+
+@t.no_grad()
+def scale_chat_only(model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384, tau: float = 0.5) -> dict[str, t.Tensor]:
+    """Latent scaling for `latents` on held-out tokens, as ratios to the chat model's own scale, plus an artefact flag."""
+    batch = x[:n_tokens].float()
+    pre = batch - model.b_dec
+    z, reconstruction = model(batch)
+    latents = latents.to(batch.device)
+    scaling = latent_scaling(pre, reconstruction - model.b_dec, z[:, latents], model.decoder[1, latents])
+    chat_scale = scaling["beta_rec"][1].clamp_min(1e-3)
+    rec_ratio = (scaling["beta_rec"][0] / chat_scale).cpu()
+    err_ratio = (scaling["beta_err"][0] / chat_scale).cpu()
+    return {"rec_ratio": rec_ratio, "err_ratio": err_ratio, "artefact": (rec_ratio > tau) | (err_ratio > tau)}
+
+
+if MAIN:
+    if RUN_REAL:
+        l1_scaling = scale_chat_only(l1_model, x_real_heldout, l1_chat_only)
+        n_flagged = int(l1_scaling["artefact"].sum())
+        n_shrink = int((l1_scaling["err_ratio"] > 0.5).sum())
+        n_decouple = int(((l1_scaling["rec_ratio"] > 0.5) & (l1_scaling["err_ratio"] <= 0.5)).sum())
+        print(f"{len(l1_chat_only)} L1 chat-only latents: {n_flagged} flagged as artefacts by latent scaling "
+              f"({n_shrink} complete shrinkage, {n_decouple} latent decoupling), {len(l1_chat_only) - n_flagged} survive")
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
+        control_model, control_report = train_real("l1", x_same_train, x_same_heldout)
+        control_ratio = decoder_norm_ratio(control_model).cpu()
+        control_alive = alive_latents(control_report, n_heldout_tokens)
+        print(f"base against base, L1 crosscoder: FVU {control_report['fvu']:.3f}, L0 {control_report['l0']:.1f}, "
+              f"{int(control_alive.sum())} latents alive:", ratio_bands(control_ratio, control_alive))
+        del x_same_train, x_same_heldout
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        bins = t.linspace(0, 1, 21).numpy()
+        fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True, sharex=True)
+        panels = [("L1 crosscoder, base vs chat", l1_ratio, l1_alive), ("BatchTopK crosscoder, base vs chat", btk_ratio, btk_alive),
+                  ("L1 crosscoder, base vs base (control)", control_ratio, control_alive)]
+        for ax, (title, ratio, alive) in zip(axes, panels):
+            ax.hist(ratio[alive].numpy(), bins=bins, color="#9aa5b1")
+            ax.set(title=title, xlabel="decoder-norm ratio (0 = base only, 1 = chat only)")
+            ax.axvspan(0.9, 1.0, color="#e0a458", alpha=0.15)
+            ax.axvspan(0.0, 0.1, color="#61a5c2", alpha=0.15)
+        flagged_ratio = l1_ratio[l1_chat_only][l1_scaling["artefact"]]
+        axes[0].hist(flagged_ratio.numpy(), bins=bins, color="#c1666b", label="chat-only, flagged by latent scaling")
+        axes[0].legend(frameon=False, loc="upper center")
+        axes[0].set_ylabel("number of live latents")
+        axes[0].set_yscale("log")
+        fig.suptitle(f"Layer {LAYER} of Qwen2.5-0.5B: how many latents does each crosscoder say belong to one model?", y=1.02)
+        fig.savefig(assets_dir / "crosscoder_decoder_norm_ratios.png", dpi=160, bbox_inches="tight")
+        plt.show()
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        which = 0  # change this: index into the surviving chat-only latents
+        surviving = l1_chat_only[~l1_scaling["artefact"]]
+        latent = int(surviving[which % len(surviving)])
+        heldout_tokens = token_rows.view(-1, 128)[t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))]
+        heldout_tokens = heldout_tokens[int(0.9 * len(heldout_tokens)) :]
+        with t.no_grad():
+            z_surviving = l1_model.encode(x_real_heldout[:, :, :].float())[:, latent].cpu()
+        top = z_surviving.topk(8)
+        print(f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.2f}, fires on {100 * (z_surviving > 0).float().mean():.2f}% of held-out tokens")
+        flat_tokens = heldout_tokens[:, 1:].reshape(-1)
+        for value, position in zip(top.values.tolist(), top.indices.tolist()):
+            window = flat_tokens[max(0, position - 8) : position + 1]
+            print(f"  {value:6.2f}  ...{tokenizer.decode(window)!r}")
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # "a" to "e"
+    "Q4": "",  # for example "layer 6 < layer 12 = layer 18"
+    "Q5": "",  # "a" to "e"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+Q4_RUNS = {"layer 6": 0.2, "layer 12": 0.5, "layer 18": 0.8}  # flagged fractions; the key runs check these
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("e", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Ranking.from_values(Q4_RUNS, eps=0.05),
+        "Q5": Interval("a", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
+    """One toy run: ownership accuracy from the decoder norms and the B-only latent's held-out AUC."""
+    quiz_pair = make_planted_pair(noise_std=noise_std)
+    quiz_x = quiz_pair.activations
+    quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=0)
+    train_crosscoder(quiz_model, quiz_x[quiz_pair.train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
+    with t.no_grad():
+        quiz_z, _ = quiz_model(quiz_x[quiz_pair.heldout_idx])
+    quiz_matched, _ = match_planted_features(quiz_z, quiz_pair.true_latents[quiz_pair.heldout_idx])
+    quiz_owners = ownership(decoder_norm_ratio(quiz_model))
+    accuracy = sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4
+    auc = utils.signed_auc(quiz_z[:, int(quiz_matched[3])], quiz_pair.labels[quiz_pair.heldout_idx])
+    return {"ownership accuracy": accuracy, "auc": auc}
+
+
+def flagged_fraction(model: Crosscoder, report: dict[str, object], x_heldout: t.Tensor) -> tuple[float, int]:
+    """Fraction of a crosscoder's chat-only latents that latent scaling flags, and how many chat-only latents there are."""
+    ratio = decoder_norm_ratio(model).cpu()
+    alive = alive_latents(report, len(x_heldout))
+    chat_only = ((ratio > 0.9) & alive).nonzero().flatten()
+    if len(chat_only) == 0:
+        return float("nan"), 0
+    return float(scale_chat_only(model, x_heldout, chat_only)["artefact"].float().mean()), len(chat_only)
+
+
+EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
+EDGES_Q2 = [0.6, 0.8, 0.9, 0.95]
+EDGES_Q3 = [10, 100, 300, 1000]
+EDGES_Q5 = [1, 10, 100, 300]
+
+if MAIN:
+    q1_run = toy_run(n_latents=4)
+    q2_run = toy_run(noise_std=0.5)
+    print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
+    print(f"Q2: noise 0.5: B-only latent AUC {q2_run['auc']:.3f}")
+    assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    if RUN_REAL:
+        double_model, double_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=2 * LAYER_L1)
+        double_alive = alive_latents(double_report, n_heldout_tokens)
+        q3_count = ratio_bands(decoder_norm_ratio(double_model).cpu(), double_alive)["chat-only (> 0.9)"]
+        print(f"Q3: twice the penalty: FVU {double_report['fvu']:.3f}, L0 {double_report['l0']:.1f}, {q3_count} chat-only latents")
+        assert letter(q3_count, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        q4_fractions = {"layer 12": flagged_fraction(l1_model, l1_report, x_real_heldout)}
+        for layer in (6, 18):
+            layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
+            q4_fractions[f"layer {layer}"] = flagged_fraction(layer_model, layer_report, prepared[layer][1])
+            del layer_model
+        gc.collect(), t.cuda.empty_cache()
+        for name, (fraction, count) in q4_fractions.items():
+            print(f"Q4: {name}: {100 * fraction:.0f}% of {count} chat-only latents flagged")
+        assert Ranking.from_values({n: f for n, (f, _) in q4_fractions.items()}, eps=0.05).key_text == quiz.questions["Q4"].key_text, (
+            "Q4 key has drifted"
+        )
+        x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
+        strong_model, strong_report = train_real("l1", x_same_train, x_same_heldout, l1_coef=4 * LAYER_L1)
+        strong_bands = ratio_bands(decoder_norm_ratio(strong_model).cpu(), alive_latents(strong_report, n_heldout_tokens))
+        q5_count = strong_bands["base-only (< 0.1)"] + strong_bands["chat-only (> 0.9)"]
+        print(f"Q5: base against base at 4x the penalty: FVU {strong_report['fvu']:.3f}, {q5_count} exclusive latents")
+        assert letter(q5_count, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        del x_same_train, x_same_heldout
+        print("The written key matches these runs.")
+
+        fig, (ax_count, ax_flag) = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+        ax_count.bar(["Q3: 2x penalty\nchat-only latents", "Q5: base vs base,\n4x penalty, exclusive"], [q3_count, q5_count],
+                     color=["#2a6f97", "#9aa5b1"])
+        ax_count.set(ylabel="live latents", title="Quiz runs Q3 and Q5")
+        ax_flag.bar(list(q4_fractions), [f for f, _ in q4_fractions.values()], color="#c1666b")
+        ax_flag.set(ylabel="fraction of chat-only latents flagged", ylim=(0, 1), title="Q4: latent scaling at three depths")
+        fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
+        plt.show()
 
 # %%
