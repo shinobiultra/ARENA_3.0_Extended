@@ -1036,8 +1036,8 @@ chapters:
       exercise_dir: part4_transcoders
       page_file: 04_[6.4]_Transcoders_and_Attribution_Graphs.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement an exact ordinary-transcoder organism, signed paths and behavioral faithfulness with matched controls and prediction practice. Retain the complete historical study; learner-trained SAE comparison, skip transcoders and the cross-layer virtual-weight study remain unfinished.
-      streamlit_description_short: Implement an exact ordinary-transcoder organism, signed paths and behavioral faithfulness with matched controls and prediction practice
+      streamlit_description: Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions.
+      streamlit_description_short: Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions
     - id: 5_crosscoders
       number: '6.5'
       title: Crosscoders and Model Diffing
