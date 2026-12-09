@@ -1044,8 +1044,8 @@ chapters:
       exercise_dir: part5_crosscoders
       page_file: 05_[6.5]_Crosscoders_and_Model_Diffing.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement a learned sparse crosscoder on paired planted activations, inspect ownership and intervention plots, and make predictions against matched controls. Retain the complete historical learner study; real base/chat pairs, across-layer acausal crosscoders, BatchTopK and the expanded shrinkage study remain unfinished.
-      streamlit_description_short: Implement a learned sparse crosscoder on paired planted activations, inspect ownership and intervention plots, and make predictions against matched controls
+      streamlit_description: Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control.
+      streamlit_description_short: Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control
   chapter7_activation_to_language:
     title: 'Chapter 7: Activation to Language'
     short_title: Activation to Language
