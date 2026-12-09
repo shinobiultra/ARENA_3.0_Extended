@@ -16,6 +16,7 @@ metadata = [
     {'title': 'ACDC', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Is It the Right Circuit?', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'ACDC on GPT-2: Greater-Than', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'
