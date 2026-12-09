@@ -12,11 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Gates decide how a recurrence remembers', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Scalar and matrix memories in xLSTM', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Long filters and the Hyena operator', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'A hybrid stack on one controlled memory task', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Gates decide how a recurrence remembers', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Scalar and matrix memories in xLSTM', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Long filters and the Hyena operator', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'One write through five mechanisms', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Train them on the same tasks', 'icon': '5-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'

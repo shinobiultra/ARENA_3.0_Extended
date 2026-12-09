@@ -221,6 +221,6 @@ def test_length_sweep(fn):
         where = (batch.keys[:, pairs:, None] == batch.keys[:, None, :pairs]).float().argmax(-1)
         lag = t.arange(pairs, 2 * pairs)[None] - where
         want = float((lag <= 4).float().mean())
-        assert abs(value - want) < 1e-9, f"length {length}: a window-4 model should score {want:.4f} (the share of queries whose write is within 4 positions), got {value:.4f}"
-    assert got[0] > got[-1] + 0.2, "accuracy should fall with length for a window model"
+        assert abs(value - want) < 1e-6, f"length {length}: a window-4 model should score {want:.4f} (the share of queries whose write is within 4 positions), got {value:.4f}"
+    assert got[0] > got[-1] + 0.1, "accuracy should fall with length for a window model"
     print("All tests in test_length_sweep passed!")

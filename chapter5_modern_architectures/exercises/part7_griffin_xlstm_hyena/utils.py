@@ -332,6 +332,39 @@ def train_suite(kinds, tasks, seeds, steps: int = 1200, device: str = "cpu", pro
     return models
 
 
+# ---------------------------------------------------------------------------------------------- RecurrentGemma
+RECURRENTGEMMA = "google/recurrentgemma-2b"
+RECURRENTGEMMA_REVISION = "3620f4ca9c5d16ee56c00180474a3201ec7f734a"
+
+
+def load_recurrentgemma_decay_parameters() -> dict[int, np.ndarray]:
+    """The RG-LRU decay parameter Lambda of every recurrent layer of the released RecurrentGemma-2B, as {layer: (2560,) array}.
+
+    The checkpoint is gated and about 11 GB, but each Lambda is 10 kB: this reads just those bytes from the safetensors shards
+    with HTTP range requests (your Hugging Face token needs access to google/recurrentgemma-2b).
+    """
+    import json
+    import struct
+
+    from huggingface_hub import HfFileSystem, hf_hub_download
+
+    weight_map = json.load(open(hf_hub_download(RECURRENTGEMMA, "model.safetensors.index.json", revision=RECURRENTGEMMA_REVISION)))["weight_map"]
+    fs, files, headers, out = HfFileSystem(), {}, {}, {}
+    for name, shard in weight_map.items():
+        if not name.endswith("rg_lru.recurrent_param"):
+            continue
+        if shard not in files:
+            files[shard] = fs.open(f"{RECURRENTGEMMA}/{shard}", revision=RECURRENTGEMMA_REVISION, block_size=1 << 16)
+            n = struct.unpack("<Q", files[shard].read(8))[0]
+            headers[shard] = (n, json.loads(files[shard].read(n)))
+        n, header = headers[shard]
+        start, stop = header[name]["data_offsets"]
+        assert header[name]["dtype"] == "F32"
+        files[shard].seek(8 + n + start)
+        out[int(name.split(".")[2])] = np.frombuffer(files[shard].read(stop - start), dtype=np.float32).copy()
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- plots
 def plot_length_sweeps(results: dict[str, dict[str, np.ndarray]], lengths, train_max: int) -> None:
     """Accuracy against test length, one panel per task: mean over seeds with the seed range shaded; controls dashed."""
@@ -376,5 +409,19 @@ def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines:
     ax.tick_params(axis="x", labelsize=8)
     if baselines:
         ax.legend(frameon=False)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_decay_spectra(released: dict[int, np.ndarray], ours: dict[str, np.ndarray]) -> None:
+    """Memory horizon of every RG-LRU channel (tokens until a write is at 1%, at a neutral gate): one box per released layer, and our trained blocks as lines."""
+    fig, ax = plt.subplots(figsize=(9, 4))
+    layers = sorted(released)
+    ax.boxplot([np.log10(np.clip(released[layer], 1e-1, 1e9)) for layer in layers], positions=range(len(layers)), widths=0.6, showfliers=False)
+    ax.set_xticks(range(len(layers)), [str(layer) for layer in layers])
+    for (name, horizon), color in zip(ours.items(), [BLUE, ORANGE, GREEN, RED]):
+        ax.axhline(np.log10(np.median(horizon)), color=color, linestyle="--", linewidth=1, label=f"median, {name}")
+    ax.set(xlabel="RecurrentGemma-2B layer (boxes: 2,560 channels; whiskers: 1.5 x IQR)", ylabel="log10 horizon (tokens)", title="How far back does an RG-LRU channel remember?")
+    ax.legend(frameon=False, fontsize=7, ncol=2)
     plt.tight_layout()
     plt.show()
