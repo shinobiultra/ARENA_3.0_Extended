@@ -42,7 +42,7 @@ We sent one write through five memories and read what each returned. A Griffin r
 A window-3 attention has dropped the write after lag 2 and returns 0. And a Hyena filter returns the write with the *wrong sign*: -0.396 at lag 7.
 
 Then we trained six tiny models, about 90,000 parameters each, one per family, on two tasks: recall (give back the value stored under a key) and parity (is the number of 1s so far odd?). They trained on sequences up to 64 tokens long, and we tested them on up to 256.
-Softmax attention, which keeps every key and value, still recalls 0.997 of the values at 256 tokens. The mLSTM, whose memory is a fixed matrix, falls from 1.000 to 0.518 there, and the RG-LRU model to 0.118, against 0.0625 for guessing. On parity, nothing holds on past 16 tokens.
+Softmax attention, which keeps every key and value, still recalls 0.998 of the values at 256 tokens. The mLSTM, whose memory is a fixed matrix, falls from 1.000 to 0.505 there, and the RG-LRU model to 0.118, against 0.0625 for guessing. On parity, nothing holds on past 16 tokens.
 
 In this section you will:
 
@@ -1621,7 +1621,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">trained 48 models in 735 s on cuda
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">trained 48 models in 285 s on cuda
 parameters: {'softmax': 85584, 'rglru': 94672, 'slstm': 93904, 'mlstm': 94424, 'hyena': 90128, 'hybrid': 90128, 'window': 85584, 'mlp': 52304}</pre>
 </details>
 '''
@@ -1659,22 +1659,22 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">MQAR: accuracy, mean over 3 seeds (seed range at the longest length)
 test length                               16      32      64     128     256
-softmax attention                      1.000   1.000   1.000   1.000   0.998   (0.997 to 0.998)
+softmax attention                      1.000   1.000   1.000   1.000   0.998   (0.998 to 0.998)
 RG-LRU (Griffin)                       0.561   0.358   0.230   0.171   0.118   (0.115 to 0.120)
 sLSTM                                  0.944   0.789   0.505   0.285   0.169   (0.166 to 0.176)
-mLSTM                                  1.000   0.999   0.988   0.881   0.517   (0.437 to 0.653)
+mLSTM                                  1.000   0.999   0.988   0.879   0.505   (0.449 to 0.602)
 Hyena order 2                          0.256   0.185   0.145   0.104   0.076   (0.071 to 0.078)
 hybrid (RG-LRU + local attention)      0.574   0.360   0.234   0.164   0.116   (0.114 to 0.118)
-window-4 attention only                0.189   0.098   0.069   0.064   0.064   (0.063 to 0.064)
+window-4 attention only                0.182   0.095   0.068   0.063   0.063   (0.062 to 0.065)
 no mixing (MLP only)                   0.056   0.062   0.061   0.064   0.062   (0.062 to 0.062)
 parity: accuracy, mean over 3 seeds (seed range at the longest length)
 test length                               16      32      64     128     256
 softmax attention                      0.569   0.532   0.516   0.515   0.507   (0.506 to 0.507)
-RG-LRU (Griffin)                       0.998   0.851   0.682   0.593   0.547   (0.538 to 0.553)
-sLSTM                                  0.813   0.662   0.585   0.540   0.521   (0.517 to 0.524)
-mLSTM                                  0.788   0.642   0.575   0.533   0.518   (0.515 to 0.526)
-Hyena order 2                          0.998   0.851   0.680   0.591   0.542   (0.535 to 0.548)
-hybrid (RG-LRU + local attention)      0.996   0.820   0.662   0.580   0.539   (0.535 to 0.541)
+RG-LRU (Griffin)                       0.998   0.829   0.671   0.585   0.543   (0.538 to 0.550)
+sLSTM                                  0.869   0.688   0.598   0.544   0.523   (0.522 to 0.525)
+mLSTM                                  0.776   0.633   0.570   0.531   0.517   (0.515 to 0.522)
+Hyena order 2                          0.999   0.834   0.674   0.588   0.544   (0.543 to 0.544)
+hybrid (RG-LRU + local attention)      0.997   0.831   0.667   0.583   0.541   (0.540 to 0.542)
 window-4 attention only                0.560   0.533   0.518   0.512   0.504   (0.503 to 0.505)
 no mixing (MLP only)                   0.524   0.515   0.510   0.497   0.499   (0.499 to 0.499)</pre>
 </details>
@@ -1682,14 +1682,14 @@ no mixing (MLP only)                   0.524   0.515   0.510   0.497   0.499   (
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**Recall (left).** Softmax attention is at 1.000 up to 128 tokens and 0.997 at 256: it keeps every key and value, and pays for it with a cache that grows with the sequence. The mLSTM, whose memory is a matrix of fixed size, is at 1.000 to 0.986 up to 64 tokens (the grey line, the longest it trained on) and then runs out: 0.883 at 128 and 0.518 at 256, with seeds from 0.440 to 0.647.
+**Recall (left).** Softmax attention is at 1.000 up to 128 tokens and 0.998 at 256: it keeps every key and value, and pays for it with a cache that grows with the sequence. The mLSTM, whose memory is a matrix of fixed size, is at 1.000 to 0.988 up to 64 tokens (the grey line, the longest it trained on) and then runs out: 0.879 at 128 and 0.505 at 256, with seeds from 0.449 to 0.602.
 The sLSTM falls steadily, from 0.944 at 16 tokens to 0.169 at 256: its memory is an average of everything written, so each write's share shrinks as the sequence grows. The RG-LRU and the hybrid are at 0.56 and 0.57 at 16 tokens and 0.118 and 0.116 at 256, and Hyena never gets above 0.256, even at 16: in 1,500 steps it did not learn this task (we haven't tried longer training or a bigger filter network).
-The controls are where they should be. The window-4 model gets 0.181 at 16 tokens, which is what a model that can only see the last four positions can get: in the test of `length_sweep` such a model scores 0.175 there. From 64 tokens on, it and the model with no mixing are at 0.06, guessing.
+The controls are where they should be. The window-4 model gets 0.182 at 16 tokens, which is what a model that can only see the last four positions can get: in the test of `length_sweep` such a model scores 0.175 there. From 64 tokens on, it and the model with no mixing are at 0.06, guessing.
 
-**Parity (right).** The RG-LRU, Hyena and hybrid models solve parity at 16 tokens (0.999, 0.999 and 1.000) but not at the 32 and 64 they also trained on (0.851, 0.842 and 0.857 at 32; about 0.68 at 64), and by 256 they are at 0.543 to 0.545, close to guessing (0.5). The sLSTM and mLSTM are partial even at 16 (0.860 and 0.774). Softmax attention and the two controls are at 0.50 to 0.57 throughout.
+**Parity (right).** The RG-LRU, Hyena and hybrid models solve parity at 16 tokens (0.998, 0.999 and 0.997) but not at the 32 and 64 they also trained on (0.829, 0.834 and 0.831 at 32; about 0.67 at 64), and by 256 they are at 0.541 to 0.544, close to guessing (0.5). The sLSTM and mLSTM are partial even at 16 (0.869 and 0.776). Softmax attention and the two controls are at 0.50 to 0.57 throughout.
 So the answer to the prediction is that every family loses parity as the length grows, and softmax loses it first, already at 16 tokens. The ones that fit the shortest sequences perfectly are the ones whose state can hold a running value, and they still lose it by 64 tokens.
 
-**The hybrid.** It is level with the plain RG-LRU on recall (0.116 against 0.118 at 256) and on parity (0.545 against 0.543). Its attention only looks at the last 4 tokens, and the key it needs is dozens of positions back, so the attention layer adds nothing here. A hybrid is only as good as what its attention can reach.
+**The hybrid.** It is level with the plain RG-LRU on recall (0.116 against 0.118 at 256) and on parity (0.541 against 0.543). Its attention only looks at the last 4 tokens, and the key it needs is dozens of positions back, so the attention layer adds nothing here. A hybrid is only as good as what its attention can reach.
 
 </details>
 '''
@@ -1701,8 +1701,8 @@ So the answer to the prediction is that every family loses parity as the length 
 r'''
 ## Summary of 5️⃣
 
-- On recall, softmax attention is at 1.000 to 128 tokens and 0.997 at 256. The mLSTM's matrix memory holds up to the longest training length (0.986 at 64) and then runs out (0.883 at 128, 0.518 at 256). The sLSTM falls from 0.944 to 0.169. The RG-LRU and the hybrid end at about 0.12, and Hyena did not learn the task in this budget (0.256 at 16 tokens).
-- On parity, nothing holds. The RG-LRU, Hyena and the hybrid are perfect at 16 tokens and at 0.54 at 256, softmax is at 0.51 throughout.
+- On recall, softmax attention is at 1.000 to 128 tokens and 0.998 at 256. The mLSTM's matrix memory holds up to the longest training length (0.988 at 64) and then runs out (0.879 at 128, 0.505 at 256). The sLSTM falls from 0.944 to 0.169. The RG-LRU and the hybrid end at about 0.12, and Hyena did not learn the task in this budget (0.256 at 16 tokens).
+- On parity, nothing holds. The RG-LRU, Hyena and the hybrid are at 0.997 to 0.999 at 16 tokens and 0.54 at 256, and softmax is at 0.51 to 0.57 throughout.
 - The hybrid is level with the plain RG-LRU on both tasks, because its attention can only see the last 4 tokens. The window-only and MLP-only controls sit at guessing on the same axes.
 '''
 
@@ -1998,13 +1998,13 @@ If you chose d, you treated the memory as decaying more slowly than it does; if 
 | A: softmax attention | 1.000 |
 | B: RG-LRU | 0.171 |
 | C: sLSTM | 0.285 |
-| D: mLSTM | 0.883 |
+| D: mLSTM | 0.879 |
 | E: Hyena order 2 | 0.104 |
 | F: hybrid | 0.164 |
 
 **Answer: `E < F = B < C < D < A`.** B and F are 0.007 apart, inside the tolerance of 0.05. E is 0.060 below F, outside it.
 
-**The mental model.** Part 5's figure. Softmax keeps every key, so it doesn't run out. The mLSTM's matrix addresses its writes by key, so it holds on until the pairs outnumber its dimensions (0.986 at 64 tokens, 0.883 at 128). The sLSTM averages its writes, so each pair's share keeps shrinking (0.285). The RG-LRU and the hybrid are the same on recall, because the hybrid's attention only sees 4 tokens. Hyena didn't learn the task.
+**The mental model.** Part 5's figure. Softmax keeps every key, so it doesn't run out. The mLSTM's matrix addresses its writes by key, so it holds on until the pairs outnumber its dimensions (0.988 at 64 tokens, 0.879 at 128). The sLSTM averages its writes, so each pair's share keeps shrinking (0.285). The RG-LRU and the hybrid are the same on recall, because the hybrid's attention only sees 4 tokens. Hyena didn't learn the task.
 
 If you put F above B, you expected the attention layer to add recall. If you put E above C, you expected a long filter to recall without having been trained to.
 </details>
@@ -2014,8 +2014,8 @@ If you put F above B, you expected the attention layer to add recall. If you put
 
 | run | parity accuracy at length 256 |
 | --- | --- |
-| window 8, seeds 0, 1, 2 | 0.544, 0.547, 0.543 (mean 0.545) |
-| window 4 (Part 5) | 0.542 to 0.547 (mean 0.545) |
+| window 8, seeds 0, 1, 2 | 0.540, 0.542, 0.542 (mean 0.541) |
+| window 4 (Part 5) | 0.540 to 0.542 (mean 0.541) |
 
 **Answer: c.** Doubling the window leaves the hybrid where it was.
 
@@ -2049,7 +2049,7 @@ r'''
 
 - **A recurrence's trace is a gain times a decay** (Q1): with a = 0.95 the write is smaller (0.312) but fades more slowly (0.663 after 8 steps), and the raw value at lag 8 doubles, from 0.101 to 0.207.
 - **A normalised scalar memory is a running average** (Q2): the first write's share is 1/(lag + 1), so 16 empty steps leave 0.059.
-- **Fixed-size memories run out at different lengths, and a short window adds nothing** (Q3, Q4): at 128 tokens recall is 1.000 for softmax, 0.883 for the mLSTM and 0.10 to 0.29 for the rest, and a hybrid with a window of 8 is where one with a window of 4 was on parity (0.545).
+- **Fixed-size memories run out at different lengths, and a short window adds nothing** (Q3, Q4): at 128 tokens recall is 1.000 for softmax, 0.879 for the mLSTM and 0.10 to 0.29 for the rest, and a hybrid with a window of 8 is where one with a window of 4 was on parity (0.541).
 - **A filter's window multiplies its sine** (Q5): decaying the Hyena filter five times faster keeps the sign change but shrinks the negative lobe from -0.396 to -0.032.
 
 ## Try it yourself - reproduce one result
@@ -2079,13 +2079,13 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">rglru  recall at length 128, seeds 3 to 5: [0.179, 0.148, 0.173]  mean 0.167   (seeds 0 to 2: 0.171)
-mlstm  recall at length 128, seeds 3 to 5: [0.909, 0.878, 0.852]  mean 0.880   (seeds 0 to 2: 0.881)</pre>
+mlstm  recall at length 128, seeds 3 to 5: [0.905, 0.887, 0.846]  mean 0.879   (seeds 0 to 2: 0.879)</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On seeds 3 to 5 the mLSTM recalls 0.907, 0.890 and 0.862 at 128 tokens (mean 0.886), against 0.883 on seeds 0 to 2, and the RG-LRU 0.179, 0.148 and 0.173 (mean 0.167) against 0.171. Six seeds give the same picture as three: here the ordering of the families doesn't depend on the seeds, though the mLSTM's exact value does move by a few points.
+On seeds 3 to 5 the mLSTM recalls 0.905, 0.887 and 0.846 at 128 tokens (mean 0.879), against 0.879 on seeds 0 to 2, and the RG-LRU 0.179, 0.148 and 0.173 (mean 0.167) against 0.171. Six seeds give the same picture as three: here the ordering of the families doesn't depend on the seeds, though the mLSTM's value moves by a few points from seed to seed (0.846 to 0.905).
 </details>
 
 ## The runs behind this quiz
@@ -2155,8 +2155,8 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: RG-LRU, a = 0.95, raw value at lag 8: 0.207
 Q2: sLSTM, 16 empty steps, fraction left: 0.0588
-Q3: recall at length 128, mean over 3 seeds: A 1.000, B 0.171, C 0.285, D 0.881, E 0.104, F 0.164
-Q4: hybrid, window 8, parity at length 256, seeds 0 to 2: [0.549, 0.532, 0.534]  mean 0.538
+Q3: recall at length 128, mean over 3 seeds: A 1.000, B 0.171, C 0.285, D 0.879, E 0.104, F 0.164
+Q4: hybrid, window 8, parity at length 256, seeds 0 to 2: [0.54, 0.542, 0.542]  mean 0.541
 Q5: Hyena, filter decay 0.5, most negative trace value: -0.0323 (decay 0.1: -0.396)
 The written key matches these runs.</pre>
 </details>
@@ -2164,8 +2164,8 @@ The written key matches these runs.</pre>
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Q1, Q2 and Q5 are values of the traces of Part 4: 0.207, 0.059 and -0.032 (the last is the most negative value, so its bar points down). The six bars for Q3 are recall at 128 tokens: softmax (A) at 1.000, the mLSTM (D) at 0.883, and the other four between 0.104 and 0.285, against the dotted line of guessing on recall (0.0625).
-Q4 is the window-8 hybrid's parity accuracy at 256 tokens, 0.545, just above the dotted line of guessing on parity (0.5).
+Q1, Q2 and Q5 are values of the traces of Part 4: 0.207, 0.059 and -0.032 (the last is the most negative value, so its bar points down). The six bars for Q3 are recall at 128 tokens: softmax (A) at 1.000, the mLSTM (D) at 0.879, and the other four between 0.104 and 0.285, against the dotted line of guessing on recall (0.0625).
+Q4 is the window-8 hybrid's parity accuracy at 256 tokens, 0.541, just above the dotted line of guessing on parity (0.5).
 </details>
 '''
 
@@ -2188,7 +2188,7 @@ r'''
 - **The PyTorch mixers are your cores with learned gates, not the full architectures.** The sLSTM's gates read the input, not the previous hidden state, so it has no recurrent memory mixing. The mLSTM uses sigmoid gates, not the stabilised exponential ones of the paper. The Hyena has no short convolution, and its filters sample time in units of the 64 tokens it trained on, so past 64 the sine-MLP is asked about positions it never saw. The Griffin block lacks the paper's exact normalisation and gate layout.
 - **Parity is one state-tracking task, and nothing here solves it.** The RG-LRU's coefficient is between 0 and 1, which cannot flip a sign (the point of [5.5]). A model with negative transitions might hold parity to 256: we haven't built one here.
 - **Neither task is language.** Recall and parity have exact answers, which is why we chose them, but they say little about how these models do on text.
-- **Three seeds are few.** The quiz and the Try-it show the ordering holds on six, but the mLSTM's value at 256 tokens ranged from 0.440 to 0.647 across three.
+- **Three seeds are few.** The quiz and the Try-it show the ordering holds on six, but the mLSTM's value at 256 tokens ranged from 0.449 to 0.602 across three.
 - **The RecurrentGemma reading is of weights, not behaviour.** We read one parameter per channel at a neutral gate, without running the model.
 
 ## RecurrentGemma-2B: what did Google's RG-LRU learn?
@@ -2243,7 +2243,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">RecurrentGemma-2B: 18 recurrent layers, 2560 channels each
 median horizon (tokens) by layer: {0: 5.6, 1: 4.6, 3: 6.9, 4: 5.8, 6: 7.6, 7: 6.8, 9: 5.8, 10: 6.3, 12: 6.7, 13: 6.5, 15: 7.1, 16: 6.6, 18: 7.8, 19: 7.8, 21: 9.6, 22: 9.0, 24: 7.0, 25: 6.1}
 share of channels with a horizon over 100 tokens: {0: 0.076, 1: 0.045, 3: 0.045, 4: 0.046, 6: 0.036, 7: 0.037, 9: 0.027, 10: 0.026, 12: 0.024, 13: 0.027, 15: 0.02, 16: 0.024, 18: 0.02, 19: 0.024, 21: 0.02, 22: 0.016, 24: 0.008, 25: 0.014}
-ours, median / longest: {'MQAR (trained here), layer 0': (86.4, 3403.8), 'MQAR (trained here), layer 1': (76.4, 3313.8), 'parity (trained here), layer 0': (81.6, 3819.7), 'parity (trained here), layer 1': (69.3, 3729.8)}</pre>
+ours, median / longest: {'MQAR (trained here), layer 0': (86.4, 3403.8), 'MQAR (trained here), layer 1': (76.4, 3313.8), 'parity (trained here), layer 0': (81.3, 3835.4), 'parity (trained here), layer 1': (69.9, 3738.4)}</pre>
 </details>
 
 <details>

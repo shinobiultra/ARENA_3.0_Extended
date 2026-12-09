@@ -2,6 +2,7 @@
 
 
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -25,6 +26,8 @@ import part7_griffin_xlstm_hyena.utils as utils
 
 MAIN = __name__ == "__main__"
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # with the next line, GPU training gives the same numbers on every run
+t.use_deterministic_algorithms(True, warn_only=True)
 # Parts 1 to 4 are float64 NumPy on the CPU, so small analytic comparisons are exact; Part 5 trains PyTorch models on `device`.
 
 # %%

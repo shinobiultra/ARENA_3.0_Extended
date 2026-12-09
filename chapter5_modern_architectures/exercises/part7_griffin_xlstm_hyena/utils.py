@@ -15,6 +15,7 @@ import numpy as np
 import torch as t
 import torch.nn.functional as F
 from torch import Tensor, nn
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 N_KEYS, N_VALUES = 256, 16
 TRAIN_LENGTHS = (16, 32, 64)
@@ -125,7 +126,8 @@ def local_attention_torch(q: Tensor, k: Tensor, v: Tensor, window: int) -> Tenso
     seq = q.shape[-2]
     pos = t.arange(seq, device=q.device)
     allowed = (pos[None, :] <= pos[:, None]) & (pos[:, None] - pos[None, :] < window)
-    return F.scaled_dot_product_attention(q, k, v, attn_mask=allowed)
+    with sdpa_kernel(SDPBackend.MATH):  # the plain-PyTorch backend: slower than the fused ones, but its backward pass is deterministic
+        return F.scaled_dot_product_attention(q, k, v, attn_mask=allowed)
 
 
 # ---------------------------------------------------------------------------------------------- the mixers
@@ -227,7 +229,8 @@ class AttentionMixer(nn.Module):
         b, seq, d = x.shape
         q, k, v = (a.reshape(b, seq, self.heads, -1).transpose(1, 2) for a in self.qkv(x).chunk(3, -1))
         if self.window is None:
-            out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            with sdpa_kernel(SDPBackend.MATH):
+                out = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         else:
             out = local_attention_torch(q, k, v, self.window)
         return self.out(out.transpose(1, 2).reshape(b, seq, d))
