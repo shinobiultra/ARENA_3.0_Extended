@@ -367,13 +367,17 @@ def plot_signature(circuits: dict[float, Tensor], edge_mask: Tensor, sender_name
         names = [k for k, v in values.items() if not isinstance(v, list)]
         colours = {"full model": "black", "empty circuit": "tab:red", "ACDC": "tab:blue"}
         ax.barh(names, [values[k] for k in names], color=[colours.get(k, "tab:orange") for k in names])
+        for k in names:
+            ax.text(max(values[k], 0) + 0.01, k, f"{values[k]:.2f}", va="center", fontsize=9)
         for k, v in values.items():
             if isinstance(v, list):
                 ax.scatter(v, [k] * len(v), color="gray", alpha=0.6, zorder=3, s=14)
+                ax.text(max(v) + 0.02, k, f"median {np.median(v):.2f}, max {max(v):.2f}", va="center", fontsize=9)
         ax.axvline(1, color="black", ls="--", lw=1)
         ax.axvline(0, color="tab:red", ls="--", lw=1)
         ax.set_title(task, fontsize=9)
         ax.set_xlabel("normalised faithfulness on held-out prompts")
+        ax.set_xlim(-0.02, 1.25)
         ax.invert_yaxis()
     fig.suptitle(title)
     plt.show()

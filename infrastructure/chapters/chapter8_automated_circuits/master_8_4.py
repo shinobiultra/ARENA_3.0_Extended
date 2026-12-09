@@ -227,7 +227,10 @@ position information doesn't flow along any of the edges we're about to define.
 # ! TAGS: [main]
 
 model = utils.load_attn_only_2l(device)
-print(f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, positional embeddings: {model.cfg.positional_embedding_type}")
+print(
+    f"{model.cfg.n_layers} layers, {model.cfg.n_heads} heads per layer, "
+    f"positional embeddings: {model.cfg.positional_embedding_type}"
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -262,8 +265,13 @@ INDUCTION_POS = slice(HALF_LEN + 1, 2 * HALF_LEN)  # positions whose next token 
 clean, corrupt = utils.make_induction_data(model, n_prompts=64, half_len=HALF_LEN, seed=0)
 heldout_clean, heldout_corrupt = utils.make_induction_data(model, n_prompts=64, half_len=HALF_LEN, seed=1)
 
-print("clean:  ", [model.to_string(tok) for tok in clean[0, :8]], "...", [model.to_string(tok) for tok in clean[0, HALF_LEN + 1 : HALF_LEN + 5]])
-print("corrupt:", [model.to_string(tok) for tok in corrupt[0, :8]], "...", [model.to_string(tok) for tok in corrupt[0, HALF_LEN + 1 : HALF_LEN + 5]])
+second_half = slice(HALF_LEN + 1, HALF_LEN + 5)
+def show(tokens: Tensor) -> list[str]:
+    return [model.to_string(tok) for tok in tokens]
+
+
+print("clean:  ", show(clean[0, :8]), "...", show(clean[0, second_half]))
+print("corrupt:", show(corrupt[0, :8]), "...", show(corrupt[0, second_half]))
 print(f"shapes: {tuple(clean.shape)}, induction positions {INDUCTION_POS.start}..{INDUCTION_POS.stop - 1}")
 
 # ! CELL TYPE: markdown
@@ -274,9 +282,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">clean:   ['&lt;|endoftext|&gt;', 'Th', ' sets', 'teen', 'rial', 'astern', ' decrease', 'rate'] ... ['Th', ' sets', 'teen', 'rial']
-corrupt: ['&lt;|endoftext|&gt;', ' sequ', ' absolutely', ' testing', ' \\[[@', ' physical', ' Italy', 'plant'] ... ['under', ' records', 'ification', ' storage']
-shapes: (64, 41), induction positions 21..39</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X1</pre>
 
 </details>
 '''
@@ -315,7 +321,9 @@ We'll index senders and receivers like this:
 
 N_LAYERS, N_HEADS = 2, 12
 SENDER_NAMES = ["embed"] + [f"{layer}.{head}" for layer in range(N_LAYERS) for head in range(N_HEADS)]
-RECEIVER_NAMES = [f"{layer}.{head}<{c}>" for layer in range(N_LAYERS) for c in "qkv" for head in range(N_HEADS)] + ["logits"]
+RECEIVER_NAMES = [
+    f"{layer}.{head}<{c}>" for layer in range(N_LAYERS) for c in "qkv" for head in range(N_HEADS)
+] + ["logits"]
 N_SENDERS, N_RECEIVERS = len(SENDER_NAMES), len(RECEIVER_NAMES)
 LOGITS = N_RECEIVERS - 1
 
@@ -415,14 +423,17 @@ We'll call this on the corrupted prompts, to get the values that cut edges carry
 # ! TAGS: []
 
 @t.no_grad()
-def sender_outputs(model: HookedTransformer, tokens: Int[Tensor, "batch seq"]) -> Float[Tensor, "batch seq sender d_model"]:
+def sender_outputs(
+    model: HookedTransformer, tokens: Int[Tensor, "batch seq"]
+) -> Float[Tensor, "batch seq sender d_model"]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
     names = ["hook_embed"] + [f"blocks.{layer}.attn.hook_result" for layer in range(N_LAYERS)]
     _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
-    return t.cat([cache["hook_embed"][:, :, None]] + [cache[f"blocks.{layer}.attn.hook_result"] for layer in range(N_LAYERS)], dim=2)
+    heads = [cache[f"blocks.{layer}.attn.hook_result"] for layer in range(N_LAYERS)]
+    return t.cat([cache["hook_embed"][:, :, None]] + heads, dim=2)
     # END SOLUTION
 
 
@@ -715,7 +726,8 @@ def make_metric(
 def kl_to_full(model: HookedTransformer, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
     """Score: KL divergence from the full model's next-token distribution, at the induction positions."""
     pos = induction_positions(clean_tokens)
-    full_logprobs = t.cat([model(clean_tokens[i : i + 16])[:, pos].log_softmax(-1) for i in range(0, len(clean_tokens), 16)])
+    batches = range(0, len(clean_tokens), 16)
+    full_logprobs = t.cat([model(clean_tokens[i : i + 16])[:, pos].log_softmax(-1) for i in batches])
     return lambda logits: kl_divergence(logits[:, pos], full_logprobs).item()
 
 
@@ -749,15 +761,17 @@ circuit_logprob = induction_metric((heldout_clean, heldout_corrupt))
 EMPTY = t.zeros_like(EDGE_MASK)
 
 with t.inference_mode():
-    # Checked semantics: with every edge in the circuit the callback IS the model on the clean prompts, and with none it is
-    # the model on the corrupted prompts (every edge carries its corrupted value).
+    # Checked semantics: with every edge in the circuit the callback IS the model on the clean prompts, and with
+    # none it is the model on the corrupted prompts (every edge carries its corrupted value).
     probe = lambda logits: logits[:, INDUCTION_POS].mean().item()
     probe_metric = make_metric(model, clean[:8], corrupt[:8], probe)
     assert abs(probe_metric(EDGE_MASK) - probe(model(clean[:8]))) < 1e-3 * (1 + abs(probe(model(clean[:8]))))
     assert abs(probe_metric(EMPTY) - probe(model(corrupt[:8]))) < 1e-3 * (1 + abs(probe(model(corrupt[:8]))))
-    print(f"Full model:    KL = {abs(circuit_kl(EDGE_MASK)):.3f}, induction log prob = {circuit_logprob(EDGE_MASK):.2f}")
+    full_kl, full_lp = abs(circuit_kl(EDGE_MASK)), circuit_logprob(EDGE_MASK)
+    print(f"Full model:    KL = {full_kl:.3f}, induction log prob = {full_lp:.2f}")
     print(f"Empty circuit: KL = {circuit_kl(EMPTY):.3f}, induction log prob = {circuit_logprob(EMPTY):.2f}")
-    lp_first = model(heldout_clean)[:, 1:HALF_LEN].log_softmax(-1).gather(-1, heldout_clean[:, 2 : HALF_LEN + 1, None]).mean().item()
+    first_half_targets = heldout_clean[:, 2 : HALF_LEN + 1, None]
+    lp_first = model(heldout_clean)[:, 1:HALF_LEN].log_softmax(-1).gather(-1, first_half_targets).mean().item()
     print(f"(For comparison, the full model's log prob on the unpredictable first half: {lp_first:.2f})")
 
 # ! CELL TYPE: markdown
@@ -768,7 +782,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_METRIC_ENDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X2</pre>
 
 </details>
 
@@ -850,7 +864,9 @@ Loop over `edge_mask.nonzero().tolist()`, which gives the `(sender, receiver)` p
 # ! TAGS: [main]
 
 single_kl = single_edge_effects(circuit_kl, EDGE_MASK)
-utils.plot_edge_heatmap(single_kl, EDGE_MASK, SENDER_NAMES, RECEIVER_NAMES, "KL divergence from the full model when one edge is cut")
+utils.plot_edge_heatmap(
+    single_kl, EDGE_MASK, SENDER_NAMES, RECEIVER_NAMES, "KL divergence from the full model when one edge is cut"
+)
 
 top = single_kl.flatten().topk(12)
 print("Edges with the largest single-edge effect:")
@@ -875,20 +891,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Edges with the largest single-edge effect:
-   embed -&gt; 0.7&lt;v&gt;   KL = 3.387
-    1.10 -&gt; logits   KL = 1.457
-     0.7 -&gt; 1.10&lt;k&gt;  KL = 1.344
-   embed -&gt; 1.10&lt;v&gt;  KL = 1.301
-   embed -&gt; 1.10&lt;q&gt;  KL = 1.194
-     1.4 -&gt; logits   KL = 1.144
-     0.7 -&gt; 1.4&lt;k&gt;   KL = 1.044
-   embed -&gt; 1.4&lt;v&gt;   KL = 1.009
-   embed -&gt; 1.4&lt;q&gt;   KL = 0.994
-   embed -&gt; 0.4&lt;v&gt;   KL = 0.894
-   embed -&gt; 0.11&lt;v&gt;  KL = 0.796
-   embed -&gt; logits   KL = 0.484
-Edges with KL &lt; 0.01: 409 of 529</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X3</pre>
 
 </details>
 
@@ -971,9 +974,16 @@ latest to earliest.
 # ! TAGS: []
 
 # Receivers from the output backwards: logits, then layer-1 heads, then layer-0 heads (q, k, v of each head together)
-RECEIVER_ORDER = [LOGITS] + [head_receiver(layer, c, head) for layer in reversed(range(N_LAYERS)) for head in reversed(range(N_HEADS)) for c in "qkv"]
+RECEIVER_ORDER = [LOGITS] + [
+    head_receiver(layer, c, head)
+    for layer in reversed(range(N_LAYERS))
+    for head in reversed(range(N_HEADS))
+    for c in "qkv"
+]
 # The node (sender) that each receiver belongs to: a head's q, k and v belong to that head; the logits to nobody
-RECEIVER_OWNER = [head_sender(layer, head) for layer in range(N_LAYERS) for c in "qkv" for head in range(N_HEADS)] + [None]
+RECEIVER_OWNER = [
+    head_sender(layer, head) for layer in range(N_LAYERS) for c in "qkv" for head in range(N_HEADS)
+] + [None]
 
 assert sorted(RECEIVER_ORDER) == list(range(N_RECEIVERS))
 print([RECEIVER_NAMES[v] for v in RECEIVER_ORDER[:7]], "...")
@@ -1090,7 +1100,10 @@ for u, v in circuit.nonzero().tolist():
     print(f"  {SENDER_NAMES[u]:>6} -> {RECEIVER_NAMES[v]}")
 
 ROLES_FROM_1_2 = {"0.7": "prev token", "1.4": "induction", "1.10": "induction"}
-utils.draw_2l_circuit(circuit, SENDER_NAMES, RECEIVER_NAMES, f"The circuit ACDC finds for induction (τ = 0.3, {int(circuit.sum())} edges)", highlight=ROLES_FROM_1_2)
+utils.draw_2l_circuit(
+    circuit, SENDER_NAMES, RECEIVER_NAMES,
+    f"The circuit ACDC finds for induction (τ = 0.3, {int(circuit.sum())} edges)", highlight=ROLES_FROM_1_2,
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1108,25 +1121,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC tested 109 of 529 edges in 4.6s and kept 16
-KL = 3.311, held-out induction log prob = -8.66
-
-   embed -&gt; 0.4&lt;v&gt;
-   embed -&gt; 0.7&lt;v&gt;
-   embed -&gt; 1.4&lt;q&gt;
-   embed -&gt; 1.10&lt;q&gt;
-   embed -&gt; 1.4&lt;v&gt;
-   embed -&gt; 1.10&lt;v&gt;
-   embed -&gt; logits
-     0.4 -&gt; 1.4&lt;q&gt;
-     0.4 -&gt; 1.10&lt;q&gt;
-     0.4 -&gt; 1.4&lt;k&gt;
-     0.4 -&gt; 1.10&lt;k&gt;
-     0.7 -&gt; 1.4&lt;q&gt;
-     0.7 -&gt; 1.4&lt;k&gt;
-     0.7 -&gt; 1.10&lt;k&gt;
-     1.4 -&gt; logits
-    1.10 -&gt; logits</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X4</pre>
 
 </details>
 
@@ -1200,7 +1195,10 @@ def attention_by_offset(
     pattern = cache[f"blocks.{layer}.attn.hook_pattern"]  # (batch, head, query, key)
     # The diagonal at offset -d starts at query d. If d exceeds start_pos, keep the whole diagonal.
     return t.stack(
-        [pattern.diagonal(offset=-d, dim1=-2, dim2=-1)[..., max(0, start_pos - d) :].mean(dim=(0, -1)) for d in range(max_offset + 1)],
+        [
+            pattern.diagonal(offset=-d, dim1=-2, dim2=-1)[..., max(0, start_pos - d) :].mean(dim=(0, -1))
+            for d in range(max_offset + 1)
+        ],
         dim=-1,
     )
     # END SOLUTION
@@ -1240,14 +1238,16 @@ ax.set_yticks(range(N_HEADS), [f"0.{h}" for h in range(N_HEADS)])
 for h in range(N_HEADS):
     for d in range(7):
         if by_offset[h, d] > 0.15:
-            ax.text(d, h, f"{by_offset[h, d]:.2f}", ha="center", va="center", fontsize=7, color="white" if by_offset[h, d] > 0.5 else "black")
+            colour = "white" if by_offset[h, d] > 0.5 else "black"
+            ax.text(d, h, f"{by_offset[h, d]:.2f}", ha="center", va="center", fontsize=7, color=colour)
 ax.set_xlabel("how many positions back the attended token is (0 = the current token)")
 ax.set_title("Layer-0 heads: mean attention by relative position (clean prompts)")
 fig.colorbar(im, ax=ax, label="mean attention", fraction=0.04)
 plt.tight_layout()
 plt.show()
 for h in [7, 4, 9]:
-    print(f"0.{h}: " + ", ".join(f"{label} {v:.2f}" for label, v in zip(["self"] + [f"{d} back" for d in range(1, 7)], by_offset[h].tolist())))
+    labels = ["self"] + [f"{d} back" for d in range(1, 7)]
+    print(f"0.{h}: " + ", ".join(f"{label} {v:.2f}" for label, v in zip(labels, by_offset[h].tolist())))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1265,9 +1265,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">0.7: self 0.00, 1 back 0.99, 2 back 0.00, 3 back 0.00, 4 back 0.00, 5 back 0.00, 6 back 0.00
-0.4: self 0.08, 1 back 0.21, 2 back 0.31, 3 back 0.17, 4 back 0.07, 5 back 0.02, 6 back 0.01
-0.9: self 0.49, 1 back 0.28, 2 back 0.10, 3 back 0.03, 4 back 0.01, 5 back 0.01, 6 back 0.00</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X5</pre>
 
 </details>
 
@@ -1386,23 +1384,33 @@ THRESHOLDS = [1.0, 0.3, 0.1, 0.03, 0.01, 0.003]
 sweep = {}
 for tau in tqdm(THRESHOLDS, desc="thresholds"):
     found, n_tested = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=tau)
-    sweep[tau] = {"circuit": found, "edges": int(found.sum()), "tested": n_tested, "kl": circuit_kl(found), "logprob": circuit_logprob(found)}
+    sweep[tau] = {
+        "circuit": found, "edges": int(found.sum()), "tested": n_tested,
+        "kl": circuit_kl(found), "logprob": circuit_logprob(found),
+    }
 
 generator = t.Generator().manual_seed(0)
 sizes = [sweep[tau]["edges"] for tau in THRESHOLDS]
 single_kls = [circuit_kl(top_k_circuit(single_kl, EDGE_MASK, k)) for k in sizes]
 random_kls = [[circuit_kl(random_circuit(EDGE_MASK, k, generator)) for _ in range(20)] for k in sizes]
 
-print(f"{'tau':>6} {'edges':>6} {'tested':>7} {'KL (ACDC)':>10} {'KL (single-edge top-k)':>23} {'KL (random, median)':>20}")
+print(f"{'tau':>6} {'edges':>6} {'tested':>7} {'KL (ACDC)':>10} {'KL (single-edge top-k)':>23} "
+      f"{'KL (random, median)':>20}")
 for tau, s_kl, r_kls in zip(THRESHOLDS, single_kls, random_kls):
     row = sweep[tau]
     print(f"{tau:>6} {row['edges']:>6} {row['tested']:>7} {row['kl']:>10.3f} {s_kl:>23.3f} {np.median(r_kls):>20.3f}")
 
 utils.plot_size_vs_metric(
-    {"ACDC (one point per threshold)": (sizes, [sweep[tau]["kl"] for tau in THRESHOLDS]), "top-k by single-edge effect": (sizes, single_kls)},
+    {
+        "ACDC (one point per threshold)": (sizes, [sweep[tau]["kl"] for tau in THRESHOLDS]),
+        "top-k by single-edge effect": (sizes, single_kls),
+    },
     title="How far is the circuit from the full model? (lower is better)",
     ylabel="KL divergence from the full model",
-    random_band=(sizes, [np.percentile(r, 5) for r in random_kls], [np.median(r) for r in random_kls], [np.percentile(r, 95) for r in random_kls]),
+    random_band=(
+        sizes, [np.percentile(r, 5) for r in random_kls], [np.median(r) for r in random_kls],
+        [np.percentile(r, 95) for r in random_kls],
+    ),
     reference={"empty circuit": circuit_kl(EMPTY)},
 )
 
@@ -1422,13 +1430,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   tau  edges  tested  KL (ACDC)  KL (single-edge top-k)  KL (random, median)
-   1.0      3     103      5.005                   6.248                6.211
-   0.3     16     109      3.311                   4.112                6.211
-   0.1     33     424      2.229                   3.194                6.211
-  0.03     60     511      1.162                   1.629                6.174
-  0.01     97     517      0.690                   0.866                6.129
- 0.003    207     526      0.307                   0.329                5.629</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X6</pre>
 
 </details>
 
@@ -1542,9 +1544,9 @@ Shift by the empty circuit's value, then scale so that the full model lands on 1
 # ! TAGS: []
 
 def normalised(metric: Callable[[Tensor], float], edge_mask: Tensor) -> Callable[[Tensor], float]:
-    """Turns a metric callback into a faithfulness callback, checking both ends: the full model is 1, the empty circuit 0."""
+    """Turns a metric callback into a faithfulness callback, checking both ends: full model 1, empty circuit 0."""
     full, empty = metric(edge_mask), metric(t.zeros_like(edge_mask))
-    assert abs(full - empty) > 1e-6, "the full model and the empty circuit score the same, so there is nothing to normalise"
+    assert abs(full - empty) > 1e-6, "the full model and the empty circuit score the same: nothing to normalise"
 
     def circuit_faithfulness(circuit: Tensor) -> float:
         return faithfulness(metric(circuit), full, empty)
@@ -1579,7 +1581,10 @@ utils.plot_size_vs_metric(
     {"ACDC": (sizes, acdc_faith), "top-k by single-edge effect": (sizes, single_faith)},
     title="Faithfulness on held-out prompts (induction log prob)",
     ylabel="normalised faithfulness",
-    random_band=(sizes, [np.percentile(r, 5) for r in random_faith], [np.median(r) for r in random_faith], [np.percentile(r, 95) for r in random_faith]),
+    random_band=(
+        sizes, [np.percentile(r, 5) for r in random_faith], [np.median(r) for r in random_faith],
+        [np.percentile(r, 95) for r in random_faith],
+    ),
     reference={"full model": 1.0, "empty circuit": 0.0},
 )
 
@@ -1599,13 +1604,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> edges    ACDC  single-edge top-k   random (median, 95th pct)
-     3    0.05              -0.00           0.00, 0.00
-    16    0.47               0.26           0.00, 0.03
-    33    0.69               0.38           0.00, 0.05
-    60    0.86               0.71           0.00, 0.05
-    97    0.93               0.88           0.00, 0.05
-   207    0.96               0.94           0.04, 0.08</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X7</pre>
 
 </details>
 
@@ -1663,7 +1662,12 @@ compute the faithfulness of the circuit without $K$, and of the full model witho
 # ! TAGS: []
 
 def completeness_scores(
-    circuit: Tensor, edge_mask: Tensor, faith_fn: Callable[[Tensor], float], n_subsets: int, frac: float, generator: t.Generator
+    circuit: Tensor,
+    edge_mask: Tensor,
+    faith_fn: Callable[[Tensor], float],
+    n_subsets: int,
+    frac: float,
+    generator: t.Generator,
 ) -> tuple[Float[Tensor, " n"], Float[Tensor, " n"]]:
     # EXERCISE
     # raise NotImplementedError()
@@ -1706,14 +1710,24 @@ Draw the knock-out set as `circuit & (t.rand(circuit.shape, generator=generator)
 TAU = 0.1
 chosen = sweep[TAU]["circuit"]
 generator = t.Generator().manual_seed(2)
-c_scores, m_scores = completeness_scores(chosen, EDGE_MASK, circuit_faithfulness, n_subsets=50, frac=0.25, generator=generator)
+c_scores, m_scores = completeness_scores(
+    chosen, EDGE_MASK, circuit_faithfulness, n_subsets=50, frac=0.25, generator=generator
+)
 rand = random_circuit(EDGE_MASK, int(chosen.sum()), generator)
-rc_scores, rm_scores = completeness_scores(rand, EDGE_MASK, circuit_faithfulness, n_subsets=50, frac=0.25, generator=generator)
+rc_scores, rm_scores = completeness_scores(
+    rand, EDGE_MASK, circuit_faithfulness, n_subsets=50, frac=0.25, generator=generator
+)
 
 gap = (m_scores - c_scores)
-print(f"ACDC circuit (τ = {TAU}, {int(chosen.sum())} edges): mean F(M\\K) - F(C\\K) = {gap.mean():+.3f}, largest gap = {gap.max():+.3f}")
+print(
+    f"ACDC circuit (τ = {TAU}, {int(chosen.sum())} edges): mean F(M\\K) - F(C\\K) = {gap.mean():+.3f}, "
+    f"largest gap = {gap.max():+.3f}"
+)
 print(f"Random circuit of the same size:   mean F(M\\K) - F(C\\K) = {(rm_scores - rc_scores).mean():+.3f}")
-utils.plot_completeness(c_scores, m_scores, (rc_scores, rm_scores), f"Completeness test: knock out a random quarter of the circuit (τ = {TAU})")
+utils.plot_completeness(
+    c_scores, m_scores, (rc_scores, rm_scores),
+    f"Completeness test: knock out a random quarter of the circuit (τ = {TAU})",
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1731,8 +1745,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC circuit (τ = 0.1, 33 edges): mean F(M\K) - F(C\K) = +0.110, largest gap = +0.364
-Random circuit of the same size:   mean F(M\K) - F(C\K) = +0.867</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X8</pre>
 
 </details>
 
@@ -1829,7 +1842,10 @@ Compute `faith_fn(circuit)` once. Then loop over `circuit.nonzero().tolist()`, c
 
 drops = {f"ACDC, τ = {tau}": edge_drops(sweep[tau]["circuit"], circuit_faithfulness) for tau in [0.3, 0.1, 0.03]}
 for name, d in drops.items():
-    print(f"{name:<14}: {len(d):>3} edges, {int((d < 0.01).sum()):>3} with drop < 0.01, smallest drop {d.min():+.3f}, largest {d.max():+.3f}")
+    print(
+        f"{name:<14}: {len(d):>3} edges, {int((d < 0.01).sum()):>3} with drop < 0.01, "
+        f"smallest drop {d.min():+.3f}, largest {d.max():+.3f}"
+    )
 utils.plot_minimality(drops, "Minimality: how much does each edge matter, given the rest of its circuit?")
 
 # ! CELL TYPE: markdown
@@ -1848,9 +1864,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC, τ = 0.3 :  16 edges,   0 with drop &lt; 0.01, smallest drop +0.046, largest +0.414
-ACDC, τ = 0.1 :  33 edges,  10 with drop &lt; 0.01, smallest drop -0.001, largest +0.632
-ACDC, τ = 0.03:  60 edges,  31 with drop &lt; 0.01, smallest drop -0.014, largest +0.806</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X9</pre>
 
 </details>
 
@@ -1957,9 +1971,9 @@ for name, dataset in ood_sets.items():
     random_f = [ood_faithfulness(c, dataset, induction_metric, EDGE_MASK) for c in random_circuits]
     rows.append({
         "prompts": name,
-        "ACDC (16 edges)": ood_faithfulness(acdc_circuit, dataset, induction_metric, EDGE_MASK),
-        "random 16 edges, median": np.median(random_f),
-        "random, max": max(random_f),
+        "ACDC": ood_faithfulness(acdc_circuit, dataset, induction_metric, EDGE_MASK),
+        "random median": np.median(random_f),
+        "random max": max(random_f),
     })
 display(pd.DataFrame(rows).set_index("prompts").round(2))
 
@@ -1971,7 +1985,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OOD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X10</pre>
 
 </details>
 
@@ -2082,7 +2096,11 @@ random_roc = [roc_point(top_k_circuit(random_scores, EDGE_MASK, k), REFERENCE, E
 for tau, (fpr, tpr) in zip(THRESHOLDS, acdc_roc):
     print(f"ACDC τ = {tau:<6} edges = {sweep[tau]['edges']:>3}  TPR = {tpr:.2f}  FPR = {fpr:.3f}")
 utils.plot_roc(
-    {"ACDC (thresholds)": tuple(zip(*acdc_roc)), "single-edge ranking": tuple(zip(*single_roc)), "random ranking": tuple(zip(*random_roc))},
+    {
+        "ACDC (thresholds)": tuple(zip(*acdc_roc)),
+        "single-edge ranking": tuple(zip(*single_roc)),
+        "random ranking": tuple(zip(*random_roc)),
+    },
     "Recovering the [1.2] induction circuit",
 )
 
@@ -2102,12 +2120,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC τ = 1.0    edges =   3  TPR = 0.30  FPR = 0.000
-ACDC τ = 0.3    edges =  16  TPR = 1.00  FPR = 0.012
-ACDC τ = 0.1    edges =  33  TPR = 1.00  FPR = 0.044
-ACDC τ = 0.03   edges =  60  TPR = 1.00  FPR = 0.096
-ACDC τ = 0.01   edges =  97  TPR = 1.00  FPR = 0.168
-ACDC τ = 0.003  edges = 207  TPR = 1.00  FPR = 0.380</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X11</pre>
 
 </details>
 
@@ -2160,8 +2173,12 @@ circuit_kl_repeat = make_metric(model, clean, corrupt_repeat, kl_to_full(model, 
 
 play_circuit, play_tested = acdc(circuit_kl_repeat, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
 print(f"{int(play_circuit.sum())} edges (tested {play_tested}); KL = {circuit_kl_repeat(play_circuit):.3f}")
-print("In this circuit but not the original:", [f"{SENDER_NAMES[u]}->{RECEIVER_NAMES[v]}" for u, v in (play_circuit & ~circuit).nonzero().tolist()])
-print("In the original but not this one:   ", [f"{SENDER_NAMES[u]}->{RECEIVER_NAMES[v]}" for u, v in (circuit & ~play_circuit).nonzero().tolist()])
+def edge_names(mask: Tensor) -> list[str]:
+    return [f"{SENDER_NAMES[u]}->{RECEIVER_NAMES[v]}" for u, v in mask.nonzero().tolist()]
+
+
+print("In this circuit but not the original:", edge_names(play_circuit & ~circuit))
+print("In the original but not this one:   ", edge_names(circuit & ~play_circuit))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2171,9 +2188,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">13 edges (tested 148); KL = 2.648
-In this circuit but not the original: ['1.5-&gt;logits']
-In the original but not this one:    ['embed-&gt;0.4&lt;v&gt;', '0.4-&gt;1.4&lt;k&gt;', '0.4-&gt;1.10&lt;k&gt;', '0.7-&gt;1.4&lt;q&gt;']</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X12</pre>
 
 </details>
 
@@ -2267,8 +2282,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The revolution lasted from the year 1455 to the year 14 | The revolution lasted from the year 1401 to the year 14
-157 senders, 445 receivers, 32,491 edges</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X13</pre>
 
 </details>
 '''
@@ -2362,7 +2376,10 @@ Now the metric, built the way we built it for the two-layer model: a callback th
 def make_gpt2_metric(
     clean_tokens: Tensor, corrupt_tokens: Tensor, score: Callable[[Tensor], float]
 ) -> Callable[[Tensor], float]:
-    """The same callback as `make_metric`, for GPT-2: edges outside the circuit carry their corrupted values, `score` reads the final-position logits."""
+    """
+    The same callback as `make_metric`, for GPT-2: edges outside the circuit carry their corrupted values, and
+    `score` reads the final-position logits.
+    """
     corrupt_out = gpt2_graph.sender_activations(gpt2, corrupt_tokens)
 
     @t.inference_mode()
@@ -2378,7 +2395,10 @@ gpt2_kl = make_gpt2_metric(
     gt.clean_tokens, gt.corrupt_tokens, lambda logits: kl_divergence(logits[:, None], gt_full_logprobs).item()
 )
 
-print(f"KL of the full model: {abs(gpt2_kl(GPT2_EDGES)):.4f}, of the empty circuit: {gpt2_kl(t.zeros_like(GPT2_EDGES)):.3f}")
+print(
+    f"KL of the full model: {abs(gpt2_kl(GPT2_EDGES)):.4f}, "
+    f"of the empty circuit: {gpt2_kl(t.zeros_like(GPT2_EDGES)):.3f}"
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2388,7 +2408,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">KL of the full model: 0.0000, of the empty circuit: 2.066</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X14</pre>
 
 </details>
 
@@ -2401,8 +2421,13 @@ progress bar counts receivers, most of which are skipped instantly).
 # ! TAGS: [main]
 
 t0 = time.time()
-gt_circuit, gt_tested = acdc(gpt2_kl, GPT2_EDGES, gpt2_receiver_order(), gpt2_receiver_owner(), threshold=0.01, verbose=True)
-print(f"ACDC tested {gt_tested:,} of {int(GPT2_EDGES.sum()):,} edges in {(time.time() - t0) / 60:.1f} min, and kept {int(gt_circuit.sum())}")
+gt_circuit, gt_tested = acdc(
+    gpt2_kl, GPT2_EDGES, gpt2_receiver_order(), gpt2_receiver_owner(), threshold=0.01, verbose=True
+)
+print(
+    f"ACDC tested {gt_tested:,} of {int(GPT2_EDGES.sum()):,} edges in {(time.time() - t0) / 60:.1f} min, "
+    f"and kept {int(gt_circuit.sum())}"
+)
 print(f"KL = {gpt2_kl(gt_circuit):.3f}")
 
 gt_nodes = [gpt2_graph.SENDER_NAMES[u] for u in gt_circuit.any(dim=1).nonzero().flatten().tolist()]
@@ -2416,9 +2441,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC tested 3,203 of 32,491 edges in 9.5 min, and kept 65
-KL = 0.202
-Nodes with an edge in the circuit: ['input', 'a0.1', 'a0.5', 'm0', 'm1', 'm2', 'm3', 'a5.1', 'a5.5', 'm5', 'a6.9', 'a7.10', 'a8.8', 'a8.11', 'm8', 'a9.1', 'm9', 'a10.7', 'm10', 'm11']</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X15</pre>
 
 </details>
 '''
@@ -2523,12 +2546,15 @@ gt_random = [faithfulness(gt_metric(random_circuit(GPT2_EDGES, n_gt, generator))
 gt_results = {
     f"ACDC ({n_gt} edges)": faithfulness(gt_metric(gt_circuit), GT_FULL, GT_EMPTY),
     f"Hanna et al. nodes ({int(hanna_circuit.sum())} edges)": faithfulness(gt_metric(hanna_circuit), GT_FULL, GT_EMPTY),
-    f"Hanna et al. nodes + MLP0 ({int(hanna_m0_circuit.sum())} edges)": faithfulness(gt_metric(hanna_m0_circuit), GT_FULL, GT_EMPTY),
+    f"Hanna et al. nodes + MLP0 ({int(hanna_m0_circuit.sum())} edges)": faithfulness(
+        gt_metric(hanna_m0_circuit), GT_FULL, GT_EMPTY
+    ),
 }
 print(f"Probability difference: full model {GT_FULL:.3f}, empty circuit {GT_EMPTY:.3f}")
 for name, f in gt_results.items():
     print(f"  {name:<38} faithfulness {f:.2f}")
-print(f"  {'random circuits (' + str(n_gt) + ' edges)':<38} faithfulness median {np.median(gt_random):.2f}, max {max(gt_random):.2f}")
+label = f"random circuits ({n_gt} edges)"
+print(f"  {label:<38} faithfulness median {np.median(gt_random):.2f}, max {max(gt_random):.2f}")
 
 fig, ax = plt.subplots(figsize=(8, 3.6))
 ax.barh(list(gt_results), list(gt_results.values()), color=["tab:blue", "tab:orange", "tab:green"])
@@ -2557,11 +2583,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Probability difference: full model 0.838, empty circuit -0.559
-  ACDC (65 edges)                        faithfulness 0.78
-  Hanna et al. nodes (156 edges)         faithfulness 0.00
-  Hanna et al. nodes + MLP0 (186 edges)  faithfulness 0.69
-  random circuits (65 edges)             faithfulness median 0.00, max 0.00</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X16</pre>
 
 </details>
 
@@ -2606,7 +2628,9 @@ For the two-layer model the one-shot ranking is the single-edge KL effects from 
 gt_eap = gpt2_graph.eap_scores(gpt2, gt).cpu()
 gt_topk = top_k_circuit(gt_eap.abs(), GPT2_EDGES, n_gt)
 generator = t.Generator().manual_seed(6)
-gt_random20 = [faithfulness(gt_metric(random_circuit(GPT2_EDGES, n_gt, generator)), GT_FULL, GT_EMPTY) for _ in range(20)]
+gt_random20 = [
+    faithfulness(gt_metric(random_circuit(GPT2_EDGES, n_gt, generator)), GT_FULL, GT_EMPTY) for _ in range(20)
+]
 gt_signature = {
     "full model": 1.0,
     "empty circuit": 0.0,
@@ -2629,11 +2653,15 @@ ind_signature = {
 for task, values in [(f"Induction ({n_ind} edges)", ind_signature), (f"Greater-than ({n_gt} edges)", gt_signature)]:
     print(task)
     for name, v in values.items():
-        print(f"  {name:<28} " + (f"median {np.median(v):.2f}, max {max(v):.2f}" if isinstance(v, list) else f"{v:.2f}"))
+        shown = f"median {np.median(v):.2f}, max {max(v):.2f}" if isinstance(v, list) else f"{v:.2f}"
+        print(f"  {name:<28} {shown}")
 
 utils.plot_signature(
     {tau: sweep[tau]["circuit"] for tau in [1.0, 0.3, 0.1, 0.01]}, EDGE_MASK, SENDER_NAMES, RECEIVER_NAMES,
-    {f"Induction, two-layer model ({n_ind} edges)": ind_signature, f"Greater-than, GPT-2 Small ({n_gt} edges)": gt_signature},
+    {
+        f"Induction, two-layer model ({n_ind} edges)": ind_signature,
+        f"Greater-than, GPT-2 Small ({n_gt} edges)": gt_signature,
+    },
     "What ACDC keeps, and what it's worth",
 )
 
@@ -2653,7 +2681,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X17</pre>
 
 </details>
 
@@ -2714,14 +2742,14 @@ r'''
 
 ```diff
 - circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
-+ circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=Q1_TAU)
++ circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=3.0)
 ```
 
 **Question.** How many edges does the circuit keep?
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q1_TABLE
+| below 1 | 1 to 2 | 3 to 7 | 8 to 19 | 20 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2744,7 +2772,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q2_TABLE
+| below 10 | 10 to 14 | 15 to 24 | 25 to 39 | 40 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2767,7 +2795,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q3_TABLE
+| below 8 | 8 to 10 | 11 to 13 | 14 to 15 | 16 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2790,7 +2818,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q4_TABLE
+| below 0.15 | 0.15 to 0.3 | 0.3 to 0.4 | 0.4 to 0.5 | 0.5 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -2835,10 +2863,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 quiz = Quiz(
     {
         "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=2),
-        "Q5": Ranking("A < B < C"),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("d", points=2),
+        "Q5": Ranking("C < B < A"),
     }
 )
 quiz.score(my_answers)
@@ -2851,31 +2879,31 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-Q1_REVEAL
+TBD1
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-Q2_REVEAL
+TBD2
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-Q3_REVEAL
+TBD3
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-Q4_REVEAL
+TBD4
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-Q5_REVEAL
+TBD5
 </details>
 '''
 
@@ -2891,10 +2919,10 @@ The cell below runs every quiz question and checks the written key against the r
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES_Q1 = Q1_EDGES
-EDGES_Q2 = Q2_EDGES
-EDGES_Q3 = Q3_EDGES
-EDGES_Q4 = Q4_EDGES
+EDGES_Q1 = [1, 3, 8, 20]
+EDGES_Q2 = [10, 15, 25, 40]
+EDGES_Q3 = [8, 11, 14, 16]
+EDGES_Q4 = [0.15, 0.3, 0.4, 0.5]
 
 
 def interval(value: float, edges: list[float]) -> str:
@@ -2903,7 +2931,7 @@ def interval(value: float, edges: list[float]) -> str:
 
 
 # Q1 and Q2: other thresholds
-q1_circuit, _ = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=Q1_TAU)
+q1_circuit, _ = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=3.0)
 q2_circuit, _ = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.2)
 q1, q2 = int(q1_circuit.sum()), int(q2_circuit.sum())
 
@@ -2913,7 +2941,8 @@ q3_circuit, _ = acdc(metric_8, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, thresh
 q3 = int((q3_circuit & sweep[0.3]["circuit"]).sum())
 
 # Q4: 80-token repeats
-q4 = ood_faithfulness(sweep[0.3]["circuit"], utils.make_induction_data(model, 64, 4 * HALF_LEN, seed=3), induction_metric, EDGE_MASK)
+repeats_80 = utils.make_induction_data(model, 64, 4 * HALF_LEN, seed=3)
+q4 = ood_faithfulness(sweep[0.3]["circuit"], repeats_80, induction_metric, EDGE_MASK)
 
 # Q5: three greater-than circuits (from the signature figure and the Part 4 results)
 q5_values = {
@@ -2923,7 +2952,7 @@ q5_values = {
 }
 q5 = Ranking.from_values(q5_values, eps=0.05)
 
-print(f"Q1: tau = Q1_TAU keeps {q1} edges   Q2: tau = 0.2 keeps {q2} edges")
+print(f"Q1: tau = 3.0 keeps {q1} edges   Q2: tau = 0.2 keeps {q2} edges")
 print(f"Q3: {q3} of the 16 edges survive with 8 prompts ({int(q3_circuit.sum())} edges in the new circuit)")
 print(f"Q4: faithfulness on 80-token repeats {q4:.3f}")
 print("Q5:", {k: round(v, 3) for k, v in q5_values.items()}, "->", q5.key_text)
@@ -2935,10 +2964,12 @@ assert q5.key_text == quiz.questions["Q5"].key_text
 print("The written key matches these runs.")
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
-axes[0].barh(["Q1: edges at tau = Q1_TAU", "Q2: edges at tau = 0.2", "Q3: edges kept from the 16"], [q1, q2, q3], color="#2a6f97")
+edge_labels = ["Q1: edges at tau = 3.0", "Q2: edges at tau = 0.2", "Q3: edges kept from the 16"]
+axes[0].barh(edge_labels, [q1, q2, q3], color="#2a6f97")
 axes[0].set(title="Edge counts")
 axes[0].invert_yaxis()
-axes[1].barh(["Q4: 80-token repeats", "Q5: A (ACDC)", "Q5: B (Hanna + MLP0)", "Q5: C (top-65 EAP)"], [q4, *q5_values.values()], color="#d18f00")
+faith_labels = ["Q4: 80-token repeats", "Q5: A (ACDC)", "Q5: B (Hanna + MLP0)", "Q5: C (top-65 EAP)"]
+axes[1].barh(faith_labels, [q4, *q5_values.values()], color="#d18f00")
 axes[1].set(xlim=(0, 1), title="Faithfulness")
 axes[1].invert_yaxis()
 plt.show()
