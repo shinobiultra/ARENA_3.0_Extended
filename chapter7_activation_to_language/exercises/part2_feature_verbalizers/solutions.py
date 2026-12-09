@@ -30,6 +30,10 @@ if str(exercises_dir) not in sys.path:
 import part2_feature_verbalizers.tests as tests
 import part2_feature_verbalizers.utils as utils
 
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
 pd.set_option("display.max_colwidth", 120)
 pd.set_option("display.width", 250)
 
@@ -43,11 +47,8 @@ LAYER = 7
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
-    model.requires_grad_(False)
-    
-    sae = SAE.from_pretrained("gpt2-small-res-jb", HOOK, device=str(device))
-    sae.requires_grad_(False)
+    model = utils.load_gpt2(device)  # GPT-2 Small at a pinned Hugging Face revision (utils.GPT2_REVISION)
+    sae = utils.load_sae(HOOK, device)  # the gpt2-small-res-jb SAE at a pinned revision (utils.SAE_REVISION)
     
     print(f"SAE: {sae.cfg.d_in} -> {sae.cfg.d_sae} latents, hook = {sae.cfg.metadata.hook_name}")
 
@@ -67,7 +68,7 @@ def sae_latent_acts(resid: Float[Tensor, "... d_model"], sae: SAE, latents: list
 
 
 if MAIN:
-    tests.test_sae_latent_acts(sae_latent_acts, sae)
+    tests.test_sae_latent_acts(sae_latent_acts, sae)  # checks it against SAELens's own sae.encode
 
 # %%
 
@@ -231,7 +232,8 @@ if MAIN:
 
 if MAIN:
     EXPLAINER_NAME = "Qwen/Qwen3-1.7B"
-    explainer_tok, explainer = utils.load_explainer(EXPLAINER_NAME, device)
+    EXPLAINER_REVISION = utils.QWEN3_1_7B_REVISION  # pinned; use None (the latest revision) if you change EXPLAINER_NAME
+    explainer_tok, explainer = utils.load_explainer(EXPLAINER_NAME, device, revision=EXPLAINER_REVISION)
     print(f"Loaded {EXPLAINER_NAME}: {sum(p.numel() for p in explainer.parameters()) / 1e9:.2f}B parameters")
 
 # %%
@@ -304,6 +306,10 @@ def explain_units(
         conversations.append(build_explainer_messages(examples, marked))
     replies = utils.generate_chat(tokenizer, llm, conversations, max_new_tokens=40)
     return [clean_explanation(reply) for reply in replies]
+
+
+if MAIN:
+    tests.test_explain_units(explain_units, model)  # uses a scripted stand-in for the LLM
 
 # %%
 
@@ -1050,6 +1056,10 @@ def cross_dataset_scores(
             results[(source, data_name)] = simulation_scores(model, tokens, units, explanation_list, examples, tokenizer, llm)[0]
     return results
 
+
+if MAIN:
+    tests.test_cross_dataset_scores(cross_dataset_scores, scoring_examples)  # uses a recording stand-in for simulation_scores
+
 # %%
 
 if MAIN:
@@ -1103,5 +1113,130 @@ if MAIN:
     print()
     for (name, explanation), sim, det in zip(candidates.items(), my_sim, my_det):
         print(f"{name:>5}: simulation {sim:5.2f}   detection AUROC {det:4.2f}   {explanation!r}")
+
+# %%
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("b", points=2),
+        "Q5": Interval("c", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    EDGES_Q1 = [0.0, 0.1, 0.18, 0.3]
+    EDGES_Q2 = [0.12, 0.18, 0.26, 0.3]
+    EDGES_Q3 = [6, 9, 11, 13]
+    EDGES_Q4 = [-5.0, -3.0, -1.5, 0.0]
+    EDGES_Q5 = [0.05, 0.15, 0.25, 0.35]
+    
+    
+    def interval(value: float, edges: list[float]) -> str:
+        """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    # Q1: a new noise feature for latent 11803, explained and scored on its real scoring excerpts
+    def noise_explanation_score(seed: int) -> tuple[str, float]:
+        noise = shuffle_activations(explain_acts[..., FOCUS : FOCUS + 1], t.Generator().manual_seed(seed))
+        explanation = explain_units(model, explain_tokens, noise, explainer_tok, explainer)[0]
+        score = simulation_scores(
+            model, score_tokens, [score_units[FOCUS]], [explanation], [SCORE_EXAMPLES[FOCUS]], explainer_tok, explainer
+        )[0].item()
+        return explanation, score
+    
+    
+    q1_explanation, q1 = noise_explanation_score(11)
+    q1_spread = [noise_explanation_score(seed)[1] for seed in (12, 13, 14)]  # other shuffles, for the Reveal
+    
+    # Q2: the explainer sees the top 5 examples instead of the top 10
+    q2_explanations = explain_units(model, explain_tokens, explain_acts, explainer_tok, explainer, k=5)
+    q2_scores = simulation_scores(model, score_tokens, score_units, q2_explanations, SCORE_EXAMPLES, explainer_tok, explainer)[0]
+    q2 = q2_scores.mean().item()
+    
+    # Q3: 15 new latents, through the whole pipeline, each against its own permutation null
+    def redraw_latents(seed: int, n: int = 15) -> tuple[list[int], Tensor, Tensor]:
+        pool = ((density > 5e-4) & (density < 1e-2)).nonzero().squeeze(-1)  # the same density range as LATENTS
+        latents = pool[t.randperm(len(pool), generator=t.Generator().manual_seed(seed))[:n]].tolist()
+        fn = partial(sae_latent_acts, sae=sae, latents=latents)
+        new_explain_acts = collect_activations(model, explain_tokens, HOOK, fn)
+        new_score_acts = collect_activations(model, score_tokens, HOOK, fn)
+        new_explanations = explain_units(model, explain_tokens, new_explain_acts, explainer_tok, explainer)
+        units = [new_score_acts[..., j] for j in range(n)]
+        examples = [scoring_examples(units[j], t.Generator().manual_seed(j)) for j in range(n)]
+        scores, preds, trues = simulation_scores(model, score_tokens, units, new_explanations, examples, explainer_tok, explainer)
+        null_gen = t.Generator().manual_seed(0)
+        null95 = t.tensor([permutation_null(p, a, 1000, null_gen).quantile(0.95).item() for p, a in zip(preds, trues)])
+        return latents, scores, null95
+    
+    
+    q3_latents, q3_scores, q3_null95 = redraw_latents(1)
+    q3 = int((q3_scores > q3_null95).sum())
+    q3_spread = [int((scores > null95).sum()) for _, scores, null95 in [redraw_latents(seed) for seed in (2, 3)]]  # other draws
+    
+    # Q4: steering at c = 8, relative to the unsteered (c = 0) judge score from the lesson
+    q4_changes = []
+    for j in range(N_LATENTS):
+        scale = explain_acts[..., j].max().item()
+        scores_8, _ = intervention_curve(
+            model, explainer_tok, explainer, scale * sae.W_dec[LATENTS[j]], [explanations[j]], [8.0], steer_prompt_tokens
+        )
+        q4_changes.append(scores_8[0, 0].item() - curves["latent direction, own explanation"][j][0].item())
+    q4 = t.tensor(q4_changes).mean().item()
+    
+    # Q5: TinyStories explanations scored on TinyStories, for the latents whose TinyStories max is below 25% of their Pile max
+    weak = strength < 0.25
+    q5 = cross[("TinyStories", "TinyStories")][weak].mean().item()
+    
+    print(f"Q1: new noise explanation of 11803: {q1_explanation!r}, score {q1:.3f} (shuffle seeds 12-14: {[round(v, 3) for v in q1_spread]})")
+    print(f"Q2: mean score with top-5 explanations {q2:.3f} (top-10: {own_scores.mean():.3f})")
+    print(f"Q3: {q3} / {len(q3_latents)} new latents clear their null (mean score {q3_scores.mean():.3f}; draws with seeds 2 and 3: {q3_spread})")
+    print(f"Q4: mean change at c = 8: {q4:.2f} (latents where it is positive: {sum(c > 0 for c in q4_changes)} / {N_LATENTS})")
+    print(f"Q5: {int(weak.sum())} weak latents, TinyStories-on-TinyStories mean {q5:.3f} (other {int((~weak).sum())}: {cross[('TinyStories', 'TinyStories')][~weak].mean():.3f})")
+    for question, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+        assert interval(value, edges) == quiz.questions[question].key, f"{question}: the run gives {interval(value, edges)}"
+    print("The written key matches these runs.")
+    
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.6), constrained_layout=True)
+    axes[0].barh(
+        ["Q1: new noise expl. (11803)", "lesson: noise expl. (11803)", "Q2: top-5 expl. (mean)", "lesson: top-10 expl. (mean)", "Q5: TS on TS, 8 weak latents", "lesson: TS on TS, all 30"],
+        [q1, noise_expl_scores[FOCUS].item(), q2, own_scores.mean().item(), q5, cross[("TinyStories", "TinyStories")].mean().item()],
+        color=["#d18f00", "#bbbbbb"] * 3,
+    )
+    axes[0].set(title="Simulation scores", xlim=(min(0, q1, q5) - 0.05, 0.6))
+    axes[0].invert_yaxis()
+    order = q3_scores.argsort()
+    axes[1].scatter(range(len(q3_latents)), q3_scores[order], color="#2a6f97", label="own explanation", zorder=3)
+    axes[1].bar(range(len(q3_latents)), q3_null95[order], color="#dddddd", label="95th pct. of null")
+    axes[1].set(title=f"Q3: {q3} of {len(q3_latents)} new latents clear the null", xlabel="new latent (sorted)", ylabel="simulation score")
+    axes[1].legend(loc="upper left")
+    lesson_change = changes["latent direction, own explanation"].mean(0).tolist()
+    axes[2].plot(COEFS + [8.0], lesson_change + [q4], "o-", color="#2a6f97")
+    axes[2].scatter([8.0], [q4], color="#d18f00", zorder=3, s=60, label="Q4: c = 8")
+    axes[2].axhline(0, color="gray", lw=0.8)
+    axes[2].set(title="Steering: judge change for own explanation", xlabel="steering coefficient c", ylabel="change vs. c = 0")
+    axes[2].legend()
+    plt.show()
 
 # %%

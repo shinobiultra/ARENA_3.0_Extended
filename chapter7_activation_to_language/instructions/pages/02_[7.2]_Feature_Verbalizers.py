@@ -17,6 +17,7 @@ metadata = [
     {'title': 'Scoring by simulation', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Detection and fuzzing', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Counterexamples, interventions and illusions', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter7_activation_to_language'
