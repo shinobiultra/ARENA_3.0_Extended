@@ -18,6 +18,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 pd.set_option("display.width", 200)
@@ -34,12 +35,20 @@ if str(exercises_dir) not in sys.path:
 import part4_mini_natural_language_autoencoders.tests as tests
 import part4_mini_natural_language_autoencoders.utils as utils
 
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
 MAIN = __name__ == "__main__"
 
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    del hf_model
     model.requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}")
@@ -542,6 +551,10 @@ def train_verbaliser(
         losses.append(loss.item())
     return losses
 
+
+if MAIN:
+    tests.test_train_verbaliser(train_verbaliser, ActivationVerbaliser)
+
 # %%
 
 if MAIN:
@@ -631,6 +644,10 @@ def train_reconstructor(
         optimizer.step()
         losses.append(loss.item())
     return losses
+
+
+if MAIN:
+    tests.test_train_reconstructor(train_reconstructor, ActivationReconstructor, ActivationVerbaliser)
 
 # %%
 
@@ -758,11 +775,6 @@ def group_advantages(rewards: Float[Tensor, " n"], group_size: int, eps: float =
     return advantages.view(-1)
 
 
-if MAIN:
-    tests.test_group_advantages(group_advantages)
-
-# %%
-
 def kl_to_reference(
     logprobs: Float[Tensor, "batch slots n_words"],
     ref_logprobs: Float[Tensor, "batch slots n_words"],
@@ -781,6 +793,7 @@ def policy_gradient_loss(
 
 
 if MAIN:
+    tests.test_group_advantages(group_advantages)
     tests.test_kl_to_reference(kl_to_reference)
     tests.test_policy_gradient_loss(policy_gradient_loss)
 
@@ -834,6 +847,10 @@ def train_nla(
             av_optimizer.step()
     history.append({"step": n_steps, **evaluate_nla(av, ar)})
     return history
+
+
+if MAIN:
+    tests.test_train_nla(train_nla, ActivationVerbaliser, ActivationReconstructor)
 
 # %%
 
@@ -1219,10 +1236,14 @@ if MAIN:
         "NLA warm start (before RL)": (warm_eval["fve"], warm_eval["transplant"], "nla", (-6, -13, "right")),
         "oracle: number + tense": (*oracle_points["number + tense"], "oracle"),
         "oracle: subject": (*oracle_points["subject"], "oracle"),
+        "oracle: time word": (*oracle_points["time word"], "oracle", (6, 4, "left")),
         "oracle: subject + time word": (*oracle_points["subject + time word"], "oracle", (-6, 6, "right")),
         "bag of words of input": (baselines["bag of words of the input"]["fve"], baselines["bag of words of the input"]["transplant"], "baseline"),
         "ordered words of input": (baselines["ordered words of the input"]["fve"], baselines["ordered words of the input"]["transplant"], "baseline", (7, -3, "left")),
+        "PCA, 1 dim": (pca_results[1]["fve"], pca_results[1]["transplant"], "baseline", (0, 8, "center")),
+        "PCA, 2 dims": (pca_results[2]["fve"], pca_results[2]["transplant"], "baseline", (0, -14, "center")),
         "PCA, 4 dims": (pca_results[4]["fve"], pca_results[4]["transplant"], "baseline"),
+        "PCA, 8 dims": (pca_results[8]["fve"], pca_results[8]["transplant"], "baseline", (6, -12, "left")),
         "PCA, 16 dims": (pca_results[16]["fve"], pca_results[16]["transplant"], "baseline", (0, 9, "center")),
         "NLA words shuffled": (damaged_results["same words, shuffled"]["fve"], damaged_results["same words, shuffled"]["transplant"], "control", (-6, 6, "right")),
         "another sentence's description": (damaged_results["another sentence's description"]["fve"], damaged_results["another sentence's description"]["transplant"], "control"),
@@ -1263,5 +1284,132 @@ if MAIN:
     edit_and_patch("tables yesterday with keys", base, reference_sentence="Yesterday, the tables with the keys really")
     edit_and_patch("tables formerly with keys", base)
     edit_and_patch("singular past", base)
+
+# %%
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("c", points=2),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    import functools
+    
+    EDGES_Q1 = [0.25, 0.5, 0.75, 0.95]
+    EDGES_Q2 = [0.1, 0.25, 0.45, 0.65]
+    EDGES_Q3 = [0.65, 0.73, 0.80, 0.86]
+    EDGES_Q4 = [1.5, 3.0, 4.5, 8.0]
+    EDGES_Q5 = [0.1, 0.25, 0.5, 0.8]
+    
+    
+    def interval(value: float, edges: list[float]) -> str:
+        """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    # Q1: the mean activation spliced into 1,000 new sentences
+    new_df = make_dataset(23040).iloc[5000:6000]
+    new_tokens = model.to_tokens(new_df.sentence.tolist())
+    q1_logits = patch_final_position(model, new_tokens, mean_patch, LAYER, verb_ids)
+    q1 = (q1_logits.argmax(-1) == t.tensor(new_df.verb.values)).float().mean().item()
+    q1_reference = (in_place_logits.argmax(-1) == labels[test_idx]).float().mean().item()
+    
+    # Q2: PCA with 3 dimensions
+    q2 = transplant(pca_reconstruction(acts[train_idx], acts[test_idx], 3))
+    
+    # Q3: a 3-word NLA, same recipe as the budget sweep
+    av3, ar3 = train_full_nla(3)
+    q3 = evaluate_nla(av3, ar3)["fve"]
+    
+    # Q4: beta = 0.2, otherwise the main run
+    t.manual_seed(0)
+    av_q4 = copy.deepcopy(av_warm)
+    ar_q4, ar_q4_opt = clone_reconstructor(ar_warm, ar_warm_opt)
+    history_q4 = train_nla(av_q4, ar_q4, ar_q4_opt, h_train, av_ref=av_ref, beta=0.2, eval_every=600)
+    t.manual_seed(0)
+    q4 = mean_kl_to_warm_start(av_q4)
+    q4_references = {"beta = 0": mean_kl_to_warm_start(av_nokl), "beta = 0.05": mean_kl_to_warm_start(av_rl)}
+    
+    # Q5: the whole NLA at layer 4 (the reconstructor reads GPT-2 at layer 4 too)
+    Q5_LAYER = 4
+    acts4 = acts_by_layer[ANALYSIS_LAYERS.index(Q5_LAYER)]
+    acts4_unit = F.normalize(acts4, dim=-1)
+    scale4 = acts4[train_idx].norm(dim=-1).mean().item()
+    h4_train, h4_test = acts4_unit[train_idx].to(device), acts4_unit[test_idx].to(device)
+    text_features_layer10 = text_features
+    text_features = functools.partial(text_features_layer10, layer=Q5_LAYER)
+    try:
+        t.manual_seed(0)
+        av4 = ActivationVerbaliser().to(device)
+        train_verbaliser(av4, h4_train, facts_train)
+        ar4 = ActivationReconstructor().to(device)
+        ar4_opt = t.optim.Adam(ar4.parameters(), lr=1e-3)
+        train_reconstructor(ar4, ar4_opt, av4, h4_train)
+        train_nla(av4, ar4, ar4_opt, h4_train, n_steps=400, av_ref=copy.deepcopy(av4).requires_grad_(False), eval_every=400)
+        with t.no_grad():
+            ids4 = sample_descriptions(av4, h4_test, greedy=True)
+            h4_hat = ar4(text_features(model, ids4)).cpu()
+    finally:
+        text_features = text_features_layer10
+    q5 = transplant_accuracy(model, tokens, labels, h4_hat, test_idx, partners, scale4, layer=Q5_LAYER)
+    q5_fve = fve(acts4[test_idx], h4_hat)
+    q5_ceiling = transplant_accuracy(model, tokens, labels, acts4_unit[test_idx], test_idx, partners, scale4, layer=Q5_LAYER)
+    q5_texts = decode_descriptions(ids4)
+    
+    print(f"Q1: mean activation on new sentences, right verb {q1:.3f} (held-out sentences: {q1_reference:.3f})")
+    print(f"Q2: PCA 3 dims, transplant {q2:.3f}")
+    print(f"Q3: 3-word NLA, FVE {q3:.3f}, e.g. {decode_descriptions(sample_descriptions(av3, h_test[:3], greedy=True))}")
+    print(f"Q4: beta = 0.2, KL from warm start {q4:.2f} nats (references: { {k: round(v, 2) for k, v in q4_references.items()} })")
+    print(f"Q5: layer-4 NLA, transplant {q5:.3f}, FVE {q5_fve:.3f}; real layer-4 activation transplant {q5_ceiling:.3f}")
+    print(f"    layer-4 descriptions: {Counter(facts_mentioned(x) for x in q5_texts).most_common(3)}, e.g. {q5_texts[:3]}")
+    for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+        assert interval(value, edges) == quiz.questions[name].key, f"{name}: {value:.3f} is in interval {interval(value, edges)}"
+    print("The written key matches these runs.")
+    
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), constrained_layout=True)
+    rates = {
+        "Q1: mean activation, new sentences": q1,
+        "(lesson: held-out sentences)": q1_reference,
+        "Q2: PCA, 3 dims": q2,
+        "(lesson: PCA, 2 dims)": pca_results[2]["transplant"],
+        "(lesson: PCA, 4 dims)": pca_results[4]["transplant"],
+        "Q5: NLA at layer 4": q5,
+        "(real layer-4 activation)": q5_ceiling,
+    }
+    axes[0].barh(list(rates), list(rates.values()), color=["#2a6f97" if k.startswith("Q") else "#bbbbbb" for k in rates])
+    axes[0].set(xlim=(0, 1), title="Right-verb rate (Q1) and transplant accuracy (Q2, Q5)")
+    axes[0].invert_yaxis()
+    axes[1].barh(["Q3: 3-word NLA", "    (lesson: 2 words)", "    (lesson: 4 words)"], [q3, nla_results[2]["fve"], nla_results[4]["fve"]],
+                 color=["#2a6f97", "#bbbbbb", "#bbbbbb"])
+    axes[1].set(xlim=(0, 1), title="Held-out FVE")
+    axes[1].invert_yaxis()
+    axes[2].barh(["Q4: beta = 0.2", "    (beta = 0.05)", "    (beta = 0)"], [q4, q4_references["beta = 0.05"], q4_references["beta = 0"]],
+                 color=["#d18f00", "#bbbbbb", "#bbbbbb"])
+    axes[2].set(title="KL from the warm start (nats)")
+    axes[2].invert_yaxis()
+    plt.show()
 
 # %%
