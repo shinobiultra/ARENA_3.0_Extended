@@ -107,7 +107,8 @@ good companion but not required: it uses a pretrained 8B oracle, and this sectio
 r'''
 **Prerequisites:** [1.2] Intro to Mech Interp and [0.3] ResNets and fine-tuning. [7.1] and [1.3.4] are companions (see above).
 
-**Setup:** SETUP_LINE
+**Setup:** about 7 minutes on a CUDA GPU with 8 GB (6.8 minutes and 6.8 GB peak on an RTX 5090 Laptop shared with other jobs), including the quiz runs and the LoRA exercise. On a CPU the oracle trains for
+200 steps instead of 800 and scores lower, and the quiz keys no longer apply. It downloads GPT-2 Small (about 0.5 GB), and holds two copies of it in memory.
 '''
 
 # ! CELL TYPE: markdown
@@ -1689,7 +1690,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORACLE_ANSWERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                                            oracle says                                         truth                            
+family                                                           animal       city       number    sentiment   animal    city    number sentiment
+sentence                                                                                                                                         
+Everyone in Tokyo knew that two horses disliked the garden.    ' horse'   ' Tokyo'    ' plural'  ' negative'    horse   Tokyo    plural  negative
+In Athens, my chicken despised the beach.                    ' chicken'  ' Athens'  ' singular'  ' negative'  chicken  Athens  singular  negative
+Last year in Prague, a mouse hated the car.                    ' mouse'  ' Prague'  ' singular'  ' negative'    mouse  Prague  singular  negative
+Our turtle admired the storm in London.                       ' turtle'  ' London'  ' singular'  ' positive'   turtle  London  singular  positive</pre>
 
 </details>
 
@@ -2135,7 +2142,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CONFAB</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q: Which animal is this about?
+  true cat       -&gt; dog (52%), rabbit (18%), bird (15%)
+  true tiger     -&gt; lion (56%), shark (24%), elephant (5%)
+  true bear      -&gt; lion (39%), bird (21%), rat (9%)
+  true snake     -&gt; shark (22%), bird (15%), frog (13%)
+  true spider    -&gt; shark (28%), frog (22%), turtle (21%)
+  true bull      -&gt; lion (54%), pig (17%), goat (9%)
+Q: Which city is mentioned?
+  true Moscow    -&gt; Berlin (37%), Cairo (18%), Beijing (18%)
+  true Miami     -&gt; Denver (72%), Boston (19%), Chicago (4%)
+  true Dallas    -&gt; Denver (72%), Boston (17%), Chicago (5%)
+  true Dublin    -&gt; Glasgow (47%), Sydney (28%), London (16%)
+  true Seattle   -&gt; Denver (54%), Chicago (28%), Boston (14%)
+  true Istanbul  -&gt; Madrid (40%), Cairo (15%), Oslo (14%)</pre>
 
 </details>
 
@@ -2473,7 +2493,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OWN_TOKEN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                           animal: at its own token  animal: at final '.'  \
+oracle (final token)                          0.731                   0.0   
+oracle (random positions)                     0.964                   0.0   
+
+                           city: at its own token  city: at final '.'  
+oracle (final token)                          1.0               0.009  
+oracle (random positions)                     1.0               0.000  </pre>
 
 </details>
 
@@ -2999,7 +3025,27 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ASK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'My cat in Dublin hated the snow.' [pos -1]
+  Q: Which animal is this about?
+  A: ' lion' (0.35), ' horse' (0.27), ' dog' (0.14)
+'My cat in Dublin hated the snow.' [pos 2]
+  Q: Which animal is this about?
+  A: ' cat' (0.61), ' wolf' (0.35), ' rabbit' (0.02)
+'My cat in Dublin hated the snow.' [pos -1]
+  Q: Is the feeling positive or negative?
+  A: ' negative' (1.00), ' positive' (0.00), ' Negative' (0.00)
+'Yesterday the two old horses in Rome happily ate all the food in the market.' [pos -1]
+  Q: Which city is mentioned?
+  A: ' Rome' (0.44), ' Madrid' (0.33), ' Paris' (0.15)
+'The dogs in Paris did not love the rain.' [pos -1]
+  Q: Is the feeling positive or negative?
+  A: ' negative' (1.00), ' positive' (0.00), 'negative' (0.00)
+'The dogs in Paris did not hate the rain.' [pos -1]
+  Q: Is the feeling positive or negative?
+  A: ' negative' (0.92), ' positive' (0.08), 'positive' (0.00)
+'The dogs in Paris loved the rain.' [pos -1]
+  Q: What colour is the animal?
+  A: ' dog' (1.00), ' bird' (0.00), ' cat' (0.00)</pre>
 
 </details>
 
@@ -3576,7 +3622,11 @@ if device.type == "cuda":
 # ! TAGS: []
 
 r'''
-LORA_RESULT
+The rank-16 LoRA trains 2,654,208 parameters, 1.6% of the 163M that TransformerLens stores for GPT-2 Small (it keeps the embedding and unembedding separately), and ends with a training loss of 0.204
+against the full fine-tune's 0.100. On the test sentences it is a few points behind on the two many-way questions (81% against 86% on animal, 81% against 85% on city) and level on the others. It reads the
+held-out paraphrases as well as the test sentences (80% and 81%), is a little worse on animal for held-out templates (52% against 59%, with city level at 56%), and, like the full fine-tune, can't name held-out
+entities from the final token (0.2% animal, 1.6% city). These are single runs, so treat differences of a few points as noise. The adapter is enough to build an oracle at this scale; what it costs is some
+accuracy on the hardest questions at the same step budget.
 
 Two questions to take away from here: does the adapter generalise differently from the full fine-tune (held-out paraphrases and templates), and what does it cost to share one set of base weights?
 Try ranks 4 and 64, and the full-scale setup where the oracle and the target are *the same model*, with the adapter switched on for the oracle's reads and off for the target's.
