@@ -8,7 +8,8 @@ r'''
     {"title": "Resampling Ablations on a Toy", "icon": "1-circle-fill", "subtitle": "(25%)"},
     {"title": "Scrubbing a Transformer: Which Components?", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Scrubbing What the Heads Read", "icon": "3-circle-fill", "subtitle": "(30%)"},
-    {"title": "How Scrubbing Can Mislead", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "How Scrubbing Can Mislead", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(5%)"},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
@@ -58,12 +59,18 @@ into a single quantitative test. The idea fits in one sentence: *if the explanat
 explanation says is equivalent, shouldn't hurt the model.* So you resample everything the explanation says doesn't matter, keep (or resample consistently) everything it says does,
 and measure how much of the model's performance survives.
 
-Applied to the explanation above, it gives a surprisingly clear answer: the textbook story recovers only about **55%** of the model's induction performance. A refined story, in
-which queries and keys carry two or three tokens of context instead of one, recovers about **90%**, close to the ceiling of everything the two induction heads do. By the end of
-this section you'll have built causal scrubbing from scratch, found that refinement yourself, and learned the ways scrubbing can mislead you.
+Applied to the explanation above, it gives a surprisingly clear answer: the textbook story recovers only **55%** of the model's induction performance. Letting queries and keys read
+two or three tokens of context recovers **87%**, and a little more context **92%**, close to the **94%** ceiling of everything the two induction heads do.
 
-This section assumes [1.2] (induction heads, the two-layer model) and [8.4] (the edge-level view of a transformer, and circuit evaluation). We use the same model and the same
-induction task as [8.4].
+In this section you will:
+
+- turn a written explanation into a resampling test, and score it on a toy where you know the answer;
+- scrub the induction circuit you found in [1.2], and watch the textbook story fail;
+- refine it, with the scores as feedback, until it recovers most of the behaviour, using hypotheses you know are wrong as controls;
+- learn three ways scrubbing can flatter or mislead: the resampling distribution, the average, and the vague hypothesis.
+
+The toy runs in a second. The transformer parts use the two-layer attention-only model from [8.4] on 64 repeated-token prompts. Setup and the full run take SETUP_TIME_PLACEHOLDER.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -71,18 +78,7 @@ induction task as [8.4].
 # ! TAGS: []
 
 r'''
-**Runtime and device.** The setup runs on CPU when neither MPS nor CUDA is available. Begin with the small resampling toy; the transformer sections load the two-layer
-attention-only model. An accelerator is recommended for the per-position resampling sweeps, whose intermediate work grows with both batch size and sequence length. The saved plots
-are reference outputs. Freeze any smaller batch or sequence before comparing hypotheses,
-and record that changed configuration.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Prerequisites:** [8.4] ACDC and Circuit Metrics.
+**Prerequisites:** [1.2] Induction Heads and [8.4] ACDC and Circuit Metrics.
 '''
 
 # ! CELL TYPE: markdown
@@ -137,9 +133,19 @@ You'll see how much the score depends on the resampling distribution, look at wh
 > - Look beyond an average score: per-position breakdowns
 > - Know the limits of the method: what a high score does and doesn't establish
 
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you: a toy hypothesis, three variations of the induction hypothesis, and a question about noise. You predict each result before you see it.
+
+> ##### Learning Objectives
+>
+> - Predict what a hypothesis recovers from what it claims
+> - Tell a change in the score from noise in the score
+> - Find the place where your picture of what the heads read breaks
+
 ### ☆ Bonus
 
-Full treeified scrubbing with an independent input per path, scrubbing on GPT-2's IOI circuit, the connection to interchange interventions, and further reading.
+What this lesson doesn't show, full treeified scrubbing with an independent input per path, scrubbing on GPT-2's IOI circuit, the connection to interchange interventions, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -454,6 +460,23 @@ for name, (s_from, d_from) in toy_hypotheses.items():
 for name, (scrubbed, recovered) in toy_scores.items():
     print(f"{name:<24} scrubbed loss {scrubbed:.4f}   loss recovered {recovered:+.3f}")
 
+# HIDE
+if MAIN:
+    tests.test_toy_scores(toy_scores, toy_original, toy_random)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each hypothesis is a pair of inputs: `s_from`, the input node $s$ is computed on, and `d_from`, the input node $d$ is computed on. Use `toy_x` where the hypothesis keeps the real input and `resample(FEATURE)` where it resamples. Then `scrubbed_toy_loss(toy_x, s_from, d_from)` gives the loss and `loss_recovered(scrubbed, toy_original, toy_random)` the score.
+</details>
+'''
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -538,6 +561,23 @@ for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity
 
 for name in ["s = parity(a) + parity(b)", "s = parity(a) + anything"]:
     print(f"{name:<28} scrubbed loss {toy_scores[name][0]:.4f}   loss recovered {toy_scores[name][1]:+.3f}")
+
+# HIDE
+if MAIN:
+    tests.test_recursive_scores(toy_scores)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Compute $a$ from one call to `resample(PARITY_OF_A)` and $b$ from a *separate* call (`PARITY_OF_B`, or `NO_CONSTRAINT` for the wrong hypothesis): two calls give two independent inputs. Take `toy_nodes(...)["a"]` and `["b"]` from them, add, and feed the sum to `toy_output` with a random $d$.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1028,6 +1068,8 @@ Our first hypotheses are about components:
 1. **"Only the induction heads"**: the logits read the embedding (the direct path) and heads 1.4 and 1.10 from the real input; every other head's output is resampled. The induction heads' own inputs are left alone.
 2. **"The [1.2] circuit"**: as above, and also each induction head's query reads only the embedding, its key reads only head 0.7, and its value reads only the embedding. This is the circuit from [1.2], and the reference circuit we used in [8.4].
 3. **"The [1.2] circuit, plus the embedding into the keys"**, in case the keys need the current token too.
+
+**Make a prediction first:** the second hypothesis below is the [1.2] story written as components. Will it recover more or less than half of what the first one does? And will letting the keys read the embedding as well (the third) help much?
 '''
 
 # ! CELL TYPE: code
@@ -1113,6 +1155,23 @@ single_claim_results = {
 # END SOLUTION
 for name, (mean, std) in single_claim_results.items():
     print(f"{name:<28} loss recovered {mean:.3f} ± {std:.3f}")
+
+# HIDE
+if MAIN:
+    tests.test_single_claim_results(single_claim_results, component_results["only the induction heads (+ direct path)"][0])
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`induction_hypothesis` takes one `Claim` per input and leaves the others at `Claim()`, which means "reads every sender". So the first claim is `score(induction_hypothesis(q=Claim(["embed"])))`. `score` returns the mean and standard deviation of the loss recovered.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1241,6 +1300,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Draw `resamples = utils.repeated_random_tokens(bos, (seq, batch), half_len, generator, tokens.device)` once: its first dimension is the copy number $j$. Then, for every copy $j$ and every offset $d$ with $j - d \geq 0$, overwrite `resamples[j, :, j - d]` with `tokens[:, j - d]`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - claims about positions
 
 > ```yaml
@@ -1274,6 +1345,11 @@ def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, genera
     positions = t.arange(tokens.shape[1], device=tokens.device)
     return inputs[positions, :, positions].transpose(0, 1)
     # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_claimed_input(claimed_input, sender_restricted_input, model, tokens[:4], Claim)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1365,6 +1441,8 @@ The value claim holds, and the query and key claims don't. Use scrubbing as feed
 
 Store everything in `refined_results`, and include two **controls**: hypotheses we know are wrong, which should score badly. Use "keys depend only on the token 5 positions back"
 and "values depend only on the previous token".
+
+**Make a prediction first:** the textbook story gives the keys one token of context (the previous one). How much does one more token buy: a few points of loss recovered, or a large step?
 '''
 
 # ! CELL TYPE: code
@@ -1389,6 +1467,23 @@ refined_results = {
 # END SOLUTION
 for name, (mean, std) in refined_results.items():
     print(f"{name:<38} loss recovered {mean:.3f} ± {std:.3f}")
+
+# HIDE
+if MAIN:
+    tests.test_refined_results(refined_results, component_results["only the induction heads (+ direct path)"][0])
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each entry is `score(induction_hypothesis(...))` with the claims the entry names, for example `k=Claim(offsets=[1, 2, 3])`. For the combined hypothesis pass `q=`, `k=` and `v=` together. The controls are `induction_hypothesis(k=Claim(offsets=[5]))` and `induction_hypothesis(v=Claim(offsets=[1]))`.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1564,6 +1659,8 @@ on a repeated one, it confidently predicts *some other* sequence's tokens.
 
 Let's rescore a few hypotheses with the resampler swapped out. `utils.repeated_random_tokens` is used inside your functions, so we temporarily replace it with a sampler of
 unrepeated sequences.
+
+**Make a prediction first:** when the replacement sequences have no repetition, will the textbook story's score go up or down? And which of the four hypotheses below will move the most?
 '''
 
 # ! CELL TYPE: code
@@ -1690,6 +1787,23 @@ for name, curve in curves.items():
     print(f"{name:<22} first 3 positions {curve[:3].mean():.2f}   last 3 positions {curve[-3:].mean():.2f}")
 # END SOLUTION
 
+# HIDE
+if MAIN:
+    tests.test_per_position_curves(curves, ORIGINAL, len(positions))
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Define a function with the signature of `induction_loss` that returns `-logprobs.gather(...)` without the final `.mean()` over positions, averaged only over the batch. Assign it to the module-level name `induction_loss` inside a `try`, and restore the original in `finally`, so that a failure does not leave the swapped version behind.
+</details>
+'''
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
@@ -1809,6 +1923,13 @@ r'''
 # ! TAGS: []
 
 r'''
+## What this lesson doesn't show
+
+- **One model and one task.** Everything here is one two-layer attention-only model on repeated random tokens. A model with MLPs, or text with structure, would need hypotheses about more than heads.
+- **One data set of 64 prompts and a handful of resamples.** The ± over resamples is the spread of the resampling only. The quiz's last question asks what happens to the mean on other prompts.
+- **Shortcuts in the scrubbing.** The senders a claim leaves out share one resample, and the layer-0 heads have no claims of their own (see below).
+- **No test against a known answer.** The toy has one, but the transformer's true mechanism is unknown. [8.8] scrubs a compiled transformer whose circuit is known by construction, and so shows what scrubbing does when you can check it.
+
 ## Full treeification
 
 We took two shortcuts. All the senders that a claim leaves out share *one* resample, and the layer-0 heads are always computed on whatever input their reader was given, with no

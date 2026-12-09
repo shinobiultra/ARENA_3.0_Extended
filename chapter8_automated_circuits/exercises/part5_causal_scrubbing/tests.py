@@ -113,3 +113,78 @@ def test_scrubbed_loss(scrubbed_loss: Callable, model: HookedTransformer, tokens
     nothing = scrubbed_loss(model, tokens, {}, g)
     assert nothing > original_loss + 3, f"Resampling everything should make the loss much worse (got {nothing:.3f})"
     print("All tests in `test_scrubbed_loss` passed!")
+
+
+def test_toy_scores(toy_scores: dict, original: float, random: float):
+    expected = {"d doesn't matter", "s only via its parity", "s only via a", "d only via c"}
+    assert expected <= set(toy_scores), f"toy_scores needs the four hypotheses {sorted(expected)}, got {sorted(toy_scores)}"
+    for name in ["d doesn't matter", "s only via its parity", "d only via c"]:
+        scrubbed, recovered = toy_scores[name]
+        assert abs(scrubbed - original) < 0.02, f"'{name}' should leave the loss at the original {original:.4f}, got {scrubbed:.4f}"
+        assert abs(recovered - 1) < 0.02, f"'{name}' should recover about 1, got {recovered:.3f}"
+    scrubbed, recovered = toy_scores["s only via a"]
+    assert scrubbed > 0.8 * random, f"With b random the parity is wrong half the time: the loss should be near {random:.2f}, got {scrubbed:.3f}"
+    assert recovered < 0.15, f"'s only via a' should recover almost nothing, got {recovered:.3f}"
+    print("All tests in `test_toy_scores` passed!")
+
+
+def test_recursive_scores(toy_scores: dict):
+    good, bad = toy_scores["s = parity(a) + parity(b)"], toy_scores["s = parity(a) + anything"]
+    assert abs(good[1] - 1) < 0.02, f"Resampling a and b each by their parity keeps the parity of s: expected about 1, got {good[1]:.3f}"
+    assert bad[1] < 0.15, f"With b random, the parity of s is lost: expected about 0, got {bad[1]:.3f}"
+    print("All tests in `test_recursive_scores` passed!")
+
+
+def test_single_claim_results(single_claim_results: dict, ceiling: float):
+    expected = {"q reads only the embedding", "k reads only head 0.7", "v reads only the embedding"}
+    assert set(single_claim_results) == expected, f"Expected keys {sorted(expected)}, got {sorted(single_claim_results)}"
+    for name, (mean, std) in single_claim_results.items():
+        assert 0 < mean < ceiling + 0.05, f"'{name}': a claim that keeps only the induction heads cannot beat their ceiling {ceiling:.2f}, got {mean:.3f}"
+        assert std >= 0, "The second entry is a standard deviation"
+    values = {name: single_claim_results[name][0] for name in expected}
+    assert values["q reads only the embedding"] < values["v reads only the embedding"], "The query claim should cost more than the value claim"
+    assert values["v reads only the embedding"] > 0.7, "The value claim costs little"
+    print("All tests in `test_single_claim_results` passed!")
+
+
+@t.no_grad()
+def test_claimed_input(claimed_input: Callable, sender_restricted_input: Callable, model: HookedTransformer, tokens: t.Tensor, claim_cls):
+    seq = tokens.shape[1]
+    g = t.Generator().manual_seed(0)
+    real = sender_restricted_input(model, tokens, None, g)
+    out = claimed_input(model, tokens, claim_cls(senders=None, offsets=list(range(seq))), g)
+    t.testing.assert_close(out, real, atol=1e-3, rtol=1e-4,
+                           msg="A claim that the input depends on every position leaves it unchanged: it should equal the real input")
+    g1, g2 = t.Generator().manual_seed(3), t.Generator().manual_seed(3)
+    ours = claimed_input(model, tokens, claim_cls(senders=["embed"], offsets=None), g1)
+    ref = sender_restricted_input(model, tokens, ["embed"], g2)
+    t.testing.assert_close(ours, ref, atol=1e-3, rtol=1e-4, msg="With offsets=None the claim should behave as in 2️⃣")
+    shifted = claimed_input(model, tokens, claim_cls(offsets=[0]), g)
+    assert shifted.shape == real.shape, f"Expected shape {tuple(real.shape)}, got {tuple(shifted.shape)}"
+    # the embedding at position j is a function of token j only, so under offsets=[0] it should be the real embedding there
+    only_embed = claimed_input(model, tokens, claim_cls(senders=["embed"], offsets=[0]), g)
+    plain = claimed_input(model, tokens, claim_cls(senders=["embed"], offsets=[0]), t.Generator().manual_seed(9))
+    # the input depends on a resample at the positions the claim does not copy: a fresh generator must change it
+    assert not t.allclose(only_embed, plain, atol=1e-4), "The other senders should be read from a fresh resample each time"
+    print("All tests in `test_claimed_input` passed!")
+
+
+def test_refined_results(refined_results: dict, ceiling: float):
+    needed = {"k=[1,2,3]", "q=[0,1,2]", "refined: q=[0,1,2], k=[1,2,3], v=[0]", "control: k=[5]", "control: v=[1]"}
+    assert needed <= set(refined_results), f"refined_results is missing {sorted(needed - set(refined_results))}"
+    for name in ["control: k=[5]", "control: v=[1]"]:
+        assert refined_results[name][0] < 0.3, f"'{name}' is wrong on purpose and should score low, got {refined_results[name][0]:.3f}"
+    refined = refined_results["refined: q=[0,1,2], k=[1,2,3], v=[0]"][0]
+    assert 0.75 < refined < ceiling + 0.05, f"The refined hypothesis should recover most of the ceiling {ceiling:.2f}, got {refined:.3f}"
+    assert refined_results["k=[1,2,3]"][0] > refined_results["k=[1,2]"][0] > 0.6 if "k=[1,2]" in refined_results else True
+    print("All tests in `test_refined_results` passed!")
+
+
+def test_per_position_curves(curves: dict, original: float, n_positions: int):
+    assert {"full model", "refined", "textbook", "everything resampled"} <= set(curves), f"Missing curves: got {sorted(curves)}"
+    for name, curve in curves.items():
+        assert tuple(curve.shape) == (n_positions,), f"'{name}': expected one loss per induction position, shape ({n_positions},), got {tuple(curve.shape)}"
+    assert abs(curves["full model"].mean().item() - original) < 1e-3, "The full model's curve should average to the original loss"
+    assert curves["everything resampled"].mean() > curves["textbook"].mean() > curves["refined"].mean() > curves["full model"].mean(), \
+        "Losses should order: full model < refined < textbook < everything resampled"
+    print("All tests in `test_per_position_curves` passed!")
