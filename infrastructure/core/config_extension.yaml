@@ -398,8 +398,8 @@ chapters:
       exercise_dir: part7_griffin_xlstm_hyena
       page_file: 07_[5.7]_Griffin_xLSTM_Hyena_and_Hybrid_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a sequential hybrid; inspect controlled memory traces while full native stacks and matched trained comparisons remain pending.
-      streamlit_description_short: Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a sequential hybrid; inspect controlled memory traces while full native stacks and matched trained comparisons remain pending
+      streamlit_description: Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a hybrid, train all of them with window-only and no-mixing controls on the same recall and parity tasks across test lengths, and read RecurrentGemma-2B's decay spectra.
+      streamlit_description_short: Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a hybrid, train all of them with window-only and no-mixing controls on the same recall and parity tasks across test lengths, and read RecurrentGemma-2B's decay spectra
     - id: 8_diffusion_language_models
       number: '5.8'
       title: Discrete Diffusion Language Models

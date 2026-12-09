@@ -134,10 +134,10 @@ chapters:
       - number: "5.7"
         title: Griffin, xLSTM, Hyena and Hybrid Models
         dir: part7_griffin_xlstm_hyena
-        description: "Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a sequential hybrid; inspect controlled memory traces while full native stacks and matched trained comparisons remain pending."
+        description: "Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a hybrid, train all of them with window-only and no-mixing controls on the same recall and parity tasks across test lengths, and read RecurrentGemma-2B's decay spectra."
         sources: []
         requirements: [modern.recurrent_gemma_griffin, modern.xlstm, modern.hyena, modern.hybrid_attention_ssm_rnn]
-        prerequisites: ["5.3", "5.6"]
+        prerequisites: ["1.1", "5.3", "5.5", "5.6"]
         brief: >
           New section. RG-LRU and the Griffin block (RecurrentGemma), xLSTM (sLSTM with exponential gating, mLSTM matrix
           memory), Hyena (implicit long convolutions via FFT), and a hybrid attention+recurrence stack. Train each as a

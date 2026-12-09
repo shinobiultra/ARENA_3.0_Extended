@@ -127,7 +127,7 @@ Optional, in any order:
 - [[5.4] Mamba-2 and State-Space Duality](../chapter5_modern_architectures/instructions/pages/04_%5B5.4%5D_Mamba-2_and_State-Space_Duality.md)
 - [[5.5] State Tracking in SSMs and Transformers](../chapter5_modern_architectures/instructions/pages/05_%5B5.5%5D_State_Tracking_in_SSMs_and_Transformers.md)
 - [[5.6] Linear Attention, RetNet and RWKV](../chapter5_modern_architectures/instructions/pages/06_%5B5.6%5D_Linear_Attention_RetNet_and_RWKV.md)
-- [[5.7] Griffin, xLSTM, Hyena and Hybrid Models](../chapter5_modern_architectures/instructions/pages/07_%5B5.7%5D_Griffin_xLSTM_Hyena_and_Hybrid_Models.md) (after [5.6] Linear Attention, RetNet and RWKV)
+- [[5.7] Griffin, xLSTM, Hyena and Hybrid Models](../chapter5_modern_architectures/instructions/pages/07_%5B5.7%5D_Griffin_xLSTM_Hyena_and_Hybrid_Models.md) (after [5.5] State Tracking in SSMs and Transformers and [5.6] Linear Attention, RetNet and RWKV)
 - [[5.8] Discrete Diffusion Language Models](../chapter5_modern_architectures/instructions/pages/08_%5B5.8%5D_Discrete_Diffusion_Language_Models.md)
 - [[5.9] Embedding, Function-Calling and Specialist Models](../chapter5_modern_architectures/instructions/pages/09_%5B5.9%5D_Embedding_Function-Calling_and_Specialist_Models.md)
 
