@@ -277,6 +277,56 @@ if MAIN:
 
 # %%
 
+def skip_edge_scores(
+    delta_up: t.Tensor, W_dec_up: t.Tensor, W_enc_down: t.Tensor, gate: t.Tensor, grad_down: t.Tensor
+) -> t.Tensor:
+    """Skip-path effect of every source feature on every target feature, averaged over the batch."""
+    weights = W_dec_up @ W_enc_down
+    per_prompt = delta_up[:, :, None] * weights[None] * (gate * grad_down)[:, None, :]
+    return per_prompt.mean(0)
+
+
+if MAIN:
+    tests.test_skip_edge_scores(skip_edge_scores)
+
+# %%
+
+if MAIN:
+    EDGE_LAYER, EDGE_POSITION = 7, 2  # the subject token, from layer 7's features into layer 8's
+    edge_grads = None
+    for k in range(10):
+        step = utils.resid_gradients_at(
+            model, clean_tokens[discover], corrupt_tokens[discover], (k + 0.5) / 10, metric_fn
+        )
+        edge_grads = step if edge_grads is None else {layer: edge_grads[layer] + step[layer] for layer in step}
+    grad_down_resid = edge_grads[EDGE_LAYER + 1][:, EDGE_POSITION] / 10
+    sources = feature_scores[EDGE_LAYER][EDGE_POSITION].abs().topk(30).indices
+    targets = feature_scores[EDGE_LAYER + 1][EDGE_POSITION].abs().topk(10).indices
+    sae_up, sae_down = saes[EDGE_LAYER], saes[EDGE_LAYER + 1]
+    f_up_clean = sae_up.encode(clean_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
+    f_up_corrupt = sae_up.encode(corrupt_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
+    f_down_clean = sae_down.encode(clean_resid[EDGE_LAYER + 1][discover][:, EDGE_POSITION])
+    edges = skip_edge_scores(
+        (f_up_clean - f_up_corrupt)[:, sources],
+        sae_up.W_dec[sources],
+        sae_down.W_enc[:, targets],
+        (f_down_clean[:, targets] > 0).float(),
+        grad_down_resid @ sae_down.W_dec[targets].T,
+    )
+    node_scores = feature_scores[EDGE_LAYER + 1][EDGE_POSITION][targets]
+    table = pd.DataFrame(
+        {
+            "target feature": targets.tolist(),
+            "node score": node_scores.tolist(),
+            "skip edges from the 30 top sources": edges.sum(0).tolist(),
+            "strongest source": sources[edges.abs().argmax(0)].tolist(),
+            "its edge": edges.gather(0, edges.abs().argmax(0)[None])[0].tolist(),
+        }
+    )
+    display(table.round(3))
+
+# %%
+
 def restrict_to_graph(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
     """The layer's residual with every node outside the graph replaced by its corrupt-run value."""
     features, error = sae_nodes_with_error(sae, resid)

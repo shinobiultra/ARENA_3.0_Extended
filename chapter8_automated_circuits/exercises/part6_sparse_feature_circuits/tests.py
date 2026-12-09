@@ -105,6 +105,21 @@ def test_layer_node_scores(fn):
     print("All tests in test_layer_node_scores passed!")
 
 
+def test_skip_edge_scores(fn):
+    delta_up = t.tensor([[1.0, 2.0], [3.0, 0.0]])
+    W_dec_up = t.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 1.0]])
+    W_enc_down = t.tensor([[2.0, 0.0], [0.0, 1.0], [0.0, 3.0]])
+    gate = t.tensor([[1.0, 1.0], [0.0, 1.0]])
+    grad_down = t.tensor([[1.0, 2.0], [5.0, 1.0]])
+    out = fn(delta_up, W_dec_up, W_enc_down, gate, grad_down)
+    assert out.shape == (2, 2)
+    # weights = [[2, 0], [0, 4]]. Prompt 0: delta * weights * (gate*grad) = [[2, 0], [0, 4*2*2]]; prompt 1: [[6*0, 0], [0, 0]].
+    expected = t.tensor([[1.0, 0.0], [0.0, 8.0]])
+    assert t.allclose(out, expected, atol=1e-6), f"expected {expected.tolist()}, got {out.tolist()}"
+    assert fn(delta_up, W_dec_up, W_enc_down, t.zeros(2, 2), grad_down).abs().sum() == 0, "inactive targets get no edge"
+    print("All tests in test_skip_edge_scores passed!")
+
+
 def test_threshold_feature_graph(fn):
     feature_scores = [t.tensor([[0.5, -2.0, 0.0], [0.1, 0.0, 3.0]])]
     error_scores = t.tensor([[0.2, -1.5]])

@@ -133,6 +133,18 @@ def _random_graph_copies_graph(masks, pool, generator):
     return [m.clone() for m in masks]
 
 
+def _skip_ignores_gate(delta_up, W_dec_up, W_enc_down, gate, grad_down):
+    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, t.ones_like(gate), grad_down)
+
+
+def _skip_sums_over_prompts(delta_up, W_dec_up, W_enc_down, gate, grad_down):
+    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, gate, grad_down) * delta_up.shape[0]
+
+
+def _skip_ignores_downstream_gradient(delta_up, W_dec_up, W_enc_down, gate, grad_down):
+    return solutions.skip_edge_scores(delta_up, W_dec_up, W_enc_down, gate, t.ones_like(grad_down))
+
+
 # Part 3
 
 
@@ -184,6 +196,11 @@ CASES = [
         "test_layer_node_scores",
         "layer_node_scores",
         [_layer_scores_skip_error, _layer_scores_wrong_direction, _layer_scores_grad_not_projected],
+    ),
+    (
+        "test_skip_edge_scores",
+        "skip_edge_scores",
+        [_skip_ignores_gate, _skip_sums_over_prompts, _skip_ignores_downstream_gradient],
     ),
     ("test_threshold_feature_graph", "threshold_feature_graph", [_threshold_strict, _threshold_positive_only]),
     (
