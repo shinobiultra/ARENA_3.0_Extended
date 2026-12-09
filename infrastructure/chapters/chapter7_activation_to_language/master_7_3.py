@@ -2649,6 +2649,7 @@ r'''
 
 `mean_difference_direction`: `vectors[mask].mean(0) - vectors[~mask].mean(0)`, with the mask on the vectors' device. For the sweep, get `answer_id = oracle.to_single_token(" " + answer)`
 once, then for each alpha ask `oracle_logits(oracle, vectors + alpha * direction, [question] * len(vectors), center)` and take the mean of `logits.argmax(-1) == answer_id`.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -3063,6 +3064,260 @@ r'''
 - **Interrogation**: outside its training distribution the oracle is fluent and often wrong. It confabulates entities and answers unfamiliar questions as if they were familiar ones.
 - **At full scale**, diverse data makes oracles far more general, but the failure modes we found (coverage set by training, confabulation, the oracle's own knowledge, readable-but-unused information) don't go away, which is why the controls in this section are worth carrying with you.
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Five questions about runs you haven't seen. For each one, the cell after it shows the change in code; don't run it
+until you've answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Every question is five intervals. You get full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): the BOS position
+
+**From the lesson.** At the position before an attribute's token, every reader was at chance, and the oracle read the BOS
+token's vector like any other.
+
+**This question changes.** You inject the layer-6 vector at position 0 (BOS) of each of the 600 test sentences and ask the
+animal question, with all four training phrasings.
+
+```diff
+- vectors = last["test"]
++ vectors = t.stack([a[0] for a in acts["test"]])
+```
+
+**Question.** What is the oracle's animal accuracy?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02 | 0.02 to 0.07 | 0.07 to 0.15 | 0.15 to 0.3 | 0.3 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): steering held-out templates
+
+**From the lesson.** Adding half the sentiment difference-of-means direction to negative test sentences moved the oracle's
+answers part of the way to "positive".
+
+**This question changes.** You steer the negative sentences of the *held-out templates* split instead of the test split,
+at α = 0.5, with the same direction.
+
+```diff
+- negatives = [i for i, ex in enumerate(datasets["test"]) if ex.sentiment == "negative"]
++ negatives = [i for i, ex in enumerate(datasets["heldout_templates"]) if ex.sentiment == "negative"]
+```
+
+**Question.** What fraction of them does the oracle now call "positive"?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.45 | 0.45 to 0.7 | 0.7 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): half the training
+
+**From the lesson.** After 800 steps the oracle's city accuracy on the test sentences was CITY800.
+
+**This question changes.** You train the oracle for 400 steps instead of 800, with everything else the same.
+
+```diff
+- losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800)
++ losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=400)
+```
+
+**Question.** What is its city accuracy on the test sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.5 | 0.5 to 0.65 | 0.65 to 0.8 | 0.8 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): a layer-8 vector, the layer-6 mean
+
+**From the lesson.** The layer-6 oracle read other layers' vectors partially, with each layer centred by its *own* mean.
+
+**This question changes.** You read layer 8, but centre it with the layer-6 mean $\mu$ that the oracle was trained with.
+
+```diff
+- layer_center = last_all["train"][layer].mean(0)
++ layer_center = center
+```
+
+**Question.** What is the oracle's animal accuracy on the test sentences, with the first training phrasing?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): a new phrasing at the entity's own token
+
+**From the lesson.** The random-position oracle named held-out animals at their own token 87% of the time, with the training phrasings.
+
+**This question changes.** You ask the same oracle the two held-out phrasings of the animal question instead.
+
+```diff
+- questions={family: TRAIN_QUESTIONS[family]}
++ questions={family: HELDOUT_QUESTIONS[family]}
+```
+
+**Question.** What is its animal accuracy on the held-out-entity sentences, reading each animal's own token?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.85 | 0.85 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # each answer is one letter, "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("e", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+REVEALS
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+EDGES_Q1 = [0.02, 0.07, 0.15, 0.3]
+EDGES_Q2 = [0.1, 0.25, 0.45, 0.7]
+EDGES_Q3 = [0.3, 0.5, 0.65, 0.8]
+EDGES_Q4 = [0.1, 0.2, 0.4, 0.6]
+EDGES_Q5 = [0.3, 0.5, 0.7, 0.85]
+
+EDGES = {
+    "Q1": EDGES_Q1,
+    "Q2": EDGES_Q2,
+    "Q3": EDGES_Q3,
+    "Q4": EDGES_Q4,
+    "Q5": EDGES_Q5,
+}
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    # Q1: BOS vectors, animal question, four training phrasings.
+    bos_vectors = t.stack([a[0] for a in acts["test"]])
+    q1 = evaluate_oracle(oracle, bos_vectors, datasets["test"], center, questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+
+    # Q2: steering the negative sentences of the held-out templates at alpha = 0.5.
+    ht_negatives = [i for i, ex in enumerate(datasets["heldout_templates"]) if ex.sentiment == "negative"]
+    ht_vectors = last["heldout_templates"][ht_negatives]
+    q2 = steering_sweep(oracle, ht_vectors, sentiment_dir, [0.5], first_questions["sentiment"][0], "positive", center)[0]
+
+    # Q3: a 400-step oracle.
+    t.manual_seed(0)
+    oracle_400 = load_gpt2()
+    train_oracle(oracle_400, datasets["train"], acts["train"], center, n_steps=400 if device.type != "cpu" else 100)
+    q3 = evaluate_oracle(oracle_400, last["test"], datasets["test"], center)["city"]
+    del oracle_400
+    t.cuda.empty_cache()
+
+    # Q4: layer-8 vectors, centred with the layer-6 mean.
+    q4 = evaluate_oracle(oracle, last_all["test"][8], datasets["test"], center, questions=first_questions)["animal"]
+
+    # Q5: the random-position oracle at held-out animals' own tokens, held-out phrasings.
+    own_vectors = t.stack([a[ex.available["animal"]] for a, ex in zip(acts["heldout_entities"], datasets["heldout_entities"])])
+    q5 = evaluate_oracle(
+        oracle_rp, own_vectors, datasets["heldout_entities"], center_all, questions={"animal": HELDOUT_QUESTIONS["animal"]}
+    )["animal"]
+
+    values = {"Q1": q1, "Q2": q2, "Q3": q3, "Q4": q4, "Q5": q5}
+    print({name: round(value, 3) for name, value in values.items()})
+    for name, value in values.items():
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, (name, value)
+    print("The written key matches these runs.")
+
+    fig, ax = plt.subplots(figsize=(8, 3.5), constrained_layout=True)
+    ax.barh(list(values)[::-1], list(values.values())[::-1], color="#2a6f97")
+    ax.set(xlim=(0, 1), title="The quiz runs: accuracy or fraction for each question")
+    plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

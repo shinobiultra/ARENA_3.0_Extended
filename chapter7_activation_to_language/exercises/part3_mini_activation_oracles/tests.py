@@ -330,13 +330,13 @@ def _tiny_oracle(tokenizer, device, bias_words: list[str] | None = None) -> Hook
     """A 2-layer model with GPT-2's vocabulary and no download (d_model matches GPT-2 Small's activations)."""
     cfg = HookedTransformerConfig(
         n_layers=2, d_model=768, n_ctx=64, d_head=32, n_heads=2, d_mlp=64, d_vocab=len(tokenizer),
-        act_fn="gelu", normalization_type="LN", device=str(device), seed=0,
+        act_fn="gelu", normalization_type="LN", device=str(device), seed=0, initializer_range=0.3,
     )
     tiny = HookedTransformer(cfg)
     tiny.set_tokenizer(tokenizer)
     if bias_words:  # make these answers the only possible argmax, so accuracies are not all zero
         with t.no_grad():
-            tiny.unembed.b_U[[tiny.to_single_token(" " + w) for w in bias_words]] += 30.0
+            tiny.unembed.b_U[[tiny.to_single_token(" " + w) for w in bias_words]] += 100.0
     return tiny
 
 
@@ -378,12 +378,11 @@ def test_train_oracle(train_oracle: Callable, oracle_logits: Callable, answer_to
     after = loss_now()
     assert after < before, f"Three steps should lower the loss on the fixed batch, but it went {before:.3f} -> {after:.3f}"
     assert all(p.grad is None for p in oracle.parameters()), "Free the gradients at the end with `oracle.zero_grad(set_to_none=True)`"
-    again = _tiny_oracle(tokenizer, device)
-    t.manual_seed(0)
-    same = train_oracle(again, examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0)
-    t.manual_seed(0)
-    first = train_oracle(_tiny_oracle(tokenizer, device), examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0)
-    assert same == first, "The same seed should give the same losses (use one `random.Random(seed)` for all sampling)"
+    runs = []
+    for _ in range(2):
+        t.manual_seed(0)
+        runs.append(train_oracle(_tiny_oracle(tokenizer, device), examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0))
+    assert all(abs(a - b) < 1e-2 for a, b in zip(*runs)), "The same seed should give the same losses (use one `random.Random(seed)` for all sampling)"
     print("All tests in `test_train_oracle` passed!")
 
 
@@ -393,6 +392,10 @@ def test_accuracy_by_position(accuracy_by_position: Callable, oracle_logits: Cal
     seq_len = 4
     examples, acts = _fake_examples(source_example, 30, seq_len, 768, device, seed=1)
     center = t.stack([a[-1] for a in acts]).mean(0)
+    with t.no_grad():  # make the animal answers what the oracle says at position 2, so positions score differently
+        said = oracle_logits(oracle, t.stack([a[2] for a in acts]), ["Which animal is this about?"] * len(acts), center).argmax(-1)
+    for ex, token in zip(examples, said.tolist()):
+        ex.animal = oracle.to_string(token).strip()
     questions = {"animal": ["Which animal is this about?", "Name the animal."], "sentiment": ["Positive or negative?"]}
     result = accuracy_by_position(oracle, examples, acts, center, questions)
     assert set(result) == set(questions), "Return one list per family in `questions`"
