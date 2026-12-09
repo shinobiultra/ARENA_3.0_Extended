@@ -10,6 +10,7 @@ r'''
     {"title": "Scoring by simulation", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "Detection and fuzzing", "icon": "4-circle-fill", "subtitle": "(15%)"},
     {"title": "Counterexamples, interventions and illusions", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -75,13 +76,15 @@ using a language model, and then checking the description. It has become a load-
 explanation; researchers look for "deception" or "refusal" features by searching those explanations; and papers report what fraction of a dictionary's latents are "interpretable"
 based on automatic scores. All of that rests on the explanations being right, and on the scores measuring what we think they measure.
 
-In this section you'll build the whole pipeline from scratch, with every model running locally:
+**In this section you will:**
 
-- **Activation records**: computing a latent's activations over a dataset, and choosing which examples to show (1️⃣).
-- **An explainer**: prompting a local LLM to write explanations, and seeing what it does with pure noise (2️⃣).
-- **Simulation scoring** (Bills et al., 2023): an LLM predicts the latent's activations from the explanation alone, and we correlate its predictions with the truth (3️⃣).
-- **Detection and fuzzing** (Paulo et al., 2024): cheaper yes/no scores, and what they can and can't see (4️⃣).
-- **Stress tests**: explanation-generated counterexamples (Huang et al., 2023), steering-based intervention scoring, and the dataset illusion (Bolukbasi et al., 2021) (5️⃣).
+- compute a latent's activations over a dataset, and choose which examples an explainer gets to see (1️⃣);
+- prompt a local LLM to write explanations, and see what it writes for pure noise (2️⃣);
+- score explanations by **simulation** (Bills et al., 2023): an LLM predicts the latent's activations from the explanation alone, and you correlate its predictions with the truth (3️⃣);
+- score them by **detection and fuzzing** (Paulo et al., 2024), cheaper yes/no tests, and find what they can and can't see (4️⃣);
+- stress-test them with explanation-written counterexamples (Huang et al., 2023), steering-based intervention scoring, and the dataset illusion (Bolukbasi et al., 2021) (5️⃣).
+
+Every model runs locally.
 
 The signature result is in section 3️⃣: the simulation score of the explanation of each of 30 randomly sampled latents, plotted next to three controls that should fail: another
 latent's explanation, an explanation the explainer wrote for pure noise, and a permutation null. The real explanations average 0.31, against about 0.05 for both control
@@ -92,16 +95,10 @@ A word of warning about what to expect. The explainer and scorer here are a 1.7B
 explanations are often vague or subtly wrong, and as a judge it's weak. We've kept it because it makes everything transparent, local and fast (the whole notebook runs in about 7
 minutes on one GPU), and because learning to tell "the explanation is bad" apart from "the scorer is bad" is exactly the skill this section is trying to teach.
 
-This section assumes you've done [1.3.3] Interpretability with SAEs (SAELens, latent dashboards, steering, and a first look at autointerp using the OpenAI API), and that you're
-comfortable with TransformerLens hooks. [7.1] isn't required, but we'll borrow the logit lens from it once.
-'''
+**Prerequisites:** [1.3.3] Interpretability with SAEs (latent dashboards, steering, and a first look at autointerp); [7.1] is optional (we borrow the logit lens from it once).
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Prerequisites:** [1.3.3] Interpretability with SAEs.
+**Setup:** about 7 minutes on a GPU with 8 GB, including the held-out quiz's runs; downloads about 4 GB (GPT-2 Small 0.5 GB, the SAE 0.15 GB, Qwen3-1.7B 3.5 GB, and small
+slices of pile-10k and TinyStories). On CPU the LLM calls make it impractically slow.
 '''
 
 # ! CELL TYPE: markdown
@@ -113,14 +110,14 @@ r'''
 
 ### 1️⃣ Activation records
 
-Everything an explainer knows about a feature comes from examples. You'll compute SAE latent activations over a few thousand documents, and implement the three ways of choosing
-examples that the literature uses (top-activating, quantile-sampled and random), plus the `<< >>` highlighting format the explainer reads. You'll also see how small a slice of a
-latent's behaviour its top examples actually cover.
+Everything an explainer knows about a feature comes from examples. You'll compute SAE latent activations over a few thousand documents, recap the top-activating examples and
+the `<< >>` highlighting format from [1.3.3], and implement the two other ways of choosing examples that the literature uses (random and quantile-sampled). You'll also see how
+small a slice of a latent's behaviour its top examples actually cover.
 
 > ##### Learning Objectives
 >
 > - Compute SAE latent activations for a whole dataset, and keep a held-out split for scoring
-> - Implement top-k, quantile and random example sampling, and understand what each one is for
+> - Implement quantile and random example sampling (top-k is given, from [1.3.3]), and understand what each one is for
 > - Format activation records the way autointerp pipelines present them to an LLM
 > - See that top-activating examples come from the extreme tail of a latent's activations
 
@@ -175,6 +172,10 @@ check whether it does (Huang et al., 2023); steer GPT-2 with the latent's decode
 > - Implement steering-based intervention scoring with a random-direction control
 > - Understand the difference between input-side and output-side descriptions of a feature
 > - Demonstrate that an explanation can depend on the dataset its examples came from
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: a fresh noise explanation, fewer examples for the explainer, a new draw of latents, stronger steering, and the TinyStories switch.
 
 ### ☆ Bonus
 
@@ -232,6 +233,10 @@ if str(exercises_dir) not in sys.path:
 import part2_feature_verbalizers.tests as tests
 import part2_feature_verbalizers.utils as utils
 
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
 pd.set_option("display.max_colwidth", 120)
 pd.set_option("display.width", 250)
 
@@ -262,7 +267,9 @@ $$
 and its decoder direction $W_{dec}[i]$ is the vector it writes back into the residual stream. Everything in this section treats latent $i$ as a black box with a scalar output per
 token: the "feature" we want to put into words is the function $f_i$.
 
-Let's load GPT-2 Small and the SAE.
+Let's load GPT-2 Small and the SAE. Every model and dataset in this section is loaded at a pinned Hugging Face revision (the hashes are at the top of `utils.py`), so you
+download exactly the weights and text we measured on. `utils.load_sae` gives the same SAE as SAELens's `SAE.from_pretrained("gpt2-small-res-jb", HOOK)`, which would fetch whatever
+the latest revision is.
 '''
 
 # ! CELL TYPE: code
@@ -276,11 +283,8 @@ LAYER = 7
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model = HookedTransformer.from_pretrained("gpt2-small", device=device)
-model.requires_grad_(False)
-
-sae = SAE.from_pretrained("gpt2-small-res-jb", HOOK, device=str(device))
-sae.requires_grad_(False)
+model = utils.load_gpt2(device)  # GPT-2 Small at a pinned Hugging Face revision (utils.GPT2_REVISION)
+sae = utils.load_sae(HOOK, device)  # the gpt2-small-res-jb SAE at a pinned revision (utils.SAE_REVISION)
 
 print(f"SAE: {sae.cfg.d_in} -> {sae.cfg.d_sae} latents, hook = {sae.cfg.metadata.hook_name}")
 
@@ -326,20 +330,17 @@ r'''
 # ! TAGS: []
 
 r'''
-### Exercise - implement `sae_latent_acts`
+### Recap from [1.3.3]: latent activations, top examples and highlighting
 
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵⚪⚪⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
+Three of the tools this section needs are ones you built in [1.3.3] for latent dashboards, so we give them to you here instead of asking you to write them again:
 
-We'll only ever look at a few dozen latents, so there's no need to compute all 24,576 of them. Implement `sae_latent_acts`, which applies the SAE encoder equation above to a
-residual stream tensor of any shape `(..., d_model)`, but only for the latents in the list `latents`, returning a tensor of shape `(..., len(latents))`.
+- `sae_latent_acts` (below) applies the encoder equation above to a residual stream tensor of any shape `(..., d_model)`, but only for the latents in the list `latents`. We'll only
+  ever look at a few dozen latents, so there's no need to compute all 24,576 of them.
+- `top_activating_examples` (in "Activation records and examples") finds a latent's strongest examples, one per sequence.
+- `format_example` turns an excerpt into the `<< >>`-highlighted text the explainer reads.
 
-You'll need `sae.W_enc` (shape `(d_model, d_sae)`), `sae.b_enc` (shape `(d_sae,)`) and `sae.b_dec` (shape `(d_model,)`). The test compares your output with SAELens's own
-`sae.encode`.
+Read each one, since later exercises call all three. The two exercises in this section are the parts [1.3.3] doesn't cover: running the model over a dataset for any kind of
+unit, and sampling examples by random position and by activation quantile.
 '''
 
 # ! CELL TYPE: code
@@ -348,17 +349,12 @@ You'll need `sae.W_enc` (shape `(d_model, d_sae)`), `sae.b_enc` (shape `(d_sae,)
 
 def sae_latent_acts(resid: Float[Tensor, "... d_model"], sae: SAE, latents: list[int]) -> Float[Tensor, "... n_latents"]:
     """Activations of the chosen SAE latents: ReLU((resid - b_dec) @ W_enc[:, latents] + b_enc[latents])."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return F.relu((resid - sae.b_dec) @ sae.W_enc[:, latents] + sae.b_enc[latents])
-    # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_sae_latent_acts(sae_latent_acts, sae)
+    tests.test_sae_latent_acts(sae_latent_acts, sae)  # checks it against SAELens's own sae.encode
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -528,20 +524,13 @@ def get_window(
 # ! TAGS: []
 
 r'''
-### Exercise - implement `top_activating_examples`
+### Given - `top_activating_examples` (from [1.3.3])
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10 minutes on this exercise.
-> ```
+The classic way to find out what a unit does is to look at the inputs that activate it most. `top_activating_examples` takes one unit's activations `acts` of shape `(n_seq, seq)`
+and returns the `k` examples with the largest activation, as a list of `(seq, pos)` pairs of Python ints, in decreasing order of activation.
 
-The classic way to find out what a unit does is to look at the inputs that activate it most. Implement `top_activating_examples`, which takes one unit's activations `acts` of shape
-`(n_seq, seq)` and returns the `k` examples with the largest activation, as a list of `(seq, pos)` pairs of Python ints, in decreasing order of activation.
-
-Take **at most one example per sequence** (the position of that sequence's maximum activation), and only include sequences where the unit fires at all (maximum activation > 0), so
-you may return fewer than `k` examples.
+It takes **at most one example per sequence** (the position of that sequence's maximum activation), and only includes sequences where the unit fires at all (maximum activation > 0),
+so it may return fewer than `k` examples.
 
 <details>
 <summary>Why one example per sequence?</summary>
@@ -557,14 +546,9 @@ token or two, and the explainer would see far fewer distinct contexts than we th
 
 def top_activating_examples(acts: Float[Tensor, "n_seq seq"], k: int) -> list[tuple[int, int]]:
     """The (seq, pos) of the max activation in each of the k sequences with the largest max activation (> 0)."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     max_acts, max_pos = acts.max(dim=-1)
     order = t.argsort(max_acts, descending=True, stable=True)[:k]
     return [(int(seq), int(max_pos[seq])) for seq in order if max_acts[seq] > 0]
-    # END SOLUTION
 
 
 # HIDE
@@ -650,16 +634,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise - implement `format_example`
+### Given - `format_example` (from [1.3.3])
 
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵⚪⚪
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-LLMs read text, not tensors, so we need to show them where in an excerpt a unit is active. We'll use the format from [1.3.3] (and the EleutherAI autointerp library): wrap every
+LLMs read text, not tensors, so we need to show them where in an excerpt a unit is active. We use the format from [1.3.3] (and the EleutherAI autointerp library): wrap every
 token whose activation is above `threshold` in `<< >>`, merging consecutive highlighted tokens into one span, and replace newlines with `↵` so that each example fits on one line.
 For example, with a threshold of 1:
 
@@ -678,32 +655,14 @@ output:      "The capital<< of France>> is↵<< Paris>>"
 
 def format_example(str_toks: list[str], acts: Float[Tensor, " n_tok"], threshold: float) -> str:
     """Joins the tokens, wrapping each run of tokens with activation > threshold in << >>, and replacing \\n by ↵."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     text = "".join(f"<<{tok}>>" if act > threshold else tok for tok, act in zip(str_toks, acts.tolist()))
     return text.replace(">><<", "").replace("\n", "↵")
-    # END SOLUTION
 
 
 # HIDE
 if MAIN:
     tests.test_format_example(format_example)
 # END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Build the string token by token, wrapping highlighted tokens individually, e.g. `"<< of>><< France>>"`. Then replace every `">><<"` with the empty string, which merges neighbouring
-highlights.
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -894,7 +853,8 @@ simulator. If you do this, remember that the scores then measure the *pair*.
 # ! TAGS: [main]
 
 EXPLAINER_NAME = "Qwen/Qwen3-1.7B"
-explainer_tok, explainer = utils.load_explainer(EXPLAINER_NAME, device)
+EXPLAINER_REVISION = utils.QWEN3_1_7B_REVISION  # pinned; use None (the latest revision) if you change EXPLAINER_NAME
+explainer_tok, explainer = utils.load_explainer(EXPLAINER_NAME, device, revision=EXPLAINER_REVISION)
 print(f"Loaded {EXPLAINER_NAME}: {sum(p.numel() for p in explainer.parameters()) / 1e9:.2f}B parameters")
 
 # ! CELL TYPE: markdown
@@ -966,6 +926,14 @@ Excerpts:
 3. buy it at the local<< shop>>, she said
 Marked tokens: store, supermarket, shop
 ```
+
+<details>
+<summary>Hint</summary>
+
+Write a small inner function `query(examples, marked_tokens)` that returns the user-message string: `"Excerpts:\n"`, then the numbered lines joined by `"\n"`
+(`f"{i + 1}. {example}"` with `enumerate`), then `"\nMarked tokens: "` and the marked tokens joined by `", "`. Call it once for the few-shot example and once for the real
+excerpts, so the two user messages can't drift apart.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1019,6 +987,15 @@ Now put the pieces together. For each unit `j` (i.e. `acts[..., j]`), `explain_u
 
 Then generate replies for all the units at once with `utils.generate_chat(tokenizer, llm, conversations, max_new_tokens=40)` (which batches the generation for you), and return the
 cleaned-up explanations, using `clean_explanation` (written for you) on each reply.
+
+<details>
+<summary>Hint</summary>
+
+Build all the conversations first, one per unit, and call `utils.generate_chat` once at the end: generation is much faster in batches than one unit at a time.
+
+For one unit: `unit_acts = acts[..., j]`, `threshold = threshold_frac * unit_acts.max().item()`, and for each `(seq, pos)` from `top_activating_examples(unit_acts, k)`, get the
+window with `get_window(model, tokens, unit_acts, seq, pos)`. The marked token is `model.to_string(tokens[seq, pos])`.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1060,6 +1037,12 @@ def explain_units(
     replies = utils.generate_chat(tokenizer, llm, conversations, max_new_tokens=40)
     return [clean_explanation(reply) for reply in replies]
     # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_explain_units(explain_units, model)  # uses a scripted stand-in for the LLM
+# END HIDE
 
 
 # ! CELL TYPE: markdown
@@ -1473,6 +1456,19 @@ each excerpt token, whose next-token prediction is that token's activation).
 3. Then, for each excerpt token, append the ids of `f"{clean_token(tok)}\t"`, record the position of the last id you just appended (that's the tab) as a slot, and append the ids of `"unknown\n"`.
 
 Tokenizing each piece separately and concatenating the ids (rather than tokenizing one long string) guarantees that the tab is always its own token at a known position.
+
+<details>
+<summary>Hint 1</summary>
+
+The few-shot assistant message is `"".join(f"{clean_token(tok)}\t{act}\n" for tok, act in zip(SIM_FEWSHOT_TOKENS, SIM_FEWSHOT_ACTS))`.
+</details>
+
+<details>
+<summary>Hint 2</summary>
+
+Keep `ids` as a Python list and grow it piece by piece. After appending the ids of `f"{clean_token(tok)}\t"`, the tab's position is `len(ids) - 1`; record
+that *before* appending the ids of `"unknown\n"`.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1588,6 +1584,13 @@ digits at each slot. (Under the hood, it multiplies the final hidden states by o
 vocabulary at every position, which would need several GB of memory per batch.)
 
 You can get the digit token ids with `tokenizer.convert_tokens_to_ids(str(d))` for `d` in `range(10)`. Then take a softmax over the 10 digits and compute the expected value.
+
+<details>
+<summary>Hint</summary>
+
+Three steps: call `build_simulation_input` on every request to get `(ids, slots)` pairs; call `utils.logits_at_positions` once with the list of all `ids`, the
+list of all `slots`, the 10 digit ids and `batch_size`; then for each returned `(n_slots, 10)` tensor, compute `logits.softmax(dim=-1) @ t.arange(10.0)`.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1691,6 +1694,14 @@ For each pair, get every example's window (tokens and true activations) with `ge
 scores as a tensor, plus the lists of concatenated predictions and true activations (we'll use those for plots and for the permutation test).
 
 We also give you `scoring_examples`, which picks the top-and-random scoring set for a unit.
+
+<details>
+<summary>Hint</summary>
+
+Flatten everything into one list of `(explanation, str_toks)` requests, remembering for each request which pair `k` it came from (an `owner` list). After one
+call to `simulate_activations`, regroup: for each `k`, `t.cat` the predictions (and the true window activations from `get_window`) whose owner is `k`, then call
+`correlation_score`.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1856,9 +1867,17 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-How big does a correlation need to be before we believe it? With ~200 tokens per scoring set and very sparse activations, a correlation of 0.1 could easily happen by chance. The
-cleanest way to find out is a **permutation test**: keep the predictions fixed, randomly shuffle the true activations across tokens many times, and recompute the correlation each
-time. This gives the distribution of scores that this particular simulator output would get against activations with the same values but no relationship to the text.
+How big does a correlation need to be before we believe it? With ~200 tokens per scoring set and very sparse activations, a correlation of 0.1 could easily happen by chance.
+
+> **A permutation null, in brief.** The question is "what score would this explanation get if it knew nothing?". To answer it, keep the simulator's predictions fixed and shuffle
+> the true activations across the tokens: the values stay the same (same sparsity, same maximum), but any link between activation and text is gone. Recompute the correlation,
+> and repeat a thousand times. The scores you get are the **null distribution**, and an explanation is meaningful only if its real score beats, say, 95% of them. For our 30
+> latents the 95th percentile of the null is 0.136 for the median latent: a score of 0.1 is noise here. The trap: the null depends on how sparse the activations and the
+> predictions are, so a fixed cut-off like "0.1 is good" means different things for different latents, and each latent needs its own null. Go deeper:
+> [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds permutation nulls and
+> bootstraps with a control that should fail.
+
+(The score itself is the Pearson correlation, $\text{cov}(\text{pred}, \text{true}) / (\sigma_\text{pred} \sigma_\text{true})$: 1 for a perfect linear prediction, 0 for none.)
 
 Implement `permutation_null`, which returns a tensor of `n_perm` correlations, each computed between `pred` and a random permutation of `true` (use `t.randperm(len(true),
 generator=generator)` for each permutation). You can loop over permutations and call `correlation_score`, but a vectorised version (stack the permuted `true` tensors into a matrix,
@@ -1895,8 +1914,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now for the main picture of this section. For each of the 30 latents (sorted by the score of their own explanation), we plot the score of the explanation, the scores of the two
-controls, and the 95th percentile of the permutation null (grey bars). An explanation clears the bar when it does better than 95% of random re-assignments of the activations.
+Now for the main picture of this section, and the lesson's signature figure. For each of the 30 latents (sorted by the score of their own explanation), we plot the score of the
+explanation, the scores of the two controls, and the 95th percentile of the permutation null (grey bars). An explanation clears the bar when it does better than 95% of random
+re-assignments of the activations.
+
+**Make a prediction first:** the explanations average 0.31 and both controls about 0.05. How many of the 30 explanations will clear their own permutation null: about 10, about
+20, or nearly all 30? Write your guess down before you run the cell.
 '''
 
 # ! CELL TYPE: code
@@ -2069,6 +2092,9 @@ r'''
 The "another latent's explanation" control used one particular wrong explanation per latent. A more complete version scores *every* explanation against *every* latent. For the 12
 latents above, the cell below fills in a 12 × 12 matrix where entry $(i, j)$ is the simulation score of latent $i$'s (LLM-written) explanation on latent $j$'s scoring excerpts. If
 explanations are specific, the diagonal should stand out. This is 1,440 simulator prompts, so it takes a minute or so.
+
+**Make a prediction first:** will an explanation score better on its own latent than on a random other one? For how many of the 12 latents do you expect the latent's own
+explanation to be the best-scoring explanation in its column?
 '''
 
 # ! CELL TYPE: code
@@ -2285,6 +2311,14 @@ Implement `detection_scores`, which takes a list of `(explanation, text)` reques
 2. Tokenize `utils.chat_prompt(tokenizer, messages)` (with `add_special_tokens=False`, as before).
 
 Then use `utils.logits_at_positions` to get the logits of the tokens `"Yes"` and `"No"` at the **last** position of each prompt, and return their difference.
+
+<details>
+<summary>Hint</summary>
+
+Each prompt has a single position to read, its last one, so the `positions` argument of `utils.logits_at_positions` is `[[len(ids) - 1] for ids in inputs]`. Pass
+`[tokenizer.convert_tokens_to_ids("Yes"), tokenizer.convert_tokens_to_ids("No")]` as the token ids; each result then has shape `(1, 2)`, and the score is
+`lg[0, 0] - lg[0, 1]`.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -3125,6 +3159,14 @@ r'''
 Implement `intervention_curve`. For each coefficient `c` in `coefs`, generate steered text with `c * direction` (8 continuations, one per prompt), then compute the detection score
 of every continuation against every explanation in `explanations` (one call to `detection_scores` per coefficient is enough), and average over the continuations. Return a tensor of
 shape `(n_explanations, n_coefs)`, together with the list of generated texts for each coefficient.
+
+<details>
+<summary>Hint</summary>
+
+Loop over the coefficients. For coefficient `c`, call `steered_generations(model, c * direction, prompt_tokens)` to get one text per prompt. Then build every
+`(explanation, text)` pair (explanations in the outer loop), call `detection_scores` once, reshape the result to `(n_explanations, n_texts)` and take the mean over the texts.
+That's column `c` of the output.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -3168,6 +3210,9 @@ if MAIN:
 
 r'''
 Now let's run it for all 30 latents, at coefficients 0, 1, 2 and 4. This generates about 240 batches of continuations and scores about 2,900 of them, so it takes a minute or two.
+
+**Make a prediction first:** at $c = 4$, will steering along a latent's decoder direction raise the judge's score for the latent's explanation more than steering along a random
+direction of the same size? Think about what the judge is reading at $c = 4$ before you answer.
 '''
 
 # ! CELL TYPE: code
@@ -3329,6 +3374,9 @@ to a dataset*: if a dataset never contains the unit's real trigger, its top exam
 activates the unit there, and an explainer will happily describe those.
 
 Let's see this for ourselves. We'll repeat the whole pipeline with [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories), a dataset of simple children's stories (which you used in [7.1] to train the tuned lens), instead of the Pile: 4,000 stories, split into explain and score halves in the same way.
+
+**Make a prediction first:** explanations written from TinyStories examples, scored on held-out Pile text: will they score about the same as the Pile explanations (0.31), about
+half as well, or near zero? And which of the two sets of explanations will do better when both are scored on TinyStories?
 '''
 
 # ! CELL TYPE: code
@@ -3379,6 +3427,13 @@ every set of explanations on every dataset. `datasets` maps a dataset name to it
 explanations (one per latent). For each dataset, build each latent's scoring examples with `scoring_examples(units[j], t.Generator().manual_seed(seed + j))` (so that, with
 `seed=0`, the Pile scoring sets are the same `SCORE_EXAMPLES` as before), and use `simulation_scores`. Return a dict mapping `(explanation source, dataset)` to the tensor of
 per-latent scores.
+
+<details>
+<summary>Hint</summary>
+
+Two nested loops: datasets outside, explanation sources inside. For each dataset, compute the list of units `[acts[..., j] for j in range(acts.shape[-1])]` and their
+scoring examples once, then call `simulation_scores(...)` for each explanation source and keep the first element of what it returns (the scores).
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -3406,6 +3461,12 @@ def cross_dataset_scores(
             results[(source, data_name)] = simulation_scores(model, tokens, units, explanation_list, examples, tokenizer, llm)[0]
     return results
     # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_cross_dataset_scores(cross_dataset_scores, scoring_examples)  # uses a recording stand-in for simulation_scores
+# END HIDE
 
 
 # ! CELL TYPE: code
@@ -3599,6 +3660,291 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 25 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this lesson by a few lines; don't run it until you've
+answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Each question gives full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): a fresh explanation of noise for latent 11803
+
+**From the lesson.** Explanations of noise features scored 0.052 on average. For latent 11803 (Indian states), the explanation of its shuffled version ("nouns related to policies,
+values, and issues...") scored 0.32, because the shuffle happened to put its top activation on "values" next to "policies".
+
+**This question changes.** You shuffle latent 11803 again with a different seed, let the explainer describe the new noise feature, and score that explanation on 11803's real
+scoring excerpts.
+
+```diff
+- noise_explain_acts = shuffle_activations(explain_acts, t.Generator().manual_seed(1))
++ noise_explain_acts = shuffle_activations(explain_acts[..., FOCUS : FOCUS + 1], t.Generator().manual_seed(11))
+```
+
+**Question.** What is the new noise explanation's simulation score on latent 11803?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0 | 0 to 0.1 | 0.1 to 0.2 | 0.2 to 0.35 | 0.35 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): half as many examples for the explainer
+
+**From the lesson.** Written from each latent's top 10 examples, the 30 explanations scored 0.309 on average.
+
+**This question changes.** The explainer sees only the top 5 examples of each latent. Scoring is unchanged (the same held-out excerpts).
+
+```diff
+- explanations = explain_units(model, explain_tokens, explain_acts, explainer_tok, explainer)
++ explanations = explain_units(model, explain_tokens, explain_acts, explainer_tok, explainer, k=5)
+```
+
+**Question.** What is the mean simulation score of the new explanations over the 30 latents?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.26 | 0.26 to 0.29 | 0.29 to 0.33 | 0.33 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): a new draw of latents
+
+**From the lesson.** 22 of the 30 explanations beat the 95th percentile of their permutation null.
+
+**This question changes.** You draw 15 new latents from the same density range with another seed, and run the same pipeline on them: explain, score, and compare each score with
+its own permutation null.
+
+```diff
+- LATENTS = candidates[t.randperm(len(candidates), generator=t.Generator().manual_seed(0))[:30]].tolist()
++ LATENTS = candidates[t.randperm(len(candidates), generator=t.Generator().manual_seed(1))[:15]].tolist()
+```
+
+**Question.** How many of the 15 explanations clear their null?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| 5 or fewer | 6 to 8 | 9 to 10 | 11 to 12 | 13 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): steering twice as hard
+
+**From the lesson.** Steering along each latent's decoder direction changed the judge's score for its own explanation by 1.24, -0.49 and -1.55 at $c$ = 1, 2 and 4 (mean over
+30 latents, relative to $c = 0$).
+
+**This question changes.** You steer with $c = 8$.
+
+```diff
+- COEFS = [0.0, 1.0, 2.0, 4.0]
++ COEFS = [0.0, 8.0]
+```
+
+**Question.** What is the mean change in the judge's score for the latent's own explanation at $c = 8$?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -4 | -4 to -2.5 | -2.5 to -1 | -1 to 0 | 0 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): TinyStories explanations of the latents TinyStories barely shows
+
+**From the lesson.** Explanations written from TinyStories examples scored 0.21 on average on TinyStories (the cross-dataset matrix). For 8 of the 30 latents, the strongest
+TinyStories activation is below 25% of the strongest Pile activation: TinyStories never shows those latents' real trigger.
+
+**This question changes.** You take the same TinyStories-on-TinyStories scores, but average them over those 8 latents only.
+
+```diff
+- cross[("TinyStories", "TinyStories")].mean()
++ cross[("TinyStories", "TinyStories")][strength < 0.25].mean()
+```
+
+**Question.** What is the mean TinyStories score of the TinyStories explanations of those 8 latents?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0 | 0 to 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=1),
+        "Q2": Interval("a", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("a", points=2),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+REVEALS_PLACEHOLDER
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. It takes about two minutes on a GPU (most of it is explaining and scoring for Q2 and Q3, and
+the steered generations for Q4).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q1 = [0.0, 0.1, 0.2, 0.35]
+EDGES_Q2 = [0.2, 0.26, 0.29, 0.33]
+EDGES_Q3 = [6, 9, 11, 13]
+EDGES_Q4 = [-4.0, -2.5, -1.0, 0.0]
+EDGES_Q5 = [0.0, 0.1, 0.2, 0.3]
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: a new noise feature for latent 11803, explained and scored on its real scoring excerpts
+q1_noise = shuffle_activations(explain_acts[..., FOCUS : FOCUS + 1], t.Generator().manual_seed(11))
+q1_explanation = explain_units(model, explain_tokens, q1_noise, explainer_tok, explainer)[0]
+q1 = simulation_scores(
+    model, score_tokens, [score_units[FOCUS]], [q1_explanation], [SCORE_EXAMPLES[FOCUS]], explainer_tok, explainer
+)[0].item()
+
+# Q2: the explainer sees the top 5 examples instead of the top 10
+q2_explanations = explain_units(model, explain_tokens, explain_acts, explainer_tok, explainer, k=5)
+q2_scores = simulation_scores(model, score_tokens, score_units, q2_explanations, SCORE_EXAMPLES, explainer_tok, explainer)[0]
+q2 = q2_scores.mean().item()
+
+# Q3: 15 new latents, through the whole pipeline, each against its own permutation null
+q3_latents = candidates[t.randperm(len(candidates), generator=t.Generator().manual_seed(1))[:15]].tolist()
+q3_fn = partial(sae_latent_acts, sae=sae, latents=q3_latents)
+q3_explain_acts = collect_activations(model, explain_tokens, HOOK, q3_fn)
+q3_score_acts = collect_activations(model, score_tokens, HOOK, q3_fn)
+q3_explanations = explain_units(model, explain_tokens, q3_explain_acts, explainer_tok, explainer)
+q3_units = [q3_score_acts[..., j] for j in range(len(q3_latents))]
+q3_examples = [scoring_examples(q3_units[j], t.Generator().manual_seed(j)) for j in range(len(q3_latents))]
+q3_scores, q3_preds, q3_trues = simulation_scores(
+    model, score_tokens, q3_units, q3_explanations, q3_examples, explainer_tok, explainer
+)
+q3_null_gen = t.Generator().manual_seed(0)
+q3_null95 = t.tensor([permutation_null(p, a, 1000, q3_null_gen).quantile(0.95).item() for p, a in zip(q3_preds, q3_trues)])
+q3 = int((q3_scores > q3_null95).sum())
+
+# Q4: steering at c = 8, relative to the unsteered (c = 0) judge score from the lesson
+q4_changes = []
+for j in range(N_LATENTS):
+    scale = explain_acts[..., j].max().item()
+    scores_8, _ = intervention_curve(
+        model, explainer_tok, explainer, scale * sae.W_dec[LATENTS[j]], [explanations[j]], [8.0], steer_prompt_tokens
+    )
+    q4_changes.append(scores_8[0, 0].item() - curves["latent direction, own explanation"][j][0].item())
+q4 = t.tensor(q4_changes).mean().item()
+
+# Q5: TinyStories explanations scored on TinyStories, for the latents whose TinyStories max is below 25% of their Pile max
+weak = strength < 0.25
+q5 = cross[("TinyStories", "TinyStories")][weak].mean().item()
+
+print(f"Q1: new noise explanation of 11803: {q1_explanation!r}, score {q1:.3f}")
+print(f"Q2: mean score with top-5 explanations {q2:.3f} (top-10: {own_scores.mean():.3f})")
+print(f"Q3: {q3} / {len(q3_latents)} new latents clear their null (latents {q3_latents}; mean score {q3_scores.mean():.3f})")
+print(f"Q4: mean change at c = 8: {q4:.2f} (latents where it is positive: {sum(c > 0 for c in q4_changes)} / {N_LATENTS})")
+print(f"Q5: {int(weak.sum())} weak latents, TinyStories-on-TinyStories mean {q5:.3f} (other {int((~weak).sum())}: {cross[('TinyStories', 'TinyStories')][~weak].mean():.3f})")
+for question, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+    print(f"  {question}: {interval(value, edges)}")
+# KEYCHECK_PLACEHOLDER
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 3.6), constrained_layout=True)
+axes[0].barh(
+    ["Q1: new noise expl. (11803)", "lesson: noise expl. (11803)", "Q2: top-5 expl. (mean)", "lesson: top-10 expl. (mean)", "Q5: TS on TS, 8 weak latents", "lesson: TS on TS, all 30"],
+    [q1, noise_expl_scores[FOCUS].item(), q2, own_scores.mean().item(), q5, cross[("TinyStories", "TinyStories")].mean().item()],
+    color=["#d18f00", "#bbbbbb"] * 3,
+)
+axes[0].set(title="Simulation scores", xlim=(min(0, q1, q5) - 0.05, 0.6))
+axes[0].invert_yaxis()
+order = q3_scores.argsort()
+axes[1].scatter(range(len(q3_latents)), q3_scores[order], color="#2a6f97", label="own explanation", zorder=3)
+axes[1].bar(range(len(q3_latents)), q3_null95[order], color="#dddddd", label="95th pct. of null")
+axes[1].set(title=f"Q3: {q3} of {len(q3_latents)} new latents clear the null", xlabel="new latent (sorted)", ylabel="simulation score")
+axes[1].legend(loc="upper left")
+lesson_change = changes["latent direction, own explanation"].mean(0).tolist()
+axes[2].plot(COEFS + [8.0], lesson_change + [q4], "o-", color="#2a6f97")
+axes[2].scatter([8.0], [q4], color="#d18f00", zorder=3, s=60, label="Q4: c = 8")
+axes[2].axhline(0, color="gray", lw=0.8)
+axes[2].set(title="Steering: judge change for own explanation", xlabel="steering coefficient c", ylabel="change vs. c = 0")
+axes[2].legend()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -3652,6 +3998,22 @@ they were written from a different dataset than the one you're scoring on.)
 - **Position bias.** In the simulation figure, the first token of the 4412 excerpts got a high prediction. Average the simulator's predictions by position over all the excerpts you simulated, with the latents' own explanations and with noise explanations. How much do the scores change if you drop the first token of every excerpt?
 - **Neurons vs random directions.** Re-run the unit-type comparison with random directions that are as sparse as the SAE latents (e.g. thresholded at a high quantile instead of at 0). Do they still score as well as the neurons?
 - **10483's output side.** The decoder direction of latent 10483 promotes `responders` and `baseman`. What would you need to show to claim that this latent helps GPT-2 predict multi-token phrases starting with "first"?
+
+## How blind was our human baseline?
+
+In section 3️⃣ our hand-written explanations beat the LLM's on most of the 12 latents. Treat that comparison as unblinded. We wrote ours *after* reading the same top examples the
+explainer saw, and while building the notebook we also saw more examples than the explainer does, some from the score split. We chose the 12 latents whose examples looked clearest
+to us, and we knew the scoring method when we wrote them. Each of these tilts the comparison towards us. A fair human baseline would give a person exactly the explainer's input
+(the 10 highlighted excerpts and nothing else), for latents drawn at random, with the score split hidden. Try it on yourself: pick 5 latents you haven't looked at, write an
+explanation from `explain_units`'s input alone, and score it with the "Try it yourself" cell. How much of the human advantage survives?
+
+## What this lesson doesn't show
+
+- **A stronger model anywhere in the loop.** Qwen3-1.7B is the explainer, the simulator and the judge. Every score measures that pair. Section 3️⃣ found the explainer, not the simulator, was the main bottleneck here, but a stronger explainer would move the bottleneck back to the 1.7B scorer.
+- **Revising an explanation.** The explainer writes once. We test explanations against counterexamples, steering and a second dataset, but we never feed the failures back and ask for a better explanation.
+- **Steering that works.** The intervention score barely separates a latent's own direction from a random one (mean changes 1.24, -0.49 and -1.55 at $c$ = 1, 2 and 4, against -0.10, -0.43 and -1.85), so section 5️⃣ shows the method, not a result.
+- **Other latents and other SAEs.** 30 latents of one SAE at one layer, of density 0.05% to 1%. Dense latents, other layers and other dictionaries can behave differently.
+- **Stable per-latent scores.** Each latent is scored on 10 excerpts. The averages are solid; a single latent's score moves when you resample the excerpts (Q1 of the quiz is one such resample of a control).
 
 ## Further reading
 
