@@ -32,6 +32,11 @@ def test_local_attention(fn):
     np.testing.assert_allclose(fn(q,q,v,2),[[0],[.5],[1.5],[2.5]])
     np.testing.assert_allclose(fn(q,q,v,1),v)
     v[-1]=100;np.testing.assert_allclose(fn(q,q,v,2)[:3],[[0],[.5],[1.5]])
+    # Scores are scaled by sqrt(width) and softmaxed over the window only: worked by hand for a window of 2.
+    q = np.array([[2., 0.], [0., 2.], [2., 2.]]); k = np.array([[1., 0.], [0., 1.], [1., 1.]]); v = np.array([[1.], [3.], [5.]])
+    s1 = np.array([0., 2.]) / np.sqrt(2); s2 = np.array([2., 4.]) / np.sqrt(2)
+    w1 = np.exp(s1) / np.exp(s1).sum(); w2 = np.exp(s2) / np.exp(s2).sum()
+    np.testing.assert_allclose(fn(q, k, v, 2), [[1.], [w1 @ [1., 3.]], [w2 @ [3., 5.]]])
     print("All tests in test_local_attention passed!")
 
 def test_griffin_recurrent_block(fn):
@@ -163,3 +168,59 @@ def test_trace_error(fn):
     except ValueError:pass
     else:raise AssertionError("Metric broadcasting changes the cohort")
     print("All tests in test_trace_error passed!")
+
+
+def test_length_sweep(fn):
+    import torch as t
+    from torch import nn
+
+    import part7_griffin_xlstm_hyena.utils as utils
+
+    class Perfect(nn.Module):
+        """Knows the answer: reads it off the batch it is shown."""
+
+        def __init__(self, task):
+            super().__init__()
+            self.task = task
+
+        def forward(self, keys, values):
+            assert not t.is_grad_enabled(), "evaluate under torch.no_grad()"
+            if self.task == "parity":
+                answer = keys.cumsum(-1) % 2
+            else:
+                pairs = keys.shape[1] // 2
+                where = (keys[:, pairs:, None] == keys[:, None, :pairs]).float().argmax(-1)
+                answer = t.cat([t.zeros_like(keys[:, :pairs]), values.gather(1, where)], dim=1)
+            return nn.functional.one_hot(answer, utils.N_VALUES).float()
+
+    class Window(nn.Module):
+        """Right only when the write is within the last `size` positions, wrong otherwise."""
+
+        def __init__(self, size):
+            super().__init__()
+            self.size = size
+
+        def forward(self, keys, values):
+            pairs = keys.shape[1] // 2
+            where = (keys[:, pairs:, None] == keys[:, None, :pairs]).float().argmax(-1)
+            lag = t.arange(pairs, 2 * pairs)[None] - where
+            answer = values.gather(1, where)
+            answer = t.where(lag <= self.size, answer, (answer + 1) % utils.N_VALUES)
+            return nn.functional.one_hot(t.cat([t.zeros_like(keys[:, :pairs]), answer], dim=1), utils.N_VALUES).float()
+
+    lengths = (16, 40, 128)
+    for task in ("MQAR", "parity"):
+        got = np.asarray(fn(Perfect(task), task, lengths, n_seqs=50, chunk=32))
+        assert got.shape == (3,), f"{task}: expected one accuracy per length, got shape {got.shape}"
+        assert np.allclose(got, 1.0), f"{task}: a model that knows the answers should score 1.0 at every length, got {got.round(3).tolist()}"
+    # Independent oracle: the fraction of queries whose write is at most `size` positions back, counted from the batch itself.
+    got = np.asarray(fn(Window(4), "MQAR", lengths, n_seqs=50, chunk=32))
+    for length, value in zip(lengths, got):
+        batch = utils.mqar_batch(50, length, seed=10_000 + length)
+        pairs = length // 2
+        where = (batch.keys[:, pairs:, None] == batch.keys[:, None, :pairs]).float().argmax(-1)
+        lag = t.arange(pairs, 2 * pairs)[None] - where
+        want = float((lag <= 4).float().mean())
+        assert abs(value - want) < 1e-9, f"length {length}: a window-4 model should score {want:.4f} (the share of queries whose write is within 4 positions), got {value:.4f}"
+    assert got[0] > got[-1] + 0.2, "accuracy should fall with length for a window model"
+    print("All tests in test_length_sweep passed!")
