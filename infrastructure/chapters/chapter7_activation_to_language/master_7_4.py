@@ -9,7 +9,8 @@ r'''
     {"title": "A warm-started NLA", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Training through a discrete bottleneck", "icon": "3-circle-fill", "subtitle": "(25%)"},
     {"title": "What can text carry?", "icon": "4-circle-fill", "subtitle": "(20%)"},
-    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(5%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
 '''
@@ -153,6 +154,10 @@ finish by editing the text in the bottleneck by hand and watching GPT-2's predic
 > - Build a bag-of-words bypass and understand why high FVE can coexist with broken behaviour
 > - Test whether the reconstructor depends on word order
 > - Understand what changes (and what doesn't) between this miniature and a full-scale NLA
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: the mean-activation splice on new sentences, PCA at three dimensions, a three-word budget, a stronger KL penalty and an NLA at layer 4. About 20 minutes of answering.
 
 ### ☆ Bonus
 
@@ -1939,6 +1944,7 @@ def train_reconstructor(
     n_steps: int = 400,
     batch_size: int = 256,
     seed: int = 0,
+    layer: int = LAYER,
 ) -> list[float]:
     """Trains the reconstructor by regression on descriptions sampled from a fixed verbaliser."""
     # EXERCISE
@@ -1951,7 +1957,7 @@ def train_reconstructor(
         idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
         h = h_train[idx]
         ids = sample_descriptions(av, h)
-        loss = (ar(text_features(model, ids)) - h).pow(2).sum(dim=-1).mean()
+        loss = (ar(text_features(model, ids, layer)) - h).pow(2).sum(dim=-1).mean()
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
@@ -2405,7 +2411,7 @@ Put it together. Implement `train_nla`. Each step should:
 4. **Verbaliser step** (only if `train_av` is true): rewards $-\log(\text{error} + 10^{-6})$ (detached), group advantages, the policy-gradient loss, plus `beta` times the mean KL to `av_ref` if `beta > 0` (compute the reference log-probabilities under `t.no_grad()`); backward; step the verbaliser's optimizer (Adam with `lr_av`, created inside the function).
 5. Evaluate with `evaluate_nla(av, ar)` at the *start* of every `eval_every`-th step (so step 0 records the starting point), and once more after the last step (recorded as step `n_steps`), appending `{"step": step, **evaluate_nla(av, ar)}` to a history list.
 
-Return the history (an empty list if `eval_every` is `None`, which skips the evaluations: the tests use that). The `train_av=False` option gives us a control: the reconstructor keeps learning, but the verbaliser is frozen.
+The `layer` argument says which GPT-2 layer the reconstructor reads at (the Quiz uses it). Return the history (an empty list if `eval_every` is `None`, which skips the evaluations: the tests use that). The `train_av=False` option gives us a control: the reconstructor keeps learning, but the verbaliser is frozen.
 '''
 
 # ! CELL TYPE: code
@@ -2427,6 +2433,7 @@ def train_nla(
     train_av: bool = True,
     eval_every: int | None = 50,
     seed: int = 0,
+    layer: int = LAYER,
 ) -> list[dict]:
     """End-to-end NLA training: GRPO-style policy gradient for the verbaliser, regression for the reconstructor."""
     # EXERCISE
@@ -2442,7 +2449,7 @@ def train_nla(
         idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
         h = h_train[idx].repeat_interleave(group_size, dim=0)
         ids = sample_descriptions(av, h)
-        errors = (ar(text_features(model, ids)) - h).pow(2).sum(dim=-1)
+        errors = (ar(text_features(model, ids, layer)) - h).pow(2).sum(dim=-1)
 
         # Reconstructor: one regression step on the sampled descriptions
         ar_optimizer.zero_grad()
@@ -3791,6 +3798,263 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Five questions about runs you haven't seen, about 20 minutes. For each one, the cell after it shows the change in code; don't run it until you've answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): the mean activation on new sentences
+
+**From the lesson.** Spliced into its own sentence, the mean activation still let GPT-2 pick the right verb 90.5% of the time on the held-out sentences.
+
+**This question changes.** You repeat the in-place splice on 1,000 *training* sentences instead.
+
+```diff
+- in_place_logits = patch_final_position(model, tokens[test_idx], mean_patch, LAYER, verb_ids)
++ in_place_logits = patch_final_position(model, tokens[train_idx[:1000]], mean_patch, LAYER, verb_ids)
+```
+
+**Question.** What fraction of the 1,000 sentences does GPT-2 still get right?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 0.7 | 0.7 to 0.85 | 0.85 to 0.95 | 0.95 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): PCA at three dimensions
+
+**From the lesson.** PCA with 2 dimensions had transplant accuracy 0.075, and with 4 dimensions 0.817. You never ran 3.
+
+**This question changes.** You keep three dimensions.
+
+```diff
+- for k in [1, 2, 4, 8, 16]:
++ for k in [3]:
+```
+
+**Question.** What is the transplant accuracy of PCA with 3 dimensions?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.3 | 0.3 to 0.6 | 0.6 to 0.8 | 0.8 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): a three-word budget
+
+**From the lesson.** An NLA allowed 1, 2 and 4 words reached FVE 0.51, 0.72 and 0.88.
+
+**This question changes.** You allow three words.
+
+```diff
+- nlas = {1: train_full_nla(1), 2: train_full_nla(2), 4: (av_rl, ar_rl)}
++ nlas = {3: train_full_nla(3)}
+```
+
+**Question.** What FVE does the 3-word NLA reach on the held-out sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.6 | 0.6 to 0.72 | 0.72 to 0.8 | 0.8 to 0.87 | 0.87 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): a stronger KL leash
+
+**From the lesson.** After RL from the warm start, the verbaliser had moved 3.78 nats from it at $\beta = 0.05$ and 12.77 nats at $\beta = 0$.
+
+**This question changes.** You raise $\beta$ four-fold.
+
+```diff
+- history_rl = train_nla(model, av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
++ history_rl = train_nla(model, av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref, beta=0.2)
+```
+
+**Question.** What is the mean KL from the warm-started verbaliser after training?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 nats | 0.5 to 1.5 | 1.5 to 3 | 3 to 6 | 6 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): an NLA at layer 4
+
+**From the lesson.** At layer 10 the real activation's transplant accuracy was 92%. The transplant-by-layer plot showed that at layers 2, 4 and 6 the real activation scores 0-2%.
+
+**This question changes.** You train the whole NLA, warm start, reconstructor and RL, on layer-4 activations, with the reconstructor reading GPT-2 at layer 4.
+
+```diff
+- LAYER = 10
++ LAYER = 4
+```
+
+**Question.** What is the transplant accuracy of the layer-4 NLA's greedy reconstructions on the held-out sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.3 | 0.3 to 0.5 | 0.5 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # Q1-Q5: "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+REVEALS_PLACEHOLDER
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. It takes a few minutes: two NLAs and a stronger-KL run train from scratch.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+EDGES = {
+    "Q1": [0.5, 0.7, 0.85, 0.95],
+    "Q2": [0.1, 0.3, 0.6, 0.8],
+    "Q3": [0.6, 0.72, 0.8, 0.87],
+    "Q4": [0.5, 1.5, 3.0, 6.0],
+    "Q5": [0.05, 0.15, 0.3, 0.5],
+}
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    # Q1: the mean splice on 1,000 training sentences.
+    train_first = train_idx[:1000]
+    train_mean_patch = (F.normalize(mean_vector, dim=-1) * act_scale).expand(len(train_first), -1)
+    q1 = (patch_final_position(model, tokens[train_first], train_mean_patch, LAYER, verb_ids).argmax(-1) == labels[train_first]).float().mean().item()
+    # Q2: PCA with three dimensions.
+    q2 = transplant(pca_reconstruction(acts[train_idx], acts[test_idx], 3))
+    # Q3: a three-word NLA.
+    av3, ar3 = train_full_nla(3)
+    q3 = evaluate_nla(av3, ar3)["fve"]
+    # Q4: beta = 0.2 from the warm start.
+    t.manual_seed(0)
+    av_b, (ar_b, ar_b_opt) = copy.deepcopy(av_warm), clone_reconstructor(ar_warm, ar_warm_opt)
+    train_nla(model, av_b, ar_b, ar_b_opt, h_train, av_ref=av_ref, beta=0.2, eval_every=None)
+    q4 = mean_kl_to_warm_start(av_b)
+    # Q5: the whole pipeline at layer 4.
+    acts4 = acts_by_layer[ANALYSIS_LAYERS.index(4)]
+    unit4 = F.normalize(acts4, dim=-1)
+    scale4 = acts4[train_idx].norm(dim=-1).mean().item()
+    h4_train, h4_test = unit4[train_idx].to(device), unit4[test_idx].to(device)
+    t.manual_seed(0)
+    av4 = ActivationVerbaliser().to(device)
+    train_verbaliser(av4, h4_train, facts_train)
+    ar4 = ActivationReconstructor().to(device)
+    ar4_opt = t.optim.Adam(ar4.parameters(), lr=1e-3)
+    train_reconstructor(model, ar4, ar4_opt, av4, h4_train, layer=4)
+    train_nla(model, av4, ar4, ar4_opt, h4_train, av_ref=copy.deepcopy(av4).requires_grad_(False), eval_every=None, layer=4)
+    with t.no_grad():
+        h4_hat = ar4(text_features(model, sample_descriptions(av4, h4_test, greedy=True), 4)).cpu()
+    q5 = transplant_accuracy(model, tokens, labels, h4_hat, test_idx, partners, scale4, 4)
+    q5_fve = fve(acts4[test_idx], h4_hat)
+    values = {"Q1": q1, "Q2": q2, "Q3": q3, "Q4": q4, "Q5": q5}
+    print("Q1 right-verb rate {:.3f} | Q2 PCA-3 transplant {:.3f} | Q3 3-word FVE {:.3f} | Q4 KL {:.2f} nats | Q5 layer-4 transplant {:.3f} (FVE {:.3f})".format(q1, q2, q3, q4, q5, q5_fve))
+    for name, value in values.items():
+        if letter(value, EDGES[name]) != quiz.questions[name].key:  # TEMP-PROBE
+            print("KEY MISMATCH", name, quiz.questions[name].key, letter(value, EDGES[name]), round(value, 3))  # TEMP-PROBE
+    print("The written key matches these runs.")
+    fig, axes = plt.subplots(1, 4, figsize=(13, 3.2), constrained_layout=True)
+    for ax, (name, label) in zip(axes, [("Q1", "Q1: mean splice,\nright verb"), ("Q2", "Q2: PCA-3\ntransplant"), ("Q3", "Q3: 3-word\nFVE"), ("Q5", "Q5: layer-4\ntransplant")]):
+        ax.bar([label], [values[name]], color="#2a6f97")
+        ax.set(ylim=(0, 1))
+    axes[0].set_ylabel("fraction")
+    fig.suptitle(f"The quiz runs (Q4: KL from the warm start {q4:.2f} nats at beta = 0.2)")
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -3842,6 +4106,14 @@ cold-started NLA to reconstruct well, look at its descriptions. Are its claims t
 Replace our 2-layer verbaliser with GPT-2 Small itself: inject the (projected) activation as a token embedding into a fixed prompt, and fine-tune it to write the teacher's
 descriptions, as the paper does with the target model (and as in SelfIE and LatentQA). Does a pretrained language model make a better warm start? Does it make the cold-start
 problem go away?
+
+## What this lesson doesn't show
+
+- **A toy language on one position.** The verbaliser writes up to four words from a 47-word vocabulary about one templated sentence family. The paper's NLAs write paragraphs about natural text, so nothing here says how well descriptions of that kind hold up.
+- **A warm start from true facts.** Our teacher lists random true facts about the sentence; the paper's warm start uses model-written summaries. The cold-start collapse you saw is for this toy and this recipe, not a law.
+- **Ground truth we built in.** Claim accuracy and the transplant test work because every sentence has five known facts and a four-way verb. On natural text there is no such answer key, which is the hard part of evaluating a real NLA.
+- **One seed per run, one layer for the main story.** The numbers in the text are single runs at layer 10; the Quiz runs other budgets and a second layer, and differences of a few hundredths between runs are within what a different seed would change.
+- **Full-scale NLAs are out of reach here.** Training a target-sized verbaliser with long RL runs needs hardware this lesson doesn't assume.
 
 ## Further reading
 

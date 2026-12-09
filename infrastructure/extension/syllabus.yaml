@@ -283,7 +283,7 @@ chapters:
           from the text. Measure fraction of variance explained, compare against bag-of-words bypasses, and show what a
           text bottleneck can and can't carry.
         status: written
-        description: "Build a miniature natural language autoencoder on GPT-2 Small: turn a layer-10 activation into a few words, rebuild it with GPT-2 itself, train end-to-end through the text bottleneck with REINFORCE, and see where reconstruction (FVE) and behaviour come apart."
+        description: "Build a miniature natural language autoencoder on GPT-2 Small: turn a layer-10 activation into a few words, rebuild it with GPT-2 itself, train end-to-end through the text bottleneck with a GRPO-style policy gradient and a KL leash to the warm start, and see where reconstruction (FVE) and behaviour come apart."
       - number: "7.5"
         title: Predictive Concept Decoders
         dir: part5_predictive_concept_decoders
