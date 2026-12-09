@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify exact semantic evidence', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Implement pooling and retrieval', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Route or abstain', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect controls and escalation', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The toy router', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Real embeddings', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Inside a function-calling model', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Evaluating a specialist model', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter5_modern_architectures'
 chapter_name_long = 'Chapter 5 - Modern Architectures'

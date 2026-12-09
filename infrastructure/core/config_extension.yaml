@@ -414,8 +414,8 @@ chapters:
       exercise_dir: part9_specialist_models
       page_file: 09_[5.9]_Embedding_Function-Calling_and_Specialist_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement pooling, retrieval and abstaining tool routing on the complete retained embedding lesson. Inspect schema and always-call controls. Specialist-model interpretation and evaluation remain unfinished.
-      streamlit_description_short: Implement pooling, retrieval and abstaining tool routing on the complete retained embedding lesson
+      streamlit_description: Route requests to tools with EmbeddingGemma and abstain when no tool fits, attribute and steer FunctionGemma's tool choice, and test whether MedGemma 4B beats its base model on medical exam questions, with answer-order, paired-bootstrap and contamination controls.
+      streamlit_description_short: Route requests to tools with EmbeddingGemma and abstain when no tool fits, attribute and steer FunctionGemma's tool choice, and test whether MedGemma 4B beats its base model on medical exam questions, with answer-order, paired-bootstrap and contamination controls
   chapter6_sparse_feature_methods:
     title: 'Chapter 6: Sparse Feature Methods'
     short_title: Sparse Feature Methods

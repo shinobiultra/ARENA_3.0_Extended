@@ -159,10 +159,10 @@ chapters:
       - number: "5.9"
         title: Embedding, Function-Calling and Specialist Models
         dir: part9_specialist_models
-        description: "Implement pooling, retrieval and abstaining tool routing on the complete retained embedding lesson. Inspect schema and always-call controls. Specialist-model interpretation and evaluation remain unfinished."
-        sources: [chapter5_modern_architectures/exercises/part6_multimodal_embedding_function_models, arena_ext/specialist_models.py]
+        description: "Route requests to tools with EmbeddingGemma and abstain when no tool fits, attribute and steer FunctionGemma's tool choice, and test whether MedGemma 4B beats its base model on medical exam questions, with answer-order, paired-bootstrap and contamination controls."
+        sources: [chapter5_modern_architectures/exercises/part9_specialist_models]
         requirements: [modern.function_embedding_gemma, modern.medgemma_safety_case]
-        prerequisites: ["1.1"]
+        prerequisites: ["1.2"]
         brief: >
           Embedding models (EmbeddingGemma, BGE): pooling, retrieval, what directions in embedding space mean;
           function-calling models (FunctionGemma): how tool choice is represented, probing and steering tool selection,
