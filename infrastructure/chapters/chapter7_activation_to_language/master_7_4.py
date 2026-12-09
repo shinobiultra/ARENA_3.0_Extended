@@ -4165,6 +4165,18 @@ Replace our 2-layer verbaliser with GPT-2 Small itself: inject the (projected) a
 descriptions, as the paper does with the target model (and as in SelfIE and LatentQA). Does a pretrained language model make a better warm start? Does it make the cold-start
 problem go away?
 
+## What this lesson doesn't show
+
+- **Text that has to leave things out.** Every latent factor in our template has a word in the vocabulary, and four words pin down the sentence. Real activations carry
+  unnamed features and graded quantities, and the interesting question at scale is what an NLA chooses to omit, which our toy can only hint at with its word budgets.
+- **A verbaliser that is a language model.** Ours is a two-layer transformer over 47 words. It can't confabulate fluent specifics or infer things that aren't in the
+  activation, which are the paper's main failure modes.
+- **Robust training conclusions.** Every training run here uses one seed, and the cold-start, Gumbel and KL comparisons are untuned. "Collapsed in our hands" is the claim,
+  not "can't work".
+- **Behaviour beyond one decision.** The transplant test checks only the choice between four verbs, and only where the final position decides it (layer 10, not layers 2-6).
+  A reconstruction could pass it while breaking everything else GPT-2 does with that vector.
+- **The activation's norm.** FVE and the transplant test both work with unit-normalised activations rescaled to a fixed norm, so anything the norm carries is ignored.
+
 ## Further reading
 
 - Fraser-Taliente, Kantamneni, Ong et al. (2026), [*Natural Language Autoencoders Produce Unsupervised Explanations of LLM Activations*](https://transformer-circuits.pub/2026/nla/), and the accompanying [Anthropic post](https://www.anthropic.com/research/natural-language-autoencoders). The method this section is a miniature of.
