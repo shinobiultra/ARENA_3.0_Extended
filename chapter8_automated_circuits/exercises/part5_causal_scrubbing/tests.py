@@ -66,7 +66,8 @@ def test_head1_forward(head1_forward: Callable, model: HookedTransformer, tokens
 @t.no_grad()
 def test_sender_restricted_input(sender_restricted_input: Callable, layer0_outputs: Callable, model: HookedTransformer,
                                  tokens: t.Tensor, half_len: int):
-    g = t.Generator().manual_seed(0)
+    # A seed other than the one the lesson's tokens are drawn with, so a resample can't reproduce the real tokens.
+    g = t.Generator().manual_seed(12345)
     _, cache = model.run_with_cache(tokens, names_filter="blocks.1.hook_resid_pre")
     full = sender_restricted_input(model, tokens, None, g)
     t.testing.assert_close(full, cache["blocks.1.hook_resid_pre"], atol=1e-3, rtol=1e-4,
