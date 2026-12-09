@@ -60,7 +60,7 @@ r'''
 # ! TAGS: []
 
 r'''
-<<opener>>
+A **crosscoder** is a sparse dictionary shared by two models: one set of latents reads both models' activations and has one decoder for each. Compare the two decoder norms of a latent and you learn whether that feature lives in one model or both. This is the tool behind "what did chat tuning add?". You build it on a toy pair where the answer is planted, then try it on Qwen2.5-0.5B and its Instruct version, where nobody knows the answer in advance.
 
 **In this section you will:**
 
@@ -77,7 +77,7 @@ is the question model diffing exists to answer.
 
 **Prerequisites:** [6.1] SAE Variants.
 
-**Setup:** <<setup_line>>
+**Setup:** Part 4 needs a GPU with at least 16 GB for about 30 minutes. Parts 1 to 3 and the quiz's toy questions run on a CPU in a few minutes. The two Qwen models and the two datasets are public and need no token.
 '''
 
 # ! CELL TYPE: markdown
@@ -136,7 +136,7 @@ Five experiments we ran and didn't show you, each changing one thing in a run yo
 
 > ##### Learning Objectives
 >
-> - Predict how the number of latents, noise, sparsity strength and depth change what a crosscoder reports about ownership
+> - Predict how the number of latents, noise, sparsity strength and depth change what a crosscoder reports about ownership and fit
 
 ### ☆ Bonus
 
@@ -343,7 +343,8 @@ def make_planted_pair(
     technical = ("debugger", "compiler", "tensor", "kernel", "API", "cache")
     everyday = ("garden", "recipe", "train", "letter", "market", "piano")
     prompts = tuple(
-        f"The {(technical if flag else everyday)[i % 6]} example number {i:04d}" for i, flag in enumerate(labels.tolist())
+        f"The {(technical if flag else everyday)[i % 6]} example number {i:04d}"
+        for i, flag in enumerate(labels.tolist())
     )
     permutation = t.randperm(n_examples, generator=t.Generator().manual_seed(99))
     n_train = int(0.75 * n_examples)
@@ -363,11 +364,18 @@ def make_planted_pair(
 if MAIN:
     pair = make_planted_pair()
     x_train, x_heldout = pair.activations[pair.train_idx], pair.activations[pair.heldout_idx]
-    print(f"activations {tuple(pair.activations.shape)} = (examples, models, d_model); {len(pair.train_idx)} train, "
-          f"{len(pair.heldout_idx)} held out")
-    print("share of examples with each planted feature on:", (pair.true_latents > 0).float().mean(0).round(decimals=2).tolist())
-    print("cosine of each shared feature's decoder in A and in B:",
-          F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=3).tolist())
+    print(
+        f"activations {tuple(pair.activations.shape)} = (examples, models, d_model); {len(pair.train_idx)} train, "
+        f"{len(pair.heldout_idx)} held out"
+    )
+    print(
+        "share of examples with each planted feature on:",
+        (pair.true_latents > 0).float().mean(0).round(decimals=2).tolist(),
+    )
+    print(
+        "cosine of each shared feature's decoder in A and in B:",
+        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=3).tolist(),
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -624,7 +632,9 @@ def train_crosscoder(
         total.backward()
         optimizer.step()
         if log_every and step % log_every == 0:
-            history.append({"step": step, "mse": mse.item(), "l1": l1.item(), "l0": (z > 0).float().sum(-1).mean().item()})
+            history.append(
+                {"step": step, "mse": mse.item(), "l1": l1.item(), "l0": (z > 0).float().sum(-1).mean().item()}
+            )
     return history
 
 
@@ -651,7 +661,10 @@ if MAIN:
     toy_history = train_crosscoder(toy_model, x_train, l1_coef=0.05, steps=1500, lr=3e-3, log_every=50)
     toy_report = crosscoder_report(toy_model, x_heldout)
     zero_mse = x_heldout.pow(2).sum(-1).sum(-1).mean().item()
-    print(f"held-out: variance unexplained {toy_report['fvu']:.5f}, active latents per example {toy_report['l0']:.2f} of 6")
+    print(
+        f"held-out: variance unexplained {toy_report['fvu']:.5f}, "
+        f"active latents per example {toy_report['l0']:.2f} of 6"
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -802,7 +815,9 @@ def match_planted_features(z: t.Tensor, true_latents: t.Tensor) -> tuple[t.Tenso
     z_centred = z - z.mean(dim=0)
     truth_centred = true_latents - true_latents.mean(dim=0)
     covariance = truth_centred.T @ z_centred / z.shape[0]
-    correlation = covariance / (truth_centred.std(dim=0, unbiased=False)[:, None] * z_centred.std(dim=0, unbiased=False).clamp_min(1e-8))
+    correlation = covariance / (
+        truth_centred.std(dim=0, unbiased=False)[:, None] * z_centred.std(dim=0, unbiased=False).clamp_min(1e-8)
+    )
     best = correlation.abs().max(dim=1)
     return best.indices, best.values
     # END SOLUTION
@@ -836,14 +851,16 @@ if MAIN:
         z_heldout, _ = toy_model(x_heldout)
     matched, correlation = match_planted_features(z_heldout, pair.true_latents[pair.heldout_idx])
     feature_names = ["shared topic", "shared syntax", "A only", "B only"]
-    toy_table = pd.DataFrame({
-        "planted feature": feature_names,
-        "true owner": pair.owners,
-        "matched latent": matched.tolist(),
-        "|correlation|": correlation.round(decimals=3).tolist(),
-        "decoder-norm ratio": toy_ratio[matched].round(decimals=2).tolist(),
-        "owner from ratio": [ownership(toy_ratio)[j] for j in matched.tolist()],
-    })
+    toy_table = pd.DataFrame(
+        {
+            "planted feature": feature_names,
+            "true owner": pair.owners,
+            "matched latent": matched.tolist(),
+            "|correlation|": correlation.round(decimals=3).tolist(),
+            "decoder-norm ratio": toy_ratio[matched].round(decimals=2).tolist(),
+            "owner from ratio": [ownership(toy_ratio)[j] for j in matched.tolist()],
+        }
+    )
     display(toy_table)
     toy_ownership_accuracy = (toy_table["true owner"] == toy_table["owner from ratio"]).mean()
     print(f"ownership accuracy from decoder norms: {toy_ownership_accuracy:.2f}")
@@ -874,8 +891,12 @@ if MAIN:
     for feature, latent in enumerate(matched.tolist()):
         ax.text(latent, toy_ratio[latent].item() + 0.03, feature_names[feature], ha="center", fontsize=8)
     ax.axhline(0.5, color="grey", ls=":")
-    ax.set(xlabel="latent", ylabel="decoder-norm ratio (0 = model A only, 1 = model B only)", ylim=(0, 1.15),
-           title="Toy crosscoder: each planted feature's latent sits where its owner says")
+    ax.set(
+        xlabel="latent",
+        ylabel="decoder-norm ratio (0 = model A only, 1 = model B only)",
+        ylim=(0, 1.15),
+        title="Toy crosscoder: each planted feature's latent sits where its owner says",
+    )
     fig.savefig(assets_dir / "toy_decoder_norm_ratio.png", dpi=160, bbox_inches="tight")
     plt.show()
 
@@ -1072,17 +1093,34 @@ if MAIN:
     flat_train = x_train.flatten(1)
     _, _, svd_components = t.linalg.svd(flat_train - flat_train.mean(0), full_matrices=False)
     svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components[:4]]
-    baseline_table = pd.DataFrame([
-        {"method": "crosscoder: B-only latent", "held-out MSE": crosscoder_mse,
-         "behaviour AUC": utils.signed_auc(target_scores, labels_heldout), "reads off an owner": f"yes: ratio {toy_ratio[target_latent]:.2f}"},
-        {"method": "SVD: top direction of the model difference", "held-out MSE": svd_mse,
-         "behaviour AUC": utils.signed_auc(svd_scores, labels_heldout),
-         "reads off an owner": "no: its ratios are " + ", ".join(f"{r:.2f}" for r in svd_ratios)},
-        {"method": "control: crosscoder latent, shuffled labels", "held-out MSE": crosscoder_mse,
-         "behaviour AUC": utils.signed_auc(target_scores, shuffled), "reads off an owner": "-"},
-        {"method": "control: reconstruct with zeros", "held-out MSE": x_heldout.pow(2).mean().item(),
-         "behaviour AUC": 0.5, "reads off an owner": "-"},
-    ])
+    baseline_table = pd.DataFrame(
+        [
+            {
+                "method": "crosscoder: B-only latent",
+                "held-out MSE": crosscoder_mse,
+                "behaviour AUC": utils.signed_auc(target_scores, labels_heldout),
+                "reads off an owner": f"yes: ratio {toy_ratio[target_latent]:.2f}",
+            },
+            {
+                "method": "SVD: top direction of the model difference",
+                "held-out MSE": svd_mse,
+                "behaviour AUC": utils.signed_auc(svd_scores, labels_heldout),
+                "reads off an owner": "no: its ratios are " + ", ".join(f"{r:.2f}" for r in svd_ratios),
+            },
+            {
+                "method": "control: crosscoder latent, shuffled labels",
+                "held-out MSE": crosscoder_mse,
+                "behaviour AUC": utils.signed_auc(target_scores, shuffled),
+                "reads off an owner": "-",
+            },
+            {
+                "method": "control: reconstruct with zeros",
+                "held-out MSE": x_heldout.pow(2).mean().item(),
+                "behaviour AUC": 0.5,
+                "reads off an owner": "-",
+            },
+        ]
+    )
     display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}))
 
 # ! CELL TYPE: markdown
@@ -1125,7 +1163,7 @@ high-difference examples, and the drop from the baseline.
 # ! TAGS: []
 
 def behaviour_readout(reconstruction: t.Tensor) -> t.Tensor:
-    """The planted behaviour difference read from a reconstruction: model B along its own feature, minus model A along its own."""
+    """The planted behaviour difference of a reconstruction: model B along its feature minus model A along its own."""
     return reconstruction[:, 1] @ pair.decoders[1, 3] - reconstruction[:, 0] @ pair.decoders[0, 3]
 
 
@@ -1140,8 +1178,11 @@ if MAIN:
     orthogonal = orthogonal * own.norm() / orthogonal.norm()
     positives = labels_heldout
     effects = {"nothing removed": reconstruction_all}
-    for name, direction in [("B-only latent", own), ("random direction, same norm", random_dir),
-                            ("orthogonal direction, same norm", orthogonal)]:
+    for name, direction in [
+        ("B-only latent", own),
+        ("random direction, same norm", random_dir),
+        ("orthogonal direction, same norm", orthogonal),
+    ]:
         effects[name] = remove_latent(reconstruction_all, z_all[:, target_latent], direction)
     mean_delta = {name: behaviour_readout(rec)[positives].abs().mean().item() for name, rec in effects.items()}
     drop = {name: mean_delta["nothing removed"] - value for name, value in mean_delta.items()}
@@ -1155,7 +1196,10 @@ if MAIN:
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
     names = list(mean_delta)
     ax.bar(names, [mean_delta[n] for n in names], color=["#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
-    ax.set(ylabel="mean |behaviour difference|, high-difference examples", title="Removing the B-only latent removes the difference; controls don't")
+    ax.set(
+        ylabel="mean |behaviour difference|, high-difference examples",
+        title="Removing the B-only latent removes the difference; controls don't",
+    )
     ax.tick_params(axis="x", rotation=15)
     fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
     plt.show()
@@ -1211,7 +1255,10 @@ if MAIN:
     try_ratio = decoder_norm_ratio(try_model)
     try_auc = utils.signed_auc(try_z[:, int(try_matched[3])], try_pair.labels[try_pair.heldout_idx])
     print("ratios of all latents:", [round(r, 2) for r in try_ratio.tolist()])
-    print("ratio of the latent matched to each planted feature:", [round(try_ratio[j].item(), 2) for j in try_matched.tolist()])
+    print(
+        "ratio of the latent matched to each planted feature:",
+        [round(try_ratio[j].item(), 2) for j in try_matched.tolist()],
+    )
     print(f"lowest matched |correlation| {try_corr.min():.3f}, B-only latent AUC {try_auc:.3f}")
 
 # ! CELL TYPE: markdown
@@ -1363,15 +1410,25 @@ def prepare_pair(acts: t.Tensor, seed: int = 0) -> tuple[t.Tensor, t.Tensor, t.T
 
 if MAIN:
     if RUN_REAL:
-        base_model = AutoModelForCausalLM.from_pretrained(utils.BASE_MODEL[0], revision=utils.BASE_MODEL[1], dtype=t.bfloat16).to(device).eval()
-        chat_model = AutoModelForCausalLM.from_pretrained(utils.CHAT_MODEL[0], revision=utils.CHAT_MODEL[1], dtype=t.bfloat16).to(device).eval()
+        base_model = (
+            AutoModelForCausalLM.from_pretrained(utils.BASE_MODEL[0], revision=utils.BASE_MODEL[1], dtype=t.bfloat16)
+            .to(device)
+            .eval()
+        )
+        chat_model = (
+            AutoModelForCausalLM.from_pretrained(utils.CHAT_MODEL[0], revision=utils.CHAT_MODEL[1], dtype=t.bfloat16)
+            .to(device)
+            .eval()
+        )
         layer_acts = {layer: paired_activations(base_model, chat_model, token_rows, layer) for layer in (6, 12, 18)}
         prepared = {layer: prepare_pair(acts) for layer, acts in layer_acts.items()}
         del base_model, chat_model, layer_acts
         gc.collect(), t.cuda.empty_cache()
         x_real_train, x_real_heldout, _ = prepared[LAYER]
-        print(f"layer {LAYER}: {len(x_real_train):,} training and {len(x_real_heldout):,} held-out token positions, "
-              f"d_model {x_real_train.shape[-1]}")
+        print(
+            f"layer {LAYER}: {len(x_real_train):,} training and {len(x_real_heldout):,} held-out token positions, "
+            f"d_model {x_real_train.shape[-1]}"
+        )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1394,7 +1451,9 @@ WIDTH, STEPS, BATCH = 8192, 2000, 4096
 L1_COEF = 1.5  # the L1 coefficient every L1 run below starts from
 
 
-def train_real(kind: str, x_train: t.Tensor, x_heldout: t.Tensor, *, l1_coef: float = L1_COEF, k: int = 32, seed: int = 0):
+def train_real(
+    kind: str, x_train: t.Tensor, x_heldout: t.Tensor, *, l1_coef: float = L1_COEF, k: int = 32, seed: int = 0
+):
     """Train a crosscoder of the given kind ("l1" or "batchtopk") and report its held-out quality."""
     t.manual_seed(seed)
     if kind == "l1":
@@ -1412,8 +1471,11 @@ def train_real(kind: str, x_train: t.Tensor, x_heldout: t.Tensor, *, l1_coef: fl
 if MAIN:
     if RUN_REAL:
         l1_model, l1_report = train_real("l1", x_real_train, x_real_heldout)
-        print(f"L1 crosscoder: FVU {l1_report['fvu']:.3f}, L0 {l1_report['l0']:.1f}, "
-              f"{int((l1_report['fire_rate'] > 0).sum())} of {WIDTH} latents ever fire, trained in {l1_report['seconds']:.0f} s")
+        print(
+            f"L1 crosscoder: FVU {l1_report['fvu']:.3f}, L0 {l1_report['l0']:.1f}, "
+            f"{int((l1_report['fire_rate'] > 0).sum())} of {WIDTH} latents ever fire, "
+            f"trained in {l1_report['seconds']:.0f} s"
+        )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1442,9 +1504,16 @@ def ratio_summary(ratio: t.Tensor, alive: t.Tensor) -> dict[str, float]:
     """The shape of a crosscoder's decoder-norm ratios over its live latents."""
     live = ratio[alive]
     low, high = live.quantile(t.tensor([0.01, 0.99])).tolist()
-    return {"live latents": int(alive.sum()), "1st percentile": low, "99th percentile": high, "width of middle 98%": high - low,
-            "min": live.min().item(), "max": live.max().item(),
-            "outside 0.4 to 0.6": int(((live < 0.4) | (live > 0.6)).sum()), "above 0.9": int((live > 0.9).sum())}
+    return {
+        "live latents": int(alive.sum()),
+        "1st percentile": low,
+        "99th percentile": high,
+        "width of middle 98%": high - low,
+        "min": live.min().item(),
+        "max": live.max().item(),
+        "outside 0.4 to 0.6": int(((live < 0.4) | (live > 0.6)).sum()),
+        "above 0.9": int((live > 0.9).sum()),
+    }
 
 
 if MAIN:
@@ -1462,7 +1531,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-<<l1_help>>
+The L1 crosscoder reconstructs held-out activations with a fraction of variance unexplained of 0.268 at an L0 of 120.5, and 8,165 of its 8,192 latents are live. The ratios are nowhere near the toy's 0 and 1: the middle 98% runs from 0.486 to 0.512, a width of 0.027. Only one live latent lies outside 0.4 to 0.6 and none is above 0.9. So this crosscoder gives no latent to one model alone. The activations of the two models are close (the difference between them is about a fifth of an activation's norm), and a shared latent can carry the small difference in its two decoders instead.
 </details>
 
 ## BatchTopK instead of L1
@@ -1510,7 +1579,10 @@ if MAIN:
         btk_model, btk_report = train_real("batchtopk", x_real_train, x_real_heldout, k=k_match)
         btk_ratio = decoder_norm_ratio(btk_model).cpu()
         btk_alive = alive_latents(btk_report, n_heldout_tokens)
-        print(f"BatchTopK crosscoder (k={k_match}): FVU {btk_report['fvu']:.3f}, L0 {btk_report['l0']:.1f}, trained in {btk_report['seconds']:.0f} s")
+        print(
+            f"BatchTopK crosscoder (k={k_match}): FVU {btk_report['fvu']:.3f}, "
+            f"L0 {btk_report['l0']:.1f}, trained in {btk_report['seconds']:.0f} s"
+        )
         print("BatchTopK, base vs chat:", {k: round(v, 3) for k, v in ratio_summary(btk_ratio, btk_alive).items()})
 
 # ! CELL TYPE: markdown
@@ -1537,7 +1609,10 @@ if MAIN:
         control_ratio = decoder_norm_ratio(control_model).cpu()
         control_alive = alive_latents(control_report, n_heldout_tokens)
         print(f"base against base, L1 crosscoder: FVU {control_report['fvu']:.3f}, L0 {control_report['l0']:.1f}")
-        print("L1 control, base vs base:", {k: round(v, 3) for k, v in ratio_summary(control_ratio, control_alive).items()})
+        print(
+            "L1 control, base vs base:",
+            {k: round(v, 3) for k, v in ratio_summary(control_ratio, control_alive).items()},
+        )
         del x_same_train, x_same_heldout
 
 # ! CELL TYPE: markdown
@@ -1548,7 +1623,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-<<survival_help>>
+BatchTopK with k = 121 gives a middle 98% of 0.486 to 0.516, a width of 0.030, and nothing above 0.9, but it reconstructs worse (FVU 0.534 against 0.268). The control is the important one. The base model against itself gives a middle 98% of 0.489 to 0.512, a width of 0.023, with no latent outside 0.4 to 0.6. The base-versus-chat histogram is only a little wider than the histogram of a pair with no difference at all. So at this model size and training budget, the ratios barely tell the two models apart, and you should not read ownership off them.
 </details>
 
 ## Latent scaling
@@ -1647,12 +1722,16 @@ N_LEANING = 40  # how many of the most chat-leaning latents we examine
 
 
 @t.no_grad()
-def scale_latents(model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384, tau: float = 0.5) -> dict[str, t.Tensor]:
-    """Latent scaling for `latents` on held-out tokens, as ratios to the chat model's own scale, plus an artefact flag."""
+def scale_latents(
+    model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384, tau: float = 0.5
+) -> dict[str, t.Tensor]:
+    """Latent scaling for `latents` on held-out tokens, as ratios to the chat scale, plus an artefact flag."""
     batch = x[:n_tokens].float()
     z, reconstruction = model(batch)
     latents = latents.to(batch.device)
-    scaling = latent_scaling(batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[1, latents])
+    scaling = latent_scaling(
+        batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[1, latents]
+    )
     chat_scale = scaling["beta_rec"][1].clamp_min(1e-3)
     rec_ratio = (scaling["beta_rec"][0] / chat_scale).cpu()
     err_ratio = (scaling["beta_err"][0] / chat_scale).cpu()
@@ -1671,11 +1750,16 @@ if MAIN:
         n_flagged = int(l1_scaling["artefact"].sum())
         n_shrink = int((l1_scaling["err_ratio"] > 0.5).sum())
         n_decouple = int(((l1_scaling["rec_ratio"] > 0.5) & (l1_scaling["err_ratio"] <= 0.5)).sum())
-        print(f"the {N_LEANING} most chat-leaning L1 latents (ratios {l1_ratio[leaning].min():.3f} to {l1_ratio[leaning].max():.3f}): "
-              f"{n_flagged} flagged by latent scaling ({n_shrink} complete shrinkage, {n_decouple} latent decoupling), "
-              f"{N_LEANING - n_flagged} survive")
-        print(f"median base scale as a fraction of the chat scale: activation {l1_scaling['rec_ratio'].median():.2f}, "
-              f"error {l1_scaling['err_ratio'].median():.2f}")
+        print(
+            f"the {N_LEANING} most chat-leaning L1 latents (ratios {l1_ratio[leaning].min():.3f} to "
+            f"{l1_ratio[leaning].max():.3f}): "
+            f"{n_flagged} flagged by latent scaling ({n_shrink} complete shrinkage, {n_decouple} latent decoupling), "
+            f"{N_LEANING - n_flagged} survive"
+        )
+        print(
+            f"median base scale as a fraction of the chat scale: activation {l1_scaling['rec_ratio'].median():.2f}, "
+            f"error {l1_scaling['err_ratio'].median():.2f}"
+        )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1685,7 +1769,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-<<flag_help>>
+Of the 40 most chat-leaning latents, whose ratios run only from 0.516 to 0.549, latent scaling flags 39: 7 by complete shrinkage and 32 by latent decoupling, and 1 survives. The median base scale is 0.84 of the chat scale for the activation and 0.07 for the error. So the base model's activations contain these directions about as strongly as the chat model's, and other latents already cover them. That is what decoupling looks like. The latents that look most chat-leaning are not chat-specific.
 </details>
 
 ## The signature figure
@@ -1702,8 +1786,11 @@ if MAIN:
     if RUN_REAL:
         bins = t.linspace(0.3, 0.7, 41).numpy()
         fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True, sharex=True)
-        panels = [("L1 crosscoder, base vs chat", l1_ratio, l1_alive), ("BatchTopK crosscoder, base vs chat", btk_ratio, btk_alive),
-                  ("L1 crosscoder, base vs base (control)", control_ratio, control_alive)]
+        panels = [
+            ("L1 crosscoder, base vs chat", l1_ratio, l1_alive),
+            ("BatchTopK crosscoder, base vs chat", btk_ratio, btk_alive),
+            ("L1 crosscoder, base vs base (control)", control_ratio, control_alive),
+        ]
         for ax, (title, ratio, alive) in zip(axes, panels):
             ax.hist(ratio[alive].clamp(0.3, 0.7).numpy(), bins=bins, color="#9aa5b1")
             ax.set(title=title, xlabel="decoder-norm ratio (0.5 = shared equally)")
@@ -1734,7 +1821,7 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-<<signature_help>>
+All three histograms are narrow spikes at 0.5, from 0.486 to 0.516 for the middle 98%. The base-versus-chat L1 crosscoder (left) is only slightly wider than the control (right), and BatchTopK (middle) is as wide as the L1 one. The 40 coloured latents sit in the right tail of the left panel, and all but one are flagged. Nothing is at 0 or 1.
 </details>
 
 ## Try it yourself
@@ -1755,10 +1842,18 @@ if MAIN:
         order = t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))
         heldout_rows = token_rows[order][int(0.9 * len(token_rows)) :]
         with t.no_grad():
-            z_latent = t.cat([l1_model.encode(x_real_heldout[i : i + 8192].float())[:, latent] for i in range(0, len(x_real_heldout), 8192)]).cpu()
+            z_latent = t.cat(
+                [
+                    l1_model.encode(x_real_heldout[i : i + 8192].float())[:, latent]
+                    for i in range(0, len(x_real_heldout), 8192)
+                ]
+            ).cpu()
         top = z_latent.topk(8)
-        print(f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, flagged by latent scaling: {bool(l1_scaling['artefact'][which])}, "
-              f"fires on {100 * (z_latent > 0).float().mean():.2f}% of held-out tokens")
+        print(
+            f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, "
+            f"flagged by latent scaling: {bool(l1_scaling['artefact'][which])}, "
+            f"fires on {100 * (z_latent > 0).float().mean():.2f}% of held-out tokens"
+        )
         flat_tokens = heldout_rows[:, 1:].reshape(-1)
         for value, position in zip(top.values.tolist(), top.indices.tolist()):
             print(f"  {value:6.2f}  ...{tokenizer.decode(flat_tokens[max(0, position - 8) : position + 1])!r}")
@@ -1768,7 +1863,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** <<part4_summary>>
+**Summary.** On Qwen2.5-0.5B and its Instruct version at layer 12, neither an L1 nor a BatchTopK crosscoder gives any latent to one model alone: the ratios stay within 0.37 to 0.55, only a little wider than the base-against-base control, and latent scaling flags 39 of the 40 most chat-leaning latents. The tools work on the toy, where a planted feature is read off at ratio 1. On a real pair with a small difference, the same tools tell you to be careful, and the control tells you why.
 '''
 
 # ! CELL TYPE: markdown
@@ -1864,7 +1959,7 @@ The B-only latent's held-out AUC (with six latents, `l1_coef=0.05`) is in:
 
 ## Q3. Twice the sparsity penalty &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Your layer-12 L1 crosscoder's ratios had a middle 98% of width <<l1_width>>.
+**From the lesson.** Your layer-12 L1 crosscoder's ratios had a middle 98% of width 0.027.
 
 **This question changes.** You double the L1 coefficient.
 
@@ -1877,11 +1972,11 @@ The width of the middle 98% of the decoder-norm ratios (`"width of middle 98%"` 
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| <<q3_table>> |
+| below 0.01 | 0.01 to 0.03 | 0.03 to 0.05 | 0.05 to 0.08 | 0.08 or more |
 
 ## Q4. The same measurement at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** At layer 12 the base-versus-chat ratios had a middle 98% of width <<l1_width>>.
+**From the lesson.** At layer 12 your L1 crosscoder had a held-out FVU of 0.268.
 
 **This question changes.** You repeat the whole pipeline (activations, L1 crosscoder, ratios) at layers 6 and 18.
 
@@ -1890,12 +1985,12 @@ The width of the middle 98% of the decoder-norm ratios (`"width of middle 98%"` 
 + for LAYER in (6, 12, 18):
 ```
 
-Rank the three layers by the width of the middle 98% of their ratios. Write the layers from narrowest to widest, with `=`
-between two layers whose widths differ by less than 0.01, for example `"layer 6 < layer 12 = layer 18"`.
+Rank the three layers by the held-out FVU of their crosscoders, from lowest to highest, with `=` between two layers whose
+FVU differs by less than 0.02, for example `"layer 18 < layer 6 = layer 12"`.
 
 ## Q5. The control, but harder &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Your base-against-base control, with an L1 crosscoder, had ratios with a middle 98% of width <<control_width>>.
+**From the lesson.** Your base-against-base control, with an L1 crosscoder, had ratios with a middle 98% of width 0.023.
 
 **This question changes.** You quadruple the L1 coefficient and train the same control.
 
@@ -1908,7 +2003,7 @@ The width of the middle 98% of its ratios is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| <<q5_table>> |
+| below 0.005 | 0.005 to 0.01 | 0.01 to 0.03 | 0.03 to 0.05 | 0.05 or more |
 
 ## Your answers
 
@@ -1924,7 +2019,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
-    "Q4": "",  # for example "layer 6 < layer 12 = layer 18"
+    "Q4": "",  # for example "layer 18 < layer 6 = layer 12"
     "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -1938,14 +2033,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking
 
-Q4_RUNS = {"layer 6": 0.03, "layer 12": 0.03, "layer 18": 0.03}  # widths of the middle 98%; the key runs check these
+Q4_RUNS = {
+    "layer 6": 0.2192,
+    "layer 12": 0.2684,
+    "layer 18": 0.2602,
+}  # held-out FVU at each layer; the key runs check these
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
-        "Q3": Interval("c", points=3),
-        "Q4": Ranking.from_values(Q4_RUNS, eps=0.01),
-        "Q5": Interval("b", points=4),
+        "Q3": Interval("b", points=3),
+        "Q4": Ranking.from_values(Q4_RUNS, eps=0.02),
+        "Q5": Interval("c", points=4),
     }
 )
 if MAIN:
@@ -1961,31 +2060,31 @@ r'''
 <details>
 <summary>Reveal - Q1: four latents for four features</summary>
 
-<<q1_reveal>>
+**Key: e (1.00).** With four latents for four features, every planted feature gets its own latent, and the ratios read off the right owner for all four, so all four are right. The six-latent toy already had spare latents it didn't need. Fewer latents didn't hurt here because the features are few and clean.
 </details>
 
 <details>
 <summary>Reveal - Q2: much more noise</summary>
 
-<<q2_reveal>>
+**Key: c (AUC 0.78).** The B-only latent still carries signal at noise 1.0, but a lot is lost: the AUC drops from 0.97 to 0.78. At this noise level the ownership accuracy from the ratios also falls, because the feature directions are partly hidden in the noise. Reading the ratio is the fragile part, not the idea.
 </details>
 
 <details>
 <summary>Reveal - Q3: twice the sparsity penalty</summary>
 
-<<q3_reveal>>
+**Key: b (width 0.024).** Doubling the penalty narrows the ratios from a width of 0.027 to 0.024 and the reconstruction gets worse (FVU 0.379, L0 37.0). A stronger penalty makes the crosscoder sparser and gives each latent less room to carry a small difference between the two decoders, so the ratios crowd at 0.5 even more. The width stays far from 0.1 or more because nothing in the data pushes latents to one side.
 </details>
 
 <details>
 <summary>Reveal - Q4: the same test at three depths</summary>
 
-<<q4_reveal>>
+**Key: layer 6 < layer 18 = layer 12.** The held-out FVU is 0.219 at layer 6, 0.268 at layer 12 and 0.260 at layer 18. Layers 12 and 18 are within the 0.02 tolerance, and layer 6 is clearly easier to reconstruct. The same 8,192 latents and the same penalty fit the earlier layer better.
 </details>
 
 <details>
 <summary>Reveal - Q5: the control, but harder</summary>
 
-<<q5_reveal>>
+**Key: c (width 0.019).** With four times the penalty, the base-against-base control has a middle 98% only 0.019 wide, narrower than at the lesson's penalty (0.023), and its reconstruction is much worse (FVU 0.632). So the penalty alone does not widen the ratios. The spread you see in the base-versus-chat run is mostly training noise plus a small real difference, and no penalty strength makes exclusive latents out of nothing.
 </details>
 
 ## What this quiz tested
@@ -1993,7 +2092,7 @@ r'''
 - **Q1** checks that you can read an owner off a decoder-norm ratio when there's no spare latent.
 - **Q2** asks which of the toy's three results survives noise, and which is limited by something else.
 - **Q3** asks how the sparsity penalty changes how far the ratios spread.
-- **Q4** asks whether chat tuning is easier to see at some depths than others.
+- **Q4** asks how hard the residual stream is to reconstruct at different depths.
 - **Q5** asks how much of the spread in the ratios is made by the penalty alone, with no chat tuning to find.
 
 ## The key runs
@@ -2026,8 +2125,8 @@ def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 EDGES_Q2 = [0.6, 0.7, 0.85, 0.95]
-EDGES_Q3 = [0.02, 0.04, 0.06, 0.1]
-EDGES_Q5 = [0.005, 0.01, 0.02, 0.04]
+EDGES_Q3 = [0.01, 0.03, 0.05, 0.08]
+EDGES_Q5 = [0.005, 0.01, 0.03, 0.05]
 
 if MAIN:
     q1_run = toy_run(n_latents=4)
@@ -2038,36 +2137,49 @@ if MAIN:
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
         double_model, double_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=2 * L1_COEF)
-        q3_summary = ratio_summary(decoder_norm_ratio(double_model).cpu(), alive_latents(double_report, n_heldout_tokens))
+        q3_summary = ratio_summary(
+            decoder_norm_ratio(double_model).cpu(), alive_latents(double_report, n_heldout_tokens)
+        )
         q3_width = q3_summary["width of middle 98%"]
-        print(f"Q3: twice the penalty: FVU {double_report['fvu']:.3f}, L0 {double_report['l0']:.1f}, width of middle 98% {q3_width:.4f}")
+        print(
+            f"Q3: twice the penalty: FVU {double_report['fvu']:.3f}, L0 {double_report['l0']:.1f}, "
+            f"width of middle 98% {q3_width:.4f}"
+        )
         assert letter(q3_width, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-        q4_widths = {"layer 12": ratio_summary(l1_ratio, l1_alive)["width of middle 98%"]}
+        q4_fvu = {"layer 12": l1_report["fvu"]}
         for layer in (6, 18):
             layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
-            layer_summary = ratio_summary(decoder_norm_ratio(layer_model).cpu(), alive_latents(layer_report, len(prepared[layer][1])))
-            q4_widths[f"layer {layer}"] = layer_summary["width of middle 98%"]
+            q4_fvu[f"layer {layer}"] = layer_report["fvu"]
             del layer_model
         gc.collect(), t.cuda.empty_cache()
-        for name, width in q4_widths.items():
-            print(f"Q4: {name}: width of middle 98% {width:.4f}")
-        assert Ranking.from_values(q4_widths, eps=0.01).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
+        for name, fvu in q4_fvu.items():
+            print(f"Q4: {name}: held-out FVU {fvu:.4f}")
+        assert Ranking.from_values(q4_fvu, eps=0.02).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
         x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
         strong_model, strong_report = train_real("l1", x_same_train, x_same_heldout, l1_coef=4 * L1_COEF)
-        strong_summary = ratio_summary(decoder_norm_ratio(strong_model).cpu(), alive_latents(strong_report, n_heldout_tokens))
+        strong_summary = ratio_summary(
+            decoder_norm_ratio(strong_model).cpu(), alive_latents(strong_report, n_heldout_tokens)
+        )
         q5_width = strong_summary["width of middle 98%"]
-        print(f"Q5: base against base at 4x the penalty: FVU {strong_report['fvu']:.3f}, width of middle 98% {q5_width:.4f}")
+        print(
+            f"Q5: base against base at 4x the penalty: FVU {strong_report['fvu']:.3f}, "
+            f"width of middle 98% {q5_width:.4f}"
+        )
         assert letter(q5_width, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         del x_same_train, x_same_heldout
         print("The written key matches these runs.")
 
         fig, (ax_q3, ax_q4) = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
-        widths_q35 = {"layer 12, L1\n(lesson)": ratio_summary(l1_ratio, l1_alive)["width of middle 98%"], "Q3: 2x penalty": q3_width,
-                      "control\n(lesson)": ratio_summary(control_ratio, control_alive)["width of middle 98%"], "Q5: control,\n4x penalty": q5_width}
+        widths_q35 = {
+            "layer 12, L1\n(lesson)": ratio_summary(l1_ratio, l1_alive)["width of middle 98%"],
+            "Q3: 2x penalty": q3_width,
+            "control\n(lesson)": ratio_summary(control_ratio, control_alive)["width of middle 98%"],
+            "Q5: control,\n4x penalty": q5_width,
+        }
         ax_q3.bar(list(widths_q35), list(widths_q35.values()), color=["#2a6f97", "#2a6f97", "#9aa5b1", "#9aa5b1"])
         ax_q3.set(ylabel="width of the middle 98% of decoder-norm ratios", title="Q3 and Q5: spread of the ratios")
-        ax_q4.bar(list(q4_widths), list(q4_widths.values()), color="#2a6f97")
-        ax_q4.set(ylabel="width of the middle 98%", title="Q4: the same measurement at three depths")
+        ax_q4.bar(list(q4_fvu), list(q4_fvu.values()), color="#2a6f97")
+        ax_q4.set(ylabel="held-out FVU", title="Q4: reconstruction quality at three depths")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -2086,7 +2198,7 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-<<quiz_fig_help>>
+Left: the width of the middle 98% of the ratios, for the lesson's L1 crosscoder and the same with twice the penalty, and for the control and the same with four times the penalty. The widths are all between 0.019 and 0.027, so no run gives anything near the toy's spread. Right: the held-out FVU at layers 6, 12 and 18, which is what the Q4 ranking asked about.
 </details>
 '''
 
@@ -2113,9 +2225,9 @@ Try it with the `paired_activations`-style loop, but pass the same model twice a
 predict: at which layers would you expect the most latents with ratio near 1? What would an L1 artefact look like here,
 and would latent scaling and a self-against-self control still detect it?
 
-## Steering with a chat-only latent
+## Steering with a chat-leaning latent
 
-If a surviving chat-only latent really is something chat tuning added, adding its chat decoder direction to the *base*
+If a latent that survives latent scaling really is something chat tuning added, adding its chat decoder direction to the *base*
 model's layer-12 residual stream, scaled to the typical norm of the difference between the models, should make the base
 model's next-token predictions more chat-like. What would count as "more chat-like"? A random direction of the same norm
 is the control you'd need, and the number of tokens affected is the effect size. Try it with a forward hook, and report
@@ -2125,9 +2237,9 @@ what happens, including if nothing does.
 
 - **One small pair.** Qwen2.5-0.5B and its Instruct version differ little at layer 12 (the mean norm of the difference is
   about a fifth of the activations' norm), the crosscoders are 8,192 latents trained on 275k tokens, and each result is one
-  training seed. The counts of "chat-only" latents will move with the seed, the width and the data; the *comparison*
-  between L1 and BatchTopK and the control is the point, not any one count.
-- **Decoder norms read an owner, not a cause.** A latent that survives latent scaling and BatchTopK is a better
+  training seed. The widths of the ratio histograms will move with the seed, the width and the data; the *comparison*
+  between base-versus-chat, BatchTopK and the control is the point, not any one number.
+- **Decoder norms read an owner, not a cause.** A latent that survives latent scaling is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
 - **Latent scaling's cut-off is a choice.** We flag a latent when the base model's scale is at least half the chat
