@@ -127,6 +127,11 @@ for name, (scrubbed, recovered) in toy_scores.items():
 
 # %%
 
+if MAIN:
+    tests.test_toy_scores(toy_scores, toy_original, toy_random)
+
+# %%
+
 d_random = toy_nodes(resample(NO_CONSTRAINT))["d"]
 for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity(a) + anything", NO_CONSTRAINT)]:
     a = toy_nodes(resample(PARITY_OF_A))["a"]
@@ -136,6 +141,11 @@ for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity
 
 for name in ["s = parity(a) + parity(b)", "s = parity(a) + anything"]:
     print(f"{name:<28} scrubbed loss {toy_scores[name][0]:.4f}   loss recovered {toy_scores[name][1]:+.3f}")
+
+# %%
+
+if MAIN:
+    tests.test_recursive_scores(toy_scores)
 
 # %%
 
@@ -326,6 +336,11 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    tests.test_single_claim_results(single_claim_results, component_results["only the induction heads (+ direct path)"][0])
+
+# %%
+
 def per_position_resample(
     tokens: Int[Tensor, "batch seq"], offsets: list[int], bos: int, half_len: int, generator: t.Generator
 ) -> Int[Tensor, "copy batch seq"]:
@@ -351,6 +366,9 @@ def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, genera
     inputs = sender_restricted_input(model, copies, claim.senders, generator)  # (copy, batch, seq, d_model)
     positions = t.arange(tokens.shape[1], device=tokens.device)
     return inputs[positions, :, positions].transpose(0, 1)
+
+if MAIN:
+    tests.test_claimed_input(claimed_input, sender_restricted_input, model, tokens[:4], Claim)
 
 # %%
 
@@ -381,6 +399,11 @@ if MAIN:
     }
     for name, (mean, std) in refined_results.items():
         print(f"{name:<38} loss recovered {mean:.3f} ± {std:.3f}")
+
+# %%
+
+if MAIN:
+    tests.test_refined_results(refined_results, component_results["only the induction heads (+ direct path)"][0])
 
 # %%
 
@@ -477,8 +500,99 @@ if MAIN:
 # %%
 
 if MAIN:
+    tests.test_per_position_curves(curves, ORIGINAL, len(positions))
+
+# %%
+
+if MAIN:
     my_hypothesis = induction_hypothesis(q=Claim(offsets=[0, 1]), k=Claim(senders=["embed", "0.4", "0.7"], offsets=[1, 2, 3]), v=Claim(offsets=[0]))
     mean, std = score(my_hypothesis)
     print(f"my hypothesis: loss recovered {mean:.3f} ± {std:.3f}")
+
+# %%
+
+if MAIN:
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",  # "a" to "e"
+        "Q3": "",  # "a" to "e"
+        "Q4": "",  # "yes" or "no"
+        "Q5": "",  # "a" to "e"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Word
+    
+    quiz = Quiz(
+        {
+            "Q1": Interval("c", points=2),
+            "Q2": Interval("c", points=2),
+            "Q3": Interval("c", points=2),
+            "Q4": Word("no", points=2, choices=("yes", "no")),
+            "Q5": Interval("c", points=3),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        """Which of five intervals a-e a value falls in, for four ascending edges."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    # Q1: the toy, with a fresh generator
+    quiz_generator = t.Generator().manual_seed(0)
+    CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
+    q1_runs = []
+    for _ in range(5):
+        s_from = resample_matching(toy_x, CLAMPED_SUM, TOY_POOL, quiz_generator)
+        d_from = resample_matching(toy_x, NO_CONSTRAINT, TOY_POOL, quiz_generator)
+        q1_runs.append(loss_recovered(scrubbed_toy_loss(toy_x, s_from, d_from), toy_original, toy_random))
+    q1 = statistics.mean(q1_runs)
+    q1_fraction = float((toy_nodes(toy_x)["s"] < 9).float().mean())
+    
+    # Q2, Q3, Q5: scored like the hypotheses of 3️⃣
+    q2, q2_std = score(induction_hypothesis(k=Claim(offsets=[0])))
+    q3, q3_std = score(induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[1, 2, 3])))
+    q5, q5_std = score(induction_hypothesis(q=Claim(offsets=list(range(6))), k=Claim(offsets=list(range(7)))))
+    
+    # Q4: the textbook hypothesis on other prompts, each with its own anchors
+    q4_runs = []
+    for seed in (100, 101, 102):
+        other_generator = t.Generator().manual_seed(seed)
+        other_tokens = utils.repeated_random_tokens(BOS, (128,), HALF_LEN, other_generator, device)
+        with t.no_grad():
+            other_original = induction_loss(model(other_tokens), other_tokens)
+        other_random = statistics.mean(scrubbed_loss(model, other_tokens, {}, scrub_generator) for _ in range(N_RESAMPLES))
+        runs = [
+            loss_recovered(scrubbed_loss(model, other_tokens, textbook, scrub_generator), other_original, other_random)
+            for _ in range(N_RESAMPLES)
+        ]
+        q4_runs.append(statistics.mean(runs))
+    textbook_mean, textbook_std = info_results["textbook: q=[0], k=[1], v=[0]"]
+    q4_move = max(abs(run - textbook_mean) for run in q4_runs)
+    q4 = "yes" if q4_move > textbook_std else "no"
+    
+    print(f"Q1: toy, s only via min(s, 9): loss recovered {q1:.3f} (fraction of inputs with s < 9: {q1_fraction:.2f})")
+    print(f"Q2: keys depend on token j: loss recovered {q2:.3f} ± {q2_std:.3f}")
+    print(f"Q3: q=[0..3], k=[1..3]: loss recovered {q3:.3f} ± {q3_std:.3f}")
+    print(f"Q4: textbook on 128 other prompts, seeds 100 to 102: {[round(r, 3) for r in q4_runs]}   (64 prompts: {textbook_mean:.3f} ± {textbook_std:.3f}); largest move {q4_move:.3f}")
+    print(f"Q5: q=[0..5], k=[0..6]: loss recovered {q5:.3f} ± {q5_std:.3f}")
+    # the written key must still be what these runs produce
+    assert letter(q1, [0.1, 0.25, 0.5, 0.8]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q2, [0.05, 0.15, 0.3, 0.5]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    assert letter(q3, [0.7, 0.8, 0.9, 0.95]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+    assert q4 == quiz.questions["Q4"].key, "Q4 key has drifted"
+    assert letter(q5, [0.9, 0.94, 0.97, 1.0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+    print("The written key matches these runs.")
 
 # %%

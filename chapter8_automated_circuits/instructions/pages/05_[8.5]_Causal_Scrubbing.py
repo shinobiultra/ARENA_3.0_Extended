@@ -15,7 +15,8 @@ metadata = [
     {'title': 'Resampling Ablations on a Toy', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Scrubbing a Transformer: Which Components?', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Scrubbing What the Heads Read', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
-    {'title': 'How Scrubbing Can Mislead', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'How Scrubbing Can Mislead', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'

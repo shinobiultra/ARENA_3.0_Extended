@@ -362,16 +362,16 @@ chapters:
       - number: "8.5"
         title: Causal Scrubbing
         dir: part5_causal_scrubbing
-        sources: []
+        sources: [chapter8_automated_circuits/exercises/part5_causal_scrubbing]
         requirements: [circuits.causal_scrubbing]
-        prerequisites: ["8.4"]
+        prerequisites: ["1.2", "8.4"]
         brief: >
           New section. Hypotheses as correspondences between a model and an interpretation graph; resampling ablations
           that preserve what the hypothesis says matters; scrubbed loss recovered. Start on a toy model with a known
           algorithm (e.g. a balanced-bracket or induction toy), then test competing hypotheses for induction in a 2-layer
           attention-only model, showing a hypothesis that looks right under patching but fails scrubbing.
         status: written
-        description: "Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model, and find that the textbook induction story recovers only 55% of the loss while a refined, multi-token-prefix hypothesis recovers over 90%."
+        description: "Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model: the textbook induction story recovers 55% of the loss, a refined hypothesis in which queries and keys read two or three tokens of context 87%, and wrong controls score near zero. See how the resampling distribution and the average can mislead, then test your predictions in a held-out quiz."
       - number: "8.6"
         title: Sparse Feature Circuits and SHIFT
         dir: part6_sparse_feature_circuits
