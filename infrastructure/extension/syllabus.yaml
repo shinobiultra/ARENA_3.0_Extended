@@ -375,13 +375,14 @@ chapters:
       - number: "8.6"
         title: Sparse Feature Circuits and SHIFT
         dir: part6_sparse_feature_circuits
-        description: "Implement sparse-feature graph discovery and causal controls on the complete retained planted-circuit lesson. Forecast EAP versus EAP-IG errors and inspect the scale-change anomaly. Released-SAE feature circuits and full SHIFT remain unfinished."
-        sources: [chapter8_automated_circuits/exercises/part5_sparse_feature_circuits, arena_ext/sparse_feature_circuits.py]
+        description: "Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect. Then run SHIFT on Bias in Bios: choose the gender features yourself, ablate them, retrain the probe and compare with random and unread-top-k controls."
+        sources: [chapter8_automated_circuits/exercises/part6_sparse_feature_circuits]
         requirements: [circuits.sparse_feature_circuits, circuits.shift_sparse_editing]
-        prerequisites: ["8.2", "6.1"]
+        prerequisites: ["6.1", "8.2"]
         brief: >
           Circuits over SAE features and error nodes with attribution patching / integrated gradients (Marks et al.),
-          on Pythia-70m with released dictionaries if available; SHIFT ablation of spurious features to fix a classifier.
+          on GPT-2 Small with the released gpt2-small-res-jb residual SAEs; SHIFT ablation of spurious features to fix
+          a classifier on Bias in Bios.
       - number: "8.7"
         title: Circuit Tracing with Attribution Graphs
         dir: part7_attribution_graphs
