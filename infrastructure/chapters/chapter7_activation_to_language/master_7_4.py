@@ -856,8 +856,9 @@ r'''
 ### A behavioural test that doesn't test anything
 
 The obvious test is to splice a reconstruction back into the *same* sentence and check that GPT-2 still picks the same verb. Before using it on a real reconstruction, let's try it
-with the most useless reconstruction there is: the **mean activation**, the same vector for every sentence (FVE = 0 by definition). Make a prediction: how often will GPT-2 still
-pick the right verb?
+with the most useless reconstruction there is: the **mean activation**, the same vector for every sentence (FVE = 0 by definition). 
+
+**Make a prediction first:** how often will GPT-2 still pick the right verb after you splice the mean activation back into its own sentence?
 '''
 
 # ! CELL TYPE: code
@@ -2301,7 +2302,7 @@ $$
 \mathcal{L}_{AV} = -\frac{1}{BG}\sum_{b, g} A_{b,g} \log p_\phi(z_{b,g} \mid h_b) \;+\; \beta \, \frac{1}{BG}\sum_{b,g} D_{KL}\big(p_\phi(\cdot \mid h_b) \,\|\,
 p_{\text{ref}}(\cdot \mid h_b)\big),
 $$
-where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF (section 2.4.1): it stops the policy wandering too far from a model that writes
+where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF (section 2.4.1; the KL divergence itself has its first-use block in [7.1]): it stops the policy wandering too far from a model that writes
 sensible text. The paper reports that it preserves the fluency of explanations. We compute the KL exactly at each slot of the sampled description (our vocabulary only has 47
 words), and sum over the slots.
 
@@ -2629,6 +2630,8 @@ decoration. Two controls:
 - **Cold start**: a freshly initialised verbaliser and reconstructor, trained with the same loop (no KL penalty, since there's no sensible reference to stay close to).
 
 We train each for 300 steps (the curves have stabilised by then).
+
+**Make a prediction first:** what happens to the descriptions without a warm start? Will the cold-started verbaliser find a language of its own, collapse to a few fixed strings, or learn to write true facts?
 '''
 
 # ! CELL TYPE: code
@@ -3038,6 +3041,11 @@ and for each one we'll measure both FVE and transplant accuracy.
 
 ## A budget of words versus a budget of dimensions
 
+**PCA in one block.** Take four centred 2-D points, $(3,1)$, $(-3,-1)$, $(1,-1)$ and $(-1,1)$. The first principal direction is the line along which they spread most: it carries 5.24 of
+the total variance 6 (87%), and the second direction carries the other 0.76. Keeping only the first direction means replacing each point by its shadow on that line; the lost 13% is
+the reconstruction error. In our setting each point is a 768-dimensional activation, and "keep $k$ directions" is a bottleneck of $k$ numbers. The trap: the directions that carry the
+most *variance* need not be the ones that carry the most *behaviour* (the verb), and this lesson is about exactly that gap. Go deeper: section [0.7], Part 2 (covariance, whitening, PCA).
+
 PCA is the optimal *linear* bottleneck: for a given $k$, projecting onto the top $k$ principal components and back gives the smallest possible squared error of any rank-$k$ linear
 map. An NLA with $k$ words is a very different kind of bottleneck: each word is one of 47 symbols (so at most $\log_2 47 \approx 5.6$ bits), but the decoder that reads them is a
 nonlinear language model.
@@ -3401,7 +3409,9 @@ r'''
 ### Where does the bag of words fail?
 
 Let's split the transplant test by whether the source sentence's subject and object have the *same* number (`the dogs near the cats`) or *different* numbers (`the dogs near the
-cat`). Make a prediction first. Then run it for the real activation, the NLA, and both input baselines.
+cat`). Then we run it for the real activation, the NLA, and both input baselines.
+
+**Make a prediction first:** which of the four will lose the most accuracy when the numbers differ, and roughly how much?
 '''
 
 # ! CELL TYPE: code
@@ -3472,6 +3482,8 @@ r'''
 The bag of words fails because it can't tell which noun came first. Does our NLA's reconstructor care about order in *its* input? Recall it reads the description with GPT-2, which
 certainly can see order; but it was only ever trained on descriptions in the teacher's canonical order, so it could also have learned to ignore position. Let's shuffle the words of
 each of the 4-word NLA's descriptions and decode them again. We also add two more controls: the description of **another** sentence, and **random words** of the same lengths.
+
+**Make a prediction first:** will shuffling the words of a description hurt the reconstruction a little, a lot, or not at all?
 '''
 
 # ! CELL TYPE: code
