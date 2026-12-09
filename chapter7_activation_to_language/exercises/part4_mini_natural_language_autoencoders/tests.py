@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge
 from sklearn.metrics import r2_score
-from transformer_lens import HookedTransformer
+from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
 def test_get_final_activations(get_final_activations: Callable, model: HookedTransformer):
@@ -382,3 +382,115 @@ def test_transplant_accuracy(transplant_accuracy: Callable, model: HookedTransfo
                - transplant_accuracy(model, tokens, labels, unit, src, dst, scale, layer)) < 1e-6, \
         "Reconstructions should be rescaled to unit norm (then multiplied by `scale`) before patching"
     print("All tests in `test_transplant_accuracy` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Training loops: three steps' worth of behaviour on a float64 toy language model, with no downloads
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _toy_lm(seed: int = 0) -> HookedTransformer:
+    """A random 11-block float64 transformer on CPU: enough layers to read resid_pre of block 10, no download."""
+    cfg = HookedTransformerConfig(
+        n_layers=11, d_model=16, n_heads=2, d_head=8, n_ctx=8, d_vocab=50257, d_mlp=32, act_fn="gelu",
+        normalization_type="LNPre", seed=seed, device="cpu", dtype=t.float64,
+    )  # fmt: skip
+    model = HookedTransformer(cfg)
+    model.tokenizer = type("Tokenizer", (), {"bos_token_id": 50256, "padding_side": "right"})()
+    model.requires_grad_(False)
+    return model
+
+
+def _toy_units(n: int, d: int = 16, seed: int = 0) -> t.Tensor:
+    generator = t.Generator().manual_seed(seed)
+    return F.normalize(t.randn(n, d, generator=generator, dtype=t.float64), dim=-1)
+
+
+def test_train_verbaliser(train_verbaliser: Callable, ActivationVerbaliser: type):
+    t.manual_seed(0)
+    fact = {"subject": ["keys"], "number": ["plural"], "tense": ["past"], "time": ["earlier"], "object": ["with", "dog"]}
+    h = _toy_units(64)
+    av = ActivationVerbaliser(d_act=16, d_model=32).double()
+    before = [p.clone() for p in av.parameters()]
+    losses = train_verbaliser(av, h, [fact] * 64, n_steps=60, batch_size=32, lr=1e-2)
+    assert len(losses) == 60 and all(isinstance(x, float) for x in losses), "Return one float loss per step"
+    first, last = sum(losses[:5]) / 5, sum(losses[-5:]) / 5
+    assert last < first - 1.0, f"The loss should fall over 60 steps on a fixed set of facts: {first:.2f} -> {last:.2f}"
+    assert first > 5.0, f"The first loss is a description's summed negative log-likelihood (about 15 nats), got {first:.2f}"
+    assert any(not t.equal(a, b) for a, b in zip(before, av.parameters())), "The verbaliser's weights should change"
+    print("All tests in `test_train_verbaliser` passed!")
+
+
+def test_train_reconstructor(
+    train_reconstructor: Callable, ActivationReconstructor: type, ActivationVerbaliser: type
+):
+    t.manual_seed(0)
+    model = _toy_lm()
+    h = _toy_units(64)
+    av = ActivationVerbaliser(d_act=16, d_model=32).double()
+    ar = ActivationReconstructor(d_features=16, d_act=16).double()
+    av_before = [p.clone() for p in av.parameters()]
+    optimizer = t.optim.Adam(ar.parameters(), lr=1e-2)
+    losses = train_reconstructor(model, ar, optimizer, av, h, n_steps=40, batch_size=16)
+    assert len(losses) == 40, f"Return one loss per step, got {len(losses)}"
+    first, last = sum(losses[:5]) / 5, sum(losses[-5:]) / 5
+    assert last < first, f"The reconstruction error should fall: {first:.3f} -> {last:.3f}"
+    assert all(t.equal(a, b) for a, b in zip(av_before, av.parameters())), "The verbaliser is fixed in this exercise"
+    assert len(optimizer.state) > 0, "Step the optimizer that was passed in (don't create a new one)"
+    print("All tests in `test_train_reconstructor` passed!")
+
+
+def test_train_nla(
+    train_nla: Callable,
+    ActivationReconstructor: type,
+    ActivationVerbaliser: type,
+    sample_descriptions: Callable,
+    description_logprobs: Callable,
+    description_mask: Callable,
+    kl_to_reference: Callable,
+):
+    import copy
+
+    model = _toy_lm()
+    h = _toy_units(64)
+
+    def make(seed: int):
+        t.manual_seed(seed)
+        av = ActivationVerbaliser(d_act=16, d_model=32).double()
+        ar = ActivationReconstructor(d_features=16, d_act=16).double()
+        return av, ar, copy.deepcopy(av).requires_grad_(False)
+
+    def same(a, b):
+        return all(t.equal(x, y) for x, y in zip(a.parameters(), b.parameters()))
+
+    def run(train_av: bool, beta: float):
+        av, ar, ref = make(0)
+        ar_before = copy.deepcopy(ar)
+        optimizer = t.optim.Adam(ar.parameters(), lr=1e-2)
+        history = train_nla(
+            model, av, ar, optimizer, h, n_steps=30, batch_size=16, group_size=4, beta=beta, av_ref=ref,
+            lr_av=1e-2, train_av=train_av, eval_every=None,
+        )
+        assert history == [], "With eval_every=None nothing is evaluated, so the history is empty"
+        assert not same(ar, ar_before), "The reconstructor should train in every variant"
+        return av, ref
+
+    av_frozen, ref = run(train_av=False, beta=0.0)
+    assert same(av_frozen, ref), "train_av=False must leave the verbaliser untouched"
+    av_free, ref = run(train_av=True, beta=0.0)
+    assert not same(av_free, ref), "The verbaliser should learn when train_av=True"
+    av_leash, ref = run(train_av=True, beta=50.0)
+
+    def kl_from_reference(av):
+        t.manual_seed(1)
+        hh = h.repeat_interleave(8, dim=0)
+        ids = sample_descriptions(av, hh)
+        with t.no_grad():
+            logprobs, _ = description_logprobs(av, hh, ids)
+            ref_logprobs, _ = description_logprobs(ref, hh, ids)
+        return kl_to_reference(logprobs, ref_logprobs, description_mask(ids)).mean().item()
+
+    free, leash = kl_from_reference(av_free), kl_from_reference(av_leash)
+    assert free > 0.05, f"Without a KL penalty the verbaliser should drift from the reference (KL {free:.3f})"
+    assert leash < 0.5 * free, f"A large beta should keep the verbaliser near the reference: KL {leash:.3f} vs {free:.3f}"
+    print("All tests in `test_train_nla` passed!")

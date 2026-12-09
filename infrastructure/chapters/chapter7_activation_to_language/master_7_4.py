@@ -70,20 +70,17 @@ that the reconstructor understands and we don't. And "the reconstruction is clos
 description could capture most of the variance in an activation while dropping the one detail the model actually uses.
 
 In this section you'll build a miniature NLA that trains in a couple of minutes, on GPT-2 Small activations from a dataset where we *know* the ground truth, and use it to see each
-of these issues concretely. By the end you'll have:
+of these issues concretely.
 
-- mapped what GPT-2's final-position activation contains, layer by layer, and built a behavioural test that actually tests something;
-- trained a verbaliser that turns an activation into four words like `tables currently with keys`, and a reconstructor (built from GPT-2 itself) that turns the words back into an activation which GPT-2 uses almost as well as the original;
-- trained the pair end-to-end through the discrete bottleneck with a policy gradient, and seen why it only works from a warm start;
-- compared the text bottleneck against honest baselines (a bag of words of the input sentence, PCA with the
-  same number of dimensions, random text), and produced the section's signature picture: **reconstruction
-  quality versus behaviour**, where the bag of words of the input reconstructs 70% of the variance but gets
-  the verb wrong most of the time the subject and object disagree, while the best reconstruction from a
-  two-word description like `plural past` explains only 17% of the variance and gets the verb right 99% of the
-  time.
+In this section you will:
+
+- measure what "reconstructing an activation" should mean, with variance explained and a behavioural test (transplant) that actually tests something;
+- train a verbaliser that turns an activation into four words like `tables currently with keys`, and a reconstructor (built from GPT-2 itself) that turns the words back into an activation which GPT-2 uses almost as well as the original;
+- train the pair end-to-end through the discrete bottleneck with a policy gradient and a KL leash, and see why it only works from a warm start;
+- find out how much of what the words carry comes from the input rather than the activation, with honest baselines (a bag of words of the input sentence, PCA with the same number of dimensions, random text), and draw the signature picture: **variance explained against transplant accuracy**. A bag of words of the input reconstructs 70% of the variance but gets the verb wrong most of the time the subject and object disagree, while the best reconstruction from a two-word description like `plural past` explains only 17% of the variance and gets the verb right 99% of the time.
 
 This section assumes you're comfortable with TransformerLens hooks and activation patching ([1.2] Intro to Mech Interp, and the Patchscopes part of [7.1]). Part 3️⃣ uses a policy
-gradient with a KL penalty to a reference policy; you've seen both in [2.3] PPO and [2.4.1] RLHF, but we re-derive everything we need.
+gradient with a KL penalty to a reference policy, the GRPO and KL material of [2.4.1] RLHF; we re-derive everything we need, and offer a "use yours or ours" choice for its helpers.
 '''
 
 # ! CELL TYPE: markdown
@@ -91,7 +88,11 @@ gradient with a KL penalty to a reference policy; you've seen both in [2.3] PPO 
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [7.3] Mini Activation Oracles and [7.1] Logit Lens, Tuned Lens and Patchscopes.
+**Prerequisites:** [1.2] Intro to Mech Interp and [7.1] Logit Lens, Tuned Lens and Patchscopes.
+
+Part 3️⃣ builds on GRPO and the KL penalty from section 2.4.1 (RLHF). That section comes later on the study route, so it isn't a prerequisite here: the three helpers it teaches are given to you with a link. Optional reading: [1.3.4] on activation oracles, for contrast with the text bottleneck in this section.
+
+**Setup:** SETUP_LINE
 '''
 
 # ! CELL TYPE: markdown
@@ -197,6 +198,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 pd.set_option("display.width", 200)
@@ -263,14 +265,17 @@ information the model *moved* there.
 # ! TAGS: []
 
 r'''
-Let's load GPT-2 Small. We'll never train it in this section.
+Let's load GPT-2 Small. We pin the exact Hugging Face revision of its weights and tokenizer, so that everyone gets the same model. We'll never train it in this section.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
 model.requires_grad_(False)
 
 print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}")
@@ -1673,6 +1678,25 @@ def train_verbaliser(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_verbaliser(train_verbaliser, ActivationVerbaliser)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+One step is five lines. `idx = t.randint(0, len(h_train), (batch_size,), generator=generator)` picks the rows; `teacher_description(facts_train[i], rng, av.max_words)` writes one fresh description per row;
+`encode_descriptions(...)` turns the list into ids; `description_logprobs(av, h, ids)[1]` gives the log-probability of each word. The loss is `-(token_logprobs * description_mask(ids)).sum(-1).mean()`: the mask
+zeroes the padding after the first EOS.
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1906,6 +1930,7 @@ we left off.
 # ! TAGS: []
 
 def train_reconstructor(
+    model: HookedTransformer,
     ar: ActivationReconstructor,
     optimizer: t.optim.Optimizer,
     av: ActivationVerbaliser,
@@ -1934,6 +1959,24 @@ def train_reconstructor(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_reconstructor(train_reconstructor, ActivationReconstructor, ActivationVerbaliser)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The loop mirrors `train_verbaliser`, with two differences. The descriptions come from `sample_descriptions(av, h)` (the verbaliser is fixed, so this is data, with no gradient), and the loss
+is `(ar(text_features(model, ids)) - h).pow(2).sum(dim=-1).mean()`. Call `optimizer.zero_grad()`, `loss.backward()`, `optimizer.step()` on the optimizer you were given.
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1941,7 +1984,7 @@ def train_reconstructor(
 t.manual_seed(0)
 ar_warm = ActivationReconstructor().to(device)
 ar_warm_opt = t.optim.Adam(ar_warm.parameters(), lr=1e-3)
-ar_losses = train_reconstructor(ar_warm, ar_warm_opt, av_warm, h_train)
+ar_losses = train_reconstructor(model, ar_warm, ar_warm_opt, av_warm, h_train)
 total_variance = (h_train - h_train.mean(0)).pow(2).sum(-1).mean().item()
 print(f"AR loss: first step {ar_losses[0]:.3f}, last 50 steps {np.mean(ar_losses[-50:]):.4f}")
 print(f"(total variance of the unit-norm activations, i.e. the loss of predicting the mean: {total_variance:.4f})")
@@ -2258,7 +2301,7 @@ $$
 \mathcal{L}_{AV} = -\frac{1}{BG}\sum_{b, g} A_{b,g} \log p_\phi(z_{b,g} \mid h_b) \;+\; \beta \, \frac{1}{BG}\sum_{b,g} D_{KL}\big(p_\phi(\cdot \mid h_b) \,\|\,
 p_{\text{ref}}(\cdot \mid h_b)\big),
 $$
-where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF ([2.4]): it stops the policy wandering too far from a model that writes
+where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF (section 2.4.1): it stops the policy wandering too far from a model that writes
 sensible text. The paper reports that it preserves the fluency of explanations. We compute the KL exactly at each slot of the sampled description (our vocabulary only has 47
 words), and sum over the slots.
 
@@ -2271,17 +2314,23 @@ backpropagate into the verbaliser.
 # ! TAGS: []
 
 r'''
-### Exercise - group-normalised advantages
+### Helpers - advantages, KL and the loss (use yours from 2.4.1, or ours)
 
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
+These three helpers are the ones section 2.4.1 (RLHF) has you build for its GRPO loop, so we give ours here rather than make you write them twice. If you have your own
+versions from 2.4.1, paste them over ours and run the tests that follow: they should pass unchanged. Either way, make sure you can say what each one does.
 
-`rewards` has shape `(batch * group_size,)`, with the `group_size` samples for each activation stored consecutively (we'll build batches with `repeat_interleave`). Return the
-advantages $A$, same shape. Use the default (unbiased) `std`.
+- `group_advantages(rewards, group_size)`: `rewards` has shape `(batch * group_size,)`, with the `group_size` samples for each activation stored consecutively (we'll build batches with `repeat_interleave`). It returns the advantages $A$, same shape, using the unbiased `std`.
+- `kl_to_reference(logprobs, ref_logprobs, mask)`: the exact KL from the policy to the reference at every unmasked slot of a description, summed over the slots.
+- `policy_gradient_loss(token_logprobs, mask, advantages)`: minus the advantage-weighted log-probability of each description, averaged.
+
+**Make a prediction first:** a group of eight sampled descriptions all earn nearly the same reward (their errors differ by 1%). What will `group_advantages` return, and does it matter that the differences are tiny?
+
+<details>
+<summary>Answer</summary>
+
+It returns advantages of order one anyway, because dividing by the group's standard deviation blows up tiny differences to unit size. The verbaliser is therefore pushed as hard on noise as on a real
+difference, which is why the `eps` matters and why GRPO is noisy when a group's rewards barely differ.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -2290,42 +2339,22 @@ advantages $A$, same shape. Use the default (unbiased) `std`.
 
 def group_advantages(rewards: Float[Tensor, " n"], group_size: int, eps: float = 1e-6) -> Float[Tensor, " n"]:
     """Normalises each consecutive group of rewards to zero mean and unit standard deviation."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     grouped = rewards.view(-1, group_size)
     advantages = (grouped - grouped.mean(dim=1, keepdim=True)) / (grouped.std(dim=1, keepdim=True) + eps)
     return advantages.view(-1)
-    # END SOLUTION
 
 
-# HIDE
 if MAIN:
     tests.test_group_advantages(group_advantages)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - KL penalty and policy-gradient loss
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Implement:
-
-- `kl_to_reference(logprobs, ref_logprobs, mask)`: the per-description KL divergence $\sum_{i} \text{mask}_i \sum_v p_\phi(v)\,(\log p_\phi(v) - \log p_{\text{ref}}(v))$, where both inputs are full log-probability tensors of shape `(batch, slots, n_words)` as returned by `description_logprobs`. Return shape `(batch,)`.
-- `policy_gradient_loss(token_logprobs, mask, advantages)`: the scalar $-\frac{1}{N}\sum_n A_n \sum_i \text{mask}_{n,i} \log p_\phi(z_{n,i})$.
-
-Note that the advantages must be treated as constants: if they had been computed from something with gradients, you'd need to detach them. (Ours come from the rewards, which we'll
-detach when we compute them.)
+The other two helpers. The KL is $\sum_{i} \text{mask}_i \sum_v p_\phi(v)\,(\log p_\phi(v) - \log p_{\text{ref}}(v))$ per description, with both inputs full log-probability tensors of shape
+`(batch, slots, n_words)` as returned by `description_logprobs`. The loss is $-\frac{1}{N}\sum_n A_n \sum_i \text{mask}_{n,i} \log p_\phi(z_{n,i})$. The advantages are treated as constants (ours come from
+rewards, which we detach when we compute them).
 '''
 
 # ! CELL TYPE: code
@@ -2338,32 +2367,20 @@ def kl_to_reference(
     mask: Bool[Tensor, "batch slots"],
 ) -> Float[Tensor, " batch"]:
     """Exact KL(policy || reference) summed over the unmasked slots of each description."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     per_slot = (logprobs.exp() * (logprobs - ref_logprobs)).sum(dim=-1)
     return (per_slot * mask).sum(dim=-1)
-    # END SOLUTION
 
 
 def policy_gradient_loss(
     token_logprobs: Float[Tensor, "batch slots"], mask: Bool[Tensor, "batch slots"], advantages: Float[Tensor, " batch"]
 ) -> Float[Tensor, ""]:
     """REINFORCE loss: minus the advantage-weighted log-probability of each description, averaged."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return -(advantages * (token_logprobs * mask).sum(dim=-1)).mean()
-    # END SOLUTION
 
 
-# HIDE
 if MAIN:
     tests.test_kl_to_reference(kl_to_reference)
     tests.test_policy_gradient_loss(policy_gradient_loss)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2387,7 +2404,7 @@ Put it together. Implement `train_nla`. Each step should:
 4. **Verbaliser step** (only if `train_av` is true): rewards $-\log(\text{error} + 10^{-6})$ (detached), group advantages, the policy-gradient loss, plus `beta` times the mean KL to `av_ref` if `beta > 0` (compute the reference log-probabilities under `t.no_grad()`); backward; step the verbaliser's optimizer (Adam with `lr_av`, created inside the function).
 5. Evaluate with `evaluate_nla(av, ar)` at the *start* of every `eval_every`-th step (so step 0 records the starting point), and once more after the last step (recorded as step `n_steps`), appending `{"step": step, **evaluate_nla(av, ar)}` to a history list.
 
-Return the history. The `train_av=False` option gives us a control: the reconstructor keeps learning, but the verbaliser is frozen.
+Return the history (an empty list if `eval_every` is `None`, which skips the evaluations: the tests use that). The `train_av=False` option gives us a control: the reconstructor keeps learning, but the verbaliser is frozen.
 '''
 
 # ! CELL TYPE: code
@@ -2395,6 +2412,7 @@ Return the history. The `train_av=False` option gives us a control: the reconstr
 # ! TAGS: []
 
 def train_nla(
+    model: HookedTransformer,
     av: ActivationVerbaliser,
     ar: ActivationReconstructor,
     ar_optimizer: t.optim.Optimizer,
@@ -2406,7 +2424,7 @@ def train_nla(
     av_ref: ActivationVerbaliser | None = None,
     lr_av: float = 3e-4,
     train_av: bool = True,
-    eval_every: int = 50,
+    eval_every: int | None = 50,
     seed: int = 0,
 ) -> list[dict]:
     """End-to-end NLA training: GRPO-style policy gradient for the verbaliser, regression for the reconstructor."""
@@ -2418,7 +2436,7 @@ def train_nla(
     av_optimizer = t.optim.Adam(av.parameters(), lr=lr_av)
     history = []
     for step in tqdm(range(n_steps), desc="NLA training"):
-        if step % eval_every == 0:
+        if eval_every and step % eval_every == 0:
             history.append({"step": step, **evaluate_nla(av, ar)})
         idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
         h = h_train[idx].repeat_interleave(group_size, dim=0)
@@ -2444,10 +2462,19 @@ def train_nla(
             av_optimizer.zero_grad()
             loss.backward()
             av_optimizer.step()
-    history.append({"step": n_steps, **evaluate_nla(av, ar)})
+    if eval_every:
+        history.append({"step": n_steps, **evaluate_nla(av, ar)})
     return history
     # END SOLUTION
 
+
+# HIDE
+if MAIN:
+    tests.test_train_nla(
+        train_nla, ActivationReconstructor, ActivationVerbaliser, sample_descriptions, description_logprobs,
+        description_mask, kl_to_reference,
+    )
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2510,7 +2537,7 @@ t.manual_seed(0)
 av_ref = copy.deepcopy(av_warm).requires_grad_(False)
 av_rl = copy.deepcopy(av_warm)
 ar_rl, ar_rl_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-history_rl = train_nla(av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
+history_rl = train_nla(model, av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
 print({k: round(v, 3) for k, v in history_rl[-1].items()})
 
 # ! CELL TYPE: markdown
@@ -2610,13 +2637,13 @@ We train each for 300 steps (the curves have stabilised by then).
 
 t.manual_seed(0)
 ar_only, ar_only_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-history_ar_only = train_nla(copy.deepcopy(av_warm), ar_only, ar_only_opt, h_train, n_steps=300, train_av=False)
+history_ar_only = train_nla(model, copy.deepcopy(av_warm), ar_only, ar_only_opt, h_train, n_steps=300, train_av=False)
 
 t.manual_seed(0)
 av_cold = ActivationVerbaliser().to(device)
 ar_cold = ActivationReconstructor().to(device)
 ar_cold_opt = t.optim.Adam(ar_cold.parameters(), lr=1e-3)
-history_cold = train_nla(av_cold, ar_cold, ar_cold_opt, h_train, n_steps=300, beta=0.0)
+history_cold = train_nla(model, av_cold, ar_cold, ar_cold_opt, h_train, n_steps=300, beta=0.0)
 with t.no_grad():
     cold_texts = decode_descriptions(sample_descriptions(av_cold, h_test, greedy=True))
 print(f"Cold start: {len(set(cold_texts))} distinct descriptions on the test set; most common: {Counter(cold_texts).most_common(2)}")
@@ -2776,14 +2803,14 @@ def train_nla_gumbel(
     batch_size: int = 256,
     tau: float = 1.0,
     lr_av: float = 3e-4,
-    eval_every: int = 50,
+    eval_every: int | None = 50,
     seed: int = 0,
 ) -> list[dict]:
     generator = t.Generator().manual_seed(seed)
     av_optimizer = t.optim.Adam(av.parameters(), lr=lr_av)
     history = []
     for step in tqdm(range(n_steps), desc="Gumbel NLA training"):
-        if step % eval_every == 0:
+        if eval_every and step % eval_every == 0:
             history.append({"step": step, **evaluate_nla(av, ar)})
         h = h_train[t.randint(0, len(h_train), (batch_size,), generator=generator)]
         word_onehots = gumbel_sample_descriptions(av, h, tau)
@@ -2928,7 +2955,7 @@ run with $\beta = 0$, and measuring how far each trained verbaliser has moved fr
 t.manual_seed(0)
 av_nokl = copy.deepcopy(av_warm)
 ar_nokl, ar_nokl_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-history_nokl = train_nla(av_nokl, ar_nokl, ar_nokl_opt, h_train, beta=0.0, eval_every=600)
+history_nokl = train_nla(model, av_nokl, ar_nokl, ar_nokl_opt, h_train, beta=0.0, eval_every=600)
 
 
 @t.no_grad()
@@ -3079,8 +3106,8 @@ def train_full_nla(max_words: int, rl_steps: int = 400, seed: int = 0) -> tuple[
     train_verbaliser(av, h_train, facts_train, seed=seed)
     ar = ActivationReconstructor().to(device)
     ar_opt = t.optim.Adam(ar.parameters(), lr=1e-3)
-    train_reconstructor(ar, ar_opt, av, h_train, seed=seed)
-    train_nla(av, ar, ar_opt, h_train, n_steps=rl_steps, av_ref=copy.deepcopy(av).requires_grad_(False), eval_every=rl_steps, seed=seed)
+    train_reconstructor(model, ar, ar_opt, av, h_train, seed=seed)
+    train_nla(model, av, ar, ar_opt, h_train, n_steps=rl_steps, av_ref=copy.deepcopy(av).requires_grad_(False), eval_every=rl_steps, seed=seed)
     return av, ar
 
 
