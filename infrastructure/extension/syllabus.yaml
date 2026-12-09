@@ -200,10 +200,10 @@ chapters:
       - number: "6.3"
         title: Feature Splitting, Absorption and Dashboards
         dir: part3_sae_pathologies_dashboards
-        description: "Audit feature splitting and absorption on exact first-letter dictionaries, attribute head contributions and build an ablation-checked offline dashboard; trained SAEs and live sae-vis/Neuronpedia integration remain pending."
-        sources: []
+        description: "Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia."
+        sources: [chapter6_sparse_feature_methods/exercises/part3_sae_pathologies_dashboards]
         requirements: [sparse.feature_splitting_absorption, sparse.attention_output_sae, sparse.feature_dashboards, ui.sae_vis, ui.neuronpedia]
-        prerequisites: ["6.1"]
+        prerequisites: ["6.1", "1.3.3", "1.2"]
         brief: >
           New section. Feature splitting across dictionary sizes, feature absorption (e.g. first-letter features,
           Chanin et al.), attention-output SAEs (Kissane et al.) and attributing features to heads, and building a

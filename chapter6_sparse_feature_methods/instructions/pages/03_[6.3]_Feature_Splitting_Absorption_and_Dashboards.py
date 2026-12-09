@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'When a good reconstruction hides a concept', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Measure coverage, not just top examples', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Attribute and ablate attention-output features', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Build a dashboard that can be wrong', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The toy', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Absorption in GPT-2', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Splitting across widths', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Attention-output features', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'A dashboard that can be wrong', 'icon': '5-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'
