@@ -72,7 +72,7 @@ attention-only model from [1.2] on repeated random tokens, because we know its a
 
 **Prerequisites:** [1.2] Intro to Mech Interp, [8.1] Activation Patching Refresher and [8.2] Attribution Patching and EAP (Part 4 reuses its GPT-2 edge graph).
 
-**Setup:** about SETUP_MINUTES minutes on a CUDA GPU with 24 GB (SETUP_DETAIL), 9 of them in the GPT-2 ACDC run; impractical on CPU. It downloads the two-layer model (about 0.2 GB),
+**Setup:** about 17 minutes on a CUDA GPU with 24 GB (16.5 minutes and 15.5 GB peak on an RTX 5090 Laptop), 13 of them in the GPT-2 ACDC run; impractical on CPU. It downloads the two-layer model (about 0.2 GB),
 GPT-2 Small and 256 pile-10k texts.
 '''
 
@@ -282,7 +282,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X1</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">clean:   ['&lt;|endoftext|&gt;', 'Th', ' sets', 'teen', 'rial', 'astern', ' decrease', 'rate'] ... ['Th', ' sets', 'teen', 'rial']
+corrupt: ['&lt;|endoftext|&gt;', ' sequ', ' absolutely', ' testing', ' \\[[@', ' physical', ' Italy', 'plant'] ... ['under', ' records', 'ification', ' storage']
+shapes: (64, 41), induction positions 21..39</pre>
 
 </details>
 '''
@@ -782,7 +784,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X2</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Full model:    KL = 0.000, induction log prob = -3.23
+Empty circuit: KL = 6.211, induction log prob = -13.43
+(For comparison, the full model's log prob on the unpredictable first half: -13.51)</pre>
 
 </details>
 
@@ -891,7 +895,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X3</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Edges with the largest single-edge effect:
+   embed -&gt; 0.7&lt;v&gt;   KL = 3.387
+    1.10 -&gt; logits   KL = 1.457
+     0.7 -&gt; 1.10&lt;k&gt;  KL = 1.344
+   embed -&gt; 1.10&lt;v&gt;  KL = 1.301
+   embed -&gt; 1.10&lt;q&gt;  KL = 1.194
+     1.4 -&gt; logits   KL = 1.144
+     0.7 -&gt; 1.4&lt;k&gt;   KL = 1.044
+   embed -&gt; 1.4&lt;v&gt;   KL = 1.009
+   embed -&gt; 1.4&lt;q&gt;   KL = 0.994
+   embed -&gt; 0.4&lt;v&gt;   KL = 0.894
+   embed -&gt; 0.11&lt;v&gt;  KL = 0.796
+   embed -&gt; logits   KL = 0.484
+Edges with KL &lt; 0.01: 409 of 529</pre>
 
 </details>
 
@@ -1121,7 +1138,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC tested 109 of 529 edges in 4.3s and kept 16
+KL = 3.311, held-out induction log prob = -8.66
+
+   embed -&gt; 0.4&lt;v&gt;
+   embed -&gt; 0.7&lt;v&gt;
+   embed -&gt; 1.4&lt;q&gt;
+   embed -&gt; 1.10&lt;q&gt;
+   embed -&gt; 1.4&lt;v&gt;
+   embed -&gt; 1.10&lt;v&gt;
+   embed -&gt; logits
+     0.4 -&gt; 1.4&lt;q&gt;
+     0.4 -&gt; 1.10&lt;q&gt;
+     0.4 -&gt; 1.4&lt;k&gt;
+     0.4 -&gt; 1.10&lt;k&gt;
+     0.7 -&gt; 1.4&lt;q&gt;
+     0.7 -&gt; 1.4&lt;k&gt;
+     0.7 -&gt; 1.10&lt;k&gt;
+     1.4 -&gt; logits
+    1.10 -&gt; logits</pre>
 
 </details>
 
@@ -1265,7 +1300,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X5</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">0.7: self 0.00, 1 back 0.99, 2 back 0.00, 3 back 0.00, 4 back 0.00, 5 back 0.00, 6 back 0.00
+0.4: self 0.08, 1 back 0.21, 2 back 0.31, 3 back 0.17, 4 back 0.07, 5 back 0.02, 6 back 0.01
+0.9: self 0.49, 1 back 0.28, 2 back 0.10, 3 back 0.03, 4 back 0.01, 5 back 0.01, 6 back 0.00</pre>
 
 </details>
 
@@ -1430,7 +1467,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X6</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   tau  edges  tested  KL (ACDC)  KL (single-edge top-k)  KL (random, median)
+   1.0      3     103      5.005                   6.248                6.211
+   0.3     16     109      3.311                   4.112                6.211
+   0.1     33     424      2.229                   3.194                6.211
+  0.03     60     511      1.162                   1.629                6.174
+  0.01     97     517      0.690                   0.866                6.129
+ 0.003    207     526      0.307                   0.329                5.629</pre>
 
 </details>
 
@@ -1604,7 +1647,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X7</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> edges    ACDC  single-edge top-k   random (median, 95th pct)
+     3    0.05              -0.00           0.00, 0.00
+    16    0.47               0.26           0.00, 0.03
+    33    0.69               0.38           0.00, 0.05
+    60    0.86               0.71           0.00, 0.05
+    97    0.93               0.88           0.00, 0.05
+   207    0.96               0.94           0.04, 0.08</pre>
 
 </details>
 
@@ -1745,7 +1794,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X8</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC circuit (τ = 0.1, 33 edges): mean F(M\K) - F(C\K) = +0.110, largest gap = +0.364
+Random circuit of the same size:   mean F(M\K) - F(C\K) = +0.867</pre>
 
 </details>
 
@@ -1864,7 +1914,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X9</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC, τ = 0.3 :  16 edges,   0 with drop &lt; 0.01, smallest drop +0.046, largest +0.414
+ACDC, τ = 0.1 :  33 edges,  10 with drop &lt; 0.01, smallest drop -0.001, largest +0.632
+ACDC, τ = 0.03:  60 edges,  31 with drop &lt; 0.01, smallest drop -0.014, largest +0.806</pre>
 
 </details>
 
@@ -1985,7 +2037,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X10</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                ACDC  random median  random max
+prompts                                                        
+held-out, 20-token repeats      0.47            0.0         0.0
+40-token repeats                0.47            0.0         0.0
+natural text, 20-token repeats  0.47            0.0         0.0</pre>
 
 </details>
 
@@ -2120,7 +2176,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X11</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC τ = 1.0    edges =   3  TPR = 0.30  FPR = 0.000
+ACDC τ = 0.3    edges =  16  TPR = 1.00  FPR = 0.012
+ACDC τ = 0.1    edges =  33  TPR = 1.00  FPR = 0.044
+ACDC τ = 0.03   edges =  60  TPR = 1.00  FPR = 0.096
+ACDC τ = 0.01   edges =  97  TPR = 1.00  FPR = 0.168
+ACDC τ = 0.003  edges = 207  TPR = 1.00  FPR = 0.380</pre>
 
 </details>
 
@@ -2188,7 +2249,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">13 edges (tested 148); KL = 2.648
+In this circuit but not the original: ['1.5-&gt;logits']
+In the original but not this one:    ['embed-&gt;0.4&lt;v&gt;', '0.4-&gt;1.4&lt;k&gt;', '0.4-&gt;1.10&lt;k&gt;', '0.7-&gt;1.4&lt;q&gt;']</pre>
 
 </details>
 
@@ -2282,7 +2345,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X13</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The revolution lasted from the year 1455 to the year 14 | The revolution lasted from the year 1401 to the year 14
+157 senders, 445 receivers, 32,491 edges</pre>
 
 </details>
 '''
@@ -2408,11 +2472,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X14</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">KL of the full model: 0.0000, of the empty circuit: 2.066</pre>
 
 </details>
 
-Now run ACDC with $\tau = 0.01$, the setting we'll use here. This is the expensive cell of the section: a few thousand forward passes, which takes a few minutes on a GPU (the
+Now run ACDC with $\tau = 0.01$, the setting we'll use here. This is the expensive cell of the section: a few thousand forward passes, which takes ten minutes or more on a GPU (the
 progress bar counts receivers, most of which are skipped instantly).
 '''
 
@@ -2441,7 +2505,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X15</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">ACDC tested 3,203 of 32,491 edges in 12.7 min, and kept 65
+KL = 0.202
+Nodes with an edge in the circuit: ['input', 'a0.1', 'a0.5', 'm0', 'm1', 'm2', 'm3', 'a5.1', 'a5.5', 'm5', 'a6.9', 'a7.10', 'a8.8', 'a8.11', 'm8', 'a9.1', 'm9', 'a10.7', 'm10', 'm11']</pre>
 
 </details>
 '''
@@ -2583,7 +2649,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X16</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Probability difference: full model 0.838, empty circuit -0.559
+  ACDC (65 edges)                        faithfulness 0.78
+  Hanna et al. nodes (156 edges)         faithfulness 0.00
+  Hanna et al. nodes + MLP0 (186 edges)  faithfulness 0.69
+  random circuits (65 edges)             faithfulness median 0.00, max 0.00</pre>
 
 </details>
 
@@ -2681,14 +2751,27 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_X17</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Induction (16 edges)
+  full model                   1.00
+  empty circuit                0.00
+  ACDC                         0.47
+  top-k by single-edge effect  0.26
+  random circuits              median 0.00, max 0.00
+Greater-than (65 edges)
+  full model                   1.00
+  empty circuit                0.00
+  ACDC                         0.78
+  top-k by EAP score           0.49
+  random circuits              median 0.00, max 0.00</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-SIGNATURE_PROSE
+**Top row.** As $\tau$ falls from 1 to 0.01, the kept edges grow from 3 to 16, 33 and 97 of the 529. At $\tau = 1$ the three survivors are all in the reference circuit from [1.2] (true positive rate 0.30 at false positive rate 0 in 3️⃣). At $\tau = 0.3$ you can read the induction circuit off the grid: the embedding row, two layer-0 rows (heads 0.4 and 0.7) feeding the layer-1 receivers, and the two induction heads writing to the logits. By $\tau = 0.01$ the grid is crowded with edges that individually matter very little.
+
+**Bottom row, the controls.** The empty circuit scores 0 and the random circuits of the same size score 0 as well (median 0.00, maximum 0.00 on both tasks), on the same axes as ACDC. That's what shows the bars above them mean something. On the two-layer model, ACDC's 16 edges recover 0.47 of the model's induction performance, against 0.26 for the 16 single edges with the largest effect. On GPT-2, ACDC's 65 edges recover 0.78, against 0.49 for the top 65 edges by EAP score. In both tasks the circuit found with recomputation beats the one-shot ranking of the same size, and neither is the whole model: the reading of "16 edges, 47%" or "65 edges, 78%" is a choice about size and faithfulness, not a verdict.
 </details>
 '''
 
@@ -2699,7 +2782,7 @@ SIGNATURE_PROSE
 r'''
 ## Summary of 4️⃣
 
-- Your ACDC implementation runs unchanged on GPT-2 Small. With $\tau = 0.01$ it tests 3,203 of the 32,491 edges (the rest are dropped along with nodes that leave the circuit) and keeps 65, in a few minutes on a GPU.
+- Your ACDC implementation runs unchanged on GPT-2 Small. With $\tau = 0.01$ it tests 3,203 of the 32,491 edges (the rest are dropped along with nodes that leave the circuit) and keeps 65, in ten minutes or more on a GPU.
 - It recovers 7 of the 8 heads and all 4 MLPs of Hanna et al.'s hand-found greater-than circuit, wired the way their account predicts, plus the early MLPs that build the representation of the year.
 - The signature figure puts both tasks side by side: the edges ACDC keeps at four thresholds, and the full, empty, ACDC, top-k and random circuits on held-out prompts. The controls (empty, random) sit at zero on both.
 - On held-out prompts, the 65-edge circuit recovers 78% of the behaviour, and random circuits of the same size recover nothing. Hanna et al.'s node list recovers nothing either until MLP 0 is added (0.69): circuit claims carry conventions that only show up when you evaluate them as edge masks.
@@ -2879,31 +2962,41 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-TBD1
+**a, none** (1 point). With $\tau = 3.0$ ACDC keeps 0 edges, and so it does on two other draws of the 64 discovery prompts (seeds 1 and 2; $\tau = 2.0$ also keeps 0, $\tau = 1.5$ keeps 0 or 1).
+
+ACDC judges each removal by how much it raises the KL *of the current circuit*, and $\tau = 3.0$ is far above the cost of almost every removal. Once the layer-1 heads and the direct path have lost their edges to the logits, the heads' inputs are dropped without being tested (that's the `tested` column in the sweep), so nothing is left to protect. The sweep had already shown the trend: 3 edges at $\tau = 1$. If you chose b or c, you were extrapolating that trend downwards in $\tau$ instead of reading it as a count that reaches zero.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-TBD2
+**c, 15 to 24** (2 points). $\tau = 0.2$ keeps 20 edges (19, 20 and 20 on three discovery-prompt seeds).
+
+The sweep gave 16 edges at $\tau = 0.3$ and 33 at $\tau = 0.1$. Edge counts move on a log scale in $\tau$: each tenfold drop in $\tau$ roughly doubles the circuit, so a third of the way down the log axis from 0.3 to 0.1 adds only 4 edges. If you chose d, you interpolated linearly in $\tau$ (halfway between 16 and 33 is about 24), which puts the answer too high.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-TBD3
+**d, 14 to 15** (2 points). With the first 8 prompts ACDC keeps 15 edges, all of which are among the original 16.
+
+The circuit is stable: eight prompts are enough to find almost the same edges. It isn't perfectly stable: one edge drops out, and other random 8-prompt subsets of the 64 gave overlaps of 12, 16, 12, 16, 15 and 13 (some of them also added an edge or two), so with so few prompts the borderline edges depend on which prompts you drew. If you chose a or b you expected the discovery to fall apart; the induction signal is so strong on this task that it doesn't.
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-TBD4
+**d, 0.4 to 0.5** (2 points). The 16-edge circuit's faithfulness on 80-token repeats is 0.443 (0.444 to 0.455 on three other draws of the prompts).
+
+In the off-distribution table the faithfulness was 0.47 on the original prompts, 0.47 on repeats twice as long and 0.47 on natural text. Another doubling of the length doesn't change what the circuit does: the previous-token head and the induction heads work at any distance up to the context. The small decline is real but tiny. If you chose e, you expected the circuit to do better than on the prompts it was found on, which has no mechanism behind it. If you chose c or lower, you expected the longer distance to hurt, and the table had no sign of that.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-TBD5
+**C < B < A** (3 points). A (ACDC, 65 edges) scores 0.778, B (Hanna et al.'s nodes with MLP 0, 186 edges) 0.694 and C (the top-65 edges by EAP score) 0.490.
+
+Three results from the lesson predict this order. Hanna et al.'s circuit only works once MLP 0 is added, and even then it's below ACDC's, with nearly three times the edges. The one-shot ranking loses to ACDC at every size on the two-layer model (0.26 against 0.47 at 16 edges) because it can't see which edges only matter together, and the same thing happens here (0.49 against 0.78). If you put B below C, you remembered the 0.00 of the node list without MLP 0 and forgot that B includes it. A and B are 0.08 apart, more than the ε of 0.05, so they're ordered.
 </details>
 '''
 
