@@ -63,7 +63,7 @@ def load_text_windows(tokenizer, n_sequences: int = 32, length: int = 63) -> Ten
 
 def scored_positions(tokens: Tensor) -> Tensor:
     """Boolean mask of shape tokens.shape: every position except the first of each window (the beginning-of-sequence token,
-    whose residual stream is about ten times larger than any other's and says nothing about the text)."""
+    whose residual stream is much larger than any other's and says nothing about the text)."""
     mask = t.ones_like(tokens, dtype=t.bool)
     mask[:, 0] = False
     return mask

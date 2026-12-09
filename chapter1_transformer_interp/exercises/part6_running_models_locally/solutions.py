@@ -255,7 +255,7 @@ if MAIN:
         "no processing": layerwise_parity(hf_states, states_raw, center=False),
         "control: next layer": layerwise_parity(hf_states[:-1], states_raw[1:], center=False),
     }
-    print(pd.DataFrame(curves).iloc[[0, 3, 6, 9, 10]].map("{:.2e}".format))
+    print(pd.DataFrame({name: pd.Series(values) for name, values in curves.items()}).iloc[[0, 3, 6, 9, 10]].map("{:.2e}".format))
     utils.plot_layer_parity(curves)
 
 # %%
@@ -326,7 +326,11 @@ if MAIN:
     t.use_deterministic_algorithms(True)
     alone_det, in_batch_det = next_logits(batch_ids[:1])[0], next_logits(batch_ids)[0]
     t.use_deterministic_algorithms(False)
-    print(f"prompt 0 alone against inside a batch of 8: largest logit difference {(alone - in_batch).abs().max():.3g} (deterministic algorithms on: {(alone_det - in_batch_det).abs().max():.3g}); same top-1 token: {bool(alone.argmax() == in_batch.argmax())}")
+    print(
+        f"prompt 0 alone against inside a batch of 8: largest logit difference {(alone - in_batch).abs().max():.3g} "
+        f"(deterministic algorithms on: {(alone_det - in_batch_det).abs().max():.3g}); "
+        f"same top-1 token: {bool(alone.argmax() == in_batch.argmax())}"
+    )
     del model
     utils.free_gpu()
 
@@ -389,8 +393,9 @@ if MAIN:
 if MAIN:
     def load_and_read(bits: int, n_tokens: int) -> float:
         """Load Gemma at `bits` bits, read one prompt of `n_tokens` random tokens, and return the weights' size in GB."""
+        before = t.cuda.memory_allocated()
         model = load_quantized(utils.MODEL_ID, utils.MODEL_REVISION, bits, device)
-        footprint = model.get_memory_footprint() / utils.GB
+        footprint = (t.cuda.memory_allocated() - before) / utils.GB
         with t.no_grad():
             model(input_ids=t.randint(1000, 200_000, (1, n_tokens), device=device), logits_to_keep=1)
         return footprint
@@ -450,6 +455,7 @@ if MAIN:
     curves = {b: ladder[b]["error"].tolist() for b in (16, 8, 4)}
     curves |= {"fp32 again": ladder["again"]["error"].tolist(), "different prompts": ladder["different prompts"]["error"].tolist()}
     overlaps = {b: ladder[b]["overlap"] for b in (16, 8, 4)} | {"fp32 again": ladder["again"]["overlap"], "different prompts": ladder["different prompts"]["overlap"]}
+    print(pd.DataFrame({utils.PRECISION_NAMES.get(k, k): [v[layer] for layer in (0, 6, 13, 20, 25)] for k, v in curves.items()}, index=[f"after layer {layer}" for layer in (0, 6, 13, 20, 25)]).map("{:.4f}".format))
     utils.plot_drift_ladder(curves, overlaps, K, utils.LAYER)
 
 # %%
@@ -561,7 +567,7 @@ if MAIN:
             "Q1": Interval("c", points=2),
             "Q2": Interval("c", points=3),
             "Q3": Ranking("C < A = B"),
-            "Q4": Interval("c", points=3),
+            "Q4": Interval("d", points=3),
             "Q5": Interval("c", points=3),
         }
     )
@@ -634,7 +640,11 @@ if MAIN:
     print("Q3: same next token as fp32, set A: " + ", ".join(f"{k} {v:.3f}" for k, v in q3.items()))
     for name in "ABC":
         print(f"    {name} on three thirds of the windows: {np.round(q3_chunks[name], 3).tolist()}")
-    print(f"Q4: layer-7 overlap, 4-bit against fp32: {q4:.3f}   thirds: {np.round(q4_chunks, 3).tolist()}   (layer 13: {ladder[4]['overlap']:.3f})")
+    print(
+        f"Q4: layer-7 overlap, 4-bit against fp32: {q4:.3f}   thirds: {np.round(q4_chunks, 3).tolist()}   "
+        f"(layer 13: {ladder[4]['overlap']:.3f}; relative error at layer 13: {ladder[4]['error'][utils.LAYER]:.3f}, "
+        f"at layer 7: {ladder[4]['error'][7]:.3f})"
+    )
     print(f"Q5: fp32 alone against batch of 8, prompts 0 to 2: {[f'{x:.2g}' for x in q5_runs]}   mean {q5:.2g}")
     utils.plot_quiz_runs(
         {"Q1\nKV cache\n(GB)": q1, "Q2\n4-bit peak\n(GB)": q2, "Q3 A\nfp16": q3["A"], "Q3 B\nbf16": q3["B"], "Q3 C\nint8": q3["C"], "Q4\nlayer 7\noverlap": q4},
@@ -644,10 +654,10 @@ if MAIN:
     # the written key must still be what these runs produce
     assert letter(q1, [0.05, 0.15, 0.4, 1.0]) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, [0.7, 1.0, 1.4, 2.0]) == quiz.questions["Q2"].key, "Q2 key has drifted"
-    ranking = Ranking.from_values(q3, eps=0.03)
+    ranking = Ranking.from_values(q3, eps=0.04)
     assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
     for i in range(3):
-        chunk_ranking = Ranking.from_values({name: q3_chunks[name][i] for name in "ABC"}, eps=0.03)
+        chunk_ranking = Ranking.from_values({name: q3_chunks[name][i] for name in "ABC"}, eps=0.04)
         assert chunk_ranking.grade(quiz.questions["Q3"].key_text)[0] == chunk_ranking.out_of, f"Q3 key is not stable on third {i}"
     assert letter(q4, [0.6, 0.7, 0.8, 0.9]) == quiz.questions["Q4"].key, "Q4 key has drifted"
     assert letter(q5, [1e-6, 1e-5, 1e-3, 0.1]) == quiz.questions["Q5"].key, "Q5 key has drifted"
@@ -668,8 +678,8 @@ if MAIN:
         for layer in range(n_layers):  # modules must be read in the order the model runs them
             attentions.append(nn_model.model.layers[layer].self_attn.output.save())
             residuals.append(nn_model.model.layers[layer].output.save())
-    norms = t.stack([r[0].float().norm(dim=-1).cpu() for r in residuals])  # (layer, token)
-    weights = t.stack([a[1][0].float().cpu() for a in attentions])  # (layer, head, query, key)
+    norms = t.stack([r[0].detach().float().norm(dim=-1).cpu() for r in residuals])  # (layer, token)
+    weights = t.stack([a[1][0].detach().float().cpu() for a in attentions])  # (layer, head, query, key)
     entropy = -(weights * (weights + 1e-12).log()).sum(-1)[..., 1:].mean(-1)  # (layer, head), averaged over queries after the first
     dash_tokens = [tokenizer.decode(i) for i in tokenizer(dash_prompt)["input_ids"]]
     

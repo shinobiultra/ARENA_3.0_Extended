@@ -70,8 +70,7 @@ STATIC_EXTENSION_ROOTS = (
     "scripts",
     "tests",
     "data/generated",
-    "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure",
-    "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure_practice",
+    "chapter1_transformer_interp/exercises/part6_running_models_locally",
 )
 # Extension pages that live inside original chapters.
 EXTENSION_PAGE_MARKERS = ("_[0.6]_", "_[0.7]_", "_[1.6]_")
