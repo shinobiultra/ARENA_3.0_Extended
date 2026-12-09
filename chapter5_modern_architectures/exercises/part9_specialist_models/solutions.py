@@ -829,7 +829,11 @@ if MAIN:
         mcq_items = utils.load_medmcqa_items(600)
         orderings = {"original": mcq_items, **{f"shuffled, seed {s}": shuffle_options(mcq_items, s) for s in (1, 2, 3)}}
         verbatim, paraphrased = utils.paraphrase_pairs()
+        # Park the two small models on the CPU so the 4B models have the GPU to themselves.
+        embedder.to("cpu"), fg_model.to("cpu")
+        t.cuda.empty_cache()
         specialists = evaluate_specialists(orderings, verbatim, paraphrased)
+        embedder.to(device), fg_model.to(device)
         rows = []
         for label in orderings:
             med = specialists["MedGemma 4B"]["runs"][label]
@@ -992,8 +996,7 @@ if MAIN:
     bars = {"Q1\nno margin gate\n(hallucination)": q1, "Q2\n64 dims\n(tool accuracy)": q2,
             "Q3\nalpha 1\n(music to weather)": q3, "Q4\nrenamed tools\n(accuracy)": q4}
     if RUN_SPECIALIST:
-        del fg_model
-        gc.collect()
+        embedder.to("cpu"), fg_model.to("cpu")
         t.cuda.empty_cache()
         q5_runs = evaluate_specialists({"answer at D": [answer_at_d(item) for item in mcq_items]})
         q5_correct = {name: result["runs"]["answer at D"]["correct"] for name, result in q5_runs.items()}
@@ -1016,9 +1019,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    if "fg_model" not in globals():
-        fg_model = AutoModelForCausalLM.from_pretrained(FUNCTIONGEMMA[0], revision=FUNCTIONGEMMA[1], dtype=t.float32)
-        fg_model = fg_model.to(device).eval().requires_grad_(False)
+    fg_model.to(device)
     swap = [2, 3, 4, 5, 0, 1]
     swapped_tools = utils.tool_declarations(descriptions=[utils.TOOLS[utils.TOOL_NAMES[j]] for j in swap])
     swapped_choices = choose_tools([r for r, _ in tool_requests], swapped_tools)

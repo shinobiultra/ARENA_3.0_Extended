@@ -72,25 +72,29 @@ something will pick one at random; a good one notices the tie and makes **no cal
 
 That table comes from a three-word toy, where every number can be checked by hand. Then we do it for real.
 [EmbeddingGemma](https://huggingface.co/google/embeddinggemma-300m) routes 30 written requests to six tools at
-**93%** and abstains on **all 10** requests that need no tool, with gates chosen on separate development requests.
+**87%** and abstains on **all 10** requests that need no tool, with gates chosen on separate development requests.
 [FunctionGemma](https://huggingface.co/google/functiongemma-270m-it), a 270M model trained to write function calls,
-picks the right tool for **30 of 30**, and adding one direction to its residual stream at layer 9 turns **FLIP_MAIN**
-of its music requests into weather calls, while a random direction of the same length turns none. Finally, a medical
-fine-tune of Gemma 3 4B, MedGemma, beats its base model on 600 medical exam questions by **MED_DIFF** points, and
-we check whether that gap survives shuffled answer orders and a contamination probe.
+picks the right tool for **23 of 30** of the same requests, mostly by reading the tools' *names*. Adding half of one
+direction to its residual stream at layer 11 turns **13 of 24** music requests into weather calls. A random direction
+of the same length turns none into weather calls; it sends all 24 to `set_timer` instead. Finally, a medical
+fine-tune of Gemma 3 4B, MedGemma, beats its base model on 600 medical exam questions by **11.7** points (52.2% against
+40.5%), and the lead survives three shuffled answer orders (7.5 to 10.2 points) and a contamination probe.
 
 **In this section you will:**
 
 - route requests to tools by embedding similarity, and teach the router when not to call;
 - find which schema tokens a function-calling model reads to choose a tool, and steer its choice with one direction,
-  against a random direction and a layer where the direction carries no information;
+  checked against a random direction of the same length and the reverse push;
 - design a fair test of whether a medical fine-tune knows more than its base model, with controls that catch
   answer-order and contamination artefacts, scoring answer letters only.
 
 **Prerequisites:** [1.2] Intro to Mech Interp. [9.1] Refusal Directions and Representation Engineering is useful for
 Part 3's difference of means, but the lesson explains it where it's used.
 
-**Setup:** SETUP_LINE
+**Setup:** about 3 minutes on a CUDA GPU with 12 GB (2 min 57 s on an RTX 5090 Laptop). It downloads about 19 GB:
+EmbeddingGemma (1.2 GB), FunctionGemma (0.5 GB), MedGemma 4B and Gemma 3 4B (8.6 GB each) and a slice of MedMCQA. All
+four models are gated, so accept the Gemma licences on Hugging Face and log in first. Without a GPU, Parts 1 to 3 run
+on the CPU (Part 3 slowly), and Part 4 and quiz question 5 are skipped.
 
 '''
 
@@ -133,7 +137,7 @@ and steer it with a difference of means.
 >
 > - Score a model's tool choice by the log-probability of each tool's name
 > - Attribute a choice to schema tokens with gradient × input, and check it by ablation
-> - Find a tool-choice direction and steer with it, against a random direction and an uninformative layer
+> - Find a tool-choice direction and steer with it, against a random direction and the reverse push
 
 ### 4️⃣ Evaluating a specialist model
 
@@ -1023,7 +1027,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_PART2_FULL
+On dev, the gates come out at threshold 0.15 and margin 0.095. On the test requests the router gets 26 of the 30 tool
+requests right (0.867) and abstains on all 10 no-call requests (1.00), so it never calls a tool it shouldn't.
+
+Look at the four misses: every one is an **abstention**, not a wrong tool. "block two hours on Friday for the quarterly
+review" has a top score of 0.167, and "let Alex know dinner is at eight" leads by only 0.030. The gates trade these
+false abstentions for zero unwanted calls, because the dev objective weights the two kinds of error equally. If a
+missed call cost you more than an unwanted one, you would weight the objective differently.
+
+The controls behave as in the toy. Shuffled descriptions get 1 tool request in 30 right (0.033) but still abstain on
+every no-call request, because abstention only looks at how high the scores are. Always-call gets every tool request
+right and calls a tool on all 10 no-call requests.
 </details>
 '''
 
@@ -1099,7 +1113,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_SIGNATURE
+Tool accuracy stays between 0.87 and 0.93 all the way down to 128 dimensions (one request is 0.033, so these
+differences are one or two requests). Abstention holds at 1.00 down to 256 and drops to 0.80 at 128: two unrelated
+requests now look close enough to a tool to get through. With fewer coordinates, unrelated texts end up more similar to
+everything, and the confidence gate is the first thing to feel it.
+
+The shuffled-description control stays at 0.033 at every size, and always-call's abstention stays at 0. Both controls
+fail on the same axes at every size, so the router's numbers come from the descriptions and the gates, not from the
+embedding size. Matryoshka training did what it promised: a sixth of the vector keeps nearly all the routing.
 </details>
 '''
 
@@ -1479,7 +1500,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_ATTRIBUTION
+The chosen tool's **name** tokens carry the most attribution on average (+6.6 nats), and the runner-up's name pushes
+the other way (-5.6). Descriptions carry little: -1.6 for the chosen tool, +0.4 for the runner-up. The other four
+declarations sum to about zero. So FunctionGemma picks `get_weather` mostly because the request fits the *name*
+`get_weather`.
+
+The ablation check agrees. Zeroing the 10 schema tokens with the highest attribution drops the chosen tool's lead from
+10.4 nats on average to -3.8: the choice flips. Zeroing 10 random schema tokens leaves the lead positive, at 13.7.
+
+Notice what the check also shows: the attributions don't add up to the lead. Their sum is -7.8 on average, against a
+real lead of +10.4. Gradient × input is exact only for a linear model, and a transformer isn't one. It's useful here
+for *ranking* tokens, which the ablation confirms, not for reading off how many nats each one is worth.
 </details>
 '''
 
@@ -1673,7 +1704,7 @@ r'''
 ## Steer music requests toward weather
 
 `hidden_states[L]` is the output of decoder layer `L - 1`, so a direction read at layer `L` is added by a hook on
-`fg_model.model.layers[L - 1]`. We use layer 11, the first layer after the probe reaches 1.00, and steer the 24
+`fg_model.model.layers[L - 1]`. We use layer 11, the later of the two layers where the probe reaches 1.00, and steer the 24
 held-out music requests (and, for the reverse push, the 24 held-out weather requests). `alpha` scales the direction:
 at `alpha = 1` you would add the whole difference between the two means; here we stay at half of that or less.
 
@@ -1773,10 +1804,24 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_STEERING
+The probe is at chance (0.50) at layer 0, where every request's last position holds the same token, and reaches 1.00
+at layers 10 and 11. The direction at layer 11 is 1,278 long, about an eighth of the residual stream there (9,479).
+
+Without steering, 20 of the 24 music requests pick `play_music` (3 pick `set_timer`, 1 `get_weather`). Adding the
+weather direction moves them steadily toward `get_weather`: 1 of 24 at `alpha = 0.125`, 5 at 0.25, 13 at 0.5.
+Subtracting it moves weather requests toward `play_music`: 6 of 24 at 0.5. The push works in both directions, which is
+what you'd expect if the direction encodes weather against music rather than just "something unusual".
+
+The random direction of the same length is the important control. At `alpha = 0.5` it changes **every** music request,
+but to `set_timer`, never to `get_weather`. So a push this large does break the choice, and only the
+difference-of-means direction breaks it toward weather. If you had measured only "did the choice change?", the random
+direction would have looked like a better steering vector than the real one.
 </details>
 
-**Summary.** INTERP_PART3_SUMMARY
+**Summary.** FunctionGemma's forced choice is right on 23 of 30 requests, below the embedding router's 26.
+Gradient × input says it decides mostly from tool names, and ablating the top tokens confirms that ranking. A
+difference of means at layer 11 steers the choice both ways. A random direction of the same length also changes the
+choice, but to a different tool, so always check *where* a steered choice goes, not only whether it moved.
 '''
 
 # ! CELL TYPE: markdown
@@ -2170,7 +2215,11 @@ if MAIN:
         mcq_items = utils.load_medmcqa_items(600)
         orderings = {"original": mcq_items, **{f"shuffled, seed {s}": shuffle_options(mcq_items, s) for s in (1, 2, 3)}}
         verbatim, paraphrased = utils.paraphrase_pairs()
+        # Park the two small models on the CPU so the 4B models have the GPU to themselves.
+        embedder.to("cpu"), fg_model.to("cpu")
+        t.cuda.empty_cache()
         specialists = evaluate_specialists(orderings, verbatim, paraphrased)
+        embedder.to(device), fg_model.to(device)
         rows = []
         for label in orderings:
             med = specialists["MedGemma 4B"]["runs"][label]
@@ -2272,10 +2321,29 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_PART4
+**Claim 1, MedGemma knows more.** In the original order MedGemma gets 52.2% and Gemma 3 4B 40.5%, a difference of
++11.7 points with a paired 95% interval of [+7.5, +15.8]. The interval is well clear of zero.
+
+**Claim 2, not an answer-order artefact.** The answers in this sample aren't spread evenly: A is right 226 times out
+of 600, D only 99. Both models also pick A most often and D least, so part of each model's score in the original order
+comes from that match. Shuffling the options removes it. Both models lose a little (MedGemma 49–50%, Gemma 3 4B
+39–42%), and the lead shrinks to +7.5 to +10.2 points over three shuffles. Every interval stays above zero. So a few
+points of the original lead came from position, and most of it survives.
+
+**Claim 3, not memorized questions.** Both models find the paraphrases *more* likely than the original questions,
+because the originals are terse exam English. So the raw gap means nothing by itself. The base model is the
+reference. If MedGemma had memorized these questions, its verbatim advantage would be larger than the base model's. It
+is slightly smaller instead (-0.10 nats per token, interval [-0.56, +0.36]), so there is no sign of memorization. With
+only 20 paraphrases that is weak evidence, not proof of a clean test set.
+
+**Format.** Both models put a letter first on at least 99.7% of the questions, so reading the letter logits measures
+what they were trying to say.
 </details>
 
-**Summary.** INTERP_PART4_SUMMARY
+**Summary.** Write the claims and their controls before you look at the numbers. Here MedGemma's lead over its
+base model is real (the paired interval excludes zero), mostly not an answer-order effect (it survives shuffling,
+shrinking from 11.7 to 7.5–10.2 points), and shows no sign of memorization on a small probe. None of that says the
+model gives safe medical advice: the evaluation scored letters on exam questions, and that is all it supports.
 '''
 
 # ! CELL TYPE: markdown
@@ -2369,8 +2437,8 @@ Tool accuracy on the 30 test requests that need a tool is in:
 
 ## Q3. Steering twice as hard &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At `alpha = 0.5`, the weather direction at layer 11 turned FLIP_MAIN_TEXT of the 24 held-out
-music requests into weather calls, and `alpha = 0.25` turned FLIP_QUARTER_TEXT.
+**From the lesson.** At `alpha = 0.5`, the weather direction at layer 11 turned 13 of the 24 held-out
+music requests into weather calls, and `alpha = 0.25` turned 5.
 
 **This question changes.** You double the strength again, to the full difference of means.
 
@@ -2387,7 +2455,7 @@ The fraction of music requests that now call `get_weather` is in:
 
 ## Q4. Tools without names &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** With the real tool names, FunctionGemma's forced choice was right on FG_ACC_TEXT of the 30 test
+**From the lesson.** With the real tool names, FunctionGemma's forced choice was right on 23 of the 30 test
 requests.
 
 **This question changes.** You rename the tools `tool_1` to `tool_6`, in the same order, and keep every description.
@@ -2405,7 +2473,7 @@ Forced-choice accuracy on the same 30 requests is in:
 
 ## Q5. The right answer is always D &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Shuffling the options moved MedGemma's lead over Gemma 3 4B from SHUF_FROM to between SHUF_RANGE,
+**From the lesson.** Shuffling the options moved MedGemma's lead over Gemma 3 4B from 11.7 points to between 7.5 and 10.2,
 and you saw how often each model picks each letter.
 
 **This question changes.** For each of the 600 questions you move the correct option to position D, keeping the
@@ -2472,31 +2540,48 @@ r'''
 <details>
 <summary>Reveal - Q1: the toy router without a margin gate</summary>
 
-REVEAL_Q1
+**Answer: c (0.50).** The two unrelated requests still abstain: their top score is 0.00, below the 0.60 threshold.
+The two ties, `weather or music` and `calendar or playlist`, score 0.71, which clears the threshold. With the margin
+gate gone, the router calls one of the two tools, so 2 of the 4 no-call rows hallucinate. The two gates catch
+different failures, and the threshold alone can't see a tie.
 </details>
 
 <details>
 <summary>Reveal - Q2: a 64-dimensional embedding</summary>
 
-REVEAL_Q2
+**Answer: d (0.900).** At 64 dimensions, re-calibrated gates (threshold 0.21, margin 0.045) still get 27 of the 30
+tool requests right, and abstention falls to 0.90. That is no worse than 128 dimensions on tool accuracy. Matryoshka
+training covered 128 and up, but the leading coordinates still carry most of the tool identity below that. It isn't a
+cliff here: the collapse comes further down (0.47 at 32 dimensions in our runs).
 </details>
 
 <details>
 <summary>Reveal - Q3: steering twice as hard</summary>
 
-REVEAL_Q3
+**Answer: e (1.00).** At `alpha = 1` all 24 music requests switch to `get_weather`. The reverse push, subtracting the
+direction from the weather requests, switches all 24 of them to `play_music`. The random direction of the same length
+sends all 24 music requests to `set_timer`. The curve went 0.04, 0.21, 0.54 as alpha doubled, and doubling again
+saturates it. A push of an eighth of the residual stream's length, along the right direction, is enough to take over
+the choice completely.
 </details>
 
 <details>
 <summary>Reveal - Q4: tools without names</summary>
 
-REVEAL_Q4
+**Answer: b (0.300).** With names `tool_1` to `tool_6`, forced-choice accuracy falls from 23 of 30 to 9 of 30. The
+model picks `tool_1` or `tool_6` for almost every request: 22 of the 30 choices are one of those two. With the names
+gone, it falls back on position in the list rather than reading the descriptions. That fits the attribution result:
+the descriptions carried little of the choice even when the names were there.
 </details>
 
 <details>
 <summary>Reveal - Q5: the right answer is always D</summary>
 
-REVEAL_Q5
+**Answer: d (+14.7 points).** With the right answer always at D, MedGemma gets 36.7% and Gemma 3 4B 22.0%, so
+both lose a lot against the original order. Both models rarely pick D: 82 and 64 times out of 600 in the original
+order. But Gemma 3 4B's dislike of D is stronger, so it loses more (it falls below the 25% chance level) and the gap
+*grows*. Putting the answer at D measures knowledge plus position preference, and the two models' preferences differ.
+That's why a single fixed order can make the gap look larger or smaller than it is, and why the lesson shuffles.
 </details>
 
 ## What this quiz tested
@@ -2561,8 +2646,7 @@ if MAIN:
     bars = {"Q1\nno margin gate\n(hallucination)": q1, "Q2\n64 dims\n(tool accuracy)": q2,
             "Q3\nalpha 1\n(music to weather)": q3, "Q4\nrenamed tools\n(accuracy)": q4}
     if RUN_SPECIALIST:
-        del fg_model
-        gc.collect()
+        embedder.to("cpu"), fg_model.to("cpu")
         t.cuda.empty_cache()
         q5_runs = evaluate_specialists({"answer at D": [answer_at_d(item) for item in mcq_items]})
         q5_correct = {name: result["runs"]["answer at D"]["correct"] for name, result in q5_runs.items()}
@@ -2597,7 +2681,10 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-QUIZ_FIGURE_HELP
+The left panel puts Q1 to Q4 on one axis: the hallucination rate without the margin gate (0.50), tool accuracy at 64
+dimensions (0.90), the share of music requests that switch to weather at `alpha = 1` (1.00), and accuracy with
+renamed tools (0.30). The right panel is Q5: both models' accuracy when the right answer is always at D, with chance
+(0.25) dotted. Gemma 3 4B falls below chance.
 </details>
 '''
 
@@ -2628,9 +2715,7 @@ Predict first, then run it.
 # ! TAGS: []
 
 if MAIN:
-    if "fg_model" not in globals():
-        fg_model = AutoModelForCausalLM.from_pretrained(FUNCTIONGEMMA[0], revision=FUNCTIONGEMMA[1], dtype=t.float32)
-        fg_model = fg_model.to(device).eval().requires_grad_(False)
+    fg_model.to(device)
     swap = [2, 3, 4, 5, 0, 1]
     swapped_tools = utils.tool_declarations(descriptions=[utils.TOOLS[utils.TOOL_NAMES[j]] for j in swap])
     swapped_choices = choose_tools([r for r, _ in tool_requests], swapped_tools)
@@ -2647,7 +2732,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-BONUS_SWAP
+When the names and descriptions disagree, FunctionGemma follows the **name** on 17 of 30 requests (0.567) and the
+description on only 3 (0.100). On the other 10 it picks a declaration that matches neither. So in this model the
+name decides, which matches the attribution result and Q4. In practice a vague or misleading tool name will hurt you
+more than a vague description.
 </details>
 
 ## What this lesson doesn't show
