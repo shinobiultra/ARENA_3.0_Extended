@@ -400,7 +400,7 @@ chapters:
         dir: part8_circuit_benchmarks
         sources: []
         requirements: [circuits.feature_circuit_method_comparison, organisms.tracr_rasp]
-        prerequisites: ["8.3", "8.4"]
+        prerequisites: ["8.2", "8.3", "8.4"]
         brief: >
           New section. RASP programs and Tracr-style compilation into transformer weights (implement a minimal compiler
           for a few RASP primitives, or use tracr if installable), giving models with known circuits. Run exact
