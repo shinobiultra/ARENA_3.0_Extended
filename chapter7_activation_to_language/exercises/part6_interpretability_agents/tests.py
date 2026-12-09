@@ -142,7 +142,14 @@ def test_build_agent_messages(fn):
     print("All tests in test_build_agent_messages passed!")
 
 def test_run_llm_agent(fn):
-    replies=['Hypotheses: a\n{"tool": "activation", "text": "one"}','I think it is red','{"tool": "activation", "text": "two", "code": "x"}','{"tool": "activation", "text": "three"}','{"tool": "activation", "text": "four"}','{"tool": "activation", "text": "five"}']
+    replies=[
+        'Hypotheses: a\n{"tool": "activation", "text": "one"}',
+        'I think it is red',
+        '{"tool": "activation", "text": "two", "code": "x"}',
+        '{"tool": "activation", "text": "three"}',
+        '{"tool": "activation", "text": "four"}',
+        '{"tool": "activation", "text": "five"}',
+    ]
     seen=[];executed=[]
     def propose(messages):seen.append(messages);return replies[len(seen)-1]
     def parse(reply):
