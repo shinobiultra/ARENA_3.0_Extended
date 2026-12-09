@@ -69,7 +69,7 @@ In this section you will:
 - refine it, with the scores as feedback, until it recovers most of the behaviour, using hypotheses you know are wrong as controls;
 - learn three ways scrubbing can flatter or mislead: the resampling distribution, the average, and the vague hypothesis.
 
-The toy runs in a second. The transformer parts use the two-layer attention-only model from [8.4] on 64 repeated-token prompts. Setup and the full run take SETUP_TIME_PLACEHOLDER.
+The toy runs in a second. The transformer parts use the two-layer attention-only model from [8.4] on 64 repeated-token prompts. The whole lesson runs in about 1 minute on a GPU (69 seconds on ours, under 24 GB), and in several minutes on a CPU. The only download is the 2-layer model, about 0.2 GB.
 
 '''
 
@@ -2030,7 +2030,7 @@ The loss recovered is in:
 
 ## Q4. Twice as many prompts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The textbook hypothesis recovered 0.546 ± 0.007 on the 64 prompts, where the ± is the spread over 5 resamples.
+**From the lesson.** The textbook hypothesis recovered 0.546 ± 0.006 on the 64 prompts, where the ± is the spread over 5 resamples.
 
 **This question changes.** You score the textbook hypothesis on 128 other prompts, with a fresh random anchor on those prompts, instead of the 64.
 
@@ -2125,10 +2125,10 @@ If you chose a, you treated any lossy claim as a failed one, like "$s$ only via 
 | hypothesis | loss recovered |
 | --- | --- |
 | keys depend on token $j - 1$ (the textbook claim) | 0.534 |
-| keys depend on token $j$ | 0.120 ± 0.003 |
+| keys depend on token $j$ | 0.124 ± 0.006 |
 | keys depend on the token 5 back (control) | 0.121 |
 
-**Answer: b.** A key that carries only the current token recovers about as little as the wrong control.
+**Answer: b.** A key that carries only the current token recovers 0.124: far below the textbook claim's 0.534, and about the same as the wrong control.
 
 **The mental model.** The key has to carry the previous token for the head to find where the current token came after. A key that carries only the current token has thrown that away, so it can't beat the textbook claim and lands near the control.
 
@@ -2141,14 +2141,14 @@ If you chose d or e, you expected the current token to carry some of what the pr
 | hypothesis | loss recovered |
 | --- | --- |
 | q at 0 to 2, k at 1 to 3, v at 0 (refined) | 0.874 |
-| q at 0 to 3, k at 1 to 3 | 0.886 ± 0.005 |
+| q at 0 to 3, k at 1 to 3 | 0.881 ± 0.005 |
 | ceiling: only the induction heads | 0.938 |
 
-**Answer: c.** One more token of context on the query raises the score a little, still under the ceiling.
+**Answer: c.** One more token of context on the query adds nothing measurable once there are already three: 0.881 sits beside the refined hypothesis (0.874), under the 0.938 ceiling.
 
-**The mental model.** Each extra token of context in a claim lets more of what the model really uses through, so the score rises towards the ceiling and can't pass it by much. One more token of context on the query buys a few points, not a step.
+**The mental model.** Each extra token of context in a claim lets more of what the model really uses through, so the score rises towards the ceiling and can't pass it by much. Once the query already carries three tokens, one more buys nothing measurable.
 
-If you chose a or b, you expected the value claim to matter here: it doesn't, because it was already right on its own.
+If you chose d or e, you expected more context to close the gap to the ceiling, or past it. If you chose a or b, you expected the unconstrained values to cost something: they don't, since the value claim was right on its own.
 </details>
 
 <details>
@@ -2156,10 +2156,10 @@ If you chose a or b, you expected the value claim to matter here: it doesn't, be
 
 | prompts | textbook, loss recovered |
 | --- | --- |
-| 64 (the lesson), 5 resamples | 0.546 ± 0.007 |
-| 128, seeds 100 to 102 | to be filled |
+| 64 (the lesson), 5 resamples | 0.546 ± 0.006 |
+| 128, seeds 100 to 102 | 0.536, 0.551, 0.545 (each a mean over 5 resamples) |
 
-**Answer: yes.** to be filled
+**Answer: yes.** The three means are within 0.009 of 0.546, inside three times the ± of 0.006 (0.018).
 
 **The mental model.** The ± is the spread over resamples of the same 64 prompts. It leaves out which prompts were drawn, but here the prompts matter little: every repeated random sequence tests the same behaviour, so a different set moves the mean by about the size of the ±, and well inside three of them.
 
@@ -2172,10 +2172,10 @@ If you answered "no", you expected the choice of prompts to matter more than the
 | hypothesis | loss recovered |
 | --- | --- |
 | q at 0 to 3, k at 0 to 4, v at 0 (refined+) | 0.925 |
-| q at 0 to 5, k at 0 to 6 | 0.937 ± 0.004 |
+| q at 0 to 5, k at 0 to 6 | 0.936 ± 0.002 |
 | ceiling: only the induction heads | 0.938 |
 
-**Answer: c.** At the ceiling: more context no longer buys anything.
+**Answer: c.** At 0.936 it sits at the ceiling (0.938): beyond a few tokens, more context no longer buys anything.
 
 **The mental model.** The ceiling is the score of keeping the two induction heads and the direct path whole. A claim about their inputs can approach it as it allows more context, but each claim is still a restriction, so it can't go above it by more than noise. Allowing six and seven tokens leaves the claim specific (the sequences are 41 long) and the score sits at the ceiling.
 
@@ -2192,8 +2192,8 @@ r'''
 
 - **A lossy claim passes in proportion to what it keeps** (Q1): the clamped sum scores 0.47, between "parity" (1.0) and "only $a$" (0.04).
 - **The key has to carry the previous token** (Q2): a key that carries only the current token scores 0.12, against 0.53 for the textbook claim.
-- **More context means a higher score, with a ceiling** (Q3, Q5): 0.89 for four tokens on the query, 0.94 for six and seven tokens, against the 0.94 ceiling.
-- **The ± covers the resampling, and here the prompts add little** (Q4): on 128 other prompts the textbook mean moves by at most 0.010, against a ± of 0.007 over resamples.
+- **More context means a higher score, with a ceiling** (Q3, Q5): 0.88 for four tokens on the query, 0.94 for six and seven tokens, against the 0.94 ceiling.
+- **The ± covers the resampling, and here the prompts add little** (Q4): on 128 other prompts the textbook mean moves by at most 0.009, against a ± of 0.006 over resamples.
 
 ## The runs behind this quiz
 
@@ -2264,7 +2264,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">QUIZ_OUTPUT_PLACEHOLDER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: toy, s only via min(s, 9): loss recovered 0.470 (fraction of inputs with s &lt; 9: 0.46)
+Q2: keys depend on token j: loss recovered 0.124 ± 0.006
+Q3: q=[0..3], k=[1..3]: loss recovered 0.881 ± 0.005
+Q4: textbook on 128 other prompts, seeds 100 to 102: [0.536, 0.551, 0.545]   (64 prompts: 0.546 ± 0.006); largest move 0.009
+Q5: q=[0..5], k=[0..6]: loss recovered 0.936 ± 0.002
+The written key matches these runs.</pre>
 
 </details>
 '''
