@@ -85,7 +85,8 @@ words `plural past` explains only 17% of the variance and gets the verb right 99
 **Prerequisites:** [1.2] Intro to Mech Interp (TransformerLens hooks and activation patching), [7.1] Logit Lens, Tuned Lens and Patchscopes (the Patchscopes part), and
 [2.4.1] RLHF, Part 1 (GRPO and the KL penalty), which Part 3️⃣ builds on. See also [1.3.4] Activation Oracles, the original ARENA's take on getting words out of activations.
 
-**Setup:** SETUP_PLACEHOLDER
+**Setup:** about 5 minutes on a GPU with 4 GB (4.3 minutes and 2.9 GB peak on an RTX 5090 Laptop, including about a minute and a half of quiz key runs); CPU works but takes
+much longer, because every training step reads descriptions with GPT-2. It downloads GPT-2 Small (about 0.5 GB) and nothing else: the dataset is generated from a template.
 '''
 
 # ! CELL TYPE: markdown
@@ -1772,15 +1773,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WARM_SAMPLES -->                                       sentence                    greedy                                            samples
-0    Currently, the tables with the keys really     tables plural present                   tables present | tables | tables
-1   Earlier, the house behind the window really       house singular past  house past | house singular behind windows | past
-2        Earlier, the boys with the tree really          boys plural past     boys plural earlier | boys past | boys earlier
-3            Now, the cat with the chair really      cat singular present  singular present with chair | present with cha...
-4       Earlier, the house with the dogs really       house singular past    house past | with dogs | past earlier with dogs
-5  Previously, the tables with the birds really        tables plural past         with birds | tables past | past previously
-6    Yesterday, the tree near the tables really        tree singular past  past yesterday near tables | yesterday near ta...
-7        Now, the window behind the door really  singular now behind door   now | singular behind door | present behind door</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WARM_SAMPLES -->                                       sentence                 greedy                                            samples
+0    Currently, the tables with the keys really  tables plural present         tables present with keys | tables | tables
+1   Earlier, the house behind the window really    house singular past  house past | house singular behind windows | past
+2        Earlier, the boys with the tree really       boys plural past        boys plural earlier | boys past | boys past
+3            Now, the cat with the chair really   cat singular present  singular present with chair | present with cha...
+4       Earlier, the house with the dogs really    house singular past  house past | singular earlier | past earlier w...
+5  Previously, the tables with the birds really            tables past         with birds | tables past | past previously
+6    Yesterday, the tree near the tables really     tree singular past  past yesterday near tables | yesterday near ta...
+7        Now, the window behind the door really   singular present now  now | singular behind door | present behind wi...</pre>
 
 </details>
 
@@ -2015,13 +2016,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:AR_LOSS -->AR loss: first step 1.526, last 50 steps 0.0411
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:AR_LOSS -->AR loss: first step 1.526, last 50 steps 0.0418
 (total variance of the unit-norm activations, i.e. the loss of predicting the mean: 0.0634)</pre>
 
 </details>
 
-On the verbaliser's *sampled* descriptions, the reconstructor's loss ends at about 0.041, against 0.063 for predicting the mean: it explains roughly a third of the variance (1 -
-0.041/0.063 ≈ 0.35) of the training activations. Sampled descriptions are often short or uninformative (`past`, `with dogs`), so this is lower than what we'll get from the
+On the verbaliser's *sampled* descriptions, the reconstructor's loss ends at about 0.042, against 0.063 for predicting the mean: it explains roughly a third of the variance (1 -
+0.042/0.063 ≈ 0.34) of the training activations. Sampled descriptions are often short or uninformative (`past`, `with dogs`), so this is lower than what we'll get from the
 verbaliser's single best guess.
 '''
 
@@ -2151,12 +2152,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WARM_EVAL -->{'fve': 0.496, 'claims_true': 0.998, 'claims_per_description': 3.15, 'transplant': 0.855}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WARM_EVAL -->{'fve': 0.478, 'claims_true': 0.999, 'claims_per_description': 3.12, 'transplant': 0.875}</pre>
 
 </details>
 
-The warm-started NLA reconstructs about half of the variance from its greedy descriptions (the paper reports 0.3-0.4 for its warm-started NLAs, on a much harder problem). 99.8% of
-its claims are true. And a transplant of its reconstruction carries the source sentence's verb 85.5% of the time, against 92% for the real activation: its descriptions say the
+The warm-started NLA reconstructs about half of the variance from its greedy descriptions (0.48; the paper reports 0.3-0.4 for its warm-started NLAs, on a much harder problem).
+99.9% of its claims are true. And a transplant of its reconstruction carries the source sentence's verb 87.5% of the time, against 92% for the real activation: its descriptions say the
 number and the tense, which is exactly what the verb needs.
 '''
 
@@ -2238,11 +2239,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-Descriptions that mention the subject, the time word and the object reconstruct best (0.64), followed by subject + time word (0.56) and the subject alone (0.36). Descriptions that
-only mention the number and the tense get 0.18, and the number alone 0.06. The ranking matches the description oracles from part 1️⃣ at layer 10 (subject 0.46, time word 0.23,
+Descriptions that mention the subject, the time word and the object reconstruct best (0.65), followed by subject + time word (0.57) and the subject alone (0.34). Descriptions that
+only mention the number and the tense get 0.16, and the number alone 0.05. The ranking matches the description oracles from part 1️⃣ at layer 10 (subject 0.46, time word 0.23,
 number + tense 0.18), with somewhat lower values for most groups: the reconstructor has to decode the text, and it was trained on a mixture of all kinds of descriptions.
 
-The controls are strongly negative: random words (-0.44) and the description of the wrong sentence (-0.40) are much worse than predicting the mean, because the reconstructor
+The controls are strongly negative: random words (-0.44) and the description of the wrong sentence (-0.39) are much worse than predicting the mean, because the reconstructor
 confidently reconstructs some *other* activation.
 
 So the warm-started NLA already contains a much better NLA: the one you'd get if the verbaliser always mentioned the subject, the time word and the object. The verbaliser just
@@ -2260,7 +2261,7 @@ r'''
 - An NLA is an autoencoder with a text bottleneck: an activation verbaliser (AV) writes a description, an activation reconstructor (AR) reads it back. Neither half is told what to say; the description is shaped only by what the reconstructor can use.
 - Our miniature AV is a 2-layer transformer that reads the activation in place of a first token; our AR is frozen GPT-2 reading the description up to layer 10, plus an affine head.
 - We warm-started the AV on a teacher that writes random true facts about the sentence, and trained the AR on the AV's samples.
-- The warm-started NLA reconstructs about half the variance (FVE 0.50), says true things (99.8% of claims), and its reconstructions carry the verb in 85.5% of transplants.
+- The warm-started NLA reconstructs about half the variance (FVE 0.48), says true things (99.9% of claims), and its reconstructions carry the verb in 87.5% of transplants.
 - But it mostly says facts in the teacher's order rather than the most informative ones. Which facts it mentions makes a big difference: the subject and time word are worth far more than the number and tense.
 '''
 
@@ -2565,7 +2566,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:RL_FINAL -->{'step': 600, 'fve': 0.881, 'claims_true': 0.977, 'claims_per_description': 3.0}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:RL_FINAL -->{'step': 600, 'fve': 0.88, 'claims_true': 0.977, 'claims_per_description': 3.0}</pre>
 
 </details>
 '''
@@ -2602,24 +2603,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:RL_SAMPLES -->                                       sentence                warm start                      after RL
-0    Currently, the tables with the keys really     tables plural present    tables currently with keys
-1   Earlier, the house behind the window really       house singular past   house earlier behind window
-2        Earlier, the boys with the tree really          boys plural past        boys earlier with tree
-3            Now, the cat with the chair really      cat singular present            cat now with chair
-4       Earlier, the house with the dogs really       house singular past       house earlier with dogs
-5  Previously, the tables with the birds really        tables plural past  tables previously with birds
-6    Yesterday, the tree near the tables really        tree singular past    tree yesterday near tables
-7        Now, the window behind the door really  singular now behind door        window now behind door
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:RL_SAMPLES -->                                       sentence             warm start                      after RL
+0    Currently, the tables with the keys really  tables plural present    tables currently with keys
+1   Earlier, the house behind the window really    house singular past   house earlier behind window
+2        Earlier, the boys with the tree really       boys plural past        boys earlier with tree
+3            Now, the cat with the chair really   cat singular present            cat now with chair
+4       Earlier, the house with the dogs really    house singular past       house earlier with dogs
+5  Previously, the tables with the birds really            tables past  tables previously with birds
+6    Yesterday, the tree near the tables really     tree singular past    tree yesterday near tables
+7        Now, the window behind the door really   singular present now        window now behind door
 Most common fact combinations in held-out descriptions after RL:
 [('subject + time + object', 1000)]
 
-65 of 1000 descriptions contain a false claim, e.g.:
+66 of 1000 descriptions contain a false claim, e.g.:
   'Previously, the bird behind the boys really'      -&gt; 'cat previously behind boys'
-  'Now, the tables near the dogs really'             -&gt; 'tables now near cats'
   'Previously, the boys with the girl really'        -&gt; 'girls previously with boy'
   'Yesterday, the books behind the cat really'       -&gt; 'books yesterday behind dog'
-  'Currently, the chair beside the cat really'       -&gt; 'chair currently beside dog'</pre>
+  'Currently, the chair beside the cat really'       -&gt; 'chair currently beside dog'
+  'Now, the teachers with the cat really'            -&gt; 'teachers now with dog'</pre>
 
 </details>
 
@@ -2628,7 +2629,7 @@ Every one of the 1,000 held-out descriptions now has the same form: subject, tim
 spent on the object, even though the object explains only about 7% of the variance at layer 10. Nobody told it any of this. It's what the reconstruction reward selected from among
 the teacher's true descriptions.
 
-It isn't perfect: 65 of the 1,000 descriptions contain a false claim. Look at what kind of false claim: `bird` → `cat`, `dogs` → `cats`, `boys` → `girls`, `cat` → `dog`. The wrong
+It isn't perfect: 66 of the 1,000 descriptions contain a false claim. Look at what kind of false claim: `bird` → `cat`, `boys` → `girls`, `cat` → `dog`. The wrong
 nouns are *similar* to the right ones, and the number and the time word are still correct. We'll come back to this in part 4️⃣.
 '''
 
@@ -2864,15 +2865,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:GUMBEL -->                                       sentence                     REINFORCE  Gumbel straight-through
-0    Currently, the tables with the keys really    tables currently with keys  books books books books
-1   Earlier, the house behind the window really   house earlier behind window  books books books books
-2        Earlier, the boys with the tree really        boys earlier with tree  books books books books
-3            Now, the cat with the chair really            cat now with chair  books books books books
-4       Earlier, the house with the dogs really       house earlier with dogs  books books books books
-5  Previously, the tables with the birds really  tables previously with birds  books books books books
-6    Yesterday, the tree near the tables really    tree yesterday near tables  books books books books
-7        Now, the window behind the door really        window now behind door  books books books books</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:GUMBEL -->                                       sentence                     REINFORCE          Gumbel straight-through
+0    Currently, the tables with the keys really    tables currently with keys       window window window today
+1   Earlier, the house behind the window really   house earlier behind window     window window window earlier
+2        Earlier, the boys with the tree really        boys earlier with tree  window window window previously
+3            Now, the cat with the chair really            cat now with chair       window window window today
+4       Earlier, the house with the dogs really       house earlier with dogs     window window window earlier
+5  Previously, the tables with the birds really  tables previously with birds     window window window earlier
+6    Yesterday, the tree near the tables really    tree yesterday near tables     window window window earlier
+7        Now, the window behind the door really        window now behind door       window today earlier today</pre>
 
 </details>
 '''
@@ -2931,7 +2932,7 @@ r'''
 <details>
 <summary>Help - how should I interpret these curves?</summary>
 
-**REINFORCE from the warm start (blue)** climbs from 0.50 to 0.77 in 50 steps, and reaches 0.88 at step 600, well above the `subject + time word` oracle (0.72). Throughout, 96-98%
+**REINFORCE from the warm start (blue)** climbs from 0.48 to 0.76 in 50 steps, and reaches 0.88 at step 600, well above the `subject + time word` oracle (0.72). Throughout, 95-98%
 of its claims are true.
 
 **Reconstructor only (orange)** stays around 0.5. The reconstructor had already learned to read the warm-started verbaliser's descriptions about as well as it could. The
@@ -2945,8 +2946,9 @@ by noise, and the policy gradient has nothing useful to follow. Worse, the recon
 descriptions earn slightly higher rewards, and the policy collapses onto one of them. (In quick experiments while writing this section, an entropy bonus and a slower reconstructor
 didn't prevent the collapse either. See the bonus section.)
 
-**Gumbel straight-through from the warm start (red)** starts where REINFORCE does, and then falls apart: by step 150 it writes `books books books books` for every sentence (its FVE
-briefly drops off the bottom of the plot there), from step 200 its FVE sits just below zero, and 97% of its claims are false. The gradient it follows is the reconstructor's
+**Gumbel straight-through from the warm start (red)** starts where REINFORCE does, and then falls apart: by step 50 its FVE is below zero, and by the end it writes `window window
+window` followed by a time word for almost every sentence. Its FVE climbs back to about 0.29, because the time word still carries something, but 88% of its claims are false
+(`window` is the subject of only a few sentences). The gradient it follows is the reconstructor's
 sensitivity to its *input embeddings*, linearised at the current words. Through ten layers of GPT-2, that's a poor guide to what happens when you swap one word for a completely
 different one, and nothing in it checks whether a sampled description actually works, let alone whether it's true. We haven't tuned it (temperature schedules, learning rates and a
 KL penalty could all help), so don't read this as "Gumbel-softmax can't work here". Read it as: the straight-through gradient optimises something different from the sampled reward,
@@ -3000,19 +3002,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:KL -->beta = 0.05     FVE 0.881 | claims true 0.977 | KL from warm start  3.78 nats | ['tables currently with keys', 'house earlier behind window', 'boys earlier with tree']
-beta = 0        FVE 0.879 | claims true 0.970 | KL from warm start 12.77 nats | ['tables currently with keys', 'house earlier behind window', 'boys earlier with bird']
-Gumbel (no KL)  FVE -0.028 | claims true 0.031 | KL from warm start 66.87 nats | ['books books books books', 'books books books books', 'books books books books']</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:KL -->beta = 0.05     FVE 0.880 | claims true 0.977 | KL from warm start  3.86 nats | ['tables currently with keys', 'house earlier behind window', 'boys earlier with tree']
+beta = 0        FVE 0.880 | claims true 0.972 | KL from warm start 11.70 nats | ['tables currently with keys', 'house earlier behind window', 'boys earlier with tree']
+Gumbel (no KL)  FVE 0.291 | claims true 0.119 | KL from warm start 56.56 nats | ['window window window today', 'window window window earlier', 'window window window previously']</pre>
 
 </details>
 
-With or without the KL penalty, REINFORCE reaches the same FVE (0.881 vs 0.879) and the same truthfulness (97.7% vs 97.0% of claims true), and the greedy descriptions are almost
-identical. The penalty does keep the verbaliser much closer to its warm start (3.8 nats vs 12.8 nats). Since the greedy descriptions barely differ, that extra distance must be in
+With or without the KL penalty, REINFORCE reaches the same FVE (0.880 vs 0.880) and the same truthfulness (97.7% vs 97.2% of claims true), and the greedy descriptions are almost
+identical. The penalty does keep the verbaliser much closer to its warm start (3.9 nats vs 11.7 nats). Since the greedy descriptions barely differ, that extra distance must be in
 the rest of the distribution: without the penalty, the verbaliser moves its probability mass further from where the warm start put it. Whatever that drift is, it's harmless here.
 
 So in our toy, the KL penalty isn't what keeps the descriptions honest. What does? REINFORCE only ever reinforces descriptions that the verbaliser actually *sampled* and that the
 reconstructor could actually *decode*, and starting from the warm start, those are true descriptions in the teacher's language. The Gumbel run, which follows the reconstructor's
-gradient rather than the rewards of sampled descriptions, has no such protection, and ended up 67 nats from the warm start.
+gradient rather than the rewards of sampled descriptions, has no such protection, and ended up 57 nats from the warm start.
 
 Our verbaliser's language is also unusually easy to stay honest in, because its honest words can already say almost everything worth saying. At scale, an activation contains far
 more than any explanation can say, and the paper reports that the KL penalty is what keeps explanations fluent through training. The bonus section suggests a way to put our
@@ -3027,10 +3029,10 @@ r'''
 ## Summary of 3️⃣
 
 - You can't backpropagate through sampled text. REINFORCE estimates the gradient of the expected reward from samples; a per-activation group baseline (GRPO) makes it usable; the reward is $-\log$ of the reconstruction error; a KL penalty keeps the verbaliser near its warm start.
-- From the warm start, end-to-end training raised FVE from 0.50 to 0.88 in 600 steps, while keeping 97.7% of claims true. The verbaliser learned *what* to say: every held-out description became subject, time word, preposition and object, dropping the redundant number and tense words.
+- From the warm start, end-to-end training raised FVE from 0.48 to 0.88 in 600 steps, while keeping 97.7% of claims true. The verbaliser learned *what* to say: every held-out description became subject, time word, preposition and object, dropping the redundant number and tense words.
 - Training only the reconstructor left FVE around 0.5: the gain comes from the verbaliser changing what it says.
 - From a cold start, REINFORCE collapsed to a single description for every input. The reconstructor can't learn to read text that carries no information, and the verbaliser gets no useful reward for text the reconstructor can't read. The warm start breaks this chicken-and-egg problem.
-- The Gumbel straight-through relaxation, from the same warm start, collapsed too, into a description that is false 97% of the time. Following the reconstructor's local gradient is not the same as rewarding descriptions that work.
+- The Gumbel straight-through relaxation, from the same warm start, collapsed too, into `window window window` plus a time word, with 88% of its claims false. Following the reconstructor's local gradient is not the same as rewarding descriptions that work.
 - In this toy, the KL penalty made little difference to FVE or truthfulness.
 '''
 
@@ -3158,9 +3160,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:BUDGET -->1 word(s): FVE 0.510, transplant 0.508, claims true 0.835, e.g. ['table', 'house', 'earlier']
-2 word(s): FVE 0.718, transplant 0.920, claims true 0.889, e.g. ['tables currently', 'house earlier', 'girls earlier']
-4 word(s): FVE 0.881, transplant 0.864, claims true 0.977, e.g. ['tables currently with keys', 'house earlier behind window', 'boys earlier with tree']
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:BUDGET -->1 word(s): FVE 0.506, transplant 0.525, claims true 0.840, e.g. ['windows', 'house', 'earlier']
+2 word(s): FVE 0.719, transplant 0.919, claims true 0.903, e.g. ['tables currently', 'house earlier', 'boys earlier']
+4 word(s): FVE 0.880, transplant 0.865, claims true 0.977, e.g. ['tables currently with keys', 'house earlier behind window', 'boys earlier with tree']
 PCA  1 dims: FVE 0.213, transplant 0.060
 PCA  2 dims: FVE 0.334, transplant 0.075
 PCA  4 dims: FVE 0.525, transplant 0.817
@@ -3212,9 +3214,9 @@ same as PCA with *eight* dimensions), four words 88% (more than PCA with sixteen
 would do better still. It's an argument that natural-language words are an efficient code *for the kind of structure this activation has*.
 
 **Behaviour (right).** The curves look quite different here. PCA with one or two dimensions scores *below* chance (6-8%): its reconstructions are close to the mean, so GPT-2
-follows B's context, like the mean-activation control. PCA jumps to 82% at four dimensions, once it captures the directions that encode the verb. The one-word NLA is stuck at 51%:
-it says the subject for 684 of the 1,000 held-out sentences and the time word for the other 316 (you'll see these counts in the next cell), so each description *states* either the
-number or the tense, not both. (51% is more than the one-in-three that the `subject` and `time word` oracles got in part 1️⃣. Can you work out where the extra comes from? Hint:
+follows B's context, like the mean-activation control. PCA jumps to 82% at four dimensions, once it captures the directions that encode the verb. The one-word NLA is stuck at 52.5%:
+it says the subject for 674 of the 1,000 held-out sentences and the time word for the other 326 (you'll see these counts in the next cell), so each description *states* either the
+number or the tense, not both. (52.5% is more than the one-in-three that the `subject` and `time word` oracles got in part 1️⃣. Can you work out where the extra comes from? Hint:
 look at which sentences get a time word rather than a noun.) Two words are enough for the NLA to match the real activation (92%). And four words do slightly *worse* on behaviour
 (86%) than two, despite explaining more variance. Adding the object to the description makes the reconstruction more accurate overall, but slightly less effective at carrying the
 verb; we don't have a full explanation for that small drop, and it's a nice illustration that the two axes really are separate.
@@ -3263,22 +3265,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WRONG -->warm start mentions {'subject + number + tense': 468, 'subject + number + tense + time': 243}
-           834 subject claims: number right 100.0%, noun right 99.4%; most common swaps (true → said): ['boy → girl', 'student → teacher', 'girl → dog']
-1 word     mentions {'subject': 684, 'time': 316}
-           684 subject claims: number right 97.1%, noun right 78.8%; most common swaps (true → said): ['bird → dog', 'girl → boy', 'student → girl', 'student → boy']
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:WRONG -->warm start mentions {'subject + number + tense': 502, 'subject + number + tense + time': 213}
+           818 subject claims: number right 100.0%, noun right 99.8%; most common swaps (true → said): ['boy → girl', 'student → teacher']
+1 word     mentions {'subject': 674, 'time': 326}
+           674 subject claims: number right 99.9%, noun right 76.3%; most common swaps (true → said): ['bird → dog', 'table → window', 'student → girl', 'chair → window']
 2 words    mentions {'subject + time': 999, 'time': 1}
-           999 subject claims: number right 100.0%, noun right 78.0%; most common swaps (true → said): ['boy → girl', 'cat → dog', 'cat → boy', 'girl → boy']
+           999 subject claims: number right 100.0%, noun right 80.9%; most common swaps (true → said): ['teacher → student', 'cat → teacher', 'girl → teacher', 'dog → teacher']
 4 words    mentions {'subject + time + object': 1000}
-           1000 subject claims: number right 100.0%, noun right 97.6%; most common swaps (true → said): ['bird → cat', 'boy → girl', 'dog → girl', 'dog → cat']</pre>
+           1000 subject claims: number right 100.0%, noun right 97.7%; most common swaps (true → said): ['bird → cat', 'boy → girl', 'cat → dog', 'dog → girl']</pre>
 
 </details>
 
-The warm-started verbaliser gets the subject's noun right 99.4% of the time. After RL, the 4-word NLA gets it right 97.6% of the time, and the 1- and 2-word NLAs only about 78% of
-the time. The number, in contrast, stays (almost) perfect, and (as you can work out from the overall claim accuracies printed earlier) so do the time words.
+The warm-started verbaliser gets the subject's noun right 99.8% of the time. After RL, the 4-word NLA gets it right 97.7% of the time, and the 1- and 2-word NLAs only 76% and 81%
+of the time. The number, in contrast, stays (almost) perfect, and (as you can work out from the overall claim accuracies printed earlier) so do the time words.
 
-The swaps aren't random. They're between *similar* nouns: `bird` → `dog`, `cat` → `dog`, `girl` → `boy`, `student` → `girl`. So the descriptions are wrong in their specifics, but
-right in the facts that carry the most variance (number and tense, via the noun form and the time word) and roughly right in kind (an animal, a person). That's a miniature version
+The swaps aren't random. Many are between *similar* nouns: `bird` → `cat`, `boy` → `girl`, `teacher` → `student`, `student` → `girl`, `bird` → `dog`. Others merge several nouns into
+one: the 2-word NLA says `teacher` for some cats, girls and dogs, and the 1-word NLA says `window` for some tables and chairs. So the descriptions are wrong in their specifics, but
+right in the facts that carry the most variance (number and tense, via the noun form and the time word), and often roughly right in kind. That's a miniature version
 of an observation in the NLA paper: its explanations are often false in their specifics while remaining thematically faithful.
 
 Why would end-to-end training make the verbaliser *less* accurate about the noun than its warm start, when the information is clearly readable from the activation? We don't know
@@ -3538,10 +3541,10 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"><!-- out:SHUFFLE -->e.g. ["'tables currently with keys' -&gt; 'keys currently tables with'", "'house earlier behind window' -&gt; 'window earlier behind house'", "'boys earlier with tree' -&gt; 'with tree boys earlier'"]
                                   fve  transplant
-NLA, 4 words                    0.881       0.864
-same words, shuffled            0.452       0.504
-another sentence's description -0.883       0.243
-random words                   -0.745       0.163</pre>
+NLA, 4 words                    0.880       0.865
+same words, shuffled            0.454       0.503
+another sentence's description -0.883       0.242
+random words                   -0.745       0.166</pre>
 
 </details>
 
@@ -3550,7 +3553,7 @@ with` is not the same description as `tables currently with keys`. In the shuffl
 activation for the wrong subject.
 
 The other two controls do what they should. The description of a different sentence gives a large *negative* FVE (-0.88): a confident reconstruction of the wrong activation is much
-worse than predicting the mean. Its transplant accuracy is 24%, chance. Random words are similar (FVE -0.75, transplant 16%).
+worse than predicting the mean. Its transplant accuracy is 24%, chance. Random words are similar (FVE -0.75, transplant 17%).
 '''
 
 # ! CELL TYPE: markdown
@@ -3620,7 +3623,7 @@ objective is the best one behaviourally.
 **Middle right: the bag of words of the input.** FVE 0.70, transplant 61%. It gets most of the variance from which words are present, and loses the order-dependent fact (which noun
 is the subject) that decides the verb.
 
-**Bottom middle: `subject`, `time word` and the one-word NLA.** FVE 0.24-0.51, transplant 29-51%. When the budget is one word, the FVE objective spends it on the subject, the
+**Bottom middle: `subject`, `time word` and the one-word NLA.** FVE 0.24-0.51, transplant 29-53%. When the budget is one word, the FVE objective spends it on the subject, the
 highest-variance fact, and each of these descriptions fixes only one of the two facts the verb needs.
 
 **The PCA staircase.** With one or two dimensions PCA keeps 21-33% of the variance and sits *below* chance on behaviour (6-8%), next to the mean activation. At four dimensions
@@ -3730,12 +3733,12 @@ description: 'table currently with keys'        base sentence: 'Currently, the t
   reconstruction from your text      cos to base activation +0.99 | is: 0.45  are: 0.50  was: 0.02  were: 0.03
   real activation of the reference   cos to base activation +0.99 | is: 0.60  are: 0.36  was: 0.02  were: 0.02
 description: 'tables yesterday with keys'       base sentence: 'Currently, the tables with the keys really'
-  reconstruction from your text      cos to base activation +0.95 | is: 0.00  are: 0.56  was: 0.01  were: 0.42
+  reconstruction from your text      cos to base activation +0.95 | is: 0.00  are: 0.56  was: 0.01  were: 0.43
   real activation of the reference   cos to base activation +0.91 | is: 0.00  are: 0.40  was: 0.02  were: 0.58
 description: 'tables formerly with keys'        base sentence: 'Currently, the tables with the keys really'
-  reconstruction from your text      cos to base activation +0.98 | is: 0.00  are: 0.45  was: 0.01  were: 0.54
+  reconstruction from your text      cos to base activation +0.98 | is: 0.00  are: 0.44  was: 0.01  were: 0.54
 description: 'singular past'                    base sentence: 'Currently, the tables with the keys really'
-  reconstruction from your text      cos to base activation +0.91 | is: 0.43  are: 0.02  was: 0.51  were: 0.04</pre>
+  reconstruction from your text      cos to base activation +0.91 | is: 0.42  are: 0.02  was: 0.52  were: 0.04</pre>
 
 </details>
 
@@ -3744,14 +3747,14 @@ The NLA's own description reconstructs the base activation almost exactly (cosin
 Changing `tables` to `table` moves the reconstruction only slightly (cosine 0.99), and moves GPT-2 from `are` to an even split (`is` 0.45, `are` 0.50). That might look like a weak
 effect, but compare it with the *real* activation of `"Currently, the table with the keys really"`, patched into the same base sentence: it only gets to `is` 0.60. The base
 sentence's context (`the tables`) still pulls towards `are` from the other positions. The edited text gets most of the way to what the real activation does. Changing `currently` to
-`yesterday` is similar: `were` 0.42 from the text, 0.58 from the real activation.
+`yesterday` is similar: `were` 0.43 from the text, 0.58 from the real activation.
 
 `formerly` is not in the verbaliser's vocabulary, so the reconstructor's head never saw it in training. But GPT-2 reads it, and represents it similarly enough to the past-tense
 time words that the reconstruction pushes towards `were` (0.54), slightly *more* than `yesterday` did. That's the benefit of a reconstructor that reads text with a pretrained
 language model: the bottleneck language is open-ended, rather than a fixed codebook.
 
 `singular past`, in the abstract words that the trained verbaliser no longer uses, also works: the number flips completely (`is` + `was` = 0.94), and the tense about half-way
-(`was` 0.51), with the base sentence's `Currently` pulling towards the present.
+(`was` 0.52), with the base sentence's `Currently` pulling towards the present.
 '''
 
 # ! CELL TYPE: markdown
@@ -3807,7 +3810,7 @@ r'''
 ## Summary of 4️⃣
 
 - Word for dimension, the NLA's text bottleneck keeps far more variance than PCA (one word: 0.51 vs 0.21; four words: 0.88 vs 0.53), because the activation's variance is organised around nameable categorical facts.
-- With a small budget, the FVE objective spends words on high-variance facts: the one-word NLA mostly says the subject (for 684 of 1,000 sentences) and gets the verb right only about half the time, while a two-word oracle description of number and tense gets it right 99.5% of the time.
+- With a small budget, the FVE objective spends words on high-variance facts: the one-word NLA mostly says the subject (for 674 of 1,000 sentences) and gets the verb right only about half the time, while a two-word oracle description of number and tense gets it right 99.5% of the time.
 - A bag of words of the input reaches FVE 0.70 but gets only 61% of transplants right, and 33.5% when the subject and object differ in number, because it can't represent which noun is the subject. The same decoder with word order gets 91%.
 - The reconstructor reads word order: shuffling the NLA's words halves its FVE.
 - End-to-end training makes the NLA say what helps reconstruction, not necessarily what's true: its false claims swap similar nouns (`bird` → `dog`, `girl` → `boy`) while keeping the high-variance facts right, and they get more common as the word budget shrinks.
@@ -3859,7 +3862,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| EDGES_Q1_TABLE |
+| below 25% | 25% to 50% | 50% to 75% | 75% to 95% | 95% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3882,7 +3885,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| EDGES_Q2_TABLE |
+| below 10% | 10% to 25% | 25% to 45% | 45% to 65% | 65% or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3892,7 +3895,7 @@ r'''
 r'''
 ### Q3 (Medium, five intervals): a three-word NLA
 
-**From the lesson.** With the same recipe, the 2-word NLA reached a held-out FVE of 0.718 and the 4-word NLA 0.881.
+**From the lesson.** With the same recipe, the 2-word NLA reached a held-out FVE of 0.719 and the 4-word NLA 0.880.
 
 **This question changes.** You train an NLA with a budget of three words.
 
@@ -3905,7 +3908,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| EDGES_Q3_TABLE |
+| below 0.65 | 0.65 to 0.73 | 0.73 to 0.80 | 0.80 to 0.86 | 0.86 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3915,7 +3918,7 @@ r'''
 r'''
 ### Q4 (Medium, five intervals): a stronger KL leash
 
-**From the lesson.** After 600 steps, the verbaliser trained with $\beta = 0.05$ was 3.78 nats from the warm start, and the one trained with $\beta = 0$ was 12.77 nats away.
+**From the lesson.** After 600 steps, the verbaliser trained with $\beta = 0.05$ was 3.86 nats from the warm start, and the one trained with $\beta = 0$ was 11.70 nats away.
 
 **This question changes.** You quadruple the penalty.
 
@@ -3928,7 +3931,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| EDGES_Q4_TABLE |
+| below 1.5 | 1.5 to 3 | 3 to 4.5 | 4.5 to 8 | 8 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3952,7 +3955,7 @@ and run the transplant test by patching its reconstructions into block 4 of the 
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| EDGES_Q5_TABLE |
+| below 10% | 10% to 25% | 25% to 50% | 50% to 80% | 80% or more |
 '''
 
 # ! CELL TYPE: code
@@ -3976,10 +3979,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=2),
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("c", points=2),
         "Q5": Interval("a", points=3),
     }
 )
@@ -3990,7 +3993,59 @@ quiz.score(my_answers)
 # ! TAGS: []
 
 r'''
-REVEALS_PLACEHOLDER
+<details>
+<summary>Reveal Q1</summary>
+
+**d, 75% to 95%** (1 point). On the 1,000 new sentences the mean activation still gets the verb right 90.0% of the time (90.5% on the held-out sentences).
+
+The in-place test never depended on *which* sentences you used. Blocks 10 and 11 recover the subject's number and the tense from the earlier positions of the sentence
+itself, so any vector that doesn't actively push towards a verb scores about the same on any sentences from the template. That's why the lesson replaced it with the transplant
+test. If you chose a lower interval, you read the 90.5% as a property of the 1,000 held-out sentences rather than of the test.
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+**c, 25% to 45%** (2 points). With 3 dimensions PCA's transplant accuracy is 32.9%.
+
+The lesson's curve jumped from 7.5% at 2 dimensions to 81.7% at 4, so the verb's directions arrive somewhere in components 3 and 4. 32.9% is close to the 34.5% of the
+`subject` oracle and the 28.5% of the `time word` oracle, which is what you'd expect if the third component carries one of the two facts the verb needs and the fourth carries
+the other: fixing one fact and taking the other from B's context gives A's verb about a third of the time. (We haven't checked which fact the third component carries; that's a
+nice exercise.) If you chose b or lower you assumed the jump happens all at once at 4; if you chose d or e you interpolated linearly between 2 and 4.
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**c, 0.73 to 0.80** (2 points). The 3-word NLA's held-out FVE is 0.761, much closer to the 2-word NLA (0.719) than to the 4-word one (0.880).
+
+The 4-word NLA spends its last two words on the object, `with keys`, and a preposition and a noun together take two words. With three, the object doesn't fit as the verbaliser
+learned to say it, so the third word adds only a little (its greedy descriptions are things like `tables currently` and `house singular earlier`, sometimes spending the third
+word on a redundant `singular`). Word budgets don't buy variance smoothly: they buy whole facts. If you chose d, you interpolated between 2 and 4 words.
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+**c, 3 to 4.5 nats** (2 points). The $\beta = 0.2$ verbaliser ends 3.77 nats from the warm start, about the same as with $\beta = 0.05$ (3.86) and far from $\beta = 0$
+(11.70).
+
+The penalty's effect isn't proportional to $\beta$. The lesson found that the KL penalty changed the rest of the distribution, not the greedy descriptions. Even a small
+$\beta$ removes the drift that the reward doesn't need; the remaining few nats are the change the reward *does* need (dropping `singular`/`plural`/`present`/`past` in favour of
+the object), and a four times stronger leash still doesn't hold that back. If you chose a or b, you expected the KL to shrink in proportion to $1/\beta$.
+</details>
+
+<details>
+<summary>Reveal Q5</summary>
+
+**a, below 10%** (3 points). The layer-4 NLA's transplant accuracy is 0.0%, and so is that of the real layer-4 activation. Its FVE, meanwhile, is 0.918, *higher* than the
+layer-10 NLA's, with every description in the same `subject time preposition object` form.
+
+The transplant-by-layer plot in Part 1️⃣ already said this: at layers 2-6 even the real activation scores 0-2%, because blocks 4-11 take the subject's number and the tense
+from B's context, not from the final position. No reconstruction can beat a ceiling of zero, however good it is. That's the warning in Part 1️⃣ made concrete: at an early layer
+the transplant test can't tell a good NLA from a bad one. If you chose a higher interval because the layer-4 NLA should reconstruct its activation well, you were right about the
+FVE and wrong about what the test can see.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -4008,9 +4063,9 @@ The cell below runs every quiz question and checks the written key against the r
 import functools
 
 EDGES_Q1 = [0.25, 0.5, 0.75, 0.95]
-EDGES_Q2 = [0.1, 0.3, 0.5, 0.7]
-EDGES_Q3 = [0.72, 0.78, 0.84, 0.88]
-EDGES_Q4 = [1.0, 2.0, 3.5, 6.0]
+EDGES_Q2 = [0.1, 0.25, 0.45, 0.65]
+EDGES_Q3 = [0.65, 0.73, 0.80, 0.86]
+EDGES_Q4 = [1.5, 3.0, 4.5, 8.0]
 EDGES_Q5 = [0.1, 0.25, 0.5, 0.8]
 
 
@@ -4075,7 +4130,8 @@ print(f"Q4: beta = 0.2, KL from warm start {q4:.2f} nats (references: { {k: roun
 print(f"Q5: layer-4 NLA, transplant {q5:.3f}, FVE {q5_fve:.3f}; real layer-4 activation transplant {q5_ceiling:.3f}")
 print(f"    layer-4 descriptions: {Counter(facts_mentioned(x) for x in q5_texts).most_common(3)}, e.g. {q5_texts[:3]}")
 for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
-    print(f"{name}: interval {interval(value, edges)}")
+    assert interval(value, edges) == quiz.questions[name].key, f"{name}: {value:.3f} is in interval {interval(value, edges)}"
+print("The written key matches these runs.")
 
 fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), constrained_layout=True)
 rates = {
