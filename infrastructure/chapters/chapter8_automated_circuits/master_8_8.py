@@ -75,7 +75,7 @@ much the methods agree and how faithful their circuits are, and end the chapter 
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [8.2], [8.3] and [8.4], whose implementations this lesson imports.
+**Prerequisites:** [8.2] Attribution Patching and EAP, [8.3] AtP* from Scratch and [8.4] ACDC and Circuit Metrics (this lesson imports their implementations).
 '''
 
 # ! CELL TYPE: markdown
