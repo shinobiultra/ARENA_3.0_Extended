@@ -34,10 +34,11 @@ fires on does start with A. Yet it stays silent on `apple`. Has the model forgot
 dictionary filed that fact somewhere else?
 
 GPT-2's residual stream knows which letter a word starts with: a linear probe at layer 8 picks out the words that
-start with S at NUM_PROBE_PRECISION precision. A released sparse autoencoder (SAE) has a latent whose decoder points
-the same way, and NUM_MAIN_PRECISION of the words it fires on do start with S. But it fires on only NUM_MAIN_RECALL of
-the S-words. For most of the others the letter is still in the residual stream, carried by a latent that stands for
-the *word*: `stood` is handled by a latent for stand / standing / stood, `stiff` by one for soft / gentle / stiff. The
+start with S at 72% precision. A released sparse autoencoder (SAE) has a latent whose decoder points
+the same way, and 78% of the words it fires on do start with S. But it fires on only 9% of the
+S-words. For many of the others the letter is still in the residual stream, carried by a latent that stands for
+the *word*: `shakes` is handled by a latent for shake / shook / shaking / trembling, `sealed` by one for seal / sealing
+/ lid. The
 "starts with S" latent has been **absorbed** into them.
 
 This is feature absorption (Chanin et al., 2024). It makes a dashboard look clean while the label misses most of what
@@ -54,7 +55,8 @@ feature apart head by head, and build a dashboard with a check that can fail.
 
 **Prerequisites:** [6.1] SAE Variants, [1.3.3] Interpretability with SAEs and [1.2] Intro to Mech Interp.
 
-**Setup:** SETUP_LINE
+**Setup:** under a minute on a CUDA GPU with 16 GB (36 s and 13 GB peak on an RTX 5090 Laptop). It downloads
+about 1.5 GB: GPT-2 Small, nine released SAEs and 128 texts of pile-10k. On a CPU it runs, slower; budget 10 minutes.
 '''
 
 # ! CELL TYPE: markdown
@@ -476,6 +478,7 @@ if MAIN:
     margin_drop.plot.bar(ax=ax_drop, width=0.8)
     ax_drop.set(ylabel="drop in the A-minus-B margin", title="Ablating each feature, A-words only")
     ax_drop.tick_params(axis="x", rotation=0)
+    ax_drop.legend(title="ablated", loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -528,7 +531,7 @@ r'''
 # ! TAGS: []
 
 r'''
-This part follows Chanin et al.'s first-letter experiment, on GPT-2 Small. The data are the NUM_N_WORDS tokens in
+This part follows Chanin et al.'s first-letter experiment, on GPT-2 Small. The data are the 19,655 tokens in
 GPT-2's vocabulary that are a space followed by two or more lowercase letters (`' short'`, `' apple'`). We read each
 word's residual stream at layer 8 (`blocks.8.hook_resid_pre`) in the two-token input `[BOS, word]`, and split the
 words 80/20 into train and test with a fixed seed.
@@ -541,9 +544,9 @@ The SAE is `gpt2-small-res-jb` at the same hook: 24,576 latents, trained by Jose
 # ! TAGS: []
 
 if MAIN:
-    from transformer_lens import HookedTransformer
+    from sae_lens import HookedSAETransformer
 
-    model = HookedTransformer.from_pretrained("gpt2", device=device)
+    model = HookedSAETransformer.from_pretrained("gpt2", device=device)
     word_ids, words = utils.single_token_words(model.tokenizer)
     LAYER = 8
     HOOK = f"blocks.{LAYER}.hook_resid_pre"
@@ -682,7 +685,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-INTERP_PROBE
+On the 444 test S-words, the probe has precision 0.72 and recall 0.61. The shuffled-label probe predicts no positives
+at all (0.00 / 0.00), so the probe is reading the letter, not some other split of the vocabulary. About 1 in 9 words
+starts with S, so a probe that guessed would get precision 0.11.
+
+The probe misses 39% of S-words. That's fine for this lesson: we only ask about absorption on the S-words it *does*
+detect, where the letter is demonstrably in the residual stream.
 '''
 
 # ! CELL TYPE: markdown
@@ -777,7 +785,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-INTERP_MATCH
+Latent 8614 has cosine 0.39 with the probe, far above any random latent (−0.002 for the control). On the test words its
+precision is 0.78 and its recall 0.088. The random latent of the same density gets precision 0.12 (the base rate) and
+recall 0.016.
+
+So 8614 is a real S latent, about 5× better than chance at recall, and it would look convincing on a dashboard: its top
+words all start with s. But look at them: `sling`, `sig`, `sr`, `sor`, `semic`, `siph`, `subsc`. Most are fragments of
+longer words. It is closer to "the start of an s-word that continues" than to "starts with s".
 '''
 
 # ! CELL TYPE: markdown
@@ -912,7 +926,16 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-INTERP_ABSORBED
+The probe detects 270 test S-words. The main latent is silent on 235 of them, and 123 are absorbed: a single latent
+carries at least 40% of their probe score. The absorption rate is 123 / 270 = 0.46.
+
+The absorbing latents are neither token-specific nor spelling latents. They are **word-family** latents: 17561 fires on
+score / scores / scored / scoring / scoreboard *and* tally; 4245 on shake / shook / shaking / trembling; 6933 on shop /
+boutique / storefront. Fewer than half the words each one fires on start with s (0.26–0.46). They carry the first letter
+because their decoder rows include a small S component (cosine 0.06–0.14 with the probe), enough to dominate the probe
+score on a word where nothing else carries it.
+
+The other 112 missed words are spread: no latent carries 40%. Their letter is written by many latents a little each.
 '''
 
 # ! CELL TYPE: markdown
@@ -933,38 +956,38 @@ shuffled-label probe, and the main latent's recall against the random latent's.
 
 if MAIN:
     hits = report["probe_hits"].nonzero().flatten()
-    main_act = codes[test_idx][hits, main].cpu()
-    order = t.argsort(main_act, descending=True)
-    absorbed_hits = report["absorbed"][hits][order].cpu()
-    colours = np.where((main_act[order] > 0).numpy(), "#2a6f97", np.where(absorbed_hits.numpy(), "#d18f00", "#bbbbbb"))
+    n_fires = (codes[test_idx][hits, main] > 0).sum().item()
+    n_absorbed = report["absorbed"].sum().item()
+    n_spread = len(hits) - n_fires - n_absorbed
+    examples = [f"{row['word']} → latent {row['absorbing latent']} ({row['its top words']})" for row in rows[:8]]
 
-    fig, (ax_words, ax_controls) = plt.subplots(1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [2.2, 1]},
+    fig, (ax_split, ax_controls) = plt.subplots(1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [1.6, 1]},
                                                constrained_layout=True)
-    ax_words.bar(range(len(order)), main_act[order].numpy() + 0.02, color=colours, width=1.0)
-    for rank, idx in enumerate(order.tolist()[: (main_act > 0).sum().item() + 60]):
-        word_i = hits[idx].item()
-        if report["absorbed"][word_i] and rank % 6 == 0:
-            j = report["absorber"][word_i].item()
-            neighbour = words[t.argsort(codes[:, j], descending=True)[0].item()]
-            ax_words.annotate(f"{words[test_idx[word_i]]} → {j} ({neighbour})", (rank, 0.05), rotation=90,
-                              fontsize=7, va="bottom", ha="center")
-    ax_words.set(title=f"Main S latent {main} on the {len(hits)} test S-words the probe detects",
-                 xlabel="S-words, sorted by the main latent's activation", ylabel="activation (+0.02 so zeros show)")
-    from matplotlib.patches import Patch
-    ax_words.legend(handles=[Patch(color="#2a6f97", label="main latent fires"),
-                             Patch(color="#d18f00", label="absorbed (one latent carries ≥ 40%)"),
-                             Patch(color="#bbbbbb", label="missed, spread over many latents")], frameon=False)
+    left = 0
+    for count, colour, name in [(n_fires, "#2a6f97", "main latent fires"),
+                                (n_absorbed, "#d18f00", "absorbed: one latent carries ≥ 40%"),
+                                (n_spread, "#bbbbbb", "missed, spread over many latents")]:
+        ax_split.barh([0], [count], left=left, color=colour, height=0.5, label=f"{name} ({count})")
+        left += count
+    ax_split.set(xlim=(0, len(hits)), ylim=(-2.6, 0.6), yticks=[], xlabel="test S-words the probe detects",
+                 title=f"Where the letter goes: {len(hits)} S-words, main latent {main}")
+    ax_split.legend(loc="lower right", frameon=False, fontsize=8)
+    ax_split.text(0, -0.5, "Absorbed words and their absorbing latents' top words:\n" + "\n".join(examples),
+                  va="top", fontsize=8, family="monospace")
+    for side in ["left", "right", "top"]:
+        ax_split.spines[side].set_visible(False)
     control_values = {
-        "probe\nrecall": probe_table.loc["S probe", "recall"],
-        "shuffled\nprobe recall": probe_table.loc["shuffled-label probe", "recall"],
-        "main latent\nrecall": feature_table.loc["matched latent", "recall"],
-        "random latent\nrecall": feature_table.loc["random latent, same density", "recall"],
-        "absorption\nrate": report["absorption_rate"],
+        "S probe recall": probe_table.loc["S probe", "recall"],
+        "shuffled-label probe recall": probe_table.loc["shuffled-label probe", "recall"],
+        "main latent recall": feature_table.loc["matched latent", "recall"],
+        "random latent recall": feature_table.loc["random latent, same density", "recall"],
+        "absorption rate": report["absorption_rate"],
     }
-    ax_controls.bar(control_values.keys(), control_values.values(),
-                    color=["#2a6f97", "#9aa5b1", "#2a6f97", "#9aa5b1", "#d18f00"])
-    ax_controls.set(ylim=(0, 1), title="Signals and their controls (test words)")
-    ax_controls.tick_params(axis="x", labelsize=8)
+    ax_controls.barh(list(control_values)[::-1], list(control_values.values())[::-1],
+                     color=["#d18f00", "#9aa5b1", "#2a6f97", "#9aa5b1", "#2a6f97"])
+    for y, value in enumerate(list(control_values.values())[::-1]):
+        ax_controls.text(value + 0.01, y, f"{value:.2f}", va="center", fontsize=8)
+    ax_controls.set(xlim=(0, 1), title="Signals (blue, orange) and controls (grey)")
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -983,7 +1006,12 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_PICTURE
+Of the 270 S-words where the probe sees the letter, the main latent fires on 35 (blue). On 123 one word-family latent
+carries it instead (orange). On 112 it's spread over many latents (grey).
+
+On the right, both signals beat their controls: the probe's recall 0.61 against 0.00 for shuffled labels, and the main
+latent's recall 0.09 against 0.02 for a random latent. The absorption rate 0.46 is not "missing information". It's
+information filed under the word instead of under the letter.
 </details>
 '''
 
@@ -1019,7 +1047,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** SUMMARY_PART2
+**Summary.** GPT-2's layer-8 residual stream carries the first letter linearly, and the released SAE has a latent that points
+the same way and is precise. But it fires on 9% of S-words. For 46% of the S-words the probe detects, one word-family
+latent carries the letter instead. A dashboard of the S latent's top examples would show none of this.
 '''
 
 # ! CELL TYPE: markdown
@@ -1134,26 +1164,28 @@ if MAIN:
     def describe(width, index):
         W, c = family[width]
         top = t.argsort(c[:, index], descending=True)[:5].tolist()
-        fires = (c[:, index] > 0).nonzero().flatten().tolist()
-        s_share = np.mean([words[i][0] == LETTER for i in fires]) if fires else 0.0
         return {"width": width, "latent": index, "cosine with probe": round(((W[index] / W[index].norm()) @ unit_probe).item(), 3),
-                "words it fires on": len(fires), "share starting with s": round(float(s_share), 2),
-                "top words": ", ".join(words[i] for i in top)}
+                "words it fires on": int((c[:, index] > 0).sum()), "top words": ", ".join(words[i] for i in top)}
 
     tree_rows = [describe(768, root)] + [describe(width, i) for width, nodes in tree for i in nodes]
     tree_table = pd.DataFrame(tree_rows)
+    print(f"{len(tree_table)} latents in the walk; showing the {(tree_table['words it fires on'] >= 5).sum()} "
+          "that fire on at least 5 words")
+    tree_table = tree_table[tree_table["words it fires on"] >= 5].reset_index(drop=True)
     display(tree_table)
 
     fig, ax = plt.subplots(figsize=(12, 5), constrained_layout=True)
     level_of = {768: 0, **{w: n + 1 for n, w in enumerate(utils.SPLITTING_WIDTHS[1:])}}
     for level, (width, group) in enumerate(tree_table.groupby("width", sort=False)):
-        for k, row in enumerate(group.itertuples()):
+        for k, (_, row) in enumerate(group.iterrows()):
             y = k - (len(group) - 1) / 2
-            ax.scatter(level_of[width], y, s=40 + 400 * row._5, color="#2a6f97", alpha=0.8)
-            ax.annotate(f"{row.latent}: {row._6.split(', ')[0]}, {row._6.split(', ')[1]}", (level_of[width], y),
-                        xytext=(6, 4), textcoords="offset points", fontsize=7)
+            ax.scatter(level_of[width], y, s=20 + 800 * max(row["cosine with probe"], 0), color="#2a6f97", alpha=0.8)
+            first_words = ", ".join(row["top words"].split(", ")[:2])
+            ax.annotate(f"{row['latent']}: {first_words} ({row['words it fires on']})", (level_of[width], y),
+                        xytext=(7, 4), textcoords="offset points", fontsize=7)
     ax.set(xticks=range(len(utils.SPLITTING_WIDTHS)), xticklabels=utils.SPLITTING_WIDTHS, yticks=[],
-           xlabel="SAE width", title="The S latent's family (dot size = share of its words that start with s)")
+           xlabel="SAE width",
+           title="The S latent's family: latent: top words (words it fires on); dot size = cosine with the S probe")
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1172,7 +1204,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_TREE
+The root, latent 219 of the 768-latent SAE, fires on 1,251 words. Its top words are `sa`, `ss`, `ens`, `sausage`:
+already a mix of "starts with s" and "contains ss". At 1,536 it splits into a broad S latent (781, 2,264 words) and an
+`-ss` / `-ens` suffix latent (27). Each further doubling adds siblings: `se` / `unse`, `ster` / `steril`, `sig` /
+`sling`.
+
+Follow the biggest dot at each width. The closest descendant keeps a cosine near 0.4 with the S probe all the way
+(0.32, 0.41, 0.43, 0.38, 0.40, 0.37), but it fires on fewer and fewer words: 1,251, 2,264, 1,613, 606, 488, 159. The
+direction survives while its coverage shrinks, and the siblings at cosine 0.1 to 0.2 take spellings and fragments.
+
+Two words of caution. Nearest-cosine children aren't proof of a split, since a wider SAE may simply have a different
+basis. And the walk also reaches dead or nearly dead latents, which the table and figure leave out.
 </details>
 '''
 
@@ -1181,7 +1223,8 @@ INTERP_TREE
 # ! TAGS: []
 
 r'''
-**Summary.** SUMMARY_PART3
+**Summary.** Following one latent through wider dictionaries shows how a broad S latent turns into many narrower spelling and
+fragment latents. None of the narrower ones is a better "starts with s". The Bonus measures what that does to recall.
 '''
 
 # ! CELL TYPE: markdown
@@ -1419,7 +1462,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_HEADS
+Feature 43256 averages 0.82 on the second half of the repeated sequences and 0.004 on the first half: it is an
+induction feature. Its encoder attribution gives head 5.1 a share of 0.37, head 5.5 0.24 and head 5.9 0.18.
+
+The ablations agree with the attribution's order. Mean-ablating head 5.1 drops the feature from 0.82 to 0.26, more
+than any other head. Head 5.5 drops it to 0.40 and 5.9 to 0.57. The other nine heads leave it between 0.61 and 0.88;
+head 5.2, with a negative share, *raises* it slightly.
+
+The attribution isn't exact: the feature is a ReLU of the summed contributions, so removing a head that carries 37% can
+cost more or less than 37% of the activation. Use the shares to choose which heads to ablate, then believe the ablation.
+On the decoder side, the head 5.1 slice also has the largest direct logit effect (norm 70, against 41 for 5.5 and 23
+for 5.9).
 </details>
 '''
 
@@ -1428,7 +1481,9 @@ INTERP_HEADS
 # ! TAGS: []
 
 r'''
-**Summary.** SUMMARY_PART4
+**Summary.** Because `hook_z` keeps heads separate, an attention-output feature's pre-activation splits exactly into per-head
+pieces. The split ranks the heads, and mean-ablation confirms the ranking against the layer's other heads. Feature
+43256 is written mostly by heads 5.1, 5.5 and 5.9 together.
 '''
 
 # ! CELL TYPE: markdown
@@ -1651,7 +1706,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_DASHBOARD
+The label passes two checks and fails one. **Precise:** 76% of the 258 words latent 8614 fires on start with s. **Causal:**
+removing it lowers the probe's score by 1.00 on its words, against 0.00 for the random latent. **Covers:** it fires on
+9% of the 2,182 S-words, far below 50%. The label "starts with s" does not survive.
+
+The histogram shows that the S-words are spread over the whole activation range, so you can't rescue coverage by
+lowering a threshold: the latent is simply silent on 91% of S-words. The logit panel adds a clue: the tokens it promotes
+most are continuations (`plings`, `addle`, `ustain`, `avage`). This fits a latent that fires at the start of a longer
+s-word and predicts the rest of it.
 </details>
 '''
 
@@ -1732,7 +1794,9 @@ sampled different text.
 # ! TAGS: []
 
 r'''
-**Summary.** SUMMARY_PART5
+**Summary.** A dashboard of top examples measures precision. A label also needs coverage and a causal effect against a control,
+and the S latent fails coverage. Neuronpedia and sae-vis show the same latent on running text, which is a different
+sample, so check which contexts a dashboard was built from before you trust its label.
 '''
 
 # ! CELL TYPE: markdown
@@ -1786,7 +1850,7 @@ general A feature was silent on apple.
 r'''
 ### Q2 (Medium, five intervals): the letter T
 
-**From the lesson.** The matched S latent fired on NUM_MAIN_RECALL of the test S-words.
+**From the lesson.** The matched S latent fired on 9% of the test S-words.
 
 **This question changes.** You repeat Part 2 for the letter T.
 
@@ -1799,7 +1863,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q2_TABLE
+| below 0.05 | 0.05 to 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1809,7 +1873,7 @@ Q2_TABLE
 r'''
 ### Q3 (Medium, five intervals): a narrow SAE
 
-**From the lesson.** In the 24,576-latent SAE, the S latent's recall was NUM_MAIN_RECALL. In Part 3 you saw its
+**From the lesson.** In the 24,576-latent SAE, the S latent's recall was 0.09. In Part 3 you saw its
 family across widths, but not their recalls.
 
 **This question changes.** You use the 1,536-latent SAE of the feature-splitting family instead, with its own
@@ -1824,7 +1888,7 @@ matched latent.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q3_TABLE
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.4 | 0.4 to 0.6 | 0.6 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1834,7 +1898,7 @@ Q3_TABLE
 r'''
 ### Q4 (Hard, five intervals): layer 4
 
-**From the lesson.** At layer 8, the absorption rate for S was NUM_ABSORPTION_RATE.
+**From the lesson.** At layer 8, the absorption rate for S was 0.46.
 
 **This question changes.** You use layer 4's residual stream and layer 4's `gpt2-small-res-jb` SAE, with a new probe
 and matched latent.
@@ -1848,7 +1912,7 @@ and matched latent.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q4_TABLE
+| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.7 | 0.7 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1897,9 +1961,9 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1": Word("no", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=3),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=3),
+        "Q4": Interval("d", points=3),
         "Q5": Ranking("A < C < B"),
     }
 )
@@ -1913,31 +1977,53 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-REVEAL_Q1
+**No** (1 point). The general A feature is 1.0 on `applejack`.
+
+The wide encoder subtracts the `is_apple` coordinate, and `applejack` isn't apple: it has `starts_with_a = 1` and
+`is_apple = 0`. Absorption in the toy is tied to the absorbing feature's own concept, not to the spelling it shares.
+The same holds in GPT-2: the absorbing latents were word families, so a new word outside every family falls back on
+the general latent or on many small ones.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-REVEAL_Q2
+**c, 0.1 to 0.2** (2 points). The T latent's recall is 0.136.
+
+T is no different from S: the Bonus shows every common letter's latent with recall between 0.06 and 0.26 at this layer
+and width. If you guessed far higher, you were treating S as unusually bad. It's the norm in this SAE.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-REVEAL_Q3
+**d, 0.4 to 0.6** (3 points). The 1,536-latent SAE's S latent has recall 0.466, five times the 24,576-latent one.
+
+A narrow dictionary has no room for word-family latents, so the letter stays on a broad latent. The Part 3 tree showed
+latent 781 firing on 2,264 words. As the dictionary widens, word latents appear and take the letter for their words.
+The Bonus traces the whole curve: recall peaks at 1,536 and falls to 0.06 at 24,576.
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-REVEAL_Q4
+**d, 0.5 to 0.7** (3 points). At layer 4 the absorption rate for S is 0.59, higher than layer 8's 0.46.
+
+Absorption isn't something that only happens late in the model. The first letter is in the residual stream early (it's
+a property of the token), and word-identity latents are common early too, so there's plenty for the letter to be
+absorbed into. If you expected a low rate because "early layers are more token-level", remember that word-family
+latents are token-level as well.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-REVEAL_Q5
+**A < C < B** (3 points). After ablating head 5.1 the shares are 5.1 0.009, 5.9 0.286 and 5.5 0.386.
+
+Heads in the same layer run in parallel: replacing head 5.1's `z` can't change what heads 5.5 and 5.9 write. Head 5.1's
+share falls to almost zero (its mean `z` contributes nothing), and the remaining positive contributions are divided
+among the same heads as before, so 5.5 stays ahead of 5.9 (0.24 : 0.18 became 0.39 : 0.29). If you predicted that 5.9
+or 5.5 would "take over", you were thinking of backup heads in *later* layers, which this measurement can't see.
 </details>
 '''
 
@@ -1954,8 +2040,8 @@ The cell below runs every quiz question and checks the written key against the r
 # ! TAGS: []
 
 EDGES_Q2 = [0.05, 0.1, 0.2, 0.3]
-EDGES_Q3 = [0.2, 0.35, 0.5, 0.65]
-EDGES_Q4 = [0.2, 0.35, 0.5, 0.65]
+EDGES_Q3 = [0.1, 0.25, 0.4, 0.6]
+EDGES_Q4 = [0.2, 0.35, 0.5, 0.7]
 
 
 def letter(value: float, edges: list[float]) -> str:
@@ -2071,7 +2157,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-INTERP_BONUS
+On the left, every letter with at least 300 words: the matched latent's recall is between 0.06 (u) and 0.26 (b), and
+the absorption rate between 0.35 (v) and 0.62 (m). S is typical.
+
+On the right, letter S across widths. Recall rises from 0.31 at 768 to 0.47 at 1,536, then falls to 0.06 at 24,576.
+The absorption rate climbs from 0.06–0.09 at the two narrowest widths to 0.55 at 24,576. Wider dictionaries reconstruct
+better and have *more* absorption, which is Chanin et al.'s main finding. Width and training run are confounded here
+(one SAE per width), so read it as a trend, not a measured slope.
 </details>
 '''
 

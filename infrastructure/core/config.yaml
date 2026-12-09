@@ -1028,8 +1028,8 @@ chapters:
       exercise_dir: part3_sae_pathologies_dashboards
       page_file: 03_[6.3]_Feature_Splitting_Absorption_and_Dashboards.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Audit feature splitting and absorption on exact first-letter dictionaries, attribute head contributions and build an ablation-checked offline dashboard; trained SAEs and live sae-vis/Neuronpedia integration remain pending.
-      streamlit_description_short: Audit feature splitting and absorption on exact first-letter dictionaries, attribute head contributions and build an ablation-checked offline dashboard; trained SAEs and live sae-vis/Neuronpedia integration remain pending
+      streamlit_description: Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia.
+      streamlit_description_short: Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia
     - id: 4_transcoders
       number: '6.4'
       title: Transcoders and Attribution Graphs

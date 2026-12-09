@@ -124,14 +124,15 @@ if MAIN:
     margin_drop.plot.bar(ax=ax_drop, width=0.8)
     ax_drop.set(ylabel="drop in the A-minus-B margin", title="Ablating each feature, A-words only")
     ax_drop.tick_params(axis="x", rotation=0)
+    ax_drop.legend(title="ablated", loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
     plt.show()
 
 # %%
 
 if MAIN:
-    from transformer_lens import HookedTransformer
+    from sae_lens import HookedSAETransformer
 
-    model = HookedTransformer.from_pretrained("gpt2", device=device)
+    model = HookedSAETransformer.from_pretrained("gpt2", device=device)
     word_ids, words = utils.single_token_words(model.tokenizer)
     LAYER = 8
     HOOK = f"blocks.{LAYER}.hook_resid_pre"
@@ -290,38 +291,38 @@ if MAIN:
 
 if MAIN:
     hits = report["probe_hits"].nonzero().flatten()
-    main_act = codes[test_idx][hits, main].cpu()
-    order = t.argsort(main_act, descending=True)
-    absorbed_hits = report["absorbed"][hits][order].cpu()
-    colours = np.where((main_act[order] > 0).numpy(), "#2a6f97", np.where(absorbed_hits.numpy(), "#d18f00", "#bbbbbb"))
+    n_fires = (codes[test_idx][hits, main] > 0).sum().item()
+    n_absorbed = report["absorbed"].sum().item()
+    n_spread = len(hits) - n_fires - n_absorbed
+    examples = [f"{row['word']} → latent {row['absorbing latent']} ({row['its top words']})" for row in rows[:8]]
 
-    fig, (ax_words, ax_controls) = plt.subplots(1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [2.2, 1]},
+    fig, (ax_split, ax_controls) = plt.subplots(1, 2, figsize=(13, 4.5), gridspec_kw={"width_ratios": [1.6, 1]},
                                                constrained_layout=True)
-    ax_words.bar(range(len(order)), main_act[order].numpy() + 0.02, color=colours, width=1.0)
-    for rank, idx in enumerate(order.tolist()[: (main_act > 0).sum().item() + 60]):
-        word_i = hits[idx].item()
-        if report["absorbed"][word_i] and rank % 6 == 0:
-            j = report["absorber"][word_i].item()
-            neighbour = words[t.argsort(codes[:, j], descending=True)[0].item()]
-            ax_words.annotate(f"{words[test_idx[word_i]]} → {j} ({neighbour})", (rank, 0.05), rotation=90,
-                              fontsize=7, va="bottom", ha="center")
-    ax_words.set(title=f"Main S latent {main} on the {len(hits)} test S-words the probe detects",
-                 xlabel="S-words, sorted by the main latent's activation", ylabel="activation (+0.02 so zeros show)")
-    from matplotlib.patches import Patch
-    ax_words.legend(handles=[Patch(color="#2a6f97", label="main latent fires"),
-                             Patch(color="#d18f00", label="absorbed (one latent carries ≥ 40%)"),
-                             Patch(color="#bbbbbb", label="missed, spread over many latents")], frameon=False)
+    left = 0
+    for count, colour, name in [(n_fires, "#2a6f97", "main latent fires"),
+                                (n_absorbed, "#d18f00", "absorbed: one latent carries ≥ 40%"),
+                                (n_spread, "#bbbbbb", "missed, spread over many latents")]:
+        ax_split.barh([0], [count], left=left, color=colour, height=0.5, label=f"{name} ({count})")
+        left += count
+    ax_split.set(xlim=(0, len(hits)), ylim=(-2.6, 0.6), yticks=[], xlabel="test S-words the probe detects",
+                 title=f"Where the letter goes: {len(hits)} S-words, main latent {main}")
+    ax_split.legend(loc="lower right", frameon=False, fontsize=8)
+    ax_split.text(0, -0.5, "Absorbed words and their absorbing latents' top words:\n" + "\n".join(examples),
+                  va="top", fontsize=8, family="monospace")
+    for side in ["left", "right", "top"]:
+        ax_split.spines[side].set_visible(False)
     control_values = {
-        "probe\nrecall": probe_table.loc["S probe", "recall"],
-        "shuffled\nprobe recall": probe_table.loc["shuffled-label probe", "recall"],
-        "main latent\nrecall": feature_table.loc["matched latent", "recall"],
-        "random latent\nrecall": feature_table.loc["random latent, same density", "recall"],
-        "absorption\nrate": report["absorption_rate"],
+        "S probe recall": probe_table.loc["S probe", "recall"],
+        "shuffled-label probe recall": probe_table.loc["shuffled-label probe", "recall"],
+        "main latent recall": feature_table.loc["matched latent", "recall"],
+        "random latent recall": feature_table.loc["random latent, same density", "recall"],
+        "absorption rate": report["absorption_rate"],
     }
-    ax_controls.bar(control_values.keys(), control_values.values(),
-                    color=["#2a6f97", "#9aa5b1", "#2a6f97", "#9aa5b1", "#d18f00"])
-    ax_controls.set(ylim=(0, 1), title="Signals and their controls (test words)")
-    ax_controls.tick_params(axis="x", labelsize=8)
+    ax_controls.barh(list(control_values)[::-1], list(control_values.values())[::-1],
+                     color=["#d18f00", "#9aa5b1", "#2a6f97", "#9aa5b1", "#2a6f97"])
+    for y, value in enumerate(list(control_values.values())[::-1]):
+        ax_controls.text(value + 0.01, y, f"{value:.2f}", va="center", fontsize=8)
+    ax_controls.set(xlim=(0, 1), title="Signals (blue, orange) and controls (grey)")
     plt.show()
 
 # %%
@@ -380,26 +381,28 @@ if MAIN:
     def describe(width, index):
         W, c = family[width]
         top = t.argsort(c[:, index], descending=True)[:5].tolist()
-        fires = (c[:, index] > 0).nonzero().flatten().tolist()
-        s_share = np.mean([words[i][0] == LETTER for i in fires]) if fires else 0.0
         return {"width": width, "latent": index, "cosine with probe": round(((W[index] / W[index].norm()) @ unit_probe).item(), 3),
-                "words it fires on": len(fires), "share starting with s": round(float(s_share), 2),
-                "top words": ", ".join(words[i] for i in top)}
+                "words it fires on": int((c[:, index] > 0).sum()), "top words": ", ".join(words[i] for i in top)}
 
     tree_rows = [describe(768, root)] + [describe(width, i) for width, nodes in tree for i in nodes]
     tree_table = pd.DataFrame(tree_rows)
+    print(f"{len(tree_table)} latents in the walk; showing the {(tree_table['words it fires on'] >= 5).sum()} "
+          "that fire on at least 5 words")
+    tree_table = tree_table[tree_table["words it fires on"] >= 5].reset_index(drop=True)
     display(tree_table)
 
     fig, ax = plt.subplots(figsize=(12, 5), constrained_layout=True)
     level_of = {768: 0, **{w: n + 1 for n, w in enumerate(utils.SPLITTING_WIDTHS[1:])}}
     for level, (width, group) in enumerate(tree_table.groupby("width", sort=False)):
-        for k, row in enumerate(group.itertuples()):
+        for k, (_, row) in enumerate(group.iterrows()):
             y = k - (len(group) - 1) / 2
-            ax.scatter(level_of[width], y, s=40 + 400 * row._5, color="#2a6f97", alpha=0.8)
-            ax.annotate(f"{row.latent}: {row._6.split(', ')[0]}, {row._6.split(', ')[1]}", (level_of[width], y),
-                        xytext=(6, 4), textcoords="offset points", fontsize=7)
+            ax.scatter(level_of[width], y, s=20 + 800 * max(row["cosine with probe"], 0), color="#2a6f97", alpha=0.8)
+            first_words = ", ".join(row["top words"].split(", ")[:2])
+            ax.annotate(f"{row['latent']}: {first_words} ({row['words it fires on']})", (level_of[width], y),
+                        xytext=(7, 4), textcoords="offset points", fontsize=7)
     ax.set(xticks=range(len(utils.SPLITTING_WIDTHS)), xticklabels=utils.SPLITTING_WIDTHS, yticks=[],
-           xlabel="SAE width", title="The S latent's family (dot size = share of its words that start with s)")
+           xlabel="SAE width",
+           title="The S latent's family: latent: top words (words it fires on); dot size = cosine with the S probe")
     plt.show()
 
 # %%
@@ -620,9 +623,9 @@ from quiz import Interval, Quiz, Ranking, Word
 quiz = Quiz(
     {
         "Q1": Word("no", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=3),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=3),
+        "Q4": Interval("d", points=3),
         "Q5": Ranking("A < C < B"),
     }
 )
@@ -631,8 +634,8 @@ quiz.score(my_answers)
 # %%
 
 EDGES_Q2 = [0.05, 0.1, 0.2, 0.3]
-EDGES_Q3 = [0.2, 0.35, 0.5, 0.65]
-EDGES_Q4 = [0.2, 0.35, 0.5, 0.65]
+EDGES_Q3 = [0.1, 0.25, 0.4, 0.6]
+EDGES_Q4 = [0.2, 0.35, 0.5, 0.7]
 
 
 def letter(value: float, edges: list[float]) -> str:
