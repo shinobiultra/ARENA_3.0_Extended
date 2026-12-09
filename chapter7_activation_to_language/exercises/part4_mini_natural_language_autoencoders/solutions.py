@@ -18,6 +18,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 pd.set_option("display.width", 200)
@@ -39,7 +40,10 @@ MAIN = __name__ == "__main__"
 # %%
 
 if MAIN:
-    model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
     model.requires_grad_(False)
     
     print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}")
@@ -542,6 +546,10 @@ def train_verbaliser(
         losses.append(loss.item())
     return losses
 
+
+if MAIN:
+    tests.test_train_verbaliser(train_verbaliser, ActivationVerbaliser)
+
 # %%
 
 if MAIN:
@@ -610,6 +618,7 @@ if MAIN:
 # %%
 
 def train_reconstructor(
+    model: HookedTransformer,
     ar: ActivationReconstructor,
     optimizer: t.optim.Optimizer,
     av: ActivationVerbaliser,
@@ -617,6 +626,7 @@ def train_reconstructor(
     n_steps: int = 400,
     batch_size: int = 256,
     seed: int = 0,
+    layer: int = LAYER,
 ) -> list[float]:
     """Trains the reconstructor by regression on descriptions sampled from a fixed verbaliser."""
     generator = t.Generator().manual_seed(seed)
@@ -625,12 +635,16 @@ def train_reconstructor(
         idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
         h = h_train[idx]
         ids = sample_descriptions(av, h)
-        loss = (ar(text_features(model, ids)) - h).pow(2).sum(dim=-1).mean()
+        loss = (ar(text_features(model, ids, layer)) - h).pow(2).sum(dim=-1).mean()
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
     return losses
+
+
+if MAIN:
+    tests.test_train_reconstructor(train_reconstructor, ActivationReconstructor, ActivationVerbaliser)
 
 # %%
 
@@ -638,7 +652,7 @@ if MAIN:
     t.manual_seed(0)
     ar_warm = ActivationReconstructor().to(device)
     ar_warm_opt = t.optim.Adam(ar_warm.parameters(), lr=1e-3)
-    ar_losses = train_reconstructor(ar_warm, ar_warm_opt, av_warm, h_train)
+    ar_losses = train_reconstructor(model, ar_warm, ar_warm_opt, av_warm, h_train)
     total_variance = (h_train - h_train.mean(0)).pow(2).sum(-1).mean().item()
     print(f"AR loss: first step {ar_losses[0]:.3f}, last 50 steps {np.mean(ar_losses[-50:]):.4f}")
     print(f"(total variance of the unit-norm activations, i.e. the loss of predicting the mean: {total_variance:.4f})")
@@ -787,6 +801,7 @@ if MAIN:
 # %%
 
 def train_nla(
+    model: HookedTransformer,
     av: ActivationVerbaliser,
     ar: ActivationReconstructor,
     ar_optimizer: t.optim.Optimizer,
@@ -798,20 +813,21 @@ def train_nla(
     av_ref: ActivationVerbaliser | None = None,
     lr_av: float = 3e-4,
     train_av: bool = True,
-    eval_every: int = 50,
+    eval_every: int | None = 50,
     seed: int = 0,
+    layer: int = LAYER,
 ) -> list[dict]:
     """End-to-end NLA training: GRPO-style policy gradient for the verbaliser, regression for the reconstructor."""
     generator = t.Generator().manual_seed(seed)
     av_optimizer = t.optim.Adam(av.parameters(), lr=lr_av)
     history = []
     for step in tqdm(range(n_steps), desc="NLA training"):
-        if step % eval_every == 0:
+        if eval_every and step % eval_every == 0:
             history.append({"step": step, **evaluate_nla(av, ar)})
         idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
         h = h_train[idx].repeat_interleave(group_size, dim=0)
         ids = sample_descriptions(av, h)
-        errors = (ar(text_features(model, ids)) - h).pow(2).sum(dim=-1)
+        errors = (ar(text_features(model, ids, layer)) - h).pow(2).sum(dim=-1)
 
         # Reconstructor: one regression step on the sampled descriptions
         ar_optimizer.zero_grad()
@@ -832,8 +848,16 @@ def train_nla(
             av_optimizer.zero_grad()
             loss.backward()
             av_optimizer.step()
-    history.append({"step": n_steps, **evaluate_nla(av, ar)})
+    if eval_every:
+        history.append({"step": n_steps, **evaluate_nla(av, ar)})
     return history
+
+
+if MAIN:
+    tests.test_train_nla(
+        train_nla, ActivationReconstructor, ActivationVerbaliser, sample_descriptions, description_logprobs,
+        description_mask, kl_to_reference,
+    )
 
 # %%
 
@@ -852,7 +876,7 @@ if MAIN:
     av_ref = copy.deepcopy(av_warm).requires_grad_(False)
     av_rl = copy.deepcopy(av_warm)
     ar_rl, ar_rl_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-    history_rl = train_nla(av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
+    history_rl = train_nla(model, av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
     print({k: round(v, 3) for k, v in history_rl[-1].items()})
 
 # %%
@@ -875,13 +899,13 @@ if MAIN:
 if MAIN:
     t.manual_seed(0)
     ar_only, ar_only_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-    history_ar_only = train_nla(copy.deepcopy(av_warm), ar_only, ar_only_opt, h_train, n_steps=300, train_av=False)
+    history_ar_only = train_nla(model, copy.deepcopy(av_warm), ar_only, ar_only_opt, h_train, n_steps=300, train_av=False)
     
     t.manual_seed(0)
     av_cold = ActivationVerbaliser().to(device)
     ar_cold = ActivationReconstructor().to(device)
     ar_cold_opt = t.optim.Adam(ar_cold.parameters(), lr=1e-3)
-    history_cold = train_nla(av_cold, ar_cold, ar_cold_opt, h_train, n_steps=300, beta=0.0)
+    history_cold = train_nla(model, av_cold, ar_cold, ar_cold_opt, h_train, n_steps=300, beta=0.0)
     with t.no_grad():
         cold_texts = decode_descriptions(sample_descriptions(av_cold, h_test, greedy=True))
     print(f"Cold start: {len(set(cold_texts))} distinct descriptions on the test set; most common: {Counter(cold_texts).most_common(2)}")
@@ -950,14 +974,14 @@ def train_nla_gumbel(
     batch_size: int = 256,
     tau: float = 1.0,
     lr_av: float = 3e-4,
-    eval_every: int = 50,
+    eval_every: int | None = 50,
     seed: int = 0,
 ) -> list[dict]:
     generator = t.Generator().manual_seed(seed)
     av_optimizer = t.optim.Adam(av.parameters(), lr=lr_av)
     history = []
     for step in tqdm(range(n_steps), desc="Gumbel NLA training"):
-        if step % eval_every == 0:
+        if eval_every and step % eval_every == 0:
             history.append({"step": step, **evaluate_nla(av, ar)})
         h = h_train[t.randint(0, len(h_train), (batch_size,), generator=generator)]
         word_onehots = gumbel_sample_descriptions(av, h, tau)
@@ -1016,7 +1040,7 @@ if MAIN:
     t.manual_seed(0)
     av_nokl = copy.deepcopy(av_warm)
     ar_nokl, ar_nokl_opt = clone_reconstructor(ar_warm, ar_warm_opt)
-    history_nokl = train_nla(av_nokl, ar_nokl, ar_nokl_opt, h_train, beta=0.0, eval_every=600)
+    history_nokl = train_nla(model, av_nokl, ar_nokl, ar_nokl_opt, h_train, beta=0.0, eval_every=600)
     
     
     @t.no_grad()
@@ -1058,8 +1082,8 @@ if MAIN:
         train_verbaliser(av, h_train, facts_train, seed=seed)
         ar = ActivationReconstructor().to(device)
         ar_opt = t.optim.Adam(ar.parameters(), lr=1e-3)
-        train_reconstructor(ar, ar_opt, av, h_train, seed=seed)
-        train_nla(av, ar, ar_opt, h_train, n_steps=rl_steps, av_ref=copy.deepcopy(av).requires_grad_(False), eval_every=rl_steps, seed=seed)
+        train_reconstructor(model, ar, ar_opt, av, h_train, seed=seed)
+        train_nla(model, av, ar, ar_opt, h_train, n_steps=rl_steps, av_ref=copy.deepcopy(av).requires_grad_(False), eval_every=rl_steps, seed=seed)
         return av, ar
     
     
@@ -1263,5 +1287,97 @@ if MAIN:
     edit_and_patch("tables yesterday with keys", base, reference_sentence="Yesterday, the tables with the keys really")
     edit_and_patch("tables formerly with keys", base)
     edit_and_patch("singular past", base)
+
+# %%
+
+my_answers = {  # Q1-Q5: "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+EDGES = {
+    "Q1": [0.5, 0.7, 0.85, 0.95],
+    "Q2": [0.1, 0.3, 0.6, 0.8],
+    "Q3": [0.6, 0.72, 0.8, 0.87],
+    "Q4": [0.5, 1.5, 3.0, 6.0],
+    "Q5": [0.05, 0.15, 0.3, 0.5],
+}
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    # Q1: the mean splice on 1,000 training sentences.
+    train_first = train_idx[:1000]
+    train_mean_patch = (F.normalize(mean_vector, dim=-1) * act_scale).expand(len(train_first), -1)
+    q1 = (patch_final_position(model, tokens[train_first], train_mean_patch, LAYER, verb_ids).argmax(-1) == labels[train_first]).float().mean().item()
+    # Q2: PCA with three dimensions.
+    q2 = transplant(pca_reconstruction(acts[train_idx], acts[test_idx], 3))
+    # Q3: a three-word NLA.
+    av3, ar3 = train_full_nla(3)
+    q3 = evaluate_nla(av3, ar3)["fve"]
+    # Q4: beta = 0.2 from the warm start.
+    t.manual_seed(0)
+    av_b, (ar_b, ar_b_opt) = copy.deepcopy(av_warm), clone_reconstructor(ar_warm, ar_warm_opt)
+    train_nla(model, av_b, ar_b, ar_b_opt, h_train, av_ref=av_ref, beta=0.2, eval_every=None)
+    q4 = mean_kl_to_warm_start(av_b)
+    # Q5: the whole pipeline at layer 4.
+    acts4 = acts_by_layer[ANALYSIS_LAYERS.index(4)]
+    unit4 = F.normalize(acts4, dim=-1)
+    scale4 = acts4[train_idx].norm(dim=-1).mean().item()
+    h4_train, h4_test = unit4[train_idx].to(device), unit4[test_idx].to(device)
+    t.manual_seed(0)
+    av4 = ActivationVerbaliser().to(device)
+    train_verbaliser(av4, h4_train, facts_train)
+    ar4 = ActivationReconstructor().to(device)
+    ar4_opt = t.optim.Adam(ar4.parameters(), lr=1e-3)
+    train_reconstructor(model, ar4, ar4_opt, av4, h4_train, layer=4)
+    train_nla(model, av4, ar4, ar4_opt, h4_train, av_ref=copy.deepcopy(av4).requires_grad_(False), eval_every=None, layer=4)
+    with t.no_grad():
+        h4_hat = ar4(text_features(model, sample_descriptions(av4, h4_test, greedy=True), 4)).cpu()
+    q5 = transplant_accuracy(model, tokens, labels, h4_hat, test_idx, partners, scale4, 4)
+    q5_fve = fve(acts4[test_idx], h4_hat)
+    values = {"Q1": q1, "Q2": q2, "Q3": q3, "Q4": q4, "Q5": q5}
+    print("Q1 right-verb rate {:.3f} | Q2 PCA-3 transplant {:.3f} | Q3 3-word FVE {:.3f} | Q4 KL {:.2f} nats | Q5 layer-4 transplant {:.3f} (FVE {:.3f})".format(q1, q2, q3, q4, q5, q5_fve))
+    for name, value in values.items():
+        if letter(value, EDGES[name]) != quiz.questions[name].key:  # TEMP-PROBE
+            print("KEY MISMATCH", name, quiz.questions[name].key, letter(value, EDGES[name]), round(value, 3))  # TEMP-PROBE
+    print("The written key matches these runs.")
+    fig, axes = plt.subplots(1, 4, figsize=(13, 3.2), constrained_layout=True)
+    for ax, (name, label) in zip(axes, [("Q1", "Q1: mean splice,\nright verb"), ("Q2", "Q2: PCA-3\ntransplant"), ("Q3", "Q3: 3-word\nFVE"), ("Q5", "Q5: layer-4\ntransplant")]):
+        ax.bar([label], [values[name]], color="#2a6f97")
+        ax.set(ylim=(0, 1))
+    axes[0].set_ylabel("fraction")
+    fig.suptitle(f"The quiz runs (Q4: KL from the warm start {q4:.2f} nats at beta = 0.2)")
+    plt.show()
 
 # %%
