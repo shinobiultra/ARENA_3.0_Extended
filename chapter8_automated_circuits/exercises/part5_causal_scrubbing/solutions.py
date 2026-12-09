@@ -580,7 +580,7 @@ if MAIN:
         q4_runs.append(statistics.mean(runs))
     textbook_mean, textbook_std = info_results["textbook: q=[0], k=[1], v=[0]"]
     q4_move = max(abs(run - textbook_mean) for run in q4_runs)
-    q4 = "yes" if q4_move > textbook_std else "no"
+    q4 = "yes" if q4_move <= 3 * textbook_std else "no"
     
     print(f"Q1: toy, s only via min(s, 9): loss recovered {q1:.3f} (fraction of inputs with s < 9: {q1_fraction:.2f})")
     print(f"Q2: keys depend on token j: loss recovered {q2:.3f} ± {q2_std:.3f}")
