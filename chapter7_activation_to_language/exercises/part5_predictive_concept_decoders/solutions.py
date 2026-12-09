@@ -1130,14 +1130,27 @@ if MAIN:
         print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
     print(f"(Q5: the she latent is on in {q5_she_on:.0%} of the plural stories)")
-    fig, axes = plt.subplots(1, 5, figsize=(17, 3.4), constrained_layout=True)
+    REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+        "Q1": [("k = 4", 0.0076)],
+        "Q2": [("loud 2-4", 0.03), ("loud 0.3-0.6", 0.58)],
+        "Q3": [("k = 3", 0.106)],
+        "Q4": [],
+        "Q5": [],
+    }
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
     for ax, (name, value) in zip(axes, q.items()):
         edges = EDGES[name]
-        ax.axvspan(0, edges[-1] * 1.4, color="white")
-        for edge in edges:
+        right = max(edges[-1] * 1.4, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+        bounds = [0, *edges, right]
+        for i, edge in enumerate(edges):
             ax.axvline(edge, color="#adb5bd", lw=0.8)
-        ax.plot([value], [0.5], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, max(edges[-1] * 1.4, value * 1.1)), yticks=[])
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in REFERENCE[name]:
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
     print("The written key matches these runs.")
     plt.show()
 
