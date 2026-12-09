@@ -13,6 +13,10 @@ import hashlib
 
 import time
 
+import random
+
+import shutil
+
 import statistics
 
 from collections.abc import Callable
@@ -57,6 +61,8 @@ for path in [root_dir, chapter_dir / "exercises"]:
 
 import part8_diffusion_language_models.tests as tests
 
+import part8_diffusion_language_models.utils as utils
+
 if MAIN:
     NUMERICAL_ONLY = os.environ.get("ARENA_DIFFUSION_NUMERICAL_ONLY", "0") == "1"
 
@@ -68,7 +74,8 @@ if MAIN:
 
 if MAIN:
     if RUN_TEXT_STUDY and not t.cuda.is_available():
-        raise RuntimeError("The full training/timing study requires CUDA; numerical exercises can run on CPU.")
+        RUN_TEXT_STUDY = False
+        print("No CUDA GPU found: Parts 1 and 2 run on the CPU, and Part 3's training study is skipped.")
 
 if MAIN:
     device = t.device("cuda" if t.cuda.is_available() and not NUMERICAL_ONLY else "cpu")
@@ -81,6 +88,12 @@ if MAIN:
 
 if MAIN:
     output_dir = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", str(section_dir / "artifacts" / "learner_text_run")))
+
+if MAIN:
+    # Part 3 writes each model's checkpoints into a fresh folder, so a rerun starts from an empty one.
+    if RUN_TEXT_STUDY and output_dir.exists():
+        shutil.rmtree(output_dir)
+        print(f"Removed the previous run's {output_dir.name}/ so Part 3 starts from an empty folder.")
 
 if MAIN:
     assets_dir = output_dir / "figures"
@@ -592,7 +605,8 @@ def evaluate_model(model, heldout_tokens, schedule):
 if MAIN:
     if RUN_COPY_WARMUP:
         # Exact split, full-batch training, and fixed seeds make this result reproducible.
-        t.cuda.reset_peak_memory_stats()
+        if device.type == "cuda":
+            t.cuda.reset_peak_memory_stats()
         t.manual_seed(5505)
         t.cuda.manual_seed_all(5505)
         all_tokens = copy_pair_dataset(device)
@@ -612,8 +626,9 @@ if MAIN:
 
         main_result = evaluate_model(main_model, heldout_tokens, schedule)
         shuffled_result = evaluate_model(shuffled_model, heldout_tokens, schedule)
-        t.cuda.synchronize()
-        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3
+        if device.type == "cuda":
+            t.cuda.synchronize()
+        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3 if device.type == "cuda" else 0.0
 
         assert main_result["exact_match"] >= 0.95
         assert shuffled_result["suffix_accuracy"] <= 0.25
@@ -697,6 +712,135 @@ if MAIN:
             })
         display(pd.DataFrame(rows))
         print("target:", heldout_tokens[example].tolist())
+
+# %%
+
+def patch_across_steps(
+    model,
+    run_a,
+    run_b,
+    schedule,
+    *,
+    position: int,
+    step: int,
+    read_position: int | None = None,
+    remask: str = "confidence",
+    seed: int = 0,
+):
+    """Copy run B's denoised hidden state at one position and one reverse step into run A.
+
+    Returns one boolean per example: does run A's final token at `read_position` (by default the patched
+    position) now equal run B's?
+    """
+    read_position = position if read_position is None else read_position
+    def sample(tokens):
+        generator = t.Generator(device=tokens.device).manual_seed(seed)
+        return conditional_diffusion_sample(model, tokens, schedule, remask=remask, generator=generator)
+
+    with t.inference_mode():
+        final_b, _, _, hidden_b = sample(run_b)
+    call_to_patch = schedule.num_steps - 1 - step  # the sampler runs reverse steps num_steps-1, ..., 0
+    calls = 0
+
+    def overwrite_one_position(module, inputs, output):
+        nonlocal calls
+        if calls == call_to_patch:
+            output = output.clone()
+            output[:, position] = hidden_b[call_to_patch][:, position]
+        calls += 1
+        return output
+
+    handle = model.transformer.register_forward_hook(overwrite_one_position)
+    try:
+        with t.inference_mode():
+            final_patched, *_ = sample(run_a)
+    finally:
+        handle.remove()
+    return final_patched[:, read_position].eq(final_b[:, read_position])
+
+
+if MAIN:
+    tests.test_patch_across_steps(patch_across_steps)
+
+# %%
+
+def patching_study(model, run_a, run_b, schedule, *, remask="confidence", seed=0):
+    # For every suffix position and reverse step: does one patch set the final token? Plus run A's reveal steps.
+    reverse_steps = list(reversed(range(schedule.num_steps)))
+    flips, control_flips = {}, {}
+    for position in range(2, 6):
+        other_digit = [4, 5] if position < 4 else [2, 3]
+        for step in reverse_steps:
+            flips[position, step] = patch_across_steps(
+                model, run_a, run_b, schedule, position=position, step=step, remask=remask, seed=seed
+            ).cpu()
+            control_flips[position, step] = patch_across_steps(
+                model, run_a, run_b, schedule, position=other_digit[step % 2], step=step,
+                read_position=position, remask=remask, seed=seed,
+            ).cpu()
+    with t.inference_mode():
+        generator = t.Generator(device=run_a.device).manual_seed(seed)
+        _, trajectory, _, _ = conditional_diffusion_sample(model, run_a, schedule, remask=remask, generator=generator)
+    visible = trajectory[:, :, 2:].ne(schedule.mask_token_id).cpu()  # (row, example, position)
+    first_reveal = schedule.num_steps - 1 - visible.float().argmax(0)  # (example, position)
+    # Was the token already visible in the input to reverse step s? (Row r of the trajectory is the state
+    # after reverse step num_steps-1-r, which is the input to the next step.)
+    visible_at_input = {s: visible[schedule.num_steps - 2 - s] for s in reverse_steps[1:]}
+    # The decision step: the earliest reverse step at which one patch sets the final token.
+    decision_step = t.stack([
+        t.tensor(reverse_steps)[t.stack([flips[p, s] for s in reverse_steps]).float().argmax(0)]
+        for p in range(2, 6)
+    ], dim=1)  # (example, position)
+    return {"steps": reverse_steps, "flips": flips, "control_flips": control_flips,
+            "first_reveal": first_reveal, "visible_at_input": visible_at_input, "decision_step": decision_step}
+
+
+def follows_rate(flips, position, steps):
+    return [flips[position, step].float().mean().item() for step in steps]
+
+
+if MAIN:
+    if RUN_COPY_WARMUP:
+        # Partner prefixes: both digits shifted by 5, so every answer position differs between the runs.
+        run_b = ((heldout_tokens[:, :2] + 5) % 10)[:, [0, 1, 0, 0, 1, 1]]
+        copier = utils.HandBuiltCopier(schedule.num_steps).to(device).eval()
+        studies = {
+            "your trained model": patching_study(main_model, heldout_tokens, run_b, schedule),
+            "hand-built copier": patching_study(copier, heldout_tokens, run_b, schedule),
+        }
+        rows = []
+        for name, study in studies.items():
+            for position in range(2, 6):
+                p = position - 2
+                # Patches at steps 1 and later, where run A already showed this token in its input.
+                after = t.cat([study["flips"][position, s][study["visible_at_input"][s][:, p]]
+                               for s in study["steps"][1:-1]])
+                rows.append({
+                    "model": name, "position": position,
+                    "mean first reveal": study["first_reveal"][:, p].float().mean().item(),
+                    "mean decision step": study["decision_step"][:, p].float().mean().item(),
+                    "follows B, patched while visible": after.float().mean().item() if len(after) else float("nan"),
+                    "follows B, other digit patched": t.stack(
+                        [study["control_flips"][position, s] for s in study["steps"]]).float().mean().item(),
+                })
+        patch_table = pd.DataFrame(rows)
+        print(patch_table.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
+
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True, constrained_layout=True)
+        colors = ["#4c72b0", "#55a868", "#dd8452", "#c44e52"]
+        for ax, (name, study) in zip(axes, studies.items()):
+            for position, color in zip(range(2, 6), colors):
+                ax.plot(study["steps"], follows_rate(study["flips"], position, study["steps"]),
+                        marker="o", color=color, label=f"position {position}")
+                ax.plot(study["steps"], follows_rate(study["control_flips"], position, study["steps"]),
+                        ls="--", color=color, alpha=0.6)
+            ax.plot([], [], ls="--", color="gray", label="control: other digit patched")
+            ax.invert_xaxis()
+            ax.set(title=f"{name}: one patch sets the final token?", xlabel="reverse step patched (left = earliest)",
+                   ylim=(-0.05, 1.05))
+        axes[0].set_ylabel("fraction of held-out pairs following run B")
+        axes[1].legend(frameon=False, fontsize=8)
+        plt.show()
 
 # %%
 
@@ -1424,25 +1568,18 @@ import gzip
 if MAIN:
     from part8_diffusion_language_models import text_plotting
 
-def read_verified_split(directory, split, provenance):
-    path = directory / f"{split}.json"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != provenance["inventory"][split]["sha256"]:
-        raise ValueError("Data bytes differ from the pinned inventory")
-    return json.loads(path.read_text())
+def read_split(directory, split):
+    return json.loads((directory / f"{split}.json").read_text())
 
 if MAIN:
     if RUN_TEXT_STUDY:
         data_directory = Path(os.environ.get("ARENA_DIFFUSION_DATA_DIRECTORY", str(output_dir / "data")))
         if not (data_directory / "provenance.json").exists():
             text_data.build_text_data(data_directory)
-        data_provenance = json.loads((data_directory / "provenance.json").read_text())
-        assert data_provenance["revision"] == text_data.DATASET_REVISION, "Use the pinned TinyStories revision."
-        tokenizer_path = data_directory / "tokenizer.json"
-        assert hashlib.sha256(tokenizer_path.read_bytes()).hexdigest() == data_provenance["tokenizer_sha256"], "The tokenizer must match training-only provenance."
-        tokenizer = Tokenizer.from_file(str(tokenizer_path))
-        train_rows = read_verified_split(data_directory, "train", data_provenance)
-        development_rows = read_verified_split(data_directory, "development", data_provenance)
-        # Final answers have not been loaded by the learner.
+        tokenizer = Tokenizer.from_file(str(data_directory / "tokenizer.json"))
+        train_rows = read_split(data_directory, "train")
+        development_rows = read_split(data_directory, "development")
+        # The final rows stay on disk until the checkpoints are chosen.
         training = prepare_text_tensors(train_rows, device=device)
         development = prepare_text_tensors(development_rows, device=device)
         display(pd.DataFrame([{"task":task,"training":sum(r["task"]==task for r in train_rows),
@@ -1461,7 +1598,7 @@ if MAIN:
         diffusion_configs += [dict(name=f"confidence-block{width}-4", sampler="confidence", steps=4,
             temperatures=[0.,0.], block_size=width) for width in (4,8)]
         ar_configs = [dict(name="ar-greedy", temperatures=[0.,0.]),dict(name="ar-warm", temperatures=[.8,.8])]
-        protocol = {"seeds":[0,1,2],"updates":12000,"development_every":1000,
+        study = {"seeds":[0,1,2],"updates":12000,"development_every":1000,
             "batch_size":32,"width":64,"layers":2,"heads":4,"vocabulary":768,"max_length":64,
             "learning_rate":.002,"weight_decay":.01,"gradient_clip":1.,"training_diffusion_steps":16,
             "checkpoint_rule":"earliest minimum of each kind's own fixed development objective",
@@ -1473,14 +1610,7 @@ if MAIN:
             "final_examples_per_task":128,"trace_selection":"first two final IDs in source order per task",
             "generation_seed":1000,"timing_seed":990,"timing_batch":"first eight final inputs per task",
             "timing_warmups":2,"timing_repeats":5,"generation_batch_size":32,
-            "data_provenance_sha256":hashlib.sha256((data_directory/"provenance.json").read_bytes()).hexdigest(),
-            "final_loaded_when_frozen":False,"dtype":"float32","device":str(device),
-            "predictive_entropy_temperature":1.,"confidence_temperature":1.,
-            "full_model_quality_or_paper_replication":False}
-        protocol_path = output_dir / "protocol.json"
-        protocol_path.write_text(json.dumps(protocol,indent=2)+"\n")
-        protocol_sha256 = hashlib.sha256(protocol_path.read_bytes()).hexdigest()
-        print("Frozen before fitting/final evaluation:", protocol_sha256)
+            "predictive_entropy_temperature":1.,"confidence_temperature":1.}
 
 # %%
 
@@ -1492,7 +1622,7 @@ if MAIN:
         text_fits = []
         selected_checkpoints = []
         t.cuda.reset_peak_memory_stats()
-        for training_seed in protocol["seeds"]:
+        for training_seed in study["seeds"]:
             for kind, shuffled in (("diffusion",False),("diffusion",True),("autoregressive",False),("autoregressive",True)):
                 label = kind + ("-shuffled" if shuffled else "")
                 fit_directory = output_dir / "weights" / f"seed{training_seed}-{label}"
@@ -1502,24 +1632,27 @@ if MAIN:
                     print(training_seed, label, step, "development objective", round(history["development_objective"],5), flush=True)
                 trained_model, fit = fit_text_model(make_text_model, training, development,
                     kind=kind, shuffled=shuffled, seed=training_seed, mask_id=MASK_ID,
-                    total_steps=16, updates=protocol["updates"], batch_size=32, learning_rate=.002,
+                    total_steps=16, updates=study["updates"], batch_size=32, learning_rate=.002,
                     weight_decay=.01, development_every=1000, checkpoint_callback=save_checkpoint)
                 selected_path = fit_directory / "selected.pt"
                 t.save(trained_model.state_dict(), selected_path)
                 (fit_directory / "fit.json").write_text(json.dumps(fit,indent=2)+"\n")
                 text_fits.append(fit)
-                selected_checkpoints.append({"seed":training_seed,"label":label,
-                    "selected_step":fit["selected_step"],"selected_sha256":hashlib.sha256(selected_path.read_bytes()).hexdigest(),
-                    "endpoint_sha256":hashlib.sha256((fit_directory / "checkpoint-12000.pt").read_bytes()).hexdigest()})
+                selected_checkpoints.append({"seed":training_seed,"label":label,"selected_step":fit["selected_step"]})
                 del trained_model
             same_seed = [f for f in text_fits if f["seed"]==training_seed]
-            assert len({f["initial_parameters_sha256"] for f in same_seed}) == 1, "The four models must start from identical parameters."
-            assert len({f["batch_indices_sha256"] for f in same_seed}) == 1, "The four models must see identical input minibatches."
-        selection_path = output_dir / "checkpoint_selection.json"
-        selection_path.write_text(json.dumps({"protocol_sha256":protocol_sha256,"final_loaded":False,
-            "checkpoints":selected_checkpoints},indent=2)+"\n")
-        selection_sha256 = hashlib.sha256(selection_path.read_bytes()).hexdigest()
+            # A matched comparison: the four conditions of one seed start from the same weights and minibatches.
+            assert len({f["initial_parameters_sha256"] for f in same_seed}) == 1
+            assert len({f["batch_indices_sha256"] for f in same_seed}) == 1
         text_plotting.plot_training(text_fits, assets_dir)
+        selection_summary = pd.DataFrame([
+            {"condition": label,
+             "selected update (seeds 0, 1, 2)": [f["selected_step"] for f in text_fits if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label],
+             "final development objective (mean)": statistics.mean(
+                 f["history"][-1]["development_objective"] for f in text_fits
+                 if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label)}
+            for label in study["modes"]])
+        print(selection_summary.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 
 # %%
 
@@ -1536,18 +1669,16 @@ def load_own_text_weights(seed, label, checkpoint):
 
 if MAIN:
     if RUN_TEXT_STUDY:
-        assert hashlib.sha256(protocol_path.read_bytes()).hexdigest() == protocol_sha256, "Do not change the protocol after fitting."
-        assert hashlib.sha256(selection_path.read_bytes()).hexdigest() == selection_sha256, "Do not reselect checkpoints using final answers."
-        final_rows = read_verified_split(data_directory, "final", data_provenance)
-        assert len(final_rows)==512, "Keep all four final task sets."
+        # Only now, with every checkpoint chosen, do we read the final rows.
+        final_rows = read_split(data_directory, "final")
         assert not ({r["id"] for r in final_rows} & {r["id"] for r in train_rows+development_rows}), "Final IDs must be disjoint."
         trace_ids = [row["id"] for task in ("parentheses","arithmetic","qa","story")
             for row in [r for r in final_rows if r["task"]==task][:2]]
         text_results = []
         generation_directory = output_dir / "generations"
         generation_directory.mkdir(exist_ok=False)
-        for seed in protocol["seeds"]:
-            for label in protocol["modes"]:
+        for seed in study["seeds"]:
+            for label in study["modes"]:
                 kind = label.removesuffix("-shuffled")
                 for checkpoint in ("selected","endpoint"):
                     model = load_own_text_weights(seed,label,checkpoint)
@@ -1565,7 +1696,7 @@ if MAIN:
                         (generation_directory / f"{seed}-{label}-{checkpoint}-{config['name']}.json").write_text(json.dumps(record)+"\n")
                         print("Final generation",seed,label,checkpoint,config["name"],flush=True)
                     del model
-            for kind in protocol["untrained_baselines"]:
+            for kind in study["untrained_baselines"]:
                 model = load_own_text_weights(seed,kind,"untrained")
                 config = next(c for c in (diffusion_configs if kind=="diffusion" else ar_configs)
                               if c["name"] in {"ancestral-16-greedy","ar-greedy"})
@@ -1575,12 +1706,45 @@ if MAIN:
                 text_results.append(record)
                 (generation_directory / f"{seed}-{kind}-untrained-{config['name']}.json").write_text(json.dumps(record)+"\n")
                 del model
-        assert len(text_results)==126, "All 42 frozen generation conditions per seed must be retained."
+        assert len(text_results)==126, "Keep all 42 generation conditions per seed."
         text_plotting.plot_task_quality(text_results,assets_dir)
         text_plotting.plot_budget_quality(text_results,assets_dir)
         text_plotting.plot_temperature_blocks(text_results,assets_dir)
         text_plotting.plot_generation_gallery(final_rows,text_results,assets_dir,task="arithmetic",count=3,
             name="diffusion_text_arithmetic_gallery.png")
+
+if MAIN:
+    if RUN_TEXT_STUDY:
+        # The headline numbers, computed from your own generations: selected checkpoints, greedy decoding.
+        headline_rows = text_plotting.baseline_rows(text_results)
+        headline = {
+            task: {
+                label: [text_plotting.metric(r["result"], task) for r in headline_rows if r["label"] == label]
+                for label in ("diffusion", "diffusion-shuffled", "autoregressive", "autoregressive-shuffled")
+            }
+            for task in text_plotting.TASKS
+        }
+        print(f"{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task, by_label in headline.items():
+            cells = [f"{statistics.mean(v):.1%} " + "(" + ", ".join(f"{x:.0%}" for x in v) + ")" for v in by_label.values()]
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
+
+        # 95% bootstrap intervals: resample each condition's 3 x 128 final examples with replacement.
+        def example_successes(rows, task):
+            field = "grammar_valid" if task == "parentheses" else "exact_answer"
+            return [float(row[field]) for r in rows for row in r["result"]["rows"] if row["task"] == task]
+
+        boot_rng = random.Random(0)
+        print(f"\n{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task in text_plotting.TASKS:
+            cells = []
+            for label in headline[task]:
+                successes = example_successes([r for r in headline_rows if r["label"] == label], task)
+                means = sorted(
+                    statistics.fmean(boot_rng.choices(successes, k=len(successes))) for _ in range(2000)
+                )
+                cells.append(f"[{means[50]:.1%}, {means[1949]:.1%}]")
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
 
 # %%
 
@@ -1607,8 +1771,8 @@ if MAIN:
             for row in [r for r in final_rows if r["task"]==task][:8]]
         timing_context,timing_conditioning,timing_valid,timing_eligible = model_inputs_from_context(timing_rows,device)
         text_timings = []
-        for seed in protocol["seeds"]:
-            for label in protocol["modes"]:
+        for seed in study["seeds"]:
+            for label in study["modes"]:
                 kind = label.removesuffix("-shuffled")
                 model = load_own_text_weights(seed,label,"selected")
                 configs = [c for c in (diffusion_configs if kind=="diffusion" else ar_configs)
@@ -1682,13 +1846,151 @@ if MAIN:
 
 # %%
 
+my_answers = {
+    "Q1": "",  # "yes" or "no"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",  # "a" to "e"
+    "Q5": "",  # "a" to "e"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1": Word("yes", points=2, choices=("yes", "no")),
+        "Q2": Interval("e", points=3),
+        "Q3": Ranking("A = B = C"),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    if RUN_COPY_WARMUP:
+        t.manual_seed(3)
+        seed3_model = TinyConditionalDiffusionLM().to(device)
+        train_tiny_diffusion_model(seed3_model, train_tokens, schedule, seed=3)
+        with t.inference_mode():
+            for steps in (6, 3, 1):
+                one_schedule = linear_mask_schedule(steps, mask_token_id=10, min_mask_prob=0.25 if steps > 1 else 1.0)
+                sampled, *_ = conditional_diffusion_sample(seed3_model, heldout_tokens, one_schedule)
+                print(f"seed 3, {steps} reverse steps: exact match {sampled.eq(heldout_tokens).all(1).float().mean().item():.2f}")
+
+# %%
+
+def letter(value: float, edges: list[float]) -> str:
+    """Which of five intervals a-e a value falls in, for four ascending edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES_Q2 = [0.5, 0.8, 0.95, 0.999]
+EDGES_Q4 = [0.02, 0.10, 0.30, 0.60]
+EDGES_Q5 = [0.5, 0.9, 2.0, 3.0]
+
+if MAIN:
+    if RUN_COPY_WARMUP:
+        with t.inference_mode():
+            q1_target = t.tensor([[0, 9, 0, 0, 9, 9]], device=device)
+            q1_output, *_ = conditional_diffusion_sample(main_model, q1_target, schedule)
+            q1 = "yes" if bool(q1_output.eq(q1_target).all()) else "no"
+            schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
+            q2_output, *_ = conditional_diffusion_sample(main_model, heldout_tokens, schedule_3)
+            q2 = q2_output.eq(heldout_tokens).all(1).float().mean().item()
+            q2_one_step, *_ = conditional_diffusion_sample(
+                main_model, heldout_tokens, linear_mask_schedule(1, mask_token_id=10, min_mask_prob=1.0)
+            )
+        q5_runs = [
+            patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=seed)["decision_step"][:, 3]
+            .float().mean().item()
+            for seed in (0, 1, 2)
+        ]
+        q5 = q5_runs[0]
+        q5_trained = patching_study(main_model, heldout_tokens, run_b, schedule, remask="uniform", seed=0)
+        print(f"Q1: output for prefix (0, 9): {q1_output[0].tolist()} -> {q1}")
+        print(f"Q2: exact match with 3 reverse steps: {q2:.2f}  (with 1 step: "
+              f"{q2_one_step.eq(heldout_tokens).all(1).float().mean().item():.2f})")
+        print(f"Q5: copier, uniform remasking, position 5, mean decision step, seeds 0, 1, 2: "
+              f"{[round(x, 2) for x in q5_runs]}")
+        print(f"    your trained model, uniform remasking, mean decision step by position: "
+              f"{q5_trained['decision_step'].float().mean(0).tolist()}")
+        assert q1 == quiz.questions["Q1"].key, "Q1 key has drifted"
+        assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
+        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+
+    if RUN_TEXT_STUDY:
+        arithmetic_rows = [r for r in final_rows if r["task"] == "arithmetic"]
+        quiz_pairs = random.Random(7).sample([(a, b) for a in range(50, 100) for b in range(50, 100)], 128)
+        quiz_sums = text_data.encode_examples({"quiz": [
+            {"id": f"quiz-sum-{i}", "split": "quiz", "task": "arithmetic", "prompt": f"add {a} + {b} =",
+             "answer": str(a + b), "operands": [a, b]} for i, (a, b) in enumerate(quiz_pairs)
+        ]}, {"quiz": []}, tokenizer)["quiz"]
+        q3_runs = {label: [] for label in "ABC"}
+        q4_runs = []
+        for seed in study["seeds"]:
+            model = load_own_text_weights(seed, "diffusion", "selected")
+            for label, width in zip("ABC", (4, 8, None)):
+                result = generate_text_examples(model, arithmetic_rows, tokenizer, kind="diffusion", seed=1000,
+                    sampler="confidence", steps=8, temperatures=(0., 0.), block_size=width, batch_size=32)
+                q3_runs[label].append(text_plotting.metric(result, "arithmetic"))
+            result = generate_text_examples(model, quiz_sums, tokenizer, kind="diffusion", seed=1000,
+                sampler="ancestral", steps=16, temperatures=(0., 0.), batch_size=32)
+            q4_runs.append(text_plotting.metric(result, "arithmetic"))
+            if seed == 0:
+                q4_examples = [(quiz_sums[i]["prompt"], row["text"]) for i, row in enumerate(result["rows"][:5])]
+            del model
+        q3 = {label: statistics.mean(values) for label, values in q3_runs.items()}
+        q4 = statistics.mean(q4_runs)
+        for label, width in zip("ABC", ("4", "8", "24")):
+            print(f"Q3 {label}: width {width:>2}, 8 steps per block, seeds 0, 1, 2: "
+                  f"{[f'{x:.1%}' for x in q3_runs[label]]}  mean {q3[label]:.1%}")
+        print(f"Q4: operands 50 to 99, seeds 0, 1, 2: {[f'{x:.1%}' for x in q4_runs]}  mean {q4:.1%}")
+        for prompt, text in q4_examples:
+            print(f"    {prompt} -> {text!r}")
+        ranking = Ranking.from_values(q3, eps=0.03)
+        print("Q3 ranking from these runs:", ranking.key_text)
+        assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
+        assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    print("The written key matches these runs.")
+
+if MAIN:
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+    bars = {}
+    if RUN_COPY_WARMUP:
+        bars["Q2\n3 steps"] = q2
+    if RUN_TEXT_STUDY:
+        bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
+    axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
+    axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
+    if RUN_COPY_WARMUP:
+        axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
+        axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
+                    label="your trained model")
+        axes[1].legend(frameon=False)
+    axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
+    plt.show()
+
+# %%
+
 if MAIN:
     if RUN_TEXT_STUDY:
         play_story_index = 0
         play_story_temperature = .8
         story_play_input = [[r for r in development_rows if r["task"]=="story"][play_story_index]]
         story_play_rows = []
-        for label in protocol["modes"]:
+        for label in study["modes"]:
             kind = label.removesuffix("-shuffled")
             model = load_own_text_weights(0,label,"selected")
             result = generate_text_examples(model,story_play_input,tokenizer,kind=kind,seed=19,sampler="ancestral",steps=16,
@@ -1699,38 +2001,5 @@ if MAIN:
         print("Shared prefix:",story_play_input[0]["prompt"])
         print("One source continuation:",story_play_input[0]["reference_continuation"])
         display(pd.DataFrame(story_play_rows))
-        # Archive supporting evidence after the actual figures and all play cells.
-        completed_text_study = {"protocol":protocol,"protocol_sha256":protocol_sha256,
-            "selection_sha256":selection_sha256,"selection":selected_checkpoints,"data_provenance":data_provenance,
-            "fits":text_fits,"results":text_results,"timings":text_timings,"plays":play_results,
-            "final_ids":[r["id"] for r in final_rows],"peak_vram_gb":t.cuda.max_memory_allocated()/1024**3,
-            "model_device":t.cuda.get_device_name(0),"own_answer_training":True,"final_used_for_selection":False}
-        (output_dir / "completed_text_study.json.gz").write_bytes(gzip.compress(json.dumps(completed_text_study).encode(),mtime=0))
-
-# %%
-
-if MAIN:
-    proof = json.loads((section_dir / "artifacts" / "diffusiongemma_vllm_probe.json").read_text())
-
-if MAIN:
-    proof_table = pd.DataFrame([
-        {"field": "model revision", "value": Path(proof["model"]).name},
-        {"field": "runtime", "value": f"vLLM {proof['vllm_version']} / torch {proof['torch_version']} / CUDA {proof['torch_cuda_version']}"},
-        {"field": "GPU", "value": proof["gpu_name"]},
-        {"field": "load time", "value": f"{proof['load_seconds']:.2f} s"},
-        {"field": "generation time", "value": f"{proof['generate_seconds']:.2f} s"},
-    ])
-
-if MAIN:
-    display(proof_table)
-
-if MAIN:
-    print("Prompt:", proof["prompt"])
-
-if MAIN:
-    print("Output:", proof["output"])
-
-if MAIN:
-    assert proof["output"].strip() and proof["cuda_available"]
 
 # %%

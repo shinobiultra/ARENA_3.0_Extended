@@ -6,7 +6,7 @@ from arena_ext import diffusion_lm as reference
 
 
 def _solutions():
-    from chapter5_modern_architectures.exercises.part5_diffusion_language_models import (
+    from chapter5_modern_architectures.exercises.part8_diffusion_language_models import (
         solutions,
     )
 
@@ -290,8 +290,7 @@ def test_tiny_training_loop_learns_copy_pair_batch(
     TinyConditionalDiffusionLM = TinyConditionalDiffusionLM or solutions.TinyConditionalDiffusionLM
     copy_pair_dataset = copy_pair_dataset or solutions.copy_pair_dataset
     linear_mask_schedule = linear_mask_schedule or solutions.linear_mask_schedule
-    assert t.cuda.is_available(), "The section training exercise requires CUDA."
-    device = t.device("cuda")
+    device = t.device("cuda" if t.cuda.is_available() else "cpu")
     rows = copy_pair_dataset(device)[:32]
     schedule = linear_mask_schedule(
         4,
@@ -360,3 +359,45 @@ def test_conditional_diffusion_sample_preserves_prefix_and_records_steps(
     print(
         "All tests in `test_conditional_diffusion_sample_preserves_prefix_and_records_steps` passed!"
     )
+
+
+def test_patch_across_steps(
+    patch_across_steps: Callable,
+    conditional_diffusion_sample: Callable | None = None,
+    linear_mask_schedule: Callable | None = None,
+):
+    solutions = _solutions()
+    conditional_diffusion_sample = conditional_diffusion_sample or solutions.conditional_diffusion_sample
+    linear_mask_schedule = linear_mask_schedule or solutions.linear_mask_schedule
+    schedule = linear_mask_schedule(6, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
+    from .utils import HandBuiltCopier
+
+    model = HandBuiltCopier(schedule.num_steps).eval()
+    run_a = t.tensor([[1, 2, 1, 1, 2, 2], [3, 4, 3, 3, 4, 4]])
+    run_b = t.tensor([[7, 8, 7, 7, 8, 8], [5, 6, 5, 5, 6, 6]])
+    with t.inference_mode():
+        baseline, *_ = conditional_diffusion_sample(model, run_a, schedule)
+    t.testing.assert_close(baseline, run_a, msg="The hand-built copier should solve the copy grammar unpatched.")
+    # With this schedule the copier reveals position 2 at reverse step 5, position 3 at 3, position 4 at 1 and
+    # position 5 only at the final step 0. Patching a position's output at step s sets the final token exactly
+    # when the position is revealed at step s or earlier; before that, the patched guess is remasked.
+    reveal_step = {2: 5, 3: 3, 4: 1, 5: 0}
+    for position, revealed in reveal_step.items():
+        for step in range(schedule.num_steps):
+            follows_b = patch_across_steps(model, run_a, run_b, schedule, position=position, step=step)
+            assert follows_b.shape == (2,), "Return one boolean per example in the batch."
+            expected = step <= revealed
+            assert bool(follows_b.all()) == expected and bool(follows_b.any()) == expected, (
+                f"Patching position {position} at reverse step {step}: expected the final token to "
+                f"{'follow run B' if expected else 'stay with run A'}. Check that you patch the transformer call "
+                "for this reverse step (the sampler runs steps num_steps-1 down to 0) and only this position."
+            )
+    other = patch_across_steps(model, run_a, run_b, schedule, position=2, step=0, read_position=4)
+    assert not bool(other.any()), (
+        "Patching position 2 must not change the final token at position 4: overwrite only `position`."
+    )
+    assert not model.transformer._forward_hooks, "Remove your hook after sampling (use try/finally)."
+    with t.inference_mode():
+        after, *_ = conditional_diffusion_sample(model, run_a, schedule)
+    t.testing.assert_close(after, baseline, msg="Remove your hook: the model must behave as before afterwards.")
+    print("All tests in `test_patch_across_steps` passed!")

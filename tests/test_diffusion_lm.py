@@ -274,7 +274,7 @@ def test_diffusiongemma_readiness_accepts_external_vllm_proof(monkeypatch):
         diffusion_lm_module,
         "_external_vllm_probe_report",
         lambda: {
-            "path": "chapter5_modern_architectures/exercises/part5_diffusion_language_models/artifacts/diffusiongemma_vllm_probe.json",
+            "path": "chapter5_modern_architectures/exercises/part8_diffusion_language_models/artifacts/diffusiongemma_vllm_probe.json",
             "ready": True,
             "runtime_isolated": True,
             "model_matches_nvfp4_revision": True,
