@@ -150,6 +150,7 @@ The Bonus reads about 100 kB of the gated google/recurrentgemma-2b checkpoint, s
 # ! TAGS: []
 
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -173,6 +174,8 @@ import part7_griffin_xlstm_hyena.utils as utils
 
 MAIN = __name__ == "__main__"
 device = t.device("cuda" if t.cuda.is_available() else "cpu")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # with the next line, GPU training gives the same numbers on every run
+t.use_deterministic_algorithms(True, warn_only=True)
 # Parts 1 to 4 are float64 NumPy on the CPU, so small analytic comparisons are exact; Part 5 trains PyTorch models on `device`.
 
 # ! CELL TYPE: markdown
@@ -1441,7 +1444,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRACES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">     RG-LRU  sLSTM scalar  mLSTM addressed  Hyena filter  window-3 attention  \
+0  0.600000      1.000000         0.707107  8.414710e-01            1.000000   
+1  0.480000      0.500000         0.707107  7.220113e-01            0.500000   
+2  0.384000      0.333333         0.707107  5.318777e-01            0.333333   
+3  0.307200      0.250000         0.707107  2.766298e-01            0.000000   
+4  0.245760      0.200000         0.707107  3.062976e-17            0.000000   
+5  0.196608      0.166667         0.707107 -2.264853e-01            0.000000   
+6  0.157286      0.142857         0.707107 -3.565283e-01            0.000000   
+7  0.125829      0.125000         0.707107 -3.962482e-01            0.000000   
+8  0.100663      0.111111         0.707107 -3.780973e-01            0.000000   
+
+   wrong-channel control  hybrid raw  
+0                    0.0    3.200000  
+1                    0.0    1.625176  
+2                    0.0    1.291830  
+3                    0.0    0.698687  
+4                    0.0    0.558636  
+5                    0.0    0.446749  
+6                    0.0    0.357317  
+7                    0.0    0.285812  
+8                    0.0    0.228628  
+raw final RG/local 0.10066329600000001 0.0
+descriptive normalized trace MSE {'RG-LRU': 0.3411016735464561, 'sLSTM scalar': 0.5424256914700037, 'mLSTM addressed': 0.0, 'Hyena filter': 1.0564293929165267, 'window-3 attention': 0.7438271604938271}</pre>
 </details>
 '''
 
@@ -1596,7 +1621,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">trained 48 models in 735 s on cuda
+parameters: {'softmax': 85584, 'rglru': 94672, 'slstm': 93904, 'mlstm': 94424, 'hyena': 90128, 'hybrid': 90128, 'window': 85584, 'mlp': 52304}</pre>
 </details>
 '''
 
@@ -1631,7 +1657,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">MQAR: accuracy, mean over 3 seeds (seed range at the longest length)
+test length                               16      32      64     128     256
+softmax attention                      1.000   1.000   1.000   1.000   0.998   (0.997 to 0.998)
+RG-LRU (Griffin)                       0.561   0.358   0.230   0.171   0.118   (0.115 to 0.120)
+sLSTM                                  0.944   0.789   0.505   0.285   0.169   (0.166 to 0.176)
+mLSTM                                  1.000   0.999   0.988   0.881   0.517   (0.437 to 0.653)
+Hyena order 2                          0.256   0.185   0.145   0.104   0.076   (0.071 to 0.078)
+hybrid (RG-LRU + local attention)      0.574   0.360   0.234   0.164   0.116   (0.114 to 0.118)
+window-4 attention only                0.189   0.098   0.069   0.064   0.064   (0.063 to 0.064)
+no mixing (MLP only)                   0.056   0.062   0.061   0.064   0.062   (0.062 to 0.062)
+parity: accuracy, mean over 3 seeds (seed range at the longest length)
+test length                               16      32      64     128     256
+softmax attention                      0.569   0.532   0.516   0.515   0.507   (0.506 to 0.507)
+RG-LRU (Griffin)                       0.998   0.851   0.682   0.593   0.547   (0.538 to 0.553)
+sLSTM                                  0.813   0.662   0.585   0.540   0.521   (0.517 to 0.524)
+mLSTM                                  0.788   0.642   0.575   0.533   0.518   (0.515 to 0.526)
+Hyena order 2                          0.998   0.851   0.680   0.591   0.542   (0.535 to 0.548)
+hybrid (RG-LRU + local attention)      0.996   0.820   0.662   0.580   0.539   (0.535 to 0.541)
+window-4 attention only                0.560   0.533   0.518   0.512   0.504   (0.503 to 0.505)
+no mixing (MLP only)                   0.524   0.515   0.510   0.497   0.499   (0.499 to 0.499)</pre>
 </details>
 
 <details>
@@ -1689,7 +1734,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">   a=.8 raw  a=0.95 raw  a=0.95 fraction  wrong-channel control
+0  0.600000    0.312250         1.000000                    0.0
+1  0.480000    0.296637         0.950000                    0.0
+2  0.384000    0.281806         0.902500                    0.0
+3  0.307200    0.267715         0.857375                    0.0
+4  0.245760    0.254329         0.814506                    0.0
+5  0.196608    0.241613         0.773781                    0.0
+6  0.157286    0.229532         0.735092                    0.0
+7  0.125829    0.218056         0.698337                    0.0
+8  0.100663    0.207153         0.663420                    0.0
+raw value at lag 8, a = 0.8 and a = 0.95: 0.1007 0.2072</pre>
 </details>
 
 <details>
@@ -1721,7 +1776,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REVISE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">RG-LRU state at the last position, old write only / with a -1 revision: 0.1007 -0.4993
+window-3 attention at the last position: -0.3333</pre>
 </details>
 
 <details>
@@ -2022,7 +2078,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EXTRA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">rglru  recall at length 128, seeds 3 to 5: [0.179, 0.148, 0.173]  mean 0.167   (seeds 0 to 2: 0.171)
+mlstm  recall at length 128, seeds 3 to 5: [0.909, 0.878, 0.852]  mean 0.880   (seeds 0 to 2: 0.881)</pre>
 </details>
 
 <details>
@@ -2096,7 +2153,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: RG-LRU, a = 0.95, raw value at lag 8: 0.207
+Q2: sLSTM, 16 empty steps, fraction left: 0.0588
+Q3: recall at length 128, mean over 3 seeds: A 1.000, B 0.171, C 0.285, D 0.881, E 0.104, F 0.164
+Q4: hybrid, window 8, parity at length 256, seeds 0 to 2: [0.549, 0.532, 0.534]  mean 0.538
+Q5: Hyena, filter decay 0.5, most negative trace value: -0.0323 (decay 0.1: -0.396)
+The written key matches these runs.</pre>
 </details>
 
 <details>
@@ -2178,7 +2240,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RGEMMA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">RecurrentGemma-2B: 18 recurrent layers, 2560 channels each
+median horizon (tokens) by layer: {0: 5.6, 1: 4.6, 3: 6.9, 4: 5.8, 6: 7.6, 7: 6.8, 9: 5.8, 10: 6.3, 12: 6.7, 13: 6.5, 15: 7.1, 16: 6.6, 18: 7.8, 19: 7.8, 21: 9.6, 22: 9.0, 24: 7.0, 25: 6.1}
+share of channels with a horizon over 100 tokens: {0: 0.076, 1: 0.045, 3: 0.045, 4: 0.046, 6: 0.036, 7: 0.037, 9: 0.027, 10: 0.026, 12: 0.024, 13: 0.027, 15: 0.02, 16: 0.024, 18: 0.02, 19: 0.024, 21: 0.02, 22: 0.016, 24: 0.008, 25: 0.014}
+ours, median / longest: {'MQAR (trained here), layer 0': (86.4, 3403.8), 'MQAR (trained here), layer 1': (76.4, 3313.8), 'parity (trained here), layer 0': (81.6, 3819.7), 'parity (trained here), layer 1': (69.3, 3729.8)}</pre>
 </details>
 
 <details>
