@@ -1134,8 +1134,8 @@ chapters:
       exercise_dir: part3_atp_star
       page_file: 03_[8.3]_AtP_from_Scratch.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, and hunt down an MLP neuron that attribution patching misses.
-      streamlit_description_short: Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, and hunt down an MLP neuron that attribution patching misses
+      streamlit_description: Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, hunt down an MLP neuron that attribution patching misses, and bound what a verified search could still miss.
+      streamlit_description_short: Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, hunt down an MLP neuron that attribution patching misses, and bound what a verified search could still miss
     - id: 4_acdc_circuit_metrics
       number: '8.4'
       title: ACDC and Circuit Metrics
