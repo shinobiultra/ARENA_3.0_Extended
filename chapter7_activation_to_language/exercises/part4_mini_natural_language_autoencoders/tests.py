@@ -418,7 +418,7 @@ def test_train_verbaliser(train_verbaliser: Callable, ActivationVerbaliser: type
     t.manual_seed(0)
     av = ActivationVerbaliser(d_act=32)
     h = F.normalize(t.randn(len(_FAKE_FACTS), 32, dtype=next(av.parameters()).dtype), dim=-1)
-    losses = train_verbaliser(av, h, _FAKE_FACTS, n_steps=3, batch_size=256, lr=1e-2, seed=0)
+    losses = train_verbaliser(av, h, _FAKE_FACTS, n_steps=3, batch_size=256, lr=1e-3, seed=0)
     assert len(losses) == 3, f"Expected one loss per step (3), got {len(losses)}"
     assert all(isinstance(loss, float) for loss in losses), "Return the losses as Python floats (`loss.item()`)"
     low, high = _FIRST_LOSS_RANGE
@@ -427,7 +427,7 @@ def test_train_verbaliser(train_verbaliser: Callable, ActivationVerbaliser: type
         f"{losses[0]:.2f}. Above 17 usually means the padding slots after the first EOS aren't masked out; a small value "
         "usually means the loss is averaged over slots instead of summed."
     )
-    assert losses[-1] < losses[0] - 0.5, f"Three steps should lower the loss, got {[round(x, 2) for x in losses]}"
+    assert losses[-1] < losses[0] - 2.0, f"Three steps should lower the loss, got {[round(x, 2) for x in losses]}"
     print("All tests in `test_train_verbaliser` passed!")
 
 
@@ -436,7 +436,7 @@ def test_train_reconstructor(train_reconstructor: Callable, ActivationReconstruc
     t.manual_seed(0)
     av = ActivationVerbaliser(d_act=d_model).to(device)
     ar = ActivationReconstructor(d_features=d_model, d_act=d_model).to(device)
-    optimizer = t.optim.Adam(ar.parameters(), lr=1e-2)
+    optimizer = t.optim.Adam(ar.parameters(), lr=1e-3)
     h = F.normalize(t.randn(64, d_model, dtype=next(ar.parameters()).dtype), dim=-1).to(device)
     sample_descriptions = train_reconstructor.__globals__["sample_descriptions"]
     text_features = train_reconstructor.__globals__["text_features"]
@@ -470,7 +470,7 @@ def test_train_nla(train_nla: Callable, ActivationVerbaliser: type, ActivationRe
         t.manual_seed(seed)
         av = ActivationVerbaliser(d_act=d_model).to(device)
         ar = ActivationReconstructor(d_features=d_model, d_act=d_model).to(device)
-        return av, ar, t.optim.Adam(ar.parameters(), lr=1e-2)
+        return av, ar, t.optim.Adam(ar.parameters(), lr=1e-3)
 
     @t.no_grad()
     def mean_error(av, ar, h) -> float:
@@ -483,7 +483,7 @@ def test_train_nla(train_nla: Callable, ActivationVerbaliser: type, ActivationRe
     av_ref = copy.deepcopy(av).requires_grad_(False)
     av_before, ar_before, ref_before = _params(av), _params(ar), _params(av_ref)
     error_before = mean_error(av, ar, h)
-    history = train_nla(av, ar, ar_opt, h, n_steps=3, batch_size=8, group_size=4, beta=0.05, av_ref=av_ref, lr_av=1e-2,
+    history = train_nla(av, ar, ar_opt, h, n_steps=3, batch_size=8, group_size=4, beta=0.05, av_ref=av_ref, lr_av=1e-3,
                         eval_every=50, seed=0)
     steps = [entry["step"] for entry in history]
     assert steps == [0, 3], f"With eval_every=50 and n_steps=3, the history should have entries at steps [0, 3], got {steps}"
