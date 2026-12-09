@@ -142,11 +142,11 @@ def test_sender_restricted_input(setup):
     with pytest.raises(AssertionError):
         tests.test_sender_restricted_input(inverted, *args)
 
-    def forgets_bias(model, tokens, senders, generator):
-        return solutions.sender_restricted_input(model, tokens, senders, generator) - model.b_O[0]
+    def resamples_when_unrestricted(model, tokens, senders, generator):
+        return solutions.sender_restricted_input(model, tokens, senders or [], generator)
 
     with pytest.raises(AssertionError):
-        tests.test_sender_restricted_input(forgets_bias, *args)
+        tests.test_sender_restricted_input(resamples_when_unrestricted, *args)
 
 
 def test_scrubbed_loss(setup):

@@ -161,6 +161,7 @@ def test_claimed_input(claimed_input: Callable, sender_restricted_input: Callabl
     t.testing.assert_close(ours, ref, atol=1e-3, rtol=1e-4, msg="With offsets=None the claim should behave as in 2️⃣")
     shifted = claimed_input(model, tokens, claim_cls(offsets=[0]), g)
     assert shifted.shape == real.shape, f"Expected shape {tuple(real.shape)}, got {tuple(shifted.shape)}"
+    assert not t.allclose(shifted, real, atol=1e-4), "A claim that the input depends only on token j should change it: the other positions are resampled"
     # the embedding at position j is a function of token j only, so under offsets=[0] it should be the real embedding there
     only_embed = claimed_input(model, tokens, claim_cls(senders=["embed"], offsets=[0]), g)
     plain = claimed_input(model, tokens, claim_cls(senders=["embed"], offsets=[0]), t.Generator().manual_seed(9))
