@@ -400,8 +400,8 @@ chapters:
       exercise_dir: part8_diffusion_language_models
       page_file: 08_[5.8]_Discrete_Diffusion_Language_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-11.png
-      streamlit_description: Implement discrete text diffusion, autoregressive baselines and samplers; inspect the complete retained TinyStories study, development-selected checkpoints, shuffled supervision controls and weak-generation results.
-      streamlit_description_short: Implement discrete text diffusion, autoregressive baselines and samplers; inspect the complete retained TinyStories study, development-selected checkpoints, shuffled supervision controls and weak-generation results
+      streamlit_description: Build masked text diffusion and its samplers, find by patching when a denoiser decides each token, and train matched diffusion and autoregressive models with shuffled-supervision controls.
+      streamlit_description_short: Build masked text diffusion and its samplers, find by patching when a denoiser decides each token, and train matched diffusion and autoregressive models with shuffled-supervision controls
     - id: 9_specialist_models
       number: '5.9'
       title: Embedding, Function-Calling and Specialist Models
