@@ -128,3 +128,76 @@ def test_logit_benches_solution_passes_and_wrong_metric_fails():
         tests.test_logit_benches(benches, aucs, sigmas, solutions.benchmark, aucs)
     with pytest.raises(AssertionError):  # wrong: AUC table not read off the benchmarks
         tests.test_logit_benches(logit_benches, {n: [0.5] * len(sigmas) for n in logit_aucs}, sigmas, solutions.benchmark, aucs)
+
+
+def _mlp_model():
+    return solutions.make_empty_mlp_model().cpu()
+
+
+def test_numerical_mlp_solution_passes():
+    tests.test_numerical_mlp(solutions.compile_numerical_mlp, _mlp_model, solutions.SUBSPACES)
+
+
+def mlp_inverse_table(model, layer, in_space, out_space, table, amplitude=1.0):
+    """Wrong: writes the inverse permutation."""
+    solutions.compile_numerical_mlp(model, layer, in_space, out_space, table.argsort(), amplitude)
+
+
+def mlp_ignores_amplitude(model, layer, in_space, out_space, table, amplitude=1.0):
+    solutions.compile_numerical_mlp(model, layer, in_space, out_space, table, 1.0)
+
+
+def mlp_reads_everything(model, layer, in_space, out_space, table, amplitude=1.0):
+    """Wrong: neuron v also reads the same index of the `tok` block, so other blocks leak in."""
+    solutions.compile_numerical_mlp(model, layer, in_space, out_space, table, amplitude)
+    with t.no_grad():
+        model.blocks[layer].mlp.W_in[solutions.SUBSPACES["tok"], : len(table)] = t.eye(len(table))
+
+
+@pytest.mark.parametrize("wrong", [mlp_inverse_table, mlp_ignores_amplitude, mlp_reads_everything])
+def test_numerical_mlp_wrong_variants_fail(wrong):
+    with pytest.raises(AssertionError):
+        tests.test_numerical_mlp(wrong, _mlp_model, solutions.SUBSPACES)
+
+
+def test_compile_program_solution_passes():
+    tests.test_compile_program(
+        solutions.compile_program, lambda: solutions.make_empty_model().cpu(), solutions.INDUCTION_PROGRAM,
+        lambda: solutions.compile_induction().cpu(),
+    )
+
+
+def program_without_unembed_scale(model, program):
+    solutions.compile_program(model, program)
+    with t.no_grad():
+        model.unembed.W_U[solutions.SUBSPACES["out"], :] = t.eye(solutions.VOCAB)
+
+
+def program_skips_last_op(model, program):
+    solutions.compile_program(model, program[:-1])
+
+
+@pytest.mark.parametrize("wrong", [program_without_unembed_scale, program_skips_last_op])
+def test_compile_program_wrong_variants_fail(wrong):
+    with pytest.raises(AssertionError):
+        tests.test_compile_program(
+            wrong, lambda: solutions.make_empty_model().cpu(), solutions.INDUCTION_PROGRAM,
+            lambda: solutions.compile_induction().cpu(),
+        )
+
+
+def test_lookup_program_is_exact_at_zero_noise():
+    model = solutions.make_empty_mlp_model()
+    solutions.compile_program(model, solutions.LOOKUP_PROGRAM)
+    with t.no_grad():
+        pred = model(solutions.clean).argmax(-1)[:, 1:]
+    target = solutions.LOOKUP_TABLE.to(solutions.device)[solutions.clean[:, :-1]]
+    assert (pred == target).all()
+
+
+def test_induction_program_compiles_to_perfect_accuracy_at_zero_noise():
+    model = solutions.make_empty_model()
+    solutions.compile_program(model, solutions.INDUCTION_PROGRAM)
+    with t.no_grad():
+        pred = model(solutions.clean)[:, solutions.POS].argmax(-1)
+    assert (pred == solutions.clean[:, solutions.POS.start + 1 : solutions.POS.stop + 1]).all()

@@ -169,3 +169,37 @@ def test_logit_benches(logit_benches: dict, logit_aucs: dict, sigmas: list, benc
     )
     assert abs(logit_aucs["exact patching"][1] - logprob_aucs["exact patching"][1]) < 0.05, "Exact patching should not depend on the metric here"
     print("All tests in `test_logit_benches` passed!")
+
+
+def test_numerical_mlp(compile_numerical_mlp: Callable, make_model: Callable, subspaces: dict):
+    model = make_model()
+    prev, out = subspaces["prev"], subspaces["out"]
+    n = prev.stop - prev.start
+    table = t.randperm(n, generator=t.Generator().manual_seed(3))
+    compile_numerical_mlp(model, 0, prev, out, table, amplitude=2.0)
+    mlp = model.blocks[0].mlp
+    for value in range(n):
+        resid = t.zeros(1, 1, model.cfg.d_model)
+        resid[0, 0, prev.start + value] = 1.0
+        written = mlp(resid)[0, 0]
+        expected = t.zeros(model.cfg.d_model)
+        expected[out.start + table[value]] = 2.0
+        t.testing.assert_close(written, expected, atol=1e-5, rtol=1e-5,
+                               msg=f"Input value {value} should write amplitude (2.0) at out[table[{value}]] = out[{table[value].item()}] and nothing else")
+    other = t.zeros(1, 1, model.cfg.d_model)
+    other[0, 0, subspaces["tok"].start + 3] = 1.0
+    assert mlp(other).abs().max() < 1e-6, "The MLP should only read the in_space block"
+    assert mlp.b_in.abs().sum() == 0 and mlp.b_out.abs().sum() == 0, "Biases should stay zero"
+    print("All tests in `test_numerical_mlp` passed!")
+
+
+def test_compile_program(compile_program: Callable, make_model: Callable, program: list, reference: Callable):
+    model = make_model()
+    compile_program(model, program)
+    expected = reference()
+    for (name, actual), (_, wanted) in zip(model.named_parameters(), expected.named_parameters()):
+        assert actual.shape == wanted.shape, f"{name}: wrong shape"
+        t.testing.assert_close(actual.cpu(), wanted.cpu(), atol=1e-5, rtol=1e-5,
+                               msg=f"`{name}` differs from the hand-compiled model: compile_program should write the embeddings, "
+                                   "the unembedding (scaled by 10) and every operation in the program")
+    print("All tests in `test_compile_program` passed!")

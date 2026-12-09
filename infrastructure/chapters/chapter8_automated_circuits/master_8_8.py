@@ -574,6 +574,191 @@ edges matter. AUC now asks whether a method recovers the planted structure; it d
 # ! TAGS: []
 
 r'''
+## A second program: lookup in an MLP
+
+Induction is one shape of circuit: attention heads only. Real circuits also use MLPs, so a benchmark tuned to one attention-only program might say little about the rest. So we add a
+second primitive, **`numerical_mlp`**: an MLP that computes an arbitrary function of a categorical variable, as a lookup table. Its hidden layer has one ReLU neuron per input value.
+Neuron $v$ reads the one-hot input $e_v$ and fires only for that value, and writes $e_{\text{table}[v]}$ into the output block.
+
+The second program is "look up the previous token": a previous-token head writes each token's predecessor into `prev`, and an MLP maps it through a fixed permutation `table` into
+`out`. The model predicts `table[previous token]`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compile a `numerical_mlp`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `compile_numerical_mlp(model, layer, in_space, out_space, table, amplitude)`, which writes the MLP of one layer so that a residual stream whose `in_space` block is the
+one-hot vector $e_v$ gets `amplitude` $\cdot\, e_{\text{table}[v]}$ added to its `out_space` block, and nothing else. `table` is an integer tensor with one entry per input value.
+
+**Make a prediction first:** which has to hold for the hidden layer to be an exact lookup: that the hidden width is at least the number of input values, or that the inputs are one-hot?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def compile_numerical_mlp(
+    model: HookedTransformer,
+    layer: int,
+    in_space: slice,
+    out_space: slice,
+    table: Tensor,
+    amplitude: float = 1.0,
+) -> None:
+    """Writes the MLP of `layer` so that one-hot value v in in_space produces amplitude * one-hot table[v] in out_space."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mlp = model.blocks[layer].mlp
+    n = len(table)
+    with t.no_grad():
+        mlp.W_in[in_space, :n] = t.eye(n, device=mlp.W_in.device)
+        mlp.W_out[t.arange(n), out_space.start + table.to(mlp.W_out.device)] = amplitude
+    # END SOLUTION
+
+
+def make_empty_mlp_model() -> HookedTransformer:
+    """One layer with one attention head and a ReLU MLP of width VOCAB, all weights zero."""
+    return utils.empty_attn_only_model(1, 1, D_MODEL, D_HEAD, VOCAB, SEQ, device, d_mlp=VOCAB)
+
+
+# HIDE
+if MAIN:
+    tests.test_numerical_mlp(compile_numerical_mlp, lambda: make_empty_mlp_model().cpu(), SUBSPACES)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Hidden neuron $v$ should read input value $v$: set `W_in[in_space, :n]` to the identity (neuron $v$ is column $v$). Because the input is one-hot and non-negative, the ReLU leaves
+exactly one neuron active. Neuron $v$'s output row `W_out[v]` should then have a single entry, `amplitude`, at `out_space.start + table[v]`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compile a whole program
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+A program is a list of operations plus the model's embeddings. Implement `compile_program(model, program)`, which does everything `compile_induction` did by hand:
+
+- write the embeddings: the token one-hot into `tok`, the position one-hot into `pos`, and the unembedding that reads `out` (scaled by 10);
+- for each operation, dispatch on its `"kind"`: `"attn"` calls `compile_select_aggregate` and `"mlp"` calls `compile_numerical_mlp`, with the operation's other keys as arguments.
+
+The test compiles the induction program with your function, and checks that every weight matches `compile_induction`'s.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+previous_position = t.diag(t.ones(SEQ - 1), diagonal=-1)
+tok_, pos_, prev_, out_, junk_ = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
+
+INDUCTION_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 1, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 2, "query": pos_, "key": pos_, "predicate": t.zeros(SEQ, SEQ), "value": tok_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 0, "query": tok_, "key": prev_, "predicate": t.eye(VOCAB), "value": tok_, "out": out_},
+    {"kind": "attn", "layer": 1, "head": 1, "query": junk_, "key": junk_, "predicate": t.eye(VOCAB), "value": junk_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 2, "query": pos_, "key": pos_, "predicate": t.eye(SEQ), "value": tok_, "out": junk_},
+]
+
+LOOKUP_TABLE = t.randperm(VOCAB, generator=t.Generator().manual_seed(1))
+LOOKUP_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "mlp", "layer": 0, "inp": prev_, "out": out_, "table": LOOKUP_TABLE},
+]
+
+
+def compile_program(model: HookedTransformer, program: list[dict]) -> None:
+    """Writes the embeddings, the unembedding and every operation of `program` into the (all-zero) model."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    with t.no_grad():
+        model.embed.W_E[:, tok_] = t.eye(VOCAB, device=device)
+        model.pos_embed.W_pos[:, pos_] = t.eye(SEQ, device=device)
+        model.unembed.W_U[out_, :] = 10 * t.eye(VOCAB, device=device)
+    for op in program:
+        if op["kind"] == "attn":
+            compile_select_aggregate(model, op["layer"], op["head"], op["query"], op["key"], op["predicate"], op["value"], op["out"])
+        else:
+            compile_numerical_mlp(model, op["layer"], op["inp"], op["out"], op["table"])
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_compile_program(compile_program, lambda: make_empty_model().cpu(), INDUCTION_PROGRAM, lambda: compile_induction().cpu())
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Copy the three embedding writes from `compile_induction` (`embed.W_E[:, tok]`, `pos_embed.W_pos[:, pos]` and `unembed.W_U[out, :]`, the last scaled by 10). Then loop over `program`:
+an `"attn"` operation has the keys `layer`, `head`, `query`, `key`, `predicate`, `value` and `out`, which are exactly the arguments of `compile_select_aggregate`; an `"mlp"`
+operation has `layer`, `inp`, `out` and `table`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now compile the lookup program and check that it solves its task, at no noise: for every position after BOS, the predicted token should be `table[previous token]`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+lookup_model = make_empty_mlp_model()
+compile_program(lookup_model, LOOKUP_PROGRAM)
+with t.no_grad():
+    lookup_pred = lookup_model(clean).argmax(-1)[:, 1:]
+lookup_target = LOOKUP_TABLE.to(device)[clean[:, :-1]]  # for positions 1, ..., 16: table[token one step back]
+lookup_accuracy = (lookup_pred == lookup_target).float().mean().item()
+print(f"lookup program: {lookup_accuracy:.1%} of positions predict table[previous token]")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 1️⃣
 
 - RASP maps a program onto a transformer: variables live in orthogonal blocks of the residual stream, and `select`/`aggregate` is an attention head whose QK circuit implements the predicate and whose OV circuit copies values.
@@ -1186,6 +1371,10 @@ for i, sigma in enumerate(SIGMAS):
 eap_gt = logit_benches[0.03]["scores"]["EAP"]
 print("\nEAP (logit metric, sigma = 0.03) on the ground-truth edges:",
       {f"{s}->{r}": round(eap_gt[graph.index(s, r)].item(), 3) for s, r in GROUND_TRUTH_EDGES})
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 # HIDE
 if MAIN:

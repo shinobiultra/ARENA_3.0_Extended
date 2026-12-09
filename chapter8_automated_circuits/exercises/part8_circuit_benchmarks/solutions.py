@@ -171,6 +171,80 @@ with t.no_grad():
 
 # %%
 
+def compile_numerical_mlp(
+    model: HookedTransformer,
+    layer: int,
+    in_space: slice,
+    out_space: slice,
+    table: Tensor,
+    amplitude: float = 1.0,
+) -> None:
+    """Writes the MLP of `layer` so that one-hot value v in in_space produces amplitude * one-hot table[v] in out_space."""
+    mlp = model.blocks[layer].mlp
+    n = len(table)
+    with t.no_grad():
+        mlp.W_in[in_space, :n] = t.eye(n, device=mlp.W_in.device)
+        mlp.W_out[t.arange(n), out_space.start + table.to(mlp.W_out.device)] = amplitude
+
+
+def make_empty_mlp_model() -> HookedTransformer:
+    """One layer with one attention head and a ReLU MLP of width VOCAB, all weights zero."""
+    return utils.empty_attn_only_model(1, 1, D_MODEL, D_HEAD, VOCAB, SEQ, device, d_mlp=VOCAB)
+
+
+if MAIN:
+    tests.test_numerical_mlp(compile_numerical_mlp, lambda: make_empty_mlp_model().cpu(), SUBSPACES)
+
+# %%
+
+previous_position = t.diag(t.ones(SEQ - 1), diagonal=-1)
+tok_, pos_, prev_, out_, junk_ = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
+
+INDUCTION_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 1, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 2, "query": pos_, "key": pos_, "predicate": t.zeros(SEQ, SEQ), "value": tok_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 0, "query": tok_, "key": prev_, "predicate": t.eye(VOCAB), "value": tok_, "out": out_},
+    {"kind": "attn", "layer": 1, "head": 1, "query": junk_, "key": junk_, "predicate": t.eye(VOCAB), "value": junk_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 2, "query": pos_, "key": pos_, "predicate": t.eye(SEQ), "value": tok_, "out": junk_},
+]
+
+LOOKUP_TABLE = t.randperm(VOCAB, generator=t.Generator().manual_seed(1))
+LOOKUP_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "mlp", "layer": 0, "inp": prev_, "out": out_, "table": LOOKUP_TABLE},
+]
+
+
+def compile_program(model: HookedTransformer, program: list[dict]) -> None:
+    """Writes the embeddings, the unembedding and every operation of `program` into the (all-zero) model."""
+    with t.no_grad():
+        model.embed.W_E[:, tok_] = t.eye(VOCAB, device=device)
+        model.pos_embed.W_pos[:, pos_] = t.eye(SEQ, device=device)
+        model.unembed.W_U[out_, :] = 10 * t.eye(VOCAB, device=device)
+    for op in program:
+        if op["kind"] == "attn":
+            compile_select_aggregate(model, op["layer"], op["head"], op["query"], op["key"], op["predicate"], op["value"], op["out"])
+        else:
+            compile_numerical_mlp(model, op["layer"], op["inp"], op["out"], op["table"])
+
+
+if MAIN:
+    tests.test_compile_program(compile_program, lambda: make_empty_model().cpu(), INDUCTION_PROGRAM, lambda: compile_induction().cpu())
+
+# %%
+
+if MAIN:
+    lookup_model = make_empty_mlp_model()
+    compile_program(lookup_model, LOOKUP_PROGRAM)
+    with t.no_grad():
+        lookup_pred = lookup_model(clean).argmax(-1)[:, 1:]
+    lookup_target = LOOKUP_TABLE.to(device)[clean[:, :-1]]  # for positions 1, ..., 16: table[token one step back]
+    lookup_accuracy = (lookup_pred == lookup_target).float().mean().item()
+    print(f"lookup program: {lookup_accuracy:.1%} of positions predict table[previous token]")
+
+# %%
+
 def patching_scores(graph: utils.EdgeGraph, tokens: Tensor, corrupt_out: Tensor, metric: Callable[[Tensor], Tensor]) -> Tensor:
     """m(all edges) - m(all edges except (u, v)), for every valid edge."""
     scores = t.zeros(graph.edge_mask.shape)
@@ -367,6 +441,11 @@ if MAIN:
     eap_gt = logit_benches[0.03]["scores"]["EAP"]
     print("\nEAP (logit metric, sigma = 0.03) on the ground-truth edges:",
           {f"{s}->{r}": round(eap_gt[graph.index(s, r)].item(), 3) for s, r in GROUND_TRUTH_EDGES})
+
+# %%
+
+if MAIN:
+    tests.test_logit_benches(logit_benches, logit_aucs, SIGMAS, benchmark, aucs)
 
 # %%
 

@@ -11,11 +11,14 @@ from torch import Tensor
 from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
-def empty_attn_only_model(n_layers: int, n_heads: int, d_model: int, d_head: int, d_vocab: int, n_ctx: int, device) -> HookedTransformer:
-    """An attention-only transformer with no layernorm and every weight set to zero, ready to have a program written in."""
+def empty_attn_only_model(n_layers: int, n_heads: int, d_model: int, d_head: int, d_vocab: int, n_ctx: int, device,
+                           d_mlp: int | None = None) -> HookedTransformer:
+    """A transformer with no layernorm and every weight set to zero, ready to have a program written in.
+
+    Attention-only unless `d_mlp` is given, in which case every layer also has a ReLU MLP of that width."""
     cfg = HookedTransformerConfig(
         n_layers=n_layers, d_model=d_model, d_head=d_head, n_heads=n_heads, d_vocab=d_vocab, n_ctx=n_ctx,
-        attn_only=True, normalization_type=None, positional_embedding_type="standard", act_fn="relu", seed=0,
+        attn_only=d_mlp is None, d_mlp=d_mlp, normalization_type=None, positional_embedding_type="standard", act_fn="relu", seed=0,
     )
     model = HookedTransformer(cfg).to(device)
     model.requires_grad_(False)
