@@ -1024,11 +1024,11 @@ my_reasons = {  # one sentence each: which result from this section are you rely
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=2),
-        "Q5": Interval("a", points=3),
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("d", points=2),
+        "Q5": Interval("d", points=3),
     }
 )
 quiz.score(my_answers)
@@ -1036,11 +1036,11 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES_Q1 = [0.2, 0.4, 0.6, 0.8]
-    EDGES_Q2 = [0.2, 0.4, 0.6, 0.8]
-    EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
-    EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
-    EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+    EDGES_Q1 = [0.01, 0.03, 0.06, 0.2]
+    EDGES_Q2 = [0.1, 0.3, 0.5, 0.8]
+    EDGES_Q3 = [0.2, 0.5, 0.65, 0.8]
+    EDGES_Q4 = [0.1, 0.25, 0.4, 0.6]
+    EDGES_Q5 = [0.5, 0.75, 0.9, 0.95]
     
     
     def interval(value: float, edges: list[float]) -> str:
@@ -1076,7 +1076,7 @@ if MAIN:
     print(f"Q3: city accuracy after 400 steps {q3:.3f} (800 steps: {q3_full:.3f}; final loss over the last 50 steps {np.mean(losses_400[-50:]):.3f})")
     print(f"Q4: layer-8 animal accuracy {q4:.3f}")
     print(f"Q5: held-out animals at their own token, held-out phrasings {q5:.3f}")
-    if False:  # TEMP (the keys come from the GPU run: the CPU run trains for fewer steps
+    if device.type != "cpu":  # the keys come from the GPU run: the CPU run trains for fewer steps
         for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
             assert interval(value, edges) == quiz.questions[name].key, name
         print("The written key matches these runs.")
@@ -1128,7 +1128,9 @@ def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -
     for block in model.blocks:
         for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
             for name in names:
-                parametrize.register_parametrization(module, name, LoRA(getattr(module, name).shape, rank, alpha / rank))
+                weight = getattr(module, name)
+                adapter = LoRA(weight.shape, rank, alpha / rank).to(weight.device)
+                parametrize.register_parametrization(module, name, adapter)
     for module in model.modules():
         if isinstance(module, LoRA):
             module.requires_grad_(True)
@@ -1158,5 +1160,7 @@ if MAIN:
             lora_rows[(name, split)] = evaluate_oracle(model_, last[data], datasets[data], center, questions=qs)
     display(pd.DataFrame(lora_rows).T.round(3))
     del oracle_lora
+    if device.type == "cuda":
+        print(f"Peak GPU memory allocated in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
 
 # %%
