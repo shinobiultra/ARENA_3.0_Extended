@@ -1166,8 +1166,8 @@ chapters:
       exercise_dir: part7_attribution_graphs
       page_file: 07_[8.7]_Circuit_Tracing_with_Attribution_Graphs.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement exact edge ablations, edge-gate IG and path interventions; compare the graph and heatmaps with random and reversed controls. Preserve the complete planted-DAG study. Released-transcoder circuit tracing, error nodes and supernodes remain unfinished.
-      streamlit_description_short: Implement exact edge ablations, edge-gate IG and path interventions; compare the graph and heatmaps with random and reversed controls
+      streamlit_description: Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see.
+      streamlit_description_short: Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see
     - id: 8_circuit_benchmarks
       number: '8.8'
       title: Benchmarking Circuit Discovery on Compiled Transformers

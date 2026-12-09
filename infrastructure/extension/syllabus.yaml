@@ -386,10 +386,10 @@ chapters:
       - number: "8.7"
         title: Circuit Tracing with Attribution Graphs
         dir: part7_attribution_graphs
-        description: "Implement exact edge ablations, edge-gate IG and path interventions; compare the graph and heatmaps with random and reversed controls. Preserve the complete planted-DAG study. Released-transcoder circuit tracing, error nodes and supernodes remain unfinished."
-        sources: [chapter8_automated_circuits/exercises/part4_circuit_tracing_attribution_graphs, arena_ext/circuit_tracing.py]
+        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see."
+        sources: []
         requirements: [circuits.attribution_graphs, circuits.transcoder_attribution_graphs, ui.circuit_tracer_frontend]
-        prerequisites: ["6.4"]
+        prerequisites: ["1.4.2", "6.4", "8.2"]
         brief: >
           Replacement models with (cross-layer) transcoders, local replacement with frozen attention and error nodes,
           attribution graphs, pruning, supernode grouping and intervention validation (Ameisen et al. 2025, circuit-tracer).
