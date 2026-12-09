@@ -16,6 +16,7 @@ metadata = [
     {'title': 'Attention Saturation and the QK Fix', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Cancellation and GradDrop', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'AtP at Scale: Neurons and Verification', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'

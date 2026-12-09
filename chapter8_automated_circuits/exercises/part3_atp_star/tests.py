@@ -249,3 +249,49 @@ def test_bisect_group(bisect_group: Callable):
     found, n_calls = bisect_group(small, effect_fn, threshold=0.1)
     assert found == [] and n_calls == 1, f"A group whose effect is below threshold shouldn't be split (got {found}, {n_calls} calls)"
     print("All tests in `test_bisect_group` passed!")
+
+
+def test_per_prompt_summary(per_prompt_summary: Callable):
+    per_exact = t.tensor([-1.0, -0.5, -0.2, 0.3])
+    per_atp = t.tensor([-0.6, -0.1, 0.2, 0.7])  # tracks per_exact with an offset of +0.4
+    summary = per_prompt_summary(per_exact, per_atp)
+    assert set(summary) == {"corr", "frac_negative", "mean_exact", "mean_atp", "mean_abs_atp"}, f"Unexpected keys {set(summary)}"
+    assert abs(summary["corr"] - 1.0) < 1e-5, f"corr should be 1 for a shifted copy, got {summary['corr']}"
+    assert abs(summary["frac_negative"] - 0.75) < 1e-6, "frac_negative is the share of prompts with a negative exact effect"
+    assert abs(summary["mean_exact"] - (-0.35)) < 1e-6
+    assert abs(summary["mean_atp"] - 0.05) < 1e-6
+    assert abs(summary["mean_abs_atp"] - 0.4) < 1e-6, "mean_abs_atp takes the absolute value before averaging"
+    print("All tests in `test_per_prompt_summary` passed!")
+
+
+def test_per_prompt_neuron_effects(per_prompt_neuron_effects: Callable, model: HookedTransformer, task):
+    task = _small_task(task, 4)
+    layer, idx = 1, 79
+    effects = per_prompt_neuron_effects(model, task, layer, idx)
+    assert effects.shape == (len(task),), f"Expected one effect per prompt, shape ({len(task)},), got {tuple(effects.shape)}"
+    name = f"blocks.{layer}.mlp.hook_post"
+    with t.no_grad():
+        corrupt = model.run_with_cache(task.corrupt_tokens, names_filter=name)[1][name][:, :, idx]
+        clean = task.metric(model(task.clean_tokens), task.answers)
+        for i in range(len(task)):
+
+            def patch(act, hook, i=i):
+                act[i, :, idx] = corrupt[i]
+                return act
+
+            single = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=[(name, patch)]), task.answers)
+            t.testing.assert_close(
+                effects[i].cpu(), (single - clean)[i].cpu(), atol=1e-4, rtol=1e-4,
+                msg=lambda m: f"Prompt {i}: the effect should patch every position of that prompt. {m}",
+            )
+    print("All tests in `test_per_prompt_neuron_effects` passed!")
+
+
+def test_subset_sampling_bound(subset_sampling_bound: Callable):
+    # 3 groups of 5 out of 10 neurons; a hidden neuron with effect -0.43 sits in the second group
+    bound, coverage = subset_sampling_bound(t.tensor([0.05, -0.43, 0.1]), n_unverified=10, k=5)
+    assert abs(bound - 0.43) < 1e-6, f"bound is the largest |group effect|, got {bound}"
+    assert abs(coverage - 0.875) < 1e-6, f"coverage is 1 - (1 - k/n)^m = 1 - 0.5^3 = 0.875, got {coverage}"
+    bound, coverage = subset_sampling_bound(t.tensor([0.2]), n_unverified=100, k=1)
+    assert abs(coverage - 0.01) < 1e-9, f"one group of 1 out of 100 covers a given neuron with probability 0.01, got {coverage}"
+    print("All tests in `test_subset_sampling_bound` passed!")

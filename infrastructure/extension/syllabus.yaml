@@ -340,14 +340,14 @@ chapters:
       - number: "8.3"
         title: AtP* from Scratch
         dir: part3_atp_star
-        sources: [chapter8_automated_circuits/exercises/part6_atp_star]
+        sources: [chapter8_automated_circuits/exercises/part3_atp_star]
         requirements: [circuits.atp_star]
         prerequisites: ["8.2", "8.1"]
         brief: >
           AtP* (Kramar et al. 2024): QK fix for attention saturation, GradDrop for cancellation, and diagnostics for false
           negatives; show cases where vanilla AtP misses components that AtP* recovers, verified by exact patching.
         status: written
-        description: "Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, and hunt down an MLP neuron that attribution patching misses."
+        description: "Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, hunt down an MLP neuron that attribution patching misses, and bound what a verified search could still miss."
       - number: "8.4"
         title: ACDC and Circuit Metrics
         dir: part4_acdc_circuit_metrics
