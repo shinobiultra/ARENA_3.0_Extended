@@ -1,7 +1,7 @@
 """Plumbing for [6.4] Transcoders and Attribution Graphs: loading released transcoders, evaluation, plots.
 
-The methods the lesson teaches (the transcoder, its loss, the loss-recovered splice, virtual weights) are the learner's own
-code in the notebook. Everything here is bookkeeping around them.
+The methods the lesson teaches (the transcoder, its loss, the loss-recovered splice, virtual weights) are the learner's
+own code in the notebook. Everything here is bookkeeping around them.
 """
 
 from __future__ import annotations
@@ -44,7 +44,9 @@ def load_released_transcoder(layer: int, repo: str, revision: str, device: str =
 
 
 @t.no_grad()
-def evaluate_dictionary(model, layer, dictionary, kind, eval_tokens, eval_data, mean_output, splice, chunk: int = 4096) -> dict:
+def evaluate_dictionary(
+    model, layer, dictionary, kind, eval_tokens, eval_data, mean_output, splice, chunk: int = 4096
+) -> dict:
     """L0, variance unexplained, dead features and loss recovered of one dictionary on held-out text."""
     reads = eval_data.y if kind == "sae" else eval_data.x
     unexplained, active, ever_active = 0.0, 0.0, None
@@ -55,7 +57,9 @@ def evaluate_dictionary(model, layer, dictionary, kind, eval_tokens, eval_data, 
         seen = (step.acts > 0).any(dim=0)
         ever_active = seen if ever_active is None else ever_active | seen
     total = (eval_data.y - eval_data.y.mean(dim=0)).pow(2).sum().item()
-    spliced = splice(model, layer, dictionary, eval_tokens, reads="output" if kind == "sae" else "input", ablate_to=mean_output)
+    spliced = splice(
+        model, layer, dictionary, eval_tokens, reads="output" if kind == "sae" else "input", ablate_to=mean_output
+    )
     return {
         "L0": active / reads.shape[0],
         "variance unexplained": unexplained / total,
@@ -83,22 +87,51 @@ def plot_loss_recovered(results: Mapping[tuple[str, int], dict], released: dict)
     for kind in ("sae", "transcoder", "skip"):
         points = sorted((row for (name, _), row in results.items() if name == kind), key=lambda row: row["L0"])
         l0 = [row["L0"] for row in points]
-        ax_loss.plot(l0, [100 * row["loss recovered"] for row in points], "o-", color=COLORS[kind], label=LABELS[kind], lw=2)
-        ax_var.plot(l0, [row["variance unexplained"] for row in points], "o-", color=COLORS[kind], label=LABELS[kind], lw=2)
-    ax_loss.scatter([released["L0"]], [100 * released["loss recovered"]], marker="*", s=220, facecolor="none", edgecolor="black", label="released transcoder (24,576 features)", zorder=5)
-    ax_var.scatter([released["L0"]], [released["variance unexplained"]], marker="*", s=220, facecolor="none", edgecolor="black", zorder=5)
+        ax_loss.plot(
+            l0, [100 * row["loss recovered"] for row in points], "o-", color=COLORS[kind], label=LABELS[kind], lw=2
+        )
+        ax_var.plot(
+            l0, [row["variance unexplained"] for row in points], "o-", color=COLORS[kind], label=LABELS[kind], lw=2
+        )
+    ax_loss.scatter(
+        [released["L0"]],
+        [100 * released["loss recovered"]],
+        marker="*",
+        s=220,
+        facecolor="none",
+        edgecolor="black",
+        label="released transcoder (24,576 features)",
+        zorder=5,
+    )
+    ax_var.scatter(
+        [released["L0"]],
+        [released["variance unexplained"]],
+        marker="*",
+        s=220,
+        facecolor="none",
+        edgecolor="black",
+        zorder=5,
+    )
     ax_loss.axhline(100, color="grey", ls="--", label="untouched model (100%)")
     ax_loss.axhline(0, color="grey", ls=":", label="MLP replaced by its average (0%)")
-    ax_loss.set(title="Loss recovered at GPT-2 layer 8", xlabel="active features per token (L0, held-out)", ylabel="loss recovered (%)")
+    ax_loss.set(
+        title="Loss recovered at GPT-2 layer 8",
+        xlabel="active features per token (L0, held-out)",
+        ylabel="loss recovered (%)",
+    )
     ax_loss.legend(frameon=False, fontsize=8, loc="center right")
     ax_var.axhline(1.0, color="grey", ls=":")
-    ax_var.set(title="Variance of the MLP output left unexplained", xlabel="active features per token (L0, held-out)", ylabel="fraction unexplained")
+    ax_var.set(
+        title="Variance of the MLP output left unexplained",
+        xlabel="active features per token (L0, held-out)",
+        ylabel="fraction unexplained",
+    )
     fig.tight_layout()
     return fig
 
 
 def summarise_checks(checks: Sequence[Mapping[str, t.Tensor]]) -> dict[str, float]:
-    """Average rank correlations of prediction with measurement over prompts, for the weights and the shuffled control."""
+    """Mean rank correlation of prediction with measurement over prompts, for the weights and the control."""
 
     def rank_correlation(a: t.Tensor, b: t.Tensor) -> float:
         return float(spearmanr(a.cpu().numpy(), b.cpu().numpy()).statistic)
@@ -106,7 +139,10 @@ def summarise_checks(checks: Sequence[Mapping[str, t.Tensor]]) -> dict[str, floa
     pearson = [float(pearsonr(c["predicted"].cpu().numpy(), c["measured"].cpu().numpy()).statistic) for c in checks]
     spearman = [rank_correlation(c["predicted"], c["measured"]) for c in checks]
     shuffled = [rank_correlation(c["shuffled"], c["measured"]) for c in checks]
-    top = lambda scores: float(np.mean([int(c["measured"].argmax() in scores(c).topk(5).indices) for c in checks]))  # noqa: E731
+
+    def top(scores):
+        return float(np.mean([int(c["measured"].argmax() in scores(c).topk(5).indices) for c in checks]))
+
     return {
         "n_sources": float(np.mean([len(c["measured"]) for c in checks])),
         "spearman": float(np.mean(spearman)),
@@ -123,20 +159,34 @@ def plot_virtual_weight_check(checks: Sequence[Mapping[str, t.Tensor]]):
     """Predicted against measured effect for every active source feature, and the per-prompt rank correlations."""
     summary = summarise_checks(checks)
     fig, (ax_scatter, ax_rank) = plt.subplots(1, 2, figsize=(13, 4.8), width_ratios=[1.3, 1])
-    for key, color, label in (("shuffled", "#9aa5b1", "shuffled decoder rows (control)"), ("predicted", "#c1121f", "virtual weights")):
+    for key, color, label in (
+        ("shuffled", "#9aa5b1", "shuffled decoder rows (control)"),
+        ("predicted", "#c1121f", "virtual weights"),
+    ):
         scale = [c["measured"].abs().max().item() for c in checks]
         xs = np.concatenate([c[key].cpu().numpy() / s for c, s in zip(checks, scale)])
         ys = np.concatenate([c["measured"].cpu().numpy() / s for c, s in zip(checks, scale)])
         ax_scatter.scatter(xs, ys, s=7, alpha=0.45, color=color, label=label)
     ax_scatter.axhline(0, color="black", lw=0.5)
     ax_scatter.axvline(0, color="black", lw=0.5)
-    ax_scatter.set(title="Predicted against measured effect of removing a layer-7 feature", xlabel="activation x virtual weight (per prompt, / largest measured)", ylabel="measured drop in the layer-8 feature (per prompt, / largest)")
+    ax_scatter.set(
+        title="Predicted against measured effect of removing a layer-7 feature",
+        xlabel="activation x virtual weight (per prompt, / largest measured)",
+        ylabel="measured drop in the layer-8 feature (per prompt, / largest)",
+    )
     ax_scatter.legend(frameon=False, fontsize=8)
     rng = np.random.default_rng(0)
-    for x, (values, color) in enumerate(((summary["per_prompt"], "#c1121f"), (summary["per_prompt_shuffled"], "#9aa5b1"))):
+    for x, (values, color) in enumerate(
+        ((summary["per_prompt"], "#c1121f"), (summary["per_prompt_shuffled"], "#9aa5b1"))
+    ):
         ax_rank.scatter(x + rng.uniform(-0.12, 0.12, len(values)), values, color=color, s=30, alpha=0.8)
         ax_rank.hlines(np.mean(values), x - 0.3, x + 0.3, color="black", lw=2)
-    ax_rank.set(title="Rank correlation per prompt (bar: mean)", ylabel="Spearman correlation", xlim=(-0.6, 1.6), ylim=(-0.6, 1.05))
+    ax_rank.set(
+        title="Rank correlation per prompt (bar: mean)",
+        ylabel="Spearman correlation",
+        xlim=(-0.6, 1.6),
+        ylim=(-0.6, 1.05),
+    )
     ax_rank.set_xticks([0, 1], ["virtual weights", "shuffled decoder rows"])
     ax_rank.axhline(0, color="grey", ls=":")
     fig.tight_layout()
@@ -144,8 +194,10 @@ def plot_virtual_weight_check(checks: Sequence[Mapping[str, t.Tensor]]):
 
 
 @t.no_grad()
-def show_top_windows(model, tokens: t.Tensor, transcoder, inputs: t.Tensor, feature: int, n: int = 5, context: int = 10) -> None:
-    """Print the `n` text windows where `feature` fires most. `inputs` holds each window's positions 1 onwards, in order."""
+def show_top_windows(
+    model, tokens: t.Tensor, transcoder, inputs: t.Tensor, feature: int, n: int = 5, context: int = 10
+) -> None:
+    """Print the `n` text windows where `feature` fires most. `inputs` holds each window's positions 1 on, in order."""
     per_window = tokens.shape[1] - 1
     acts = F.relu(inputs @ transcoder.W_enc[:, feature] + transcoder.b_enc[feature])
     for value, index in zip(*acts.topk(n)):

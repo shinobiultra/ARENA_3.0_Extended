@@ -87,7 +87,12 @@ model is untouched.
 - compute input-independent feature-to-feature weights between two transcoder layers, and check them against
   interventions on real text.
 
-**Prerequisites:** [6.1] SAE Variants, [1.4.2] SAE Circuits.
+**Prerequisites:** [6.1] SAE Variants.
+
+The workflow for tracing a circuit with *released* transcoders on a real model is in [1.4.2] SAE Circuits, Parts 2 to
+4. It
+is worth doing first if you haven't: this lesson builds the part that lesson doesn't, which is training a transcoder and
+comparing it with an SAE.
 
 **Setup:** ??setup_line??
 '''
@@ -301,7 +306,8 @@ r'''
 r'''
 ## A small MLP we can read by hand
 
-The toy sees four binary inputs: `red`, `blue`, `square`, `circle`. Its MLP has six hidden units, and a readout turns the
+The toy sees four binary inputs: `red`, `blue`, `square`, `circle`. Its MLP has six hidden units, and a readout turns
+the
 three-dimensional output into one score, `warm_square - cool_circle`. We chose the weights so each hidden unit is
 something you can name: four detectors for the four basic inputs, plus two conjunctions, `red AND square` and
 `blue AND circle`. A transcoder would have to *find* such units. Here we give it the answer, so that every later claim
@@ -502,8 +508,11 @@ the only one that needs *both* the red and the square input?
 
 if MAIN:
     output = transcoder_forward(
-        inputs, organism.encoder_weight, organism.decoder_weight,
-        encoder_bias=organism.encoder_bias, decoder_bias=organism.decoder_bias,
+        inputs,
+        organism.encoder_weight,
+        organism.decoder_weight,
+        encoder_bias=organism.encoder_bias,
+        decoder_bias=organism.decoder_bias,
     )
     print("pre-activations :", output.pre_acts.tolist())
     print("feature acts    :", output.feature_acts.tolist())
@@ -518,7 +527,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Three features fire: `red`, `square` and `red_square`, each at 0.5. `red_square` needs both inputs: its pre-activation is
+Three features fire: `red`, `square` and `red_square`, each at 0.5. `red_square` needs both inputs: its pre-activation
+is
 1 + 1 - 1.5 = 0.5 (the encoder bias is -1.5), whereas a red circle would give 1 + 0 - 1.5 < 0 and the ReLU would close.
 The reconstruction `[1.35, -0.25, 0.10]` is exactly what the MLP outputs, so the score is 1.35 + 0.25 = 1.60.
 </details>
@@ -589,7 +599,8 @@ r'''
 For one fixed input, every ReLU gate is either open (the feature fires) or closed. With the gates fixed, the model is
 a sum of straight lines, so the effect on the score of every path from an input to a feature to the score can be
 written down exactly. **The trap:** the encoder bias is a source too. For `red_square` it contributes -3.75, which
-cancels most of the two +2.50 input paths. Drop it and the graph claims the feature matters four times more than it does.
+cancels most of the two +2.50 input paths. Drop it and the graph claims the feature matters four times more than it
+does.
 '''
 
 # ! CELL TYPE: markdown
@@ -610,7 +621,8 @@ Compute each source's signed contribution to the score through each feature. A s
 encoder bias as a fifth row. The effect of a feature on the score is `decoder_weight @ readout`, and a closed gate
 contributes nothing.
 
-For source $s$ and feature $j$, with gate $g_j = [z_j > 0]$ and downstream effect $d_j$ (row $j$ of `decoder_weight @ readout`):
+For source $s$ and feature $j$, with gate $g_j = [z_j > 0]$ and downstream effect $d_j$ (row $j$ of `decoder_weight @
+readout`):
 
 $$A_{sj} = x_s \, W_{enc}[j, s] \, g_j \, d_j, \qquad A_{\text{bias},j} = b_{enc,j} \, g_j \, d_j.$$
 
@@ -667,7 +679,8 @@ r'''
 
 Compute `downstream_effects = decoder_weight @ readout` first. Stack `inputs[:, None] * encoder_weight.T` on top of
 `encoder_bias[None, :]` to get the five sources, then multiply by the gates (`pre_acts > 0`) and by the downstream
-effects. Forgetting the bias row breaks the check that the incoming paths of each feature add up to its feature-to-score value.
+effects. Forgetting the bias row breaks the check that the incoming paths of each feature add up to its
+feature-to-score value.
 </details>
 '''
 
@@ -686,8 +699,13 @@ bigger than 5, equal to 5, or smaller?
 
 if MAIN:
     attributions = feature_edge_attributions(
-        inputs, output.pre_acts, output.feature_acts,
-        organism.encoder_weight, organism.encoder_bias, organism.decoder_weight, organism.readout,
+        inputs,
+        output.pre_acts,
+        output.feature_acts,
+        organism.encoder_weight,
+        organism.encoder_bias,
+        organism.decoder_weight,
+        organism.readout,
     )
     for j, name in enumerate(organism.feature_names):
         column = attributions.input_to_feature[:, j]
@@ -756,9 +774,7 @@ def extract_attribution_graph(
         key=lambda feature_id: (-abs(float(feature_to_score[feature_id].item())), feature_id),
     )
     selected = tuple(
-        feature_id
-        for feature_id in ranked
-        if abs(float(feature_to_score[feature_id].item())) > min_abs_edge
+        feature_id for feature_id in ranked if abs(float(feature_to_score[feature_id].item())) > min_abs_edge
     )[:top_k_features]
     edges: list[AttributionEdge] = []
     bias_source = input_to_feature.shape[0] - 1
@@ -795,7 +811,8 @@ r'''
 <summary>Hint</summary>
 
 Sort feature ids by `-abs(feature_to_score[i])` and take the first `top_k_features` with a nonzero contribution. Then
-loop over the sources and keep an edge when `abs(weight)` is above the threshold, *including* negative weights. Taking the
+loop over the sources and keep an edge when `abs(weight)` is above the threshold, *including* negative weights. Taking
+the
 top edges globally would leave a feature without its cancelling bias edge.
 </details>
 '''
@@ -948,7 +965,8 @@ r'''
 
 A graph is a claim: "these features and edges explain this decision". We check it two ways. **Conservation** is
 bookkeeping: at every feature, the edges coming in must add up to the edge going out to the score. **Interventions** are
-the real test: keep only the graph's features, rerun the decoder, and see whether the score survives, then remove them and
+the real test: keep only the graph's features, rerun the decoder, and see whether the score survives, then remove them
+and
 see whether it collapses. For both we use controls that *should* fail, so that a pass means something.
 '''
 
@@ -1008,7 +1026,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Accumulate `incoming[target_id]` for edges whose `target_type` is `"feature"` and `outgoing[source_id]` for edges that go
+Accumulate `incoming[target_id]` for edges whose `target_type` is `"feature"` and `outgoing[source_id]` for edges that
+go
 from a feature to the score, then compare the two vectors feature by feature. Comparing only the two totals would miss a
 misplaced edge.
 </details>
@@ -1109,6 +1128,7 @@ def causal_validate_graph(
     feature_ids: list[int] | tuple[int, ...],
 ) -> CausalValidation:
     """Rerun the decoder after graph retention and ablation interventions."""
+
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1147,9 +1167,7 @@ def faithfulness_curve(
         raise ValueError("max_k must be between one and the ranking length.")
     return t.tensor(
         [
-            causal_validate_graph(
-                feature_acts, decoder_weight, decoder_bias, readout, list(ranking[:k])
-            ).faithfulness
+            causal_validate_graph(feature_acts, decoder_weight, decoder_bias, readout, list(ranking[:k])).faithfulness
             for k in range(1, max_k + 1)
         ]
     )
@@ -1193,7 +1211,8 @@ We rank the features four ways and keep the first 1, 2 and 3 of each: the **disc
 **reconstruction-only** ranking by decoder norm, which knows nothing about the target score. All four are drawn on the
 same axes, next to the ablation damage and the two conservation scores.
 
-**Make a prediction first:** the reconstruction-only ranking picks the features with the biggest decoder vectors. Will it
+**Make a prediction first:** the reconstruction-only ranking picks the features with the biggest decoder vectors. Will
+it
 keep the warm-square score, or miss it? What does it tell you if it misses?
 '''
 
@@ -1267,7 +1286,9 @@ def plot_signature_result(
     axes[2].grid(axis="y", alpha=0.25)
     for index, label in enumerate(edge_labels):
         axes[2].text(index, edge_scores[label] + 0.025, f"{edge_scores[label]:.2f}", ha="center", fontsize=8)
-    fig.suptitle("Signature result: the recovered graph survives interventions; controls fail", fontsize=14, weight="bold")
+    fig.suptitle(
+        "Signature result: the recovered graph survives interventions; controls fail", fontsize=14, weight="bold"
+    )
     fig.tight_layout()
     if save_path is not None:
         fig.savefig(save_path, dpi=180, bbox_inches="tight")
@@ -1301,8 +1322,18 @@ if MAIN:
     plt.show()
     for label, values in curves.items():
         print(f"{label:20s} faithfulness at k=1,2,3: {[round(float(v), 5) for v in values]}")
-    print("ablation damage, graph / random:", round(damages["discovered graph"], 5), "/", round(damages["same-size random"], 5))
-    print("conservation, exact / shuffled :", round(edge_scores["exact targets"], 5), "/", round(edge_scores["shuffled targets"], 5))
+    print(
+        "ablation damage, graph / random:",
+        round(damages["discovered graph"], 5),
+        "/",
+        round(damages["same-size random"], 5),
+    )
+    print(
+        "conservation, exact / shuffled :",
+        round(edge_scores["exact targets"], 5),
+        "/",
+        round(edge_scores["shuffled targets"], 5),
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1321,8 +1352,10 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 The one-feature graph (`red_square`) already keeps 1.25 / 1.60 = 78.1% of the score, adding `red` reaches 90.6%, and
-adding `square` reaches 100%. Removing all three features takes the score from 1.60 to 0, so they are necessary as well as
-sufficient. The controls fail in different ways. The random set recovers only 9.4% at k=3 (it happens to contain `square`).
+adding `square` reaches 100%. Removing all three features takes the score from 1.60 to 0, so they are necessary as
+well as
+sufficient. The controls fail in different ways. The random set recovers only 9.4% at k=3 (it happens to contain
+`square`).
 Shuffled features and the decoder-norm ranking recover nothing: the biggest decoder vectors point along the `style`
 output, which the readout ignores. Shuffled edge targets keep the edge count and weights but score 0 on conservation,
 so the check is not just counting edges.
@@ -1354,18 +1387,30 @@ if MAIN:
 
     play_input = make_toy_input(color, shape)
     play_output = transcoder_forward(
-        play_input, organism.encoder_weight, organism.decoder_weight,
-        encoder_bias=organism.encoder_bias, decoder_bias=organism.decoder_bias,
+        play_input,
+        organism.encoder_weight,
+        organism.decoder_weight,
+        encoder_bias=organism.encoder_bias,
+        decoder_bias=organism.decoder_bias,
     )
     play_attributions = feature_edge_attributions(
-        play_input, play_output.pre_acts, play_output.feature_acts,
-        organism.encoder_weight, organism.encoder_bias, organism.decoder_weight, organism.readout,
+        play_input,
+        play_output.pre_acts,
+        play_output.feature_acts,
+        organism.encoder_weight,
+        organism.encoder_bias,
+        organism.decoder_weight,
+        organism.readout,
     )
     play_graph = extract_attribution_graph(
         play_attributions.input_to_feature, play_attributions.feature_to_score, top_k_features=top_k_features
     )
     play_validation = causal_validate_graph(
-        play_output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout, play_graph.feature_ids
+        play_output.feature_acts,
+        organism.decoder_weight,
+        organism.decoder_bias,
+        organism.readout,
+        play_graph.feature_ids,
     )
     print("active features:", [organism.feature_names[i] for i in play_graph.feature_ids])
     print("score:", round(play_validation.clean_score, 5), "| faithfulness:", round(play_validation.faithfulness, 5))
@@ -1388,7 +1433,8 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-For a red circle, only `red` and `circle` fire (the conjunctions' gates stay closed because their bias is -1.5). The score
+For a red circle, only `red` and `circle` fire (the conjunctions' gates stay closed because their bias is -1.5). The
+score
 is 0.4 - 0.5 - 0.3... see the printed value: the `circle` feature writes mostly to the `cool_circle` output, so the sign
 flips to negative. The graph has two feature nodes, not three: with `top_k_features=3` the third slot stays empty
 because only features with a nonzero contribution are kept.
@@ -1433,7 +1479,7 @@ construction):
 |---|---|---|---|
 | **SAE** on the MLP output | the MLP's *output* `y` | `y` | nothing: it describes the output after the MLP has run |
 | **transcoder** | the MLP's *input* `x` (after `ln2`) | `y` | its features stand in for the whole MLP |
-| **skip transcoder** | `x` | `y` | plus a linear path `W_skip x`, so the features only have to explain the *non-linear* part |
+| **skip transcoder** | `x` | `y` | plus a linear path `W_skip x`: the features explain only what is *non-linear* |
 
 **A transcoder is the harder task.** It has to predict the MLP's output from its input without seeing the output, so at
 equal sparsity we expect a worse fit than the SAE, which reads the thing it is rebuilding. What a transcoder gives in
@@ -1453,7 +1499,8 @@ r'''
 ### Load GPT-2 and the activations
 
 We train on about 300,000 tokens from a pinned slice of pile-10k and test on 300 held-out windows. For each token at
-layer 8 we need the MLP's input (`blocks.8.ln2.hook_normalized`) and its output (`blocks.8.hook_mlp_out`). As in [6.1], the
+layer 8 we need the MLP's input (`blocks.8.ln2.hook_normalized`) and its output (`blocks.8.hook_mlp_out`). As in
+[6.1], the
 first position of each window is skipped.
 '''
 
@@ -1462,6 +1509,7 @@ first position of each window is skipped.
 # ! TAGS: []
 
 LAYER = 8
+
 
 @t.no_grad()
 def collect_mlp_activations(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> Activations:
@@ -1493,8 +1541,9 @@ if MAIN:
         train_data = collect_mlp_activations(gpt2, train_tokens, LAYER)
         eval_data = collect_mlp_activations(gpt2, eval_tokens, LAYER)
         mean_mlp_output = train_data.y.mean(dim=0)
-        print(f"{train_data.x.shape[0]:,} training tokens and {eval_data.x.shape[0]:,} held-out tokens, width {train_data.x.shape[1]}")
-        print(f"mean norm of the MLP input {train_data.x.norm(dim=-1).mean():.1f}, of the MLP output {train_data.y.norm(dim=-1).mean():.1f}")
+        print(f"{train_data.x.shape[0]:,} training tokens, {eval_data.x.shape[0]:,} held-out tokens")
+        norms = (train_data.x.norm(dim=-1).mean(), train_data.y.norm(dim=-1).mean())
+        print(f"mean norm: MLP input {norms[0]:.1f}, MLP output {norms[1]:.1f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1510,9 +1559,12 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-`Transcoder` is one class for all three dictionaries. Its encoder (`encode`, with BatchTopK from [6.1]) is given. You write
-`forward`: call `encode`, decode the features into the output space with `W_dec` and `b_dec`, and, if the transcoder has a
-skip path (`self.W_skip` is not `None`), add `x @ self.W_skip`. Return a `TranscoderStep(reconstruction, acts, pre_acts)`.
+`Transcoder` is one class for all three dictionaries. Its encoder (`encode`, with BatchTopK from [6.1]) is given. You
+write
+`forward`: call `encode`, decode the features into the output space with `W_dec` and `b_dec`, and, if the transcoder
+has a
+skip path (`self.W_skip` is not `None`), add `x @ self.W_skip`. Return a `TranscoderStep(reconstruction, acts,
+pre_acts)`.
 The skip path is zero at initialisation, so a skip transcoder starts out as an ordinary one.
 '''
 
@@ -1581,7 +1633,8 @@ r'''
 <summary>Hint</summary>
 
 `acts @ self.W_dec + self.b_dec` is the ordinary transcoder's output. For the skip transcoder, add `x @ self.W_skip`
-on top, using the *input* `x`, not the features. With no active features the output should be exactly `b_dec + x @ W_skip`.
+on top, using the *input* `x`, not the features. With no active features the output should be exactly `b_dec + x @
+W_skip`.
 </details>
 '''
 
@@ -1610,7 +1663,7 @@ is the whole difference from an SAE trained on the same activations.
 # ! TAGS: []
 
 def transcoder_loss(reconstruction: t.Tensor, target: t.Tensor) -> t.Tensor:
-    """Fraction of the target's variance that the reconstruction leaves unexplained (0 is perfect, 1 is no better than the mean)."""
+    """Fraction of the target's variance left unexplained: 0 is perfect, 1 is no better than predicting the mean."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1655,12 +1708,22 @@ length. Each training takes under a minute on a laptop GPU.
 # ! TAGS: []
 
 def train_dictionary(
-    kind: str, data: Activations, *, k: int = 32, width: int = 6144, steps: int = 3000, lr: float = 1e-3,
-    batch_size: int = 2048, seed: int = 0, progress: bool = True,
+    kind: str,
+    data: Activations,
+    *,
+    k: int = 32,
+    width: int = 6144,
+    steps: int = 3000,
+    lr: float = 1e-3,
+    batch_size: int = 2048,
+    seed: int = 0,
+    progress: bool = True,
 ) -> Transcoder:
-    """Train an "sae" (reads the MLP's output), a "transcoder" or a "skip" transcoder (read its input) to predict the output."""
+    """Train an "sae" (reads the MLP output) or a "transcoder" or "skip" one (read its input) to predict the output."""
     reads = data.y if kind == "sae" else data.x
-    dictionary = Transcoder(reads.shape[1], data.y.shape[1], width, skip=kind == "skip", k=k, seed=seed).to(reads.device)
+    dictionary = Transcoder(reads.shape[1], data.y.shape[1], width, skip=kind == "skip", k=k, seed=seed).to(
+        reads.device
+    )
     dictionary.b_dec.data = data.y.mean(dim=0).clone()
     optimizer = t.optim.Adam(dictionary.parameters(), lr=lr)
     scheduler = t.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps)
@@ -1691,13 +1754,16 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Measure how much of the model's loss survives when a dictionary replaces an MLP. Use three runs of the model over `tokens`,
+Measure how much of the model's loss survives when a dictionary replaces an MLP. Use three runs of the model over
+`tokens`,
 each averaged over batches:
 
 1. **clean**: no hooks;
-2. **zero**: the MLP output (`blocks.{layer}.hook_mlp_out`) set to the constant `ablate_to` at every position but the first;
+2. **zero**: the MLP output (`blocks.{layer}.hook_mlp_out`) set to the constant `ablate_to` at every position but the
+   first;
 3. **spliced**: the MLP output at every position but the first replaced by `dictionary(source).reconstruction`, where
-   `source` is the MLP's input (`ln2.hook_normalized`) if `reads == "input"`, or the MLP's own output if `reads == "output"`.
+   `source` is the MLP's input (`ln2.hook_normalized`) if `reads == "input"`, or the MLP's own output if `reads ==
+   "output"`.
 
 Return 6.1's `Spliced(recovered, clean, zero, spliced)` with `recovered = (zero - spliced) / (zero - clean)`.
 '''
@@ -1707,8 +1773,10 @@ Return 6.1's `Spliced(recovered, clean, zero, spliced)` with `recovered = (zero 
 # ! TAGS: []
 
 @t.no_grad()
-def splice_mlp(model, layer: int, dictionary, tokens: t.Tensor, *, reads: str, ablate_to: t.Tensor, batch_size: int = 64) -> Spliced:
-    """Fraction of the model's loss kept when `dictionary` replaces the MLP at `layer` (6.1's loss recovered, for an MLP).
+def splice_mlp(
+    model, layer: int, dictionary, tokens: t.Tensor, *, reads: str, ablate_to: t.Tensor, batch_size: int = 64
+) -> Spliced:
+    """Fraction of the model's loss kept when `dictionary` replaces the MLP at `layer` (6.1's loss recovered).
 
     `reads` is "input" (the MLP's input, after ln2, as a transcoder does) or "output" (the MLP's own output, as an SAE
     does). The MLP output at every position except the first is replaced by `dictionary(...).reconstruction`. The 0%
@@ -1787,7 +1855,9 @@ if MAIN:
 
         check_sae = train_dictionary("sae", train_data, width=1024, steps=300, progress=False)
         SAEOutput = namedtuple("SAEOutput", ["reconstruction"])
-        mine = splice_mlp(gpt2, LAYER, check_sae, eval_tokens[:64], reads="output", ablate_to=t.zeros(768, device=device))
+        mine = splice_mlp(
+            gpt2, LAYER, check_sae, eval_tokens[:64], reads="output", ablate_to=t.zeros(768, device=device)
+        )
         theirs = ce_loss_recovered(
             gpt2, lambda x: SAEOutput(check_sae(x).reconstruction), eval_tokens[:64], f"blocks.{LAYER}.hook_mlp_out"
         )
@@ -1845,7 +1915,8 @@ r'''
 One sparsity is a point. To see whether the ordering is real we train all three at a second sparsity, 64 active features
 per token, and plot loss recovered against the measured L0, with the two ends of the scale drawn on the same axes: the
 untouched model at 100%, and the MLP replaced by its average at 0%. We also add the **released layer-8 transcoder** of
-Dunefsky et al. (24,576 features, L0 around 70) as a reference point; it is a bigger dictionary trained on far more text,
+Dunefsky et al. (24,576 features, L0 around 70) as a reference point; it is a bigger dictionary trained on far more
+text,
 so it is not a matched comparison.
 '''
 
@@ -1928,10 +1999,12 @@ to the second is the dot product of the two vectors:
 
 $$V_{fg} = W_{dec}^{(7)}[f] \cdot W_{enc}^{(8)}[:, g].$$
 
-This is the **virtual weight**. It is fixed by the weights alone: no prompt, no forward pass. When feature $f$ fires with
+This is the **virtual weight**. It is fixed by the weights alone: no prompt, no forward pass. When feature $f$ fires
+with
 activation $a_f$, we expect it to change feature $g$'s pre-activation by about $a_f V_{fg}$.
 
-**The trap.** The residual stream is not the only path. Layer 8's layer norm rescales the vector, and layer 8's attention
+**The trap.** The residual stream is not the only path. Layer 8's layer norm rescales the vector, and layer 8's
+attention
 also reads the residual stream, so the virtual weight is a first-order prediction. That is exactly why we test it.
 '''
 
@@ -1949,7 +2022,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-`decoder_l` has shape `(features_l, d_model)` (one row per feature) and `encoder_next` has shape `(d_model, features_next)`
+`decoder_l` has shape `(features_l, d_model)` (one row per feature) and `encoder_next` has shape `(d_model,
+features_next)`
 (one column per feature). Return the `(features_l, features_next)` matrix of dot products. If `target_ids` is given,
 return only those columns: the full matrix for two 24,576-wide layers has 600 million entries.
 '''
@@ -1958,8 +2032,10 @@ return only those columns: the full matrix for two 24,576-wide layers has 600 mi
 # ! FILTERS: []
 # ! TAGS: []
 
-def virtual_weights(decoder_l: t.Tensor, encoder_next: t.Tensor, target_ids: t.Tensor | list[int] | None = None) -> t.Tensor:
-    """Weight from every layer-l feature to every layer-(l+1) feature: the decoder vector dotted with the encoder vector.
+def virtual_weights(
+    decoder_l: t.Tensor, encoder_next: t.Tensor, target_ids: t.Tensor | list[int] | None = None
+) -> t.Tensor:
+    """Weight from each layer-l feature to each layer-(l+1) feature: decoder vector dotted with encoder vector.
 
     `decoder_l` is `(features_l, d_model)` and `encoder_next` is `(d_model, features_next)`. With `target_ids`, only
     those layer-(l+1) features are returned, so the full matrix never has to exist.
@@ -1988,7 +2064,8 @@ r'''
 <summary>Hint</summary>
 
 It is one matrix product with no transpose: `decoder_l @ encoder_next`. Select the columns of `encoder_next` first when
-`target_ids` is given. Don't normalise the vectors: the decoder rows of the released transcoders are not unit length, and
+`target_ids` is given. Don't normalise the vectors: the decoder rows of the released transcoders are not unit length,
+and
 their length is part of the connection's strength.
 </details>
 '''
@@ -2000,15 +2077,19 @@ their length is part of the connection's strength.
 r'''
 ## Do virtual weights predict what happens?
 
-We load the released GPT-2 transcoders for layers 7 and 8 (Dunefsky et al., 24,576 features each, about 0.3 GB). The test
-for 20 prompts from held-out text: take position 60 of the prompt, find the layer-8 feature that is most active there, and
+We load the released GPT-2 transcoders for layers 7 and 8 (Dunefsky et al., 24,576 features each, about 0.3 GB). The
+test
+for 20 prompts from held-out text: take position 60 of the prompt, find the layer-8 feature that is most active there,
+and
 look at the layer-7 features that are active at the same position. For each one, `ablation_check` compares
 
 - the **prediction** `a_f * V_{fg}` (a number, from the weights), with
-- the **measurement**: remove that feature's contribution from the layer-7 MLP output, rerun the model, and see how far the
+- the **measurement**: remove that feature's contribution from the layer-7 MLP output, rerun the model, and see how
+   far the
   target's pre-activation drops (layer norm and attention included).
 
-The **control** is the same prediction with the layer-7 decoder rows shuffled among features: the same numbers, attached to
+The **control** is the same prediction with the layer-7 decoder rows shuffled among features: the same numbers,
+attached to
 the wrong features. We compare the predictions to the measurements by rank correlation.
 '''
 
@@ -2022,10 +2103,16 @@ def run_ablation_checks(model, source, target, layer, token_windows, position=60
     checks = []
     for i in range(n_prompts):
         window = token_windows[i : i + 1]
-        _, cache = model.run_with_cache(window[:, : position + 1], names_filter=[f"blocks.{layer + 1}.ln2.hook_normalized"], stop_at_layer=layer + 2)
-        target_acts = F.relu(cache[f"blocks.{layer + 1}.ln2.hook_normalized"][0, position] @ target.W_enc + target.b_enc)
+        _, cache = model.run_with_cache(
+            window[:, : position + 1], names_filter=[f"blocks.{layer + 1}.ln2.hook_normalized"], stop_at_layer=layer + 2
+        )
+        target_acts = F.relu(
+            cache[f"blocks.{layer + 1}.ln2.hook_normalized"][0, position] @ target.W_enc + target.b_enc
+        )
         feature = int(target_acts.argmax())
-        predicted, shuffled, measured = ablation_check(model, source, target, layer, window, position, feature, shuffle_seed=i)
+        predicted, shuffled, measured = ablation_check(
+            model, source, target, layer, window, position, feature, shuffle_seed=i
+        )
         checks.append({"target": feature, "predicted": predicted, "shuffled": shuffled, "measured": measured})
     return checks
 
@@ -2039,15 +2126,22 @@ if MAIN:
         checks = run_ablation_checks(gpt2, released_layer7, released_layer8, 7, eval_tokens)
         summary = utils.summarise_checks(checks)
         print(f"{summary['n_sources']:.0f} active layer-7 features per prompt on average, 20 prompts")
-        print(f"rank correlation of prediction with measurement: virtual weights {summary['spearman']:.3f}, shuffled decoder rows {summary['spearman_shuffled']:.3f}")
-        print(f"prompts where the 5 largest predicted effects include the largest measured one: {summary['top5_hit']:.2f} (shuffled {summary['top5_hit_shuffled']:.2f})")
+        print(
+            f"rank correlation, prediction vs measurement: virtual weights {summary['spearman']:.3f}, "
+            f"shuffled decoder rows {summary['spearman_shuffled']:.3f}"
+        )
+        print(
+            f"prompts where the 5 largest predicted effects include the largest measured one: "
+            f"{summary['top5_hit']:.2f} (shuffled {summary['top5_hit_shuffled']:.2f})"
+        )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** will the rank correlation between predicted and measured effects, averaged over the 20 prompts,
+**Make a prediction first:** will the rank correlation between predicted and measured effects, averaged over the 20
+prompts,
 be near 0, near 0.5, or near 1? And what will it be for the shuffled control?
 '''
 
@@ -2088,8 +2182,10 @@ r'''
 ## Try it yourself
 
 Pick a layer-8 feature and look at what it responds to and what feeds it. `feature` is a layer-8 feature id from the
-released transcoder (the one the first prompt used is a good start). The cell prints the five text windows where it fires
-most on held-out text, then the five layer-7 features with the largest virtual weight into it, each with its own top window.
+released transcoder (the one the first prompt used is a good start). The cell prints the five text windows where it
+fires
+most on held-out text, then the five layer-7 features with the largest virtual weight into it, each with its own top
+window.
 
 **Make a prediction first:** will the top-weight layer-7 features fire on similar text to the layer-8 feature, or on
 different text?
@@ -2133,7 +2229,8 @@ r'''
 - A virtual weight is the dot product of an earlier feature's decoder vector and a later feature's encoder vector. It
   needs no input, so you can read a whole layer's connections off the weights.
 - On 20 prompts, the prediction `activation * virtual weight` tracks the measured effect of ablating the source feature
-  (the rank correlation is in the table above), while the shuffled-decoder control does not. The weights carry the structure.
+  (the rank correlation is in the table above), while the shuffled-decoder control does not. The weights carry the
+  structure.
 - It is a first-order prediction: it ignores the layer norm and attention in between, and it says nothing about which of
   the features actually fire for a given prompt. That part needs the activations.
 '''
@@ -2151,8 +2248,10 @@ r'''
 # ! TAGS: []
 
 r'''
-You've replaced an MLP exactly on a toy, tested its graph against controls, trained three kinds of dictionary on GPT-2 and
-checked virtual weights against interventions. We ran five more experiments, each changing one thing, and we haven't shown
+You've replaced an MLP exactly on a toy, tested its graph against controls, trained three kinds of dictionary on GPT-2
+and
+checked virtual weights against interventions. We ran five more experiments, each changing one thing, and we haven't
+shown
 you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
@@ -2230,7 +2329,8 @@ The score that is left is in:
 
 ## Q3. Half the active features &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At 32 and 64 active features per token you trained an SAE on the MLP output, a transcoder and a skip
+**From the lesson.** At 32 and 64 active features per token you trained an SAE on the MLP output, a transcoder and a
+skip
 transcoder on GPT-2's layer 8, and plotted loss recovered against L0.
 
 **This question changes.** You halve the sparsity budget to 16 active features per token, and train all three again.
@@ -2240,7 +2340,8 @@ transcoder on GPT-2's layer 8, and plotted loss recovered against L0.
 + train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
 ```
 
-Order the three runs by loss recovered on held-out text, from lowest to highest, with `=` for two runs within 0.02 of each
+Order the three runs by loss recovered on held-out text, from lowest to highest, with `=` for two runs within 0.02 of
+each
 other. **A** is the SAE, **B** the transcoder and **C** the skip transcoder. Write it like `C < B = A`.
 
 ## Q4. A transcoder at layer 2 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
@@ -2273,7 +2374,8 @@ skip path `x @ W_skip` started at zero.
 + x @ skip_transcoder.W_skip
 ```
 
-The share of the skip transcoder's output variance (over held-out tokens, after subtracting the mean) that this skip path
+The share of the skip transcoder's output variance (over held-out tokens, after subtracting the mean) that this skip
+path
 carries on its own is in:
 
 | a | b | c | d | e |
@@ -2331,7 +2433,8 @@ r'''
 <summary>Reveal - Q1: keep only the single features</summary>
 
 **Answer: b (0.21875).** Keeping `red` and `square` retains 0.20 + 0.15 = 0.35 of the 1.60 score, so
-faithfulness is 1 - |1.60 - 0.35| / 1.60 = 0.21875. The mental model is Part 3's curve: `red_square` alone kept 78%, and the
+faithfulness is 1 - |1.60 - 0.35| / 1.60 = 0.21875. The mental model is Part 3's curve: `red_square` alone kept 78%,
+and the
 other two features together carry only 22%, because the conjunction is where the score comes from. If you chose a high
 interval, you counted features instead of contributions.
 </details>
@@ -2340,7 +2443,8 @@ interval, you counted features instead of contributions.
 <summary>Reveal - Q2: remove only the conjunction</summary>
 
 **Answer: c (0.35).** Ablating `red_square` removes its 1.25 and leaves 0.20 + 0.15 = 0.35. This is the
-mirror of Q1: the same two small features, now carrying the score on their own. If you chose "below 0", you may have let the
+mirror of Q1: the same two small features, now carrying the score on their own. If you chose "below 0", you may have
+let the
 bias edge (-3.75) pull the answer down: the bias is already inside the feature's 1.25.
 </details>
 
@@ -2373,7 +2477,8 @@ bias edge (-3.75) pull the answer down: the bias is already inside the feature's
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. The three trainings
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. The three
+trainings
 for Q3 and the one for Q4 are why it takes a few minutes.
 '''
 
@@ -2405,20 +2510,36 @@ if MAIN:
         q3_rows = {}
         for run, kind in zip("ABC", ("sae", "transcoder", "skip")):
             dictionary = train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
-            q3_rows[run] = utils.evaluate_dictionary(gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp)
+            q3_rows[run] = utils.evaluate_dictionary(
+                gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
+            )
         q3_values = {run: row["loss recovered"] for run, row in q3_rows.items()}
         q3_ranking = Ranking.from_values(q3_values, eps=0.02)
-        print("Q3: loss recovered at 16 active features:", {run: round(v, 3) for run, v in q3_values.items()}, "->", q3_ranking.key_text)
+        print(
+            "Q3: loss recovered at 16 active features:",
+            {run: round(v, 3) for run, v in q3_values.items()},
+            "->",
+            q3_ranking.key_text,
+        )
         print("    measured L0:", {run: round(row["L0"], 1) for run, row in q3_rows.items()})
         assert q3_ranking.key_text == quiz.questions["Q3"].key_text, "Q3 key has drifted"
-        ax_q3.bar(["A SAE", "B transcoder", "C skip"], [100 * v for v in q3_values.values()], color=[utils.COLORS[k] for k in ("sae", "transcoder", "skip")])
+        ax_q3.bar(
+            ["A SAE", "B transcoder", "C skip"],
+            [100 * v for v in q3_values.values()],
+            color=[utils.COLORS[k] for k in ("sae", "transcoder", "skip")],
+        )
 
         layer2_train = collect_mlp_activations(gpt2, train_tokens, 2)
         layer2_eval = collect_mlp_activations(gpt2, eval_tokens, 2)
         layer2_tc = train_dictionary("transcoder", layer2_train, k=32, steps=TRAIN_STEPS)
-        q4_row = utils.evaluate_dictionary(gpt2, 2, layer2_tc, "transcoder", eval_tokens, layer2_eval, layer2_train.y.mean(dim=0), splice_mlp)
+        q4_row = utils.evaluate_dictionary(
+            gpt2, 2, layer2_tc, "transcoder", eval_tokens, layer2_eval, layer2_train.y.mean(dim=0), splice_mlp
+        )
         q4 = q4_row["loss recovered"]
-        print(f"Q4: layer-2 transcoder, 32 active features: loss recovered {q4:.3f} (L0 {q4_row['L0']:.1f}); layer 8 was {rows['transcoder']['loss recovered']:.3f}")
+        print(
+            f"Q4: layer-2 transcoder, k=32: loss recovered {q4:.3f} (L0 {q4_row['L0']:.1f}); "
+            f"layer 8 was {rows['transcoder']['loss recovered']:.3f}"
+        )
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
         ax_q4.bar(["layer 2", "layer 8"], [100 * q4, 100 * rows["transcoder"]["loss recovered"]], color="#c1121f")
 
@@ -2467,7 +2588,8 @@ r'''
 ## Hunt a missing edge
 
 A graph implementation can keep every node name and still silently drop an inhibitory edge. The cell below removes
-`bias -> red_square` from the exact graph. Use the per-feature residual (incoming minus outgoing) to find which node is wrong,
+`bias -> red_square` from the exact graph. Use the per-feature residual (incoming minus outgoing) to find which node
+is wrong,
 then change `suspect_feature` or remove a positive edge instead.
 
 **Make a prediction first:** which feature will have the largest residual, and what will the conservation score be?
@@ -2480,7 +2602,8 @@ then change `suspect_feature` or remove a positive edge instead.
 if MAIN:
     suspect_feature = organism.feature_names.index("red_square")  # change me
     corrupted_edges = tuple(
-        edge for edge in graph.edges
+        edge
+        for edge in graph.edges
         if not (edge.source_type == "bias" and edge.target_type == "feature" and edge.target_id == suspect_feature)
     )
     incoming = t.zeros(n_features)
@@ -2515,7 +2638,8 @@ sum would hide this, because the other features still balance; the per-feature r
 r'''
 ## Open exercise: the greater-than circuit through released transcoders
 
-Dunefsky et al. trace one published circuit with these transcoders: GPT-2 completing "The war lasted from the year 1732 to
+Dunefsky et al. trace one published circuit with these transcoders: GPT-2 completing "The war lasted from the year
+1732 to
 the year 17" with a two-digit year *greater than* 32. [1.4.2] already walks through released transcoders and the
 circuit-tracing workflow, and [8.7] builds attribution graphs across layers. Here is a starter: how much of the
 greater-than behaviour survives when the layer-8 MLP is replaced by the released transcoder, or by its average?
@@ -2530,7 +2654,7 @@ Your task is open: find which layer-8 transcoder features carry the effect, and 
 
 @t.no_grad()
 def greater_than_probability(model, prompt: str, hooks=()) -> float:
-    """Probability mass on two-digit years above the start year, among the 100 two-digit tokens, given a prompt ending in the century."""
+    """Probability that the next two-digit year token is above the start year, among the 100 such tokens."""
     start = int(prompt.split("year ")[1][:4][2:])
     logits = model.run_with_hooks(model.to_tokens(prompt), fwd_hooks=list(hooks))[0, -1]
     two_digit = logits[[model.to_single_token(f"{n:02d}") for n in range(100)]].softmax(-1)
@@ -2542,10 +2666,18 @@ if MAIN:
         prompt = "The war lasted from the year 1732 to the year 17"
         saved = {}
         keep_input = (f"blocks.{LAYER}.ln2.hook_normalized", lambda act, hook: saved.update(x=act))
-        replace = (f"blocks.{LAYER}.hook_mlp_out", lambda act, hook: t.cat([act[:, :1], released_layer8(saved["x"][:, 1:]).reconstruction], dim=1))
-        average = (f"blocks.{LAYER}.hook_mlp_out", lambda act, hook: t.cat([act[:, :1], mean_mlp_output.expand(1, act.shape[1] - 1, -1)], dim=1))
+        replace = (
+            f"blocks.{LAYER}.hook_mlp_out",
+            lambda act, hook: t.cat([act[:, :1], released_layer8(saved["x"][:, 1:]).reconstruction], dim=1),
+        )
+        average = (
+            f"blocks.{LAYER}.hook_mlp_out",
+            lambda act, hook: t.cat([act[:, :1], mean_mlp_output.expand(1, act.shape[1] - 1, -1)], dim=1),
+        )
         print("P(year > 32), model            :", round(greater_than_probability(gpt2, prompt), 3))
-        print("P(year > 32), MLP 8 -> released :", round(greater_than_probability(gpt2, prompt, [keep_input, replace]), 3))
+        print(
+            "P(year > 32), MLP 8 -> released :", round(greater_than_probability(gpt2, prompt, [keep_input, replace]), 3)
+        )
         print("P(year > 32), MLP 8 -> average  :", round(greater_than_probability(gpt2, prompt, [average]), 3))
 
 # ! CELL TYPE: markdown
@@ -2573,9 +2705,11 @@ r'''
 
 - [Transcoders Find Interpretable LLM Feature Circuits](https://arxiv.org/abs/2406.11944) (Dunefsky et al., 2024), the
   transcoder, its comparison with SAEs, and the released GPT-2 transcoders used in Part 5.
-- [Transcoders Beat Sparse Autoencoders for Interpretability](https://arxiv.org/abs/2501.18823) (Paulo et al., 2025), the
+- [Transcoders Beat Sparse Autoencoders for Interpretability](https://arxiv.org/abs/2501.18823) (Paulo et al., 2025),
+   the
   skip transcoder and the comparison with SAEs at scale.
-- [Circuit Tracing: Revealing Computational Graphs in Language Models](https://transformer-circuits.pub/2025/attribution-graphs/methods.html)
+- [Circuit Tracing: Revealing Computational Graphs in Language
+   Models](https://transformer-circuits.pub/2025/attribution-graphs/methods.html)
   (Anthropic, 2025), the replacement model and attribution graphs that the toy mirrors.
 - [On the Biology of a Large Language Model](https://transformer-circuits.pub/2025/attribution-graphs/biology.html) for
   applications and intervention caveats.

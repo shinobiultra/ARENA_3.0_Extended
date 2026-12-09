@@ -18,7 +18,7 @@ solutions = importlib.import_module("chapter6_sparse_feature_methods.exercises.p
 Edge = solutions.AttributionEdge
 
 
-# --- Part 1: the toy transcoder -------------------------------------------------------------------------------------
+# --- Part 1: the toy transcoder --------------------------------------------------------------------------
 
 
 def _encode_without_relu(inputs, encoder_weight, encoder_bias):
@@ -35,10 +35,12 @@ def _decode_with_threshold_features(feature_acts, decoder_weight, decoder_bias):
     return (feature_acts > 0.6).float() @ decoder_weight.float() + decoder_bias.float()
 
 
-# --- Part 2: signed paths -------------------------------------------------------------------------------------------
+# --- Part 2: signed paths --------------------------------------------------------------------------------
 
 
-def _attributions_without_bias_row(inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout):
+def _attributions_without_bias_row(
+    inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout
+):
     downstream = decoder_weight.float() @ readout.float()
     gates = pre_acts.gt(0).float()
     edges = inputs.float().unsqueeze(-1) * encoder_weight.float().T * gates * downstream
@@ -51,8 +53,12 @@ def _attributions_without_gates(inputs, pre_acts, feature_acts, encoder_weight, 
     return solutions.EdgeAttributions(sources * downstream, feature_acts * downstream, downstream)
 
 
-def _attributions_with_absolute_values(inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout):
-    real = solutions.feature_edge_attributions(inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout)
+def _attributions_with_absolute_values(
+    inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout
+):
+    real = solutions.feature_edge_attributions(
+        inputs, pre_acts, feature_acts, encoder_weight, encoder_bias, decoder_weight, readout
+    )
     return solutions.EdgeAttributions(real.input_to_feature.abs(), real.feature_to_score, real.downstream_effects)
 
 
@@ -68,7 +74,7 @@ def _graph_without_negative_edges(input_to_feature, feature_to_score, *, top_k_f
     return solutions.AttributionGraph(graph.feature_ids, tuple(e for e in graph.edges if e.weight > 0))
 
 
-# --- Part 3: conservation and interventions ---------------------------------------------------------------------------
+# --- Part 3: conservation and interventions --------------------------------------------------------------
 
 
 def _conservation_by_totals(edges, n_features):
@@ -100,14 +106,22 @@ def _conservation_with_cancelling_residuals(edges, n_features):
 def _validation_with_retention_and_ablation_swapped(feature_acts, decoder_weight, decoder_bias, readout, feature_ids):
     real = solutions.causal_validate_graph(feature_acts, decoder_weight, decoder_bias, readout, feature_ids)
     return solutions.CausalValidation(
-        real.clean_score, real.zero_score, real.ablated_score, real.retained_score, real.normalized_damage, real.faithfulness
+        real.clean_score,
+        real.zero_score,
+        real.ablated_score,
+        real.retained_score,
+        real.normalized_damage,
+        real.faithfulness,
     )
 
 
 def _validation_normalised_by_clean_score(feature_acts, decoder_weight, decoder_bias, readout, feature_ids):
     real = solutions.causal_validate_graph(feature_acts, decoder_weight, decoder_bias, readout, feature_ids)
     return solutions.CausalValidation(
-        real.clean_score, real.zero_score, real.retained_score, real.ablated_score,
+        real.clean_score,
+        real.zero_score,
+        real.retained_score,
+        real.ablated_score,
         1.0 - abs(real.clean_score - real.retained_score) / abs(real.clean_score),
         abs(real.clean_score - real.ablated_score) / abs(real.clean_score),
     )
@@ -117,10 +131,12 @@ def _validation_from_attribution_sums(feature_acts, decoder_weight, decoder_bias
     contributions = feature_acts * (decoder_weight @ readout)
     clean = float(contributions.sum() + decoder_bias @ readout)
     kept = float(contributions[list(feature_ids)].sum() + decoder_bias @ readout)
-    return solutions.CausalValidation(clean, 0.0, kept, clean - kept, 1 - abs(clean - kept) / abs(clean), abs(clean - kept) / abs(clean))
+    return solutions.CausalValidation(
+        clean, 0.0, kept, clean - kept, 1 - abs(clean - kept) / abs(clean), abs(clean - kept) / abs(clean)
+    )
 
 
-# --- Part 4: training on GPT-2 ------------------------------------------------------------------------------------------
+# --- Part 4: training on GPT-2 ---------------------------------------------------------------------------
 
 
 class _NoSkip(solutions.Transcoder):
@@ -163,7 +179,10 @@ def _splice_everywhere(model, layer, dictionary, tokens, *, reads, ablate_to, ba
     names = (f"blocks.{layer}.ln2.hook_normalized", f"blocks.{layer}.hook_mlp_out")
 
     def loss(hooks):
-        values = [model.run_with_hooks(tokens[i : i + batch_size], return_type="loss", fwd_hooks=hooks) for i in range(0, len(tokens), batch_size)]
+        values = [
+            model.run_with_hooks(tokens[i : i + batch_size], return_type="loss", fwd_hooks=hooks)
+            for i in range(0, len(tokens), batch_size)
+        ]
         return float(t.stack(values).mean())
 
     def splice(act, hook):
@@ -176,19 +195,27 @@ def _splice_everywhere(model, layer, dictionary, tokens, *, reads, ablate_to, ba
 
 
 def _splice_reading_the_output(model, layer, dictionary, tokens, *, reads, ablate_to, batch_size=64):
-    return solutions.splice_mlp(model, layer, dictionary, tokens, reads="output", ablate_to=ablate_to, batch_size=batch_size)
+    return solutions.splice_mlp(
+        model, layer, dictionary, tokens, reads="output", ablate_to=ablate_to, batch_size=batch_size
+    )
 
 
 def _splice_with_zero_ablation(model, layer, dictionary, tokens, *, reads, ablate_to, batch_size=64):
-    return solutions.splice_mlp(model, layer, dictionary, tokens, reads=reads, ablate_to=t.zeros_like(ablate_to), batch_size=batch_size)
+    return solutions.splice_mlp(
+        model, layer, dictionary, tokens, reads=reads, ablate_to=t.zeros_like(ablate_to), batch_size=batch_size
+    )
 
 
 def _splice_with_inverted_fraction(model, layer, dictionary, tokens, *, reads, ablate_to, batch_size=64):
-    real = solutions.splice_mlp(model, layer, dictionary, tokens, reads=reads, ablate_to=ablate_to, batch_size=batch_size)
-    return solutions.Spliced((real.spliced - real.clean) / (real.zero - real.clean), real.clean, real.zero, real.spliced)
+    real = solutions.splice_mlp(
+        model, layer, dictionary, tokens, reads=reads, ablate_to=ablate_to, batch_size=batch_size
+    )
+    return solutions.Spliced(
+        (real.spliced - real.clean) / (real.zero - real.clean), real.clean, real.zero, real.spliced
+    )
 
 
-# --- Part 5: virtual weights ---------------------------------------------------------------------------------------------
+# --- Part 5: virtual weights -----------------------------------------------------------------------------
 
 
 def _cosine_virtual_weights(decoder_l, encoder_next, target_ids=None):
@@ -206,33 +233,118 @@ def _virtual_weights_from_the_wrong_side(decoder_l, encoder_next, target_ids=Non
 
 
 CASES = [
-    ("test_encoder_decoder_and_forward_recover_exact_mlp", ("encode", "decode", "transcoder_forward"), {"encode": _encode_without_relu}, "encode_without_relu"),
-    ("test_encoder_decoder_and_forward_recover_exact_mlp", ("encode", "decode", "transcoder_forward"), {"encode": _encode_without_bias}, "encode_without_bias"),
-    ("test_encoder_decoder_and_forward_recover_exact_mlp", ("encode", "decode", "transcoder_forward"), {"decode": _decode_with_threshold_features}, "decode_thresholded"),
-    ("test_feature_edge_attributions_are_exact_and_conserved", ("transcoder_forward", "feature_edge_attributions"), {"feature_edge_attributions": _attributions_without_bias_row}, "no_bias_row"),
-    ("test_feature_edge_attributions_are_exact_and_conserved", ("transcoder_forward", "feature_edge_attributions"), {"feature_edge_attributions": _attributions_without_gates}, "no_gates"),
-    ("test_feature_edge_attributions_are_exact_and_conserved", ("transcoder_forward", "feature_edge_attributions"), {"feature_edge_attributions": _attributions_with_absolute_values}, "absolute_values"),
-    ("test_graph_extraction_recovers_known_ground_truth", ("extract_attribution_graph",), {"extract_attribution_graph": _graph_ranked_by_signed_value}, "signed_ranking"),
-    ("test_graph_extraction_recovers_known_ground_truth", ("extract_attribution_graph",), {"extract_attribution_graph": _graph_without_negative_edges}, "no_negative_edges"),
-    ("test_edge_conservation_score", ("edge_conservation_score",), {"edge_conservation_score": _conservation_by_totals}, "totals_only"),
-    ("test_edge_conservation_score", ("edge_conservation_score",), {"edge_conservation_score": _conservation_without_floor}, "no_floor"),
-    ("test_edge_conservation_score", ("edge_conservation_score",), {"edge_conservation_score": _conservation_with_cancelling_residuals}, "cancelling_residuals"),
-    ("test_causal_validate_graph", ("causal_validate_graph",), {"causal_validate_graph": _validation_with_retention_and_ablation_swapped}, "swapped"),
-    ("test_causal_validate_graph", ("causal_validate_graph",), {"causal_validate_graph": _validation_normalised_by_clean_score}, "normalised_by_clean"),
-    ("test_causal_validate_graph", ("causal_validate_graph",), {"causal_validate_graph": _validation_from_attribution_sums}, "attribution_sums"),
+    (
+        "test_encoder_decoder_and_forward_recover_exact_mlp",
+        ("encode", "decode", "transcoder_forward"),
+        {"encode": _encode_without_relu},
+        "encode_without_relu",
+    ),
+    (
+        "test_encoder_decoder_and_forward_recover_exact_mlp",
+        ("encode", "decode", "transcoder_forward"),
+        {"encode": _encode_without_bias},
+        "encode_without_bias",
+    ),
+    (
+        "test_encoder_decoder_and_forward_recover_exact_mlp",
+        ("encode", "decode", "transcoder_forward"),
+        {"decode": _decode_with_threshold_features},
+        "decode_thresholded",
+    ),
+    (
+        "test_feature_edge_attributions_are_exact_and_conserved",
+        ("transcoder_forward", "feature_edge_attributions"),
+        {"feature_edge_attributions": _attributions_without_bias_row},
+        "no_bias_row",
+    ),
+    (
+        "test_feature_edge_attributions_are_exact_and_conserved",
+        ("transcoder_forward", "feature_edge_attributions"),
+        {"feature_edge_attributions": _attributions_without_gates},
+        "no_gates",
+    ),
+    (
+        "test_feature_edge_attributions_are_exact_and_conserved",
+        ("transcoder_forward", "feature_edge_attributions"),
+        {"feature_edge_attributions": _attributions_with_absolute_values},
+        "absolute_values",
+    ),
+    (
+        "test_graph_extraction_recovers_known_ground_truth",
+        ("extract_attribution_graph",),
+        {"extract_attribution_graph": _graph_ranked_by_signed_value},
+        "signed_ranking",
+    ),
+    (
+        "test_graph_extraction_recovers_known_ground_truth",
+        ("extract_attribution_graph",),
+        {"extract_attribution_graph": _graph_without_negative_edges},
+        "no_negative_edges",
+    ),
+    (
+        "test_edge_conservation_score",
+        ("edge_conservation_score",),
+        {"edge_conservation_score": _conservation_by_totals},
+        "totals_only",
+    ),
+    (
+        "test_edge_conservation_score",
+        ("edge_conservation_score",),
+        {"edge_conservation_score": _conservation_without_floor},
+        "no_floor",
+    ),
+    (
+        "test_edge_conservation_score",
+        ("edge_conservation_score",),
+        {"edge_conservation_score": _conservation_with_cancelling_residuals},
+        "cancelling_residuals",
+    ),
+    (
+        "test_causal_validate_graph",
+        ("causal_validate_graph",),
+        {"causal_validate_graph": _validation_with_retention_and_ablation_swapped},
+        "swapped",
+    ),
+    (
+        "test_causal_validate_graph",
+        ("causal_validate_graph",),
+        {"causal_validate_graph": _validation_normalised_by_clean_score},
+        "normalised_by_clean",
+    ),
+    (
+        "test_causal_validate_graph",
+        ("causal_validate_graph",),
+        {"causal_validate_graph": _validation_from_attribution_sums},
+        "attribution_sums",
+    ),
     ("test_transcoder_forward", ("Transcoder",), {"Transcoder": _NoSkip}, "no_skip"),
     ("test_transcoder_forward", ("Transcoder",), {"Transcoder": _NoDecoderBias}, "no_decoder_bias"),
     ("test_transcoder_forward", ("Transcoder",), {"Transcoder": _SkipDropsFeatures}, "skip_replaces_features"),
     ("test_transcoder_loss", ("transcoder_loss",), {"transcoder_loss": _loss_without_centering}, "uncentred"),
-    ("test_transcoder_loss", ("transcoder_loss",), {"transcoder_loss": _loss_as_mean_squared_error}, "mean_squared_error"),
+    (
+        "test_transcoder_loss",
+        ("transcoder_loss",),
+        {"transcoder_loss": _loss_as_mean_squared_error},
+        "mean_squared_error",
+    ),
     ("test_transcoder_loss", ("transcoder_loss",), {"transcoder_loss": _loss_normalised_per_token}, "per_token"),
     ("test_splice_mlp", ("splice_mlp",), {"splice_mlp": _splice_everywhere}, "splice_first_position"),
     ("test_splice_mlp", ("splice_mlp",), {"splice_mlp": _splice_reading_the_output}, "reads_output"),
     ("test_splice_mlp", ("splice_mlp",), {"splice_mlp": _splice_with_zero_ablation}, "zero_ablation"),
     ("test_splice_mlp", ("splice_mlp",), {"splice_mlp": _splice_with_inverted_fraction}, "inverted_fraction"),
     ("test_virtual_weights", ("virtual_weights",), {"virtual_weights": _cosine_virtual_weights}, "cosine"),
-    ("test_virtual_weights", ("virtual_weights",), {"virtual_weights": _virtual_weights_ignoring_targets}, "ignores_target_ids"),
-    ("test_virtual_weights", ("virtual_weights",), {"virtual_weights": _virtual_weights_from_the_wrong_side}, "wrong_side"),
+    (
+        "test_virtual_weights",
+        ("virtual_weights",),
+        {"virtual_weights": _virtual_weights_ignoring_targets},
+        "ignores_target_ids",
+    ),
+    (
+        "test_virtual_weights",
+        ("virtual_weights",),
+        {"virtual_weights": _virtual_weights_from_the_wrong_side},
+        "wrong_side",
+    ),
 ]
 
 
