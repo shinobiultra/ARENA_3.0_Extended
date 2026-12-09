@@ -38,20 +38,19 @@ chapters:
     sections:
       - number: "1.6"
         page_prefix: "40"
-        title: Local Frontier ML Infrastructure (Practice)
-        dir: part6_frontier_ml_infrastructure_practice
-        description: "Implement the complete existing environment, memory-budget, activation-persistence, token-collection and model-parity curriculum with immediate controls and the historical infrastructure figures. Preserve original callback and storage semantics. No new environment, model, GPU, download or operational acceptance is claimed."
-        sources: [chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure, arena_ext/environment.py, arena_ext/memory_budget.py, arena_ext/hf_parity.py, arena_ext/activation_store.py]
+        title: "Running Models Locally: Memory, Parity and Quantization"
+        dir: part6_running_models_locally
+        description: "Estimate what Gemma 3 1B needs in memory before you load it and measure it, check TransformerLens against Hugging Face layer by layer, make a run reproducible, quantize the model to int8 and 4 bits and measure how far its layers and its Gemma Scope features drift, and store activations on disk with what produced them."
+        sources: []
         requirements: [foundations.local_gpu_reproducibility_harness, modern.gemma_quantized_inference, ui.nnsight_model_internals_dashboards, hardware.large_27b_bf16_models]
-        prerequisites: ["1.2"]
+        prerequisites: ["1.1", "1.2"]
         brief: >
-          Practical infrastructure for doing interpretability on a single consumer GPU. Parts: (1) memory budgets:
-          estimate parameter/activation/KV-cache memory, then measure it; (2) parity checks between TransformerLens,
-          HF transformers and nnsight implementations of the same model (logit diffs, hook equivalence);
-          (3) quantization: load a model in bf16, int8 and 4-bit (bitsandbytes), measure memory, logit drift, and
-          whether an interpretability result (e.g. a probe or patching result) survives quantization; (4) activation
-          stores: caching activations to disk, sharding, and reproducibility (seeds, determinism flags). Use small
-          models (Pythia-160m / Gemma-3-270m / SmolLM2-360M).
+          Practical infrastructure for doing interpretability on one consumer GPU, on Gemma 3 1B. Parts: (1) memory before
+          loading: parameters, sliding-window KV cache and a budget, then measured peak memory; (2) parity: logits, KL and
+          per-layer residuals of TransformerLens against Hugging Face GPT-2; (3) reproducibility: seeds, deterministic
+          algorithms and what they do not fix; (4) quantization: fp32, bf16, int8 and 4-bit, per-layer drift and how many
+          of the layer-13 Gemma Scope features survive; (5) an activation store with provenance. Bonus: an nnsight
+          model-internals dashboard and the arithmetic for Gemma 3 27B.
 
   chapter5_modern_architectures:
     number: 5

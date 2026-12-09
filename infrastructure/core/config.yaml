@@ -120,8 +120,8 @@ conversion_map:
     streamlit_page: 07_[0.7]_Foundations_Toolkit
     exercise_dir: part7_foundations_toolkit
   '1.6':
-    streamlit_page: 40_[1.6]_Local_Frontier_ML_Infrastructure_Practice
-    exercise_dir: part6_frontier_ml_infrastructure_practice
+    streamlit_page: 40_[1.6]_Running_Models_Locally_Memory_Parity_and_Quantization
+    exercise_dir: part6_running_models_locally
   '5.1':
     streamlit_page: 01_[5.1]_Gemma_from_Scratch
     exercise_dir: part1_gemma_from_scratch
@@ -686,14 +686,14 @@ chapters:
       streamlit_img_url: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/alg-combined.png
       streamlit_description: At the end of this section, we have a series of 7 algorithmic problems, a series which ran periodically between mid 2023 and late 2024. These are designed to test some of the skills and tools you'll have gathered during the rest of this section. Note that these are better thought of as fun challenges / hackathon-type problems, as opposed to opportunities to learn about specific topics or tools, so we recommend not attempting them while you're working through the ARENA material during any kind of structured program (except as a hackathon).
       streamlit_description_short: 7 algorithmic challenges to test your interpretability skills in hackathon format.
-    - id: 1_frontier_ml_infrastructure_practice
+    - id: 1_running_models_locally
       number: '1.6'
-      title: Local Frontier ML Infrastructure (Practice)
-      exercise_dir: part6_frontier_ml_infrastructure_practice
-      page_file: 40_[1.6]_Local_Frontier_ML_Infrastructure_Practice.md
+      title: 'Running Models Locally: Memory, Parity and Quantization'
+      exercise_dir: part6_running_models_locally
+      page_file: 40_[1.6]_Running_Models_Locally_Memory_Parity_and_Quantization.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-00.png
-      streamlit_description: Implement the complete existing environment, memory-budget, activation-persistence, token-collection and model-parity curriculum with immediate controls and the historical infrastructure figures. Preserve original callback and storage semantics. No new environment, model, GPU, download or operational acceptance is claimed.
-      streamlit_description_short: Implement the complete existing environment, memory-budget, activation-persistence, token-collection and model-parity curriculum with immediate controls and the historical infrastructure figures
+      streamlit_description: Estimate what Gemma 3 1B needs in memory before you load it and measure it, check TransformerLens against Hugging Face layer by layer, make a run reproducible, quantize the model to int8 and 4 bits and measure how far its layers and its Gemma Scope features drift, and store activations on disk with what produced them.
+      streamlit_description_short: Estimate what Gemma 3 1B needs in memory before you load it and measure it, check TransformerLens against Hugging Face layer by layer, make a run reproducible, quantize the model to int8 and 4 bits and measure how far its layers and its Gemma Scope features drift, and store activations on disk with what produced them
   chapter2_rl:
     title: 'Chapter 2: Reinforcement Learning'
     short_title: RL

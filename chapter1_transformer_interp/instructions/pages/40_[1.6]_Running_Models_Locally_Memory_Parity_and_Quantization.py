@@ -12,13 +12,17 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Implement and test', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect and change controls', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Memory before loading', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Parity', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Reproducibility', 'icon': '3-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Quantization and feature robustness', 'icon': '4-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'An activation store', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(5%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter1_transformer_interp'
 chapter_name_long = 'Chapter 1 - Transformer Interp'
-section_title = '[1.6] Local Frontier ML Infrastructure Practice'
+section_title = '[1.6] Running Models Locally Memory Parity and Quantization'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions
