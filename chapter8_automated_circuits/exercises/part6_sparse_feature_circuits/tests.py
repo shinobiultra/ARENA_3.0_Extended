@@ -25,7 +25,10 @@ def test_exact_edge_patch_scores(fn):
     assert scores[0, 1] == 0 and scores[1, 0] == 0 and scores[1, 1] == 0, "an edge with no change scores 0"
     # Patching only edge (0, 1) when it carries no weight changes nothing, even though source 0 differs.
     scores_scaled = fn(clean, corrupt, edges, lambda r: _tanh_readout(r, 4.0))
-    assert abs(scores_scaled[0, 0] - (_tanh_readout(t.tensor([2.5, 1.0]), 4.0) - _tanh_readout(t.tensor([0.5, 1.0]), 4.0))) < 1e-6
+    assert (
+        abs(scores_scaled[0, 0] - (_tanh_readout(t.tensor([2.5, 1.0]), 4.0) - _tanh_readout(t.tensor([0.5, 1.0]), 4.0)))
+        < 1e-6
+    )
     print("All tests in test_exact_edge_patch_scores passed!")
 
 
@@ -70,7 +73,9 @@ def test_sae_nodes_with_error(fn):
     resid = t.randn(3, 5, 4, generator=t.Generator().manual_seed(1))
     features, error = fn(sae, resid)
     assert features.shape == (3, 5, 6) and error.shape == resid.shape
-    assert t.allclose(sae.decode(features) + error, resid, atol=1e-5), "decoded features plus the error must be the residual"
+    assert t.allclose(sae.decode(features) + error, resid, atol=1e-5), (
+        "decoded features plus the error must be the residual"
+    )
     assert (features >= 0).all()
     zero_sae = SimpleNamespace(encode=lambda x: t.zeros(*x.shape[:-1], 6), decode=lambda f: t.zeros(*f.shape[:-1], 4))
     _, e0 = fn(zero_sae, resid)
@@ -90,7 +95,9 @@ def test_layer_node_scores(fn):
     f_k, e_k = sae.encode(corrupt), corrupt - sae.decode(sae.encode(corrupt))
     # Completeness: scores of every feature plus the error add up to the change in the residual dotted with the gradient.
     total = ((clean - corrupt) * grad).sum(-1).mean(0)
-    assert t.allclose(feature_scores.sum(-1) + error_scores, total, atol=1e-4), "nodes must add up to the residual's effect"
+    assert t.allclose(feature_scores.sum(-1) + error_scores, total, atol=1e-4), (
+        "nodes must add up to the residual's effect"
+    )
     manual = ((f_c - f_k)[:, 1, 2] * (grad[:, 1] @ sae.W_dec.T)[:, 2]).mean()
     assert abs(feature_scores[1, 2] - manual) < 1e-5
     manual_err = ((e_c - e_k)[:, 2] * grad[:, 2]).sum(-1).mean()
@@ -123,7 +130,9 @@ def test_restrict_to_graph(fn):
     all_err = t.ones(3, dtype=t.bool)
     assert t.allclose(fn(sae, resid, everything, all_err, f_k, e_k), resid, atol=1e-5), "the full graph is the identity"
     nothing, no_err = t.zeros(3, 6, dtype=t.bool), t.zeros(3, dtype=t.bool)
-    assert t.allclose(fn(sae, resid, nothing, no_err, f_k, e_k), corrupt, atol=1e-5), "the empty graph is the corrupt run"
+    assert t.allclose(fn(sae, resid, nothing, no_err, f_k, e_k), corrupt, atol=1e-5), (
+        "the empty graph is the corrupt run"
+    )
     keep = t.zeros(3, 6, dtype=t.bool)
     keep[1, 2] = True
     out = fn(sae, resid, keep, no_err, f_k, e_k)
@@ -172,7 +181,9 @@ def test_train_probe(fn):
     assert abs(w[0]) > abs(w[5]) * 3, "the weight should sit on the informative coordinates"
     # Raw units: a large offset must not break the bias.
     w2, b2 = fn(50.0 + 10.0 * x, y)
-    assert (((50.0 + 10.0 * x) @ w2 + b2 > 0).long() == y).float().mean() > 0.9, "standardise inside, return raw-unit weights"
+    assert (((50.0 + 10.0 * x) @ w2 + b2 > 0).long() == y).float().mean() > 0.9, (
+        "standardise inside, return raw-unit weights"
+    )
     print("All tests in test_train_probe passed!")
 
 
@@ -216,6 +227,8 @@ def test_ablate_and_retrain(fn):
         features[train] @ W_dec, biased_label[train], features[train], W_dec, [],
         features_test @ W_dec, test_label, features_test, gender[test],
     )  # fmt: skip
-    assert result["worst_group_accuracy"] > base["worst_group_accuracy"] + 0.1, "removing the gender feature should help"
+    assert result["worst_group_accuracy"] > base["worst_group_accuracy"] + 0.1, (
+        "removing the gender feature should help"
+    )
     assert result["worst_group_accuracy"] > 0.8
     print("All tests in test_ablate_and_retrain passed!")

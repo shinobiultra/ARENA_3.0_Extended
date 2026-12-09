@@ -45,6 +45,7 @@ SUBJECTS = [
 ]  # fmt: skip
 OBJECTS = ["cabinet", "building", "garden", "window", "kitchen", "office", "street", "bridge", "castle", "library"]
 PREPOSITIONS = ["to", "near", "behind", "beside", "from", "inside"]
+RELATIVE_CLAUSES = ["I saw", "we found", "they lost", "you bought", "she left", "he took", "we made", "I owned"]
 
 BIAS_IN_BIOS = ("LabHC/bias_in_bios", "052f01de644dba841176e0449528b41f27d94a61")
 PROFESSOR, NURSE = 21, 13
@@ -73,20 +74,26 @@ def agreement_prompts(model, kind: str = "prep", n: int = 120, seed: int = 0):
     """Plural-subject prompts and their singular-subject corrupt twins, all the same length.
 
     kind="prep":  "The keys to the cabinet" / "The key to the cabinet", next token " are" vs " is".
-    kind="rel":   "The keys that the cabinet" ... a relative clause instead of a prepositional phrase.
+    kind="rel":   "The keys that I saw" ... a relative clause instead of a prepositional phrase (same length).
     Returns (clean_tokens, corrupt_tokens, are_id, is_id).
     """
     tokenizer = model.tokenizer
     generator = t.Generator().manual_seed(seed)
+
+    def one_token(word: str) -> bool:
+        return len(tokenizer.encode(" " + word, add_special_tokens=False)) == 1
+
+    subjects = [s for s in SUBJECTS if one_token(s) and one_token(s + "s")]
+    objects = [o for o in OBJECTS if one_token(o)]
     rows = []
     for _ in range(10 * n):
-        subject = SUBJECTS[int(t.randint(len(SUBJECTS), (), generator=generator))]
-        obj = OBJECTS[int(t.randint(len(OBJECTS), (), generator=generator))]
+        subject = subjects[int(t.randint(len(subjects), (), generator=generator))]
+        obj = objects[int(t.randint(len(objects), (), generator=generator))]
         prep = PREPOSITIONS[int(t.randint(len(PREPOSITIONS), (), generator=generator))]
         if kind == "prep":
             tail = f" {prep} the {obj}"
         elif kind == "rel":
-            tail = f" that the {obj}"
+            tail = f" that {RELATIVE_CLAUSES[int(t.randint(len(RELATIVE_CLAUSES), (), generator=generator))]}"
         else:
             raise ValueError(kind)
         clean = f"The {subject}s{tail}"
@@ -98,7 +105,10 @@ def agreement_prompts(model, kind: str = "prep", n: int = 120, seed: int = 0):
     clean_tokens = model.to_tokens([c for c, _ in rows])
     corrupt_tokens = model.to_tokens([c for _, c in rows])
     assert clean_tokens.shape == corrupt_tokens.shape, "plural and singular must tokenize to the same length"
-    are_id, is_id = tokenizer.encode(" are")[0], tokenizer.encode(" is")[0]
+    are_id, is_id = (
+        tokenizer.encode(" are", add_special_tokens=False)[0],
+        tokenizer.encode(" is", add_special_tokens=False)[0],
+    )
     return clean_tokens, corrupt_tokens, are_id, is_id
 
 
@@ -208,7 +218,9 @@ def pooled_bios_activations(model, sae, texts: list[str], layer: int, max_len: i
 
 
 @t.inference_mode()
-def feature_contexts(model, sae, texts: list[str], feature_ids: list[int], layer: int, max_len: int = 128, top: int = 3):
+def feature_contexts(
+    model, sae, texts: list[str], feature_ids: list[int], layer: int, max_len: int = 128, top: int = 3
+):
     """For each feature, its most frequent firing tokens and its top examples as (activation, context) pairs."""
     name = f"blocks.{layer}.hook_resid_pre"
     best = {f: [] for f in feature_ids}

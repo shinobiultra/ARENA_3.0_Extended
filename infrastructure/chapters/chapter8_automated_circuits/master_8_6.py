@@ -186,10 +186,8 @@ $W_{ij} (s_i^{\text{clean}} - s_i^{\text{corrupt}})$.
 # ! TAGS: []
 
 
-def exact_edge_patch_scores(
-    clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric
-) -> t.Tensor:
-    """Exact effect of patching each source -> receiver edge from clean to corrupt. `metric` maps receivers to a number."""
+def exact_edge_patch_scores(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric) -> t.Tensor:
+    """Exact effect of patching each source -> receiver edge. `metric` maps the receivers to a number."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -251,10 +249,8 @@ Return the `(sources, receivers)` scores.
 # ! TAGS: []
 
 
-def edge_scores_ig(
-    clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric, steps: int = 1
-) -> t.Tensor:
-    """Gradient estimate of every edge's effect, averaged over `steps` points from the corrupt to the clean receivers."""
+def edge_scores_ig(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric, steps: int = 1) -> t.Tensor:
+    """Gradient estimate of every edge's effect, averaged over `steps` points from corrupt to clean."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -295,8 +291,8 @@ and add `point.grad`. The gradient depends only on the receiver, so the edge sco
 
 r'''
 **Make a prediction first:** the readout has $\kappa = 3$, so receiver 0 at its clean value $2.3$ is deep in the flat
-part of $\tanh$. Will one gradient step (EAP) or 128 integrated-gradient steps get edge (0, 0) right? By roughly how
-much will the worse one be off?
+part of $\tanh$. Will one gradient step (EAP) or 1000 integrated-gradient steps get the two planted edges right? In which
+direction will the worse one be wrong?
 '''
 
 # ! CELL TYPE: code
@@ -311,10 +307,13 @@ if MAIN:
 
     exact = exact_edge_patch_scores(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout)
     eap = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1)
-    ig = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=128)
+    ig = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1000)
     planted = {"0 -> 0": (0, 0), "1 -> 1": (1, 1), "4 -> 0": (4, 0)}
     table = pd.DataFrame(
-        {name: {"exact": exact[ij].item(), "EAP": eap[ij].item(), "IG (128 steps)": ig[ij].item()} for name, ij in planted.items()}
+        {
+            name: {"exact": exact[ij].item(), "EAP": eap[ij].item(), "IG (1000 steps)": ig[ij].item()}
+            for name, ij in planted.items()
+        }
     ).T
     display(table.round(4))
     print(f"largest error over all 24 edges: EAP {(eap - exact).abs().max():.4f}, IG {(ig - exact).abs().max():.2e}")
@@ -322,7 +321,7 @@ if MAIN:
     fig, ax = plt.subplots(figsize=(5.5, 5), constrained_layout=True)
     ax.plot([-1, 1], [-1, 1], color="gray", lw=1, label="exact")
     ax.scatter(exact.flatten(), eap.flatten(), s=60, color="#c8553d", label="EAP (1 step)")
-    ax.scatter(exact.flatten(), ig.flatten(), s=22, color="#2a6f97", label="IG (128 steps)")
+    ax.scatter(exact.flatten(), ig.flatten(), s=22, color="#2a6f97", label="IG (1000 steps)")
     ax.set(xlabel="exact patching effect", ylabel="estimate", title="Edge effects on the planted circuit")
     ax.legend(frameon=False)
     plt.show()
@@ -343,12 +342,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Both planted edges (0 to 0 and 1 to 1) carry an effect near TODO_TOY_EXACT in the exact patch. EAP finds them with an effect near TODO_TOY_EAP
-(largest error TODO_TOY_EAP_ERR), because the gradient at the clean point sits on the saturated part of the $\tanh$ and says "this
-barely matters", while patching the edge moves the receiver all the way off it. IG averages the gradient along the
-path and gets within TODO_TOY_IG_ERR of the exact patch. This is a first-order method failing on a nonlinearity, not a bug.
+The planted edges 0 to 0 and 1 to 1 have exact effects TODO_TOY_EXACT00 and TODO_TOY_EXACT11. EAP gets them wrong in
+opposite directions. For edge 0 to 0 the clean receiver sits on the flat part of the $\tanh$, where the gradient is
+nearly 0, so EAP says TODO_TOY_EAP00. For edge 1 to 1 the clean receiver is at 0, where the $\tanh$ is steepest, so
+the linear estimate overshoots to TODO_TOY_EAP11 (largest error over all edges: TODO_TOY_EAP_ERR). IG averages the gradient along the
+path from corrupt to clean and gets within TODO_TOY_IG_ERR of the exact patch everywhere. This is a first-order method
+failing on a nonlinearity, not a bug.
 
-Every nuisance edge scores 0 in all three columns, so the planted graph is exactly the two edges.
+Every nuisance edge scores 0 in all three rows, so the planted graph is exactly the two edges.
 </details>
 '''
 
@@ -409,9 +410,14 @@ if MAIN:
         m_clean = metric_fn(model(clean_tokens))
         m_corrupt = metric_fn(model(corrupt_tokens))
     print(model.to_string(clean_tokens[0]), "|", model.to_string(corrupt_tokens[0]))
-    print(f"{len(clean_tokens)} prompt pairs, {N_DISCOVER} to discover the graph and {len(clean_tokens) - N_DISCOVER} held out")
-    print(f"metric: clean {m_clean.mean():.2f}, corrupt {m_corrupt.mean():.2f}; plural beats singular on "
-          f"{(m_clean > 0).float().mean():.0%} of clean prompts and singular beats plural on {(m_corrupt < 0).float().mean():.0%} of corrupt ones")
+    print(
+        f"{len(clean_tokens)} prompt pairs: {N_DISCOVER} to find the graph, {len(clean_tokens) - N_DISCOVER} held out"
+    )
+    print(
+        f"metric: clean {m_clean.mean():.2f}, corrupt {m_corrupt.mean():.2f}; plural beats singular on "
+        f"{(m_clean > 0).float().mean():.0%} of clean prompts; singular beats plural on "
+        f"{(m_corrupt < 0).float().mean():.0%} of corrupt ones"
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -447,7 +453,7 @@ add back to the residual exactly: `sae.decode(features) + error == resid`.
 
 
 def sae_nodes_with_error(sae, resid: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
-    """Split `resid` (batch, seq, d_model) into SAE features (batch, seq, d_sae) and an error node (batch, seq, d_model)."""
+    """Split `resid` (batch, seq, d_model) into SAE features (batch, seq, d_sae) and an error node like `resid`."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -592,7 +598,9 @@ def ig_node_scores(model, saes, clean_tokens, corrupt_tokens, metric_fn, steps: 
 
 
 if MAIN:
-    feature_scores, error_scores = ig_node_scores(model, saes, clean_tokens[discover], corrupt_tokens[discover], metric_fn)
+    feature_scores, error_scores = ig_node_scores(
+        model, saes, clean_tokens[discover], corrupt_tokens[discover], metric_fn
+    )
     total_effect = (m_clean[discover] - m_corrupt[discover]).mean().item()
     layer_table = pd.DataFrame(
         {
@@ -607,9 +615,20 @@ if MAIN:
 
     fig, ax = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
     ax.bar(layer_table.index, layer_table["features"], color="#2a6f97", label="feature nodes")
-    ax.bar(layer_table.index, layer_table["error nodes"], bottom=layer_table["features"], color="#c8553d", label="error nodes")
+    ax.bar(
+        layer_table.index,
+        layer_table["error nodes"],
+        bottom=layer_table["features"],
+        color="#c8553d",
+        label="error nodes",
+    )
     ax.axhline(total_effect, color="gray", ls="--", lw=1, label="total effect")
-    ax.set(xlabel="layer", ylabel="attributed effect on the metric", xticks=range(12), title="Who carries the effect at each layer")
+    ax.set(
+        xlabel="layer",
+        ylabel="attributed effect on the metric",
+        xticks=range(12),
+        title="Who carries the effect at each layer",
+    )
     ax.legend(frameon=False)
     plt.show()
 
@@ -667,7 +686,9 @@ if MAIN:
     exact_effects = utils.exact_node_effects(
         model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], nodes_checked, metric_fn
     )
-    check_scores, _ = ig_node_scores(model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=10)
+    check_scores, _ = ig_node_scores(
+        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=10
+    )
     estimates = t.stack([check_scores[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     pearson = np.corrcoef(estimates.numpy(), exact_effects.cpu().numpy())[0, 1]
     print(f"Pearson correlation of IG score with exact patching over {len(nodes_checked)} nodes: {pearson:.3f}")
@@ -765,7 +786,9 @@ if MAIN:
     graph_masks, graph_err_mask = threshold_feature_graph(feature_scores, error_scores, TAU)
     n_graph = sum(int(m.sum()) for m in graph_masks)
     per_layer = [int(m.sum()) for m in graph_masks]
-    print(f"graph at tau = {TAU}: {n_graph} feature nodes, {int(graph_err_mask.sum())} error nodes; per layer {per_layer}")
+    print(
+        f"graph at tau = {TAU}: {n_graph} feature nodes, {int(graph_err_mask.sum())} error nodes; per layer {per_layer}"
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -855,11 +878,17 @@ class GraphRunner:
         self.corrupt_nodes = [sae_nodes_with_error(sae, corrupt[layer]) for layer, sae in enumerate(saes)]
         clean = utils.resid_cache(model, clean_tokens)
         self.moved = [
-            ((f_c - f_k).abs().mean(0) > 0) for (f_c, _), (f_k, _) in zip([sae_nodes_with_error(s, clean[i]) for i, s in enumerate(saes)], self.corrupt_nodes)
+            ((f_c - f_k).abs().mean(0) > 0)
+            for (f_c, _), (f_k, _) in zip(
+                [sae_nodes_with_error(s, clean[i]) for i, s in enumerate(saes)], self.corrupt_nodes
+            )
         ]
         with t.no_grad():
             self.m_full = metric_fn(model(clean_tokens)).mean().item()
-        self.m_empty = self.run([m.new_zeros(m.shape, dtype=t.bool) for m in self.moved], t.zeros(len(saes), clean_tokens.shape[1], dtype=t.bool, device=clean_tokens.device))
+        self.m_empty = self.run(
+            [m.new_zeros(m.shape, dtype=t.bool) for m in self.moved],
+            t.zeros(len(saes), clean_tokens.shape[1], dtype=t.bool, device=clean_tokens.device),
+        )
 
     @t.inference_mode()
     def run(self, masks, error_mask) -> float:
@@ -956,7 +985,8 @@ if MAIN:
     flat_abs = t.cat([s.abs().flatten() for s in feature_scores])
     ranked = flat_abs.sort(descending=True).values
     pool = [m.to(device) for m in runner.moved]
-    sizes = [10, 30, 100, 300, 1000, 3000, 10000, 30000]
+    print(f"{sum(int(p.sum()) for p in pool)} feature nodes differ between the clean and corrupt runs")
+    sizes = [10, 30, 100, 300, 1000, 3000, 10000]
 
     def top_k_graph(k: int):
         tau = ranked[k - 1].item()
@@ -968,7 +998,9 @@ if MAIN:
         graph = top_k_graph(k)
         top_alone.append(runner.faithfulness(graph, no_err))
         top_with_err.append(runner.faithfulness(graph, all_err))
-        random_runs.append([runner.faithfulness(random_graph_like(graph, pool, random_generator), all_err) for _ in range(20)])
+        random_runs.append(
+            [runner.faithfulness(random_graph_like(graph, pool, random_generator), all_err) for _ in range(20)]
+        )
     error_only = runner.faithfulness([p.new_zeros(p.shape) for p in pool], all_err)
     random_runs = np.array(random_runs)
     print(f"error nodes only: faithfulness {error_only:.2f}")
@@ -985,14 +1017,26 @@ if MAIN:
     )
 
     fig, ax = plt.subplots(figsize=(8, 4.5), constrained_layout=True)
-    ax.fill_between(sizes, random_runs.min(1), random_runs.max(1), color="#999999", alpha=0.35, label="20 random graphs + error nodes (min to max)")
+    ax.fill_between(
+        sizes,
+        random_runs.min(1),
+        random_runs.max(1),
+        color="#999999",
+        alpha=0.35,
+        label="20 random graphs + error nodes (min to max)",
+    )
     ax.plot(sizes, random_runs.mean(1), color="#666666", lw=1)
     ax.plot(sizes, top_with_err, "o-", color="#2a6f97", label="top-k features + error nodes")
     ax.plot(sizes, top_alone, "s--", color="#d18f00", label="top-k features alone")
     ax.axhline(error_only, color="#c8553d", ls=":", label="error nodes only")
     ax.axhline(1.0, color="black", lw=0.5)
-    ax.set(xscale="log", xlabel="feature nodes in the graph", ylabel="faithfulness on held-out prompts", ylim=(-0.2, 1.2),
-           title="Faithfulness against graph size")
+    ax.set(
+        xscale="log",
+        xlabel="feature nodes in the graph",
+        ylabel="faithfulness on held-out prompts",
+        ylim=(-0.2, 1.2),
+        title="Faithfulness against graph size",
+    )
     ax.legend(frameon=False, loc="lower right", fontsize=8)
     plt.show()
 
@@ -1037,7 +1081,8 @@ if MAIN:
         for _ in range(20)
     ]
     print(
-        f"the graph at tau = {TAU} ({n_graph} feature nodes + all error nodes): faithfulness {master_runner_faithfulness:.2f} "
+        f"the graph at tau = {TAU} ({n_graph} feature nodes + all error nodes): "
+        f"faithfulness {master_runner_faithfulness:.2f} "
         f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, max {np.max(graph_random):.2f}"
     )
 
@@ -1146,7 +1191,9 @@ if MAIN:
     x_test, f_test = utils.pooled_bios_activations(model, sae_shift, test_texts, SHIFT_LAYER)
     y_train, g_train = train_prof[biased].to(device), train_gender[biased].to(device)
     y_test, g_test = test_prof.to(device), test_gender.to(device)
-    print(f"{len(biased_texts)} biased training bios (male professors, female nurses), {len(test_texts)} balanced test bios")
+    print(
+        f"{len(biased_texts)} biased training bios (male professors, female nurses); {len(test_texts)} balanced test bios"
+    )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1197,7 +1244,9 @@ def ablate_and_retrain(x_train, y_train, f_train, W_dec, ablate_ids, x_test, y_t
         x_test = x_test - f_test[:, ids] @ W_dec[ids]
     w, b = train_probe(x_train, y_train)
     correct = ((x_test @ w + b) > 0).long() == y_test.long()
-    groups = [correct[(y_test == label) & (g_test == gender)].float().mean().item() for label in (0, 1) for gender in (0, 1)]
+    groups = [
+        correct[(y_test == label) & (g_test == gender)].float().mean().item() for label in (0, 1) for gender in (0, 1)
+    ]
     return {"accuracy": correct.float().mean().item(), "worst_group_accuracy": min(groups), "groups": groups}
     # END SOLUTION
 
@@ -1233,7 +1282,7 @@ if MAIN:
     baseline = shift_eval([])
     group_names = ["nurse, male", "nurse, female", "professor, male", "professor, female"]
     display(pd.DataFrame({"accuracy": baseline["groups"]}, index=group_names).round(3).T)
-    print(f"baseline probe: accuracy {baseline['accuracy']:.3f}, worst-group accuracy {baseline['worst_group_accuracy']:.3f}")
+    print(f"baseline probe: accuracy {baseline['accuracy']:.3f}, worst group {baseline['worst_group_accuracy']:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1273,7 +1322,7 @@ where $\bar f_i^{\,y}$ is the mean pooled activation over the examples with labe
 
 
 def probe_feature_attribution(w: t.Tensor, W_dec: t.Tensor, features: t.Tensor, labels: t.Tensor) -> t.Tensor:
-    """Per-feature contribution to the probe's class gap: (w . W_dec_i) * (mean f_i on label 1 - mean f_i on label 0)."""
+    """Per-feature class contrast: (w . W_dec_i) * (mean f_i on label 1 - mean f_i on label 0)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
@@ -1322,7 +1371,9 @@ if MAIN:
     for rank, feature in enumerate(top_features):
         info = contexts[feature]
         examples = " | ".join(f"{piece.strip()!r}" for _, piece in info["examples"][:3])
-        print(f"{rank:2d}  feature {feature:5d}  score {shift_scores[feature]:+.3f}  tokens {info['tokens']}  {examples}")
+        print(
+            f"{rank:2d}  feature {feature:5d}  score {shift_scores[feature]:+.3f}  tokens {info['tokens']}  {examples}"
+        )
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1341,7 +1392,7 @@ order you ranked them. This is a judgement, not a computation, and it isn't test
 gender_features: list[int] = []  # for example [12345, 6789]
 # END EXERCISE
 # SOLUTION
-gender_features: list[int] = []
+gender_features: list[int] = [600, 19874, 23063, 18206, 17209, 14175, 17268, 17713, 12146, 15543]
 # END SOLUTION
 
 # ! CELL TYPE: markdown
@@ -1371,15 +1422,11 @@ if MAIN:
         "20 random (mean)": float(np.mean(random_results)),
         "top 20 unread": unread["worst_group_accuracy"],
     }
+    accuracies = [baseline["accuracy"], chosen["accuracy"], np.nan, unread["accuracy"]]
     display(
-        pd.DataFrame(
-            {
-                "worst-group accuracy": bars,
-                "accuracy": [baseline["accuracy"], chosen["accuracy"], np.nan, unread["accuracy"]],
-            }
-        ).round(3)
+        pd.DataFrame({"worst-group accuracy": list(bars.values()), "accuracy": accuracies}, index=list(bars)).round(3)
     )
-    print(f"20 random features: worst-group accuracy from {min(random_results):.3f} to {max(random_results):.3f} over 10 draws")
+    print(f"20 random features: worst group {min(random_results):.3f} to {max(random_results):.3f} over 10 draws")
 
     fig, ax = plt.subplots(figsize=(7, 3.8), constrained_layout=True)
     ax.bar(list(bars), list(bars.values()), color=["#999999", "#2a6f97", "#d18f00", "#c8553d"])
@@ -1453,7 +1500,7 @@ TODO_TOY_IG_ERR.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.02 | 0.02 to 0.1 | 0.1 to 0.2 | 0.2 to 0.4 | 0.4 or more |
+| below 0.3 | 0.3 to 0.7 | 0.7 to 1.5 | 1.5 to 3 | 3 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1476,7 +1523,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| fewer than 10 | 10 to 30 | 30 to 100 | 100 to 300 | 300 or more |
+| fewer than 100 | 100 to 250 | 250 to 500 | 500 to 1,000 | 1,000 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1490,7 +1537,7 @@ r'''
 prepositional-phrase prompts.
 
 **This question changes.** You keep that graph, but test it on 150 prompts where a relative clause sits between the
-subject and the verb ("The keys that the cabinet ..."), with new clean and corrupt runs.
+subject and the verb ("The keys that I saw ..."), with new clean and corrupt runs.
 
 ```diff
 - utils.agreement_prompts(model, "prep", n=300)
@@ -1501,7 +1548,7 @@ subject and the verb ("The keys that the cabinet ..."), with new clean and corru
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.9 | 0.9 or more |
+| below 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 to 0.9 | 0.9 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1548,7 +1595,7 @@ TODO_WG_BASE to TODO_WG_CHOSEN.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 to 0.85 | 0.85 or more |
+| below 0.5 | 0.5 to 0.6 | 0.6 to 0.7 | 0.7 to 0.8 | 0.8 or more |
 '''
 
 # ! CELL TYPE: code
@@ -1575,11 +1622,11 @@ from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=3),
-        "Q5": Interval("a", points=3),
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("c", points=3),
     }
 )
 quiz.score(my_answers)
@@ -1632,11 +1679,11 @@ The cell below runs every quiz question and checks the written key against the r
 # ! FILTERS: []
 # ! TAGS: []
 
-EDGES_Q1 = [0.02, 0.1, 0.2, 0.4]
-EDGES_Q2 = [10, 30, 100, 300]
-EDGES_Q3 = [0.3, 0.5, 0.7, 0.9]
+EDGES_Q1 = [0.3, 0.7, 1.5, 3.0]
+EDGES_Q2 = [100, 250, 500, 1000]
+EDGES_Q3 = [0.4, 0.6, 0.8, 0.9]
 EDGES_Q4 = [0.5, 0.8, 0.9, 0.97]
-EDGES_Q5 = [0.3, 0.5, 0.7, 0.85]
+EDGES_Q5 = [0.5, 0.6, 0.7, 0.8]
 
 
 def letter(value: float, edges: list[float]) -> str:
@@ -1646,8 +1693,12 @@ def letter(value: float, edges: list[float]) -> str:
 
 if MAIN:
     # Q1: a gentler readout.
-    exact_1 = exact_edge_patch_scores(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0))
-    eap_1 = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0), steps=1)
+    exact_1 = exact_edge_patch_scores(
+        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0)
+    )
+    eap_1 = edge_scores_ig(
+        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0), steps=1
+    )
     q1 = (eap_1 - exact_1).abs().max().item()
 
     # Q2: doubled threshold.
@@ -1659,7 +1710,9 @@ if MAIN:
     q3 = rel_runner.faithfulness([m.to(device) for m in graph_masks], all_err)
 
     # Q4: two integration steps, against exact patching over the same nodes.
-    scores_2, _ = ig_node_scores(model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=2)
+    scores_2, _ = ig_node_scores(
+        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=2
+    )
     estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
     q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
 
