@@ -9,6 +9,7 @@ r'''
     {"title": "A warm-started NLA", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Training through a discrete bottleneck", "icon": "3-circle-fill", "subtitle": "(25%)"},
     {"title": "What can text carry?", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -70,28 +71,21 @@ that the reconstructor understands and we don't. And "the reconstruction is clos
 description could capture most of the variance in an activation while dropping the one detail the model actually uses.
 
 In this section you'll build a miniature NLA that trains in a couple of minutes, on GPT-2 Small activations from a dataset where we *know* the ground truth, and use it to see each
-of these issues concretely. By the end you'll have:
+of these issues concretely. Everything ends up in one picture, **reconstruction quality against behaviour**, and it holds a surprise: a bag of the input sentence's words
+reconstructs 70% of the activation's variance but gets the verb wrong most of the time the subject and object disagree in number, while the best reconstruction from the two
+words `plural past` explains only 17% of the variance and gets the verb right 99% of the time.
 
-- mapped what GPT-2's final-position activation contains, layer by layer, and built a behavioural test that actually tests something;
-- trained a verbaliser that turns an activation into four words like `tables currently with keys`, and a reconstructor (built from GPT-2 itself) that turns the words back into an activation which GPT-2 uses almost as well as the original;
-- trained the pair end-to-end through the discrete bottleneck with a policy gradient, and seen why it only works from a warm start;
-- compared the text bottleneck against honest baselines (a bag of words of the input sentence, PCA with the
-  same number of dimensions, random text), and produced the section's signature picture: **reconstruction
-  quality versus behaviour**, where the bag of words of the input reconstructs 70% of the variance but gets
-  the verb wrong most of the time the subject and object disagree, while the best reconstruction from a
-  two-word description like `plural past` explains only 17% of the variance and gets the verb right 99% of the
-  time.
+**In this section you will:**
 
-This section assumes you're comfortable with TransformerLens hooks and activation patching ([1.2] Intro to Mech Interp, and the Patchscopes part of [7.1]). Part 3️⃣ uses a policy
-gradient with a KL penalty to a reference policy; you've seen both in [2.3] PPO and [2.4.1] RLHF, but we re-derive everything we need.
-'''
+- measure what "reconstructing an activation" should mean, with variance explained and a behaviour transplant;
+- train a model to describe an activation in words, and another to rebuild the activation from the words;
+- train through the discrete bottleneck with policy gradients and a KL leash;
+- find out how much of what the words carry comes from the input rather than the activation.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+**Prerequisites:** [1.2] Intro to Mech Interp (TransformerLens hooks and activation patching), [7.1] Logit Lens, Tuned Lens and Patchscopes (the Patchscopes part), and
+[2.4.1] RLHF, Part 1 (GRPO and the KL penalty), which Part 3️⃣ builds on. See also [1.3.4] Activation Oracles, the original ARENA's take on getting words out of activations.
 
-r'''
-**Prerequisites:** [7.3] Mini Activation Oracles and [7.1] Logit Lens, Tuned Lens and Patchscopes.
+**Setup:** SETUP_PLACEHOLDER
 '''
 
 # ! CELL TYPE: markdown
@@ -136,7 +130,7 @@ start from scratch, and look at a differentiable alternative (Gumbel-softmax).
 > ##### Learning Objectives
 >
 > - Understand why you can't backpropagate through sampled text, and how the score-function (REINFORCE) estimator gets around it
-> - Implement group-normalised advantages, a KL penalty to a reference policy, and the policy-gradient loss
+> - Reuse the GRPO pieces from [2.4.1] (group-normalised advantages, a KL penalty to a reference policy, the policy-gradient loss) on a new problem
 > - Train an NLA end-to-end and see what it learns to say
 > - Understand why end-to-end training collapses from a cold start, and what the warm start is for
 
@@ -152,6 +146,10 @@ finish by editing the text in the bottleneck by hand and watching GPT-2's predic
 > - Build a bag-of-words bypass and understand why high FVE can coexist with broken behaviour
 > - Test whether the reconstructor depends on word order
 > - Understand what changes (and what doesn't) between this miniature and a full-scale NLA
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: the mean activation on new sentences, PCA with three dimensions, a three-word NLA, a stronger KL leash, and an NLA at layer 4.
 
 ### ☆ Bonus
 
@@ -197,6 +195,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 pd.set_option("display.width", 200)
@@ -212,6 +211,10 @@ if str(exercises_dir) not in sys.path:
 
 import part4_mini_natural_language_autoencoders.tests as tests
 import part4_mini_natural_language_autoencoders.utils as utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 MAIN = __name__ == "__main__"
 
@@ -263,14 +266,18 @@ information the model *moved* there.
 # ! TAGS: []
 
 r'''
-Let's load GPT-2 Small. We'll never train it in this section.
+Let's load GPT-2 Small, at a pinned Hugging Face revision so that everyone gets the same weights. We'll never train it in this section.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-model = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
+hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+del hf_model
 model.requires_grad_(False)
 
 print(f"{model.cfg.n_layers} layers, d_model={model.cfg.d_model}")
@@ -851,8 +858,9 @@ r'''
 ### A behavioural test that doesn't test anything
 
 The obvious test is to splice a reconstruction back into the *same* sentence and check that GPT-2 still picks the same verb. Before using it on a real reconstruction, let's try it
-with the most useless reconstruction there is: the **mean activation**, the same vector for every sentence (FVE = 0 by definition). Make a prediction: how often will GPT-2 still
-pick the right verb?
+with the most useless reconstruction there is: the **mean activation**, the same vector for every sentence (FVE = 0 by definition).
+
+**Make a prediction first:** how often will GPT-2 still pick the right verb?
 '''
 
 # ! CELL TYPE: code
@@ -1138,7 +1146,9 @@ r'''
 ### Two axes, not one
 
 We now have two ways to score a reconstruction: how much variance it explains (FVE), and whether the model uses it like the original (transplant accuracy). Let's score a few
-description oracles on both. Before running the cell, guess: which of these descriptions will have the highest FVE, and which the highest transplant accuracy?
+description oracles on both.
+
+**Make a prediction first:** of `number + tense`, `subject`, `time word` and `subject + time word`, which will have the highest FVE, and which the highest transplant accuracy?
 '''
 
 # ! CELL TYPE: code
@@ -1610,6 +1620,9 @@ r'''
 <details>
 <summary>Hint</summary>
 
+Start from `ids = t.zeros(h.shape[0], 0, dtype=t.long, device=h.device)`. The verbaliser accepts an empty `(batch, 0)` tensor of previous words, and then its only output
+position is the activation's, which predicts the first word. In the loop, `av(h, ids)[:, -1]` is always the distribution of the next word.
+
 `t.distributions.Categorical(logits=logits).sample()` samples one index per row. For the final step, `ids[~description_mask(ids)] = EOS` uses the mask you just wrote: everything
 that isn't "up to and including the first EOS" becomes EOS.
 </details>
@@ -1672,6 +1685,34 @@ def train_verbaliser(
     return losses
     # END SOLUTION
 
+
+# HIDE
+if MAIN:
+    tests.test_train_verbaliser(train_verbaliser, ActivationVerbaliser)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Create one `random.Random(seed)` for the teacher, one `t.Generator().manual_seed(seed)` for the batch indices, and an Adam optimizer before the loop. Each step is:
+
+```python
+idx = t.randint(0, len(h_train), (batch_size,), generator=generator)
+descriptions = [teacher_description(facts_train[i], rng, av.max_words) for i in idx.tolist()]
+ids = encode_descriptions(descriptions, av.max_words).to(device)
+_, token_logprobs = description_logprobs(av, h_train[idx].to(device), ids)
+loss = ...  # minus the masked sum over slots, averaged over the batch
+```
+
+The mask matters: without it, the three or four EOS padding slots after a short description would count as if the teacher had chosen to write them, and the loss would start
+near $5 \ln 47 \approx 19$ nats instead of about 15. The test checks the first loss for this.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1933,6 +1974,26 @@ def train_reconstructor(
     return losses
     # END SOLUTION
 
+
+# HIDE
+if MAIN:
+    tests.test_train_reconstructor(train_reconstructor, ActivationReconstructor, ActivationVerbaliser)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each step: draw `idx` with a seeded generator, take `h = h_train[idx]`, sample `ids = sample_descriptions(av, h)`, and compute
+`(ar(text_features(model, ids)) - h).pow(2).sum(dim=-1).mean()`. Then `optimizer.zero_grad()`, `loss.backward()`, `optimizer.step()`.
+
+Don't create a new optimizer, and don't step the verbaliser: the test checks that the optimizer you were given has state afterwards and that the verbaliser is unchanged.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -2258,9 +2319,10 @@ $$
 \mathcal{L}_{AV} = -\frac{1}{BG}\sum_{b, g} A_{b,g} \log p_\phi(z_{b,g} \mid h_b) \;+\; \beta \, \frac{1}{BG}\sum_{b,g} D_{KL}\big(p_\phi(\cdot \mid h_b) \,\|\,
 p_{\text{ref}}(\cdot \mid h_b)\big),
 $$
-where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF ([2.4]): it stops the policy wandering too far from a model that writes
+where $p_{\text{ref}}$ is the frozen warm-started verbaliser. The KL term is the same device as in RLHF ([2.4.1] RLHF): it stops the policy wandering too far from a model that writes
 sensible text. The paper reports that it preserves the fluency of explanations. We compute the KL exactly at each slot of the sampled description (our vocabulary only has 47
-words), and sum over the slots.
+words), and sum over the slots. (If KL divergence is new to you, [7.1] Logit Lens, Tuned Lens and Patchscopes introduces it with a coin example; go deeper in [0.7] Foundations
+Toolkit, Part 1.)
 
 Meanwhile the reconstructor takes one regression step per training step on the same samples. As in the paper, the two updates are not coupled: the reconstructor's loss doesn't
 backpropagate into the verbaliser.
@@ -2271,17 +2333,36 @@ backpropagate into the verbaliser.
 # ! TAGS: []
 
 r'''
-### Exercise - group-normalised advantages
+### The three GRPO pieces: use yours from [2.4.1] or ours
 
-> ```yaml
-> Difficulty: 🔴⚪⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 5 minutes on this exercise.
-> ```
+You built these in [2.4.1] RLHF, Part 1, so we give them here rather than ask you to write them again. If you'd rather use your own, paste them in; they need two small changes,
+listed in the dropdown below.
 
-`rewards` has shape `(batch * group_size,)`, with the `group_size` samples for each activation stored consecutively (we'll build batches with `repeat_interleave`). Return the
-advantages $A$, same shape. Use the default (unbiased) `std`.
+- `group_advantages(rewards, group_size)`: `rewards` has shape `(batch * group_size,)`, with the `group_size` samples for each activation stored consecutively (we build batches
+  with `repeat_interleave`). Each group is normalised to zero mean and unit standard deviation (the default, unbiased `std`).
+- `kl_to_reference(logprobs, ref_logprobs, mask)`: the per-description KL divergence $\sum_{i} \text{mask}_i \sum_v p_\phi(v)\,(\log p_\phi(v) - \log p_{\text{ref}}(v))$, where
+  both inputs are full log-probability tensors of shape `(batch, slots, n_words)` as returned by `description_logprobs`. Shape `(batch,)`.
+- `policy_gradient_loss(token_logprobs, mask, advantages)`: the scalar $-\frac{1}{N}\sum_n A_n \sum_i \text{mask}_{n,i} \log p_\phi(z_{n,i})$. The advantages are constants
+  here: they come from rewards that we detach when we compute them.
+
+The tests below are the same ones the exercises had, so they check yours too.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>How these differ from the versions in [2.4.1]</summary>
+
+- **Many groups, not one.** [2.4.1]'s `compute_grpo_advantages` normalises a whole batch, which is one group of completions of one prompt. Here every activation is its own
+  "prompt", so `group_advantages` reshapes the rewards to `(batch, group_size)` and normalises each row.
+- **Exact KL, not an estimate.** [2.4.1]'s `calc_kl_penalty` estimates the KL from the sampled tokens, because a 50,000-word vocabulary makes the exact sum expensive. Our
+  vocabulary has 47 words, so `kl_to_reference` sums over all of them at every slot.
+- **No clipping.** We take one gradient step per batch of samples, so the policy that sampled them is the policy being updated, and there's no probability ratio to clip:
+  `policy_gradient_loss` is the plain REINFORCE loss with group advantages.
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -2290,47 +2371,10 @@ advantages $A$, same shape. Use the default (unbiased) `std`.
 
 def group_advantages(rewards: Float[Tensor, " n"], group_size: int, eps: float = 1e-6) -> Float[Tensor, " n"]:
     """Normalises each consecutive group of rewards to zero mean and unit standard deviation."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     grouped = rewards.view(-1, group_size)
     advantages = (grouped - grouped.mean(dim=1, keepdim=True)) / (grouped.std(dim=1, keepdim=True) + eps)
     return advantages.view(-1)
-    # END SOLUTION
 
-
-# HIDE
-if MAIN:
-    tests.test_group_advantages(group_advantages)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - KL penalty and policy-gradient loss
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Implement:
-
-- `kl_to_reference(logprobs, ref_logprobs, mask)`: the per-description KL divergence $\sum_{i} \text{mask}_i \sum_v p_\phi(v)\,(\log p_\phi(v) - \log p_{\text{ref}}(v))$, where both inputs are full log-probability tensors of shape `(batch, slots, n_words)` as returned by `description_logprobs`. Return shape `(batch,)`.
-- `policy_gradient_loss(token_logprobs, mask, advantages)`: the scalar $-\frac{1}{N}\sum_n A_n \sum_i \text{mask}_{n,i} \log p_\phi(z_{n,i})$.
-
-Note that the advantages must be treated as constants: if they had been computed from something with gradients, you'd need to detach them. (Ours come from the rewards, which we'll
-detach when we compute them.)
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
 
 def kl_to_reference(
     logprobs: Float[Tensor, "batch slots n_words"],
@@ -2338,29 +2382,20 @@ def kl_to_reference(
     mask: Bool[Tensor, "batch slots"],
 ) -> Float[Tensor, " batch"]:
     """Exact KL(policy || reference) summed over the unmasked slots of each description."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     per_slot = (logprobs.exp() * (logprobs - ref_logprobs)).sum(dim=-1)
     return (per_slot * mask).sum(dim=-1)
-    # END SOLUTION
 
 
 def policy_gradient_loss(
     token_logprobs: Float[Tensor, "batch slots"], mask: Bool[Tensor, "batch slots"], advantages: Float[Tensor, " batch"]
 ) -> Float[Tensor, ""]:
     """REINFORCE loss: minus the advantage-weighted log-probability of each description, averaged."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
     return -(advantages * (token_logprobs * mask).sum(dim=-1)).mean()
-    # END SOLUTION
 
 
 # HIDE
 if MAIN:
+    tests.test_group_advantages(group_advantages)
     tests.test_kl_to_reference(kl_to_reference)
     tests.test_policy_gradient_loss(policy_gradient_loss)
 # END HIDE
@@ -2449,6 +2484,11 @@ def train_nla(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_nla(train_nla, ActivationVerbaliser, ActivationReconstructor)
+# END HIDE
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -2470,6 +2510,10 @@ errors = (ar(text_features(model, ids)) - h).pow(2).sum(dim=-1)
 
 `text_features` runs under `no_grad` (GPT-2 is frozen), so `errors` only has gradients with respect to the reconstructor's head. That's exactly what we want: the verbaliser gets
 its learning signal only through the rewards.
+
+For the verbaliser step, recompute the log-probabilities *with* gradients: `logprobs, token_logprobs = description_logprobs(av, h, ids)` and `mask = description_mask(ids)`.
+The test runs three steps on random activations and checks that the reconstructor's error falls, that the verbaliser moves only when `train_av=True`, that the reference
+verbaliser never moves, and that the history has an entry at step 0 and one at the end.
 </details>
 '''
 
@@ -2602,6 +2646,9 @@ decoration. Two controls:
 - **Cold start**: a freshly initialised verbaliser and reconstructor, trained with the same loop (no KL penalty, since there's no sensible reference to stay close to).
 
 We train each for 300 steps (the curves have stabilised by then).
+
+**Make a prediction first:** what happens to the descriptions without a warm start? Will the cold-started verbaliser find its own useful code, a worse version of the warm
+start's, or something else?
 '''
 
 # ! CELL TYPE: code
@@ -3011,6 +3058,12 @@ and for each one we'll measure both FVE and transplant accuracy.
 
 ## A budget of words versus a budget of dimensions
 
+**Intuition first: PCA.** Picture the 4,000 training activations as a cloud of points. PCA finds the direction along which the cloud is most spread out, then the most spread-out
+direction at right angles to that one, and so on. Keeping $k$ of these directions and flattening the cloud onto them throws away as little spread (variance) as any $k$-dimensional
+flat projection can. For our layer-10 activations, one direction keeps about a fifth of the variance and sixteen keep about 85%. The trap is that "most spread out" is a statement
+about the data, not about the model: nothing guarantees that the directions the model *reads* are among the top few, and a small direction can carry a decision. Go deeper in
+[0.7] Foundations Toolkit, Part 2, which builds a dataset where the top directions are exactly the wrong ones.
+
 PCA is the optimal *linear* bottleneck: for a given $k$, projecting onto the top $k$ principal components and back gives the smallest possible squared error of any rank-$k$ linear
 map. An NLA with $k$ words is a very different kind of bottleneck: each word is one of 47 symbols (so at most $\log_2 47 \approx 5.6$ bits), but the decoder that reads them is a
 nonlinear language model.
@@ -3374,7 +3427,9 @@ r'''
 ### Where does the bag of words fail?
 
 Let's split the transplant test by whether the source sentence's subject and object have the *same* number (`the dogs near the cats`) or *different* numbers (`the dogs near the
-cat`). Make a prediction first. Then run it for the real activation, the NLA, and both input baselines.
+cat`), for the real activation, the NLA, and both input baselines.
+
+**Make a prediction first:** in which of the two groups will the bag of words lose its transplant accuracy, and roughly how low will it go?
 '''
 
 # ! CELL TYPE: code
@@ -3445,6 +3500,9 @@ r'''
 The bag of words fails because it can't tell which noun came first. Does our NLA's reconstructor care about order in *its* input? Recall it reads the description with GPT-2, which
 certainly can see order; but it was only ever trained on descriptions in the teacher's canonical order, so it could also have learned to ignore position. Let's shuffle the words of
 each of the 4-word NLA's descriptions and decode them again. We also add two more controls: the description of **another** sentence, and **random words** of the same lengths.
+
+**Make a prediction first:** shuffling keeps every word, so a decoder that ignored order would lose nothing. Will the shuffled descriptions keep the NLA's FVE of 0.88, lose
+all of it, or land somewhere in between?
 '''
 
 # ! CELL TYPE: code
@@ -3502,8 +3560,9 @@ worse than predicting the mean. Its transplant accuracy is 24%, chance. Random w
 r'''
 ## The whole picture: reconstruction versus behaviour
 
-Let's put everything on one plot: every NLA, every description oracle, every baseline and every control, placed by its FVE (x-axis) and its transplant accuracy (y-axis). A perfect
-reconstruction would sit in the top-right corner, next to the real activation's ceiling.
+This is the section's signature figure. Let's put everything on one plot: every NLA, the description oracles, every baseline (the input's words with and without order, PCA at
+1 to 16 dimensions) and every control (shuffled words, another sentence's description, random words, the mean activation), placed by its FVE (x-axis) and its transplant
+accuracy (y-axis). A perfect reconstruction would sit in the top-right corner, next to the real activation's ceiling.
 '''
 
 # ! CELL TYPE: code
@@ -3517,10 +3576,14 @@ points = {
     "NLA warm start (before RL)": (warm_eval["fve"], warm_eval["transplant"], "nla", (-6, -13, "right")),
     "oracle: number + tense": (*oracle_points["number + tense"], "oracle"),
     "oracle: subject": (*oracle_points["subject"], "oracle"),
+    "oracle: time word": (*oracle_points["time word"], "oracle", (6, 4, "left")),
     "oracle: subject + time word": (*oracle_points["subject + time word"], "oracle", (-6, 6, "right")),
     "bag of words of input": (baselines["bag of words of the input"]["fve"], baselines["bag of words of the input"]["transplant"], "baseline"),
     "ordered words of input": (baselines["ordered words of the input"]["fve"], baselines["ordered words of the input"]["transplant"], "baseline", (7, -3, "left")),
+    "PCA, 1 dim": (pca_results[1]["fve"], pca_results[1]["transplant"], "baseline", (0, 8, "center")),
+    "PCA, 2 dims": (pca_results[2]["fve"], pca_results[2]["transplant"], "baseline", (0, -14, "center")),
     "PCA, 4 dims": (pca_results[4]["fve"], pca_results[4]["transplant"], "baseline"),
+    "PCA, 8 dims": (pca_results[8]["fve"], pca_results[8]["transplant"], "baseline", (6, -12, "left")),
     "PCA, 16 dims": (pca_results[16]["fve"], pca_results[16]["transplant"], "baseline", (0, 9, "center")),
     "NLA words shuffled": (damaged_results["same words, shuffled"]["fve"], damaged_results["same words, shuffled"]["transplant"], "control", (-6, 6, "right")),
     "another sentence's description": (damaged_results["another sentence's description"]["fve"], damaged_results["another sentence's description"]["transplant"], "control"),
@@ -3557,8 +3620,12 @@ objective is the best one behaviourally.
 **Middle right: the bag of words of the input.** FVE 0.70, transplant 61%. It gets most of the variance from which words are present, and loses the order-dependent fact (which noun
 is the subject) that decides the verb.
 
-**Bottom middle: `subject` and the one-word NLA.** FVE about 0.5, transplant 35-51%. When the budget is one word, the FVE objective spends it on the subject, the highest-variance
-fact.
+**Bottom middle: `subject`, `time word` and the one-word NLA.** FVE 0.24-0.51, transplant 29-51%. When the budget is one word, the FVE objective spends it on the subject, the
+highest-variance fact, and each of these descriptions fixes only one of the two facts the verb needs.
+
+**The PCA staircase.** With one or two dimensions PCA keeps 21-33% of the variance and sits *below* chance on behaviour (6-8%), next to the mean activation. At four dimensions
+its FVE rises to 0.53 and its transplant accuracy jumps to 82%: the verb's directions are not the top two, but they are in the top four. More dimensions then add variance
+without adding much behaviour.
 
 **Top right: the good bottlenecks.** The two- and four-word NLAs, `subject + time word`, the ordered input words and PCA with 16 dimensions all reach FVE 0.7-0.88 and transplant
 accuracy 86-93%. Getting *all* the variance-carrying facts also gets the verb, because the verb is a function of them.
@@ -3745,6 +3812,300 @@ r'''
 - The reconstructor reads word order: shuffling the NLA's words halves its FVE.
 - End-to-end training makes the NLA say what helps reconstruction, not necessarily what's true: its false claims swap similar nouns (`bird` → `dog`, `girl` → `boy`) while keeping the high-variance facts right, and they get more common as the word budget shrinks.
 - FVE and behaviour are different axes, and a reconstruction-based interpretability method should be evaluated on both.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 20 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this lesson by a few lines; don't run it
+until you've answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): the mean activation on new sentences
+
+**From the lesson.** Spliced into its own sentence, the mean activation "preserved behaviour" on 90.5% of the 1,000 held-out sentences.
+
+**This question changes.** You run the same in-place test on 1,000 sentences from the template that the lesson never used (rows 5,000 to 5,999 of the shuffled list of all
+23,040).
+
+```diff
+- in_place_logits = patch_final_position(model, tokens[test_idx], mean_patch, LAYER, verb_ids)
++ new_df = make_dataset(23040).iloc[5000:6000]
++ in_place_logits = patch_final_position(model, model.to_tokens(new_df.sentence.tolist()), mean_patch, LAYER, verb_ids)
+```
+
+**Question.** On what fraction of the new sentences does GPT-2 still pick the right verb?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q1_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): PCA with three dimensions
+
+**From the lesson.** PCA with 2 dimensions had a transplant accuracy of 7.5%, and with 4 dimensions 81.7%.
+
+**This question changes.** You keep 3 principal components.
+
+```diff
+- h_hat = pca_reconstruction(acts[train_idx], acts[test_idx], k)  # k in [1, 2, 4, 8, 16]
++ h_hat = pca_reconstruction(acts[train_idx], acts[test_idx], 3)
+```
+
+**Question.** What is the transplant accuracy of the 3-dimensional PCA reconstruction?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q2_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): a three-word NLA
+
+**From the lesson.** With the same recipe, the 2-word NLA reached a held-out FVE of 0.718 and the 4-word NLA 0.881.
+
+**This question changes.** You train an NLA with a budget of three words.
+
+```diff
+- nlas = {1: train_full_nla(1), 2: train_full_nla(2), 4: (av_rl, ar_rl)}
++ av3, ar3 = train_full_nla(3)
+```
+
+**Question.** What is the 3-word NLA's held-out FVE?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q3_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): a stronger KL leash
+
+**From the lesson.** After 600 steps, the verbaliser trained with $\beta = 0.05$ was 3.78 nats from the warm start, and the one trained with $\beta = 0$ was 12.77 nats away.
+
+**This question changes.** You quadruple the penalty.
+
+```diff
+- history_rl = train_nla(av_rl, ar_rl, ar_rl_opt, h_train, av_ref=av_ref)
++ history_q4 = train_nla(av_q4, ar_q4, ar_q4_opt, h_train, av_ref=av_ref, beta=0.2)
+```
+
+**Question.** What is `mean_kl_to_warm_start` for the $\beta = 0.2$ verbaliser, in nats?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q4_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): an NLA at layer 4
+
+**From the lesson.** At layer 10 the 4-word NLA's reconstructions carried the source's verb in 86% of transplants.
+
+**This question changes.** You train the whole NLA (warm start, reconstructor, 400 steps of RL) on the layer-4 activations, with the reconstructor reading GPT-2 at layer 4,
+and run the transplant test by patching its reconstructions into block 4 of the partner sentences.
+
+```diff
+- LAYER = 10
++ LAYER = 4
+```
+
+**Question.** What is the layer-4 NLA's transplant accuracy?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q5_TABLE |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=1),
+        "Q2": Interval("a", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("a", points=2),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+REVEALS_PLACEHOLDER
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. It takes about three minutes on a GPU, most of it in the three training runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+import functools
+
+EDGES_Q1 = [0.25, 0.5, 0.75, 0.95]
+EDGES_Q2 = [0.1, 0.3, 0.5, 0.7]
+EDGES_Q3 = [0.72, 0.78, 0.84, 0.88]
+EDGES_Q4 = [1.0, 2.0, 3.5, 6.0]
+EDGES_Q5 = [0.1, 0.25, 0.5, 0.8]
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: the mean activation spliced into 1,000 new sentences
+new_df = make_dataset(23040).iloc[5000:6000]
+new_tokens = model.to_tokens(new_df.sentence.tolist())
+q1_logits = patch_final_position(model, new_tokens, mean_patch, LAYER, verb_ids)
+q1 = (q1_logits.argmax(-1) == t.tensor(new_df.verb.values)).float().mean().item()
+q1_reference = (in_place_logits.argmax(-1) == labels[test_idx]).float().mean().item()
+
+# Q2: PCA with 3 dimensions
+q2 = transplant(pca_reconstruction(acts[train_idx], acts[test_idx], 3))
+
+# Q3: a 3-word NLA, same recipe as the budget sweep
+av3, ar3 = train_full_nla(3)
+q3 = evaluate_nla(av3, ar3)["fve"]
+
+# Q4: beta = 0.2, otherwise the main run
+t.manual_seed(0)
+av_q4 = copy.deepcopy(av_warm)
+ar_q4, ar_q4_opt = clone_reconstructor(ar_warm, ar_warm_opt)
+history_q4 = train_nla(av_q4, ar_q4, ar_q4_opt, h_train, av_ref=av_ref, beta=0.2, eval_every=600)
+t.manual_seed(0)
+q4 = mean_kl_to_warm_start(av_q4)
+q4_references = {"beta = 0": mean_kl_to_warm_start(av_nokl), "beta = 0.05": mean_kl_to_warm_start(av_rl)}
+
+# Q5: the whole NLA at layer 4 (the reconstructor reads GPT-2 at layer 4 too)
+Q5_LAYER = 4
+acts4 = acts_by_layer[ANALYSIS_LAYERS.index(Q5_LAYER)]
+acts4_unit = F.normalize(acts4, dim=-1)
+scale4 = acts4[train_idx].norm(dim=-1).mean().item()
+h4_train, h4_test = acts4_unit[train_idx].to(device), acts4_unit[test_idx].to(device)
+text_features_layer10 = text_features
+text_features = functools.partial(text_features_layer10, layer=Q5_LAYER)
+try:
+    t.manual_seed(0)
+    av4 = ActivationVerbaliser().to(device)
+    train_verbaliser(av4, h4_train, facts_train)
+    ar4 = ActivationReconstructor().to(device)
+    ar4_opt = t.optim.Adam(ar4.parameters(), lr=1e-3)
+    train_reconstructor(ar4, ar4_opt, av4, h4_train)
+    train_nla(av4, ar4, ar4_opt, h4_train, n_steps=400, av_ref=copy.deepcopy(av4).requires_grad_(False), eval_every=400)
+    with t.no_grad():
+        ids4 = sample_descriptions(av4, h4_test, greedy=True)
+        h4_hat = ar4(text_features(model, ids4)).cpu()
+finally:
+    text_features = text_features_layer10
+q5 = transplant_accuracy(model, tokens, labels, h4_hat, test_idx, partners, scale4, layer=Q5_LAYER)
+q5_fve = fve(acts4[test_idx], h4_hat)
+q5_ceiling = transplant_accuracy(model, tokens, labels, acts4_unit[test_idx], test_idx, partners, scale4, layer=Q5_LAYER)
+q5_texts = decode_descriptions(ids4)
+
+print(f"Q1: mean activation on new sentences, right verb {q1:.3f} (held-out sentences: {q1_reference:.3f})")
+print(f"Q2: PCA 3 dims, transplant {q2:.3f}")
+print(f"Q3: 3-word NLA, FVE {q3:.3f}, e.g. {decode_descriptions(sample_descriptions(av3, h_test[:3], greedy=True))}")
+print(f"Q4: beta = 0.2, KL from warm start {q4:.2f} nats (references: { {k: round(v, 2) for k, v in q4_references.items()} })")
+print(f"Q5: layer-4 NLA, transplant {q5:.3f}, FVE {q5_fve:.3f}; real layer-4 activation transplant {q5_ceiling:.3f}")
+print(f"    layer-4 descriptions: {Counter(facts_mentioned(x) for x in q5_texts).most_common(3)}, e.g. {q5_texts[:3]}")
+for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+    print(f"{name}: interval {interval(value, edges)}")
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 3.8), constrained_layout=True)
+rates = {
+    "Q1: mean activation, new sentences": q1,
+    "(lesson: held-out sentences)": q1_reference,
+    "Q2: PCA, 3 dims": q2,
+    "(lesson: PCA, 2 dims)": pca_results[2]["transplant"],
+    "(lesson: PCA, 4 dims)": pca_results[4]["transplant"],
+    "Q5: NLA at layer 4": q5,
+    "(real layer-4 activation)": q5_ceiling,
+}
+axes[0].barh(list(rates), list(rates.values()), color=["#2a6f97" if k.startswith("Q") else "#bbbbbb" for k in rates])
+axes[0].set(xlim=(0, 1), title="Right-verb rate (Q1) and transplant accuracy (Q2, Q5)")
+axes[0].invert_yaxis()
+axes[1].barh(["Q3: 3-word NLA", "    (lesson: 2 words)", "    (lesson: 4 words)"], [q3, nla_results[2]["fve"], nla_results[4]["fve"]],
+             color=["#2a6f97", "#bbbbbb", "#bbbbbb"])
+axes[1].set(xlim=(0, 1), title="Held-out FVE")
+axes[1].invert_yaxis()
+axes[2].barh(["Q4: beta = 0.2", "    (beta = 0.05)", "    (beta = 0)"], [q4, q4_references["beta = 0.05"], q4_references["beta = 0"]],
+             color=["#d18f00", "#bbbbbb", "#bbbbbb"])
+axes[2].set(title="KL from the warm start (nats)")
+axes[2].invert_yaxis()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown

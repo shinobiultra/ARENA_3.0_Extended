@@ -382,3 +382,119 @@ def test_transplant_accuracy(transplant_accuracy: Callable, model: HookedTransfo
                - transplant_accuracy(model, tokens, labels, unit, src, dst, scale, layer)) < 1e-6, \
         "Reconstructions should be rescaled to unit norm (then multiplied by `scale`) before patching"
     print("All tests in `test_transplant_accuracy` passed!")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The three training loops. Each test runs three steps on fake fixtures (random activations, hand-written facts) and
+# reads the model, `text_features` and `sample_descriptions` from the function's own globals, so the same test runs on
+# GPT-2 in the notebook and on a tiny float64 language model in the offline oracle tests.
+# ---------------------------------------------------------------------------------------------------------------
+
+_FAKE_FACTS = [
+    {"subject": ["keys"], "number": ["plural"], "tense": ["past"], "time": ["yesterday"], "object": ["behind", "door"]},
+    {"subject": ["dog"], "number": ["singular"], "tense": ["present"], "time": ["now"], "object": ["near", "trees"]},
+    {"subject": ["tables"], "number": ["plural"], "tense": ["present"], "time": ["currently"], "object": ["with", "keys"]},
+    {"subject": ["house"], "number": ["singular"], "tense": ["past"], "time": ["earlier"], "object": ["beside", "cat"]},
+]
+# The teacher's 26 equally likely fact subsets have 70/26 words on average, plus one EOS slot: under a near-uniform
+# guess over 47 words the masked loss starts near (70/26 + 1) * ln 47 = 14.2 nats, the unmasked one near 5 * ln 47 = 19.3.
+_FIRST_LOSS_RANGE = (12.0, 16.5)
+
+
+def _params(module) -> list[t.Tensor]:
+    return [p.detach().clone() for p in module.parameters()]
+
+
+def _moved(before: list[t.Tensor], module) -> bool:
+    return any(not t.equal(b, p.detach()) for b, p in zip(before, module.parameters()))
+
+
+def _lesson_model(function: Callable):
+    model = function.__globals__["model"]
+    return model, model.cfg.device, model.cfg.d_model
+
+
+def test_train_verbaliser(train_verbaliser: Callable, ActivationVerbaliser: type):
+    t.manual_seed(0)
+    av = ActivationVerbaliser(d_act=32)
+    h = F.normalize(t.randn(len(_FAKE_FACTS), 32, dtype=next(av.parameters()).dtype), dim=-1)
+    losses = train_verbaliser(av, h, _FAKE_FACTS, n_steps=3, batch_size=256, lr=1e-2, seed=0)
+    assert len(losses) == 3, f"Expected one loss per step (3), got {len(losses)}"
+    assert all(isinstance(loss, float) for loss in losses), "Return the losses as Python floats (`loss.item()`)"
+    low, high = _FIRST_LOSS_RANGE
+    assert low < losses[0] < high, (
+        f"The first loss should be about 14 nats (a near-uniform guess over 47 words, summed over the masked slots), got "
+        f"{losses[0]:.2f}. Above 17 usually means the padding slots after the first EOS aren't masked out; a small value "
+        "usually means the loss is averaged over slots instead of summed."
+    )
+    assert losses[-1] < losses[0] - 0.5, f"Three steps should lower the loss, got {[round(x, 2) for x in losses]}"
+    print("All tests in `test_train_verbaliser` passed!")
+
+
+def test_train_reconstructor(train_reconstructor: Callable, ActivationReconstructor: type, ActivationVerbaliser: type):
+    model, device, d_model = _lesson_model(train_reconstructor)
+    t.manual_seed(0)
+    av = ActivationVerbaliser(d_act=d_model).to(device)
+    ar = ActivationReconstructor(d_features=d_model, d_act=d_model).to(device)
+    optimizer = t.optim.Adam(ar.parameters(), lr=1e-2)
+    h = F.normalize(t.randn(64, d_model, dtype=next(ar.parameters()).dtype), dim=-1).to(device)
+    sample_descriptions = train_reconstructor.__globals__["sample_descriptions"]
+    text_features = train_reconstructor.__globals__["text_features"]
+
+    @t.no_grad()
+    def mean_error() -> float:
+        t.manual_seed(123)
+        return (ar(text_features(model, sample_descriptions(av, h))) - h).pow(2).sum(-1).mean().item()
+
+    av_before = _params(av)
+    error_before = mean_error()
+    losses = train_reconstructor(ar, optimizer, av, h, n_steps=3, batch_size=64, seed=0)
+    assert len(losses) == 3, f"Expected one loss per step (3), got {len(losses)}"
+    assert min(losses) >= 0, "The loss is a squared error, so it can't be negative"
+    assert losses[-1] < losses[0], f"Three steps should lower the reconstruction loss, got {[round(x, 3) for x in losses]}"
+    error_after = mean_error()
+    assert error_after < error_before, f"Three steps should lower the reconstruction error ({error_before:.3f} -> {error_after:.3f})"
+    assert len(optimizer.state) > 0, "Step the optimizer that was passed in, rather than creating a new one"
+    assert not _moved(av_before, av), "The verbaliser should stay fixed while the reconstructor trains"
+    print("All tests in `test_train_reconstructor` passed!")
+
+
+def test_train_nla(train_nla: Callable, ActivationVerbaliser: type, ActivationReconstructor: type):
+    import copy
+
+    model, device, d_model = _lesson_model(train_nla)
+    sample_descriptions = train_nla.__globals__["sample_descriptions"]
+    text_features = train_nla.__globals__["text_features"]
+
+    def make_pair(seed: int):
+        t.manual_seed(seed)
+        av = ActivationVerbaliser(d_act=d_model).to(device)
+        ar = ActivationReconstructor(d_features=d_model, d_act=d_model).to(device)
+        return av, ar, t.optim.Adam(ar.parameters(), lr=1e-2)
+
+    @t.no_grad()
+    def mean_error(av, ar, h) -> float:
+        t.manual_seed(123)
+        ids = sample_descriptions(av, h)
+        return (ar(text_features(model, ids)) - h).pow(2).sum(-1).mean().item()
+
+    av, ar, ar_opt = make_pair(0)
+    h = F.normalize(t.randn(32, d_model, dtype=next(ar.parameters()).dtype), dim=-1).to(device)
+    av_ref = copy.deepcopy(av).requires_grad_(False)
+    av_before, ar_before, ref_before = _params(av), _params(ar), _params(av_ref)
+    error_before = mean_error(av, ar, h)
+    history = train_nla(av, ar, ar_opt, h, n_steps=3, batch_size=8, group_size=4, beta=0.05, av_ref=av_ref, lr_av=1e-2,
+                        eval_every=50, seed=0)
+    steps = [entry["step"] for entry in history]
+    assert steps == [0, 3], f"With eval_every=50 and n_steps=3, the history should have entries at steps [0, 3], got {steps}"
+    assert _moved(ar_before, ar), "The reconstructor should take a regression step every step"
+    assert _moved(av_before, av), "With train_av=True the verbaliser should be updated"
+    assert not _moved(ref_before, av_ref), "The reference verbaliser must never change"
+    error_after = mean_error(av, ar, h)
+    assert error_after < error_before, f"Three steps should lower the reconstruction error ({error_before:.3f} -> {error_after:.3f})"
+
+    av, ar, ar_opt = make_pair(1)
+    av_before = _params(av)
+    train_nla(av, ar, ar_opt, h, n_steps=3, batch_size=8, group_size=4, beta=0.0, train_av=False, eval_every=50, seed=0)
+    assert not _moved(av_before, av), "With train_av=False the verbaliser must stay fixed"
+    print("All tests in `test_train_nla` passed!")
