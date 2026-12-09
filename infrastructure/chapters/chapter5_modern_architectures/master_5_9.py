@@ -1500,9 +1500,10 @@ subtract the two means. [9.1] builds refusal directions the same way.
 The requests here are templates with a filler: "what's the weather in {city}", "put on {music}". Six cities and six
 music fillers fit the direction; the other six of each are held out. No filler appears on both sides.
 
-Two controls. A **random direction** with the same length tells you whether any push of that size does the job. And the
-**same direction added at an early layer** tells you whether it matters *where* you add it. At the last position the
-early layers haven't yet read the request, so a probe there is at chance.
+Two controls, both the same length as the real direction and added at the same place. A **random direction** tells you
+whether any push of that size does the job. A **shuffled-label direction**, the difference of means after randomly
+reassigning the 48 fit requests to two groups of 24, tells you whether a direction that lives in the same activation
+distribution but carries no weather-vs-music information does it.
 '''
 
 # ! CELL TYPE: code
@@ -1595,7 +1596,7 @@ if MAIN:
         direction = tool_steering_direction(states["weather_fit"][:, layer], states["music_fit"][:, layer])
         midpoint = (states["weather_fit"][:, layer].mean(0) + states["music_fit"][:, layer].mean(0)) / 2
         weather_right = ((states["weather_eval"][:, layer] - midpoint) @ direction > 0).float().mean()
-        music_right = ((states["music_eval"][:, layer] - midpoint) @ direction < 0).float().mean()
+        music_right = 1 - ((states["music_eval"][:, layer] - midpoint) @ direction > 0).float().mean()
         probe_accuracy.append(((weather_right + music_right) / 2).item())
     print("held-out probe accuracy by layer:", [round(a, 2) for a in probe_accuracy])
 
@@ -1681,8 +1682,6 @@ the same length?
 
 STEER_LAYER = 9
 
-CHANCE_LAYER = 1
-
 STEER_ALPHAS = [0.25, 0.5, 1.0, 1.5]
 
 
@@ -1711,13 +1710,18 @@ if MAIN:
     generator = t.Generator().manual_seed(0)
     random_direction = t.randn(weather_direction.shape, generator=generator)
     random_direction = random_direction / random_direction.norm() * weather_direction.norm()
+    fit_states = t.cat([states["weather_fit"][:, STEER_LAYER], states["music_fit"][:, STEER_LAYER]])
+    relabel = t.randperm(len(fit_states), generator=generator)
+    half = len(fit_states) // 2
+    shuffled_direction = tool_steering_direction(fit_states[relabel[:half]], fit_states[relabel[half:]])
+    shuffled_direction = shuffled_direction / shuffled_direction.norm() * weather_direction.norm()
     music_eval = steering_sets["music_eval"]
     baseline_choices = steer_tool_choice(music_eval, t.zeros_like(weather_direction), STEER_LAYER)
     print(f"unsteered: {sum(c == 'play_music' for c in baseline_choices)}/{len(music_eval)} pick play_music")
     steering = {
         f"direction, layer {STEER_LAYER}": [flip_rate(a * weather_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
         f"random direction, layer {STEER_LAYER}": [flip_rate(a * random_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
-        f"same direction, layer {CHANCE_LAYER}": [flip_rate(a * weather_direction, CHANCE_LAYER, music_eval) for a in STEER_ALPHAS],
+        "shuffled-label direction": [flip_rate(a * shuffled_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
     }
     display(pd.DataFrame(steering, index=pd.Index(STEER_ALPHAS, name="alpha")).round(3))
     FLIP_MAIN = steering[f"direction, layer {STEER_LAYER}"][STEER_ALPHAS.index(1.0)]
@@ -1726,7 +1730,6 @@ if MAIN:
     ax_probe.plot(range(len(probe_accuracy)), probe_accuracy, "o-", color="#2a6f97", label="held-out probe accuracy")
     ax_probe.axhline(0.5, color="grey", ls=":", label="chance")
     ax_probe.axvline(STEER_LAYER, color="#d18f00", lw=1, label=f"steering layer {STEER_LAYER}")
-    ax_probe.axvline(CHANCE_LAYER, color="#c44e52", lw=1, ls="--", label=f"control layer {CHANCE_LAYER}")
     ax_probe.set(title="Where the weather-vs-music direction carries information", xlabel="layer (hidden_states index)",
                  ylabel="accuracy", ylim=(0.4, 1.05))
     ax_probe.legend(frameon=False, loc="lower right")
