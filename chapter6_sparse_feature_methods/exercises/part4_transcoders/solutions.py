@@ -218,8 +218,11 @@ if MAIN:
 
 if MAIN:
     output = transcoder_forward(
-        inputs, organism.encoder_weight, organism.decoder_weight,
-        encoder_bias=organism.encoder_bias, decoder_bias=organism.decoder_bias,
+        inputs,
+        organism.encoder_weight,
+        organism.decoder_weight,
+        encoder_bias=organism.encoder_bias,
+        decoder_bias=organism.decoder_bias,
     )
     print("pre-activations :", output.pre_acts.tolist())
     print("feature acts    :", output.feature_acts.tolist())
@@ -284,8 +287,13 @@ if MAIN:
 
 if MAIN:
     attributions = feature_edge_attributions(
-        inputs, output.pre_acts, output.feature_acts,
-        organism.encoder_weight, organism.encoder_bias, organism.decoder_weight, organism.readout,
+        inputs,
+        output.pre_acts,
+        output.feature_acts,
+        organism.encoder_weight,
+        organism.encoder_bias,
+        organism.decoder_weight,
+        organism.readout,
     )
     for j, name in enumerate(organism.feature_names):
         column = attributions.input_to_feature[:, j]
@@ -314,9 +322,7 @@ def extract_attribution_graph(
         key=lambda feature_id: (-abs(float(feature_to_score[feature_id].item())), feature_id),
     )
     selected = tuple(
-        feature_id
-        for feature_id in ranked
-        if abs(float(feature_to_score[feature_id].item())) > min_abs_edge
+        feature_id for feature_id in ranked if abs(float(feature_to_score[feature_id].item())) > min_abs_edge
     )[:top_k_features]
     edges: list[AttributionEdge] = []
     bias_source = input_to_feature.shape[0] - 1
@@ -515,6 +521,7 @@ def causal_validate_graph(
     feature_ids: list[int] | tuple[int, ...],
 ) -> CausalValidation:
     """Rerun the decoder after graph retention and ablation interventions."""
+
     def score(acts: t.Tensor) -> float:
         return float((decode(acts, decoder_weight, decoder_bias) @ readout.float()).item())
 
@@ -548,9 +555,7 @@ def faithfulness_curve(
         raise ValueError("max_k must be between one and the ranking length.")
     return t.tensor(
         [
-            causal_validate_graph(
-                feature_acts, decoder_weight, decoder_bias, readout, list(ranking[:k])
-            ).faithfulness
+            causal_validate_graph(feature_acts, decoder_weight, decoder_bias, readout, list(ranking[:k])).faithfulness
             for k in range(1, max_k + 1)
         ]
     )
@@ -634,7 +639,9 @@ def plot_signature_result(
     axes[2].grid(axis="y", alpha=0.25)
     for index, label in enumerate(edge_labels):
         axes[2].text(index, edge_scores[label] + 0.025, f"{edge_scores[label]:.2f}", ha="center", fontsize=8)
-    fig.suptitle("Signature result: the recovered graph survives interventions; controls fail", fontsize=14, weight="bold")
+    fig.suptitle(
+        "Signature result: the recovered graph survives interventions; controls fail", fontsize=14, weight="bold"
+    )
     fig.tight_layout()
     if save_path is not None:
         fig.savefig(save_path, dpi=180, bbox_inches="tight")
@@ -668,8 +675,18 @@ if MAIN:
     plt.show()
     for label, values in curves.items():
         print(f"{label:20s} faithfulness at k=1,2,3: {[round(float(v), 5) for v in values]}")
-    print("ablation damage, graph / random:", round(damages["discovered graph"], 5), "/", round(damages["same-size random"], 5))
-    print("conservation, exact / shuffled :", round(edge_scores["exact targets"], 5), "/", round(edge_scores["shuffled targets"], 5))
+    print(
+        "ablation damage, graph / random:",
+        round(damages["discovered graph"], 5),
+        "/",
+        round(damages["same-size random"], 5),
+    )
+    print(
+        "conservation, exact / shuffled :",
+        round(edge_scores["exact targets"], 5),
+        "/",
+        round(edge_scores["shuffled targets"], 5),
+    )
 
 # %%
 
@@ -680,18 +697,30 @@ if MAIN:
 
     play_input = make_toy_input(color, shape)
     play_output = transcoder_forward(
-        play_input, organism.encoder_weight, organism.decoder_weight,
-        encoder_bias=organism.encoder_bias, decoder_bias=organism.decoder_bias,
+        play_input,
+        organism.encoder_weight,
+        organism.decoder_weight,
+        encoder_bias=organism.encoder_bias,
+        decoder_bias=organism.decoder_bias,
     )
     play_attributions = feature_edge_attributions(
-        play_input, play_output.pre_acts, play_output.feature_acts,
-        organism.encoder_weight, organism.encoder_bias, organism.decoder_weight, organism.readout,
+        play_input,
+        play_output.pre_acts,
+        play_output.feature_acts,
+        organism.encoder_weight,
+        organism.encoder_bias,
+        organism.decoder_weight,
+        organism.readout,
     )
     play_graph = extract_attribution_graph(
         play_attributions.input_to_feature, play_attributions.feature_to_score, top_k_features=top_k_features
     )
     play_validation = causal_validate_graph(
-        play_output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout, play_graph.feature_ids
+        play_output.feature_acts,
+        organism.decoder_weight,
+        organism.decoder_bias,
+        organism.readout,
+        play_graph.feature_ids,
     )
     print("active features:", [organism.feature_names[i] for i in play_graph.feature_ids])
     print("score:", round(play_validation.clean_score, 5), "| faithfulness:", round(play_validation.faithfulness, 5))
@@ -701,6 +730,7 @@ if MAIN:
 # %%
 
 LAYER = 8
+
 
 @t.no_grad()
 def collect_mlp_activations(model, tokens: t.Tensor, layer: int, batch_size: int = 64) -> Activations:
@@ -730,8 +760,9 @@ if MAIN:
         train_data = collect_mlp_activations(gpt2, train_tokens, LAYER)
         eval_data = collect_mlp_activations(gpt2, eval_tokens, LAYER)
         mean_mlp_output = train_data.y.mean(dim=0)
-        print(f"{train_data.x.shape[0]:,} training tokens and {eval_data.x.shape[0]:,} held-out tokens, width {train_data.x.shape[1]}")
-        print(f"mean norm of the MLP input {train_data.x.norm(dim=-1).mean():.1f}, of the MLP output {train_data.y.norm(dim=-1).mean():.1f}")
+        print(f"{train_data.x.shape[0]:,} training tokens, {eval_data.x.shape[0]:,} held-out tokens")
+        norms = (train_data.x.norm(dim=-1).mean(), train_data.y.norm(dim=-1).mean())
+        print(f"mean norm: MLP input {norms[0]:.1f}, MLP output {norms[1]:.1f}")
 
 # %%
 
@@ -783,7 +814,7 @@ if MAIN:
 # %%
 
 def transcoder_loss(reconstruction: t.Tensor, target: t.Tensor) -> t.Tensor:
-    """Fraction of the target's variance that the reconstruction leaves unexplained (0 is perfect, 1 is no better than the mean)."""
+    """Fraction of the target's variance left unexplained: 0 is perfect, 1 is no better than predicting the mean."""
     unexplained = (reconstruction - target).pow(2).sum()
     total = (target - target.mean(dim=0)).pow(2).sum()
     return unexplained / total
@@ -795,12 +826,22 @@ if MAIN:
 # %%
 
 def train_dictionary(
-    kind: str, data: Activations, *, k: int = 32, width: int = 6144, steps: int = 3000, lr: float = 1e-3,
-    batch_size: int = 2048, seed: int = 0, progress: bool = True,
+    kind: str,
+    data: Activations,
+    *,
+    k: int = 32,
+    width: int = 6144,
+    steps: int = 3000,
+    lr: float = 1e-3,
+    batch_size: int = 2048,
+    seed: int = 0,
+    progress: bool = True,
 ) -> Transcoder:
-    """Train an "sae" (reads the MLP's output), a "transcoder" or a "skip" transcoder (read its input) to predict the output."""
+    """Train an "sae" (reads the MLP output) or a "transcoder" or "skip" one (read its input) to predict the output."""
     reads = data.y if kind == "sae" else data.x
-    dictionary = Transcoder(reads.shape[1], data.y.shape[1], width, skip=kind == "skip", k=k, seed=seed).to(reads.device)
+    dictionary = Transcoder(reads.shape[1], data.y.shape[1], width, skip=kind == "skip", k=k, seed=seed).to(
+        reads.device
+    )
     dictionary.b_dec.data = data.y.mean(dim=0).clone()
     optimizer = t.optim.Adam(dictionary.parameters(), lr=lr)
     scheduler = t.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps)
@@ -820,8 +861,10 @@ def train_dictionary(
 # %%
 
 @t.no_grad()
-def splice_mlp(model, layer: int, dictionary, tokens: t.Tensor, *, reads: str, ablate_to: t.Tensor, batch_size: int = 64) -> Spliced:
-    """Fraction of the model's loss kept when `dictionary` replaces the MLP at `layer` (6.1's loss recovered, for an MLP).
+def splice_mlp(
+    model, layer: int, dictionary, tokens: t.Tensor, *, reads: str, ablate_to: t.Tensor, batch_size: int = 64
+) -> Spliced:
+    """Fraction of the model's loss kept when `dictionary` replaces the MLP at `layer` (6.1's loss recovered).
 
     `reads` is "input" (the MLP's input, after ln2, as a transcoder does) or "output" (the MLP's own output, as an SAE
     does). The MLP output at every position except the first is replaced by `dictionary(...).reconstruction`. The 0%
@@ -868,7 +911,9 @@ if MAIN:
 
         check_sae = train_dictionary("sae", train_data, width=1024, steps=300, progress=False)
         SAEOutput = namedtuple("SAEOutput", ["reconstruction"])
-        mine = splice_mlp(gpt2, LAYER, check_sae, eval_tokens[:64], reads="output", ablate_to=t.zeros(768, device=device))
+        mine = splice_mlp(
+            gpt2, LAYER, check_sae, eval_tokens[:64], reads="output", ablate_to=t.zeros(768, device=device)
+        )
         theirs = ce_loss_recovered(
             gpt2, lambda x: SAEOutput(check_sae(x).reconstruction), eval_tokens[:64], f"blocks.{LAYER}.hook_mlp_out"
         )
@@ -878,7 +923,7 @@ if MAIN:
 
 # %%
 
-TRAIN_STEPS = 6000  # about 40 seconds per dictionary on a laptop GPU
+TRAIN_STEPS = 6000  # under a minute per dictionary on a laptop GPU
 
 if MAIN:
     if RUN_GPT2:
@@ -913,8 +958,10 @@ if MAIN:
 
 # %%
 
-def virtual_weights(decoder_l: t.Tensor, encoder_next: t.Tensor, target_ids: t.Tensor | list[int] | None = None) -> t.Tensor:
-    """Weight from every layer-l feature to every layer-(l+1) feature: the decoder vector dotted with the encoder vector.
+def virtual_weights(
+    decoder_l: t.Tensor, encoder_next: t.Tensor, target_ids: t.Tensor | list[int] | None = None
+) -> t.Tensor:
+    """Weight from each layer-l feature to each layer-(l+1) feature: decoder vector dotted with encoder vector.
 
     `decoder_l` is `(features_l, d_model)` and `encoder_next` is `(d_model, features_next)`. With `target_ids`, only
     those layer-(l+1) features are returned, so the full matrix never has to exist.
@@ -930,15 +977,65 @@ if MAIN:
 # %%
 
 @t.no_grad()
+def ablation_check(
+    model, source, target, layer: int, tokens: t.Tensor, position: int, target_feature: int, shuffle_seed: int = 0
+):
+    """For one prompt: what virtual weights predict, and what removing each active layer-`layer` feature really does.
+
+    The target is one feature of the next layer's transcoder. Predicted effect of a source feature: its activation times
+    its virtual weight. Measured effect: the drop in the target's pre-activation when the source's contribution
+    (activation times decoder vector) is subtracted from the MLP output at `position`. The control repeats the
+    prediction with the decoder rows shuffled among features.
+    """
+    out_hook, next_input = f"blocks.{layer}.hook_mlp_out", f"blocks.{layer + 1}.ln2.hook_normalized"
+    prefix = tokens[:, : position + 1]
+    _, cache = model.run_with_cache(
+        prefix, names_filter=[f"blocks.{layer}.ln2.hook_normalized", next_input], stop_at_layer=layer + 2
+    )
+    acts = F.relu(cache[f"blocks.{layer}.ln2.hook_normalized"][0, position] @ source.W_enc + source.b_enc)
+    active = acts.nonzero().squeeze(-1)
+    clean_pre = cache[next_input][0, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
+    weights = virtual_weights(source.W_dec, target.W_enc, [target_feature])[:, 0]
+    shuffled = virtual_weights(
+        source.W_dec[
+            t.randperm(source.W_dec.shape[0], generator=t.Generator().manual_seed(shuffle_seed)).to(acts.device)
+        ],
+        target.W_enc,
+        [target_feature],
+    )[:, 0]
+
+    def remove_each(act, hook):
+        act = act.clone()
+        act[t.arange(len(active)), position] -= acts[active, None] * source.W_dec[active]
+        return act
+
+    saved = {}
+    model.run_with_hooks(
+        prefix.expand(len(active), -1),
+        stop_at_layer=layer + 2,
+        fwd_hooks=[(out_hook, remove_each), (next_input, lambda act, hook: saved.update(x=act))],
+    )
+    ablated_pre = saved["x"][:, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
+    return acts[active] * weights[active], acts[active] * shuffled[active], clean_pre - ablated_pre
+
+# %%
+
+@t.no_grad()
 def run_ablation_checks(model, source, target, layer, token_windows, position=60, n_prompts=20):
     """One `ablation_check` per prompt, on the layer-(l+1) feature that is most active at `position`."""
     checks = []
     for i in range(n_prompts):
         window = token_windows[i : i + 1]
-        _, cache = model.run_with_cache(window[:, : position + 1], names_filter=[f"blocks.{layer + 1}.ln2.hook_normalized"], stop_at_layer=layer + 2)
-        target_acts = F.relu(cache[f"blocks.{layer + 1}.ln2.hook_normalized"][0, position] @ target.W_enc + target.b_enc)
+        _, cache = model.run_with_cache(
+            window[:, : position + 1], names_filter=[f"blocks.{layer + 1}.ln2.hook_normalized"], stop_at_layer=layer + 2
+        )
+        target_acts = F.relu(
+            cache[f"blocks.{layer + 1}.ln2.hook_normalized"][0, position] @ target.W_enc + target.b_enc
+        )
         feature = int(target_acts.argmax())
-        predicted, shuffled, measured = ablation_check(model, source, target, layer, window, position, feature, shuffle_seed=i)
+        predicted, shuffled, measured = ablation_check(
+            model, source, target, layer, window, position, feature, shuffle_seed=i
+        )
         checks.append({"target": feature, "predicted": predicted, "shuffled": shuffled, "measured": measured})
     return checks
 
@@ -950,8 +1047,14 @@ if MAIN:
         checks = run_ablation_checks(gpt2, released_layer7, released_layer8, 7, eval_tokens)
         summary = utils.summarise_checks(checks)
         print(f"{summary['n_sources']:.0f} active layer-7 features per prompt on average, 20 prompts")
-        print(f"rank correlation of prediction with measurement: virtual weights {summary['spearman']:.3f}, shuffled decoder rows {summary['spearman_shuffled']:.3f}")
-        print(f"prompts where the 5 largest predicted effects include the largest measured one: {summary['top5_hit']:.2f} (shuffled {summary['top5_hit_shuffled']:.2f})")
+        print(
+            f"rank correlation, prediction vs measurement: virtual weights {summary['spearman']:.3f}, "
+            f"shuffled decoder rows {summary['spearman_shuffled']:.3f}"
+        )
+        print(
+            f"prompts where the 5 largest predicted effects include the largest measured one: "
+            f"{summary['top5_hit']:.2f} (shuffled {summary['top5_hit_shuffled']:.2f})"
+        )
 
 # %%
 
@@ -979,7 +1082,7 @@ if MAIN:
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "C < B = A": lowest to highest, = for a tie within 0.02
+    "Q3": "",  # e.g. "C < B = A": lowest to highest, = for a tie within 0.03
     "Q4": "",  # "a" to "e"
     "Q5": "",  # "a" to "e"
 }
@@ -998,8 +1101,8 @@ quiz = Quiz(
     {
         "Q1": Interval("b", points=2),
         "Q2": Interval("c", points=3),
-        "Q3": Ranking("B < C < A"),
-        "Q4": Interval("c", points=4),
+        "Q3": Ranking("B < C = A"),
+        "Q4": Interval("b", points=4),
         "Q5": Interval("c", points=4),
     }
 )
@@ -1015,7 +1118,7 @@ def letter(value: float, edges: list[float]) -> str:
 EDGES_Q1 = [0.1, 0.3, 0.6, 0.9]
 EDGES_Q2 = [0.0, 0.3, 0.7, 1.1]
 EDGES_Q4 = [0.5, 0.7, 0.85, 0.95]
-EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q5 = [0.2, 0.35, 0.5, 0.7]
 
 if MAIN:
     toy_args = (output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout)
@@ -1032,20 +1135,36 @@ if MAIN:
         q3_rows = {}
         for run, kind in zip("ABC", ("sae", "transcoder", "skip")):
             dictionary = train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
-            q3_rows[run] = utils.evaluate_dictionary(gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp)
+            q3_rows[run] = utils.evaluate_dictionary(
+                gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
+            )
         q3_values = {run: row["loss recovered"] for run, row in q3_rows.items()}
-        q3_ranking = Ranking.from_values(q3_values, eps=0.02)
-        print("Q3: loss recovered at 16 active features:", {run: round(v, 3) for run, v in q3_values.items()}, "->", q3_ranking.key_text)
+        q3_ranking = Ranking.from_values(q3_values, eps=0.03)
+        print(
+            "Q3: loss recovered at 16 active features:",
+            {run: round(v, 3) for run, v in q3_values.items()},
+            "->",
+            q3_ranking.key_text,
+        )
         print("    measured L0:", {run: round(row["L0"], 1) for run, row in q3_rows.items()})
         assert q3_ranking.key_text == quiz.questions["Q3"].key_text, "Q3 key has drifted"
-        ax_q3.bar(["A SAE", "B transcoder", "C skip"], [100 * v for v in q3_values.values()], color=[utils.COLORS[k] for k in ("sae", "transcoder", "skip")])
+        ax_q3.bar(
+            ["A SAE", "B transcoder", "C skip"],
+            [100 * v for v in q3_values.values()],
+            color=[utils.COLORS[k] for k in ("sae", "transcoder", "skip")],
+        )
 
         layer2_train = collect_mlp_activations(gpt2, train_tokens, 2)
         layer2_eval = collect_mlp_activations(gpt2, eval_tokens, 2)
         layer2_tc = train_dictionary("transcoder", layer2_train, k=32, steps=TRAIN_STEPS)
-        q4_row = utils.evaluate_dictionary(gpt2, 2, layer2_tc, "transcoder", eval_tokens, layer2_eval, layer2_train.y.mean(dim=0), splice_mlp)
+        q4_row = utils.evaluate_dictionary(
+            gpt2, 2, layer2_tc, "transcoder", eval_tokens, layer2_eval, layer2_train.y.mean(dim=0), splice_mlp
+        )
         q4 = q4_row["loss recovered"]
-        print(f"Q4: layer-2 transcoder, 32 active features: loss recovered {q4:.3f} (L0 {q4_row['L0']:.1f}); layer 8 was {rows['transcoder']['loss recovered']:.3f}")
+        print(
+            f"Q4: layer-2 transcoder, k=32: loss recovered {q4:.3f} (L0 {q4_row['L0']:.1f}); "
+            f"layer 8 was {rows['transcoder']['loss recovered']:.3f}"
+        )
         assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
         ax_q4.bar(["layer 2", "layer 8"], [100 * q4, 100 * rows["transcoder"]["loss recovered"]], color="#c1121f")
 
@@ -1064,7 +1183,8 @@ if MAIN:
 if MAIN:
     suspect_feature = organism.feature_names.index("red_square")  # change me
     corrupted_edges = tuple(
-        edge for edge in graph.edges
+        edge
+        for edge in graph.edges
         if not (edge.source_type == "bias" and edge.target_type == "feature" and edge.target_id == suspect_feature)
     )
     incoming = t.zeros(n_features)
@@ -1083,7 +1203,7 @@ if MAIN:
 
 @t.no_grad()
 def greater_than_probability(model, prompt: str, hooks=()) -> float:
-    """Probability mass on two-digit years above the start year, among the 100 two-digit tokens, given a prompt ending in the century."""
+    """Probability that the next two-digit year token is above the start year, among the 100 such tokens."""
     start = int(prompt.split("year ")[1][:4][2:])
     logits = model.run_with_hooks(model.to_tokens(prompt), fwd_hooks=list(hooks))[0, -1]
     two_digit = logits[[model.to_single_token(f"{n:02d}") for n in range(100)]].softmax(-1)
@@ -1095,10 +1215,18 @@ if MAIN:
         prompt = "The war lasted from the year 1732 to the year 17"
         saved = {}
         keep_input = (f"blocks.{LAYER}.ln2.hook_normalized", lambda act, hook: saved.update(x=act))
-        replace = (f"blocks.{LAYER}.hook_mlp_out", lambda act, hook: t.cat([act[:, :1], released_layer8(saved["x"][:, 1:]).reconstruction], dim=1))
-        average = (f"blocks.{LAYER}.hook_mlp_out", lambda act, hook: t.cat([act[:, :1], mean_mlp_output.expand(1, act.shape[1] - 1, -1)], dim=1))
+        replace = (
+            f"blocks.{LAYER}.hook_mlp_out",
+            lambda act, hook: t.cat([act[:, :1], released_layer8(saved["x"][:, 1:]).reconstruction], dim=1),
+        )
+        average = (
+            f"blocks.{LAYER}.hook_mlp_out",
+            lambda act, hook: t.cat([act[:, :1], mean_mlp_output.expand(1, act.shape[1] - 1, -1)], dim=1),
+        )
         print("P(year > 32), model            :", round(greater_than_probability(gpt2, prompt), 3))
-        print("P(year > 32), MLP 8 -> released :", round(greater_than_probability(gpt2, prompt, [keep_input, replace]), 3))
+        print(
+            "P(year > 32), MLP 8 -> released :", round(greater_than_probability(gpt2, prompt, [keep_input, replace]), 3)
+        )
         print("P(year > 32), MLP 8 -> average  :", round(greater_than_probability(gpt2, prompt, [average]), 3))
 
 # %%

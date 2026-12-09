@@ -119,7 +119,7 @@ def plot_loss_recovered(results: Mapping[tuple[str, int], dict], released: dict)
         xlabel="active features per token (L0, held-out)",
         ylabel="loss recovered (%)",
     )
-    ax_loss.legend(frameon=False, fontsize=8, loc="center right")
+    ax_loss.legend(frameon=False, fontsize=8, loc="lower left", bbox_to_anchor=(0.0, 0.06))
     ax_var.axhline(1.0, color="grey", ls=":")
     ax_var.set(
         title="Variance of the MLP output left unexplained",

@@ -74,8 +74,8 @@ is a hand-built stand-in, so every edge can be checked against ground truth.
 Then we do it on a real model. A **transcoder** is a sparse dictionary that reads an MLP's *input* and predicts its
 *output*, so its features replace the whole MLP rather than describing its output after the fact. Train an SAE and a
 transcoder on GPT-2 Small's layer-8 MLP at the same sparsity (32 active features per token), and splice each back into
-the model. The SAE recovers **??lr_sae??%** of the model's loss, the transcoder **??lr_tc??%**, and a transcoder with
-a linear skip connection **??lr_skip??%**. 0% means the MLP's output is replaced by its average, and 100% means the
+the model. The SAE recovers **57.9%** of the model's loss, the transcoder **41.2%**, and a transcoder with
+a linear skip connection **52.2%**. 0% means the MLP's output is replaced by its average, and 100% means the
 model is untouched.
 
 **In this section you will:**
@@ -94,7 +94,9 @@ The workflow for tracing a circuit with *released* transcoders on a real model i
 is worth doing first if you haven't: this lesson builds the part that lesson doesn't, which is training a transcoder and
 comparing it with an SAE.
 
-**Setup:** ??setup_line??
+**Setup:** Parts 1 to 3 run anywhere in seconds. Parts 4 and 5 need a CUDA GPU with about 12 GB free: they train six
+small dictionaries on GPT-2 Small and take about 7 minutes in total on a laptop GPU, plus a one-off download of the
+released layer-7 and layer-8 transcoders.
 '''
 
 # ! CELL TYPE: markdown
@@ -1373,7 +1375,8 @@ Change `color`, `shape` or `top_k_features`. A blue circle should give the sign-
 like a red circle should fire only its two basic features, so the conjunction features stay off. Watch how the graph
 size, the signs and the faithfulness move together.
 
-**Make a prediction first:** for a red circle, what is the score's sign and how many features fire?
+**Make a prediction first:** for a red circle, how many features fire, and is the score clearly positive, clearly
+negative, or close to zero?
 '''
 
 # ! CELL TYPE: code
@@ -1433,11 +1436,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-For a red circle, only `red` and `circle` fire (the conjunctions' gates stay closed because their bias is -1.5). The
-score
-is 0.4 - 0.5 - 0.3... see the printed value: the `circle` feature writes mostly to the `cool_circle` output, so the sign
-flips to negative. The graph has two feature nodes, not three: with `top_k_features=3` the third slot stays empty
-because only features with a nonzero contribution are kept.
+For a red circle, only `red` and `circle` fire: the conjunctions' gates stay closed because their bias is -1.5. `red`
+adds +0.20 and `circle` subtracts 0.15 (it writes mostly to the `cool_circle` output), so the score is a small +0.05
+and the
+two features cancel almost completely. The graph has two feature nodes, not three: with `top_k_features=3` the third
+slot
+stays empty because only features with a nonzero contribution are kept. Both features together reproduce the score
+(faithfulness 1.0), but with a score this small the graph explains very little.
 </details>
 '''
 
@@ -1880,7 +1885,7 @@ the SAE, or less? And where will the skip transcoder land?
 # ! FILTERS: []
 # ! TAGS: []
 
-TRAIN_STEPS = 6000  # about 40 seconds per dictionary on a laptop GPU
+TRAIN_STEPS = 6000  # under a minute per dictionary on a laptop GPU
 
 if MAIN:
     if RUN_GPT2:
@@ -1901,7 +1906,21 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-??part4_reading??
+At 32 active features per token the ordering is **SAE (57.9%) > skip transcoder (52.2%) > transcoder (41.2%)**, and
+the same
+ordering holds at 64 (71.0%, 61.7%, 53.0%, in the next figure). Variance unexplained, which doesn't need the model,
+says the same: 0.379
+for the SAE, 0.373 for the skip transcoder and 0.432 for the transcoder.
+
+Two things to take from it. First, the SAE has an easier job: it sees the MLP output and rebuilds it, while a transcoder
+has to *predict* that output from the MLP's input. Second, the linear skip path closes most of the gap (41.2% to
+52.2%), so
+a good part of what the MLP does at this layer is nearly linear in its input. Dead features also differ: 6.8% of the
+plain
+transcoder's features never fired on held-out text, against 0.9% for the skip transcoder and none for the SAE.
+
+Caution: layer 8's MLP matters little to GPT-2's loss (replacing it by its average costs about 0.05 nats), so the
+percentages move on differences of a few hundredths of a nat. Read them as an ordering, not as exact values.
 </details>
 '''
 
@@ -1958,7 +1977,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-??part4_signature??
+Left: loss recovered against the measured L0, with the SAE on top, the skip transcoder in the middle and the plain
+transcoder at the bottom, at both sparsities. All three improve when we allow 64 active features instead of 32, and the
+ordering doesn't change. Right: the share of the MLP output's variance left unexplained, where lower is better; the
+SAE and the skip transcoder end up close, and the plain transcoder is worse at both sparsities.
+
+The star is the released layer-8 transcoder of Dunefsky et al.: loss recovered 45.1% at L0 70.4. It has four times the
+width and was trained on much more text, yet at that L0 it sits below all three of our dictionaries at 64 active
+features.
+It is a reference point, not a comparison: the training budget, the sparsity mechanism and the dictionary width all
+differ, and our dictionaries were trained and evaluated on the same kind of text.
 </details>
 '''
 
@@ -2091,7 +2119,70 @@ look at the layer-7 features that are active at the same position. For each one,
 The **control** is the same prediction with the layer-7 decoder rows shuffled among features: the same numbers,
 attached to
 the wrong features. We compare the predictions to the measurements by rank correlation.
+
+**Rank correlation, in one line.** Spearman's correlation compares *orderings* and ignores sizes: if the prediction puts
+the sources in the same order as the measurement it is 1, if the two orders are unrelated it is about 0, and if one is
+the reverse of the other it is -1. Order is the right thing to compare here, because a prediction and a measurement
+are in
+different units.
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+`ablation_check` is given: it does one prompt. It finds the layer-7 features that are active at `position`, computes
+each one's
+prediction with your `virtual_weights`, and measures each one's real effect by subtracting its contribution from the
+layer-7 MLP output and rerunning the model up to layer 8. It also computes the shuffled-decoder control.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def ablation_check(
+    model, source, target, layer: int, tokens: t.Tensor, position: int, target_feature: int, shuffle_seed: int = 0
+):
+    """For one prompt: what virtual weights predict, and what removing each active layer-`layer` feature really does.
+
+    The target is one feature of the next layer's transcoder. Predicted effect of a source feature: its activation times
+    its virtual weight. Measured effect: the drop in the target's pre-activation when the source's contribution
+    (activation times decoder vector) is subtracted from the MLP output at `position`. The control repeats the
+    prediction with the decoder rows shuffled among features.
+    """
+    out_hook, next_input = f"blocks.{layer}.hook_mlp_out", f"blocks.{layer + 1}.ln2.hook_normalized"
+    prefix = tokens[:, : position + 1]
+    _, cache = model.run_with_cache(
+        prefix, names_filter=[f"blocks.{layer}.ln2.hook_normalized", next_input], stop_at_layer=layer + 2
+    )
+    acts = F.relu(cache[f"blocks.{layer}.ln2.hook_normalized"][0, position] @ source.W_enc + source.b_enc)
+    active = acts.nonzero().squeeze(-1)
+    clean_pre = cache[next_input][0, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
+    weights = virtual_weights(source.W_dec, target.W_enc, [target_feature])[:, 0]
+    shuffled = virtual_weights(
+        source.W_dec[
+            t.randperm(source.W_dec.shape[0], generator=t.Generator().manual_seed(shuffle_seed)).to(acts.device)
+        ],
+        target.W_enc,
+        [target_feature],
+    )[:, 0]
+
+    def remove_each(act, hook):
+        act = act.clone()
+        act[t.arange(len(active)), position] -= acts[active, None] * source.W_dec[active]
+        return act
+
+    saved = {}
+    model.run_with_hooks(
+        prefix.expand(len(active), -1),
+        stop_at_layer=layer + 2,
+        fwd_hooks=[(out_hook, remove_each), (next_input, lambda act, hook: saved.update(x=act))],
+    )
+    ablated_pre = saved["x"][:, position] @ target.W_enc[:, target_feature] + target.b_enc[target_feature]
+    return acts[active] * weights[active], acts[active] * shuffled[active], clean_pre - ablated_pre
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -2170,7 +2261,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-??part5_reading??
+Each red dot on the left is one layer-7 feature in one prompt. The horizontal axis is the prediction (activation times
+virtual weight), the vertical axis is the measured drop of the layer-8 feature when that layer-7 feature is removed.
+Both
+are divided by the largest value in that prompt. The red dots lie along a diagonal and the grey dots, which use shuffled
+decoder rows, form a cloud with no trend.
+
+On the right, each dot is one prompt. Across the 20 prompts the rank correlation between prediction and measurement
+averages 0.639, against -0.009 for the shuffled rows; the largest measured effect is among the five largest predictions
+in 95% of prompts, against 40% for the shuffled rows. The weights are not exact: they ignore layer norm and anything
+that happens between the two layers other than the feature's own write, which is why the points scatter around the
+diagonal and the correlation is not 1.
 </details>
 '''
 
@@ -2215,7 +2316,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-??part5_tryit??
+For the feature we looked at (layer 8, feature 6990) it fires on an opening bracket after `=`, in LaTeX and in code.
+Two of
+the five layer-7 features with the largest virtual weights fire on an opening parenthesis too, one fires on the token
+after `=`, and the other two fire on unrelated tokens, a word fragment inside a file name and the dot of an
+abbreviation. So the answer is mixed: a large virtual weight marks a *candidate* upstream feature, and some of them are
+the ones you would expect, but the weight alone doesn't tell you whether the earlier feature fires on the same text.
+That
+fits the 0.639 rank correlation above, which is high but not 1. Change `feature` to try another.
 </details>
 '''
 
@@ -2340,13 +2448,13 @@ transcoder on GPT-2's layer 8, and plotted loss recovered against L0.
 + train_dictionary(kind, train_data, k=16, steps=TRAIN_STEPS)
 ```
 
-Order the three runs by loss recovered on held-out text, from lowest to highest, with `=` for two runs within 0.02 of
+Order the three runs by loss recovered on held-out text, from lowest to highest, with `=` for two runs within 0.03 of
 each
 other. **A** is the SAE, **B** the transcoder and **C** the skip transcoder. Write it like `C < B = A`.
 
 ## Q4. A transcoder at layer 2 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** At layer 8 the plain transcoder with 32 active features recovered ??lr_tc?? of the model's loss.
+**From the lesson.** At layer 8 the plain transcoder with 32 active features recovered 41.2% of the model's loss.
 Replacing the whole layer-8 MLP by its average costs only about 0.05 nats.
 
 **This question changes.** You train the same transcoder, at the same sparsity, on the **layer-2** MLP instead.
@@ -2380,7 +2488,7 @@ carries on its own is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 or more |
+| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.7 | 0.7 or more |
 
 ## Your answers
 
@@ -2395,7 +2503,7 @@ Fill in the cell below, every answer and one sentence of reasoning for each, bef
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
-    "Q3": "",  # e.g. "C < B = A": lowest to highest, = for a tie within 0.02
+    "Q3": "",  # e.g. "C < B = A": lowest to highest, = for a tie within 0.03
     "Q4": "",  # "a" to "e"
     "Q5": "",  # "a" to "e"
 }
@@ -2414,8 +2522,8 @@ quiz = Quiz(
     {
         "Q1": Interval("b", points=2),
         "Q2": Interval("c", points=3),
-        "Q3": Ranking("B < C < A"),
-        "Q4": Interval("c", points=4),
+        "Q3": Ranking("B < C = A"),
+        "Q4": Interval("b", points=4),
         "Q5": Interval("c", points=4),
     }
 )
@@ -2451,20 +2559,28 @@ bias edge (-3.75) pull the answer down: the bias is already inside the feature's
 <details>
 <summary>Reveal - Q3: half the active features</summary>
 
-**Answer: B < C < A.** Loss recovered at 16 active features (seed 0): SAE ??q3_A??, transcoder ??q3_B??, skip transcoder
-??q3_C??, measured L0 ??q3_l0??. ??q3_text??
+**Answer: B < C = A.** Loss recovered at 16 active features (seed 0): SAE 0.472, transcoder 0.328, skip transcoder
+0.463, measured L0 19.6, 16.7 and 17.2. The transcoder is clearly lowest. The SAE and the skip transcoder are 0.009
+apart, which is inside the 0.03 tolerance, so the key is a tie between them. At 32 active features the gap between
+those two was 0.057 (0.579 against 0.522), so the skip path does not keep the same distance from the SAE at every
+sparsity.
 </details>
 
 <details>
 <summary>Reveal - Q4: a transcoder at layer 2</summary>
 
-**Answer: c (??q4_value??).** ??q4_text??
+**Answer: b (61.1%).** Higher, 0.611 against 0.412 at layer 8, with a similar L0 (32.8). The same recipe recovers more
+of the loss at layer 2, so the layer-8 result in Part 4 is a statement about that layer, not about transcoders in
+general. We did not test why.
 </details>
 
 <details>
 <summary>Reveal - Q5: how much does the skip path carry?</summary>
 
-**Answer: c (??q5_value??).** ??q5_text??
+**Answer: c (0.401).** The skip path alone, `x @ W_skip`, carries 40.1% of the variance of the skip transcoder's full
+output. It is a dense 768 by 768 matrix with no features to name, so a feature-level graph leaves it out. Variance is
+not loss, so this is not the share of the behavior the graph misses, but it is a reason the skip transcoder fits
+better (52.2% against 41.2% in Part 4) and a reason to ask what the skip path computes.
 </details>
 
 ## What this quiz tested
@@ -2493,7 +2609,7 @@ def letter(value: float, edges: list[float]) -> str:
 EDGES_Q1 = [0.1, 0.3, 0.6, 0.9]
 EDGES_Q2 = [0.0, 0.3, 0.7, 1.1]
 EDGES_Q4 = [0.5, 0.7, 0.85, 0.95]
-EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q5 = [0.2, 0.35, 0.5, 0.7]
 
 if MAIN:
     toy_args = (output.feature_acts, organism.decoder_weight, organism.decoder_bias, organism.readout)
@@ -2514,7 +2630,7 @@ if MAIN:
                 gpt2, LAYER, dictionary, kind, eval_tokens, eval_data, mean_mlp_output, splice_mlp
             )
         q3_values = {run: row["loss recovered"] for run, row in q3_rows.items()}
-        q3_ranking = Ranking.from_values(q3_values, eps=0.02)
+        q3_ranking = Ranking.from_values(q3_values, eps=0.03)
         print(
             "Q3: loss recovered at 16 active features:",
             {run: round(v, 3) for run, v in q3_values.items()},
@@ -2568,7 +2684,12 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-??quiz_figure??
+Four panels, one per question. The first two bars are the toy answers: 0.22 faithfulness for keeping only `red` and
+`square`, and 0.35 of the score left when only `red_square` is ablated. The second panel is loss recovered at 16 active
+features for the three runs of Q3, with the SAE and the skip transcoder nearly level and the plain transcoder lower. The
+third compares the plain transcoder at layer 2 (61.1%) and layer 8 (41.2%). The last is the skip path's share of the
+output
+variance, 0.401.
 </details>
 '''
 
@@ -2688,7 +2809,14 @@ r'''
 <details>
 <summary>Help - what we found</summary>
 
-??bonus_gt??
+With the layer-8 MLP replaced by the released transcoder, the probability of a year above 32 goes from 0.979 to 0.969.
+Replacing
+it by its average instead gives 0.879. So on this prompt the layer-8 MLP is worth about 0.10 of probability, and the
+transcoder keeps almost all of that. One prompt and one layer prove little, but this is the check to run before you
+trust
+a transcoder's attribution graph for a behavior: does splicing the transcoders in leave the behavior intact? [1.4.2]
+builds
+the full greater-than circuit.
 </details>
 '''
 
@@ -2699,7 +2827,24 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-??limits??
+- **The toy is exact because we built it.** A learned transcoder only approximates its MLP, so a real attribution graph
+  also needs error nodes for what the features miss, and a frozen attention pattern. That machinery is in [1.4.2] and
+  [8.7]. Here the graph is read off one small MLP, not traced through GPT-2.
+- **One layer, one model, one seed.** Everything in Part 4 is GPT-2 Small's layer 8, 300,000 training tokens, 6,000
+   steps and
+  a width of 6,144. The ordering of the three dictionaries could change with a bigger dictionary, more data, or another
+  layer: Q4 already shows the layer matters.
+- **Loss recovered is a narrow scale at layer 8.** Replacing the whole MLP by its average costs only about 0.05 nats, so
+  a few hundredths of a nat is the difference between 40% and 60%. Read the numbers as an ordering, and note that the
+  released transcoder is not a matched comparison: it has four times the width and was trained on much more text.
+- **We measured fit, not interpretability.** An SAE, a transcoder and a skip transcoder with the same loss recovered can
+  still have features of very different quality. The papers in the reading list compare interpretability; we didn't.
+- **A skip path is a dense matrix.** `W_skip` is 768 by 768 and has no features to name, so whatever it carries is
+  invisible to a feature-level graph. Q5 asks how much that is.
+- **Virtual weights are a first-order prediction.** The check is 20 prompts, one position and one target feature each,
+   and
+  it measures the target's pre-activation, not the model's output. It ignores layer norm and attention by construction,
+  and it says nothing about which features fire.
 
 ## Further reading
 
