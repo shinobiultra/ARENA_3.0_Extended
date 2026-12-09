@@ -129,3 +129,43 @@ def test_edge_methods(patching_scores: Callable, eap_scores: Callable, eap_ig_sc
         f"Integrated-gradient scores should approximately sum to metric(full) - metric(empty) = {total:.3f}; got {ig.sum().item():.3f}"
     )
     print("All tests in `test_edge_methods` passed!")
+
+
+def test_benchmark(benchmark: Callable, run_benchmark: Callable):
+    """Each noise draw must use its own seed, and the summary must be the mean and range over the draws."""
+    sigma = 0.03
+    result = benchmark(sigma, seeds=3)
+    runs = result["runs"]
+    assert len(runs) == 3, f"`runs` should hold one result per noise draw (3), got {len(runs)}"
+    first = run_benchmark(sigma, seed=0)
+    for name, score in first["scores"].items():
+        t.testing.assert_close(result["scores"][name], score, msg=f"The top-level result should be draw 0's ({name} scores)")
+    eap_scores = [run["scores"]["EAP"] for run in runs]
+    assert not t.allclose(eap_scores[0], eap_scores[1]), "Draws 0 and 1 gave identical scores: pass each draw its own seed"
+    assert not t.allclose(eap_scores[1], eap_scores[2]), "Draws 1 and 2 gave identical scores: pass each draw its own seed"
+    for name in first["auc"]:
+        per_draw = [run["auc"][name] for run in runs]
+        assert abs(result["auc"][name] - sum(per_draw) / 3) < 1e-6, f"`auc[{name!r}]` should be the mean over the draws"
+        low, high = result["auc_range"][name]
+        assert abs(low - min(per_draw)) < 1e-6 and abs(high - max(per_draw)) < 1e-6, (
+            f"`auc_range[{name!r}]` should be (lowest, highest) over the draws, got {(low, high)}"
+        )
+    single = benchmark(sigma, seeds=1)
+    assert len(single["runs"]) == 1 and abs(single["auc"]["EAP"] - first["auc"]["EAP"]) < 1e-6, "seeds=1 should give draw 0 alone"
+    print("All tests in `test_benchmark` passed!")
+
+
+def test_logit_benches(logit_benches: dict, logit_aucs: dict, sigmas: list, benchmark: Callable, logprob_aucs: dict):
+    """The logit-metric benchmark must be a full benchmark result per sigma, and the AUC table must match it."""
+    assert set(logit_benches) == set(sigmas), f"`logit_benches` needs one entry per sigma in {sigmas}, got {sorted(logit_benches)}"
+    assert set(logit_aucs) == set(logprob_aucs), "`logit_aucs` needs the same method names as `aucs`"
+    for name, values in logit_aucs.items():
+        assert len(values) == len(sigmas), f"`logit_aucs[{name!r}]` needs one AUC per sigma"
+        for sigma, value in zip(sigmas, values):
+            assert abs(value - logit_benches[sigma]["auc"][name]) < 1e-9, f"`logit_aucs` should be read off `logit_benches` ({name}, sigma {sigma})"
+    check = benchmark(0.03, metric_kind="logit")
+    assert abs(check["auc"]["EAP"] - logit_benches[0.03]["auc"]["EAP"]) < 1e-6, (
+        "`logit_benches` should come from `benchmark(sigma, metric_kind='logit')`: the EAP AUC at sigma 0.03 differs"
+    )
+    assert abs(logit_aucs["exact patching"][1] - logprob_aucs["exact patching"][1]) < 0.05, "Exact patching should not depend on the metric here"
+    print("All tests in `test_logit_benches` passed!")

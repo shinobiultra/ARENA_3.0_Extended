@@ -703,6 +703,20 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+All three methods run the same graph with a different `keep` tensor. For exact patching, loop over the valid edges (`graph.edge_mask.nonzero()`), switch one off in a clone of
+the mask, and subtract that metric from the full-circuit metric. For EAP, `keep.grad` after one backward pass already holds $\partial m / \partial \text{keep}[u, v]$ for every edge at
+once. For EAP-IG, call the same backward pass at $\alpha \cdot \mathbf{1}$ for each midpoint $\alpha$ and average. Multiply by `graph.edge_mask` at the end so that invalid edges score 0.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - ROC AUC against the ground truth
 
 > ```yaml
@@ -746,6 +760,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Restrict to the valid edges first: `values = scores[edge_mask].abs()` and `labels = ground_truth[edge_mask]`. Then `values[labels]` are the positives and `values[~labels]` the
+negatives, and the broadcast comparison `pos[:, None] > neg[None, :]` has one entry per (positive, negative) pair. Count ties as 0.5 using `==`, and average.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## The clean model
 
 Let's score every edge of the clean compiled model with all three methods, and run ACDC from [8.4] (with the KL divergence as its metric) at three thresholds. Our metric for the
@@ -754,11 +781,11 @@ scoring methods is the log probability of the correct next token.
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: [main]
+# ! TAGS: []
 
-def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
-    """Scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
-    model = add_weight_noise(compile_induction(), sigma)
+def run_benchmark(sigma: float, seed: int = 0, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """One noise draw: scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
+    model = add_weight_noise(compile_induction(), sigma, seed)
     graph = utils.EdgeGraph(model)
     corrupt_out = graph.sender_outputs(corrupt)
     truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
@@ -792,7 +819,77 @@ def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple
     return result
 
 
-clean_bench = benchmark(0.0, acdc_thresholds=(0.001, 0.01, 0.1))
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - benchmark over several noise draws
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+The function above, `run_benchmark`, scores the compiled model for **one** draw of weight noise. One draw can mislead: at a small noise level, an unlucky draw might look like a
+failure of a method, or a lucky one like a success. Implement `benchmark(sigma, seeds)`, which calls `run_benchmark` once per noise draw (seeds `0` to `seeds - 1`) and combines
+them. The result is draw 0's result, plus the key `"runs"` (every draw's result), `"auc"` (each method's mean AUC) and `"auc_range"` (each method's lowest and highest AUC).
+
+**Make a prediction first:** at $\sigma = 0.03$, will exact patching's AUC differ between noise draws? And EAP's?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def benchmark(sigma: float, seeds: int = 3, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """Runs `run_benchmark` on noise draws 0, ..., seeds - 1.
+
+    Returns draw 0's result (graph, truth, scores, timings, acdc) with three more keys:
+    "runs" (the list of every draw's result), "auc" (name -> mean AUC over the draws; this replaces draw 0's AUCs),
+    and "auc_range" (name -> (lowest AUC, highest AUC) over the draws).
+    """
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]
+    names = runs[0]["auc"].keys()
+    values = {name: [run["auc"][name] for run in runs] for name in names}
+    return {
+        **runs[0],
+        "runs": runs,
+        "auc": {name: sum(v) / len(v) for name, v in values.items()},
+        "auc_range": {name: (min(v), max(v)) for name, v in values.items()},
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_benchmark(benchmark, run_benchmark)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Build `runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]`. Each run has `run["auc"][name]`. Return `{**runs[0], "runs": runs, ...}`, with the
+mean and `(min, max)` computed per method name. Pass the seed through: calling `run_benchmark` with the default seed every time gives three identical draws.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+clean_bench = benchmark(0.0, seeds=1, acdc_thresholds=(0.001, 0.01, 0.1))
 truth, graph = clean_bench["truth"], clean_bench["graph"]
 for name, score in clean_bench["scores"].items():
     gt_values = [round(score[graph.index(s, r)].item(), 4) for s, r in GROUND_TRUTH_EDGES]
@@ -837,8 +934,10 @@ answer key perfectly for different reasons. This clean benchmark alone cannot di
 r'''
 ## Adding noise
 
-Now the real test. For each noise level, score the edges with all three methods and compute the AUC. ACDC returns a set rather than a ranking, so for ACDC we record which
+Now the real test. For each noise level, draw the weight noise three times, score the edges with all three methods and compute the AUC for each draw. The plot shows the mean AUC, with a band from the lowest to the highest draw. ACDC returns a set rather than a ranking, so for ACDC we record which
 ground-truth edges it keeps and how many others, at a fixed threshold.
+
+**Make a prediction first:** as σ grows from 0 to 0.1, which method's AUC drops first, and does it keep dropping?
 '''
 
 # ! CELL TYPE: code
@@ -848,14 +947,16 @@ ground-truth edges it keeps and how many others, at a fixed threshold.
 SIGMAS = [0.0, 0.01, 0.03, 0.1]
 noise_benches = {sigma: (clean_bench if sigma == 0.0 else benchmark(sigma, acdc_thresholds=(0.01,))) for sigma in SIGMAS}
 aucs = {name: [noise_benches[s]["auc"][name] for s in SIGMAS] for name in clean_bench["scores"]}
+auc_ranges = {name: [noise_benches[s]["auc_range"][name] for s in SIGMAS] for name in aucs}
 costs = {"exact patching": "52 forward passes", "EAP": "1 forward + 1 backward", "EAP-IG (10 steps)": "10 forward + 10 backward"}
-utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs)
+utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs, auc_ranges)
 
-print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others")
+print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others, per noise draw")
 for i, sigma in enumerate(SIGMAS):
-    circuit = noise_benches[sigma]["acdc"][0.01]
-    tr = noise_benches[sigma]["truth"]
-    print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {int((circuit & tr).sum())}/7 / {int((circuit & ~tr).sum())}")
+    runs = noise_benches[sigma]["runs"]
+    found = [int((run["acdc"][0.01] & run["truth"]).sum()) for run in runs]
+    extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in runs]
+    print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {found}/7 / {extras}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1062,7 +1163,9 @@ r'''
 Rerun the edge benchmark from 2️⃣ with the logit metric (`benchmark(sigma, metric_kind="logit")`) for each noise level, and compare the AUCs with the log-probability ones. Store
 the complete benchmark result for each noise level in `logit_benches` (a dict mapping each sigma in `SIGMAS` to the dict returned by `benchmark`). Then extract `logit_aucs`, in the
 same format as `aucs`: method name → list of AUCs in `SIGMAS` order. The display code uses `logit_benches[0.03]["scores"]["EAP"]` to inspect individual edge scores as well as the
-aggregate AUCs. Before running it: which method should improve, and which ground-truth edges will EAP still miss?
+aggregate AUCs. 
+
+**Make a prediction first:** which method should improve with the logit metric, and which ground-truth edges will EAP still miss?
 '''
 
 # ! CELL TYPE: code
@@ -1083,6 +1186,24 @@ for i, sigma in enumerate(SIGMAS):
 eap_gt = logit_benches[0.03]["scores"]["EAP"]
 print("\nEAP (logit metric, sigma = 0.03) on the ground-truth edges:",
       {f"{s}->{r}": round(eap_gt[graph.index(s, r)].item(), 3) for s, r in GROUND_TRUTH_EDGES})
+
+# HIDE
+if MAIN:
+    tests.test_logit_benches(logit_benches, logit_aucs, SIGMAS, benchmark, aucs)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`benchmark(sigma, metric_kind="logit")` returns a dict with an `"auc"` entry mapping each method name to its mean AUC. A dict comprehension over `SIGMAS` builds `logit_benches`; for `logit_aucs`,
+loop over the method names (the keys of `clean_bench["scores"]`) and collect `logit_benches[s]["auc"][name]` for each `s` in `SIGMAS`.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

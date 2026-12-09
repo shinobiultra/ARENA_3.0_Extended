@@ -141,12 +141,16 @@ def plot_patterns(patterns: dict[str, Tensor], tokens: list[str], title: str):
     plt.show()
 
 
-def plot_auc_vs_noise(sigmas: list[float], aucs: dict[str, list[float]], title: str, costs: dict[str, str] | None = None):
+def plot_auc_vs_noise(sigmas: list[float], aucs: dict[str, list[float]], title: str,
+                       costs: dict[str, str] | None = None, ranges: dict[str, list[tuple[float, float]]] | None = None):
+    """Mean AUC per method; if `ranges` is given, a band from the lowest to the highest noise draw."""
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     markers = ["o", "s", "^", "D", "v", "P"]
     for (name, values), m in zip(aucs.items(), markers):
         label = f"{name} ({costs[name]})" if costs and name in costs else name
-        ax.plot(sigmas, values, marker=m, label=label)
+        (line,) = ax.plot(sigmas, values, marker=m, label=label)
+        if ranges is not None:
+            ax.fill_between(sigmas, [r[0] for r in ranges[name]], [r[1] for r in ranges[name]], color=line.get_color(), alpha=0.2)
     ax.axhline(0.5, color="gray", ls="--", lw=1, label="random ranking")
     ax.set_xscale("symlog", linthresh=0.01)
     ax.set_xticks(sigmas, [str(s) for s in sigmas])

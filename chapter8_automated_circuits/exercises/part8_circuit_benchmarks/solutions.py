@@ -223,44 +223,68 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
-        """Scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
-        model = add_weight_noise(compile_induction(), sigma)
-        graph = utils.EdgeGraph(model)
-        corrupt_out = graph.sender_outputs(corrupt)
-        truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
-        targets = clean[:, POS.start + 1 : POS.stop + 1, None]
-    
-        def metric(logits: Tensor) -> Tensor:
-            if metric_kind == "logprob":
-                return logits[:, POS].log_softmax(-1).gather(-1, targets).mean()
-            logits = logits[:, POS]
-            return (logits.gather(-1, targets)[..., 0] - logits.mean(-1)).mean()
-    
-        timings, scores = {}, {}
-        for name, fn in [("exact patching", patching_scores), ("EAP", eap_scores), ("EAP-IG (10 steps)", eap_ig_scores)]:
-            t0 = time.time()
-            scores[name] = fn(graph, clean, corrupt_out, metric)
-            timings[name] = time.time() - t0
-        result = {"graph": graph, "truth": truth, "scores": scores, "timings": timings,
-                  "auc": {name: roc_auc(s, truth, graph.edge_mask) for name, s in scores.items()}}
-    
+def run_benchmark(sigma: float, seed: int = 0, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """One noise draw: scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
+    model = add_weight_noise(compile_induction(), sigma, seed)
+    graph = utils.EdgeGraph(model)
+    corrupt_out = graph.sender_outputs(corrupt)
+    truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
+    targets = clean[:, POS.start + 1 : POS.stop + 1, None]
+
+    def metric(logits: Tensor) -> Tensor:
+        if metric_kind == "logprob":
+            return logits[:, POS].log_softmax(-1).gather(-1, targets).mean()
+        logits = logits[:, POS]
+        return (logits.gather(-1, targets)[..., 0] - logits.mean(-1)).mean()
+
+    timings, scores = {}, {}
+    for name, fn in [("exact patching", patching_scores), ("EAP", eap_scores), ("EAP-IG (10 steps)", eap_ig_scores)]:
+        t0 = time.time()
+        scores[name] = fn(graph, clean, corrupt_out, metric)
+        timings[name] = time.time() - t0
+    result = {"graph": graph, "truth": truth, "scores": scores, "timings": timings,
+              "auc": {name: roc_auc(s, truth, graph.edge_mask) for name, s in scores.items()}}
+
+    with t.no_grad():
+        full_lp = model(clean)[:, POS].log_softmax(-1)
+
+    def kl(circuit: Tensor) -> float:
         with t.no_grad():
-            full_lp = model(clean)[:, POS].log_softmax(-1)
-    
-        def kl(circuit: Tensor) -> float:
-            with t.no_grad():
-                lp = graph.run(clean, corrupt_out, circuit)[:, POS].log_softmax(-1)
-            return (full_lp.exp() * (full_lp - lp)).sum(-1).mean().item()
-    
-        order = [graph.logits] + [graph.receiver(l, c, h) for l in reversed(range(N_LAYERS)) for h in reversed(range(N_HEADS)) for c in "qkv"]
-        owner = [graph.sender(l, h) for l in range(N_LAYERS) for c in "qkv" for h in range(N_HEADS)] + [None]
-        result["acdc"] = {tau: acdc_8_4.acdc(kl, graph.edge_mask, order, owner, tau)[0] for tau in acdc_thresholds}
-        return result
-    
-    
-    clean_bench = benchmark(0.0, acdc_thresholds=(0.001, 0.01, 0.1))
+            lp = graph.run(clean, corrupt_out, circuit)[:, POS].log_softmax(-1)
+        return (full_lp.exp() * (full_lp - lp)).sum(-1).mean().item()
+
+    order = [graph.logits] + [graph.receiver(l, c, h) for l in reversed(range(N_LAYERS)) for h in reversed(range(N_HEADS)) for c in "qkv"]
+    owner = [graph.sender(l, h) for l in range(N_LAYERS) for c in "qkv" for h in range(N_HEADS)] + [None]
+    result["acdc"] = {tau: acdc_8_4.acdc(kl, graph.edge_mask, order, owner, tau)[0] for tau in acdc_thresholds}
+    return result
+
+# %%
+
+def benchmark(sigma: float, seeds: int = 3, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """Runs `run_benchmark` on noise draws 0, ..., seeds - 1.
+
+    Returns draw 0's result (graph, truth, scores, timings, acdc) with three more keys:
+    "runs" (the list of every draw's result), "auc" (name -> mean AUC over the draws; this replaces draw 0's AUCs),
+    and "auc_range" (name -> (lowest AUC, highest AUC) over the draws).
+    """
+    runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]
+    names = runs[0]["auc"].keys()
+    values = {name: [run["auc"][name] for run in runs] for name in names}
+    return {
+        **runs[0],
+        "runs": runs,
+        "auc": {name: sum(v) / len(v) for name, v in values.items()},
+        "auc_range": {name: (min(v), max(v)) for name, v in values.items()},
+    }
+
+
+if MAIN:
+    tests.test_benchmark(benchmark, run_benchmark)
+
+# %%
+
+if MAIN:
+    clean_bench = benchmark(0.0, seeds=1, acdc_thresholds=(0.001, 0.01, 0.1))
     truth, graph = clean_bench["truth"], clean_bench["graph"]
     for name, score in clean_bench["scores"].items():
         gt_values = [round(score[graph.index(s, r)].item(), 4) for s, r in GROUND_TRUTH_EDGES]
@@ -274,14 +298,16 @@ if MAIN:
     SIGMAS = [0.0, 0.01, 0.03, 0.1]
     noise_benches = {sigma: (clean_bench if sigma == 0.0 else benchmark(sigma, acdc_thresholds=(0.01,))) for sigma in SIGMAS}
     aucs = {name: [noise_benches[s]["auc"][name] for s in SIGMAS] for name in clean_bench["scores"]}
+    auc_ranges = {name: [noise_benches[s]["auc_range"][name] for s in SIGMAS] for name in aucs}
     costs = {"exact patching": "52 forward passes", "EAP": "1 forward + 1 backward", "EAP-IG (10 steps)": "10 forward + 10 backward"}
-    utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs)
+    utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs, auc_ranges)
     
-    print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others")
+    print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others, per noise draw")
     for i, sigma in enumerate(SIGMAS):
-        circuit = noise_benches[sigma]["acdc"][0.01]
-        tr = noise_benches[sigma]["truth"]
-        print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {int((circuit & tr).sum())}/7 / {int((circuit & ~tr).sum())}")
+        runs = noise_benches[sigma]["runs"]
+        found = [int((run["acdc"][0.01] & run["truth"]).sum()) for run in runs]
+        extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in runs]
+        print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {found}/7 / {extras}")
 
 # %%
 
