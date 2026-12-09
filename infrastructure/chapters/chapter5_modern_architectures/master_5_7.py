@@ -42,7 +42,7 @@ We sent one write through five memories and read what each returned. A Griffin r
 A window-3 attention has dropped the write after lag 2 and returns 0. And a Hyena filter returns the write with the *wrong sign*: -0.396 at lag 7.
 
 Then we trained six tiny models, about 90,000 parameters each, one per family, on two tasks: recall (give back the value stored under a key) and parity (is the number of 1s so far odd?). They trained on sequences up to 64 tokens long, and we tested them on up to 256.
-@@OPENER_TRAINED@@
+Softmax attention, which keeps every key and value, still recalls 0.997 of the values at 256 tokens. The mLSTM, whose memory is a fixed matrix, falls from 1.000 to 0.518 there, and the RG-LRU model to 0.118, against 0.0625 for guessing. On parity, nothing holds on past 16 tokens.
 
 In this section you will:
 
@@ -1454,7 +1454,7 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 The window-3 attention loses the write after lag 2 and returns exactly 0 from then on. The RG-LRU keeps a geometric fraction (0.8 per step), and the scalar sLSTM dilutes its write with the empty positions after it, as 1/(lag + 1).
-The addressed matrix memory keeps the write at 1.000, because the empty positions write under a different key, and the signed Hyena filter turns the write negative from lag 5 on.
+The addressed matrix memory keeps the write at 1.000 of its first response (0.707 raw, from the key scaling), because the empty positions write under a different key, and the signed Hyena filter turns the write negative from lag 5 on.
 The wrong-channel control stays at 0 at the queried coordinate, and the reset control is 0 after lag 0, so the traces do depend on the write we meant. The hybrid has a different raw gain, because a recurrent state is added to the residual stream: the table prints it.
 These are differences between equations on one task, not a ranking of trained models.
 
@@ -1491,7 +1491,7 @@ The traces above come from gates we chose. In a real model the gates are learned
 **The tasks.** *Recall* is the multi-query associative recall of [5.6]: a sequence writes $P$ pairs, each a key (one of 256) with a value (one of 16), then asks for the value of every stored key in a random order. Guessing gets 1/16 = 0.0625. *Parity* is the task of [5.5]: random bits, and at every position the right answer is whether the number of 1s so far is odd. Guessing gets 0.5.
 Both are scored only where there is an answer: at the queries for recall and at every bit for parity.
 
-**The models.** Every model has an embedding, two blocks and a head, with width 64 and about 90,000 parameters. A block is a residual sequence mixer followed by a residual MLP. The kinds differ only in the mixer:
+**The models.** Every model has an embedding, two blocks and a head, with width 64 and 85,000 to 95,000 parameters (the model with no mixing has 52,000, because it has nothing to mix with). A block is a residual sequence mixer followed by a residual MLP. The kinds differ only in the mixer:
 softmax attention (the reference from 5.6), the Griffin RG-LRU block, sLSTM, mLSTM, Hyena of order 2, and a hybrid whose first layer is an RG-LRU block and whose second is local attention over the last 4 tokens.
 The PyTorch mixers repeat your equations for whole batches, with gates read from the input and the scans written so that they train fast. The tests check each one against the NumPy core you built.
 Two controls sit on the same axes: a model whose mixer is window-4 attention only, and a model with no mixing at all (each block is only its MLP). They should fail both tasks, and if they don't, the task is not measuring memory.
@@ -1637,7 +1637,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_SWEEPS@@
+**Recall (left).** Softmax attention is at 1.000 up to 128 tokens and 0.997 at 256: it keeps every key and value, and pays for it with a cache that grows with the sequence. The mLSTM, whose memory is a matrix of fixed size, is at 1.000 to 0.986 up to 64 tokens (the grey line, the longest it trained on) and then runs out: 0.883 at 128 and 0.518 at 256, with seeds from 0.440 to 0.647.
+The sLSTM falls steadily, from 0.944 at 16 tokens to 0.169 at 256: its memory is an average of everything written, so each write's share shrinks as the sequence grows. The RG-LRU and the hybrid are at 0.56 and 0.57 at 16 tokens and 0.118 and 0.116 at 256, and Hyena never gets above 0.256, even at 16: in 1,500 steps it did not learn this task (we haven't tried longer training or a bigger filter network).
+The controls are where they should be. The window-4 model gets 0.181 at 16 tokens, which is what a model that can only see the last four positions can get: in the test of `length_sweep` such a model scores 0.175 there. From 64 tokens on, it and the model with no mixing are at 0.06, guessing.
+
+**Parity (right).** The RG-LRU, Hyena and hybrid models solve parity at 16 tokens (0.999, 0.999 and 1.000) but not at the 32 and 64 they also trained on (0.851, 0.842 and 0.857 at 32; about 0.68 at 64), and by 256 they are at 0.543 to 0.545, close to guessing (0.5). The sLSTM and mLSTM are partial even at 16 (0.860 and 0.774). Softmax attention and the two controls are at 0.50 to 0.57 throughout.
+So the answer to the prediction is that every family loses parity as the length grows, and softmax loses it first, already at 16 tokens. The ones that fit the shortest sequences perfectly are the ones whose state can hold a running value, and they still lose it by 64 tokens.
+
+**The hybrid.** It is level with the plain RG-LRU on recall (0.116 against 0.118 at 256) and on parity (0.545 against 0.543). Its attention only looks at the last 4 tokens, and the key it needs is dozens of positions back, so the attention layer adds nothing here. A hybrid is only as good as what its attention can reach.
 
 </details>
 '''
@@ -1649,7 +1656,9 @@ r'''
 r'''
 ## Summary of 5️⃣
 
-@@SUMMARY5@@
+- On recall, softmax attention is at 1.000 to 128 tokens and 0.997 at 256. The mLSTM's matrix memory holds up to the longest training length (0.986 at 64) and then runs out (0.883 at 128, 0.518 at 256). The sLSTM falls from 0.944 to 0.169. The RG-LRU and the hybrid end at about 0.12, and Hyena did not learn the task in this budget (0.256 at 16 tokens).
+- On parity, nothing holds. The RG-LRU, Hyena and the hybrid are perfect at 16 tokens and at 0.54 at 256, softmax is at 0.51 throughout.
+- The hybrid is level with the plain RG-LRU on both tasks, because its attention can only see the last 4 tokens. The window-only and MLP-only controls sit at guessing on the same axes.
 '''
 
 # ! CELL TYPE: markdown
@@ -1895,7 +1904,84 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-@@REVEALS@@
+<details>
+<summary>Reveal - Q1: a slower recurrence</summary>
+
+| run | raw value at lag 8 |
+| --- | --- |
+| a = 0.8 (Part 1) | 0.101 |
+| a = 0.95 | 0.207 |
+
+**Answer: c.** The raw value at lag 8 doubles, to 0.207.
+
+**The mental model.** Part 1's trace is a gain times a decay: the write is $\sqrt{1-a^2}$ (0.312 for a = 0.95, against 0.6) and it keeps $a^8$ of itself (0.663, against 0.168). The slower decay wins by a factor of 0.207/0.101 = 2.06, as the Try-it cell showed.
+
+If you chose e, you forgot that a larger a also writes less: 0.663 alone would put it above 0.4. If you chose a or b, you expected the smaller write to win.
+</details>
+
+<details>
+<summary>Reveal - Q2: sixteen empty steps</summary>
+
+| run | fraction of the first response left |
+| --- | --- |
+| 8 empty steps (Part 4) | 0.111 (1/9) |
+| 16 empty steps | 0.0588 (1/17) |
+
+**Answer: c.** The scalar memory is a running average of the writes, so the first write's share after $n$ empty steps is $1/(n+1)$.
+
+**The mental model.** Part 4's sLSTM trace, 1/(lag + 1): with all gates 1 every position, empty or not, is a write of equal weight, and the empty ones write zero.
+
+If you chose d, you treated the memory as decaying more slowly than it does; if you chose b, you expected it to decay as fast as the RG-LRU.
+</details>
+
+<details>
+<summary>Reveal - Q3: twice as long as anything it trained on</summary>
+
+| model | recall at length 128, mean over seeds 0, 1, 2 |
+| --- | --- |
+| A: softmax attention | 1.000 |
+| B: RG-LRU | 0.171 |
+| C: sLSTM | 0.285 |
+| D: mLSTM | 0.883 |
+| E: Hyena order 2 | 0.104 |
+| F: hybrid | 0.164 |
+
+**Answer: `E < F = B < C < D < A`.** B and F are 0.007 apart, inside the tolerance of 0.05. E is 0.060 below F, outside it.
+
+**The mental model.** Part 5's figure. Softmax keeps every key, so it doesn't run out. The mLSTM's matrix addresses its writes by key, so it holds on until the pairs outnumber its dimensions (0.986 at 64 tokens, 0.883 at 128). The sLSTM averages its writes, so each pair's share keeps shrinking (0.285). The RG-LRU and the hybrid are the same on recall, because the hybrid's attention only sees 4 tokens. Hyena didn't learn the task.
+
+If you put F above B, you expected the attention layer to add recall. If you put E above C, you expected a long filter to recall without having been trained to.
+</details>
+
+<details>
+<summary>Reveal - Q4: a wider window</summary>
+
+| run | parity accuracy at length 256 |
+| --- | --- |
+| window 8, seeds 0, 1, 2 | 0.544, 0.547, 0.543 (mean 0.545) |
+| window 4 (Part 5) | 0.542 to 0.547 (mean 0.545) |
+
+**Answer: c.** Doubling the window leaves the hybrid where it was.
+
+**The mental model.** Part 5: parity needs the whole history, and a window of 8 sees 8 bits of it. The recurrent layer carries the rest and already lost it by 256 tokens, so a bigger window has little to add.
+
+If you chose d or e, you expected attention to give the hybrid state-tracking it lacked. If you chose a or b, you expected the wider window to get in the way.
+</details>
+
+<details>
+<summary>Reveal - Q5: a fast filter decay</summary>
+
+| run | most negative value of the Hyena trace |
+| --- | --- |
+| decay 0.1 (Part 4) | -0.396 (lag 7) |
+| decay 0.5 | -0.032 (lag 6) |
+
+**Answer: c.** The trace still turns negative, from lag 5, but the negative lobe is twelve times smaller.
+
+**The mental model.** Part 3's filter is a sine-MLP multiplied by $e^{-\text{lag}\cdot\text{decay}}$. The sine crosses zero at the same lag whatever the decay, so the sign change stays; a decay of 0.5 multiplies the later lags by $e^{-2.5}$ to $e^{-4}$ and shrinks what is left, in both of the operator's convolutions.
+
+If you chose d or e, you took the faster decay to remove the sign change. If you chose a or b, you expected the size of the lobe not to depend on the window.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1905,7 +1991,10 @@ r'''
 r'''
 ## What this quiz tested
 
-@@TESTED@@
+- **A recurrence's trace is a gain times a decay** (Q1): with a = 0.95 the write is smaller (0.312) but fades more slowly (0.663 after 8 steps), and the raw value at lag 8 doubles, from 0.101 to 0.207.
+- **A normalised scalar memory is a running average** (Q2): the first write's share is 1/(lag + 1), so 16 empty steps leave 0.059.
+- **Fixed-size memories run out at different lengths, and a short window adds nothing** (Q3, Q4): at 128 tokens recall is 1.000 for softmax, 0.883 for the mLSTM and 0.10 to 0.29 for the rest, and a hybrid with a window of 8 is where one with a window of 4 was on parity (0.545).
+- **A filter's window multiplies its sine** (Q5): decaying the Hyena filter five times faster keeps the sign change but shrinks the negative lobe from -0.396 to -0.032.
 
 ## Try it yourself - reproduce one result
 
@@ -1939,7 +2028,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_EXTRA@@
+On seeds 3 to 5 the mLSTM recalls 0.907, 0.890 and 0.862 at 128 tokens (mean 0.886), against 0.883 on seeds 0 to 2, and the RG-LRU 0.179, 0.148 and 0.173 (mean 0.167) against 0.171. Six seeds give the same picture as three: here the ordering of the families doesn't depend on the seeds, though the mLSTM's exact value does move by a few points.
 </details>
 
 ## The runs behind this quiz
@@ -2013,7 +2102,8 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-@@HELP_QUIZ@@
+Q1, Q2 and Q5 are values of the traces of Part 4: 0.207, 0.059 and -0.032 (the last is the most negative value, so its bar points down). The six bars for Q3 are recall at 128 tokens: softmax (A) at 1.000, the mLSTM (D) at 0.883, and the other four between 0.104 and 0.285, against the dotted line of guessing on recall (0.0625).
+Q4 is the window-8 hybrid's parity accuracy at 256 tokens, 0.545, just above the dotted line of guessing on parity (0.5).
 </details>
 '''
 
@@ -2032,11 +2122,16 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-@@LIMITS@@
+- **Every number is tiny.** The models have two layers, width 64 and about 90,000 parameters, and train for 1,500 steps. The lengths at which each family gives out depend on that size and on how long we trained: the mLSTM's matrix is key-width by value-width, and a wider key would hold more. Hyena's recall of 0.256 at 16 tokens says it didn't learn the task in this budget. Published work finds long-convolution models behind attention on recall, but that is for larger models trained much longer; we haven't tried.
+- **The PyTorch mixers are your cores with learned gates, not the full architectures.** The sLSTM's gates read the input, not the previous hidden state, so it has no recurrent memory mixing. The mLSTM uses sigmoid gates, not the stabilised exponential ones of the paper. The Hyena has no short convolution, and its filters sample time in units of the 64 tokens it trained on, so past 64 the sine-MLP is asked about positions it never saw. The Griffin block lacks the paper's exact normalisation and gate layout.
+- **Parity is one state-tracking task, and nothing here solves it.** The RG-LRU's coefficient is between 0 and 1, which cannot flip a sign (the point of [5.5]). A model with negative transitions might hold parity to 256: we haven't built one here.
+- **Neither task is language.** Recall and parity have exact answers, which is why we chose them, but they say little about how these models do on text.
+- **Three seeds are few.** The quiz and the Try-it show the ordering holds on six, but the mLSTM's value at 256 tokens ranged from 0.440 to 0.647 across three.
+- **The RecurrentGemma reading is of weights, not behaviour.** We read one parameter per channel at a neutral gate, without running the model.
 
 ## RecurrentGemma-2B: what did Google's RG-LRU learn?
 
-Your trained Griffin blocks decayed over a few dozen tokens at most, because the tasks were that short. What does a released Griffin do? `google/recurrentgemma-2b` is a 2.7-billion-parameter language model built from RG-LRU blocks and local attention.
+Your trained Griffin blocks start from decays that last tens of tokens. What does a released Griffin use? `google/recurrentgemma-2b` is a 2.7-billion-parameter language model built from RG-LRU blocks and local attention.
 The decay of every channel comes from one parameter, $\Lambda$, and a gate that is 0.5 when it is neutral, so we can read how far back each channel remembers without running the model: it is `rg_coefficients(0, Λ)`, the function you wrote in Part 1.
 The checkpoint is gated and about 11 GB, but each $\Lambda$ is a 10 kB array, so the loader below reads just those bytes (it needs your Hugging Face token to have access to the repository).
 
@@ -2089,7 +2184,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-@@HELP_RGEMMA@@
+The answer to the prediction is about 3 to 10: at a neutral gate the median channel of every recurrent layer forgets a write to 1% within 4.6 tokens (layer 1) to 9.6 tokens (layer 21), and the layers differ little. A minority of channels are long-lived: between 0.8% (layer 24) and 7.6% (layer 0) of the channels have a horizon over 100 tokens, and the box plot's whiskers reach about 250.
+Your trained blocks look very different: their median horizon is 71 to 86 tokens, a factor of ten longer. That is mostly where they started, because we initialised every channel with a neutral coefficient between 0.9 and 0.999, as the Griffin paper does; we haven't checked how far training moved them.
+Two cautions. The gate is not always neutral: it scales the log of the coefficient up and down token by token, so a channel's real decay changes with the input, and these horizons are the middle of that range. And a short median doesn't mean the model can't look back: it has its long-lived channels and its local attention.
+We haven't run the model, so nothing here says what it does with text.
 </details>
 
 ## Anomaly hunt

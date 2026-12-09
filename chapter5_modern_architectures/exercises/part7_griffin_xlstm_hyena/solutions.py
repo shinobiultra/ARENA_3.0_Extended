@@ -389,7 +389,7 @@ if MAIN:
         {
             "Q1": Interval("c", points=2),
             "Q2": Interval("c", points=2),
-            "Q3": Ranking("@@Q3KEY@@"),
+            "Q3": Ranking("E < F = B < C < D < A"),
             "Q4": Interval("c", points=3),
             "Q5": Interval("c", points=3),
         }

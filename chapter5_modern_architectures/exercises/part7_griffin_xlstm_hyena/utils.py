@@ -376,10 +376,11 @@ def plot_length_sweeps(results: dict[str, dict[str, np.ndarray]], lengths, train
             ax.plot(lengths, runs.mean(0), marker="o", markersize=4, linestyle="--" if is_control else "-", color=KIND_COLORS[kind], label=KIND_NAMES[kind])
             if not is_control:
                 ax.fill_between(lengths, runs.min(0), runs.max(0), color=KIND_COLORS[kind], alpha=0.15)
-        ax.axhline(CHANCE[task], color=RED, linestyle=":", linewidth=1, label=f"guessing ({CHANCE[task]:.3g})")
+        ax.axhline(CHANCE[task], color=RED, linestyle=":", linewidth=1, label="guessing")
         ax.axvline(train_max, color=GREY, linewidth=0.8)
         ax.set(xscale="log", xticks=list(lengths), xticklabels=[str(n) for n in lengths], ylim=(0, 1.02), xlabel="test sequence length",
                ylabel="accuracy at the labelled positions", title=f"{task}: trained on lengths up to {train_max}")
+        ax.minorticks_off()
     axes[0][-1].legend(frameon=False, fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5))
     plt.tight_layout()
     plt.show()
@@ -403,8 +404,8 @@ def plot_quiz_runs(values: dict[str, float], title: str, ylabel: str, baselines:
     """One bar per quiz run, with named horizontal baselines."""
     fig, ax = plt.subplots(figsize=(9, 3.6))
     ax.bar(list(values), list(values.values()), color=BLUE)
-    for name, level in (baselines or {}).items():
-        ax.axhline(level, color=RED, linestyle=":", label=name)
+    for (name, level), style in zip((baselines or {}).items(), [":", "--", "-."]):
+        ax.axhline(level, color=RED, linestyle=style, label=name)
     ax.set(title=title, ylabel=ylabel)
     ax.tick_params(axis="x", labelsize=8)
     if baselines:
