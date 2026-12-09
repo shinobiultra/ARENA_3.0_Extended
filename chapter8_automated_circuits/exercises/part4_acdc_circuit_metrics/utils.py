@@ -12,6 +12,10 @@ from torch import Tensor
 from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
+ATTN_ONLY_2L = ("callummcdougall/attn_only_2L_half", "3a3d92c6d6491233925c2649582128538a16843a")
+PILE_10K = ("NeelNanda/pile-10k", "127bfedcd5047750df5ccf3a12979a47bfa0bafa")
+
+
 def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
     """The two-layer attention-only model from [1.2] (no layernorm, shortformer positional embeddings)."""
     cfg = HookedTransformerConfig(
@@ -20,7 +24,7 @@ def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
         normalization_type=None, positional_embedding_type="shortformer",
     )
     model = HookedTransformer(cfg)
-    weights = hf_hub_download(repo_id="callummcdougall/attn_only_2L_half", filename="attn_only_2L_half.pth")
+    weights = hf_hub_download(repo_id=ATTN_ONLY_2L[0], filename="attn_only_2L_half.pth", revision=ATTN_ONLY_2L[1])
     model.load_state_dict(t.load(weights, map_location=device, weights_only=True))
     model.to(device)
     model.requires_grad_(False)
@@ -37,6 +41,26 @@ def make_induction_data(model: HookedTransformer, n_prompts: int, half_len: int,
     repeated = t.randint(1000, 10000, (n_prompts, half_len), generator=generator)
     clean = t.cat([bos, repeated, repeated], dim=1)
     corrupt = t.cat([bos, t.randint(1000, 10000, (n_prompts, 2 * half_len), generator=generator)], dim=1)
+    return clean.to(model.cfg.device), corrupt.to(model.cfg.device)
+
+
+def natural_repeat_data(model: HookedTransformer, n_prompts: int, half_len: int, offset: int = 0) -> tuple[Tensor, Tensor]:
+    """
+    Repeats of *natural* token spans. Clean prompts are [BOS, s, s] where s is the first `half_len` tokens of a
+    pile-10k text (pinned); corrupted prompts are [BOS, w] where w is `2 * half_len` consecutive tokens of a
+    different text, with nothing repeated.
+    """
+    from datasets import load_dataset
+
+    texts = load_dataset(PILE_10K[0], split="train", revision=PILE_10K[1])["text"][offset : offset + 4 * n_prompts]
+    tokens = [model.to_tokens(text, prepend_bos=False)[0] for text in texts]
+    tokens = [tok for tok in tokens if len(tok) >= 2 * half_len][: 2 * n_prompts]
+    assert len(tokens) == 2 * n_prompts, "not enough long texts"
+    bos = t.full((n_prompts, 1), model.tokenizer.bos_token_id)
+    spans = t.stack([tok[:half_len] for tok in tokens[:n_prompts]]).cpu()
+    other = t.stack([tok[: 2 * half_len] for tok in tokens[n_prompts:]]).cpu()
+    clean = t.cat([bos, spans, spans], dim=1)
+    corrupt = t.cat([bos, other], dim=1)
     return clean.to(model.cfg.device), corrupt.to(model.cfg.device)
 
 
@@ -313,4 +337,43 @@ def draw_gpt2_circuit(circuit: Tensor, sender_names: list[str], receiver_names: 
     ax.set_ylim(-1.6, n_layers + 0.6)
     ax.set_title(title, fontsize=11)
     plt.tight_layout()
+    plt.show()
+
+
+def plot_signature(circuits: dict[float, Tensor], edge_mask: Tensor, sender_names: list[str], receiver_names: list[str],
+                   panels: dict[str, dict[str, float | list[float]]], title: str):
+    """
+    The lesson's signature figure. Top row: the retained-edge heatmaps (senders x receivers) of the two-layer
+    model's circuits at each threshold. Bottom row: for each task, the faithfulness of the full, empty, ACDC,
+    top-k and random circuits (`panels[task]` maps a name to a number, or to a list for the random circuits).
+    """
+    n = len(circuits)
+    fig = plt.figure(figsize=(3.6 * n, 8.2), constrained_layout=True)
+    grid = fig.add_gridspec(2, n, height_ratios=[1.15, 1])
+    for i, (tau, circuit) in enumerate(circuits.items()):
+        ax = fig.add_subplot(grid[0, i])
+        shown = np.where(edge_mask.cpu().numpy(), 0.15, np.nan)
+        shown[circuit.cpu().numpy()] = 1.0
+        ax.imshow(shown, aspect="auto", cmap="Blues", vmin=0, vmax=1, interpolation="nearest")
+        ax.set_title(f"tau = {tau:g}: {int(circuit.sum())} of {int(edge_mask.sum())} edges", fontsize=9)
+        ax.set_xticks([])
+        ax.set_yticks(range(0, len(sender_names), 4), sender_names[::4], fontsize=6)
+        ax.set_xlabel("receiver (queries, keys, values, logits)", fontsize=7)
+        if i == 0:
+            ax.set_ylabel("sender")
+    half = n // 2
+    for j, (task, values) in enumerate(panels.items()):
+        ax = fig.add_subplot(grid[1, j * half : (j + 1) * half])
+        names = [k for k, v in values.items() if not isinstance(v, list)]
+        colours = {"full model": "black", "empty circuit": "tab:red", "ACDC": "tab:blue"}
+        ax.barh(names, [values[k] for k in names], color=[colours.get(k, "tab:orange") for k in names])
+        for k, v in values.items():
+            if isinstance(v, list):
+                ax.scatter(v, [k] * len(v), color="gray", alpha=0.6, zorder=3, s=14)
+        ax.axvline(1, color="black", ls="--", lw=1)
+        ax.axvline(0, color="tab:red", ls="--", lw=1)
+        ax.set_title(task, fontsize=9)
+        ax.set_xlabel("normalised faithfulness on held-out prompts")
+        ax.invert_yaxis()
+    fig.suptitle(title)
     plt.show()

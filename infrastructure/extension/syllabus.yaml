@@ -351,14 +351,14 @@ chapters:
       - number: "8.4"
         title: ACDC and Circuit Metrics
         dir: part4_acdc_circuit_metrics
-        sources: [chapter8_automated_circuits/exercises/part3_acdc_circuit_metrics, arena_ext/circuit_metrics.py]
+        sources: [chapter8_automated_circuits/exercises/part4_acdc_circuit_metrics, arena_ext/circuit_metrics.py]
         requirements: [circuits.acdc, circuits.circuit_metrics]
-        prerequisites: ["8.1"]
+        prerequisites: ["1.2", "8.1", "8.2"]
         brief: >
           Computational graphs and edge interventions, ACDC's iterative pruning, threshold sweeps, and circuit metrics
-          (faithfulness, completeness, minimality) with same-size random circuit baselines, on greater-than / IOI in GPT-2.
+          (faithfulness, completeness, minimality) with same-size random circuit baselines, on induction and GPT-2 greater-than.
         status: written
-        description: "Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality and ROC curves, and finally ACDC on GPT-2's greater-than task against the hand-found circuit."
+        description: "Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality, off-distribution checks and ROC curves, and finally ACDC on GPT-2's greater-than task against the hand-found circuit, with a held-out quiz."
       - number: "8.5"
         title: Causal Scrubbing
         dir: part5_causal_scrubbing

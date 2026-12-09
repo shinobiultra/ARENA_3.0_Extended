@@ -293,3 +293,53 @@ def test_edge_drops(edge_drops: Callable):
     t.testing.assert_close(circuit, before)
     assert edge_drops(t.zeros_like(circuit), faith).numel() == 0
     print('All tests in `test_edge_drops` passed!')
+
+
+def test_acdc_matches_brute_force(acdc: Callable):
+    # Three edges: in -> A_in, in -> out and A -> out (senders [in, A], receivers [A_in, out]).
+    # Only `in -> out` matters; the other two cost almost nothing to cut.
+    edge_mask = t.tensor([[1, 1], [0, 1]], dtype=t.bool)
+    costs = t.tensor([[0.02, 1.0], [0.0, 0.03]])
+
+    def metric(circuit):
+        return float((costs * (edge_mask & ~circuit)).sum())
+
+    edges = edge_mask.nonzero().tolist()
+    threshold = 0.1
+    # Brute force over all 8 subsets of the 3 edges: the smallest circuit that stays within `threshold` of the full model for each
+    # removed edge, i.e. whose total cost is below threshold times the number of removed edges.
+    best = None
+    for bits in range(8):
+        circuit = t.zeros_like(edge_mask)
+        for i, (u, v) in enumerate(edges):
+            circuit[u, v] = bool(bits >> i & 1)
+        removed = 3 - int(circuit.sum())
+        if metric(circuit) < threshold * max(removed, 1) and (best is None or circuit.sum() < best.sum()):
+            best = circuit
+    found, n_tests = acdc(metric, edge_mask, receiver_order=[1, 0], receiver_owner=[None, 1], threshold=threshold)
+    assert t.equal(found, best), (
+        f"Brute force over all 8 subsets says the smallest acceptable circuit is\n{best.int()}\nbut your ACDC returned\n{found.int()}"
+    )
+    assert bool(found[0, 1]) and int(found.sum()) == 1, "Only the planted edge `in -> out` should survive"
+    print("All tests in `test_acdc_matches_brute_force` passed!")
+
+
+def test_ood_faithfulness(ood_faithfulness: Callable):
+    edge_mask = t.tensor([[1, 1], [0, 1]], dtype=t.bool)
+
+    def make_metric_fn(dataset):  # a made-up metric whose scale and offset depend on the dataset
+        scale, offset = dataset
+        return lambda circuit: offset + scale * float((circuit & edge_mask).sum())
+
+    half = t.tensor([[1, 0], [0, 0]], dtype=t.bool)
+    for dataset, expected in [((1.0, -5.0), 1 / 3), ((10.0, 3.0), 1 / 3), ((2.0, 0.0), 1 / 3)]:
+        got = ood_faithfulness(half, dataset, make_metric_fn, edge_mask)
+        assert abs(got - expected) < 1e-6, (
+            f"Expected {expected:.3f} on dataset {dataset}, got {got:.3f}. Normalise with the full and empty values of this dataset"
+        )
+    # A different circuit on a dataset whose endpoints differ from the others
+    two = t.tensor([[1, 1], [0, 0]], dtype=t.bool)
+    assert abs(ood_faithfulness(two, (3.0, 7.0), make_metric_fn, edge_mask) - 2 / 3) < 1e-6
+    assert abs(ood_faithfulness(edge_mask, (3.0, 7.0), make_metric_fn, edge_mask) - 1.0) < 1e-6
+    assert abs(ood_faithfulness(t.zeros_like(edge_mask), (3.0, 7.0), make_metric_fn, edge_mask)) < 1e-6
+    print("All tests in `test_ood_faithfulness` passed!")

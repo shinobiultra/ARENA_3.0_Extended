@@ -561,8 +561,8 @@ chapters:
       exercise_dir: part4_acdc_circuit_metrics
       page_file: 04_[8.4]_ACDC_and_Circuit_Metrics.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: 'Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality and ROC curves, and finally ACDC on GPT-2''s greater-than task against the hand-found circuit.'
-      streamlit_description_short: 'Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality and ROC curves, and finally ACDC on GPT-2''s greater-than task against the hand-found circuit'
+      streamlit_description: 'Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality, off-distribution checks and ROC curves, and finally ACDC on GPT-2''s greater-than task against the hand-found circuit, with a held-out quiz.'
+      streamlit_description_short: 'Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality, off-distribution checks and ROC curves, and finally ACDC on GPT-2''s greater-than task against the hand-found circuit, with a held-out quiz'
     - id: 5_causal_scrubbing
       number: '8.5'
       title: Causal Scrubbing

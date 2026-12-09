@@ -9,6 +9,7 @@ r'''
     {"title": "ACDC", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Is It the Right Circuit?", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "ACDC on GPT-2: Greater-Than", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
@@ -43,38 +44,36 @@ r'''
 # ! TAGS: []
 
 r'''
-In [1.2] you reverse-engineered the induction circuit of a two-layer attention-only transformer by hand. You looked at attention patterns, found a previous-token head in layer 0
-(head 0.7), found induction heads in layer 1 (1.4 and 1.10), and showed with weight-based analysis that they're connected by **K-composition**: the induction heads' keys are built
-from the previous-token head's output. That took you a few hours, and a lot of it relied on knowing roughly what you were looking for.
+Here are 16 numbers out of 529. They are the edges that survive when a program deletes parts of a two-layer transformer one edge at a time, with no idea what an induction head is.
+All 10 edges of the induction circuit you found by hand in [1.2] are among them (plus 6 you didn't find), and on held-out prompts the 16 edges recover 47% of the model's induction
+performance, where random circuits of the same size recover 0%. Run the same code on GPT-2 Small's greater-than task and it keeps 65 of 32,491 edges, 78% faithful, while the circuit
+published by Hanna et al. scores 0.00 until you add one more MLP to it.
 
-Here's a different way to get there. Write the model down as a graph, where every attention head reads from
-the heads before it through a separate edge into its query, key and value. Then hand a program three things:
-the model, a dataset on which the behaviour happens, and a number $\tau$. The program deletes edges one at a
-time, keeping each deletion if it changes the model's output by less than $\tau$, and hands back whatever
-survives. That's **ACDC**, *Automatic Circuit DisCovery*
-([Conmy et al., 2023](https://arxiv.org/abs/2304.14997)). On the model from [1.2], with no hint about what to
-look for, it returns a 16-edge graph that contains every piece of the induction circuit you found, plus one
-piece you didn't.
+In [1.2] you found the induction circuit by looking at attention patterns, finding a previous-token head in layer 0 (head 0.7) and induction heads in layer 1 (1.4 and 1.10), and showing
+with weights that they're connected by **K-composition**. That took a few hours and relied on knowing roughly what you were looking for. Here's a different way. Write the model down
+as a graph in which every attention head reads from the heads before it through a separate edge into its query, key and value. Then hand a program three things: the model, a dataset
+on which the behaviour happens, and a number $\tau$. The program deletes edges one at a time, keeping each deletion if it changes the model's output by less than $\tau$, and hands back
+whatever survives. That's **ACDC**, *Automatic Circuit DisCovery* ([Conmy et al., 2023](https://arxiv.org/abs/2304.14997)).
 
 The harder question is the one in this section's title. **When an algorithm hands you a circuit, how do you know it's the circuit?** A subgraph can reproduce the model's output for
-the wrong reasons, can leave out components that matter, or can carry passengers that don't. So the second half of this section is about evaluating circuits, with three metrics
-from the literature and the controls that make them meaningful:
+the wrong reasons, can leave out components that matter, or can carry passengers that don't. So the second half of this section is about evaluating circuits: faithfulness,
+completeness and minimality (Wang et al., 2022), each with a control that should fail, and a check on prompts the circuit wasn't found on. We study two models: the two-layer
+attention-only model from [1.2] on repeated random tokens, because we know its answer, and GPT-2 Small on greater-than, because it's a real model with a published circuit
+([Hanna et al., 2023](https://arxiv.org/abs/2305.00586)).
 
-- **Faithfulness**: how much of the model's behaviour does the circuit recover on held-out data, compared with *random circuits of the same size*?
-- **Completeness**: does the circuit contain everything that matters, or does the rest of the model also carry the behaviour (Wang et al., 2022)?
-- **Minimality**: does every edge in the circuit earn its place?
+**In this section you will:**
 
-Finally we'll run your ACDC implementation, unchanged, on GPT-2 Small's greater-than task, and compare what it finds with the circuit [Hanna et al. (2023)](https://arxiv.org/abs/2305.00586) identified by hand.
+- write a model as a graph of edges you can cut, and run it with any subset of them cut;
+- implement ACDC and watch it rebuild the induction circuit from [1.2];
+- score a circuit for faithfulness, completeness and minimality, against random circuits of the same size;
+- check the circuit off-distribution, on longer repeats and on natural text;
+- run ACDC on GPT-2's greater-than task and compare it with the paper's circuit;
+- build the lesson's signature figure: the edges ACDC keeps at four thresholds, next to the full, empty, selected, top-k and random circuits on both tasks.
 
-This section assumes [1.2] (induction heads, K-composition, the attention-only model) and [8.1] (activation patching). Part 4️⃣ reuses the GPT-2 edge graph you built in [8.2].
-'''
+**Prerequisites:** [1.2] Intro to Mech Interp, [8.1] Activation Patching Refresher and [8.2] Attribution Patching and EAP (Part 4 reuses its GPT-2 edge graph).
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Prerequisites:** [8.1] Activation Patching Refresher.
+**Setup:** about SETUP_MINUTES minutes on a CUDA GPU with 24 GB (SETUP_DETAIL), 9 of them in the GPT-2 ACDC run; impractical on CPU. It downloads the two-layer model (about 0.2 GB),
+GPT-2 Small and 256 pile-10k texts.
 '''
 
 # ! CELL TYPE: markdown
@@ -87,13 +86,14 @@ r'''
 ### 1️⃣ The Model as a Graph
 
 You'll write the two-layer model from [1.2] as a computational graph of 25 senders and 73 receivers, implement a forward pass in which any set of edges can be cut (replaced by
-their values on a corrupted input), and measure the effect of cutting each edge on its own.
+their values on a corrupted input), build the metric callback that ACDC and the evaluation will share, and measure the effect of cutting each edge on its own.
 
 > ##### Learning Objectives
 >
 > - Understand the edge-level view of a transformer: senders, receivers, and why queries, keys and values are separate receivers
 > - Implement a forward pass with edge interventions, including recomputation of everything downstream
 > - Understand KL divergence as a "faithful to the whole model" metric, and why it needs a separate task metric alongside it
+> - Build one metric callback for discovery and evaluation, with a normalisation you can check at both ends
 > - See what single-edge interventions can and can't tell you
 
 ### 2️⃣ ACDC
@@ -109,13 +109,14 @@ doesn't recompute.
 
 ### 3️⃣ Is It the Right Circuit?
 
-You'll evaluate the circuits ACDC finds with faithfulness (against same-size random circuits), completeness and minimality, and with an ROC curve against the circuit from [1.2].
+You'll evaluate the circuits ACDC finds with faithfulness (against same-size random circuits), completeness and minimality, on prompts they weren't found on (longer repeats and natural text), and with an ROC curve against the circuit from [1.2].
 
 > ##### Learning Objectives
 >
 > - Compute normalised faithfulness on held-out prompts, and compare against same-size random circuits
 > - Implement the completeness test of Wang et al. and read its scatter plot
 > - Measure per-edge minimality and see how it changes with the threshold
+> - Check a circuit off-distribution, normalising by that distribution's own full and empty values
 > - Understand what an ROC curve against a reference circuit measures, and how much it depends on the reference
 
 ### 4️⃣ ACDC on GPT-2: Greater-Than
@@ -128,10 +129,15 @@ by Hanna et al.
 > - Apply ACDC to a real 12-layer model, and understand where its cost comes from
 > - Compare an automatically discovered circuit with a hand-found one, component by component
 > - Check faithfulness on held-out prompts against same-size random circuits
+> - Build the signature figure: the edges ACDC keeps at four thresholds, and the full, empty, selected, top-k and random circuits on both tasks
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: other thresholds, fewer discovery prompts, longer repeats, and a ranking of GPT-2's circuits.
 
 ### ☆ Bonus
 
-Edge order and threshold sensitivity, ACDC with a task metric instead of KL, head-level graphs, and further reading.
+Edge order and threshold sensitivity, ACDC with a task metric instead of KL, head-level graphs, circuit composition, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -140,8 +146,6 @@ Edge order and threshold sensitivity, ACDC with a task metric instead of KL, hea
 
 r'''
 ## Setup code
-
-The saved outputs and figures below were produced on a CUDA GPU.
 '''
 
 # ! CELL TYPE: code
@@ -173,6 +177,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -191,6 +196,10 @@ import part4_acdc_circuit_metrics.utils as utils
 # Part 4️⃣ reuses the GPT-2 edge graph and greater-than task from [8.2]
 import part2_attribution_patching_eap.solutions as gpt2_graph
 
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
 MAIN = __name__ == "__main__"
 
 # ! CELL TYPE: markdown
@@ -208,7 +217,7 @@ r'''
 r'''
 ## The model and the task
 
-We'll use the two-layer attention-only model from [1.2]: 12 heads per layer, $d_{model} = 768$, no MLPs and no layernorm. It uses *shortformer* positional embeddings, which means
+We'll use the two-layer attention-only model from [1.2], loaded at a pinned Hugging Face revision so that everyone gets the same weights: 12 heads per layer, $d_{model} = 768$, no MLPs and no layernorm. It uses *shortformer* positional embeddings, which means
 the positional embedding is never written into the residual stream; instead it's added directly to the inputs of every query and key. Keep that in mind, because it means that
 position information doesn't flow along any of the edges we're about to define.
 '''
@@ -371,6 +380,20 @@ EDGE_MASK = build_edge_mask()
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Start from `t.zeros(N_SENDERS, N_RECEIVERS, dtype=t.bool)`. The embedding's row is all `True`. The receivers are ordered layer 0 (q, k, v), then layer 1 (q, k, v), then the logits,
+so "every layer-1 receiver and the logits" is the slice of columns from `head_receiver(1, "q", 0)` to the end. The count should come out as 73 (embedding) + 12 × 37 (layer-0 heads
+into 36 layer-1 receivers and the logits) + 12 (layer-1 heads into the logits) = 529.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - sender outputs
 
 > ```yaml
@@ -414,6 +437,13 @@ if MAIN:
 
 r'''
 The test checks the identity that makes the whole graph view work: the senders' outputs, plus the output biases, add up exactly to the final residual stream.
+
+<details>
+<summary>Hint</summary>
+
+Call `model.run_with_cache(tokens, names_filter=...)` asking only for `hook_embed` and the two `hook_result` hooks. The embedding has no head dimension, so give it one with
+`cache["hook_embed"][:, :, None]` before you `t.cat` everything along dimension 2.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -571,6 +601,10 @@ $$
 D(C) = \mathbb{E}_{\text{prompt},\,\text{pos}} \left[ \text{KL}\big(p_{M}(\cdot) \,\|\, p_{C}(\cdot)\big) \right]
 $$
 
+Intuition first: KL asks how surprised the circuit would be, on average, by samples from the full model. If the circuit puts a probability of 0.5 where the model puts 0.9, that costs
+something; if it puts 0 where the model puts any probability, the cost is infinite. It is zero only when the two distributions agree, and it is not symmetric, so the order matters (the
+full model comes first). [0.7] Foundations Toolkit, Part 1, builds it with a worked example.
+
 KL is zero only when the circuit reproduces the model's whole distribution, not just its top answer, which makes it a demanding target that doesn't need a task-specific definition.
 But it's not the quantity we actually care about. For evaluation we'll also use a **task metric**: the average log probability of the correct next token at the induction positions.
 Using two different metrics is a good habit: a circuit found by minimising one metric should be checked with another.
@@ -620,52 +654,107 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-The task metric is a one-liner, so here it is:
+<details>
+<summary>Hint</summary>
+
+With $p$ = `full_logprobs.exp()`, the divergence at one position is $\sum_v p_v (\log p_v - \log q_v)$, where $\log q$ is `circuit_logits.log_softmax(-1)`. Sum over the last
+dimension, then take the mean over everything else. Don't `exp` the circuit's log probabilities.
+</details>
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def induction_logprob(logits: Float[Tensor, "batch seq d_vocab"], tokens: Int[Tensor, "batch seq"]) -> float:
-    """Mean log probability of the correct next token at the induction positions."""
-    logprobs = logits[:, INDUCTION_POS].log_softmax(dim=-1)
-    targets = tokens[:, INDUCTION_POS.start + 1 : INDUCTION_POS.stop + 1]
-    return logprobs.gather(-1, targets[..., None]).mean().item()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Now we can wrap everything into two closures that take a circuit and return a number. We'll pass these to ACDC and to the evaluation functions, which means those functions never
-need to know anything about the model.
+## One metric callback, shared
+
+The task metric is a one-liner: the average log probability of the correct next token at the induction positions. Using two metrics, KL to *find* a circuit and the task metric to
+*judge* it, is a good habit, but both should go through the same machinery, so that discovery and evaluation can't disagree about what "this circuit" means. We'll build that machinery
+once. `make_metric(model, clean_tokens, corrupt_tokens, score)` returns a **callback** `metric(circuit)`, and its semantics are explicit:
+
+- every valid edge **in** the circuit carries its sender's current value;
+- every valid edge **outside** the circuit carries its sender's value on the **corrupted** prompts (this is what "cut" means everywhere in this section);
+- `score` turns the resulting logits into one number.
+
+ACDC will take a callback like this to find a circuit, and every evaluation below will use one to judge it. Two things can go wrong, and we'll check both: that the full circuit is
+really the model, and that the empty circuit is really the model on the corrupted prompts. (We also run the prompts 16 at a time, because `use_attn_result` makes the model's
+activations large.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def induction_positions(tokens: Int[Tensor, "batch seq"]) -> slice:
+    """The positions of a repeated-token prompt [BOS, r_1..r_n, r_1..r_n] whose next token induction can predict."""
+    half = (tokens.shape[1] - 1) // 2
+    return slice(half + 1, 2 * half)
+
+
+def make_metric(
+    model: HookedTransformer,
+    clean_tokens: Int[Tensor, "batch seq"],
+    corrupt_tokens: Int[Tensor, "batch seq"],
+    score: Callable[[Tensor], float],
+) -> Callable[[Tensor], float]:
+    """
+    The one metric callback behind discovery and evaluation. `metric(circuit)` runs the graph on `clean_tokens`, with
+    every valid edge outside `circuit` carrying its sender's output on `corrupt_tokens`, and returns `score(logits)`.
+    """
+    corrupt_out = t.cat([sender_outputs(model, corrupt_tokens[i : i + 16]) for i in range(0, len(corrupt_tokens), 16)])
+
+    @t.inference_mode()
+    def metric(circuit: Tensor) -> float:
+        return score(run_graph(model, clean_tokens, corrupt_out, circuit))
+
+    return metric
+
+
+@t.inference_mode()
+def kl_to_full(model: HookedTransformer, clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
+    """Score: KL divergence from the full model's next-token distribution, at the induction positions."""
+    pos = induction_positions(clean_tokens)
+    full_logprobs = t.cat([model(clean_tokens[i : i + 16])[:, pos].log_softmax(-1) for i in range(0, len(clean_tokens), 16)])
+    return lambda logits: kl_divergence(logits[:, pos], full_logprobs).item()
+
+
+def answer_logprob(clean_tokens: Int[Tensor, "batch seq"]) -> Callable[[Tensor], float]:
+    """Score: mean log probability of the correct next token (the repeat), at the induction positions."""
+    pos = induction_positions(clean_tokens)
+    targets = clean_tokens[:, pos.start + 1 : pos.stop + 1]
+    return lambda logits: logits[:, pos].log_softmax(dim=-1).gather(-1, targets[..., None]).mean().item()
+
+
+def induction_metric(dataset: tuple[Tensor, Tensor]) -> Callable[[Tensor], float]:
+    """The task metric, answer log probability, as a callback on a (clean_tokens, corrupt_tokens) dataset."""
+    clean_tokens, corrupt_tokens = dataset
+    return make_metric(model, clean_tokens, corrupt_tokens, answer_logprob(clean_tokens))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the two callbacks we'll use: `circuit_kl`, which ACDC will minimise on the discovery prompts, and `circuit_logprob`, the task metric on the held-out prompts. Before using them, check
+both ends of the scale.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-corrupt_out = sender_outputs(model, corrupt)
-heldout_corrupt_out = sender_outputs(model, heldout_corrupt)
-with t.no_grad():
-    full_logprobs = model(clean)[:, INDUCTION_POS].log_softmax(dim=-1)
-
-
-@t.inference_mode()
-def circuit_kl(circuit: Tensor) -> float:
-    """KL divergence of the circuit from the full model, on the discovery prompts."""
-    return kl_divergence(run_graph(model, clean, corrupt_out, circuit)[:, INDUCTION_POS], full_logprobs).item()
-
-
-@t.inference_mode()
-def circuit_logprob(circuit: Tensor) -> float:
-    """Induction log probability of the circuit, on the held-out prompts."""
-    return induction_logprob(run_graph(model, heldout_clean, heldout_corrupt_out, circuit), heldout_clean)
-
-
+circuit_kl = make_metric(model, clean, corrupt, kl_to_full(model, clean))
+circuit_logprob = induction_metric((heldout_clean, heldout_corrupt))
 EMPTY = t.zeros_like(EDGE_MASK)
+
 with t.inference_mode():
+    # Checked semantics: with every edge in the circuit the callback IS the model on the clean prompts, and with none it is
+    # the model on the corrupted prompts (every edge carries its corrupted value).
+    probe = lambda logits: logits[:, INDUCTION_POS].mean().item()
+    probe_metric = make_metric(model, clean[:8], corrupt[:8], probe)
+    assert abs(probe_metric(EDGE_MASK) - probe(model(clean[:8]))) < 1e-3 * (1 + abs(probe(model(clean[:8]))))
+    assert abs(probe_metric(EMPTY) - probe(model(corrupt[:8]))) < 1e-3 * (1 + abs(probe(model(corrupt[:8]))))
     print(f"Full model:    KL = {abs(circuit_kl(EDGE_MASK)):.3f}, induction log prob = {circuit_logprob(EDGE_MASK):.2f}")
     print(f"Empty circuit: KL = {circuit_kl(EMPTY):.3f}, induction log prob = {circuit_logprob(EMPTY):.2f}")
     lp_first = model(heldout_clean)[:, 1:HALF_LEN].log_softmax(-1).gather(-1, heldout_clean[:, 2 : HALF_LEN + 1, None]).mean().item()
@@ -679,9 +768,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Full model:    KL = 0.000, induction log prob = -3.23
-Empty circuit: KL = 6.211, induction log prob = -13.43
-(For comparison, the full model's log prob on the unpredictable first half: -13.51)</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_METRIC_ENDS</pre>
 
 </details>
 
@@ -744,6 +831,19 @@ def single_edge_effects(metric_fn: Callable[[Tensor], float], edge_mask: Tensor)
 if MAIN:
     tests.test_single_edge_effects(single_edge_effects)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Loop over `edge_mask.nonzero().tolist()`, which gives the `(sender, receiver)` pairs of the valid edges. For each, copy `edge_mask`, set that one entry to `False`, and call
+`metric_fn` on the copy. Store the result at `effects[u, v]`.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -902,7 +1002,8 @@ Implement `acdc` following the pseudocode. It takes:
 
 Return the final circuit and the number of edges you tested (i.e. calls to `metric_fn`, not counting the first one).
 
-The test runs your function on a tiny synthetic graph whose metric is a sum of known costs, so you can work out the right answer by hand.
+The tests run your function on tiny synthetic graphs whose metric is a sum of known costs, so you can work out the right answer by hand. The second one has just three edges, with
+one planted edge that matters, so we can list all 8 subsets of the edges, find the smallest one that does the job by brute force, and check that ACDC lands on the same circuit.
 '''
 
 # ! CELL TYPE: code
@@ -947,6 +1048,7 @@ def acdc(
 # HIDE
 if MAIN:
     tests.test_acdc(acdc)
+    tests.test_acdc_matches_brute_force(acdc)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -971,6 +1073,9 @@ r'''
 ## Running ACDC on induction
 
 Let's run it with $\tau = 0.3$, which turns out to produce a circuit small enough to read.
+
+**Make a prediction first:** the graph has 529 edges, and the circuit you found by hand in [1.2] has 10. How many edges will survive $\tau = 0.3$: about 5, about 15, about 50 or
+about 150? And will all 10 of your hand-found edges be among them?
 '''
 
 # ! CELL TYPE: code
@@ -1023,6 +1128,13 @@ KL = 3.311, held-out induction log prob = -8.66
      1.4 -&gt; logits
     1.10 -&gt; logits</pre>
 
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+16 of the 529 edges survive, and (the ROC check in 3️⃣ confirms it) all 10 of the hand-found ones are among them. A circuit about as small as your hand-found one, and containing it,
+is better than most people guess before running it. The next dropdown looks at what's the same and what's new.
 </details>
 
 <details>
@@ -1101,6 +1213,20 @@ def attention_by_offset(
 if MAIN:
     tests.test_attention_by_offset(attention_by_offset)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Cache `blocks.{layer}.attn.hook_pattern`, of shape `(batch, head, query, key)`. For each offset $d$, `pattern.diagonal(offset=-d, dim1=-2, dim2=-1)` has shape `(batch, head, seq - d)` and
+entry $i$ is the attention from query $i + d$ to key $i$. Drop the entries whose *query* is before `start_pos` (that's the first `max(0, start_pos - d)` entries), then average over
+the batch and the remaining positions. Stack the offsets along a last dimension.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1238,6 +1364,19 @@ if MAIN:
 if MAIN:
     tests.test_top_k_circuit(top_k_circuit)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Work on the flattened mask. For `random_circuit`, take `edge_mask.flatten().nonzero()` to get the valid positions, permute them with `t.randperm(..., generator=generator)`, and keep the
+first `n_edges`. For `top_k_circuit`, fill the invalid entries of `scores` with $-\infty$ before calling `topk`, so they can never be picked. Reshape back at the end.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1385,17 +1524,48 @@ if MAIN:
     tests.test_faithfulness(faithfulness)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Shift by the empty circuit's value, then scale so that the full model lands on 1: `(value - empty) / (full - empty)`. Check the two ends by hand. `value = full` should give 1 and
+`value = empty` should give 0, whichever way round the metric points.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def normalised(metric: Callable[[Tensor], float], edge_mask: Tensor) -> Callable[[Tensor], float]:
+    """Turns a metric callback into a faithfulness callback, checking both ends: the full model is 1, the empty circuit 0."""
+    full, empty = metric(edge_mask), metric(t.zeros_like(edge_mask))
+    assert abs(full - empty) > 1e-6, "the full model and the empty circuit score the same, so there is nothing to normalise"
+
+    def circuit_faithfulness(circuit: Tensor) -> float:
+        return faithfulness(metric(circuit), full, empty)
+
+    assert abs(circuit_faithfulness(edge_mask) - 1) < 1e-6 and abs(circuit_faithfulness(t.zeros_like(edge_mask))) < 1e-6
+    return circuit_faithfulness
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** we'll score ACDC's circuits at six sizes, next to the top-$k$ single edges and random circuits of the same size. At 16 edges, will ACDC's circuit recover
+more than the top 16 single edges? And roughly what will a random 16-edge circuit score: 0, 0.1 or 0.3?
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-LP_FULL, LP_EMPTY = circuit_logprob(EDGE_MASK), circuit_logprob(EMPTY)
-
-
-def circuit_faithfulness(circuit: Tensor) -> float:
-    return faithfulness(circuit_logprob(circuit), LP_FULL, LP_EMPTY)
-
-
+circuit_faithfulness = normalised(circuit_logprob, EDGE_MASK)
 acdc_faith = [circuit_faithfulness(sweep[tau]["circuit"]) for tau in THRESHOLDS]
 single_faith = [circuit_faithfulness(top_k_circuit(single_kl, EDGE_MASK, k)) for k in sizes]
 generator = t.Generator().manual_seed(1)
@@ -1442,7 +1612,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-This is the same story as the KL plot, now on held-out prompts and with the task metric, which is the version you'd report. ACDC's 16-edge circuit recovers 47% of the induction
+Yes: at 16 edges ACDC recovers 47% against the single-edge ranking's 26%, and random 16-edge circuits recover 0%. This is the same story as the KL plot, now on held-out prompts and with the task metric, which is the version you'd report. ACDC's 16-edge circuit recovers 47% of the induction
 performance, its 33-edge circuit 69%, and its 97-edge circuit 93%. The single-edge ranking needs about twice as many edges for the same faithfulness at small sizes. Random circuits
 stay at essentially zero up to 97 edges (their 95th percentile is 0.05), so the gap isn't a fluke of which random edges you draw.
 
@@ -1515,6 +1685,19 @@ def completeness_scores(
 if MAIN:
     tests.test_completeness_scores(completeness_scores)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Draw the knock-out set as `circuit & (t.rand(circuit.shape, generator=generator) < frac)`, so only edges that are in the circuit can be chosen. Then evaluate two masks with `faith_fn`:
+`circuit & ~knockout` for the circuit, and `edge_mask & ~knockout` for the full model.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1628,6 +1811,18 @@ if MAIN:
     tests.test_edge_drops(edge_drops)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Compute `faith_fn(circuit)` once. Then loop over `circuit.nonzero().tolist()`, copy the circuit, switch that one edge off, and record the base value minus the new value.
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1669,6 +1864,126 @@ That's not a bug in ACDC. Each of those edges was kept because, at the moment it
 Our minimality test uses a different metric (the induction log probability) on different prompts, and tests each edge given the *final* circuit. KL cares about the whole next-token
 distribution, so ACDC keeps edges that shape probabilities on tokens other than the right answer; the task metric ignores those. It's a reminder that "minimal" is always minimal
 *with respect to a metric*.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Off-distribution
+
+Held-out prompts come from the same recipe as the discovery prompts: 20 random tokens, repeated. A circuit that only works on that recipe might have learned the recipe rather than the
+mechanism. So we also ask for its faithfulness on prompts the recipe wouldn't produce:
+
+- **Longer repeats**: 40 random tokens instead of 20, so the repeat is further back;
+- **Natural text**: the first 20 tokens of a pile-10k text, repeated, so the tokens are words in a natural-looking order rather than uniform random draws.
+
+There's one trap. Faithfulness is normalised by the full and empty values of *its own* dataset, and those change with the data: on natural text the full model's log probability on the
+repeat is about −1.0 rather than −3.2, and the empty circuit's about −12. A circuit scored with the original dataset's endpoints would get a number that isn't a faithfulness at all.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - off-distribution faithfulness
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `ood_faithfulness(circuit, dataset, make_metric_fn, edge_mask)`, which returns the faithfulness of `circuit` on a new `dataset`. `make_metric_fn(dataset)` builds a metric
+callback for that dataset (like `induction_metric`). Normalise with the full model and the empty circuit **on that dataset**.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def ood_faithfulness(
+    circuit: Bool[Tensor, "sender receiver"],
+    dataset: tuple[Tensor, Tensor],
+    make_metric_fn: Callable[[tuple[Tensor, Tensor]], Callable[[Tensor], float]],
+    edge_mask: Bool[Tensor, "sender receiver"],
+) -> float:
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    metric = make_metric_fn(dataset)
+    return faithfulness(metric(circuit), metric(edge_mask), metric(t.zeros_like(edge_mask)))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_ood_faithfulness(ood_faithfulness)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Build `metric = make_metric_fn(dataset)` once, then call it three times: on `circuit`, on `edge_mask` (the full model) and on an all-`False` mask (the empty circuit). Pass the three values to
+`faithfulness`. Don't reuse numbers computed on the original dataset.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+acdc_circuit = sweep[0.3]["circuit"]
+ood_sets = {
+    "held-out, 20-token repeats": (heldout_clean, heldout_corrupt),
+    "40-token repeats": utils.make_induction_data(model, 64, 2 * HALF_LEN, seed=2),
+    "natural text, 20-token repeats": utils.natural_repeat_data(model, 64, HALF_LEN),
+}
+generator = t.Generator().manual_seed(5)
+random_circuits = [random_circuit(EDGE_MASK, int(acdc_circuit.sum()), generator) for _ in range(20)]
+
+rows = []
+for name, dataset in ood_sets.items():
+    random_f = [ood_faithfulness(c, dataset, induction_metric, EDGE_MASK) for c in random_circuits]
+    rows.append({
+        "prompts": name,
+        "ACDC (16 edges)": ood_faithfulness(acdc_circuit, dataset, induction_metric, EDGE_MASK),
+        "random 16 edges, median": np.median(random_f),
+        "random, max": max(random_f),
+    })
+display(pd.DataFrame(rows).set_index("prompts").round(2))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OOD</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The 16-edge circuit keeps its faithfulness: about 0.47 on the prompts it was found on, and within a few hundredths of that on repeats twice as long and on natural text, while
+random circuits of the same size stay at about zero everywhere. So what ACDC found isn't a quirk of 20-token random prompts. It's the same mechanism, working at a longer distance and on real
+tokens.
+
+It's also a limited check. All four datasets are still repeated sequences, and the corruption is still a fresh random sequence, so this tells you the circuit works for induction on other
+inputs, not that it is the only route the model uses for anything else, and not that it holds under a different corruption (the try-it-yourself cell below changes that).
 </details>
 '''
 
@@ -1739,6 +2054,19 @@ def roc_point(circuit: Tensor, reference: Tensor, edge_mask: Tensor) -> tuple[fl
 if MAIN:
     tests.test_roc_point(roc_point)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+First restrict both masks to the valid edges (`& edge_mask`). The true positive rate is the number of edges in both circuit and reference, divided by the reference size. The false
+positive rate is the number of edges in the circuit but not the reference, divided by the number of valid edges that aren't in the reference.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1827,12 +2155,7 @@ Other things to try: use `circuit_logprob`-based metric (the negative log prob o
 generator = t.Generator().manual_seed(10)
 other = t.randint(1000, 10000, (clean.shape[0], HALF_LEN), generator=generator).to(device)
 corrupt_repeat = t.cat([clean[:, :1], other, other], dim=1)
-corrupt_repeat_out = sender_outputs(model, corrupt_repeat)
-
-
-@t.inference_mode()
-def circuit_kl_repeat(circuit: Tensor) -> float:
-    return kl_divergence(run_graph(model, clean, corrupt_repeat_out, circuit)[:, INDUCTION_POS], full_logprobs).item()
+circuit_kl_repeat = make_metric(model, clean, corrupt_repeat, kl_to_full(model, clean))
 
 
 play_circuit, play_tested = acdc(circuit_kl_repeat, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
@@ -1882,6 +2205,7 @@ r'''
 - Evaluate a circuit on held-out prompts with a task metric, and compare it with random circuits of the same size. ACDC's circuits recover far more than random ones (which recover nothing) and more than the single-edge ranking at every size.
 - Faithfulness, completeness and minimality answer different questions. ACDC's 33-edge circuit is reasonably faithful (0.69) but not complete: the rest of the model can partly compensate when parts of it are removed.
 - Minimality is relative to a metric. Circuits found by minimising KL contain edges that hardly matter for the task metric, more of them at lower thresholds.
+- Check a circuit off-distribution with that distribution's own full and empty values. The 16-edge circuit keeps its faithfulness on longer repeats and on natural text, so it is the mechanism and not the recipe.
 - An ROC curve against a hand-made reference measures agreement with the reference, including its omissions. On induction, the single-edge ranking agrees with our reference better than ACDC does, even though ACDC's circuits are more faithful.
 - The circuit depends on the corruption: a different contrast between clean and corrupted prompts gives a different circuit.
 '''
@@ -1920,7 +2244,11 @@ rule you implemented for nodes that have left the circuit: once a head has no ou
 # ! FILTERS: []
 # ! TAGS: [main]
 
-gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [8.1] and [8.2]
+hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+gpt2 = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+del hf_model
 gpt2.requires_grad_(False)
 gpt2.set_use_split_qkv_input(True)  # needed to cut edges into individual heads' q, k and v inputs
 gpt2.set_use_hook_mlp_in(True)
@@ -2010,23 +2338,45 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now the metric. As before, ACDC minimises the KL divergence from the full model, here at the final position only, on the 64 discovery prompts.
+<details>
+<summary>Hint</summary>
+
+Start the order with `gpt2_graph.LOGITS_RECEIVER`, then loop over layers from the last to the first. In each layer, append the MLP's receiver first (it reads after the heads wrote), then
+the heads from last to first, each head contributing its q, k and v receivers together. For the owner list, start from `[None] * N_RECEIVERS` and fill in the MLP's receiver with
+`mlp_sender(layer)` and each head's three receivers with `head_sender(layer, head)`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the metric, built the way we built it for the two-layer model: a callback that sends every edge outside the circuit its corrupted value, and a score. As before, ACDC minimises the KL divergence from the full model, here at the final position only, on the 64 discovery prompts.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-gt_corrupt_out = gpt2_graph.sender_activations(gpt2, gt.corrupt_tokens)
+def make_gpt2_metric(
+    clean_tokens: Tensor, corrupt_tokens: Tensor, score: Callable[[Tensor], float]
+) -> Callable[[Tensor], float]:
+    """The same callback as `make_metric`, for GPT-2: edges outside the circuit carry their corrupted values, `score` reads the final-position logits."""
+    corrupt_out = gpt2_graph.sender_activations(gpt2, corrupt_tokens)
+
+    @t.inference_mode()
+    def metric(circuit: Tensor) -> float:
+        return score(utils.gpt2_circuit_logits(gpt2, clean_tokens, corrupt_out, circuit, GPT2_EDGES, gpt2_graph))
+
+    return metric
+
+
 with t.no_grad():
     gt_full_logprobs = gpt2(gt.clean_tokens)[:, -1:].log_softmax(dim=-1)
-
-
-@t.inference_mode()
-def gpt2_kl(circuit: Tensor) -> float:
-    logits = utils.gpt2_circuit_logits(gpt2, gt.clean_tokens, gt_corrupt_out, circuit, GPT2_EDGES, gpt2_graph)
-    return kl_divergence(logits[:, None], gt_full_logprobs).item()
-
+gpt2_kl = make_gpt2_metric(
+    gt.clean_tokens, gt.corrupt_tokens, lambda logits: kl_divergence(logits[:, None], gt_full_logprobs).item()
+)
 
 print(f"KL of the full model: {abs(gpt2_kl(GPT2_EDGES)):.4f}, of the empty circuit: {gpt2_kl(t.zeros_like(GPT2_EDGES)):.3f}")
 
@@ -2123,7 +2473,7 @@ ACDC also keeps components that aren't on Hanna et al.'s list: heads 0.1, 0.5 an
 token before the mover heads read it. MLP 0 in particular is often treated as part of the embedding in analyses of GPT-2, so leaving it off a node list is a convention rather than
 a claim that it doesn't matter. The next cell shows how much that convention matters.
 
-Head 6.1 is the one disagreement in the other direction: it's in Hanna et al.'s circuit, but ACDC removed its edges at $        au = 0.01$. Either its contribution on our prompts
+Head 6.1 is the one disagreement in the other direction: it's in Hanna et al.'s circuit, but ACDC removed its edges at $\tau = 0.01$. Either its contribution on our prompts
 is below the threshold, or another mover head makes it redundant. Checking its single-edge effects, or rerunning at a lower threshold, would tell you which.
 </details>
 '''
@@ -2139,23 +2489,19 @@ Finally, the same evaluation as in 3️⃣: faithfulness on held-out prompts wit
 start year minus probability on the others), against random circuits of the same size. We'll also evaluate Hanna et al.'s circuit, as the subgraph containing every edge between its
 nodes (plus the input embedding and the logits). Their circuit is defined by nodes, so this contains many more edges than ACDC's. We evaluate it twice: with exactly the node list
 above, and with MLP 0 added, for a reason that will become clear.
+
+**Make a prediction first:** ACDC's circuit contains seven of Hanna et al.'s eight heads and all four of their MLPs. Their node list, with every edge between its nodes, has more than twice as many edges as ACDC's circuit. Will it be more faithful than ACDC's, a little less, or about as unfaithful as a random circuit? And what will adding MLP 0 do?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-gt_heldout_corrupt_out = gpt2_graph.sender_activations(gpt2, gt_heldout.corrupt_tokens)
-
-
-@t.inference_mode()
-def gt_metric(circuit: Tensor) -> float:
-    logits = utils.gpt2_circuit_logits(gpt2, gt_heldout.clean_tokens, gt_heldout_corrupt_out, circuit, GPT2_EDGES, gpt2_graph)
-    return gt_heldout.metric(logits[:, None], gt_heldout.answers).mean().item()
-
-
+gt_metric = make_gpt2_metric(
+    gt_heldout.clean_tokens, gt_heldout.corrupt_tokens,
+    lambda logits: gt_heldout.metric(logits[:, None], gt_heldout.answers).mean().item(),
+)
 GT_FULL, GT_EMPTY = gt_metric(GPT2_EDGES), gt_metric(t.zeros_like(GPT2_EDGES))
-
 
 
 def node_circuit(nodes: list[str]) -> Tensor:
@@ -2239,11 +2585,370 @@ methods are good for: ACDC has no conventions, so it kept MLP 0, and its circuit
 # ! TAGS: []
 
 r'''
+## The signature figure
+
+Everything in this section comes down to one picture, in two panels.
+
+- **Top: what ACDC keeps.** The retained edges of the two-layer model at four thresholds, as a (sender, receiver) grid. At $\tau = 1$ almost nothing survives; at $\tau = 0.3$ the 16 edges of the
+  induction circuit; below that, the circuit fills out and the single edges stop standing out.
+- **Bottom: what the circuit is worth.** Held-out faithfulness of five kinds of circuit on each task: the **full model** (1 by definition), the **empty circuit** (0 by definition), ACDC's
+  circuit, the top-$k$ edges of a **one-shot ranking** of the same size $k$, and 20 **random circuits** of that size. The controls are the empty circuit and the random circuits: they
+  should score about 0, and they do.
+
+For the two-layer model the one-shot ranking is the single-edge KL effects from 1️⃣. For GPT-2, measuring each of 32,491 edges alone would cost hours, so we use the cheap stand-in from
+[8.2], the EAP scores, computed on the discovery prompts.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gt_eap = gpt2_graph.eap_scores(gpt2, gt).cpu()
+gt_topk = top_k_circuit(gt_eap.abs(), GPT2_EDGES, n_gt)
+generator = t.Generator().manual_seed(6)
+gt_random20 = [faithfulness(gt_metric(random_circuit(GPT2_EDGES, n_gt, generator)), GT_FULL, GT_EMPTY) for _ in range(20)]
+gt_signature = {
+    "full model": 1.0,
+    "empty circuit": 0.0,
+    "ACDC": gt_results[f"ACDC ({n_gt} edges)"],
+    "top-k by EAP score": faithfulness(gt_metric(gt_topk), GT_FULL, GT_EMPTY),
+    "random circuits": gt_random20,
+}
+
+n_ind = int(sweep[0.3]["edges"])
+generator = t.Generator().manual_seed(7)
+ind_random20 = [circuit_faithfulness(random_circuit(EDGE_MASK, n_ind, generator)) for _ in range(20)]
+ind_signature = {
+    "full model": 1.0,
+    "empty circuit": 0.0,
+    "ACDC": circuit_faithfulness(sweep[0.3]["circuit"]),
+    "top-k by single-edge effect": circuit_faithfulness(top_k_circuit(single_kl, EDGE_MASK, n_ind)),
+    "random circuits": ind_random20,
+}
+
+for task, values in [(f"Induction ({n_ind} edges)", ind_signature), (f"Greater-than ({n_gt} edges)", gt_signature)]:
+    print(task)
+    for name, v in values.items():
+        print(f"  {name:<28} " + (f"median {np.median(v):.2f}, max {max(v):.2f}" if isinstance(v, list) else f"{v:.2f}"))
+
+utils.plot_signature(
+    {tau: sweep[tau]["circuit"] for tau in [1.0, 0.3, 0.1, 0.01]}, EDGE_MASK, SENDER_NAMES, RECEIVER_NAMES,
+    {f"Induction, two-layer model ({n_ind} edges)": ind_signature, f"Greater-than, GPT-2 Small ({n_gt} edges)": gt_signature},
+    "What ACDC keeps, and what it's worth",
+)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+SIGNATURE_PROSE
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 4️⃣
 
-- Your ACDC implementation runs unchanged on GPT-2 Small. With $	au = 0.01$ it tests 3,203 of the 32,491 edges (the rest are dropped along with nodes that leave the circuit) and keeps 65, in a few minutes on a GPU.
+- Your ACDC implementation runs unchanged on GPT-2 Small. With $\tau = 0.01$ it tests 3,203 of the 32,491 edges (the rest are dropped along with nodes that leave the circuit) and keeps 65, in a few minutes on a GPU.
 - It recovers 7 of the 8 heads and all 4 MLPs of Hanna et al.'s hand-found greater-than circuit, wired the way their account predicts, plus the early MLPs that build the representation of the year.
+- The signature figure puts both tasks side by side: the edges ACDC keeps at four thresholds, and the full, empty, ACDC, top-k and random circuits on held-out prompts. The controls (empty, random) sit at zero on both.
 - On held-out prompts, the 65-edge circuit recovers 78% of the behaviour, and random circuits of the same size recover nothing. Hanna et al.'s node list recovers nothing either until MLP 0 is added (0.69): circuit claims carry conventions that only show up when you evaluate them as edge masks.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 20 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this lesson by a few lines; don't run it until you've
+answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one. The ranking question gives one point per pair you order correctly, where `=` means "within the
+stated ε".
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): a very high threshold
+
+**From the lesson.** At $\tau = 0.3$ ACDC kept 16 of the 529 edges, and at $\tau = 1$ it kept 3.
+
+**This question changes.** You raise the threshold well above anything in the sweep.
+
+```diff
+- circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
++ circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=Q1_TAU)
+```
+
+**Question.** How many edges does the circuit keep?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+Q1_TABLE
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): a threshold between two you ran
+
+**From the lesson.** ACDC kept 16 edges at $\tau = 0.3$ and 33 at $\tau = 0.1$.
+
+**This question changes.** You pick the threshold in between.
+
+```diff
+- circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
++ circuit, n_tests = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.2)
+```
+
+**Question.** How many edges does the circuit keep?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+Q2_TABLE
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): fewer discovery prompts
+
+**From the lesson.** ACDC at $\tau = 0.3$ on 64 discovery prompts kept 16 edges.
+
+**This question changes.** You discover the circuit from the first 8 prompts only.
+
+```diff
+- circuit_kl = make_metric(model, clean, corrupt, kl_to_full(model, clean))
++ circuit_kl = make_metric(model, clean[:8], corrupt[:8], kl_to_full(model, clean[:8]))
+```
+
+**Question.** How many of the 16 edges from the 64-prompt circuit are also in the new circuit?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+Q3_TABLE
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): repeats four times longer
+
+**From the lesson.** The 16-edge circuit had faithfulness 0.47 on held-out prompts with 20-token repeats, and you checked it on 40-token repeats and on natural text.
+
+**This question changes.** You score it on 80-token repeats.
+
+```diff
+- "40-token repeats": utils.make_induction_data(model, 64, 2 * HALF_LEN, seed=2),
++ "80-token repeats": utils.make_induction_data(model, 64, 4 * HALF_LEN, seed=3),
+```
+
+**Question.** What is the circuit's faithfulness on the 80-token repeats?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+Q4_TABLE
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, ranking, ε = 0.05): three circuits for greater-than
+
+**From the lesson.** On held-out greater-than prompts, ACDC's 65-edge circuit scored 0.78, Hanna et al.'s nodes without MLP 0 scored 0.00 and with MLP 0 0.69. In the signature figure you
+compared ACDC with the top-65 edges by EAP score, but not with Hanna et al.'s circuit.
+
+**This question changes.** You compare three circuits.
+
+```diff
+- gt_results = {ACDC, Hanna et al. nodes, Hanna et al. nodes + MLP0}
++ circuits = {A: ACDC (65 edges), B: Hanna et al. nodes + MLP0 (186 edges), C: the top-65 edges by EAP score}
+```
+
+**Question.** Rank the held-out faithfulness of A, B and C, smallest first, using `<` and `=` (for example `A < B = C`).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # Q1-Q4: "a" to "e"; Q5: a ranking such as "A < B = C"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=1),
+        "Q2": Interval("a", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("a", points=2),
+        "Q5": Ranking("A < B < C"),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+Q1_REVEAL
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+Q2_REVEAL
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+Q3_REVEAL
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+Q4_REVEAL
+</details>
+
+<details>
+<summary>Reveal Q5</summary>
+
+Q5_REVEAL
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. The GPT-2 numbers for Q5 come from the greater-than runs above.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q1 = Q1_EDGES
+EDGES_Q2 = Q2_EDGES
+EDGES_Q3 = Q3_EDGES
+EDGES_Q4 = Q4_EDGES
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1 and Q2: other thresholds
+q1_circuit, _ = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=Q1_TAU)
+q2_circuit, _ = acdc(circuit_kl, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.2)
+q1, q2 = int(q1_circuit.sum()), int(q2_circuit.sum())
+
+# Q3: the first 8 discovery prompts
+metric_8 = make_metric(model, clean[:8], corrupt[:8], kl_to_full(model, clean[:8]))
+q3_circuit, _ = acdc(metric_8, EDGE_MASK, RECEIVER_ORDER, RECEIVER_OWNER, threshold=0.3)
+q3 = int((q3_circuit & sweep[0.3]["circuit"]).sum())
+
+# Q4: 80-token repeats
+q4 = ood_faithfulness(sweep[0.3]["circuit"], utils.make_induction_data(model, 64, 4 * HALF_LEN, seed=3), induction_metric, EDGE_MASK)
+
+# Q5: three greater-than circuits (from the signature figure and the Part 4 results)
+q5_values = {
+    "A": gt_signature["ACDC"],
+    "B": gt_results[f"Hanna et al. nodes + MLP0 ({int(hanna_m0_circuit.sum())} edges)"],
+    "C": gt_signature["top-k by EAP score"],
+}
+q5 = Ranking.from_values(q5_values, eps=0.05)
+
+print(f"Q1: tau = Q1_TAU keeps {q1} edges   Q2: tau = 0.2 keeps {q2} edges")
+print(f"Q3: {q3} of the 16 edges survive with 8 prompts ({int(q3_circuit.sum())} edges in the new circuit)")
+print(f"Q4: faithfulness on 80-token repeats {q4:.3f}")
+print("Q5:", {k: round(v, 3) for k, v in q5_values.items()}, "->", q5.key_text)
+assert interval(q1, EDGES_Q1) == quiz.questions["Q1"].key
+assert interval(q2, EDGES_Q2) == quiz.questions["Q2"].key
+assert interval(q3, EDGES_Q3) == quiz.questions["Q3"].key
+assert interval(q4, EDGES_Q4) == quiz.questions["Q4"].key
+assert q5.key_text == quiz.questions["Q5"].key_text
+print("The written key matches these runs.")
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), constrained_layout=True)
+axes[0].barh(["Q1: edges at tau = Q1_TAU", "Q2: edges at tau = 0.2", "Q3: edges kept from the 16"], [q1, q2, q3], color="#2a6f97")
+axes[0].set(title="Edge counts")
+axes[0].invert_yaxis()
+axes[1].barh(["Q4: 80-token repeats", "Q5: A (ACDC)", "Q5: B (Hanna + MLP0)", "Q5: C (top-65 EAP)"], [q4, *q5_values.values()], color="#d18f00")
+axes[1].set(xlim=(0, 1), title="Faithfulness")
+axes[1].invert_yaxis()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -2289,6 +2994,25 @@ prompts where that happens (repeat some tokens within the random sequence) and c
 ACDC's cost is set by the number of edges it tests. Two common ways to cut it: use a coarser graph (one receiver per head instead of three, which divides the number of head-input
 edges by three), or use a cheap attribution method like EAP-IG from [8.2] to discard most edges before ACDC starts, and run ACDC only on the rest. Implement one of them on
 greater-than, and compare the circuit and its faithfulness with the full run above. What do you lose?
+
+## Circuit composition
+
+ACDC and the metrics above treat one circuit for one behaviour. Real models stack behaviours, and the next question is how circuits combine. Wei, Dunbar & Penn (2026),
+[*CircuitTree: Composing Circuits into A Syllable Transcriber*](https://arxiv.org/abs/2610.12520), prunes circuits out of HuBERT that each classify a single phoneme and composes them into
+a syllable classifier, and finds that most of their components are shared. It isn't runnable here (it needs a speech model and a speech dataset), but it's a good place to ask which of
+this lesson's controls you would need before composing two circuits: does faithfulness add? Does completeness?
+
+## A circuit with a known answer
+
+Everything we measured against was either found by hand (the ROC reference) or found by ACDC itself. In [8.8] ACDC meets a ground truth that nobody wrote by hand: a compiled
+transformer whose algorithm is known exactly. Come back to this lesson's controls there, and see which of them still agree.
+
+## What this lesson doesn't show
+
+- **Two tasks, one corruption each.** The faithfulness numbers depend on the corruption and the metric (the try-it-yourself cell changed one and got a different circuit), and we checked robustness to the data but not to the corruption.
+- **GPT-2's top-$k$ baseline is an attribution ranking, not exact single-edge effects.** Exact effects for 32,491 edges would take hours.
+- **One threshold per model.** We picked $\tau = 0.3$ and $\tau = 0.01$ because they give circuits small enough to read. Other thresholds give other circuits, and the ones with the best faithfulness per edge aren't necessarily the ones you can read.
+- **Faithfulness isn't causal sufficiency.** A circuit that recovers 78% of a probability difference on 64 prompts says nothing about the other 22%, or about prompts of a different kind.
 
 ## Further reading
 
