@@ -1158,8 +1158,8 @@ chapters:
       exercise_dir: part6_sparse_feature_circuits
       page_file: 06_[8.6]_Sparse_Feature_Circuits_and_SHIFT.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement sparse-feature graph discovery and causal controls on the complete retained planted-circuit lesson. Forecast EAP versus EAP-IG errors and inspect the scale-change anomaly. Released-SAE feature circuits and full SHIFT remain unfinished.
-      streamlit_description_short: Implement sparse-feature graph discovery and causal controls on the complete retained planted-circuit lesson
+      streamlit_description: 'Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect. Then run SHIFT on Bias in Bios: choose the gender features yourself, ablate them, retrain the probe and compare with random and unread-top-k controls.'
+      streamlit_description_short: Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect
     - id: 7_attribution_graphs
       number: '8.7'
       title: Circuit Tracing with Attribution Graphs
