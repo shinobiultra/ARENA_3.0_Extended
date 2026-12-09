@@ -3862,11 +3862,17 @@ def interval(value: float, edges: list[float]) -> str:
 
 
 # Q1: a new noise feature for latent 11803, explained and scored on its real scoring excerpts
-q1_noise = shuffle_activations(explain_acts[..., FOCUS : FOCUS + 1], t.Generator().manual_seed(11))
-q1_explanation = explain_units(model, explain_tokens, q1_noise, explainer_tok, explainer)[0]
-q1 = simulation_scores(
-    model, score_tokens, [score_units[FOCUS]], [q1_explanation], [SCORE_EXAMPLES[FOCUS]], explainer_tok, explainer
-)[0].item()
+def noise_explanation_score(seed: int) -> tuple[str, float]:
+    noise = shuffle_activations(explain_acts[..., FOCUS : FOCUS + 1], t.Generator().manual_seed(seed))
+    explanation = explain_units(model, explain_tokens, noise, explainer_tok, explainer)[0]
+    score = simulation_scores(
+        model, score_tokens, [score_units[FOCUS]], [explanation], [SCORE_EXAMPLES[FOCUS]], explainer_tok, explainer
+    )[0].item()
+    return explanation, score
+
+
+q1_explanation, q1 = noise_explanation_score(11)
+q1_spread = [noise_explanation_score(seed)[1] for seed in (12, 13, 14)]  # other shuffles, for the Reveal
 
 # Q2: the explainer sees the top 5 examples instead of the top 10
 q2_explanations = explain_units(model, explain_tokens, explain_acts, explainer_tok, explainer, k=5)
@@ -3874,19 +3880,24 @@ q2_scores = simulation_scores(model, score_tokens, score_units, q2_explanations,
 q2 = q2_scores.mean().item()
 
 # Q3: 15 new latents, through the whole pipeline, each against its own permutation null
-q3_latents = candidates[t.randperm(len(candidates), generator=t.Generator().manual_seed(1))[:15]].tolist()
-q3_fn = partial(sae_latent_acts, sae=sae, latents=q3_latents)
-q3_explain_acts = collect_activations(model, explain_tokens, HOOK, q3_fn)
-q3_score_acts = collect_activations(model, score_tokens, HOOK, q3_fn)
-q3_explanations = explain_units(model, explain_tokens, q3_explain_acts, explainer_tok, explainer)
-q3_units = [q3_score_acts[..., j] for j in range(len(q3_latents))]
-q3_examples = [scoring_examples(q3_units[j], t.Generator().manual_seed(j)) for j in range(len(q3_latents))]
-q3_scores, q3_preds, q3_trues = simulation_scores(
-    model, score_tokens, q3_units, q3_explanations, q3_examples, explainer_tok, explainer
-)
-q3_null_gen = t.Generator().manual_seed(0)
-q3_null95 = t.tensor([permutation_null(p, a, 1000, q3_null_gen).quantile(0.95).item() for p, a in zip(q3_preds, q3_trues)])
+def redraw_latents(seed: int, n: int = 15) -> tuple[list[int], Tensor, Tensor]:
+    pool = ((density > 5e-4) & (density < 1e-2)).nonzero().squeeze(-1)  # the same density range as LATENTS
+    latents = pool[t.randperm(len(pool), generator=t.Generator().manual_seed(seed))[:n]].tolist()
+    fn = partial(sae_latent_acts, sae=sae, latents=latents)
+    new_explain_acts = collect_activations(model, explain_tokens, HOOK, fn)
+    new_score_acts = collect_activations(model, score_tokens, HOOK, fn)
+    new_explanations = explain_units(model, explain_tokens, new_explain_acts, explainer_tok, explainer)
+    units = [new_score_acts[..., j] for j in range(n)]
+    examples = [scoring_examples(units[j], t.Generator().manual_seed(j)) for j in range(n)]
+    scores, preds, trues = simulation_scores(model, score_tokens, units, new_explanations, examples, explainer_tok, explainer)
+    null_gen = t.Generator().manual_seed(0)
+    null95 = t.tensor([permutation_null(p, a, 1000, null_gen).quantile(0.95).item() for p, a in zip(preds, trues)])
+    return latents, scores, null95
+
+
+q3_latents, q3_scores, q3_null95 = redraw_latents(1)
 q3 = int((q3_scores > q3_null95).sum())
+q3_spread = [int((scores > null95).sum()) for _, scores, null95 in [redraw_latents(seed) for seed in (2, 3)]]  # other draws
 
 # Q4: steering at c = 8, relative to the unsteered (c = 0) judge score from the lesson
 q4_changes = []
@@ -3902,9 +3913,9 @@ q4 = t.tensor(q4_changes).mean().item()
 weak = strength < 0.25
 q5 = cross[("TinyStories", "TinyStories")][weak].mean().item()
 
-print(f"Q1: new noise explanation of 11803: {q1_explanation!r}, score {q1:.3f}")
+print(f"Q1: new noise explanation of 11803: {q1_explanation!r}, score {q1:.3f} (shuffle seeds 12-14: {[round(v, 3) for v in q1_spread]})")
 print(f"Q2: mean score with top-5 explanations {q2:.3f} (top-10: {own_scores.mean():.3f})")
-print(f"Q3: {q3} / {len(q3_latents)} new latents clear their null (latents {q3_latents}; mean score {q3_scores.mean():.3f})")
+print(f"Q3: {q3} / {len(q3_latents)} new latents clear their null (mean score {q3_scores.mean():.3f}; draws with seeds 2 and 3: {q3_spread})")
 print(f"Q4: mean change at c = 8: {q4:.2f} (latents where it is positive: {sum(c > 0 for c in q4_changes)} / {N_LATENTS})")
 print(f"Q5: {int(weak.sum())} weak latents, TinyStories-on-TinyStories mean {q5:.3f} (other {int((~weak).sum())}: {cross[('TinyStories', 'TinyStories')][~weak].mean():.3f})")
 for question, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:

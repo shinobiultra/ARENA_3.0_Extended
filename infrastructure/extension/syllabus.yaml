@@ -258,7 +258,7 @@ chapters:
           EleutherAI autointerp), test counterexamples and intervention-based scoring, and show interpretability
           illusions (dataset-dependent explanations). Controls: random explanations, shuffled features.
         status: written
-        description: "Explain 30 random GPT-2 SAE latents with a local LLM, score the explanations by simulation and detection against swapped-explanation, noise and permutation controls, then stress-test them with explanation-written counterexamples, steering and a switch of dataset."
+        description: "Explain 30 random GPT-2 SAE latents with a local LLM, score the explanations by simulation, detection and fuzzing against swapped-explanation, noise and permutation controls, then stress-test them with explanation-written counterexamples, steering and a switch of dataset, with a held-out quiz."
       - number: "7.3"
         title: Mini Activation Oracles
         dir: part3_mini_activation_oracles
