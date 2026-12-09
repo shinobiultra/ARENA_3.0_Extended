@@ -547,3 +547,78 @@ if MAIN:
         print(f"  {name:<18} AUC {auc:.3f}")
 
 # %%
+
+my_answers = {  # each answer is a letter from "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+EDGES_Q1 = [0.6, 0.8, 0.95, 0.99]
+EDGES_Q2 = [0.55, 0.6, 0.7, 0.85]
+EDGES_Q3 = [0.65, 0.8, 0.95, 0.99]
+EDGES_Q4 = [10, 25, 38, 50]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    q1 = benchmark(0.0, seeds=1, metric_kind="logit")["auc"]["EAP"]
+    q2 = benchmark(0.05)["auc"]["EAP"]
+    q3_draws = []
+    for seed in range(3):
+        noisy = add_weight_noise(compile_induction(), 0.01, seed)
+        noisy_graph = utils.EdgeGraph(noisy)
+        noisy_corrupt_out = noisy_graph.sender_outputs(corrupt)
+        noisy_truth = noisy_graph.mask_from_edges(GROUND_TRUTH_EDGES)
+        noisy_targets = clean[:, POS.start + 1 : POS.stop + 1, None]
+        scores = eap_ig_scores(
+            noisy_graph, clean, noisy_corrupt_out, lambda logits: logits[:, POS].log_softmax(-1).gather(-1, noisy_targets).mean(), steps=2
+        )
+        q3_draws.append(roc_auc(scores, noisy_truth, noisy_graph.edge_mask))
+    q3 = sum(q3_draws) / len(q3_draws)
+    bench_02 = benchmark(0.2, acdc_thresholds=(0.01,))
+    extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in bench_02["runs"]]
+    q4 = sum(extras) / len(extras)
+
+    print(f"Q1: logit-metric EAP AUC at sigma 0: {q1:.3f}")
+    print(f"Q2: EAP mean AUC at sigma 0.05: {q2:.3f}")
+    print(f"Q3: 2-step EAP-IG mean AUC at sigma 0.01: {q3:.3f}")
+    print(f"Q4: ACDC extras at sigma 0.2: {extras} (mean {q4:.1f})")
+    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
+    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+    assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
+    print("The written key matches these runs.")
+
+    fig, ax = plt.subplots(figsize=(8, 3.0), constrained_layout=True)
+    ax.barh(["Q3: 2-step EAP-IG, sigma 0.01", "Q2: EAP, sigma 0.05", "Q1: EAP (logit), sigma 0"], [q3, q2, q1], color="#2a6f97")
+    ax.set(xlim=(0, 1.05), xlabel="mean AUC", title="The quiz runs (Q4: ACDC extras are counted, not an AUC)")
+    plt.show()
+
+# %%
