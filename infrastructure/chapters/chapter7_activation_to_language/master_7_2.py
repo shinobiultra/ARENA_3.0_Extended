@@ -68,8 +68,8 @@ And here is what we, the authors of this notebook, wrote:
 
 Which is the better explanation? Ours looks cleaner, and the LLM's looks sloppy: "after"? "like"? But in section 3️⃣, when we measure how well each explanation lets a model
 *predict* the latent's activations on new text, the LLM's explanation scores 0.43 and ours scores 0.26, because ours misses `comparable to` and `similar in length to`. Then in
-section 5️⃣, when we ask the LLM to write sentences that fit its own explanation, it writes five similes with "like" and one comparison with "faster than", and the latent doesn't
-fire on a single one of them. So is the LLM's explanation good or not? It depends on what you ask of it, and the job of this section is to make those questions precise.
+section 5️⃣, when we ask the LLM to write sentences that fit its own explanation, it writes four similes with "like", one sentence with "after" and one comparison with "faster
+than", and the latent barely notices: its strongest response to any of them is 5% of its maximum. So is the LLM's explanation good or not? It depends on what you ask of it, and the job of this section is to make those questions precise.
 
 This is the problem of **feature verbalization**, also called automated interpretability or "autointerp": turning an internal unit of a model into a natural-language description,
 using a language model, and then checking the description. It has become a load-bearing part of interpretability research. Every SAE latent on Neuronpedia has an LLM-written
@@ -92,12 +92,12 @@ explanations, and 22 of the 30 clear the permutation null. You'll also see how L
 random directions under exactly the same pipeline.
 
 A word of warning about what to expect. The explainer and scorer here are a 1.7B-parameter model, tens to hundreds of times smaller than the models used in the papers. Its
-explanations are often vague or subtly wrong, and as a judge it's weak. We've kept it because it makes everything transparent, local and fast (the whole notebook runs in about 7
+explanations are often vague or subtly wrong, and as a judge it's weak. We've kept it because it makes everything transparent, local and fast (the whole notebook runs in about 4
 minutes on one GPU), and because learning to tell "the explanation is bad" apart from "the scorer is bad" is exactly the skill this section is trying to teach.
 
 **Prerequisites:** [1.3.3] Interpretability with SAEs (latent dashboards, steering, and a first look at autointerp); [7.1] is optional (we borrow the logit lens from it once).
 
-**Setup:** about 7 minutes on a GPU with 8 GB, including the held-out quiz's runs; downloads about 4 GB (GPT-2 Small 0.5 GB, the SAE 0.15 GB, Qwen3-1.7B 3.5 GB, and small
+**Setup:** about 4 minutes on a GPU with 12 GB, including the held-out quiz's runs (3.5 minutes and 8.5 GB peak on an RTX 5090 Laptop); downloads about 4 GB (GPT-2 Small 0.5 GB, the SAE 0.15 GB, Qwen3-1.7B 3.5 GB, and small
 slices of pile-10k and TinyStories). On CPU the LLM calls make it impractically slow.
 '''
 
@@ -2527,8 +2527,8 @@ r'''
 <summary>Expected output (text)</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                     detection AUROC  simulation score
-LLM explanations                               0.753             0.393
-human explanations                             0.827             0.527
+LLM explanations                               0.756             0.393
+human explanations                             0.822             0.527
 another latent's explanation                   0.555             0.050</pre>
 
 </details>
@@ -2537,7 +2537,7 @@ another latent's explanation                   0.555             0.050</pre>
 <summary>Help - how should I interpret this?</summary>
 
 Both scores rank the three kinds of explanation in the same order: human > LLM > another latent's. The *relative* gaps are also about the same: the human explanations' advantage
-over the LLM's (0.83 vs 0.75 AUROC; 0.53 vs 0.39 correlation) is roughly 40% of the LLM explanations' margin over the wrong explanations, for both scores. So on these 12 latents,
+over the LLM's (0.82 vs 0.76 AUROC; 0.53 vs 0.39 correlation) is roughly a third of the LLM explanations' margin over the wrong explanations, for both scores. So on these 12 latents,
 detection and simulation agree.
 
 Two differences are worth noticing:
@@ -2603,8 +2603,8 @@ r'''
 <summary>Expected output (text)</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean AUROC by quantile bin (bin 1 = strongest activations):
-  own explanation:     [0.71  0.655 0.645 0.611 0.624]
-  other explanation:   [0.514 0.541 0.521 0.552 0.547]</pre>
+  own explanation:     [0.711 0.657 0.646 0.611 0.624]
+  other explanation:   [0.515 0.54  0.52  0.55  0.546]</pre>
 
 </details>
 
@@ -2943,18 +2943,18 @@ r'''
 <summary>Expected output (text)</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Fraction of test sentences that activate the latent (mean over 30 latents):
-  sentences written from the latent's own explanation:  0.178
-  sentences written from another latent's explanation:  0.000
-For the 12 latents with human explanations: LLM explanation 0.167, human explanation 0.528</pre>
+  sentences written from the latent's own explanation:  0.194
+  sentences written from another latent's explanation:  0.006
+For the 12 latents with human explanations: LLM explanation 0.194, human explanation 0.528</pre>
 
 </details>
 
-Only 8 of the 30 latents fire on any of the sentences written from their own explanation, and the average hit rate is 0.18. Sentences written for another latent's explanation
-*never* activate the latent, so the hits that do happen are real. On the 12 latents we explained by hand, our explanations do much better: 0.53 of their sentences activate the
-latent, against 0.17 for the LLM's explanations of the same latents.
+Only 9 of the 30 latents fire on any of the sentences written from their own explanation, and the average hit rate is 0.19. Sentences written for another latent's explanation
+almost never activate the latent (one sentence in 180, for 16436), so the hits that do happen are real. On the 12 latents we explained by hand, our explanations do much better:
+0.53 of their sentences activate the latent, against 0.19 for the LLM's explanations of the same latents.
 
-Look at which latents top the plot. Four are activated by every one of their test sentences: 11803, whose explanation names Indian states, and 11914, 5879 and 4763, whose
-explanations ("degree or intensity", "sensory experiences or emotional states", "changes or modifications") were among the vaguest. For the last three, that isn't because the
+Look at which latents top the plot. Five are activated by every one of their test sentences: 11803 and 10483, whose explanations name concrete words (Indian states, "first"), and
+11914, 5879 and 4763, whose explanations ("degree or intensity", "sensory experiences or emotional states", "changes or modifications") were among the vaguest. For the last three, that isn't because the
 explanations are precise. Our guess is that these latents respond, at least weakly, to fairly common kinds of text, so almost any sentence on the right theme crosses our threshold
 (10% of a maximum activation that is fairly small for these latents). A hit rate measures whether an explanation's predictions *come true*, not whether they're *specific*; it needs
 to be read alongside a measure of false positives, like the random excerpts in simulation scoring.
@@ -2997,12 +2997,12 @@ r'''
    11.1 |  your local flooring store can become your new best friend. There are&lt;&lt; so many&gt;&gt; benefits of tile floor
 
 latent 4412, LLM explanation: 'words used in comparisons or analogies, such as "to," "like," "after," and "resembles"'
-   0.00 | The sun set behind the mountains like a painted picture.
+   0.00 | The sun rose over the horizon like a golden ball in the sky.
    0.00 | She ran faster than she had ever run before.
-   0.00 | The teacher explained the concept like a puzzle.
-   0.00 | He walked slowly, like a turtle in a hurry.
-   0.00 | The river flowed gently, like a calm lake.
-   0.00 | The stars twinkled brightly, like tiny lanterns in the sky.
+   0.00 | The cat jumped after the ball, but it was too slow.
+   0.00 | He looked so tired, it was like he had been running all day.
+   0.05 | The building was tall, like a mountain.
+   0.00 | The dog barked like a wild animal.
 latent 4412, human explanation: 'the word "to" directly after "similar"'
    0.00 | The cat jumped over the fence.
    0.00 | The dog ran faster than the cat.
@@ -3013,11 +3013,11 @@ latent 4412, human explanation: 'the word "to" directly after "similar"'
 
 latent 18120, LLM explanation: 'nouns indicating quantity or extent, such as "lot," "many," and "good"'
    0.20 | The store had a lot of colorful toys for children to play with.
-   0.00 | She was very good at solving complex problems.
+   0.00 | She was very good at solving math problems.
    0.00 | The room was filled with many books on the shelf.
-   0.00 | He decided to go on a good trip to relax himself.
-   0.00 | The chef used a lot of fresh ingredients in the meal.
-   0.00 | She was so many years old that she was considered a grandmother.
+   0.00 | He decided to go on a good trip to relax.
+   0.00 | The cake was topped with a lot of frosting.
+   0.00 | She was happy with the good weather outside.
 latent 18120, human explanation: 'the word "lot" in "a lot of", or "deal" in "a great deal of"'
    0.20 | The store had a lot of colorful balloons for the birthday party.
    0.00 | She bought a lot of books for her new library.
@@ -3029,10 +3029,10 @@ latent 18120, human explanation: 'the word "lot" in "a lot of", or "deal" in "a 
 latent 11803, LLM explanation: 'locations associated with political or social contexts, such as "Tamil Nadu," "Karnataka," "Bihar," "Bengaluru," and "Mumbai"'
    0.74 | The city of Bengaluru is known for its vibrant tech industry and cultural diversity.
    0.95 | The state of Karnataka is home to many historic temples and scenic landscapes.
-   0.58 | Mumbai is often referred to as the financial capital of India.
-   0.47 | Bihar is known for its rich cultural heritage and traditional festivals.
-   0.77 | Karnataka has a strong presence in the film industry and music.
-   0.22 | Bengaluru is a popular destination for both business and leisure travelers.
+   0.58 | Mumbai is a major financial and entertainment hub in India.
+   0.47 | Bihar is famous for its rich cultural heritage and traditional festivals.
+   1.05 | Tamil Nadu is known for its beautiful beaches and ancient temples.
+   0.77 | Karnataka is a popular destination for its natural beauty and outdoor activities.
 latent 11803, human explanation: 'names of Indian states such as Kerala, Karnataka, Bihar and Gujarat'
    0.97 | The state of Kerala is known for its beautiful beaches and tropical climate.
    0.13 | Gujarat is famous for its rich history and diverse cultural heritage.
@@ -3045,8 +3045,8 @@ latent 11803, human explanation: 'names of Indian states such as Kerala, Karnata
 
 These show three different ways an explanation can do on this test:
 
-- **4412**: the LLM's explanation lists "like" as a comparison word, so it writes five similes with "like"
-  (and one comparison with "faster than"), and the latent ignores every one of them. Our explanation, on the
+- **4412**: the LLM's explanation lists "like" and "after" as comparison words, so it writes four similes with "like", one
+  sentence with "after" and one comparison with "faster than", and the latent barely responds (0.05 of its maximum, once). Our explanation, on the
   other hand, is a good test of the latent, but the LLM couldn't follow it: *none* of the six sentences it
   wrote contains "similar to". A test like this is only as good as the model writing the test inputs, so
   always read what it wrote.
@@ -3055,7 +3055,7 @@ These show three different ways an explanation can do on this test:
   seems to be a lot of*, *there is little*, *There are so many*. The latent responds to quantity words after
   an existential "there is/are", a context that neither the explainer nor we noticed. That's a genuine
   counterexample: it falsifies both explanations, and points at a better one.
-- **11803**: both explanations name Indian states, and both sets of sentences activate the latent, up to 0.95-0.97 of its maximum. Here the explanation passes a test on text quite unlike the excerpts it was written from.
+- **11803**: both explanations name Indian states, and every LLM-written sentence and four of the six human-inspired ones activate the latent strongly, up to 1.05 and 0.97 of its explain-split maximum. Here the explanation passes a test on text quite unlike the excerpts it was written from.
 '''
 
 # ! CELL TYPE: markdown
@@ -3276,10 +3276,10 @@ r'''
 <details>
 <summary>Expected output (text)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent direction, own explanation                mean change: [ 0.    1.24 -0.49 -1.55]
-random direction, own explanation                mean change: [ 0.   -0.1  -0.43 -1.85]
-latent direction, another latent's explanation   mean change: [ 0.   -0.54 -1.98 -3.34]
-latents where steering raises the judge score more than random steering (at c=1, 2, 4): [23, 15, 16] / 30</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">latent direction, own explanation                mean change: [ 0.    1.22 -0.52 -1.58]
+random direction, own explanation                mean change: [ 0.   -0.12 -0.48 -1.89]
+latent direction, another latent's explanation   mean change: [ 0.   -0.57 -1.99 -3.33]
+latents where steering raises the judge score more than random steering (at c=1, 2, 4): [23, 17, 16] / 30</pre>
 
 </details>
 
@@ -3287,10 +3287,10 @@ latents where steering raises the judge score more than random steering (at c=1,
 <summary>Help - how should I interpret this plot?</summary>
 
 At c = 1 (adding the latent's direction at its maximum observed strength), text steered with the latent looks more like the latent's explanation to the judge: the judge score rises
-by 1.24 logits on average, while steering with a random direction of the same norm changes it by −0.10. Latent steering beats random steering for 23 of the 30 latents. The
-other-explanation control falls (−0.54), so the effect is specific: steered text matches the steering latent's explanation, not explanations in general.
+by 1.22 logits on average, while steering with a random direction of the same norm changes it by −0.12. Latent steering beats random steering for 23 of the 30 latents. The
+other-explanation control falls (−0.57), so the effect is specific: steered text matches the steering latent's explanation, not explanations in general.
 
-At c = 2 and 4, all three curves fall, and latent steering is no better than random steering on average (15 and 16 of 30 latents). Strong steering produces degenerate, repetitive
+At c = 2 and 4, all three curves fall, and latent steering is barely better than random steering on average (17 and 16 of 30 latents). Strong steering produces degenerate, repetitive
 text (you'll see examples below), and the judge says "No" to degenerate text whatever the explanation. The useful range for intervention scoring is narrow, and in practice you'd
 want to set the steering strength per latent (e.g. to a fixed increase in perplexity) rather than use one global coefficient.
 
@@ -3569,7 +3569,7 @@ it fires on in the Pile. 8232 (full stops in news text) becomes a feature for "i
 one names the word "from", and the simulator needs the word.
 
 Not every TinyStories explanation is simply wrong, though. Latent 4412's strongest TinyStories activation is on "like" in "looked a bit like her", at 27% of its Pile maximum. So it
-does respond weakly to "like" in some contexts, even though none of the "like" similes in the counterexample test activated it. Each dataset shows a different slice of the same
+does respond weakly to "like" in some contexts, even though the "like" similes in the counterexample test barely activated it (5% of its maximum at most). Each dataset shows a different slice of the same
 latent; neither top-10 list on its own gives you the full picture.
 '''
 
@@ -3700,7 +3700,7 @@ scoring excerpts.
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0 | 0 to 0.1 | 0.1 to 0.2 | 0.2 to 0.35 | 0.35 or more |
+| below 0 | 0 to 0.1 | 0.1 to 0.18 | 0.18 to 0.3 | 0.3 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3723,7 +3723,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.26 | 0.26 to 0.29 | 0.29 to 0.33 | 0.33 or more |
+| below 0.12 | 0.12 to 0.18 | 0.18 to 0.26 | 0.26 to 0.3 | 0.3 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3757,7 +3757,7 @@ its own permutation null.
 r'''
 ### Q4 (Medium, five intervals): steering twice as hard
 
-**From the lesson.** Steering along each latent's decoder direction changed the judge's score for its own explanation by 1.24, -0.49 and -1.55 at $c$ = 1, 2 and 4 (mean over
+**From the lesson.** Steering along each latent's decoder direction changed the judge's score for its own explanation by 1.22, -0.52 and -1.58 at $c$ = 1, 2 and 4 (mean over
 30 latents, relative to $c = 0$).
 
 **This question changes.** You steer with $c = 8$.
@@ -3771,7 +3771,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below -4 | -4 to -2.5 | -2.5 to -1 | -1 to 0 | 0 or more |
+| below -5 | -5 to -3 | -3 to -1.5 | -1.5 to 0 | 0 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -3781,7 +3781,7 @@ r'''
 r'''
 ### Q5 (Hard, five intervals): TinyStories explanations of the latents TinyStories barely shows
 
-**From the lesson.** Explanations written from TinyStories examples scored 0.21 on average on TinyStories (the cross-dataset matrix). For 8 of the 30 latents, the strongest
+**From the lesson.** Explanations written from TinyStories examples scored 0.22 on average on TinyStories, and 0.16 on the Pile (the cross-dataset matrix). For 8 of the 30 latents, the strongest
 TinyStories activation is below 25% of the strongest Pile activation: TinyStories never shows those latents' real trigger.
 
 **This question changes.** You take the same TinyStories-on-TinyStories scores, but average them over those 8 latents only.
@@ -3795,7 +3795,7 @@ TinyStories activation is below 25% of the strongest Pile activation: TinyStorie
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0 | 0 to 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 or more |
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 or more |
 '''
 
 # ! CELL TYPE: code
@@ -3819,11 +3819,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=1),
-        "Q2": Interval("a", points=2),
-        "Q3": Interval("a", points=2),
-        "Q4": Interval("a", points=2),
-        "Q5": Interval("a", points=3),
+        "Q1": Interval("d", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("b", points=2),
+        "Q4": Interval("b", points=2),
+        "Q5": Interval("c", points=3),
     }
 )
 quiz.score(my_answers)
@@ -3833,7 +3833,62 @@ quiz.score(my_answers)
 # ! TAGS: []
 
 r'''
-REVEALS_PLACEHOLDER
+<details>
+<summary>Reveal Q1</summary>
+
+**d, 0.18 to 0.3** (1 point). The new noise explanation is "nouns related to software and technology, such as "JS" and "ware"", and it scores 0.235 on latent 11803. Shuffles
+with three other seeds give 0.23, 0.235 and 0.11.
+
+So the 0.32 in the lesson wasn't a one-off coincidence about "policies" and "values". For this latent, explanations written from pure noise score 0.1–0.3 again and again, far
+above the 0.052 average for noise explanations. The control's score depends on the latent as well as on the explanation. Our guess at why: 11803 fires on capitalised place
+names, the kind of salient token a simulator predicts a little higher whatever it's told, so almost any confident explanation gets partial credit on its excerpts. If you chose b, you used
+the average of the control and treated 11803's 0.32 as luck. The lesson to take away: compare each explanation with *its own latent's* controls, not with an average.
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+**c, 0.18 to 0.26** (2 points). With the top 5 examples the explanations score 0.222 on average, against 0.309 with the top 10.
+
+Halving the evidence costs more than a quarter of the score. The top 5 come from the very top of the tail, and section 1️⃣ showed how narrow that is: for 11803 the top 5 are
+all Indian state and city names at activations 19–26, and the next five are weaker (6–9), mostly other Indian place names. With fewer examples, an explanation describes a narrower slice of the latent,
+and a few unusual excerpts weigh more. If you chose d or e, you assumed the strongest few examples carry all the information; if you chose a or b, you expected the explainer to
+fall apart, and it doesn't: the explanations still carry real information.
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**b, 6 to 8** (2 points). 7 of the 15 new explanations clear their null (mean score 0.215). Two more draws of 15 latents, with seeds 2 and 3, give 8 and 3.
+
+The lesson's 22 of 30 (73%) is on the high side of what this pipeline gives. Scaling it to 15 latents predicts 11, but the three new draws clear the null 40% of the time on
+average, and their counts range from 3 to 8. Two things are going on: which latents you draw matters a lot (the mean score of this draw is 0.215, against 0.309 for the lesson's
+30), and a count out of 15 is noisy. If you chose d, you scaled the lesson's fraction without asking how stable it is. A fraction like "22 of 30 latents are interpretable" needs
+an error bar, and different draws of latents are the first place to look for one.
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+**b, -5 to -3** (2 points). At $c = 8$ the judge's score for the latent's own explanation falls by 4.02 on average. It still rises for 11 of the 30 latents.
+
+The curve was already falling: 1.22 at $c = 1$, -0.52 at $c = 2$ and -1.58 at $c = 4$, close to random steering at $c = 4$ (-1.89). You saw why in the steered text: at $c = 4$
+GPT-2 is already producing "government government,,,,," and "ever-----". Doubling the coefficient again makes the text more degenerate, and the judge says "No" to
+degenerate text whatever the explanation. Extrapolating the drop from $c = 2$ to $c = 4$ gives about -3.7, close to the answer. If you chose d or e, you expected a stronger push
+along the latent to make its concept *more* visible; past a small coefficient, steering destroys the text faster than it adds the concept.
+</details>
+
+<details>
+<summary>Reveal Q5</summary>
+
+**c, 0.15 to 0.25** (3 points). The 8 latents that TinyStories barely shows get 0.195 on TinyStories from their TinyStories explanations, against 0.226 for the other 22.
+
+This is the surprising part of the dataset illusion. On its own dataset, an illusory explanation scores almost as well as any other. Latent 11803's TinyStories explanation is
+"adjective describing the weather condition": wrong about the latent, but right about the weak activations TinyStories happens to contain, and the TinyStories scoring set
+is drawn from the same kind of text. Scoring on held-out data from the *same* dataset can't catch the illusion; only moving the explanation to another dataset does (TinyStories
+explanations score 0.16 on the Pile). If you chose a or b, you reasoned that an explanation that misses the latent's real trigger must score badly. The score only measures
+agreement with the activations in the data it is computed on.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -3841,7 +3896,7 @@ REVEALS_PLACEHOLDER
 # ! TAGS: []
 
 r'''
-The cell below runs every quiz question and checks the written key against the runs. It takes about two minutes on a GPU (most of it is explaining and scoring for Q2 and Q3, and
+The cell below runs every quiz question and checks the written key against the runs. It takes about a minute on a GPU (most of it is explaining and scoring for Q2 and Q3, and
 the steered generations for Q4).
 '''
 
@@ -3849,11 +3904,11 @@ the steered generations for Q4).
 # ! FILTERS: []
 # ! TAGS: [main]
 
-EDGES_Q1 = [0.0, 0.1, 0.2, 0.35]
-EDGES_Q2 = [0.2, 0.26, 0.29, 0.33]
+EDGES_Q1 = [0.0, 0.1, 0.18, 0.3]
+EDGES_Q2 = [0.12, 0.18, 0.26, 0.3]
 EDGES_Q3 = [6, 9, 11, 13]
-EDGES_Q4 = [-4.0, -2.5, -1.0, 0.0]
-EDGES_Q5 = [0.0, 0.1, 0.2, 0.3]
+EDGES_Q4 = [-5.0, -3.0, -1.5, 0.0]
+EDGES_Q5 = [0.05, 0.15, 0.25, 0.35]
 
 
 def interval(value: float, edges: list[float]) -> str:
@@ -3919,8 +3974,8 @@ print(f"Q3: {q3} / {len(q3_latents)} new latents clear their null (mean score {q
 print(f"Q4: mean change at c = 8: {q4:.2f} (latents where it is positive: {sum(c > 0 for c in q4_changes)} / {N_LATENTS})")
 print(f"Q5: {int(weak.sum())} weak latents, TinyStories-on-TinyStories mean {q5:.3f} (other {int((~weak).sum())}: {cross[('TinyStories', 'TinyStories')][~weak].mean():.3f})")
 for question, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
-    print(f"  {question}: {interval(value, edges)}")
-# KEYCHECK_PLACEHOLDER
+    assert interval(value, edges) == quiz.questions[question].key, f"{question}: the run gives {interval(value, edges)}"
+print("The written key matches these runs.")
 
 fig, axes = plt.subplots(1, 3, figsize=(14, 3.6), constrained_layout=True)
 axes[0].barh(
@@ -4022,7 +4077,7 @@ explanation from `explain_units`'s input alone, and score it with the "Try it yo
 
 - **A stronger model anywhere in the loop.** Qwen3-1.7B is the explainer, the simulator and the judge. Every score measures that pair. Section 3️⃣ found the explainer, not the simulator, was the main bottleneck here, but a stronger explainer would move the bottleneck back to the 1.7B scorer.
 - **Revising an explanation.** The explainer writes once. We test explanations against counterexamples, steering and a second dataset, but we never feed the failures back and ask for a better explanation.
-- **Steering that works.** The intervention score barely separates a latent's own direction from a random one (mean changes 1.24, -0.49 and -1.55 at $c$ = 1, 2 and 4, against -0.10, -0.43 and -1.85), so section 5️⃣ shows the method, not a result.
+- **Steering that works.** The intervention score barely separates a latent's own direction from a random one (mean changes 1.22, -0.52 and -1.58 at $c$ = 1, 2 and 4, against -0.12, -0.48 and -1.89), so section 5️⃣ shows the method, not a result.
 - **Other latents and other SAEs.** 30 latents of one SAE at one layer, of density 0.05% to 1%. Dense latents, other layers and other dictionaries can behave differently.
 - **Stable per-latent scores.** Each latent is scored on 10 excerpts. The averages are solid; a single latent's score moves when you resample the excerpts (Q1 of the quiz is one such resample of a control).
 
