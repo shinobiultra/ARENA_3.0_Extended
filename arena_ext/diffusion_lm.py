@@ -23,7 +23,7 @@ from arena_ext.gated_artifacts import (
 ROOT = Path(__file__).resolve().parents[1]
 DIFFUSIONGEMMA_EXTERNAL_VLLM_PROBE_PATH = (
     ROOT
-    / "chapter5_modern_architectures/exercises/part5_diffusion_language_models/"
+    / "chapter5_modern_architectures/exercises/part8_diffusion_language_models/"
     "artifacts/diffusiongemma_vllm_probe.json"
 )
 DIFFUSIONGEMMA_BF16_WEIGHT_BYTES_REQUIRED = 51_647_701_024

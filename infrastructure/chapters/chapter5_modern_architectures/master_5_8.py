@@ -21,6 +21,11 @@ r'''
         "subtitle": ""
     },
     {
+        "title": "Held-out Quiz",
+        "icon": "bullseye",
+        "subtitle": ""
+    },
+    {
         "title": "Bonus",
         "icon": "star",
         "subtitle": ""
@@ -50,15 +55,92 @@ r'''
 # ! TAGS: []
 
 r'''
+Give a model `add 17 + 24 =` followed by 24 MASK slots, and don't tell it how long the answer is or where it ends. An
+autoregressive model would write `4`, then `1`, then stop. A diffusion language model fills all 24 slots at once,
+keeps the ones it's most sure of, and masks the rest again for another pass. It has to decide the answer, where to put
+the end, and which slots are padding, in whatever order it's confident about.
 
-**Prerequisites:** [1.1] Transformers from Scratch.
+Does that order help or hurt? By the end of this lesson you'll have trained diffusion and autoregressive Transformers
+of the same size on the same data and found out. In our run, diffusion got **68.5%** of two-digit sums exactly right,
+against **1.8%** for the same model trained on shuffled answers, and **13.8%** for the autoregressive model. On
+balanced parentheses it went the other way: autoregressive **47.4%**, diffusion **17.4%**.
 
+We start with a puzzle small enough to know every answer: copy `[a, b]` to `[a, b, a, a, b, b]`. There we can also ask
+*when* the model decides each token, which turns out not to be when it shows it. Then come real token strings
+(addition, balanced parentheses and questions about who has which color) and a matched study of four conditions over
+three seeds.
+
+**In this section you will:**
+
+- build forward masking, the masked denoising loss, and confidence and uniform remasking samplers;
+- watch a tiny denoiser reveal tokens, and find by activation patching the step at which each one is actually decided,
+  against a patch at another position as the control;
+- derive the finite absorbing-diffusion objective and its reverse kernel, and build one Transformer with bidirectional or causal attention;
+- train diffusion and autoregressive models at matched size, with shuffled-supervision controls, and find where each
+  kind wins, with bootstrap intervals over three seeds.
+
+**Prerequisites:** [1.1] Transformers from Scratch and [0.3] Optimization & Hyperparameters.
+
+**Setup:** about 15 minutes on a CUDA GPU (14 min 38 s on an RTX 5090 Laptop, under 2.5 GB of GPU memory), most of it
+Part 3, which trains 12 small models; it downloads a pinned TinyStories shard. Without a GPU, Parts 1 and 2 and the
+copy-model quiz questions run on the CPU in under a minute, and Part 3 is skipped.
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Content & Learning Objectives
 
-- Implement noising, diffusion loss, reverse probabilities and text sampling.
-- Compare the exact copy task with arithmetic, QA and TinyStories continuations.
-- Inspect matched autoregressive baselines and shuffled-supervision controls.
-- Explain development selection, exposed sampler variants and weak generations.
+### 1️⃣ Exact copy grammar
+
+A two-token prefix fixes a four-token suffix, so every answer is known. You build the forward process and the
+samplers, train a tiny conditional denoiser against a shuffled-label control, and patch hidden states across reverse
+steps to find when each token is decided.
+
+> ##### Learning Objectives
+>
+> - Implement a masking schedule, forward noising, the masked denoising loss and confidence and uniform remasking
+> - Train a conditional denoiser and show it generalizes where a shuffled-label model can't
+> - Implement `patch_across_steps` and measure the decision step of each position against its reveal step
+
+### 2️⃣ Finite text diffusion
+
+Real token strings, a fixed 24-slot answer window and no hint of the answer length. You derive the exact finite-step
+objective, the reverse kernel and three samplers, then one Transformer that runs bidirectionally for diffusion or
+causally for autoregression.
+
+> ##### Learning Objectives
+>
+> - Derive and implement the finite absorbing-diffusion bound and check it against an enumerated gradient
+> - Implement ancestral, uniform and confidence samplers with temperature and blocks
+> - Build matched bidirectional and causal Transformers and a shifted autoregressive loss
+
+### 3️⃣ Matched models and measurements
+
+Twelve small models: diffusion and autoregressive, each with shuffled supervision, over three seeds. Checkpoints are
+chosen on development data only; then every condition generates answers to the same final questions.
+
+> ##### Learning Objectives
+>
+> - Understand why checkpoints must be chosen on development data, and what the development objective can and can't tell you
+> - Measure accuracy by task and condition, with bootstrap intervals and every seed shown
+> - Compare the cost of diffusion and cached autoregressive generation on the same batch
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you, each changing one thing in a run you made.
+
+> ##### Learning Objectives
+>
+> - Predict how reverse steps, block width and out-of-range inputs change accuracy
+> - Predict when a denoiser decides its tokens under a different remasking rule
+
+### ☆ Bonus
+
+A real diffusion LM, what a tiny model does with stories, what this lesson doesn't show, and open questions.
 '''
 
 # ! CELL TYPE: markdown
@@ -74,39 +156,6 @@ r'''
 # ! TAGS: []
 
 r'''
-## [5.8] Discrete Diffusion LMs: From Copying Digits to Generating Words
-
-By the end of this notebook, you will have shown when a small masked denoiser
-uses its input to generate an answer, by watching actual token decisions and
-comparing held-out strings with shuffled supervision and a matched causal model.
-
-## Core question
-
-**Which tokens should a denoiser commit first, and what does a confident decision actually tell us?**
-
-Consider `Add: 17+24 =` followed by 24 MASK slots. The answer is `41`, but neither
-its token count nor its EOS position is supplied to the sampler. A model must
-decide the answer, where to end it, and which other positions contain fill tokens.
-We start with the smaller puzzle `[a,b] → [a,b,a,a,b,b]`, where every answer is
-known exactly, then carry the same questions into arithmetic, parentheses,
-context-dependent questions and a pinned TinyStories subset.
-
-## What you will implement
-
-- Implement and test noising, the finite absorbing diffusion loss and reverse probabilities.
-- Separate confidence-based reveal order, random reveal order and ancestral sampling.
-- Build the same Transformer with bidirectional or causal attention and test its KV cache.
-- Train matched models and retain development-selected checkpoints and shuffled controls.
-- Read actual word trajectories, predictive entropy, stable commitment and generation cost.
-- Explain why a correct alternative string, low loss and fluent-looking text are different claims.
-
-The copy warm-up is a short first session. The text progression is a longer
-self-study session with 13 further implementation groups. Numerical exercises
-run on CPU; the complete training and timing study uses CUDA. Keep an experiment
-log: predict each control before running it, record surprises, and change one
-sampling choice at a time. Original ARENA's Transformer-from-scratch chapter
-provides the prerequisite attention, training and cache concepts.
-
 ## Part A — an exact copy grammar
 '''
 
@@ -125,6 +174,10 @@ import os
 import hashlib
 
 import time
+
+import random
+
+import shutil
 
 import statistics
 
@@ -170,6 +223,8 @@ for path in [root_dir, chapter_dir / "exercises"]:
 
 import part8_diffusion_language_models.tests as tests
 
+import part8_diffusion_language_models.utils as utils
+
 if MAIN:
     NUMERICAL_ONLY = os.environ.get("ARENA_DIFFUSION_NUMERICAL_ONLY", "0") == "1"
 
@@ -181,7 +236,8 @@ if MAIN:
 
 if MAIN:
     if RUN_TEXT_STUDY and not t.cuda.is_available():
-        raise RuntimeError("The full training/timing study requires CUDA; numerical exercises can run on CPU.")
+        RUN_TEXT_STUDY = False
+        print("No CUDA GPU found: Parts 1 and 2 run on the CPU, and Part 3's training study is skipped.")
 
 if MAIN:
     device = t.device("cuda" if t.cuda.is_available() and not NUMERICAL_ONLY else "cpu")
@@ -194,6 +250,12 @@ if MAIN:
 
 if MAIN:
     output_dir = Path(os.environ.get("ARENA_DIFFUSION_OUTPUT_DIRECTORY", str(section_dir / "artifacts" / "learner_text_run")))
+
+if MAIN:
+    # Part 3 writes each model's checkpoints into a fresh folder, so a rerun starts from an empty one.
+    if RUN_TEXT_STUDY and output_dir.exists():
+        shutil.rmtree(output_dir)
+        print(f"Removed the previous run's {output_dir.name}/ so Part 3 starts from an empty folder.")
 
 if MAIN:
     assets_dir = output_dir / "figures"
@@ -233,9 +295,12 @@ class DenoisingStepStats:
 r'''
 ## Cold open: the phenomenon
 
-For prefix `[3, 7]`, the exact target is `[3, 7, 3, 3, 7, 7]`. A diffusion LM begins with an intact condition and a masked suffix. Each reverse step predicts every suffix position, keeps the most confident guesses, and remasks the rest.
+For prefix `[3, 7]`, the exact target is `[3, 7, 3, 3, 7, 7]`. A diffusion LM begins with an intact condition and a
+masked suffix. Each reverse step predicts every suffix position, keeps the most confident guesses, and remasks the
+rest.
 
-The challenge is not producing one plausible final row. We need to show that the model learned the rule on held-out prefixes, that its decisions evolve coherently, and that a matched shuffled-label model fails.
+The challenge is not producing one plausible final row. We need to show that the model learned the rule on held-out
+prefixes, that its decisions evolve coherently, and that a matched shuffled-label model fails.
 '''
 
 # ! CELL TYPE: code
@@ -547,6 +612,11 @@ r'''
 > ```
 
 Only corrupted positions contribute to the objective. Visible tokens are context; rewarding the model for copying them would inflate performance.
+
+The loss at each masked position is the cross-entropy of the true token under the model's prediction. [0.7 Foundations
+Toolkit, Part
+1](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds
+cross-entropy from scratch if you want to go deeper.
 
 <details><summary>Help - reveal a hint</summary>
 
@@ -1261,7 +1331,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Exercise - train the denoiser on CUDA
+### Exercise - train the denoiser
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
@@ -1270,11 +1340,13 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement the optimizer loop using suffix-only noising and masked loss. Record a compact loss curve so learning is visible rather than inferred from a final scalar.
+Implement the optimizer loop using suffix-only noising and masked loss. Record a compact loss curve so learning is
+visible rather than inferred from a final scalar.
 
 <details><summary>Help - reveal a hint</summary>
 
-Use a fresh corruption each step, clear gradients before backward, and record detached scalar losses. The 32-example test batch should fall below 0.10 loss in 120 CUDA steps.
+Use a fresh corruption each step, clear gradients before backward, and record detached scalar losses. The 32-example
+test batch should fall below 0.10 loss in 120 steps.
 
 </details>
 
@@ -1373,7 +1445,8 @@ r'''
 > You should spend up to 20-25 minutes on this exercise.
 > ```
 
-Implement the sampler used for the signature result. Preserve the two-token prefix, save every suffix state, record entropy, and retain hidden activations for shape checks.
+Implement the sampler used for the signature result. Preserve the two-token prefix, save every suffix state, record
+entropy, and retain hidden activations for shape checks.
 
 <details><summary>Help - reveal a hint</summary>
 
@@ -1509,7 +1582,9 @@ if MAIN:
 r'''
 ## Signature result: learned structure versus shuffled supervision
 
-Now run the complete experiment from the functions you implemented above. Both models use the same architecture, optimizer, number of examples, and training budget. The control receives randomly permuted suffix labels for each prefix.
+Now run the complete experiment from the functions you implemented above. Both models use the same architecture,
+optimizer, number of examples, and training budget. The control receives randomly permuted suffix labels for each
+prefix.
 
 A convincing result needs all three pieces at once:
 
@@ -1519,7 +1594,9 @@ A convincing result needs all three pieces at once:
 
 <details><summary>Expected output</summary>
 
-The grammar model should reach at least `0.95` held-out masked accuracy, suffix accuracy, and exact match. The shuffled-label sampler should stay below `0.25` suffix accuracy and `0.10` exact match. Peak VRAM should remain below 1 GB on this model.
+The grammar model should reach at least `0.95` held-out masked accuracy, suffix accuracy, and exact match. The
+shuffled-label sampler should stay below `0.25` suffix accuracy and `0.10` exact match. Peak VRAM should remain below
+1 GB on this model.
 
 </details>
 '''
@@ -1558,7 +1635,8 @@ def evaluate_model(model, heldout_tokens, schedule):
 if MAIN:
     if RUN_COPY_WARMUP:
         # Exact split, full-batch training, and fixed seeds make this result reproducible.
-        t.cuda.reset_peak_memory_stats()
+        if device.type == "cuda":
+            t.cuda.reset_peak_memory_stats()
         t.manual_seed(5505)
         t.cuda.manual_seed_all(5505)
         all_tokens = copy_pair_dataset(device)
@@ -1578,8 +1656,9 @@ if MAIN:
 
         main_result = evaluate_model(main_model, heldout_tokens, schedule)
         shuffled_result = evaluate_model(shuffled_model, heldout_tokens, schedule)
-        t.cuda.synchronize()
-        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3
+        if device.type == "cuda":
+            t.cuda.synchronize()
+        peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3 if device.type == "cuda" else 0.0
 
         assert main_result["exact_match"] >= 0.95
         assert shuffled_result["suffix_accuracy"] <= 0.25
@@ -1688,8 +1767,271 @@ visible prefix. Its loss curve alone does not establish this: the shuffled-label
 training objective by memorizing arbitrary training associations. The decisive evidence is held-out iterative
 sampling, where the real grammar generalizes and the shuffled control does not.
 
-The trajectory heatmaps add mechanism-level intuition. Gray cells are still masked, red cells are visible but wrong, and green cells equal the ground-truth token. Stable commitment is measured only when a token remains correct for all later rows, so temporary guesses do not count.
+The trajectory heatmaps add mechanism-level intuition. Gray cells are still masked, red cells are visible but wrong,
+and green cells equal the ground-truth token. Stable commitment is measured only when a token remains correct for all
+later rows, so temporary guesses do not count.
 
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## When is a token decided?
+
+The trajectory above shows *when* each token becomes visible. It doesn't show when the model *decides* it. A token
+could be settled at the step it is revealed, or the model could keep re-deriving it from the prefix until the very
+last step, and the picture would look the same.
+
+We can ask the model directly with **activation patching across steps**. Run the sampler twice: run A on one prefix,
+run B on a prefix whose two digits both differ. Then rerun A, but at one reverse step overwrite one position's
+denoised hidden state (the transformer's output, just before the unembedding) with run B's state at that position and
+step. If A's *final* token at that position now follows B, whatever the model held at that point carried through to
+the end: the token was decided there.
+
+Patching at the last step, $t=0$, always works, because those logits *are* the output. The interesting question is how
+early it still works. For each example and position, the **decision step** is the earliest reverse step at which
+patching sets the final token.
+
+Two controls sit on the same axes:
+
+- **another position**: patch a position that copies the *other* prefix digit, and read this one. If the model kept positions separate, this should do nothing.
+- **already visible**: patch at steps after run A had already revealed the token. A sampler that never revisits a
+  revealed token would ignore this patch. Ours re-predicts every position at every step, so this is a measurement, not a
+  guarantee.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `patch_across_steps`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Write `patch_across_steps(model, run_a, run_b, schedule, position=..., step=...)`. Sample run B with
+`conditional_diffusion_sample` and keep its per-step hidden states (the fourth return value). Then sample run A again
+with a forward hook on `model.transformer` that replaces the output at `position` with run B's, but only on the
+transformer call for reverse step `step`. Return one boolean per example: does A's final token at `read_position` (by
+default, `position`) equal B's final token there?
+
+Use the same generator seed for every sampling call, so uniform remasking picks the same slots in both runs. Remove
+the hook afterwards, even if sampling raises.
+
+The test uses a hand-built copier with no learned weights, whose reveal order we know: patching sets the final token
+exactly from the step at which a position is revealed.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def patch_across_steps(
+    model,
+    run_a,
+    run_b,
+    schedule,
+    *,
+    position: int,
+    step: int,
+    read_position: int | None = None,
+    remask: str = "confidence",
+    seed: int = 0,
+):
+    """Copy run B's denoised hidden state at one position and one reverse step into run A.
+
+    Returns one boolean per example: does run A's final token at `read_position` (by default the patched
+    position) now equal run B's?
+    """
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    read_position = position if read_position is None else read_position
+    def sample(tokens):
+        generator = t.Generator(device=tokens.device).manual_seed(seed)
+        return conditional_diffusion_sample(model, tokens, schedule, remask=remask, generator=generator)
+
+    with t.inference_mode():
+        final_b, _, _, hidden_b = sample(run_b)
+    call_to_patch = schedule.num_steps - 1 - step  # the sampler runs reverse steps num_steps-1, ..., 0
+    calls = 0
+
+    def overwrite_one_position(module, inputs, output):
+        nonlocal calls
+        if calls == call_to_patch:
+            output = output.clone()
+            output[:, position] = hidden_b[call_to_patch][:, position]
+        calls += 1
+        return output
+
+    handle = model.transformer.register_forward_hook(overwrite_one_position)
+    try:
+        with t.inference_mode():
+            final_patched, *_ = sample(run_a)
+    finally:
+        handle.remove()
+    return final_patched[:, read_position].eq(final_b[:, read_position])
+    # END SOLUTION
+
+
+if MAIN:
+    tests.test_patch_across_steps(patch_across_steps)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+The sampler calls `model.transformer` once per reverse step, from `num_steps - 1` down to 0, so reverse step `step` is
+call number `num_steps - 1 - step`. Count calls in the hook with a `nonlocal` counter, and return a modified *clone*
+of the output from the hook to replace it.
+</details>
+
+<details><summary>Help - why the transformer's output and not its input?</summary>
+
+Patching the output changes only this position's logits at this step, so any effect on the final token has to travel
+through the sampler: the patched guess must be kept visible, and later steps must keep it. That is exactly the
+question we're asking. Patching the input instead would let attention spread run B's digit to every position at once.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** in your trained model, position 2 is revealed first, at the very first reverse step. If
+you patch it one step later, at reverse step 4, when it is already visible in run A, will the final token follow run
+B?
+
+We'll run the same patches on two denoisers that both solve the copy grammar perfectly: your trained model, and the
+hand-built copier from the test, which by construction trusts every token it has revealed.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def patching_study(model, run_a, run_b, schedule, *, remask="confidence", seed=0):
+    # For every suffix position and reverse step: does one patch set the final token? Plus run A's reveal steps.
+    reverse_steps = list(reversed(range(schedule.num_steps)))
+    flips, control_flips = {}, {}
+    for position in range(2, 6):
+        other_digit = [4, 5] if position < 4 else [2, 3]
+        for step in reverse_steps:
+            flips[position, step] = patch_across_steps(
+                model, run_a, run_b, schedule, position=position, step=step, remask=remask, seed=seed
+            ).cpu()
+            control_flips[position, step] = patch_across_steps(
+                model, run_a, run_b, schedule, position=other_digit[step % 2], step=step,
+                read_position=position, remask=remask, seed=seed,
+            ).cpu()
+    with t.inference_mode():
+        generator = t.Generator(device=run_a.device).manual_seed(seed)
+        _, trajectory, _, _ = conditional_diffusion_sample(model, run_a, schedule, remask=remask, generator=generator)
+    visible = trajectory[:, :, 2:].ne(schedule.mask_token_id).cpu()  # (row, example, position)
+    first_reveal = schedule.num_steps - 1 - visible.float().argmax(0)  # (example, position)
+    # Was the token already visible in the input to reverse step s? (Row r of the trajectory is the state
+    # after reverse step num_steps-1-r, which is the input to the next step.)
+    visible_at_input = {s: visible[schedule.num_steps - 2 - s] for s in reverse_steps[1:]}
+    # The decision step: the earliest reverse step at which one patch sets the final token.
+    decision_step = t.stack([
+        t.tensor(reverse_steps)[t.stack([flips[p, s] for s in reverse_steps]).float().argmax(0)]
+        for p in range(2, 6)
+    ], dim=1)  # (example, position)
+    return {"steps": reverse_steps, "flips": flips, "control_flips": control_flips,
+            "first_reveal": first_reveal, "visible_at_input": visible_at_input, "decision_step": decision_step}
+
+
+def follows_rate(flips, position, steps):
+    return [flips[position, step].float().mean().item() for step in steps]
+
+
+if MAIN:
+    if RUN_COPY_WARMUP:
+        # Partner prefixes: both digits shifted by 5, so every answer position differs between the runs.
+        run_b = ((heldout_tokens[:, :2] + 5) % 10)[:, [0, 1, 0, 0, 1, 1]]
+        copier = utils.HandBuiltCopier(schedule.num_steps).to(device).eval()
+        studies = {
+            "your trained model": patching_study(main_model, heldout_tokens, run_b, schedule),
+            "hand-built copier": patching_study(copier, heldout_tokens, run_b, schedule),
+        }
+        rows = []
+        for name, study in studies.items():
+            for position in range(2, 6):
+                p = position - 2
+                # Patches at steps 1 and later, where run A already showed this token in its input.
+                after = t.cat([study["flips"][position, s][study["visible_at_input"][s][:, p]]
+                               for s in study["steps"][1:-1]])
+                rows.append({
+                    "model": name, "position": position,
+                    "mean first reveal": study["first_reveal"][:, p].float().mean().item(),
+                    "mean decision step": study["decision_step"][:, p].float().mean().item(),
+                    "follows B, patched while visible": after.float().mean().item() if len(after) else float("nan"),
+                    "follows B, other digit patched": t.stack(
+                        [study["control_flips"][position, s] for s in study["steps"]]).float().mean().item(),
+                })
+        patch_table = pd.DataFrame(rows)
+        print(patch_table.to_string(index=False, float_format=lambda x: f"{x:.2f}"))
+
+        fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True, constrained_layout=True)
+        colors = ["#4c72b0", "#55a868", "#dd8452", "#c44e52"]
+        for ax, (name, study) in zip(axes, studies.items()):
+            for position, color in zip(range(2, 6), colors):
+                ax.plot(study["steps"], follows_rate(study["flips"], position, study["steps"]),
+                        marker="o", color=color, label=f"position {position}")
+                ax.plot(study["steps"], follows_rate(study["control_flips"], position, study["steps"]),
+                        ls="--", color=color, alpha=0.6)
+            ax.plot([], [], ls="--", color="gray", label="control: other digit patched")
+            ax.invert_xaxis()
+            ax.set(title=f"{name}: one patch sets the final token?", xlabel="reverse step patched (left = earliest)",
+                   ylim=(-0.05, 1.05))
+        axes[0].set_ylabel("fraction of held-out pairs following run B")
+        axes[1].legend(frameon=False, fontsize=8)
+        plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_decision_steps.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+The two panels have the same reveal order and the same perfect outputs, but different mechanisms.
+
+**Your trained model decides nothing early.** Its tokens first appear around reverse step 3 to 4, yet the mean
+decision step is 0 at every position: one patch moves the final token only at the very last step. Patching a token
+while it is already visible in run A's input does nothing (0.00 in the table). At every step the model reads the two
+prefix digits again and ignores its own earlier guesses, so the reveal order is cosmetic.
+
+**The hand-built copier decides at the reveal.** It copies back whatever it has revealed, so a patch at the reveal
+step sticks: positions 2, 3 and 4 are decided at reverse steps 5, 3 and 1, exactly when they're first shown.
+
+The other-digit control is 0.00 for both models: a patch only travels through the position you patched.
+
+Why does training produce the first kind? In training, a visible suffix token always agrees with the prefix, so
+reading the prefix is enough, and nothing ever rewarded trusting a revealed token over it. The lesson for interpreting
+real diffusion LMs: the step at which a token appears is not evidence of when it was decided. You have to intervene to
+find out.
 </details>
 '''
 
@@ -1700,7 +2042,9 @@ The trajectory heatmaps add mechanism-level intuition. Gray cells are still mask
 r'''
 ## Try It Yourself
 
-Change the prefix, remasking rule, or seed. Predict which suffix positions will stabilize first, then rerun the cell. Uniform remasking has the same mask budget but ignores confidence; treat its result as a baseline and only call it a failed control if the measured metrics actually deteriorate.
+Change the prefix, remasking rule, or seed. Predict which suffix positions will stabilize first, then rerun the cell.
+Uniform remasking has the same mask budget but ignores confidence; treat its result as a baseline and only call it a
+failed control if the measured metrics actually deteriorate.
 '''
 
 # ! CELL TYPE: code
@@ -2146,6 +2490,10 @@ parenthesis grammar checker. Commitment is the first permanent match to the
 **final token**, not the first reveal and not evidence that the token is correct.
 A final MASK has commitment `-1`. Grammar validity rejects empty strings,
 non-parenthesis characters and any prefix with more closes than opens.
+
+**Edit distance** counts the fewest single-unit insertions, deletions and substitutions that turn one
+sequence into another. `kitten` → `sitting` takes 3: substitute k→s, substitute e→i, insert g. Here the
+units are characters or tokens, and a 0 means an exact match.
 
 <details><summary>Help — work through the shapes</summary>
 
@@ -3712,28 +4060,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Part C — freeze the matched study before reading final answers
+## Part C — matched models, with checkpoints chosen on development data
 
-The training budget is 12,000 updates for every mode, with development checks
-every 1,000. We chose this budget using development candidates only. All three
-seeds use the same architecture, dataset, minibatch balance and optimizer.
-Checkpoint selection minimizes each model kind's own fixed development loss.
-Because this can select an early causal checkpoint while diffusion continues
-improving, we also evaluate the final-update checkpoints as an explicitly frozen
-sensitivity comparison. We do not choose between those two using final results.
+We now train four conditions per seed, for three seeds: diffusion and autoregressive (AR) Transformers of the same
+size, each also trained with **shuffled supervision**, where every target is moved to another question of the same
+task. All twelve fits run 12,000 updates, from matched starting weights and minibatches, and save a checkpoint every
+1,000.
 
-The primary comparison uses ancestral diffusion with 16 full-window steps and
-greedy token predictions, against cached greedy AR. Every declared diffusion
-budget, reveal rule, temperature and block ablation is retained, along with
-its matched shuffled model. Untrained models and last-update checkpoints are
-evaluated at the primary setting. The final task matrix includes all 128 rows
-per task, whether they succeed, generate malformed words, or omit EOS.
+**Why choose checkpoints on development data only.** Each model keeps the checkpoint with the lowest loss on a
+*development* split: a fixed set of examples, with fixed noise, that the final evaluation never uses. If we picked the
+checkpoint that answered the final questions best instead, the final score would partly measure our choice and not the
+model. Here it matters more than usual, because the two objectives behave differently: development loss can choose an
+early AR checkpoint while diffusion is still improving. So we also report the last-update checkpoints next to the
+selected ones, and we decide both rules before looking at any final answer.
 
-The story text comes from pinned source-order subsets. BPE sees only the training
-candidate pool. Normalized full-story and actual tokenized-context duplicates
-are excluded across splits. The source hashes, chosen IDs, duplicate rejections
-and special-token protocol are recorded in the data manifest. Inspect a training
-row below before starting the fits.
+The text comes from a pinned TinyStories revision; the tokenizer sees training text only, and no question appears in
+more than one split. Inspect one training row of each task below before starting the fits.
 '''
 
 # ! CELL TYPE: code
@@ -3745,25 +4087,18 @@ import gzip
 if MAIN:
     from part8_diffusion_language_models import text_plotting
 
-def read_verified_split(directory, split, provenance):
-    path = directory / f"{split}.json"
-    if hashlib.sha256(path.read_bytes()).hexdigest() != provenance["inventory"][split]["sha256"]:
-        raise ValueError("Data bytes differ from the pinned inventory")
-    return json.loads(path.read_text())
+def read_split(directory, split):
+    return json.loads((directory / f"{split}.json").read_text())
 
 if MAIN:
     if RUN_TEXT_STUDY:
         data_directory = Path(os.environ.get("ARENA_DIFFUSION_DATA_DIRECTORY", str(output_dir / "data")))
         if not (data_directory / "provenance.json").exists():
             text_data.build_text_data(data_directory)
-        data_provenance = json.loads((data_directory / "provenance.json").read_text())
-        assert data_provenance["revision"] == text_data.DATASET_REVISION, "Use the pinned TinyStories revision."
-        tokenizer_path = data_directory / "tokenizer.json"
-        assert hashlib.sha256(tokenizer_path.read_bytes()).hexdigest() == data_provenance["tokenizer_sha256"], "The tokenizer must match training-only provenance."
-        tokenizer = Tokenizer.from_file(str(tokenizer_path))
-        train_rows = read_verified_split(data_directory, "train", data_provenance)
-        development_rows = read_verified_split(data_directory, "development", data_provenance)
-        # Final answers have not been loaded by the learner.
+        tokenizer = Tokenizer.from_file(str(data_directory / "tokenizer.json"))
+        train_rows = read_split(data_directory, "train")
+        development_rows = read_split(data_directory, "development")
+        # The final rows stay on disk until the checkpoints are chosen.
         training = prepare_text_tensors(train_rows, device=device)
         development = prepare_text_tensors(development_rows, device=device)
         display(pd.DataFrame([{"task":task,"training":sum(r["task"]==task for r in train_rows),
@@ -3782,7 +4117,7 @@ if MAIN:
         diffusion_configs += [dict(name=f"confidence-block{width}-4", sampler="confidence", steps=4,
             temperatures=[0.,0.], block_size=width) for width in (4,8)]
         ar_configs = [dict(name="ar-greedy", temperatures=[0.,0.]),dict(name="ar-warm", temperatures=[.8,.8])]
-        protocol = {"seeds":[0,1,2],"updates":12000,"development_every":1000,
+        study = {"seeds":[0,1,2],"updates":12000,"development_every":1000,
             "batch_size":32,"width":64,"layers":2,"heads":4,"vocabulary":768,"max_length":64,
             "learning_rate":.002,"weight_decay":.01,"gradient_clip":1.,"training_diffusion_steps":16,
             "checkpoint_rule":"earliest minimum of each kind's own fixed development objective",
@@ -3794,28 +4129,22 @@ if MAIN:
             "final_examples_per_task":128,"trace_selection":"first two final IDs in source order per task",
             "generation_seed":1000,"timing_seed":990,"timing_batch":"first eight final inputs per task",
             "timing_warmups":2,"timing_repeats":5,"generation_batch_size":32,
-            "data_provenance_sha256":hashlib.sha256((data_directory/"provenance.json").read_bytes()).hexdigest(),
-            "final_loaded_when_frozen":False,"dtype":"float32","device":str(device),
-            "predictive_entropy_temperature":1.,"confidence_temperature":1.,
-            "full_model_quality_or_paper_replication":False}
-        protocol_path = output_dir / "protocol.json"
-        protocol_path.write_text(json.dumps(protocol,indent=2)+"\n")
-        protocol_sha256 = hashlib.sha256(protocol_path.read_bytes()).hexdigest()
-        print("Frozen before fitting/final evaluation:", protocol_sha256)
+            "predictive_entropy_temperature":1.,"confidence_temperature":1.}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Train, retain every checkpoint, and inspect overfitting
+### Train, keep every checkpoint, and choose on development data
 
-These calls execute your training loop. Each seed starts the four conditions
-from identical weights and minibatch indices. The control changes only the
-within-task target assignment. Development loss can favor unconditional token
-regularities; a shuffled model may achieve a smaller diffusion bound without
-answering its questions. This is why the next stage generates actual strings.
-The figures use separate axes for diffusion-bound and causal-NLL scales.
+These calls run your training loop. Each seed starts the four conditions from identical weights and minibatch indices;
+the shuffled controls change only which target goes with which question. Each model keeps its earliest development
+minimum. The figure has separate axes for the diffusion bound and the causal loss, because the two are on different
+scales.
+
+**Make a prediction first:** the shuffled diffusion model can't learn which answer goes with which question. Will its
+final development objective be higher or lower than the real diffusion model's?
 '''
 
 # ! CELL TYPE: code
@@ -3830,7 +4159,7 @@ if MAIN:
         text_fits = []
         selected_checkpoints = []
         t.cuda.reset_peak_memory_stats()
-        for training_seed in protocol["seeds"]:
+        for training_seed in study["seeds"]:
             for kind, shuffled in (("diffusion",False),("diffusion",True),("autoregressive",False),("autoregressive",True)):
                 label = kind + ("-shuffled" if shuffled else "")
                 fit_directory = output_dir / "weights" / f"seed{training_seed}-{label}"
@@ -3840,43 +4169,64 @@ if MAIN:
                     print(training_seed, label, step, "development objective", round(history["development_objective"],5), flush=True)
                 trained_model, fit = fit_text_model(make_text_model, training, development,
                     kind=kind, shuffled=shuffled, seed=training_seed, mask_id=MASK_ID,
-                    total_steps=16, updates=protocol["updates"], batch_size=32, learning_rate=.002,
+                    total_steps=16, updates=study["updates"], batch_size=32, learning_rate=.002,
                     weight_decay=.01, development_every=1000, checkpoint_callback=save_checkpoint)
                 selected_path = fit_directory / "selected.pt"
                 t.save(trained_model.state_dict(), selected_path)
                 (fit_directory / "fit.json").write_text(json.dumps(fit,indent=2)+"\n")
                 text_fits.append(fit)
-                selected_checkpoints.append({"seed":training_seed,"label":label,
-                    "selected_step":fit["selected_step"],"selected_sha256":hashlib.sha256(selected_path.read_bytes()).hexdigest(),
-                    "endpoint_sha256":hashlib.sha256((fit_directory / "checkpoint-12000.pt").read_bytes()).hexdigest()})
+                selected_checkpoints.append({"seed":training_seed,"label":label,"selected_step":fit["selected_step"]})
                 del trained_model
             same_seed = [f for f in text_fits if f["seed"]==training_seed]
-            assert len({f["initial_parameters_sha256"] for f in same_seed}) == 1, "The four models must start from identical parameters."
-            assert len({f["batch_indices_sha256"] for f in same_seed}) == 1, "The four models must see identical input minibatches."
-        selection_path = output_dir / "checkpoint_selection.json"
-        selection_path.write_text(json.dumps({"protocol_sha256":protocol_sha256,"final_loaded":False,
-            "checkpoints":selected_checkpoints},indent=2)+"\n")
-        selection_sha256 = hashlib.sha256(selection_path.read_bytes()).hexdigest()
+            # A matched comparison: the four conditions of one seed start from the same weights and minibatches.
+            assert len({f["initial_parameters_sha256"] for f in same_seed}) == 1
+            assert len({f["batch_indices_sha256"] for f in same_seed}) == 1
         text_plotting.plot_training(text_fits, assets_dir)
+        selection_summary = pd.DataFrame([
+            {"condition": label,
+             "selected update (seeds 0, 1, 2)": [f["selected_step"] for f in text_fits if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label],
+             "final development objective (mean)": statistics.mean(
+                 f["history"][-1]["development_objective"] for f in text_fits
+                 if f["kind"] + ("-shuffled" if f["shuffled"] else "") == label)}
+            for label in study["modes"]])
+        print(selection_summary.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Signature Result — answers, controls and all sampling budgets
+<details><summary>Help - how should I interpret this?</summary>
 
-Only now load the frozen final rows. Run every declared condition and retain
-individual token IDs, decoded words, EOS status and scores. The primary bars
-show every seed separately; last-update bars show sensitivity to checkpoint
-selection. The step curves keep random-order and shuffled-supervision controls.
-Higher confidence or lower entropy alone cannot make an incorrect answer correct.
+Lower is better on both axes. The shuffled diffusion model ends **lower** (1.179, the mean over seeds at update
+12,000) than the real one (1.258), even though it can't know which answer goes with which question. The development
+objective is mostly the cost of predicting tokens that don't depend on the question (story words, padding, EOS), and
+the shuffled model learns those just as well. So a lower development loss doesn't mean a better model of the task,
+which is why the next section generates real answers.
 
-Before inspecting the plots, predict whether more steps will help each task.
-Addition has one answer. Parentheses may have several valid continuations. QA
-requires retrieving the queried fact rather than repeating a common color.
-TinyStories has no unique target string, so the later gallery is the relevant
-qualitative result and its reference edit distance has a narrower meaning.
+Autoregressive models reach their minimum early (update 2,000 or 3,000) and then slowly overfit, while diffusion keeps
+improving until the last update. This is the case the last-update checkpoints are there for.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Signature result: accuracy by task and condition
+
+Now load the final rows and generate from every condition. We keep each example's token IDs, decoded words, EOS status
+and score, including the malformed ones. The headline table uses the selected checkpoints with greedy decoding; the
+figures also show every seed, the last-update checkpoints, and each sampler at 1, 4, 8 and 16 steps, with the shuffled
+controls on the same axes.
+
+**Make a prediction first:** which model will win addition, which will win balanced parentheses, and will either beat
+its shuffled control on the color questions?
+
+Some things to keep in mind as you read the results. Addition has one answer. Parentheses can have several valid
+completions, so we score grammar, not a match to one reference. QA asks for the queried person's color, so repeating a
+common color isn't enough. Confidence or low entropy alone can't make a wrong answer right.
 '''
 
 # ! CELL TYPE: code
@@ -3896,18 +4246,16 @@ def load_own_text_weights(seed, label, checkpoint):
 
 if MAIN:
     if RUN_TEXT_STUDY:
-        assert hashlib.sha256(protocol_path.read_bytes()).hexdigest() == protocol_sha256, "Do not change the protocol after fitting."
-        assert hashlib.sha256(selection_path.read_bytes()).hexdigest() == selection_sha256, "Do not reselect checkpoints using final answers."
-        final_rows = read_verified_split(data_directory, "final", data_provenance)
-        assert len(final_rows)==512, "Keep all four final task sets."
+        # Only now, with every checkpoint chosen, do we read the final rows.
+        final_rows = read_split(data_directory, "final")
         assert not ({r["id"] for r in final_rows} & {r["id"] for r in train_rows+development_rows}), "Final IDs must be disjoint."
         trace_ids = [row["id"] for task in ("parentheses","arithmetic","qa","story")
             for row in [r for r in final_rows if r["task"]==task][:2]]
         text_results = []
         generation_directory = output_dir / "generations"
         generation_directory.mkdir(exist_ok=False)
-        for seed in protocol["seeds"]:
-            for label in protocol["modes"]:
+        for seed in study["seeds"]:
+            for label in study["modes"]:
                 kind = label.removesuffix("-shuffled")
                 for checkpoint in ("selected","endpoint"):
                     model = load_own_text_weights(seed,label,checkpoint)
@@ -3925,7 +4273,7 @@ if MAIN:
                         (generation_directory / f"{seed}-{label}-{checkpoint}-{config['name']}.json").write_text(json.dumps(record)+"\n")
                         print("Final generation",seed,label,checkpoint,config["name"],flush=True)
                     del model
-            for kind in protocol["untrained_baselines"]:
+            for kind in study["untrained_baselines"]:
                 model = load_own_text_weights(seed,kind,"untrained")
                 config = next(c for c in (diffusion_configs if kind=="diffusion" else ar_configs)
                               if c["name"] in {"ancestral-16-greedy","ar-greedy"})
@@ -3935,12 +4283,45 @@ if MAIN:
                 text_results.append(record)
                 (generation_directory / f"{seed}-{kind}-untrained-{config['name']}.json").write_text(json.dumps(record)+"\n")
                 del model
-        assert len(text_results)==126, "All 42 frozen generation conditions per seed must be retained."
+        assert len(text_results)==126, "Keep all 42 generation conditions per seed."
         text_plotting.plot_task_quality(text_results,assets_dir)
         text_plotting.plot_budget_quality(text_results,assets_dir)
         text_plotting.plot_temperature_blocks(text_results,assets_dir)
         text_plotting.plot_generation_gallery(final_rows,text_results,assets_dir,task="arithmetic",count=3,
             name="diffusion_text_arithmetic_gallery.png")
+
+if MAIN:
+    if RUN_TEXT_STUDY:
+        # The headline numbers, computed from your own generations: selected checkpoints, greedy decoding.
+        headline_rows = text_plotting.baseline_rows(text_results)
+        headline = {
+            task: {
+                label: [text_plotting.metric(r["result"], task) for r in headline_rows if r["label"] == label]
+                for label in ("diffusion", "diffusion-shuffled", "autoregressive", "autoregressive-shuffled")
+            }
+            for task in text_plotting.TASKS
+        }
+        print(f"{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task, by_label in headline.items():
+            cells = [f"{statistics.mean(v):.1%} " + "(" + ", ".join(f"{x:.0%}" for x in v) + ")" for v in by_label.values()]
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
+
+        # 95% bootstrap intervals: resample each condition's 3 x 128 final examples with replacement.
+        def example_successes(rows, task):
+            field = "grammar_valid" if task == "parentheses" else "exact_answer"
+            return [float(row[field]) for r in rows for row in r["result"]["rows"] if row["task"] == task]
+
+        boot_rng = random.Random(0)
+        print(f"\n{'task':<12}" + "".join(f"{label:>26}" for label in headline["arithmetic"]))
+        for task in text_plotting.TASKS:
+            cells = []
+            for label in headline[task]:
+                successes = example_successes([r for r in headline_rows if r["label"] == label], task)
+                means = sorted(
+                    statistics.fmean(boot_rng.choices(successes, k=len(successes))) for _ in range(2000)
+                )
+                cells.append(f"[{means[50]:.1%}, {means[1949]:.1%}]")
+            print(f"{task:<12}" + "".join(f"{c:>26}" for c in cells))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3949,12 +4330,27 @@ if MAIN:
 r'''
 ### Interpret the whole task matrix
 
-In the first full run, primary diffusion addition accuracy averaged **57.8%**
-across the three seeds, against **1.8%** for shuffled supervision. The stronger
-causal result was parenthesis validity: **47.4%**, compared with diffusion's
-**21.1%**. Both achieved only about **28–29%** on context-dependent QA. Retain
-the three individual seed points; these are runs on the same data split, not
-independent datasets or a confidence interval over tasks.
+The table printed above is your result. In our run, diffusion got exact addition right **68.5%** of the time,
+averaged over the three seeds (84%, 56% and 66%), against **1.8%** with shuffled supervision. Autoregressive
+got **13.8%**. Parentheses went the other way: autoregressive produced valid completions **47.4%** of the time,
+against diffusion's **17.4%**. On context-dependent QA the two were close (**26.0%** and **29.2%**), and both
+shuffled controls stayed near 11%.
+
+The second table gives a 95% bootstrap interval for each mean: resample the 384 final examples (3 seeds × 128) with
+replacement 2,000 times and take the middle 95% of the resampled means. Diffusion's addition interval (64–73%) and
+autoregressive's parentheses interval (42–52%) sit far from everything else, while on QA the two intervals overlap
+(22–31% against 25–34%): that one is a tie.
+
+Those intervals only measure the luck of *which examples* were in the test set. They don't measure the luck of
+training: addition ranges from 56% to 84% across the three seeds, a wider spread than the interval. Keep the three
+individual seed points; these are runs on the same data split, not independent datasets.
+
+<details><summary>Go deeper</summary>
+
+[0.7 Foundations Toolkit, Part
+5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds
+the bootstrap step by step.
+</details>
 
 More denoising steps did not reliably improve addition. Block generation also
 spends a different number of full-sequence calls: width four with four steps
@@ -4040,8 +4436,8 @@ if MAIN:
             for row in [r for r in final_rows if r["task"]==task][:8]]
         timing_context,timing_conditioning,timing_valid,timing_eligible = model_inputs_from_context(timing_rows,device)
         text_timings = []
-        for seed in protocol["seeds"]:
-            for label in protocol["modes"]:
+        for seed in study["seeds"]:
+            for label in study["modes"]:
                 kind = label.removesuffix("-shuffled")
                 model = load_own_text_weights(seed,label,"selected")
                 configs = [c for c in (diffusion_configs if kind=="diffusion" else ar_configs)
@@ -4151,14 +4547,300 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-## Try It Yourself — continue the same real prefix
+# 🎯 Held-out Quiz
+'''
 
-Choose another development story index and temperature. Both methods receive
-the same tokenized prefix and generate actual tokens from fixed weights.
-Display the shuffled models too: they have seen the same target-story marginal,
-so plausible words alone do not prove context use. Compare the first new phrase,
-repetition, subject consistency and malformed tokens. Keep the reference as one
-observed continuation, not a definition of every acceptable story.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've built a diffusion sampler, found when a tiny denoiser decides its tokens, and trained diffusion and
+autoregressive models against shuffled controls. We ran five more experiments, each changing one thing, and we haven't
+shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
+if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
+failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
+off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking
+gives one point for every pair of runs you put in the right order; write `=` when you think two runs land within 0.03
+of each other. A one-word question is right or wrong. The score is for you: it isn't saved or sent anywhere. Expect to
+get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+Questions 3 and 4 use the Part 3 models, so they need the GPU run; on a CPU, answer them anyway and skip their reveals.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. One prefix through the copy model &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Your copy model reconstructed every held-out sequence with confidence remasking.
+
+**This question changes.** You give it the prefix `(0, 9)`.
+
+```diff
+- conditional_diffusion_sample(main_model, heldout_tokens, schedule)
++ conditional_diffusion_sample(main_model, t.tensor([[0, 9, 0, 0, 9, 9]]), schedule)
+```
+
+Is the output exactly `[0, 9, 0, 0, 9, 9]`? Answer `yes` or `no`.
+
+## Q2. Fewer reverse steps &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The copy model was trained and sampled with 6 reverse steps.
+
+**This question changes.** You sample the same trained model with only 3 reverse steps (a 3-step schedule with the
+same end points), on the 20 held-out prefixes.
+
+```diff
+- schedule = linear_mask_schedule(6, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
++ schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
+```
+
+The exact-match rate is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 0.8 | 0.8 to 0.95 | 0.95 to 1 (not all) | all 20 (1.00) |
+
+## Q3. Block width at 8 steps per block &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Your temperature and block panel used confidence decoding with 4 steps per block, at block widths 4 and 8.
+
+**This question changes.** You give every block 8 steps instead, and compare widths 4 (A), 8 (B) and 24, the whole
+answer window at once (C). The number is diffusion's exact addition accuracy on the 128 final questions, averaged over
+seeds 0, 1 and 2 (selected checkpoints, greedy).
+
+```diff
+- generate_text_examples(model, final_rows, tokenizer, kind="diffusion", sampler="confidence", steps=4, block_size=width, ...)
++ generate_text_examples(model, arithmetic_rows, tokenizer, kind="diffusion", sampler="confidence", steps=8, block_size=width, ...)
+#   A: width 4   B: width 8   C: width 24 (block_size=None)
+```
+
+**Rank A, B and C** by accuracy, lowest first, for example `A < B = C`.
+
+## Q4. Sums the model never saw &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Every training sum had two operands below 50, so every answer was at most 98.
+
+**This question changes.** You ask the diffusion models 128 new questions whose operands are both between 50 and 99, so every answer has three digits.
+
+```diff
+- final_rows  # "add 17 + 24 =" with operands 0 to 49
++ quiz_sums   # "add 73 + 58 =" with operands 50 to 99
+```
+
+Diffusion's exact accuracy, averaged over seeds 0, 1 and 2, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 2% | 2% to 10% | 10% to 30% | 30% to 60% | 60% or more |
+
+## Q5. The copier under uniform remasking &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** With confidence remasking, the hand-built copier decided position 5 at reverse step 0, the last
+step, because it was the least confident position.
+
+**This question changes.** You rerun the patching study on the copier with **uniform** remasking: the slots to remask
+are chosen at random, the same number at each step.
+
+```diff
+- patching_study(copier, heldout_tokens, run_b, schedule)
++ patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=0)
+```
+
+The mean decision step of position 5, over the 20 held-out pairs, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 0.9 | 0.9 to 2 | 2 to 3 | 3 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "yes" or "no"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",  # "a" to "e"
+    "Q5": "",  # "a" to "e"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1": Word("yes", points=2, choices=("yes", "no")),
+        "Q2": Interval("e", points=3),
+        "Q3": Ranking("A = B = C"),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: one prefix through the copy model</summary>
+
+| prefix | output |
+| --- | --- |
+| (0, 9) | `[0, 9, 0, 0, 9, 9]` |
+
+**Answer: yes.** The model copies it exactly.
+
+**The mental model.** Your copy model reconstructed every held-out sequence (exact match 1.00 against 0.00 for the
+shuffled-label control), and `(0, 9)` is one of the 80 training prefixes. A copy rule learned well enough to
+generalize to unseen prefixes has no reason to fail on a seen one.
+
+If you chose no, you may have expected the last suffix positions, which are revealed last, to go wrong; but the
+patching study showed the model reads the prefix again at every step.
+</details>
+
+<details>
+<summary>Reveal - Q2: fewer reverse steps</summary>
+
+| reverse steps | exact match on the 20 held-out prefixes |
+| --- | --- |
+| 6 (your run) | 1.00 |
+| 3 | 1.00 |
+| 1 | 1.00 |
+
+**Answer: e.** With 3 steps every held-out sequence is still exact, and even with a single step, which predicts all
+four suffix tokens at once from a fully masked suffix. A second copy model (seed 3, in the next cell) does the same.
+
+**The mental model.** The patching study: this model decides every token at the last step, from the prefix, and
+ignores its own earlier guesses. So the earlier steps do no work, and removing them costs nothing. Because the four
+suffix tokens are independent given the prefix, predicting them all at once is exact.
+
+If you chose a lower interval, you were thinking of the reveal order as a sequence of decisions that builds on itself.
+That is true for the hand-built copier, not for this model.
+</details>
+
+<details>
+<summary>Reveal - Q3: block width at 8 steps per block</summary>
+
+| run | addition accuracy, seeds 0, 1, 2 | mean |
+| --- | --- | --- |
+| A: width 4 | 85.9%, 57.0%, 64.8% | 69.3% |
+| B: width 8 | 85.2%, 57.8%, 65.6% | 69.5% |
+| C: width 24 | 78.9%, 57.0%, 68.0% | 68.0% |
+
+**Answer: `A = B = C`.** All three means are within 1.5 points of each other, inside the tolerance of 0.03.
+
+**The mental model.** The signature table: with 16 steps over the whole window, diffusion scored 68.5% on addition. An
+answer is at most four tokens (three digits and EOS), at the start of the window, so with 8 steps per block it gets
+enough passes whichever block it falls in. Notice that the seeds differ by far more (57% to 86%) than the widths do:
+the training seed matters more than the sampler here.
+
+If you put C below A and B, you expected that revealing the whole window at once is worse; with 4 steps per block it
+can be, but 8 passes are enough for a short answer.
+</details>
+
+<details>
+<summary>Reveal - Q4: sums the model never saw</summary>
+
+| run | exact accuracy, seeds 0, 1, 2 | mean |
+| --- | --- | --- |
+| operands 0 to 49 (final rows) | 84%, 56%, 66% | 68.5% |
+| operands 50 to 99 (this question) | 0.0%, 0.0%, 0.0% | 0.0% |
+
+Seed 0's first answers: `add 76 + 76 =` → `83`, `add 62 + 67 =` → `59`, `add 82 + 67 =` → `99`.
+
+**Answer: a.** Not one of the 384 answers is right, and every one is a two-digit number.
+
+**The mental model.** Every training answer had at most two digits, so a three-digit answer is a token sequence the
+model has never produced. Whatever it learned about addition is tied to the range it saw: the shuffled control told
+you the model uses the question, not that it learned the algorithm.
+
+If you chose b or higher, you credited the model with carrying. Nothing in the lesson tested that.
+</details>
+
+<details>
+<summary>Reveal - Q5: the copier under uniform remasking</summary>
+
+| model | mean decision step of position 5, seeds 0, 1, 2 |
+| --- | --- |
+| hand-built copier, confidence remasking (your run) | 0.00 |
+| hand-built copier, uniform remasking | 1.45, 1.10, 1.00 |
+| your trained model, uniform remasking | 0.00 |
+
+**Answer: c** (seed 0: 1.45).
+
+**The mental model.** The copier keeps whatever stays visible, so its decision step is the step from which a token
+stays revealed. Under confidence remasking, position 5 was always the least confident, so it waited for the last step.
+Under uniform remasking every slot has the same chance, and position 5 is no longer last in line. But uniform
+remasking can also re-mask a token that is already showing, and then the copier re-derives it from the prefix. So a
+token is decided only from its *last* reveal, which pulls the mean down to about 1, well below the middle of the
+schedule. Your trained model stays at 0, as it did with confidence remasking.
+
+If you chose d or e, you forgot that uniform remasking can hide a token again. If you chose a, you carried over the
+confidence order, which uniform remasking ignores.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this quiz tested
+
+- **The trained copy model decides from the prefix, at the last step** (Q2, Q5): it needs no early commitments, so even
+  one reverse step reconstructs every held-out sequence, and under uniform remasking it still decides only at step 0.
+- **A model that trusts its revealed tokens is decided by its schedule** (Q5): the hand-built copier's decision step for
+  position 5 follows the random reveal order, not a fixed rank.
+- **What diffusion learned about addition is narrow** (Q3, Q4): how the answer window is revealed matters for addition,
+  and sums outside the training range are another task altogether.
+
+## Try it yourself - reproduce one result
+
+Train a fresh copy model with another seed and check Q2's answer for it: does it also reconstruct every held-out sequence from a single reverse step?
 '''
 
 # ! CELL TYPE: code
@@ -4166,51 +4848,143 @@ observed continuation, not a definition of every acceptable story.
 # ! TAGS: []
 
 if MAIN:
-    if RUN_TEXT_STUDY:
-        play_story_index = 0
-        play_story_temperature = .8
-        story_play_input = [[r for r in development_rows if r["task"]=="story"][play_story_index]]
-        story_play_rows = []
-        for label in protocol["modes"]:
-            kind = label.removesuffix("-shuffled")
-            model = load_own_text_weights(0,label,"selected")
-            result = generate_text_examples(model,story_play_input,tokenizer,kind=kind,seed=19,sampler="ancestral",steps=16,
-                temperatures=(play_story_temperature,play_story_temperature),trace_ids=[story_play_input[0]["id"]])
-            play_results.append({"play":"story continuation","label":label,"result":result})
-            story_play_rows.append({"model":label,"generated continuation":result["rows"][0]["text"]})
-            del model
-        print("Shared prefix:",story_play_input[0]["prompt"])
-        print("One source continuation:",story_play_input[0]["reference_continuation"])
-        display(pd.DataFrame(story_play_rows))
-        # Archive supporting evidence after the actual figures and all play cells.
-        completed_text_study = {"protocol":protocol,"protocol_sha256":protocol_sha256,
-            "selection_sha256":selection_sha256,"selection":selected_checkpoints,"data_provenance":data_provenance,
-            "fits":text_fits,"results":text_results,"timings":text_timings,"plays":play_results,
-            "final_ids":[r["id"] for r in final_rows],"peak_vram_gb":t.cuda.max_memory_allocated()/1024**3,
-            "model_device":t.cuda.get_device_name(0),"own_answer_training":True,"final_used_for_selection":False}
-        (output_dir / "completed_text_study.json.gz").write_bytes(gzip.compress(json.dumps(completed_text_study).encode(),mtime=0))
+    if RUN_COPY_WARMUP:
+        t.manual_seed(3)
+        seed3_model = TinyConditionalDiffusionLM().to(device)
+        train_tiny_diffusion_model(seed3_model, train_tokens, schedule, seed=3)
+        with t.inference_mode():
+            for steps in (6, 3, 1):
+                one_schedule = linear_mask_schedule(steps, mask_token_id=10, min_mask_prob=0.25 if steps > 1 else 1.0)
+                sampled, *_ = conditional_diffusion_sample(seed3_model, heldout_tokens, one_schedule)
+                print(f"seed 3, {steps} reverse steps: exact match {sampled.eq(heldout_tokens).all(1).float().mean().item():.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Real-model and paper connection
+## The runs behind this quiz
 
-[The MDLM paper](https://arxiv.org/abs/2406.07524v2) and its
-[authors’ implementation](https://github.com/kuleshov-group/mdlm) motivate the
-absorbing process, exclusion of MASK from clean predictions and copying of
-visible tokens. The source comparison uses commit
-`c112c526d193436838c98d81455ee51f90309470`. Our exact finite-T objective is derived
-and independently checked above; it is not mislabeled as their continuous-time
-loss or a reproduction of their language-model quality.
+Every number in the reveals above comes from the next cell. It runs the extra quiz experiments (about two minutes on a
+GPU). You don't need to run it. It's here so that you can check any answer, and so that the quiz can never drift from
+the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+'''
 
-The real-text source is [TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories),
-revision `f54c09fd23315a6f9c86f9dc80f725de7d8f9c64`. The data recipe records both
-parquet hashes, training-only tokenizer inputs, all chosen IDs and rejected
-duplicate tokenized contexts. The first train shard supplies training text;
-disjoint validation rows supply development and final text. Short generated
-continuations and reference edit distances measure a bounded student experiment.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def letter(value: float, edges: list[float]) -> str:
+    """Which of five intervals a-e a value falls in, for four ascending edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES_Q2 = [0.5, 0.8, 0.95, 0.999]
+EDGES_Q4 = [0.02, 0.10, 0.30, 0.60]
+EDGES_Q5 = [0.5, 0.9, 2.0, 3.0]
+
+if MAIN:
+    if RUN_COPY_WARMUP:
+        with t.inference_mode():
+            q1_target = t.tensor([[0, 9, 0, 0, 9, 9]], device=device)
+            q1_output, *_ = conditional_diffusion_sample(main_model, q1_target, schedule)
+            q1 = "yes" if bool(q1_output.eq(q1_target).all()) else "no"
+            schedule_3 = linear_mask_schedule(3, mask_token_id=10, min_mask_prob=0.25, max_mask_prob=1.0)
+            q2_output, *_ = conditional_diffusion_sample(main_model, heldout_tokens, schedule_3)
+            q2 = q2_output.eq(heldout_tokens).all(1).float().mean().item()
+            q2_one_step, *_ = conditional_diffusion_sample(
+                main_model, heldout_tokens, linear_mask_schedule(1, mask_token_id=10, min_mask_prob=1.0)
+            )
+        q5_runs = [
+            patching_study(copier, heldout_tokens, run_b, schedule, remask="uniform", seed=seed)["decision_step"][:, 3]
+            .float().mean().item()
+            for seed in (0, 1, 2)
+        ]
+        q5 = q5_runs[0]
+        q5_trained = patching_study(main_model, heldout_tokens, run_b, schedule, remask="uniform", seed=0)
+        print(f"Q1: output for prefix (0, 9): {q1_output[0].tolist()} -> {q1}")
+        print(f"Q2: exact match with 3 reverse steps: {q2:.2f}  (with 1 step: "
+              f"{q2_one_step.eq(heldout_tokens).all(1).float().mean().item():.2f})")
+        print(f"Q5: copier, uniform remasking, position 5, mean decision step, seeds 0, 1, 2: "
+              f"{[round(x, 2) for x in q5_runs]}")
+        print(f"    your trained model, uniform remasking, mean decision step by position: "
+              f"{q5_trained['decision_step'].float().mean(0).tolist()}")
+        assert q1 == quiz.questions["Q1"].key, "Q1 key has drifted"
+        assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
+        assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+
+    if RUN_TEXT_STUDY:
+        arithmetic_rows = [r for r in final_rows if r["task"] == "arithmetic"]
+        quiz_pairs = random.Random(7).sample([(a, b) for a in range(50, 100) for b in range(50, 100)], 128)
+        quiz_sums = text_data.encode_examples({"quiz": [
+            {"id": f"quiz-sum-{i}", "split": "quiz", "task": "arithmetic", "prompt": f"add {a} + {b} =",
+             "answer": str(a + b), "operands": [a, b]} for i, (a, b) in enumerate(quiz_pairs)
+        ]}, {"quiz": []}, tokenizer)["quiz"]
+        q3_runs = {label: [] for label in "ABC"}
+        q4_runs = []
+        for seed in study["seeds"]:
+            model = load_own_text_weights(seed, "diffusion", "selected")
+            for label, width in zip("ABC", (4, 8, None)):
+                result = generate_text_examples(model, arithmetic_rows, tokenizer, kind="diffusion", seed=1000,
+                    sampler="confidence", steps=8, temperatures=(0., 0.), block_size=width, batch_size=32)
+                q3_runs[label].append(text_plotting.metric(result, "arithmetic"))
+            result = generate_text_examples(model, quiz_sums, tokenizer, kind="diffusion", seed=1000,
+                sampler="ancestral", steps=16, temperatures=(0., 0.), batch_size=32)
+            q4_runs.append(text_plotting.metric(result, "arithmetic"))
+            if seed == 0:
+                q4_examples = [(quiz_sums[i]["prompt"], row["text"]) for i, row in enumerate(result["rows"][:5])]
+            del model
+        q3 = {label: statistics.mean(values) for label, values in q3_runs.items()}
+        q4 = statistics.mean(q4_runs)
+        for label, width in zip("ABC", ("4", "8", "24")):
+            print(f"Q3 {label}: width {width:>2}, 8 steps per block, seeds 0, 1, 2: "
+                  f"{[f'{x:.1%}' for x in q3_runs[label]]}  mean {q3[label]:.1%}")
+        print(f"Q4: operands 50 to 99, seeds 0, 1, 2: {[f'{x:.1%}' for x in q4_runs]}  mean {q4:.1%}")
+        for prompt, text in q4_examples:
+            print(f"    {prompt} -> {text!r}")
+        ranking = Ranking.from_values(q3, eps=0.03)
+        print("Q3 ranking from these runs:", ranking.key_text)
+        assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
+        assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    print("The written key matches these runs.")
+
+if MAIN:
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+    bars = {}
+    if RUN_COPY_WARMUP:
+        bars["Q2\n3 steps"] = q2
+    if RUN_TEXT_STUDY:
+        bars.update({"Q3 A\nwidth 4": q3["A"], "Q3 B\nwidth 8": q3["B"], "Q3 C\nwidth 24": q3["C"], "Q4\n3-digit sums": q4})
+    axes[0].bar(list(bars), list(bars.values()), color="#2a6f97")
+    axes[0].set(title="Accuracy in the quiz runs", ylabel="exact-match accuracy", ylim=(0, 1.05))
+    if RUN_COPY_WARMUP:
+        axes[1].bar([f"copier\nseed {s}" for s in (0, 1, 2)], q5_runs, color="#55a868", label="hand-built copier")
+        axes[1].bar(["trained\nseed 0"], [q5_trained["decision_step"][:, 3].float().mean().item()], color="#c44e52",
+                    label="your trained model")
+        axes[1].legend(frameon=False)
+    axes[1].set(title="Q5: position 5 under uniform remasking", ylabel="mean decision step (reverse step)", ylim=(0, 5))
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/diffusion_quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I read this figure?</summary>
+
+The left panel puts every accuracy from the quiz on one axis: the copy model loses nothing with 3 steps (Q2), the
+three block widths land within 1.5 points of each other (Q3), and the out-of-range sums sit at zero (Q4, an empty
+bar). The right panel is Q5: the copier's decision step for position 5 under uniform remasking, for three generator
+seeds, next to your trained model, which stays at 0 (an empty bar) because it decides everything at the last step.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -4226,11 +5000,32 @@ r'''
 # ! TAGS: []
 
 r'''
-## Real-model connection: DiffusionGemma NVFP4
+## A real diffusion language model
 
-This final cell displays the committed, real local generation artifact for the pinned NVIDIA NVFP4 checkpoint. It proves one released-checkpoint prompt generated on the RTX 5090 Laptop GPU. It does not prove denoising-step activation access, diffusion patching, quality parity, throughput, or BF16 loading on 24 GB.
+The models in this lesson are far too small to write fluent text. [MDLM](https://arxiv.org/abs/2406.07524) trains the
+same absorbing-mask objective at scale, and its authors released `kuleshov-group/mdlm-owt`, a 130M-parameter masked
+diffusion LM trained on OpenWebText, with code at
+[github.com/kuleshov-group/mdlm](https://github.com/kuleshov-group/mdlm). Their sampler is the ancestral sampler you
+built in Part 2, with one difference worth noticing after Part 1: once a token is revealed it is carried over and
+never re-predicted, so there a token *is* decided when it is revealed.
 
-The isolated vLLM runtime uses its own torch/CUDA stack because the available vLLM build needs `torch 2.11.0+cu130`, not the course's `torch 2.15.0+cu134`.
+An exercise for you: load the released checkpoint (it needs `trust_remote_code=True`, so read its modelling code
+first), run your confidence-remask sampler on it, and record the step at which each token is revealed. Does it commit
+content words before function words?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What 12,000 updates of a tiny model can't do: continue a story
+
+Part 3's models also trained on TinyStories continuations, and they produce words, but not stories. Choose a
+development story and a temperature. Every model gets the same tokenized prefix. The shuffled models are here too:
+they have seen the same target-story text, so plausible words alone don't prove the model used the prefix. Look at the
+first new phrase, repetition, whether the subject stays the same, and malformed tokens. The reference is one observed
+continuation, not the only acceptable one.
 '''
 
 # ! CELL TYPE: code
@@ -4238,57 +5033,62 @@ The isolated vLLM runtime uses its own torch/CUDA stack because the available vL
 # ! TAGS: []
 
 if MAIN:
-    proof = json.loads((section_dir / "artifacts" / "diffusiongemma_vllm_probe.json").read_text())
-
-if MAIN:
-    proof_table = pd.DataFrame([
-        {"field": "model revision", "value": Path(proof["model"]).name},
-        {"field": "runtime", "value": f"vLLM {proof['vllm_version']} / torch {proof['torch_version']} / CUDA {proof['torch_cuda_version']}"},
-        {"field": "GPU", "value": proof["gpu_name"]},
-        {"field": "load time", "value": f"{proof['load_seconds']:.2f} s"},
-        {"field": "generation time", "value": f"{proof['generate_seconds']:.2f} s"},
-    ])
-
-if MAIN:
-    display(proof_table)
-
-if MAIN:
-    print("Prompt:", proof["prompt"])
-
-if MAIN:
-    print("Output:", proof["output"])
-
-if MAIN:
-    assert proof["output"].strip() and proof["cuda_available"]
+    if RUN_TEXT_STUDY:
+        play_story_index = 0
+        play_story_temperature = .8
+        story_play_input = [[r for r in development_rows if r["task"]=="story"][play_story_index]]
+        story_play_rows = []
+        for label in study["modes"]:
+            kind = label.removesuffix("-shuffled")
+            model = load_own_text_weights(0,label,"selected")
+            result = generate_text_examples(model,story_play_input,tokenizer,kind=kind,seed=19,sampler="ancestral",steps=16,
+                temperatures=(play_story_temperature,play_story_temperature),trace_ids=[story_play_input[0]["id"]])
+            play_results.append({"play":"story continuation","label":label,"result":result})
+            story_play_rows.append({"model":label,"generated continuation":result["rows"][0]["text"]})
+            del model
+        print("Shared prefix:",story_play_input[0]["prompt"])
+        print("One source continuation:",story_play_input[0]["reference_continuation"])
+        display(pd.DataFrame(story_play_rows))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Limitations and further experiments
+## Further reading
 
-The controlled string grammar, arithmetic range, QA templates, tokenizer and
-24-token continuation budget delimit what this study can show. The parenthesis
-generator is not uniform over Catalan strings. Real stories can share semantic
-themes despite exact normalized-text/context deduplication. Three initialization
-seeds on one split are not three independent datasets.
+- [Sahoo et al. 2024, *Simple and Effective Masked Diffusion Language Models* (MDLM)](https://arxiv.org/abs/2406.07524)
+  and its [implementation](https://github.com/kuleshov-group/mdlm): the absorbing process, never predicting MASK as a
+  clean token, and carrying revealed tokens over. Our objective is the finite-step version you derived in Part 2, not
+  their continuous-time loss, and our models don't come close to their text quality.
+- [Austin et al. 2021, *Structured Denoising Diffusion Models in Discrete State-Spaces*
+  (D3PM)](https://arxiv.org/abs/2107.03006): where absorbing-state diffusion comes from.
+- [Eldan and Li 2023, *TinyStories*](https://arxiv.org/abs/2305.07759): the story dataset of Part 3.
+'''
 
-Task-matched shuffled supervision preserves answer marginals and can learn
-unconditional language structure. It should fail input-dependent arithmetic or
-QA, not necessarily every loss or fluency statistic. Keep unexpectedly strong
-controls. Greedy decoding, confidence reveal and block generation can change
-quality and computational work in different directions.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The pinned DiffusionGemma NVFP4 artifact proves one actual local generation.
-Its isolated vLLM runtime still lacks the denoising-step hidden-state access
-needed for the selected activation-capture and patching exercises. Those remain
-unfinished; this notebook does not substitute a loading proof for them.
+r'''
+## What this lesson doesn't show
 
-After reproducing the fixed study, propose one development-only ablation:
-explicit time embeddings, a longer answer window, changed training task weights,
-or a new checkpoint objective. State a prediction and a failure criterion first.
-Preserve the original run so changing several choices cannot silently improve
-the reported final result.
+- **Scale.** Every model here has fewer than a million parameters and trains for minutes. Which method wins at scale is
+  a different question, and the papers above disagree on parts of it.
+- **One split, three seeds.** The three seeds share one data split, so they measure the luck of training, not of the
+  data. Addition ranged from 56% to 84% across seeds, wider than the bootstrap interval.
+- **Narrow tasks.** The arithmetic range, the QA templates and the 24-token answer window set what the study can show.
+  The parenthesis generator is not uniform over valid strings.
+- **Shuffled supervision is a control for input use, not for everything.** It keeps each task's answer distribution, so
+  it can still learn word statistics and lower its loss; it should fail addition and QA, not every fluency measure.
+- **When tokens are decided** was measured on the copy model only. A larger model, or a sampler that carries revealed tokens over, can behave differently.
+
+## Open questions
+
+- Our trained copy model ignored its own revealed tokens. Train it with noisier visible tokens (randomly corrupt some
+  revealed tokens) and patch again: does it start deciding earlier?
+- Propose one development-only ablation for Part 3: explicit time embeddings, a longer answer window, different task
+  weights, or a new checkpoint rule. Write down a prediction and what would count as failure first, and keep the
+  original run so the comparison stays fair.
 '''
 
