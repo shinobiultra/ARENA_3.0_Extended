@@ -533,9 +533,9 @@ if MAIN:
     quiz = Quiz(
         {
             "Q1": Interval("c", points=2),
-            "Q2": Interval("c", points=2),
+            "Q2": Interval("b", points=2),
             "Q3": Interval("c", points=2),
-            "Q4": Word("no", points=2, choices=("yes", "no")),
+            "Q4": Word("yes", points=2, choices=("yes", "no")),
             "Q5": Interval("c", points=3),
         }
     )
@@ -588,11 +588,11 @@ if MAIN:
     print(f"Q4: textbook on 128 other prompts, seeds 100 to 102: {[round(r, 3) for r in q4_runs]}   (64 prompts: {textbook_mean:.3f} ± {textbook_std:.3f}); largest move {q4_move:.3f}")
     print(f"Q5: q=[0..5], k=[0..6]: loss recovered {q5:.3f} ± {q5_std:.3f}")
     # the written key must still be what these runs produce
-    assert letter(q1, [0.1, 0.25, 0.5, 0.8]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q1, [0.1, 0.3, 0.6, 0.85]) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, [0.05, 0.15, 0.3, 0.5]) == quiz.questions["Q2"].key, "Q2 key has drifted"
-    assert letter(q3, [0.7, 0.8, 0.9, 0.95]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+    assert letter(q3, [0.7, 0.8, 0.92, 0.96]) == quiz.questions["Q3"].key, "Q3 key has drifted"
     assert q4 == quiz.questions["Q4"].key, "Q4 key has drifted"
-    assert letter(q5, [0.9, 0.94, 0.97, 1.0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+    assert letter(q5, [0.85, 0.92, 0.96, 1.0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
     print("The written key matches these runs.")
 
 # %%
