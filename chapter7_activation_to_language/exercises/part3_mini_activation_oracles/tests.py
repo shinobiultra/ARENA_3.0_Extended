@@ -5,7 +5,7 @@ from typing import Callable
 
 import torch as t
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer
+from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
 def _reference_hook_name(model: HookedTransformer, layer: int) -> str:
@@ -316,3 +316,97 @@ def test_patched_final_vectors(patched_final_vectors: Callable, resid_hook_name:
         _, again = model.run_with_cache(clean, names_filter=name)
         t.testing.assert_close(again[name], clean_cache[name], msg="patched_final_vectors left a hook attached")
     print("All tests in `test_patched_final_vectors` passed!")
+
+
+_FAKE_ANSWERS = {
+    "animal": ["dog", "cat", "pig"],
+    "city": ["Paris", "Rome", "Oslo"],
+    "sentiment": ["positive", "negative"],
+    "number": ["singular", "plural"],
+}
+
+
+def _tiny_oracle(tokenizer, device, bias_words: list[str] | None = None) -> HookedTransformer:
+    """A 2-layer model with GPT-2's vocabulary and no download (d_model matches GPT-2 Small's activations)."""
+    cfg = HookedTransformerConfig(
+        n_layers=2, d_model=768, n_ctx=64, d_head=32, n_heads=2, d_mlp=64, d_vocab=len(tokenizer),
+        act_fn="gelu", normalization_type="LN", device=str(device), seed=0,
+    )
+    tiny = HookedTransformer(cfg)
+    tiny.set_tokenizer(tokenizer)
+    if bias_words:  # make these answers the only possible argmax, so accuracies are not all zero
+        with t.no_grad():
+            tiny.unembed.b_U[[tiny.to_single_token(" " + w) for w in bias_words]] += 30.0
+    return tiny
+
+
+def _fake_examples(source_example: type, n: int, seq_len: int, d_model: int, device, seed: int = 0):
+    g = random.Random(seed)
+    examples = []
+    for _ in range(n):
+        answers = {family: g.choice(options) for family, options in _FAKE_ANSWERS.items()}
+        examples.append(source_example(
+            text="", animal_word=answers["animal"], verb="", template="", tokens=[0] * seq_len,
+            available={family: 1 for family in _FAKE_ANSWERS}, **answers,
+        ))
+    gen = t.Generator().manual_seed(seed)
+    scale = (1 + 3 * t.arange(seq_len))[:, None]  # positions differ in scale, so they give different predictions
+    acts = [(t.randn(seq_len, d_model, generator=gen) * scale).to(device) for _ in range(n)]
+    return examples, acts
+
+
+def test_train_oracle(train_oracle: Callable, oracle_logits: Callable, answer_token_ids: Callable, source_example: type, tokenizer, device):
+    t.manual_seed(0)
+    oracle = _tiny_oracle(tokenizer, device)
+    examples, acts = _fake_examples(source_example, 24, 4, 768, device)
+    center = t.stack([a[-1] for a in acts]).mean(0)
+    question = "Which animal is this about?"
+    vectors = t.stack([a[-1] for a in acts])
+    targets = answer_token_ids(oracle, [ex.animal for ex in examples])
+
+    def loss_now() -> float:
+        with t.no_grad():
+            return F.cross_entropy(oracle_logits(oracle, vectors, [question] * len(examples), center), targets).item()
+
+    before = loss_now()
+    start = [p.detach().clone() for p in oracle.parameters()]
+    losses = train_oracle(oracle, examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0)
+    assert isinstance(losses, list) and len(losses) == 3, f"Expected one loss per step (3), got {losses!r}"
+    assert all(isinstance(x, float) and math.isfinite(x) for x in losses), "Each loss should be a finite Python float"
+    moved = any(not t.equal(p.detach(), q) for p, q in zip(oracle.parameters(), start))
+    assert moved, "The parameters did not change: take an optimizer step on every iteration"
+    after = loss_now()
+    assert after < before, f"Three steps should lower the loss on the fixed batch, but it went {before:.3f} -> {after:.3f}"
+    assert all(p.grad is None for p in oracle.parameters()), "Free the gradients at the end with `oracle.zero_grad(set_to_none=True)`"
+    again = _tiny_oracle(tokenizer, device)
+    t.manual_seed(0)
+    same = train_oracle(again, examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0)
+    t.manual_seed(0)
+    first = train_oracle(_tiny_oracle(tokenizer, device), examples, acts, center, n_steps=3, batch_size=16, lr=3e-3, seed=0)
+    assert same == first, "The same seed should give the same losses (use one `random.Random(seed)` for all sampling)"
+    print("All tests in `test_train_oracle` passed!")
+
+
+def test_accuracy_by_position(accuracy_by_position: Callable, oracle_logits: Callable, answer_token_ids: Callable, source_example: type, tokenizer, device):
+    t.manual_seed(0)
+    oracle = _tiny_oracle(tokenizer, device, bias_words=["dog", "cat", "pig", "positive", "negative"])
+    seq_len = 4
+    examples, acts = _fake_examples(source_example, 30, seq_len, 768, device, seed=1)
+    center = t.stack([a[-1] for a in acts]).mean(0)
+    questions = {"animal": ["Which animal is this about?", "Name the animal."], "sentiment": ["Positive or negative?"]}
+    result = accuracy_by_position(oracle, examples, acts, center, questions)
+    assert set(result) == set(questions), "Return one list per family in `questions`"
+    expected = {family: [] for family in questions}
+    with t.no_grad():
+        for pos in range(seq_len):
+            vectors = t.stack([a[pos] for a in acts])
+            for family, paraphrases in questions.items():
+                answers = answer_token_ids(oracle, [getattr(ex, family) for ex in examples])
+                hits = [oracle_logits(oracle, vectors, [q] * len(examples), center).argmax(-1) == answers for q in paraphrases]
+                expected[family].append(t.cat(hits).float().mean().item())
+    for family in questions:
+        assert len(result[family]) == seq_len, f"{family}: expected one accuracy per position ({seq_len}), got {len(result[family])}"
+        for pos, (got, want) in enumerate(zip(result[family], expected[family])):
+            assert abs(got - want) < 1e-6, f"{family}, position {pos}: expected {want:.3f}, got {got:.3f}"
+    assert len({round(x, 6) for x in expected["animal"] + expected["sentiment"]}) > 1, "fixture should vary across positions"
+    print("All tests in `test_accuracy_by_position` passed!")

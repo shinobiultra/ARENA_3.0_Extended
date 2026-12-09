@@ -59,7 +59,7 @@ def plot_condition_bars(results: dict[str, dict[str, float]], chance: dict[str, 
     n = len(conditions)
     width = 0.8 / n
     fig, ax = plt.subplots(figsize=(11, 4.2))
-    palette = ["tab:blue", "tab:purple", "#999999", "#bbbbbb", "#777777", "#555555", "#333333"]
+    palette = ["tab:blue", "tab:purple", "#999999", "#bbbbbb", "#777777", "#555555", "tab:orange", "tab:red"]
     for i, cond in enumerate(conditions):
         xs = np.arange(len(families)) + (i - (n - 1) / 2) * width
         vals = [results[cond][f] for f in families]

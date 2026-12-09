@@ -9,6 +9,7 @@ r'''
     {"title": "Building and Training an Oracle", "icon": "2-circle-fill", "subtitle": "(30%)"},
     {"title": "Evaluating the Oracle Honestly", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "Causal Checks", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -79,16 +80,20 @@ activation, or it might be guessing from the question, or it might have learned 
 - **held-out** questions, sentence templates, entities, layers and token positions;
 - and **causal interventions** on the target model, to check that the oracle's answers move when (and only when) the underlying representation moves.
 
-By the end you'll have built the whole pipeline (dataset, injection hook, training loop, evaluation suite) and produced a set of pictures: the oracle against its controls; a map of
-how its accuracy depends on the layer and the token position it reads from; a steering curve showing its sentiment answer flipping as you push the activation along a sentiment
-direction; and an activation-patching curve, read out by the oracle, showing at which layers GPT-2 moves a city's identity to the end of the sentence.
+**In this section you will:**
+
+- build a world where every activation's contents are known;
+- train a language model to answer questions about another model's activation;
+- check it against text-only, shuffled, random and untrained controls, and against a linear probe;
+- find what it can't answer, and watch it answer anyway;
+- use it to read out a steering experiment and an activation-patching experiment.
 
 Along the way you'll find that a linear probe on the same 768 numbers beats the oracle on the oracle's own training questions, that the oracle confidently answers questions it
 doesn't understand, and that its blind spots are set by its training data. Those findings are the point of the exercise: they're what you need to know before trusting a full-scale
 oracle.
 
-Section [7.1] (logit lens, tuned lens and Patchscopes) is useful background: an activation oracle is a Patchscope whose inspection model has been *trained* to answer. [1.3.4] is a
-good companion but not required.
+Section [7.1] (logit lens, tuned lens and Patchscopes) is useful background: an activation oracle is a Patchscope whose inspection model has been *trained* to answer. [1.3.4]
+uses a pretrained 8B oracle where this lesson trains its own, so the two are companions, but neither is required.
 '''
 
 # ! CELL TYPE: markdown
@@ -96,7 +101,9 @@ good companion but not required.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.2] Intro to Mech Interp.
+**Prerequisites:** [1.2] Intro to Mech Interp and [0.3] Optimization.
+
+**Setup:** SETUP_LINE
 '''
 
 # ! CELL TYPE: markdown
@@ -201,6 +208,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -401,7 +409,17 @@ that we fine-tune.)
 # ! FILTERS: []
 # ! TAGS: [main]
 
-target = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+
+
+def load_gpt2() -> HookedTransformer:
+    """GPT-2 Small at a pinned revision, so every run reads the same weights."""
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+
+
+target = load_gpt2()
 target.requires_grad_(False)
 
 print(f"{target.cfg.n_layers} layers, d_model={target.cfg.d_model}")
@@ -1572,6 +1590,26 @@ def train_oracle(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_oracle(train_oracle, oracle_logits, answer_token_ids, SourceExample, target.tokenizer, device)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Create `rng = random.Random(seed)` and the `t.optim.AdamW(oracle.parameters(), lr=lr, weight_decay=0.0)` once, before the loop. Each step is: `sample_oracle_batch(...)`, then
+`oracle_logits(oracle, vectors, questions, center)`, then `F.cross_entropy(logits, answer_token_ids(oracle, answers))`, then `optimizer.zero_grad()`, `loss.backward()`,
+`optimizer.step()`, and append `loss.item()`. The test trains a 2-layer stand-in for three steps, so it needs no download.
+</details>
+'''
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1585,7 +1623,7 @@ Now let's make the oracle: a fresh copy of GPT-2 Small, trained on final-token v
 # ! TAGS: [main]
 
 t.manual_seed(0)
-oracle = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle = load_gpt2()
 losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200)
 print(f"Final loss (mean of last 50 steps): {np.mean(losses[-50:]):.3f}")
 
@@ -1753,6 +1791,20 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Loop over families, then paraphrases, then batches of `batch_size` examples. For one batch, `oracle_logits(oracle, v, [question] * len(batch), center)` gives the logits, where
+`v` is `None` or `vectors[start : start + batch_size]`. Compare `logits.argmax(-1)` with `answer_token_ids(oracle, [getattr(ex, family) for ex in batch])`. Count correct and total over
+*all* paraphrases of the family before dividing, so every paraphrase and every example weigh the same.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Controls that should fail
 
 Here's what each control rules out:
@@ -1847,8 +1899,11 @@ For the derangement: if `perm = t.randperm(n)`, then `out[perm.roll(-1)] = vecto
 # ! TAGS: []
 
 r'''
-Now let's run everything on the 600 test sentences (with all four training paraphrases per family), and put the linear probe from section 1️⃣ on the same axes. This is the most
-important plot in the section.
+Now let's run everything on the 600 test sentences (with all four training paraphrases per family), and put the linear probe from section 1️⃣ on the same axes. We'll add the oracle's
+held-out-template and held-out-entity scores beside them, so one picture shows where it works, where it slips and where it fails. This is the most important plot in the section.
+
+**Make a prediction first:** on the oracle's own four question families, will the oracle or the linear probe score higher? Which controls will sit at chance? And on held-out entities,
+how many of the animal and city questions will the oracle get right?
 '''
 
 # ! CELL TYPE: code
@@ -1866,8 +1921,15 @@ for kind in ["text-only", "shuffled", "random"]:
         oracle, control_vectors(test_vectors, kind, center), datasets["test"], center
     )
 
+for split in ["heldout_templates", "heldout_entities"]:
+    conditions[f"oracle, {split.replace('heldout_', 'held-out ')}"] = evaluate_oracle(
+        oracle, last[split], datasets[split], center
+    )
+
 display(pd.DataFrame(conditions).T.round(3))
-utils.plot_condition_bars(conditions, CHANCE, "Oracle vs probe vs controls (test sentences, layer-6 final-token activations)")
+utils.plot_condition_bars(
+    conditions, CHANCE, "The oracle against a probe, four controls and two held-out splits (layer-6 final-token activations)"
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1891,6 +1953,8 @@ r'''
 shuffled control is the most informative. Those vectors are perfectly realistic layer-6 activations, just from the wrong sentence, and the oracle's accuracy drops to exactly what
 you'd get by guessing. So its answers follow the *content* of the vector, not the question, the base rates, or the fact that "some realistic vector" was injected. The untrained
 oracle scores 0% everywhere, below chance, because it never outputs an answer-shaped token at all.
+
+**The held-out bars (orange and red) show where it stops generalising.** HELDOUT_BARS_PROSE
 
 **The probe is better.** A linear probe on the *same* vectors gets 99.8% on animal and city, so the oracle is 15-18 points behind: for those answers, the information is linearly
 readable from the vector, but our oracle can't say it. An activation oracle is not a better probe. If you have one fixed question and labelled data, train a probe. The case for an
@@ -2170,6 +2234,25 @@ def accuracy_by_position(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_accuracy_by_position(accuracy_by_position, oracle_logits, answer_token_ids, SourceExample, target.tokenizer, device)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Loop `pos` over `range(seq_len)`. For each position, `t.stack([a[pos] for a in acts])` is a `(n, d_model)` batch of vectors, and `evaluate_oracle(oracle, vectors, examples, center,
+questions=questions)` returns one accuracy per family. Append each family's accuracy to its own list, so `results[family][pos]` is the accuracy at position `pos`.
+</details>
+'''
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -2271,7 +2354,7 @@ final `"."`?
 
 t.manual_seed(0)
 center_all = t.cat([a[1:] for a in acts["train"]]).mean(0)
-oracle_rp = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle_rp = load_gpt2()
 losses_rp = train_oracle(
     oracle_rp, datasets["train"], acts["train"], center_all, n_steps=800 if device.type != "cpu" else 200, position="random"
 )
@@ -2551,6 +2634,18 @@ if MAIN:
     tests.test_mean_difference_direction(mean_difference_direction)
     tests.test_steering_sweep(steering_sweep, oracle_logits, oracle, last["test"][:20], center)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`mean_difference_direction`: `vectors[mask].mean(0) - vectors[~mask].mean(0)`, with the mask on the vectors' device. For the sweep, get `answer_id = oracle.to_single_token(" " + answer)`
+once, then for each alpha ask `oracle_logits(oracle, vectors + alpha * direction, [question] * len(vectors), center)` and take the mean of `logits.argmax(-1) == answer_id`.
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
