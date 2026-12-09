@@ -482,11 +482,12 @@ def tool_choice_logit(model, prompt_ids: list[int], name_ids: list[list[int]]) -
     longest = max(map(len, name_ids))
     batch = t.tensor([prompt_ids + ids + [0] * (longest - len(ids)) for ids in name_ids], device=model_device)
     with t.no_grad():
-        log_probs = model(batch).logits.float().log_softmax(dim=-1)
-    start = len(prompt_ids) - 1
+        # Keep only the last `longest + 1` positions: the ones that predict name tokens. Over a 262k-token vocabulary,
+        # the full sequence's log-probs would take gigabytes.
+        log_probs = model(batch, logits_to_keep=longest + 1).logits.float().log_softmax(dim=-1)
     scores = []
     for row, ids in enumerate(name_ids):
-        positions = t.arange(start, start + len(ids), device=model_device)
+        positions = t.arange(len(ids), device=model_device)
         scores.append(log_probs[row, positions, t.tensor(ids, device=model_device)].sum())
     return t.stack(scores).cpu()
 

@@ -251,7 +251,7 @@ def mcq_last_logits(model, tokenizer, items: list[McqItem], batch_size: int = 16
             for item in items[start : start + batch_size]
         ]
         encoded = tokenizer(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
-        out.append(model(**encoded).logits[:, -1].float().cpu())
+        out.append(model(**encoded, logits_to_keep=1).logits[:, -1].float().cpu())
     return t.cat(out)
 
 

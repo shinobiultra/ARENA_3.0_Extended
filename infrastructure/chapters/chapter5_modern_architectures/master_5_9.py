@@ -91,7 +91,7 @@ fine-tune of Gemma 3 4B, MedGemma, beats its base model on 600 medical exam ques
 **Prerequisites:** [1.2] Intro to Mech Interp. [9.1] Refusal Directions and Representation Engineering is useful for
 Part 3's difference of means, but the lesson explains it where it's used.
 
-**Setup:** about 3 minutes on a CUDA GPU with 12 GB (2 min 57 s on an RTX 5090 Laptop). It downloads about 19 GB:
+**Setup:** about 2.5 minutes on a CUDA GPU with 10 GB (2 min 25 s and 9.5 GB peak on an RTX 5090 Laptop). It downloads about 19 GB:
 EmbeddingGemma (1.2 GB), FunctionGemma (0.5 GB), MedGemma 4B and Gemma 3 4B (8.6 GB each) and a slice of MedMCQA. All
 four models are gated, so accept the Gemma licences on Hugging Face and log in first. Without a GPU, Parts 1 to 3 run
 on the CPU (Part 3 slowly), and Part 4 and quiz question 5 are skipped.
@@ -1266,11 +1266,12 @@ def tool_choice_logit(model, prompt_ids: list[int], name_ids: list[list[int]]) -
     longest = max(map(len, name_ids))
     batch = t.tensor([prompt_ids + ids + [0] * (longest - len(ids)) for ids in name_ids], device=model_device)
     with t.no_grad():
-        log_probs = model(batch).logits.float().log_softmax(dim=-1)
-    start = len(prompt_ids) - 1
+        # Keep only the last `longest + 1` positions: the ones that predict name tokens. Over a 262k-token vocabulary,
+        # the full sequence's log-probs would take gigabytes.
+        log_probs = model(batch, logits_to_keep=longest + 1).logits.float().log_softmax(dim=-1)
     scores = []
     for row, ids in enumerate(name_ids):
-        positions = t.arange(start, start + len(ids), device=model_device)
+        positions = t.arange(len(ids), device=model_device)
         scores.append(log_probs[row, positions, t.tensor(ids, device=model_device)].sum())
     return t.stack(scores).cpu()
     # END SOLUTION
@@ -1292,6 +1293,9 @@ r'''
 The token at sequence position `p` is predicted by the logits at position `p - 1`. The first name token sits at
 position `len(prompt_ids)`, so read the logits from `len(prompt_ids) - 1` onward. Gather with
 `log_probs[row, positions, token_ids]`.
+
+To save memory, pass `logits_to_keep=longest + 1` to the model: it then returns logits for the last `longest + 1`
+positions only, which are exactly the ones you need (the first of them is `len(prompt_ids) - 1`).
 </details>
 '''
 
@@ -1704,8 +1708,9 @@ r'''
 ## Steer music requests toward weather
 
 `hidden_states[L]` is the output of decoder layer `L - 1`, so a direction read at layer `L` is added by a hook on
-`fg_model.model.layers[L - 1]`. We use layer 11, the later of the two layers where the probe reaches 1.00, and steer the 24
-held-out music requests (and, for the reverse push, the 24 held-out weather requests). `alpha` scales the direction:
+`fg_model.model.layers[L - 1]`. We use layer 11, the later of the two layers where the probe reaches 1.00, and steer
+the 24 held-out music requests (and, for the reverse push, the 24 held-out weather requests). `alpha` scales the
+direction:
 at `alpha = 1` you would add the whole difference between the two means; here we stay at half of that or less.
 
 **Make a prediction first:** a random direction of the same length, at `alpha = 0.5`: does it leave the music requests
