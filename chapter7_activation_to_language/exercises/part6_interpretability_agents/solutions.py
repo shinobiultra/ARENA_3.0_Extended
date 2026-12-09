@@ -322,10 +322,13 @@ if MAIN:
 
 AGENT_SYSTEM = (
     "You are an interpretability agent. You are trying to work out what a hidden unit in a neural network responds to. "
-    "You can run experiments with one tool and see the unit's response. Use the experiments to tell apart your "
-    "hypotheses: after a few results, prefer an experiment that your leading hypotheses would predict differently. "
-    "Reply with one short line starting with 'Hypotheses:' and then, on its own last line, exactly one JSON object "
-    "for the tool call and nothing after it."
+    "You run experiments with one tool and see the unit's response. Prefer an experiment that your leading hypotheses "
+    "would predict differently."
+)
+NEXT_REQUEST = (
+    "Choose the next experiment. Reply with exactly two lines and nothing else:\n"
+    "Line 1: `Hypotheses:` followed by your leading hypotheses.\n"
+    "Line 2: one JSON tool call."
 )
 
 
@@ -357,7 +360,7 @@ def build_agent_messages(brief, history):
         log = "\n".join(f"{i + 1}. {format_record(row)}" for i, row in enumerate(history))
     else:
         log = "No experiments yet."
-    user = f"{brief}\n\nExperiments so far:\n{log}\n\nChoose the next experiment."
+    user = f"{brief}\n\nExperiments so far:\n{log}\n\n{NEXT_REQUEST}"
     return [{"role": "system", "content": AGENT_SYSTEM}, {"role": "user", "content": user}]
 
 
@@ -435,7 +438,7 @@ if MAIN:
         """Ask the agent for its current explanation; anything other than exactly one candidate is an abstention."""
         messages = build_agent_messages(BRIEF_PLANTED, history)
         messages[-1]["content"] = messages[-1]["content"].replace(
-            "Choose the next experiment.", "Which candidate explanation is correct? Answer with one of: " + ", ".join(HYPOTHESES) + "."
+            NEXT_REQUEST, "Which candidate explanation is correct? Answer with one of: " + ", ".join(HYPOTHESES) + "."
         )
         reply = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [messages], max_new_tokens=12, batch_size=1)[0].lower()
         if "red-and-circle" in reply:
@@ -540,11 +543,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 quiz = Quiz(
     {
-        "Q1": Interval("@@K1@@", points=1),
-        "Q2": Interval("@@K2@@", points=2),
-        "Q3": Word("@@K3@@", points=2, choices=("yes", "no")),
-        "Q4": Interval("@@K4@@", points=3),
-        "Q5": Interval("@@K5@@", points=3),
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("b", points=2),
+        "Q3": Word("yes", points=2, choices=("yes", "no")),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("d", points=3),
     }
 )
 quiz.score(my_answers)
@@ -552,8 +555,8 @@ quiz.score(my_answers)
 # %%
 
 if MAIN:
-    EDGES_Q4 = @@E4@@
-    EDGES_Q5 = @@E5@@
+    EDGES_Q4 = [0.03, 0.08, 0.14, 0.22]
+    EDGES_Q5 = [0.03, 0.08, 0.14, 0.22]
     
     
     def interval(value: float, edges: list[float]) -> str:
@@ -608,6 +611,8 @@ if MAIN:
     assert interval(q4, EDGES_Q4) == quiz.questions["Q4"].key
     assert interval(q5, EDGES_Q5) == quiz.questions["Q5"].key
     print("The written key matches these runs.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
     
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), constrained_layout=True)
     axes[0].bar(["Q1: survivors\nafter 1 experiment", "Q2: experiments\n(5 candidates)"], [q1, q2_run["calls"]], color="#2a6f97")

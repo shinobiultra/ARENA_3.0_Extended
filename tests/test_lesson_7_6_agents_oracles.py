@@ -23,7 +23,7 @@ METHODS = (
     "confirming_probe",
 )
 # Top-level definitions the methods use
-SUPPORT = ("AGENT_SYSTEM", "format_record", "render_scene", "image_features", "hypothesis_predictions")
+SUPPORT = ("AGENT_SYSTEM", "NEXT_REQUEST", "format_record", "render_scene", "image_features", "hypothesis_predictions")
 
 
 def section_tests():

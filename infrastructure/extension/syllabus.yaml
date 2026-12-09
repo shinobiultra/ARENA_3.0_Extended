@@ -298,7 +298,7 @@ chapters:
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Build a bounded MAIA-style hypothesis/tool/probe loop on a planted visual neuron, test explanations on unqueried scenes and retain abstentions; trained local LLM/OpenMAIA execution remains pending."
+        description: "Build a bounded hypothesis/tool/probe loop on a planted visual unit, then plug in Qwen3-1.7B as the agent, score its explanations of six GPT-2 SAE latents on held-out text against one-shot and mismatched controls, and catch a confirming policy."
         sources: []
         requirements: [activation.maia, activation.openmaia]
         prerequisites: ["7.2", "6.3"]
