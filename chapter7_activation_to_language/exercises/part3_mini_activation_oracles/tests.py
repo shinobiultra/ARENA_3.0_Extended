@@ -410,3 +410,39 @@ def test_accuracy_by_position(accuracy_by_position: Callable, oracle_logits: Cal
             assert abs(got - want) < 1e-6, f"{family}, position {pos}: expected {want:.3f}, got {got:.3f}"
     assert len({round(x, 6) for x in expected["animal"] + expected["sentiment"]}) > 1, "fixture should vary across positions"
     print("All tests in `test_accuracy_by_position` passed!")
+
+
+def test_lora_oracle(lora_oracle: Callable, low_rank_update: type, tokenizer, device):
+    t.manual_seed(0)
+    oracle = _tiny_oracle(tokenizer, device)
+    tokens = oracle.to_tokens(["Name the city.", "Singular or plural?"])
+    with t.no_grad():
+        before = oracle(tokens)
+    n_params_before = sum(p.numel() for p in oracle.parameters())
+    params = lora_oracle(oracle, rank=4)
+    n_blocks = oracle.cfg.n_layers
+    assert len(params) == 2 * 6 * n_blocks, (
+        f"Expected an A and a B for each of 6 weights in each of {n_blocks} blocks ({2 * 6 * n_blocks}), got {len(params)}"
+    )
+    assert all(p.requires_grad for p in params), "The LoRA parameters should be trainable"
+    ids = {id(p) for p in params}
+    frozen = [name for name, p in oracle.named_parameters() if id(p) not in ids and p.requires_grad]
+    assert not frozen, f"Everything except the LoRA parameters should be frozen, but {frozen[:3]} is trainable"
+    ranks = {min(p.shape) for p in params}
+    assert ranks == {4}, f"Each A and B should have the requested rank (4) as one dimension, got {ranks}"
+    with t.no_grad():
+        after = oracle(tokens)
+    t.testing.assert_close(after, before, atol=1e-4, rtol=1e-4, msg="B starts at zero, so the model should be unchanged at first")
+    loss = oracle(tokens).logsumexp(-1).mean()
+    loss.backward()
+    graded = [p for p in params if p.grad is not None and p.grad.abs().sum() > 0]
+    assert graded, "Gradients should reach the LoRA parameters"
+    assert all(p.grad is None for name, p in oracle.named_parameters() if id(p) not in ids), "Frozen weights should get no gradient"
+    with t.no_grad():
+        for p in params:
+            if p.shape[0] == 4:  # the B matrices
+                p.add_(0.5)
+        changed = oracle(tokens)
+    assert not t.allclose(changed, before, atol=1e-3), "Changing B should change the model's output"
+    assert n_params_before < sum(p.numel() for p in oracle.parameters()), "Parameters should have been added"
+    print("All tests in `test_lora_oracle` passed!")

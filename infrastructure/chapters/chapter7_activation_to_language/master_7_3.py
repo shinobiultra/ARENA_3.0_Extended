@@ -206,6 +206,7 @@ import torch.nn.functional as F
 from IPython.display import display
 from jaxtyping import Float, Int
 from torch import Tensor
+from torch.nn.utils import parametrize
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -1902,8 +1903,8 @@ r'''
 Now let's run everything on the 600 test sentences (with all four training paraphrases per family), and put the linear probe from section 1️⃣ on the same axes. We'll add the oracle's
 held-out-template and held-out-entity scores beside them, so one picture shows where it works, where it slips and where it fails. This is the most important plot in the section.
 
-**Make a prediction first:** on the oracle's own four question families, will the oracle or the linear probe score higher? Which controls will sit at chance? And on held-out entities,
-how many of the animal and city questions will the oracle get right?
+**Make a prediction first:** on the oracle's own four question families, will the oracle or the linear probe score higher? Which of the controls will sit at chance, and which of the
+two held-out bars will be lower?
 '''
 
 # ! CELL TYPE: code
@@ -1976,6 +1977,9 @@ splits:
 - **held-out paraphrases**: the same test sentences, asked with the two question phrasings never used in training. (A probe has no notion of a question, so this row is "n/a" for it: you'd have to know which probe to use, which is exactly the problem an oracle is supposed to solve.)
 - **held-out templates**: training animals and cities in sentence structures never seen in training.
 - **held-out entities**: training templates, but animals and cities that never appeared in training. The probe has one output per training class, so for `animal` and `city` it scores 0% here *by construction*.
+
+**Make a prediction first:** on held-out entities, how many animal and city questions will the oracle get right, and does it say anything sensible when it can't? On held-out templates,
+which loses more, the oracle or the probe?
 '''
 
 # ! CELL TYPE: code
@@ -2344,8 +2348,8 @@ answer is determined.
 One adjustment: our centring vector $\mu$ should be the mean of the vectors the oracle is trained on, which are now drawn from every position, so we recompute it over all non-BOS
 positions of the training sentences.
 
-The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep. Before you run it, make a prediction: what will happen to accuracy at the
-final `"."`?
+The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep. **Make a prediction first:** what will happen to accuracy at the
+final `"."`, and what at the positions in between?
 '''
 
 # ! CELL TYPE: code
@@ -2825,6 +2829,8 @@ Cache the corrupted run with `names_filter=patch_name`. Then run the clean token
 r'''
 Let's build 300 clean/counterfactual pairs from the sweep sentences, each with a different (training) city, and run the experiment for every patch layer from 0 to 6. As a
 specificity control we also ask the oracle about the **animal**: patching the city token shouldn't change that answer.
+
+**Make a prediction first:** at which patch layer does the oracle stop reporting the new city? Is the drop sharp or gradual, and will the probe drop at the same layer?
 '''
 
 # ! CELL TYPE: code
@@ -3095,13 +3101,160 @@ the step budget fixed:
 - **Without centring.** How much worse is accuracy at the final token after 800 steps? How many steps does it take to catch up? (Compare with the cosine-similarity numbers from section 2️⃣.)
 - **Replacement** ($h' = v$, or $h' = \|h\|\,\hat v$). Track the residual stream norm at the placeholder through the oracle's layers during training. Do you see the norm growth that Karvonen et al. report?
 - **Injection layer.** Try injecting at layer 0 (in place of the embedding) or at layer 6 (the same layer the activation came from).
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## LoRA instead of full fine-tuning
 
-Replace full fine-tuning with LoRA adapters on the attention and MLP weights. (In TransformerLens, `torch.nn.utils.parametrize.register_parametrization` lets you add a low-rank
-update $W + AB$ to a weight like `blocks[i].attn.W_Q` without changing any model code.) A LoRA oracle can share one set of base weights with the target, which is how full-scale
-oracles are deployed. Compare accuracy, the held-out splits, and whether the oracle can still complete ordinary text. Which generalises better to held-out paraphrases?
+Full-scale oracles are not fine-tuned copies of the model: they are the target model plus a small **LoRA** adapter, and the same weights serve as the target with the adapter off.
+Here you'll build that for our oracle.
 
+<details><summary>Intuition - what does a low-rank update change?</summary>
+
+Full fine-tuning changes every entry of a weight matrix $W$. LoRA freezes $W$ and learns an update of the form $\Delta W = \tfrac{\alpha}{r} A B$, where $A$ is $d_\text{in} \times r$
+and $B$ is $r \times d_\text{out}$, so the update can only move the layer's output within an $r$-dimensional subspace. With $r = 16$ on a $768 \times 768$ matrix that is
+$2 \cdot 768 \cdot 16 = 24{,}576$ numbers instead of $589{,}824$, about 4%. $B$ starts at zero, so training starts from the original model exactly. The trap: a rank that is too
+low can't express what the task needs, and LoRA's best learning rate is usually much higher than full fine-tuning's.
+</details>
+
+<details><summary>Go deeper</summary>
+
+[15.1 LoRA and DoRA from Scratch](../../../chapter15_peft_misalignment/exercises/part1_lora_dora/15.1_LoRA_and_DoRA_from_Scratch_exercises.ipynb) builds LoRA and DoRA, injects them into
+a model and reads what the update changes.
+</details>
+
+PyTorch's `torch.nn.utils.parametrize.register_parametrization` lets you replace a weight by a function of other parameters without changing any model code. The class below is such a
+function for a low-rank update. For the attention weights, which have a head dimension, it views the weight as a `(rows, d_out)` matrix.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class LowRankUpdate(nn.Module):
+    """Parametrization W -> W + (alpha / rank) * A @ B, with B = 0 at the start."""
+
+    def __init__(self, shape: tuple[int, ...], rank: int = 16, alpha: float = 32.0):
+        super().__init__()
+        rows, cols = int(np.prod(shape[:-1])), shape[-1]
+        self.A = nn.Parameter(t.randn(rows, rank) / rows**0.5)
+        self.B = nn.Parameter(t.zeros(rank, cols))
+        self.scale = alpha / rank
+
+    def forward(self, W: Tensor) -> Tensor:
+        return W + self.scale * (self.A @ self.B).reshape(W.shape)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - a LoRA oracle
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `lora_oracle`. For every block of `model`, register a `LowRankUpdate` parametrization (with the given `rank`) on the six weights `attn.W_Q`, `attn.W_K`, `attn.W_V`,
+`attn.W_O`, `mlp.W_in` and `mlp.W_out`. Then freeze every parameter that is not part of a `LowRankUpdate`, and return the list of the trainable `A` and `B` tensors.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -> list[nn.Parameter]:
+    """Adds low-rank updates to every block's attention and MLP weights, freezes the rest, and returns the LoRA parameters."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    for block in model.blocks:
+        for module, name in [(block.attn, "W_Q"), (block.attn, "W_K"), (block.attn, "W_V"), (block.attn, "W_O"),
+                             (block.mlp, "W_in"), (block.mlp, "W_out")]:
+            shape = tuple(getattr(module, name).shape)
+            parametrize.register_parametrization(module, name, LowRankUpdate(shape, rank, alpha).to(model.cfg.device))
+    lora_params = []
+    for name, param in model.named_parameters():
+        is_lora = name.endswith(".A") or name.endswith(".B")
+        param.requires_grad_(is_lora)
+        if is_lora:
+            lora_params.append(param)
+    return lora_params
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_lora_oracle(lora_oracle, LowRankUpdate, target.tokenizer, device)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`parametrize.register_parametrization(block.attn, "W_Q", LowRankUpdate(tuple(block.attn.W_Q.shape), rank, alpha))` registers one update; do it in a loop over blocks and weights. The new
+parameters are named `...parametrizations.W_Q.0.A` and `...B`, so `name.endswith(".A") or name.endswith(".B")` finds them. Set `requires_grad_` on every parameter accordingly.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Train it with the same `train_oracle` and the same 800 steps, but with a higher learning rate (LoRA's usual range is 10 times full fine-tuning's), and compare it with the full-fine-tuned
+oracle on the test set and the two held-out splits.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+t.manual_seed(0)
+oracle_lora = load_gpt2()
+lora_params = lora_oracle(oracle_lora, rank=16)
+n_lora, n_full = sum(p.numel() for p in lora_params), sum(p.numel() for p in oracle.parameters())
+print(f"LoRA trains {n_lora:,} of {n_full:,} parameters ({n_lora / n_full:.1%})")
+losses_lora = train_oracle(
+    oracle_lora, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200, lr=1e-3
+)
+lora_rows = {}
+for name, model_ in [("full fine-tune", oracle), ("LoRA, rank 16", oracle_lora)]:
+    for split in ["test", "heldout_templates", "heldout_entities"]:
+        lora_rows[(name, split.replace("heldout_", "held-out "))] = evaluate_oracle(
+            model_, last[split], datasets[split], center
+        )
+display(pd.DataFrame(lora_rows).T.round(3))
+del oracle_lora
+t.cuda.empty_cache()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+LORA_PROSE
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Multi-token inputs
 
 Inject *every* position of the source sentence, with one placeholder per token (`" ? ? ? ? ? ? ? ? ?"`). This is the "full sequence" mode from [1.3.4]. The oracle should now be
@@ -3139,5 +3292,6 @@ Some things in our results that we haven't explained. Each is a small research p
 - [*Building Better Activation Oracles*](https://arxiv.org/abs/2606.02609) (2026). Improves oracle training with on-policy rollouts, better conversational data and more layers, and introduces an open benchmark (AObench).
 - Ghandeharioun et al. (2024), [*Patchscopes*](https://arxiv.org/abs/2401.06102), and Chen et al. (2024), [*SelfIE*](https://arxiv.org/abs/2403.10949). Using an *untrained* model to decode its own hidden states. Our untrained-oracle control is a Patchscope; [7.1] covers these in depth.
 - Hewitt & Liang (2019), [*Designing and Interpreting Probes with Control Tasks*](https://arxiv.org/abs/1909.03368), and Belinkov (2022), [*Probing Classifiers: Promises, Shortcomings, and Advances*](https://arxiv.org/abs/2102.12452). The case for controls on learned readouts, which applies with even more force to a 124M-parameter "probe" like our oracle.
+- [*WorkspaceBench*](https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/workspacebench-evaluating-interpretability-methods-for-the) (LessWrong). A 27B harness for comparing interpretability methods on a model's workspace, where some tools can score well without reading the activations at all. Read it as a caution for any oracle benchmark: ask what a text-only or tool-only baseline would score.
 - Cywiński et al. (2025), [*Eliciting Secret Knowledge from Language Models*](https://arxiv.org/abs/2510.01070). The secret-keeping model organisms used to evaluate full-scale oracles.
 '''
