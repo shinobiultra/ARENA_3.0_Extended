@@ -5,7 +5,7 @@ from typing import Callable
 
 import torch as t
 import torch.nn.functional as F
-from transformer_lens import HookedTransformer
+from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
 def _reference_hook_name(model: HookedTransformer, layer: int) -> str:
@@ -316,3 +316,75 @@ def test_patched_final_vectors(patched_final_vectors: Callable, resid_hook_name:
         _, again = model.run_with_cache(clean, names_filter=name)
         t.testing.assert_close(again[name], clean_cache[name], msg="patched_final_vectors left a hook attached")
     print("All tests in `test_patched_final_vectors` passed!")
+
+
+def _tiny_oracle(tokenizer, seed: int = 0) -> HookedTransformer:
+    """A random 2-layer, d_model = 32 model that uses GPT-2's tokenizer. Nothing is downloaded."""
+    cfg = HookedTransformerConfig(
+        n_layers=2, d_model=32, n_ctx=64, d_head=8, n_heads=4, d_vocab=50257, act_fn="gelu",
+        normalization_type="LN", device="cpu", seed=seed, default_prepend_bos=True,
+    )
+    return HookedTransformer(cfg, tokenizer=tokenizer)
+
+
+def _toy_world(d_model: int, n: int = 8, seq: int = 5):
+    """n fake examples whose activations at every position carry the sentiment along dimension 0."""
+    g = t.Generator().manual_seed(0)
+    examples, acts = [], []
+    for i in range(n):
+        sentiment = "positive" if i % 2 == 0 else "negative"
+        examples.append(SimpleNamespace(
+            tokens=list(range(seq)), available={f: 1 for f in ["animal", "city", "sentiment", "number"]},
+            animal="dog", city="Paris", sentiment=sentiment, number="singular",
+        ))
+        a = t.randn(seq, d_model, generator=g)
+        a[:, 0] += 4.0 if sentiment == "positive" else -4.0
+        acts.append(a)
+    return examples, acts
+
+
+def test_train_oracle(train_oracle: Callable, oracle_logits: Callable, answer_token_ids: Callable, tokenizer):
+    oracle = _tiny_oracle(tokenizer)
+    examples, acts = _toy_world(oracle.cfg.d_model)
+    center = t.cat(acts).mean(0)
+    vectors = t.stack([a[-1] for a in acts])
+    answers = answer_token_ids(oracle, [ex.sentiment for ex in examples])
+    question = "Is the feeling positive or negative?"
+
+    def sentiment_loss():
+        with t.no_grad():
+            return F.cross_entropy(oracle_logits(oracle, vectors, [question] * len(examples), center), answers).item()
+
+    before = sentiment_loss()
+    start = [p.detach().clone() for p in oracle.parameters()]
+    losses = train_oracle(oracle, examples, acts, center, n_steps=3, batch_size=16, lr=1e-2, seed=0)
+    assert isinstance(losses, list) and len(losses) == 3, f"Expected a list with one loss per step (3), got {losses!r}"
+    assert all(isinstance(x, float) and math.isfinite(x) for x in losses), "The losses should be finite Python floats"
+    assert any(not t.equal(p, q) for p, q in zip(oracle.parameters(), start)), "No parameter changed: did you call optimizer.step()?"
+    after = sentiment_loss()
+    assert after < before, f"Three steps should lower the sentiment loss on the training vectors: {before:.3f} -> {after:.3f}"
+    assert all(p.grad is None for p in oracle.parameters()), "Free the gradients at the end with oracle.zero_grad(set_to_none=True)"
+    print("All tests in `test_train_oracle` passed!")
+
+
+def test_accuracy_by_position(accuracy_by_position: Callable, evaluate_oracle: Callable, train_oracle: Callable, tokenizer):
+    oracle = _tiny_oracle(tokenizer)
+    examples, acts = _toy_world(oracle.cfg.d_model, n=16, seq=4)
+    # Position 0 holds pure noise; positions 1 to 3 carry the sentiment. Train a tiny oracle on all of them.
+    g = t.Generator().manual_seed(1)
+    for a in acts:
+        a[0] = t.randn(a.shape[-1], generator=g) * 4
+    center = t.cat(acts).mean(0)
+    train_oracle(oracle, examples, acts, center, n_steps=60, batch_size=32, lr=3e-3, position="random")
+    questions = {"sentiment": ["Is the feeling positive or negative?"], "animal": ["Name the animal."]}
+    out = accuracy_by_position(oracle, examples, acts, center, questions)
+    assert set(out) == set(questions), "Return one list per family in `questions`"
+    assert all(len(v) == 4 for v in out.values()), "Each list should have one accuracy per position (4)"
+    for pos in range(4):
+        expected = evaluate_oracle(oracle, t.stack([a[pos] for a in acts]), examples, center, questions=questions)
+        for family in questions:
+            assert abs(out[family][pos] - expected[family]) < 1e-6, (
+                f"{family} at position {pos}: expected {expected[family]:.3f}, got {out[family][pos]:.3f}"
+            )
+    assert len(set(out["sentiment"])) > 1, "This oracle should read some positions better than others"
+    print("All tests in `test_accuracy_by_position` passed!")
