@@ -652,9 +652,9 @@ if MAIN:
 
 # %%
 
-STEER_LAYER = 9
+STEER_LAYER = 11
 
-STEER_ALPHAS = [0.25, 0.5, 1.0, 1.5]
+STEER_ALPHAS = [0.125, 0.25, 0.5]
 
 
 def steer_tool_choice(requests: list[str], vector: t.Tensor, layer: int) -> list[str]:
@@ -671,8 +671,9 @@ def steer_tool_choice(requests: list[str], vector: t.Tensor, layer: int) -> list
     return choices
 
 
-def flip_rate(vector: t.Tensor, layer: int, requests: list[str]) -> float:
-    return sum(choice == "get_weather" for choice in steer_tool_choice(requests, vector, layer)) / len(requests)
+def flip_rate(vector: t.Tensor, layer: int, requests: list[str], target: str = "get_weather") -> float:
+    """The share of `requests` whose steered choice is `target`."""
+    return sum(choice == target for choice in steer_tool_choice(requests, vector, layer)) / len(requests)
 
 
 if MAIN:
@@ -682,21 +683,24 @@ if MAIN:
     generator = t.Generator().manual_seed(0)
     random_direction = t.randn(weather_direction.shape, generator=generator)
     random_direction = random_direction / random_direction.norm() * weather_direction.norm()
-    fit_states = t.cat([states["weather_fit"][:, STEER_LAYER], states["music_fit"][:, STEER_LAYER]])
-    relabel = t.randperm(len(fit_states), generator=generator)
-    half = len(fit_states) // 2
-    shuffled_direction = tool_steering_direction(fit_states[relabel[:half]], fit_states[relabel[half:]])
-    shuffled_direction = shuffled_direction / shuffled_direction.norm() * weather_direction.norm()
-    music_eval = steering_sets["music_eval"]
-    baseline_choices = steer_tool_choice(music_eval, t.zeros_like(weather_direction), STEER_LAYER)
-    print(f"unsteered: {sum(c == 'play_music' for c in baseline_choices)}/{len(music_eval)} pick play_music")
-    steering = {
-        f"direction, layer {STEER_LAYER}": [flip_rate(a * weather_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
-        f"random direction, layer {STEER_LAYER}": [flip_rate(a * random_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
-        "shuffled-label direction": [flip_rate(a * shuffled_direction, STEER_LAYER, music_eval) for a in STEER_ALPHAS],
-    }
-    display(pd.DataFrame(steering, index=pd.Index(STEER_ALPHAS, name="alpha")).round(3))
-    FLIP_MAIN = steering[f"direction, layer {STEER_LAYER}"][STEER_ALPHAS.index(1.0)]
+    music_eval, weather_eval = steering_sets["music_eval"], steering_sets["weather_eval"]
+    print(f"direction length {weather_direction.norm():.0f}; residual stream length at layer {STEER_LAYER}: "
+          f"{states['music_eval'][:, STEER_LAYER].norm(dim=-1).mean():.0f}")
+    print("unsteered:", {name: pd.Series(steer_tool_choice(reqs, t.zeros_like(weather_direction), STEER_LAYER)).value_counts().to_dict()
+                         for name, reqs in [("music", music_eval), ("weather", weather_eval)]})
+    steering_rows = []
+    for alpha in STEER_ALPHAS:
+        for label, vector, requests in [
+            ("+ direction, music requests", weather_direction, music_eval),
+            ("+ random, music requests", random_direction, music_eval),
+            ("- direction, weather requests", -weather_direction, weather_eval),
+            ("- random, weather requests", -random_direction, weather_eval),
+        ]:
+            counts = pd.Series(steer_tool_choice(requests, alpha * vector, STEER_LAYER)).value_counts()
+            steering_rows.append({"alpha": alpha, "condition": label, **(counts / len(requests)).to_dict()})
+    steering_table = pd.DataFrame(steering_rows).fillna(0.0).set_index(["alpha", "condition"])
+    display(steering_table.round(3))
+    FLIP_MAIN = steering_table.loc[(0.5, "+ direction, music requests"), "get_weather"]
 
     fig, (ax_probe, ax_steer) = plt.subplots(1, 2, figsize=(13, 4.5), constrained_layout=True)
     ax_probe.plot(range(len(probe_accuracy)), probe_accuracy, "o-", color="#2a6f97", label="held-out probe accuracy")
@@ -705,11 +709,19 @@ if MAIN:
     ax_probe.set(title="Where the weather-vs-music direction carries information", xlabel="layer (hidden_states index)",
                  ylabel="accuracy", ylim=(0.4, 1.05))
     ax_probe.legend(frameon=False, loc="lower right")
-    for (label, values), style in zip(steering.items(), ["o-", "s--", "^:"]):
-        ax_steer.plot(STEER_ALPHAS, values, style, label=label)
-    ax_steer.set(title="Steering 24 held-out music requests", xlabel="alpha (multiples of the mean difference)",
-                 ylabel="fraction now calling get_weather", ylim=(-0.05, 1.05))
-    ax_steer.legend(frameon=False)
+    for label, target, style in [
+        ("+ direction, music requests", "get_weather", "o-"),
+        ("+ random, music requests", "get_weather", "s--"),
+        ("- direction, weather requests", "play_music", "^-"),
+        ("- random, weather requests", "play_music", "v--"),
+    ]:
+        values = [steering_table.loc[(alpha, label)].get(target, 0.0) for alpha in STEER_ALPHAS]
+        ax_steer.plot(STEER_ALPHAS, values, style, label=f"{label} -> {target}")
+    ax_steer.set(title=f"Steering at layer {STEER_LAYER}, 24 held-out requests each",
+                 xlabel="alpha (multiples of the mean difference)", ylabel="share switched to the other tool",
+                 ylim=(-0.05, 1.05))
+    ax_steer.set_xticks(STEER_ALPHAS)
+    ax_steer.legend(frameon=False, fontsize=8)
     plt.show()
 
 # %%
@@ -926,10 +938,10 @@ from quiz import Interval, Quiz
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("a", points=3),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=4),
-        "Q5": Interval("a", points=4),
+        "Q2": Interval("d", points=3),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("b", points=4),
+        "Q5": Interval("d", points=4),
     }
 )
 if MAIN:
@@ -948,35 +960,37 @@ def answer_at_d(item: utils.McqItem) -> utils.McqItem:
 
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
 
-EDGES_Q2 = [0.5, 0.7, 0.85, 0.95]
+EDGES_Q2 = [0.5, 0.7, 0.83, 0.95]
 
 EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
 
 EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
 
-EDGES_Q5 = [-10, -3, 3, 10]
+EDGES_Q5 = [-5, 5, 10, 20]
 
 if MAIN:
     q1_predictions = route_with_abstention(toy_similarity, threshold=0.60, min_margin=0.0, no_call_id=TOY_NO_CALL)
     q1 = routing_report(q1_predictions, toy_labels, no_call_id=TOY_NO_CALL).hallucination_rate
     q2_run = route_at_dim(64)
     q2 = q2_run["router"].tool_accuracy
-    q3 = flip_rate(2.0 * weather_direction, STEER_LAYER, music_eval)
-    q3_random = flip_rate(2.0 * random_direction, STEER_LAYER, music_eval)
+    q3 = flip_rate(1.0 * weather_direction, STEER_LAYER, music_eval)
+    q3_random = pd.Series(steer_tool_choice(music_eval, 1.0 * random_direction, STEER_LAYER)).value_counts().to_dict()
+    q3_reverse = flip_rate(-1.0 * weather_direction, STEER_LAYER, weather_eval, target="play_music")
     renamed = utils.tool_declarations(names=[f"tool_{i}" for i in range(1, 7)])
     q4_choices = choose_tools([r for r, _ in tool_requests], renamed)
     q4 = sum(c == label for c, (_, label) in zip(q4_choices, tool_requests)) / len(tool_requests)
     print(f"Q1: hallucination rate with min_margin=0: {q1:.2f}")
     print(f"Q2: 64 dims: tool accuracy {q2:.3f}, abstention accuracy {q2_run['router'].abstention_accuracy:.3f} "
           f"(gates {q2_run['threshold']:.2f}, {q2_run['margin']:.3f})")
-    print(f"Q3: alpha 2: direction {q3:.3f}, random direction {q3_random:.3f}")
+    print(f"Q3: alpha 1: music -> weather {q3:.3f}; reverse push, weather -> music {q3_reverse:.3f}; "
+          f"random direction sends the music requests to {q3_random}")
     print(f"Q4: renamed tools: {q4:.3f}; choices {[c + 1 for c in q4_choices]}")
     assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
     assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
     bars = {"Q1\nno margin gate\n(hallucination)": q1, "Q2\n64 dims\n(tool accuracy)": q2,
-            "Q3\nalpha 2\n(flip rate)": q3, "Q4\nrenamed tools\n(accuracy)": q4}
+            "Q3\nalpha 1\n(music to weather)": q3, "Q4\nrenamed tools\n(accuracy)": q4}
     if RUN_SPECIALIST:
         del fg_model
         gc.collect()
