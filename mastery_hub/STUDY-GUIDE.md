@@ -165,7 +165,7 @@ Optional, in any order:
 - [[8.4] ACDC and Circuit Metrics](../chapter8_automated_circuits/instructions/pages/04_%5B8.4%5D_ACDC_and_Circuit_Metrics.md)
 - [[8.5] Causal Scrubbing](../chapter8_automated_circuits/instructions/pages/05_%5B8.5%5D_Causal_Scrubbing.md) (after [8.4] ACDC and Circuit Metrics)
 - [[8.6] Sparse Feature Circuits and SHIFT](../chapter8_automated_circuits/instructions/pages/06_%5B8.6%5D_Sparse_Feature_Circuits_and_SHIFT.md)
-- [[8.7] Circuit Tracing with Attribution Graphs](../chapter8_automated_circuits/instructions/pages/07_%5B8.7%5D_Circuit_Tracing_with_Attribution_Graphs.md) (after [6.4] Transcoders and Attribution Graphs)
+- [[8.7] Circuit Tracing with Attribution Graphs](../chapter8_automated_circuits/instructions/pages/07_%5B8.7%5D_Circuit_Tracing_with_Attribution_Graphs.md) (after [1.4.2] SAE Circuits and [6.4] Transcoders and Attribution Graphs)
 - [[8.8] Benchmarking Circuit Discovery on Compiled Transformers](../chapter8_automated_circuits/instructions/pages/08_%5B8.8%5D_Benchmarking_Circuit_Discovery_on_Compiled_Transformers.md) (after [8.3] AtP* from Scratch and [8.4] ACDC and Circuit Metrics)
 
 ### 8. Reading activations

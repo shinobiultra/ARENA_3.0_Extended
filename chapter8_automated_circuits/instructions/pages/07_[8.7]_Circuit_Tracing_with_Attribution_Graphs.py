@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Build and ablate the DAG', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Attribute and recover a path', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Intervene and compare controls', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Read and challenge the signature', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The planted graph', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'A real graph', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Do paths predict interventions?', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'
