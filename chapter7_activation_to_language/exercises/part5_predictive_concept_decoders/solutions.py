@@ -497,7 +497,15 @@ if MAIN:
 # %%
 
 if MAIN:
-    gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # pinned, so reruns see the same weights
+    gpt2 = HookedTransformer.from_pretrained(
+        "gpt2-small",
+        hf_model=AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION),
+        tokenizer=AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION),
+        device=device,
+    )
     gpt2.requires_grad_(False)
     
     READ_LAYER = 10
@@ -966,7 +974,7 @@ if MAIN:
         ("random vector", "all"),
     ]
     gpt2_mean, gpt2_scale = act_mean.to(device), act_scale.to(device)
-    faith_rows, scatter_points = {}, {}
+    faith_rows, scatter_points, signature_points = {}, {}, {}
     for group in ["she", "he", "they"]:
         j, test_auc = best_latent_auroc(gpt2_z_train.cpu(), train_groups[group], gpt2_z_test.cpu(), test_groups[group])
         active = (gpt2_z_test[:, j] > 0).nonzero().squeeze(-1)[:150]
@@ -982,6 +990,10 @@ if MAIN:
             with t.no_grad():
                 edited_pred = gpt2_pcd(edits[edit_name](gpt2_test_acts[active])).log_softmax(-1)
             faith_rows[(label, f"{edit_name} @ {positions}")] = faithfulness_summary(clean_actual, edited_actual, clean_pred, edited_pred)
+            mask_all = clean_actual[..., :-1].exp() > 0.02
+            signature_points.setdefault(f"{edit_name} @ {positions}", []).append(
+                ((edited_pred - clean_pred)[..., :-1][mask_all], (edited_actual - clean_actual)[..., :-1][mask_all])
+            )
             if (edit_name, positions) == ("effect vector", "all"):
                 mask = clean_actual[..., :-1].exp() > 0.02
                 scatter_points[label] = ((edited_pred - clean_pred)[..., :-1][mask], (edited_actual - clean_actual)[..., :-1][mask])
@@ -994,6 +1006,24 @@ if MAIN:
 
 if MAIN:
     utils.plot_faithfulness_scatter(scatter_points, "GPT-2: effect vector removed at all positions (layer 10)")
+
+# %%
+
+if MAIN:
+    planted_panel = {"PCD, effect vector": points["PCD"], "PCD, random edit": points["PCD, random edit"]}
+    random_all = tuple(t.cat(parts) for parts in zip(*signature_points["random vector @ all"]))
+    gpt2_read = {
+        "effect vector @ read": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ read"])),
+        "random vector @ all": random_all,
+    }
+    gpt2_all = {
+        "effect vector @ all": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ all"])),
+        "random vector @ all": random_all,
+    }
+    utils.plot_signature(
+        {"planted world": planted_panel, "GPT-2, edit at the read position": gpt2_read, "GPT-2, edit at every position": gpt2_all},
+        "Does removing a concept change behaviour as much as the PCD predicts?",
+    )
 
 # %%
 
@@ -1013,5 +1043,102 @@ if MAIN:
         print(f"{PROBES[q]!r}")
         print(f"  GPT-2 before: {top_answers(clean[0, q])}\n  GPT-2 after:  {top_answers(edited[0, q])}")
         print(f"  PCD before:   {top_answers(pred_clean[0, q])}\n  PCD after:    {top_answers(pred_edited[0, q])}")
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def mean_kl(p: Tensor, q: Tensor) -> float:
+        return (p.exp() * (p - q)).sum(-1).mean().item()
+    
+    
+    EDGES = {
+        "Q1": [0.01, 0.03, 0.1, 0.25],
+        "Q2": [0.1, 0.25, 0.4, 0.55],
+        "Q3": [0.06, 0.08, 0.1, 0.12],
+        "Q4": [0.02, 0.04, 0.07, 0.14],
+        "Q5": [0.02, 0.05, 0.1, 0.2],
+    }
+    q = {}
+    t.manual_seed(0)
+    pcd_k2 = PCD(D_MODEL, N_LATENTS, 2, N_QUESTIONS, N_ANSWERS).to(device)
+    train_bottleneck(pcd_k2, pcd_loss, train_acts, train_behaviour)
+    with t.no_grad():
+        q["Q1"] = pcd_loss(pcd_k2, test_acts, test_behaviour).item()
+    
+    q2_train, _, _ = sample_planted(world, 20_000, seed=1, loud_scale=(1.0, 1.5), p_concept=0.25)
+    q2_train = q2_train.to(device)
+    t.manual_seed(0)
+    sae_q2 = TopKSAE(D_MODEL, N_LATENTS, K).to(device)
+    train_bottleneck(sae_q2, sae_loss, q2_train, None, n_steps=800)
+    with t.no_grad():
+        q2_alive = (sae_q2.encode(q2_train) > 0).any(0)
+    q["Q2"] = subspace_energy(sae_q2.W_enc, world, q2_alive)[0]
+    
+    t.manual_seed(0)
+    pcd_k5 = PCD(d_gpt2, GPT2_LATENTS, 5, N_PROBES, N_GPT2_ANSWERS).to(device)
+    train_bottleneck(pcd_k5, pcd_loss, gpt2_train_acts, gpt2_train_behaviour, **train_kwargs)
+    with t.no_grad():
+        q["Q3"] = sum(per_question_kl(gpt2_test_behaviour, pcd_k5(gpt2_test_acts))) / N_PROBES
+    
+    j_she, _ = best_latent_auroc(gpt2_z_train.cpu(), train_groups["she"], gpt2_z_test.cpu(), test_groups["she"])
+    v_she = concept_vector(gpt2_train_acts, gpt2_z_train, j_she)
+    she_stories = (gpt2_z_test[:, j_she] > 0).nonzero().squeeze(-1)[:150].tolist()
+    plural_stories = (test_groups["they"] > 0).nonzero().squeeze(-1)[:150].tolist()
+    for name, stories, strength in [("Q4", she_stories, 0.5), ("Q5", plural_stories, 1.0)]:
+        prompts = [test_prompts[i] for i in stories]
+        edit = in_raw_space(lambda a, s=strength: a - s * v_she, gpt2_mean, gpt2_scale)
+        q[name] = mean_kl(behaviour_under_edit(gpt2, prompts, None), behaviour_under_edit(gpt2, prompts, edit, "all"))
+    q5_she_on = (gpt2_z_test[plural_stories, j_she] > 0).float().mean().item()
+    
+    for name, value in q.items():
+        print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+    print(f"(Q5: the she latent is on in {q5_she_on:.0%} of the plural stories)")
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.4), constrained_layout=True)
+    for ax, (name, value) in zip(axes, q.items()):
+        edges = EDGES[name]
+        ax.axvspan(0, edges[-1] * 1.4, color="white")
+        for edge in edges:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        ax.plot([value], [0.5], "o", color="#c1121f", ms=10)
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, max(edges[-1] * 1.4, value * 1.1)), yticks=[])
+    print("The written key matches these runs.")
+    plt.show()
 
 # %%

@@ -512,8 +512,8 @@ chapters:
       exercise_dir: part5_predictive_concept_decoders
       page_file: 05_[7.5]_Predictive_Concept_Decoders.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show it ignores loud-but-irrelevant features a same-size SAE latches onto, audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position.
-      streamlit_description_short: Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show it ignores loud-but-irrelevant features a same-size SAE latches onto, audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position
+      streamlit_description: Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show in a planted world that it ignores loud-but-irrelevant features a same-size SAE latches onto (on GPT-2 the gap is small), audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position.
+      streamlit_description_short: Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show in a planted world that it ignores loud-but-irrelevant features a same-size SAE latches onto (on GPT-2 the gap is small), audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position
     - id: 6_interpretability_agents
       number: '7.6'
       title: Automated Interpretability Agents

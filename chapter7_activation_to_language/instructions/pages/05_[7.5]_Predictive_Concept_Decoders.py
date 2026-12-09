@@ -16,7 +16,8 @@ metadata = [
     {'title': 'Predictive vs Reconstructive', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
     {'title': 'PCDs on GPT-2', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Causal Faithfulness', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter7_activation_to_language'
 chapter_name_long = 'Chapter 7 - Activation to Language'
