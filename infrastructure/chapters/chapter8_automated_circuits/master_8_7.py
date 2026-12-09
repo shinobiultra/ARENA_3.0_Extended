@@ -409,7 +409,8 @@ gets an exact effect of at least 1.716 (the first two edges also carry the short
 effects sum to far more than the metric, because each path is counted once per edge.
 
 IG shares each path's contribution equally among its edges: the planted path's 1.716 becomes about 0.43 on each of its
-four edges. That's why the IG scores sum to the metric exactly (IG's *completeness* property). The two methods agree on the
+four edges. That's why the IG scores sum to the metric (IG's *completeness* property: 1.990 against 1.993 here, and exactly
+in the limit of many steps). The two methods agree on the
 *ranking* of the edges here, but not on the units. An attribution graph's edge weights are in IG-like units: each is one
 edge's share, not what removing it would do.
 </details>
@@ -1609,6 +1610,10 @@ if MAIN:
         q5_ranking = Ranking.from_values(q5_values, eps=0.05)
         print("Q5: frozen attention:", {k: round(v, 3) for k, v in q5_values.items()}, "->", q5_ranking.key_text)
         print("    free attention:  ", {k: round(v, 3) for k, v in zip(q5_sets, free.tolist())})
+        gt_rep = reports["greater-than (1732 -> 17__)"]
+        all_frozen = measured_effect(gpt2, transcoders, gt_graph, list(gt_sets.values()), greater_than_metric, True)
+        print(f"    all {len(gt_sets)} supernodes: r(predicted, measured) {gt_rep['corr']:.2f} with attention recomputed, "
+              f"{pearson(gt_rep['predicted'], all_frozen.tolist()):.2f} with attention frozen")
         assert q5_ranking.key_text == quiz.questions["Q5"].key_text, "Q5 key has drifted"
         axes[1].bar(["0.8", "0.6"], [error_node_share(gt_graph, gt_keep), q3], color="#c1121f")
         axes[1].set(title="Q3: error-node share by node_frac", ylim=(0, 0.5))
