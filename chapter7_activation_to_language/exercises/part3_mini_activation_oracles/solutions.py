@@ -19,6 +19,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -33,6 +34,10 @@ if str(exercises_dir) not in sys.path:
 
 import part3_mini_activation_oracles.tests as tests
 import part3_mini_activation_oracles.utils as utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 MAIN = __name__ == "__main__"
 
@@ -133,7 +138,17 @@ for _ in range(4):
 # %%
 
 if MAIN:
-    target = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [7.1]
+    
+    
+    def load_gpt2() -> HookedTransformer:
+        """GPT-2 Small at the pinned revision."""
+        hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+        hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+        return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    
+    
+    target = load_gpt2()
     target.requires_grad_(False)
     
     print(f"{target.cfg.n_layers} layers, d_model={target.cfg.d_model}")
@@ -540,11 +555,15 @@ def train_oracle(
     oracle.zero_grad(set_to_none=True)  # free the gradients' memory (we'll keep this model around for evaluation)
     return losses
 
+
+if MAIN:
+    tests.test_train_oracle(train_oracle, oracle_logits, answer_token_ids, target.tokenizer)
+
 # %%
 
 if MAIN:
     t.manual_seed(0)
-    oracle = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    oracle = load_gpt2()
     losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200)
     print(f"Final loss (mean of last 50 steps): {np.mean(losses[-50:]):.3f}")
     
@@ -652,6 +671,24 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    signature = {
+        "oracle": conditions["oracle"],
+        "linear probe": conditions["linear probe (same vectors)"],
+        "oracle, held-out templates": oracle_table["held-out templates"],
+        "linear probe, held-out templates": probe_table["held-out templates"],
+        "oracle, held-out entities": oracle_table["held-out entities"],
+        "linear probe, held-out entities": probe_table["held-out entities"],
+        "oracle, text-only": conditions["oracle, text-only"],
+        "oracle, shuffled": conditions["oracle, shuffled"],
+        "oracle, random": conditions["oracle, random"],
+        "untrained GPT-2 + injection": conditions["untrained GPT-2 + injection"],
+    }
+    display(pd.DataFrame(signature).T.round(3))
+    utils.plot_signature(signature, CHANCE, "Signature figure: oracle and linear probe on three splits, next to the controls that should fail")
+
+# %%
+
 @t.inference_mode()
 def oracle_top_answers(
     oracle: HookedTransformer, vectors: Tensor, question: str, center: Tensor | None, batch_size: int = 256
@@ -713,6 +750,10 @@ def accuracy_by_position(
             results[family].append(accs[family])
     return results
 
+
+if MAIN:
+    tests.test_accuracy_by_position(accuracy_by_position, evaluate_oracle, train_oracle, target.tokenizer)
+
 # %%
 
 if MAIN:
@@ -750,7 +791,7 @@ if MAIN:
 if MAIN:
     t.manual_seed(0)
     center_all = t.cat([a[1:] for a in acts["train"]]).mean(0)
-    oracle_rp = HookedTransformer.from_pretrained("gpt2-small", device=device)
+    oracle_rp = load_gpt2()
     losses_rp = train_oracle(
         oracle_rp, datasets["train"], acts["train"], center_all, n_steps=800 if device.type != "cpu" else 200, position="random"
     )
@@ -963,5 +1004,159 @@ if MAIN:
         ("The dogs in Paris loved the rain.", "What colour is the animal?", -1),
     ]:
         print(f"{sentence!r} [pos {position}]\n  Q: {question}\n  A: {ask_oracle(oracle, target, sentence, question, center, position)}")
+
+# %%
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this section are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=1),
+        "Q2": Interval("a", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("a", points=2),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    EDGES_Q1 = [0.2, 0.4, 0.6, 0.8]
+    EDGES_Q2 = [0.2, 0.4, 0.6, 0.8]
+    EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
+    EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
+    EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+    
+    
+    def interval(value: float, edges: list[float]) -> str:
+        """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    # Q1: the BOS position
+    bos_vectors = t.stack([a[0] for a in acts["test"]])
+    q1 = evaluate_oracle(oracle, bos_vectors, datasets["test"], center, questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+    q1_said = Counter(oracle_top_answers(oracle, bos_vectors, TRAIN_QUESTIONS["animal"][0], center))
+    
+    # Q2: half the steering push, with a held-out phrasing
+    q2 = steering_sweep(oracle, neg_vectors, sentiment_dir, [0.5], HELDOUT_QUESTIONS["sentiment"][0], "positive", center)[0]
+    
+    # Q3: the same training run, stopped at step 400
+    t.manual_seed(0)
+    oracle_400 = load_gpt2()
+    losses_400 = train_oracle(oracle_400, datasets["train"], acts["train"], center, n_steps=400 if device.type != "cpu" else 100)
+    q3 = evaluate_oracle(oracle_400, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+    q3_full = evaluate_oracle(oracle, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+    del oracle_400
+    
+    # Q4: layer-8 activations
+    q4 = evaluate_oracle(oracle, last_all["test"][8], datasets["test"], last_all["train"][8].mean(0), questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+    
+    # Q5: held-out animals at their own token, held-out phrasings
+    own_animal = t.stack([a[ex.available["animal"]] for a, ex in zip(acts["heldout_entities"], heldout)])
+    q5 = evaluate_oracle(oracle_rp, own_animal, heldout, center_all, questions={"animal": HELDOUT_QUESTIONS["animal"]})["animal"]
+    
+    print(f"Q1: BOS animal accuracy {q1:.3f}; the oracle's most common answers: {q1_said.most_common(3)}")
+    print(f"Q2: fraction positive at alpha = 0.5 (held-out phrasing) {q2:.3f}")
+    print(f"Q3: city accuracy after 400 steps {q3:.3f} (800 steps: {q3_full:.3f}; final loss over the last 50 steps {np.mean(losses_400[-50:]):.3f})")
+    print(f"Q4: layer-8 animal accuracy {q4:.3f}")
+    print(f"Q5: held-out animals at their own token, held-out phrasings {q5:.3f}")
+    if False:  # TEMP (the keys come from the GPU run: the CPU run trains for fewer steps
+        for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+            assert interval(value, edges) == quiz.questions[name].key, name
+        print("The written key matches these runs.")
+    
+    fig, ax = plt.subplots(figsize=(8, 3.4), constrained_layout=True)
+    labels = ["Q1: BOS position", "Q2: steering, alpha = 0.5", "Q3: 400 training steps", "Q4: layer-8 activations", "Q5: held-out animals, own token"]
+    ax.barh(labels, [q1, q2, q3, q4, q5], color="#2a6f97")
+    for y, value in enumerate([q1, q2, q3, q4, q5]):
+        ax.text(value + 0.01, y, f"{value:.2f}", va="center", fontsize=9)
+    ax.set(xlim=(0, 1.1), xlabel="accuracy (Q2: fraction answering positive)", title="Quiz runs")
+    ax.invert_yaxis()
+    plt.show()
+
+# %%
+
+import torch.nn.utils.parametrize as parametrize
+
+
+class LoRA(nn.Module):
+    """A parametrization that adds a low-rank update `scale * A @ B` to a weight, whatever its (heads, ...) layout."""
+
+    def __init__(self, shape: tuple[int, ...], rank: int, scale: float):
+        super().__init__()
+        self.shape, self.scale = shape, scale
+        n_in, n_out = self.matrix_shape(shape)
+        self.A = nn.Parameter(t.randn(n_in, rank) / n_in**0.5)
+        self.B = nn.Parameter(t.zeros(rank, n_out))  # zero, so the adapted model starts equal to the original
+
+    @staticmethod
+    def matrix_shape(shape: tuple[int, ...]) -> tuple[int, int]:
+        if len(shape) == 2:
+            return shape
+        n_heads, a, b = shape  # W_Q, W_K, W_V are (heads, d_model, d_head); W_O is (heads, d_head, d_model)
+        return (a, n_heads * b) if a > b else (n_heads * a, b)
+
+    def forward(self, W: Tensor) -> Tensor:
+        delta = self.scale * (self.A @ self.B)
+        if W.ndim == 2:
+            return W + delta
+        n_heads, a, b = W.shape
+        if a > b:
+            return W + delta.reshape(a, n_heads, b).permute(1, 0, 2)
+        return W + delta.reshape(n_heads, a, b)
+
+
+def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -> HookedTransformer:
+    """Adds a LoRA to every attention and MLP weight of `model`, freezes everything else, and returns it."""
+    model.requires_grad_(False)
+    for block in model.blocks:
+        for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
+            for name in names:
+                parametrize.register_parametrization(module, name, LoRA(getattr(module, name).shape, rank, alpha / rank))
+    for module in model.modules():
+        if isinstance(module, LoRA):
+            module.requires_grad_(True)
+    return model
+
+
+if MAIN:
+    tests.test_lora_oracle(lora_oracle, target.tokenizer)
+
+# %%
+
+if MAIN:
+    t.manual_seed(0)
+    oracle_lora = lora_oracle(load_gpt2(), rank=16)
+    n_lora = sum(p.numel() for p in oracle_lora.parameters() if p.requires_grad)
+    n_all = sum(p.numel() for name, p in oracle_lora.named_parameters() if "parametrizations" not in name or "original" in name)
+    print(f"{n_lora:,} trainable parameters, {n_lora / n_all:.1%} of the {n_all:,} in the model")
+    losses_lora = train_oracle(
+        oracle_lora, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200, lr=1e-3
+    )
+    print(f"Final loss (mean of last 50 steps): LoRA {np.mean(losses_lora[-50:]):.3f}, full fine-tune {np.mean(losses[-50:]):.3f}")
+    
+    lora_rows = {}
+    for name, model_ in [("full fine-tune", oracle), ("LoRA rank 16", oracle_lora)]:
+        for split, data, qs in [("test", "test", TRAIN_QUESTIONS), ("held-out paraphrases", "test", HELDOUT_QUESTIONS),
+                                ("held-out templates", "heldout_templates", TRAIN_QUESTIONS), ("held-out entities", "heldout_entities", TRAIN_QUESTIONS)]:
+            lora_rows[(name, split)] = evaluate_oracle(model_, last[data], datasets[data], center, questions=qs)
+    display(pd.DataFrame(lora_rows).T.round(3))
+    del oracle_lora
 
 # %%

@@ -388,3 +388,36 @@ def test_accuracy_by_position(accuracy_by_position: Callable, evaluate_oracle: C
             )
     assert len(set(out["sentiment"])) > 1, "This oracle should read some positions better than others"
     print("All tests in `test_accuracy_by_position` passed!")
+
+
+def test_lora_oracle(lora_oracle: Callable, tokenizer):
+    base, adapted = _tiny_oracle(tokenizer), _tiny_oracle(tokenizer, seed=1)
+    adapted.load_state_dict(base.state_dict())
+    cfg, rank = base.cfg, 4
+    out = lora_oracle(adapted, rank=rank, alpha=8.0)
+    assert out is adapted, "lora_oracle should return the model it was given"
+    tokens = base.to_tokens(["The dogs in Paris loved the rain.", "My cow in Rome hated the snow."])
+    with t.no_grad():
+        t.testing.assert_close(adapted(tokens), base(tokens), atol=1e-5, rtol=1e-5,
+                               msg="At initialisation (B = 0) the adapted model should compute exactly what the original did")
+    trainable = [(name, p) for name, p in adapted.named_parameters() if p.requires_grad]
+    d, d_mlp = cfg.d_model, cfg.d_mlp
+    expected = cfg.n_layers * (4 * (d * rank + rank * d) + (d * rank + rank * d_mlp) + (d_mlp * rank + rank * d))
+    got = sum(p.numel() for _, p in trainable)
+    assert got == expected, (
+        f"Expected {expected} trainable parameters (A and B for the four attention weights and two MLP weights of each of "
+        f"{cfg.n_layers} blocks, with rank {rank}), got {got}"
+    )
+    assert all("parametrizations" in name for name, _ in trainable), "Only the LoRA parameters should be trainable"
+    adapters = [m for m in adapted.modules() if hasattr(m, "A") and hasattr(m, "B")]
+    assert len(adapters) == 6 * cfg.n_layers, f"Expected 6 adapters per block, found {len(adapters)}"
+    g = t.Generator().manual_seed(0)
+    with t.no_grad():
+        for m in adapters:
+            m.B.copy_(t.randn(m.B.shape, generator=g) * 0.2)
+    result = adapted(tokens)
+    assert not t.allclose(result, base(tokens), atol=1e-3), "Changing B should change the model's output"
+    result.logsumexp(-1).sum().backward()
+    assert all(m.B.grad is not None and m.A.grad is not None for m in adapters), "Gradients should reach every A and B"
+    assert all(p.grad is None for name, p in adapted.named_parameters() if "original" in name), "The original weights should be frozen"
+    print("All tests in `test_lora_oracle` passed!")

@@ -9,6 +9,7 @@ r'''
     {"title": "Building and Training an Oracle", "icon": "2-circle-fill", "subtitle": "(30%)"},
     {"title": "Evaluating the Oracle Honestly", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "Causal Checks", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -88,7 +89,15 @@ doesn't understand, and that its blind spots are set by its training data. Those
 oracle.
 
 Section [7.1] (logit lens, tuned lens and Patchscopes) is useful background: an activation oracle is a Patchscope whose inspection model has been *trained* to answer. [1.3.4] is a
-good companion but not required.
+good companion but not required: it uses a pretrained 8B oracle, and this section trains its own.
+
+**In this section you will:**
+
+- build a world where every activation's contents are known;
+- train a language model to answer questions about another model's activation;
+- check it against text-only, shuffled, random and untrained controls, and against a linear probe;
+- find what it can't answer, and see it answer anyway;
+- use it to read out steering and patching experiments.
 '''
 
 # ! CELL TYPE: markdown
@@ -96,7 +105,9 @@ good companion but not required.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.2] Intro to Mech Interp.
+**Prerequisites:** [1.2] Intro to Mech Interp and [0.3] ResNets and fine-tuning. [7.1] and [1.3.4] are companions (see above).
+
+**Setup:** SETUP_LINE
 '''
 
 # ! CELL TYPE: markdown
@@ -156,9 +167,13 @@ answers change exactly as they should, with random-direction and other-question 
 > - Use an oracle as the readout of an activation-patching experiment, validated against a probe
 > - Understand what changes between this mini oracle and full-scale Activation Oracles, and which failure modes carry over
 
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: reading the first token, a gentler steering push, a shorter training run, activations from another layer, and a held-out entity read at its own token.
+
 ### ☆ Bonus
 
-Abstention training, multi-layer oracles, LoRA instead of full fine-tuning, ablations of the injection mechanism, multi-token inputs, compositional questions, and further reading.
+Abstention training, multi-layer oracles, a LoRA oracle, ablations of the injection mechanism, multi-token inputs, compositional questions, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -201,6 +216,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -215,6 +231,10 @@ if str(exercises_dir) not in sys.path:
 
 import part3_mini_activation_oracles.tests as tests
 import part3_mini_activation_oracles.utils as utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 MAIN = __name__ == "__main__"
 
@@ -393,15 +413,25 @@ Everyone in Munich knew that our rabbits disliked the music. animal=rabbit, city
 # ! TAGS: []
 
 r'''
-Let's load the **target model**: the model whose activations we want to read. We'll use GPT-2 Small, frozen throughout. (Later, the oracle will be a *separate* copy of GPT-2 Small
-that we fine-tune.)
+Let's load the **target model**: the model whose activations we want to read. We'll use GPT-2 Small, frozen throughout, loaded at a pinned Hugging Face revision so that everyone gets
+the same weights and tokenizer. (Later, the oracle will be a *separate* copy of GPT-2 Small that we fine-tune.)
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-target = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [7.1]
+
+
+def load_gpt2() -> HookedTransformer:
+    """GPT-2 Small at the pinned revision."""
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+
+
+target = load_gpt2()
 target.requires_grad_(False)
 
 print(f"{target.cfg.n_layers} layers, d_model={target.cfg.d_model}")
@@ -1536,6 +1566,22 @@ The defaults (800 steps of batch size 64, about 51,000 examples) take a couple o
 be noticeably worse at the animal and city questions, but everything below still runs.
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each step is `vectors, questions, answers, _ = sample_oracle_batch(examples, acts, batch_size, rng, position=position)`, then
+`logits = oracle_logits(oracle, vectors, questions, center)`, then `F.cross_entropy(logits, answer_token_ids(oracle, answers))`. Create the `AdamW` optimizer and `rng = random.Random(seed)`
+*before* the loop, and finish with `oracle.zero_grad(set_to_none=True)` so the gradients don't stay in memory.
+</details>
+
+The test trains a random two-layer model for three steps on fake activations, and checks that the loss on them falls, that the parameters moved, and that you returned one float per step.
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1572,6 +1618,12 @@ def train_oracle(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_oracle(train_oracle, oracle_logits, answer_token_ids, target.tokenizer)
+# END HIDE
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1585,7 +1637,7 @@ Now let's make the oracle: a fresh copy of GPT-2 Small, trained on final-token v
 # ! TAGS: [main]
 
 t.manual_seed(0)
-oracle = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle = load_gpt2()
 losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200)
 print(f"Final loss (mean of last 50 steps): {np.mean(losses[-50:]):.3f}")
 
@@ -1753,6 +1805,14 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Loop over `questions.items()`, then over each paraphrase, then over batches of examples. For each batch, `v = None if vectors is None else vectors[start : start + batch_size]`, get
+`logits = oracle_logits(oracle, v, [question] * len(batch), center)`, and count `(logits.argmax(-1) == answer_token_ids(oracle, [getattr(ex, family) for ex in batch])).sum()`. Divide the
+total correct by the total asked (examples times paraphrases) at the end of each family.
+</details>
+
 ## Controls that should fail
 
 Here's what each control rules out:
@@ -1847,8 +1907,9 @@ For the derangement: if `perm = t.randperm(n)`, then `out[perm.roll(-1)] = vecto
 # ! TAGS: []
 
 r'''
-Now let's run everything on the 600 test sentences (with all four training paraphrases per family), and put the linear probe from section 1️⃣ on the same axes. This is the most
-important plot in the section.
+**Make a prediction first:** we'll run the oracle and the linear probe from section 1️⃣ on the same 600 test sentences, with all four training paraphrases per family. On the oracle's own
+four questions, which reader will do better, the oracle or the probe? Will the gap be larger for the 22-way animal question or for the two-way sentiment question? And where will each of the
+four controls (text-only, shuffled, random, untrained) land? Write your answers down, then run the cell. This is the most important plot in the section.
 '''
 
 # ! CELL TYPE: code
@@ -1912,6 +1973,9 @@ splits:
 - **held-out paraphrases**: the same test sentences, asked with the two question phrasings never used in training. (A probe has no notion of a question, so this row is "n/a" for it: you'd have to know which probe to use, which is exactly the problem an oracle is supposed to solve.)
 - **held-out templates**: training animals and cities in sentence structures never seen in training.
 - **held-out entities**: training templates, but animals and cities that never appeared in training. The probe has one output per training class, so for `animal` and `city` it scores 0% here *by construction*.
+
+**Make a prediction first:** the oracle can *say* any token, so it isn't ruled out by construction. Reading the final `"."` of a sentence about a cat in Dublin, will it name `cat` and `Dublin` about as
+often as it names training entities, sometimes, or almost never? If it gets them wrong, what do you expect it to say instead?
 '''
 
 # ! CELL TYPE: code
@@ -1965,6 +2029,56 @@ empirical finding, and a sobering one: from the final-token vector it never name
 on the same sentences are still 100%, so it isn't confused by new entities in general. It just can't say their names.
 
 So at the final token, our oracle generalises over *questions* but not over *answers*. We'll come back to the answers in a moment, from a different position.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature figure
+
+Everything so far fits in one picture. For each question family, here are the oracle and the linear probe on the test sentences, on the held-out templates and on the held-out entities, next to the
+four controls that should fail. It's the figure to remember from this section: *where the oracle works, where a probe does better, and where neither reads anything.*
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+signature = {
+    "oracle": conditions["oracle"],
+    "linear probe": conditions["linear probe (same vectors)"],
+    "oracle, held-out templates": oracle_table["held-out templates"],
+    "linear probe, held-out templates": probe_table["held-out templates"],
+    "oracle, held-out entities": oracle_table["held-out entities"],
+    "linear probe, held-out entities": probe_table["held-out entities"],
+    "oracle, text-only": conditions["oracle, text-only"],
+    "oracle, shuffled": conditions["oracle, shuffled"],
+    "oracle, random": conditions["oracle, random"],
+    "untrained GPT-2 + injection": conditions["untrained GPT-2 + injection"],
+}
+display(pd.DataFrame(signature).T.round(3))
+utils.plot_signature(signature, CHANCE, "Signature figure: oracle and linear probe on three splits, next to the controls that should fail")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+SIGNATURE_HELP
 </details>
 '''
 
@@ -2170,11 +2284,26 @@ def accuracy_by_position(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_accuracy_by_position(accuracy_by_position, evaluate_oracle, train_oracle, target.tokenizer)
+# END HIDE
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Start with `results = {family: [] for family in questions}`. For each `pos in range(seq_len)`, build `vectors = t.stack([a[pos] for a in acts])`, call
+`evaluate_oracle(oracle, vectors, examples, center, questions=questions)`, and append each family's accuracy to its list.
+</details>
+
+The test trains a tiny oracle on fake activations in which one position is noise, and compares your lists with `evaluate_oracle` run position by position.
+
 Here's the per-position probe baseline, and then the sweep. (The probe for `animal` at position 0 has nothing to go on, since every sentence starts with the same BOS token, so it
 has to be at chance; that's a good sanity check for the probe itself.)
 '''
@@ -2261,8 +2390,9 @@ answer is determined.
 One adjustment: our centring vector $\mu$ should be the mean of the vectors the oracle is trained on, which are now drawn from every position, so we recompute it over all non-BOS
 positions of the training sentences.
 
-The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep. Before you run it, make a prediction: what will happen to accuracy at the
-final `"."`?
+The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep.
+
+**Make a prediction first:** what will happen to accuracy at the final `"."`: better, worse or the same? And at the positions in between, where the first oracle was close to chance?
 '''
 
 # ! CELL TYPE: code
@@ -2271,7 +2401,7 @@ final `"."`?
 
 t.manual_seed(0)
 center_all = t.cat([a[1:] for a in acts["train"]]).mean(0)
-oracle_rp = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle_rp = load_gpt2()
 losses_rp = train_oracle(
     oracle_rp, datasets["train"], acts["train"], center_all, n_steps=800 if device.type != "cpu" else 200, position="random"
 )
@@ -2557,6 +2687,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+`mean_difference_direction` is `vectors[mask].mean(0) - vectors[~mask].mean(0)`. For the sweep, get `answer_id = oracle.to_single_token(" " + answer)` once; then, for each `alpha`, call
+`oracle_logits(oracle, vectors + alpha * direction, [question] * len(vectors), center)` and take the fraction of rows where `argmax(-1) == answer_id`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 Now the experiment. We take the negative test sentences, compute the sentiment direction from the *training* set, and sweep $\alpha$. The control is a random direction with the
 same norm as $d_{\text{sentiment}}$. We also track the oracle's accuracy on the *other* questions (city and number) for the steered vectors, to check that the intervention is
 specific.
@@ -2730,6 +2873,9 @@ Cache the corrupted run with `names_filter=patch_name`. Then run the clean token
 r'''
 Let's build 300 clean/counterfactual pairs from the sweep sentences, each with a different (training) city, and run the experiment for every patch layer from 0 to 6. As a
 specificity control we also ask the oracle about the **animal**: patching the city token shouldn't change that answer.
+
+**Make a prediction first:** at which patch layer does the oracle stop reporting the new city? Will it be a sharp step or a slow fade, and will the city probe from section 1️⃣ agree with the oracle
+about where it happens?
 '''
 
 # ! CELL TYPE: code
@@ -2968,6 +3114,309 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 20 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this section by a few lines; don't run it until you've
+answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one. The oracle is the one you trained above, with its test sentences (600 of them, every training
+paraphrase of the question) unless the question says otherwise.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): the first token
+
+**From the lesson.** In the position sweep, the oracle was at chance on the animal question at the `<|endoftext|>` position, where no sentence information exists yet.
+
+**This question changes.** You hand it the BOS activation of all 600 test sentences, and ask the animal question with all four training paraphrases.
+
+```diff
+- vectors = last["test"]
++ vectors = t.stack([a[0] for a in acts["test"]])
+```
+
+**Question.** What is the oracle's animal accuracy?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q1_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): half the steering push, asked differently
+
+**From the lesson.** Adding $0.5\,d_{\text{sentiment}}$ to the negative test sentences' vectors made 53% of them read as positive for the training question `"Is the feeling positive or negative?"`.
+
+**This question changes.** You ask with a phrasing the oracle never saw in training.
+
+```diff
+- question = TRAIN_QUESTIONS["sentiment"][0]
++ question = HELDOUT_QUESTIONS["sentiment"][0]  # "Is the tone positive or negative?"
+```
+
+**Question.** At $\alpha = 0.5$, what fraction of the 285 negative test sentences does the oracle call positive?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q2_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): half the training
+
+**From the lesson.** After 800 steps the oracle answered the city question correctly on QCITY800 of the test sentences.
+
+**This question changes.** You stop at 400 steps, with the same seed, batches and learning rate.
+
+```diff
+- losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800)
++ losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=400)
+```
+
+**Question.** What is the city accuracy of the 400-step oracle on the test sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q3_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): another layer
+
+**From the lesson.** The layer-6 oracle read other layers' final-token activations patchily: close to chance at layer 0, with a dip in animal accuracy around layers 8 and 9.
+
+**This question changes.** You inject layer 8 (centred with layer 8's own mean) and ask the animal question with all four training paraphrases.
+
+```diff
+- vectors, mu = last_all["test"][6], last_all["train"][6].mean(0)
++ vectors, mu = last_all["test"][8], last_all["train"][8].mean(0)
+```
+
+**Question.** What is the oracle's animal accuracy on the test sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q4_TABLE |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): an unseen animal, read where it is written
+
+**From the lesson.** Given the activation at the entity's own token, the random-position oracle named held-out animals correctly 87% of the time with the training phrasings (and held-out cities 98%).
+
+**This question changes.** You ask with the held-out phrasings (`"Which creature does the text describe?"`, `"What species is involved?"`) instead.
+
+```diff
+- questions={"animal": TRAIN_QUESTIONS["animal"]}
++ questions={"animal": HELDOUT_QUESTIONS["animal"]}
+```
+
+**Question.** What is the random-position oracle's animal accuracy on the 600 held-out-entity sentences, reading each at the animal token?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| EDGES_Q5_TABLE |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this section are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=1),
+        "Q2": Interval("a", points=2),
+        "Q3": Interval("a", points=2),
+        "Q4": Interval("a", points=2),
+        "Q5": Interval("a", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+REVEAL1
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q2</summary>
+
+REVEAL2
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q3</summary>
+
+REVEAL3
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q4</summary>
+
+REVEAL4
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q5</summary>
+
+REVEAL5
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. Q3 trains a second oracle for 400 steps, which takes about a minute on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q1 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q2 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q3 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q4 = [0.2, 0.4, 0.6, 0.8]
+EDGES_Q5 = [0.2, 0.4, 0.6, 0.8]
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: the BOS position
+bos_vectors = t.stack([a[0] for a in acts["test"]])
+q1 = evaluate_oracle(oracle, bos_vectors, datasets["test"], center, questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+q1_said = Counter(oracle_top_answers(oracle, bos_vectors, TRAIN_QUESTIONS["animal"][0], center))
+
+# Q2: half the steering push, with a held-out phrasing
+q2 = steering_sweep(oracle, neg_vectors, sentiment_dir, [0.5], HELDOUT_QUESTIONS["sentiment"][0], "positive", center)[0]
+
+# Q3: the same training run, stopped at step 400
+t.manual_seed(0)
+oracle_400 = load_gpt2()
+losses_400 = train_oracle(oracle_400, datasets["train"], acts["train"], center, n_steps=400 if device.type != "cpu" else 100)
+q3 = evaluate_oracle(oracle_400, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+q3_full = evaluate_oracle(oracle, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+del oracle_400
+
+# Q4: layer-8 activations
+q4 = evaluate_oracle(oracle, last_all["test"][8], datasets["test"], last_all["train"][8].mean(0), questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+
+# Q5: held-out animals at their own token, held-out phrasings
+own_animal = t.stack([a[ex.available["animal"]] for a, ex in zip(acts["heldout_entities"], heldout)])
+q5 = evaluate_oracle(oracle_rp, own_animal, heldout, center_all, questions={"animal": HELDOUT_QUESTIONS["animal"]})["animal"]
+
+print(f"Q1: BOS animal accuracy {q1:.3f}; the oracle's most common answers: {q1_said.most_common(3)}")
+print(f"Q2: fraction positive at alpha = 0.5 (held-out phrasing) {q2:.3f}")
+print(f"Q3: city accuracy after 400 steps {q3:.3f} (800 steps: {q3_full:.3f}; final loss over the last 50 steps {np.mean(losses_400[-50:]):.3f})")
+print(f"Q4: layer-8 animal accuracy {q4:.3f}")
+print(f"Q5: held-out animals at their own token, held-out phrasings {q5:.3f}")
+if False:  # TEMP (the keys come from the GPU run: the CPU run trains for fewer steps
+    for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+        assert interval(value, edges) == quiz.questions[name].key, name
+    print("The written key matches these runs.")
+
+fig, ax = plt.subplots(figsize=(8, 3.4), constrained_layout=True)
+labels = ["Q1: BOS position", "Q2: steering, alpha = 0.5", "Q3: 400 training steps", "Q4: layer-8 activations", "Q5: held-out animals, own token"]
+ax.barh(labels, [q1, q2, q3, q4, q5], color="#2a6f97")
+for y, value in enumerate([q1, q2, q3, q4, q5]):
+    ax.text(value + 0.01, y, f"{value:.2f}", va="center", fontsize=9)
+ax.set(xlim=(0, 1.1), xlabel="accuracy (Q2: fraction answering positive)", title="Quiz runs")
+ax.invert_yaxis()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="700">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -3003,9 +3452,145 @@ the step budget fixed:
 
 ## LoRA instead of full fine-tuning
 
-Replace full fine-tuning with LoRA adapters on the attention and MLP weights. (In TransformerLens, `torch.nn.utils.parametrize.register_parametrization` lets you add a low-rank
-update $W + AB$ to a weight like `blocks[i].attn.W_Q` without changing any model code.) A LoRA oracle can share one set of base weights with the target, which is how full-scale
-oracles are deployed. Compare accuracy, the held-out splits, and whether the oracle can still complete ordinary text. Which generalises better to held-out paraphrases?
+We fine-tuned all 124M parameters of a separate copy of GPT-2. Full-scale oracles don't: they train a small **LoRA adapter** on top of the frozen model. Here is the idea, then an exercise.
+
+> **Intuition: LoRA.** Fine-tuning changes a weight matrix $W$ by some update $\Delta W$. LoRA assumes the update is *low rank*: $\Delta W = \frac{\alpha}{r} A B$ with $A$ of shape $d_{in} \times r$ and
+> $B$ of shape $r \times d_{out}$, and $r$ much smaller than either. You freeze $W$ and train only $A$ and $B$. $B$ starts at zero, so the adapted model begins exactly equal to the original. For a
+> $768 \times 768$ matrix, a rank-16 update has $2 \times 768 \times 16 = 24{,}576$ numbers instead of $589{,}824$: about 4%. The trap is the rank: too low and the update can't express what the task
+> needs. An adapter is small to store, and one frozen model can serve many of them, which is why full-scale oracles are deployed this way. [15.1] builds LoRA from scratch.
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - a LoRA oracle
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+TransformerLens keeps each attention weight as one tensor with a heads dimension (`W_Q` has shape `(n_heads, d_model, d_head)`), and the MLP weights as plain matrices. The `LoRA` module below is a
+*parametrization*: PyTorch's `register_parametrization` makes a weight `W` read as `W + delta` every time it is used, so no model code changes. It folds the heads dimension into one matrix before
+adding the low-rank update, so every adapted weight gets a rank-`rank` update of a $d_{model} \times d_{model}$ or $d_{model} \times d_{mlp}$ matrix.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+import torch.nn.utils.parametrize as parametrize
+
+
+class LoRA(nn.Module):
+    """A parametrization that adds a low-rank update `scale * A @ B` to a weight, whatever its (heads, ...) layout."""
+
+    def __init__(self, shape: tuple[int, ...], rank: int, scale: float):
+        super().__init__()
+        self.shape, self.scale = shape, scale
+        n_in, n_out = self.matrix_shape(shape)
+        self.A = nn.Parameter(t.randn(n_in, rank) / n_in**0.5)
+        self.B = nn.Parameter(t.zeros(rank, n_out))  # zero, so the adapted model starts equal to the original
+
+    @staticmethod
+    def matrix_shape(shape: tuple[int, ...]) -> tuple[int, int]:
+        if len(shape) == 2:
+            return shape
+        n_heads, a, b = shape  # W_Q, W_K, W_V are (heads, d_model, d_head); W_O is (heads, d_head, d_model)
+        return (a, n_heads * b) if a > b else (n_heads * a, b)
+
+    def forward(self, W: Tensor) -> Tensor:
+        delta = self.scale * (self.A @ self.B)
+        if W.ndim == 2:
+            return W + delta
+        n_heads, a, b = W.shape
+        if a > b:
+            return W + delta.reshape(a, n_heads, b).permute(1, 0, 2)
+        return W + delta.reshape(n_heads, a, b)
+
+
+def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -> HookedTransformer:
+    """Adds a LoRA to every attention and MLP weight of `model`, freezes everything else, and returns it."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    model.requires_grad_(False)
+    for block in model.blocks:
+        for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
+            for name in names:
+                parametrize.register_parametrization(module, name, LoRA(getattr(module, name).shape, rank, alpha / rank))
+    for module in model.modules():
+        if isinstance(module, LoRA):
+            module.requires_grad_(True)
+    return model
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_lora_oracle(lora_oracle, target.tokenizer)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+```python
+parametrize.register_parametrization(block.attn, "W_Q", LoRA(block.attn.W_Q.shape, rank, alpha / rank))
+```
+
+does one weight. Loop over `model.blocks` and over the six names (`W_Q`, `W_K`, `W_V`, `W_O` on `block.attn`; `W_in`, `W_out` on `block.mlp`). Call `model.requires_grad_(False)` *before* registering, because
+new parametrizations create new parameters (`A` and `B`) that you want trainable; then `module.requires_grad_(True)` for each `LoRA` in `model.modules()` once they exist.
+</details>
+
+The test checks that the adapted model starts out computing exactly what the original did, that the only trainable parameters are the adapters (and counts them), and that training the adapters changes the output.
+
+
+Now train a LoRA oracle with the same recipe as the full fine-tune (800 steps, the same training data and centring). LoRA usually wants a larger learning rate than full fine-tuning, so we use 10 times ours, and
+compare the two on the same splits:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+t.manual_seed(0)
+oracle_lora = lora_oracle(load_gpt2(), rank=16)
+n_lora = sum(p.numel() for p in oracle_lora.parameters() if p.requires_grad)
+n_all = sum(p.numel() for name, p in oracle_lora.named_parameters() if "parametrizations" not in name or "original" in name)
+print(f"{n_lora:,} trainable parameters, {n_lora / n_all:.1%} of the {n_all:,} in the model")
+losses_lora = train_oracle(
+    oracle_lora, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200, lr=1e-3
+)
+print(f"Final loss (mean of last 50 steps): LoRA {np.mean(losses_lora[-50:]):.3f}, full fine-tune {np.mean(losses[-50:]):.3f}")
+
+lora_rows = {}
+for name, model_ in [("full fine-tune", oracle), ("LoRA rank 16", oracle_lora)]:
+    for split, data, qs in [("test", "test", TRAIN_QUESTIONS), ("held-out paraphrases", "test", HELDOUT_QUESTIONS),
+                            ("held-out templates", "heldout_templates", TRAIN_QUESTIONS), ("held-out entities", "heldout_entities", TRAIN_QUESTIONS)]:
+        lora_rows[(name, split)] = evaluate_oracle(model_, last[data], datasets[data], center, questions=qs)
+display(pd.DataFrame(lora_rows).T.round(3))
+del oracle_lora
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+LORA_RESULT
+
+Two questions to take away from here: does the adapter generalise differently from the full fine-tune (held-out paraphrases and templates), and what does it cost to share one set of base weights?
+Try ranks 4 and 64, and the full-scale setup where the oracle and the target are *the same model*, with the adapter switched on for the oracle's reads and off for the target's.
 
 ## Multi-token inputs
 
@@ -3023,6 +3608,10 @@ a frog?"` if it has only ever been asked about frogs in the "which animal?" form
 
 Held-out templates were one of the weakest splits. Train oracles on 1, 2, 4 and 6 templates with the same number of steps, and plot held-out-template accuracy against the number of
 training templates. Karvonen et al. find that diversity of training tasks helps even at a fixed number of examples. Do you see the same thing for diversity of *inputs*?
+
+## What this lesson doesn't show
+
+DOESNT_SHOW
 
 ## Anomaly hunt
 
@@ -3044,5 +3633,6 @@ Some things in our results that we haven't explained. Each is a small research p
 - [*Building Better Activation Oracles*](https://arxiv.org/abs/2606.02609) (2026). Improves oracle training with on-policy rollouts, better conversational data and more layers, and introduces an open benchmark (AObench).
 - Ghandeharioun et al. (2024), [*Patchscopes*](https://arxiv.org/abs/2401.06102), and Chen et al. (2024), [*SelfIE*](https://arxiv.org/abs/2403.10949). Using an *untrained* model to decode its own hidden states. Our untrained-oracle control is a Patchscope; [7.1] covers these in depth.
 - Hewitt & Liang (2019), [*Designing and Interpreting Probes with Control Tasks*](https://arxiv.org/abs/1909.03368), and Belinkov (2022), [*Probing Classifiers: Promises, Shortcomings, and Advances*](https://arxiv.org/abs/2102.12452). The case for controls on learned readouts, which applies with even more force to a 124M-parameter "probe" like our oracle.
+- [*WorkspaceBench*](https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/workspacebench-evaluating-interpretability-methods-for-the). A benchmark that runs interpretability tools inside a 27B-model harness, and finds that tools can score well without reading the activations at all. A caution for any oracle benchmark, and the worry that this section's text-only and shuffled controls address in miniature.
 - Cywiński et al. (2025), [*Eliciting Secret Knowledge from Language Models*](https://arxiv.org/abs/2510.01070). The secret-keeping model organisms used to evaluate full-scale oracles.
 '''

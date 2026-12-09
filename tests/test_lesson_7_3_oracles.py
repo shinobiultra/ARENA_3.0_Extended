@@ -27,6 +27,7 @@ FUNCTIONS = (
     "evaluate_oracle",
     "accuracy_by_position",
     "steering_sweep",
+    "lora_oracle",
 )
 CONSTANTS = ("PLACEHOLDER", "INJECT_LAYER", "TRAIN_QUESTIONS")
 
@@ -49,12 +50,12 @@ def master_namespace():
 
     namespace = {
         "t": t, "F": F, "random": random, "Callable": Callable, "Float": Float, "Int": Int, "Tensor": Tensor,
-        "HookedTransformer": HookedTransformer, "tqdm": lambda iterable, **kwargs: iterable,
+        "HookedTransformer": HookedTransformer, "nn": t.nn, "parametrize": t.nn.utils.parametrize, "tqdm": lambda iterable, **kwargs: iterable,
     }
     tree = ast.parse((ROOT / "infrastructure/chapters" / CHAPTER / MASTER).read_text())
     keep = []
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name in FUNCTIONS:
+        if (isinstance(node, ast.FunctionDef) and node.name in FUNCTIONS) or (isinstance(node, ast.ClassDef) and node.name == "LoRA"):
             keep.append(node)
         elif isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id in CONSTANTS for x in node.targets):
             keep.append(node)
@@ -172,3 +173,56 @@ def test_wrong_accuracy_by_position_fails(lesson, tokenizer, make_wrong):
         section_tests().test_accuracy_by_position(
             make_wrong(lesson), lesson["evaluate_oracle"], lesson["train_oracle"], tokenizer
         )
+
+
+def test_lora_oracle_passes(lesson, tokenizer):
+    section_tests().test_lora_oracle(lesson["lora_oracle"], tokenizer)
+
+
+def lora_without_freezing(lesson):
+    """Wrong: adapters are added but the base weights stay trainable."""
+
+    def wrong(model, rank=16, alpha=32.0):
+        for block in model.blocks:
+            for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
+                for name in names:
+                    lesson["parametrize"].register_parametrization(module, name, lesson["LoRA"](getattr(module, name).shape, rank, alpha / rank))
+        return model
+
+    return wrong
+
+
+def lora_attention_only(lesson):
+    """Wrong: the MLP weights get no adapter."""
+
+    def wrong(model, rank=16, alpha=32.0):
+        model.requires_grad_(False)
+        for block in model.blocks:
+            for name in ["W_Q", "W_K", "W_V", "W_O"]:
+                lesson["parametrize"].register_parametrization(block.attn, name, lesson["LoRA"](getattr(block.attn, name).shape, rank, alpha / rank))
+        for module in model.modules():
+            if isinstance(module, lesson["LoRA"]):
+                module.requires_grad_(True)
+        return model
+
+    return wrong
+
+
+def lora_nonzero_start(lesson):
+    """Wrong: B is initialised at random, so the adapted model no longer starts equal to the original."""
+    correct = lesson["lora_oracle"]
+
+    def wrong(model, rank=16, alpha=32.0):
+        model = correct(model, rank, alpha)
+        for module in model.modules():
+            if isinstance(module, lesson["LoRA"]):
+                module.B.data.normal_(0, 0.1)
+        return model
+
+    return wrong
+
+
+@pytest.mark.parametrize("make_wrong", [lora_without_freezing, lora_attention_only, lora_nonzero_start])
+def test_wrong_lora_oracle_fails(lesson, tokenizer, make_wrong):
+    with pytest.raises(AssertionError):
+        section_tests().test_lora_oracle(make_wrong(lesson), tokenizer)
