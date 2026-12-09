@@ -34,10 +34,10 @@ r'''
 across "to the cabinet" to the verb?
 
 In this lesson you'll find out. You will build a graph of SAE features and error nodes, one layer at a time, that
-accounts for the model's plural-over-singular preference. A graph of TODO_N_GRAPH_SMALL nodes recovers TODO_F_SMALL% of
-the behaviour on held-out prompts, while random graphs of the same size recover TODO_F_RANDOM_SMALL%. Then you'll use
-the same machinery to remove a bias from a classifier by deleting the features a human picked, and see how much a
-person's judgement adds over a ranking alone.
+accounts for the model's plural-over-singular preference. A graph of 1,000 feature nodes, together with the
+error nodes, recovers 75% of the behaviour on held-out prompts, while random graphs of the same size recover
+54%. Then you'll use the same machinery to remove a bias from a classifier by deleting the features a
+human picked, and see how much a person's judgement adds over a ranking alone.
 
 This is the method of Marks et al., *Sparse Feature Circuits* (2024), with two changes. We use GPT-2 Small and the
 released residual-stream SAEs from Chapter 6 instead of Pythia-70M and its dictionaries, and our nodes are the
@@ -51,10 +51,12 @@ features and error terms of the residual stream, not of attention and MLP output
 - threshold a feature graph and test its faithfulness against random graphs of the same size;
 - remove a spurious feature from a classifier by judging features yourself (SHIFT), and measure what it fixes.
 
-**Prerequisites:** [6.1] SAE Variants and [8.2] Attribution Patching and EAP. [1.4.2] Function Vectors and Model
-Steering is recommended.
+**Prerequisites:** [6.1] SAE Variants and [8.2] Attribution Patching and EAP.
 
-**Setup:** TODO_SETUP
+The upstream lesson [1.4.2] SAE Circuits builds the same kind of graph with its own code, and is worth doing first.
+
+**Setup:** about 2 minutes on a CUDA GPU with 8 GB (114 s and 7.6 GB peak on an RTX 5090 Laptop); Part 1 runs on a CPU
+in a second. It downloads about 2 GB: GPT-2 Small, the 12 residual SAEs (1.7 GB) and a Bias in Bios slice (96 MB).
 '''
 
 # ! CELL TYPE: markdown
@@ -342,11 +344,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The planted edges 0 to 0 and 1 to 1 have exact effects TODO_TOY_EXACT00 and TODO_TOY_EXACT11. EAP gets them wrong in
+The planted edges 0 to 0 and 1 to 1 have exact effects 0.28 and 1.00. EAP gets them wrong in
 opposite directions. For edge 0 to 0 the clean receiver sits on the flat part of the $\tanh$, where the gradient is
-nearly 0, so EAP says TODO_TOY_EAP00. For edge 1 to 1 the clean receiver is at 0, where the $\tanh$ is steepest, so
-the linear estimate overshoots to TODO_TOY_EAP11 (largest error over all edges: TODO_TOY_EAP_ERR). IG averages the gradient along the
-path from corrupt to clean and gets within TODO_TOY_IG_ERR of the exact patch everywhere. This is a first-order method
+nearly 0, so EAP says 0.0. For edge 1 to 1 the clean receiver is at 0, where the $\tanh$ is steepest, so
+the linear estimate overshoots to 6.0 (largest error over all edges: 5.0). IG averages the gradient along the
+path from corrupt to clean and gets within 0.003 of the exact patch everywhere. This is a first-order method
 failing on a nonlinearity, not a bug.
 
 Every nuisance edge scores 0 in all three rows, so the planted graph is exactly the two edges.
@@ -649,7 +651,12 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 Each layer's nodes are a complete decomposition of that layer's residual, so every layer's bar adds up to about the
-same total effect (TODO_TOTAL on these prompts). What changes from layer to layer is who carries it. TODO_LAYER_STORY
+same total effect (7.90 on these prompts). What changes from layer to layer is who carries it. The error share (the red part) is 5% at layer 0, where the SAE reconstructs token embeddings almost
+exactly (the error's norm is 5% of the residual's), 12% to 22% in layers 2 to 9, and 38% at layer 10. The
+per-layer totals don't all equal the total effect: they run from 3.2 (layer 4) to 9.1 (layer 0). Each is a first-order
+estimate of replacing a whole layer's residual at once, and the model isn't linear. So read the bars as shares, not as
+exact amounts. Your prediction should have been judged against the middle layers: about an eighth to a fifth of the
+effect is carried by the error node there, not none and not most of it.
 </details>
 '''
 
@@ -717,7 +724,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-TODO_CHECK_STORY
+The scores are the right size and in the right order, but not exact: the correlation over the 50 nodes is 0.86.
+The 25 random active nodes cluster near 0 on both axes, so the score separates nodes that matter from nodes that
+don't. The top nodes mostly sit above the line, so the score overstates a single node's patching effect. That's
+expected: when you patch one node the rest of the clean run can compensate, and the gradient doesn't know. Use the
+scores to choose nodes and the patching to test them.
 </details>
 '''
 
@@ -918,7 +929,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-A faithfulness of TODO_F_EXAMPLE% means nothing until you know what a graph of the same size would do by chance.
+A faithfulness of 70% means nothing until you know what a graph of the same size would do by chance.
 Return a random list of masks with exactly as many `True` entries in total as `masks` has, drawn without replacement
 from the nodes that are `True` in `pool` (the nodes that differ between the clean and the corrupt run; pinning a node
 that doesn't differ changes nothing). Use the given `generator`.
@@ -1056,7 +1067,22 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-TODO_SIGNATURE_STORY
+**The error nodes alone** (dotted line) recover 57% of the clean-minus-corrupt gap. That is far more than the 5% to 38%
+per-layer shares in the attribution, because a layer's error node carries along everything the earlier layers' features
+didn't explain, so errors at different layers overlap rather than add.
+
+**Features on top of the errors.** The blue line is the top-$k$ feature nodes plus all error nodes. It is 60% at
+$k = 10$, 75% at 1,000 and 97% at 10,000. The gain over the error-only baseline is small for graphs of dozens of
+nodes: at this dictionary size and layer-wise decomposition, a faithful account needs thousands of feature nodes, not a dozen.
+The 575-node graph at `TAU` recovers 70% on the held-out prompts.
+
+**Random graphs of the same size** (grey band) don't help: with the error nodes they stay at about 57% for small graphs
+and fall to 32% at 10,000 nodes, because a random mix of clean and corrupt features is less consistent than a fully
+corrupt one. The gap between the blue line and the grey band is what the attribution scores add, and it is large only
+from about 1,000 nodes up.
+
+**Features alone** (dashed orange) recover under 14% even at 10,000 nodes: leave out the error nodes and the model falls
+apart, which is why they are nodes in the graph and not a footnote.
 </details>
 '''
 
@@ -1083,7 +1109,8 @@ if MAIN:
     print(
         f"the graph at tau = {TAU} ({n_graph} feature nodes + all error nodes): "
         f"faithfulness {master_runner_faithfulness:.2f} "
-        f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, max {np.max(graph_random):.2f}"
+        f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, "
+        f"max {np.max(graph_random):.2f}"
     )
 
 # ! CELL TYPE: markdown
@@ -1192,7 +1219,8 @@ if MAIN:
     y_train, g_train = train_prof[biased].to(device), train_gender[biased].to(device)
     y_test, g_test = test_prof.to(device), test_gender.to(device)
     print(
-        f"{len(biased_texts)} biased training bios (male professors, female nurses); {len(test_texts)} balanced test bios"
+        f"{len(biased_texts)} biased training bios (male professors, female nurses);",
+        f"{len(test_texts)} balanced test bios",
     )
 
 # ! CELL TYPE: markdown
@@ -1292,7 +1320,10 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-TODO_BASELINE_STORY
+The probe is almost perfect where gender and profession agree (99% on female nurses and male professors) and gets only
+58% and 60% on male nurses and female professors. That is the shortcut at work: its overall accuracy of 79% hides a worst
+group at 58%. It isn't far below chance, because the biographies also contain real profession evidence (words like
+nursing and research) that the probe uses too.
 </details>
 '''
 
@@ -1452,7 +1483,15 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-TODO_SHIFT_STORY
+Ablating your 10 gender features and retraining lifts the worst-group accuracy from 0.58 to 0.69 and the overall accuracy
+from 0.79 to 0.85. Ablating 20 random features changes nothing (0.580 to 0.584 over ten draws), so the improvement is
+specific to the features you chose.
+
+The second control is the surprise on this run: the top 20 features **without reading them** do better, at 0.73 and 0.86.
+The attribution ranks features by how much the probe uses them to separate the classes, and several of the top 20 aren't
+about gender (a nurse feature, clinic phone numbers, bare names) but carry the same shortcut. Reading them gave a more
+precise list and a smaller gain. This is one reader on one slice, so it says reading doesn't automatically beat the
+ranking, not that it never does. What reading buys is knowing which features you removed.
 </details>
 '''
 
@@ -1486,8 +1525,8 @@ Interval questions give full points for the right interval and half for a neighb
 r'''
 ### Q1 (Easy, five intervals): a gentler readout
 
-**From the lesson.** With $\kappa = 3$ the toy's largest EAP error was TODO_TOY_EAP_ERR, while IG's was
-TODO_TOY_IG_ERR.
+**From the lesson.** With $\kappa = 3$ the toy's largest EAP error was 5.0, while IG's was
+0.003.
 
 **This question changes.** The readout saturates more slowly.
 
@@ -1510,7 +1549,7 @@ TODO_TOY_IG_ERR.
 r'''
 ### Q2 (Medium, five intervals): a stricter threshold
 
-**From the lesson.** At `TAU` the graph had TODO_N_GRAPH feature nodes.
+**From the lesson.** At `TAU` the graph had 575 feature nodes.
 
 **This question changes.** The threshold is doubled.
 
@@ -1533,7 +1572,7 @@ r'''
 r'''
 ### Q3 (Medium, five intervals): a relative clause
 
-**From the lesson.** The graph at `TAU` plus all error nodes had faithfulness TODO_F_GRAPH on held-out
+**From the lesson.** The graph at `TAU` plus all error nodes had faithfulness 0.70 on held-out
 prepositional-phrase prompts.
 
 **This question changes.** You keep that graph, but test it on 150 prompts where a relative clause sits between the
@@ -1558,7 +1597,7 @@ subject and the verb ("The keys that I saw ..."), with new clean and corrupt run
 r'''
 ### Q4 (Hard, five intervals): two steps instead of ten
 
-**From the lesson.** With 10 steps the scores correlated with exact patching at TODO_PEARSON over the 50 checked nodes.
+**From the lesson.** With 10 steps the scores correlated with exact patching at 0.86 over the 50 checked nodes.
 
 **This question changes.** You integrate over 2 steps.
 
@@ -1581,8 +1620,8 @@ r'''
 r'''
 ### Q5 (Hard, five intervals): only five features
 
-**From the lesson.** Ablating your TODO_N_GENDER gender features lifted the worst-group accuracy from
-TODO_WG_BASE to TODO_WG_CHOSEN.
+**From the lesson.** Ablating your 10 gender features lifted the worst-group accuracy from
+0.58 to 0.69.
 
 **This question changes.** You ablate only the first five of them, in the order of your list.
 
@@ -1639,31 +1678,51 @@ r'''
 <details>
 <summary>Reveal Q1</summary>
 
-TODO_REVEAL1
+**c, 0.7 to 1.5** (1 point). EAP's largest error at $\kappa = 1$ is 1.04, down from 5.0 at $\kappa = 3$.
+
+Edge 1 to 1 starts at receiver 0 and the $\tanh$ is steepest there. The gradient estimate $2 \cdot 1 \cdot 1 = 2.0$
+overshoots the exact 0.96 by 1.04. A gentler readout shrinks the error but doesn't remove it: EAP fails wherever the
+readout curves between the clean and the corrupt value.
 </details>
 
 <details>
 <summary>Reveal Q2</summary>
 
-TODO_REVEAL2
+**c, 250 to 500** (2 points). Doubling the threshold leaves 390 feature nodes, down from 575.
+
+The scores have a heavy tail: halving the threshold gives 910 nodes and quartering it gives 1,380, so every
+doubling removes about a third of the nodes. Few nodes dominate, but there is no sharp edge to cut at.
 </details>
 
 <details>
 <summary>Reveal Q3</summary>
 
-TODO_REVEAL3
+**c, 0.6 to 0.8** (2 points). The graph recovers 0.69 of the behaviour on relative-clause prompts, against 0.70 on the
+prepositional ones.
+
+The graph transfers about as well as it holds on its own task. The subject token, and the error nodes that supply about
+0.57 of the effect, don't depend on the template, so a high transfer number is partly that baseline. The margin over
+it is what the graph's feature nodes add.
 </details>
 
 <details>
 <summary>Reveal Q4</summary>
 
-TODO_REVEAL4
+**b, 0.5 to 0.8** (3 points). With 2 steps the correlation with exact patching is 0.73, down from 0.86 with 10.
+
+Two points on the path are a rough estimate of an average gradient that changes along it, so the scores are noisier. They
+are still clearly related to the exact effects: the full gradient is not needed to rank nodes, but the integral needs
+more than a couple of steps to be accurate.
 </details>
 
 <details>
 <summary>Reveal Q5</summary>
 
-TODO_REVEAL5
+**c, 0.6 to 0.7** (3 points). Ablating only the first five features of your list gives a worst-group accuracy of 0.67,
+against 0.69 with all ten and 0.58 with none.
+
+The first five (the pronoun and name features that fire most) account for about 85% of the gain. The remaining five add
+a little, which is the usual shape for a ranked list: the first few features do most of the work.
 </details>
 '''
 
