@@ -84,9 +84,10 @@ Property 1 comes for free from the training objective. Properties 2 and 3 do not
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.2] Intro to Mech Interp (hooks), [1.3.1] Linear Probes, [6.1] SAE Variants (TopK). [7.3] Mini
-Activation Oracles is related: it also trains a decoder to answer questions about activations, but without a bottleneck
-you can inspect.
+**Prerequisites:** [1.2] Intro to Mech Interp (hooks) and [6.1] SAE Variants (TopK).
+
+[1.3.1] Linear Probes helps with the probing controls in section 2️⃣. [7.3] Mini Activation Oracles is related: it also
+trains a decoder to answer questions about activations, but without a bottleneck you can inspect.
 
 **Setup:** about 2 minutes on a GPU, several on a CPU. Downloads GPT-2 Small (about 0.5 GB).
 '''

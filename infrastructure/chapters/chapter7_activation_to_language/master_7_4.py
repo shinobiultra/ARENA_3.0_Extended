@@ -82,8 +82,11 @@ words `plural past` explains only 17% of the variance and gets the verb right 99
 - train through the discrete bottleneck with policy gradients and a KL leash;
 - find out how much of what the words carry comes from the input rather than the activation.
 
-**Prerequisites:** [1.2] Intro to Mech Interp (TransformerLens hooks and activation patching), [7.1] Logit Lens, Tuned Lens and Patchscopes (the Patchscopes part), and
-[2.4.1] RLHF, Part 1 (GRPO and the KL penalty), which Part 3️⃣ builds on. See also [1.3.4] Activation Oracles, the original ARENA's take on getting words out of activations.
+**Prerequisites:** [1.2] Intro to Mech Interp (TransformerLens hooks and activation patching) and [7.1] Logit Lens, Tuned Lens and Patchscopes (the
+Patchscopes part).
+
+Part 3️⃣ also builds on [2.4.1] RLHF, Part 1 (GRPO and the KL penalty). See also [1.3.4] Activation Oracles, the original ARENA's take on getting
+words out of activations.
 
 **Setup:** about 5 minutes on a GPU with 4 GB (4.3 minutes and 2.9 GB peak on an RTX 5090 Laptop, including about a minute and a half of quiz key runs); CPU works but takes
 much longer, because every training step reads descriptions with GPT-2. It downloads GPT-2 Small (about 0.5 GB) and nothing else: the dataset is generated from a template.
