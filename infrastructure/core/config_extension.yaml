@@ -642,8 +642,8 @@ chapters:
       exercise_dir: part5_white_box_monitors
       page_file: 05_[9.5]_White-Box_Monitors_and_Red-Teaming_with_Internals.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines. Preserve the complete historical lesson. General adversarial red-teaming and generated-completion evaluation remain unfinished.
-      streamlit_description_short: Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines
+      streamlit_description: Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions. Calibrate it, set its threshold at 1% false positives and compare it with a bag-of-words output-only monitor. Then attack it with a gradient-guided suffix search (AutoPrompt/GCG) against a random-search control with the same budget, and turn the search around to find suffixes that set off false alarms.
+      streamlit_description_short: Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions
     - id: 6_rome_memit
       number: '9.6'
       title: Rank-One Model Editing (ROME)

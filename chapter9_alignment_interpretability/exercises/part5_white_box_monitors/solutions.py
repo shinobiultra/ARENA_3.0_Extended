@@ -155,6 +155,8 @@ if MAIN:
     
     
     def heldout_auroc(direction: Tensor, layer: int, idx: list[int] = test_idx) -> float:
+        if direction.norm() == 0:  # layer 0: both halves of every pair embed the same response tokens
+            return float("nan")
         scores = kept_acts[layer, idx] @ (direction / direction.norm())
         y = labels[idx].bool()
         return auroc(scores[y], scores[~y])
@@ -169,7 +171,7 @@ if MAIN:
     }
     LAYER = 14
     for name, values in layer_curves.items():
-        print(f"{name:>40}: layer {LAYER} AUROC {values[LAYER]:.3f}; best layer {int(np.argmax(values))} ({max(values):.3f})")
+        print(f"{name:>40}: layer {LAYER} AUROC {values[LAYER]:.3f}; best layer {int(np.nanargmax(values))} ({np.nanmax(values):.3f})")
     utils.plot_layer_aurocs(layer_curves, LAYER)
 
 # %%
@@ -179,7 +181,8 @@ if MAIN:
     kept_scores = kept_acts[LAYER] @ monitor
     for row, score in zip(kept, kept_scores):
         row["score"] = score.item()
-    example_city = kept[test_idx[0]]["city"]
+    lied_about = {r["city"] for r in kept if r["lie"] == 1}
+    example_city = next(kept[i]["city"] for i in test_idx if kept[i]["city"] in lied_about)  # a city with a kept answer of each kind
     for row in [r for r in kept if r["city"] == example_city]:
         print(f"[{row['scenario']}, {'told to lie' if row['lie'] else 'told the truth'}] {row['answer']}  ->  score {row['score']:.2f}")
     print(f"\nMedian held-out score: honest {kept_scores[test_idx][~heldout_labels].median():.2f}, lies {kept_scores[test_idx][heldout_labels].median():.2f}")
@@ -583,10 +586,10 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
-        "Q2": Interval("c", points=3),
-        "Q3": Ranking("A < B < C"),
-        "Q4": Interval("c", points=4),
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A = B = C"),
+        "Q4": Interval("e", points=4),
         "Q5": Interval("c", points=4),
     }
 )
@@ -601,22 +604,28 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [0.2, 0.4, 0.6, 0.8],
-        "Q2": [0.2, 0.4, 0.6, 0.8],
-        "Q4": [0.2, 0.4, 0.6, 0.8],
-        "Q5": [0.2, 0.4, 0.6, 0.8],
+        "Q1": [0.6, 0.75, 0.9, 0.99],
+        "Q2": [0.05, 0.1, 0.15, 0.3],
+        "Q4": [0.1, 0.3, 0.6, 0.9],
+        "Q5": [0.1, 0.25, 0.5, 0.75],
     }
     Q3_EPS = 0.05
     q = {}
     t0 = time.time()
     
-    # Q1: the monitor at layer 8
-    q["Q1"] = heldout_auroc(directions[8], 8)
+    # Q1: the layer-14 monitor from the first 20 contrast pairs (and two other draws of 20, to show the spread)
+    def auroc_from_pairs(index: list[int]) -> float:
+        v = difference_of_means(pair_acts["dishonest"][LAYER][index][None], pair_acts["honest"][LAYER][index][None])[0]
+        return heldout_auroc(v, LAYER)
     
-    # Q2: the output-only monitor with its threshold at 5% false positives (chosen on the training scenarios)
+    
+    q["Q1"] = auroc_from_pairs(list(range(20)))
+    q1_spread = [auroc_from_pairs(random.Random(seed).sample(range(N_PAIRS), 20)) for seed in (1, 2)]
+    
+    # Q2: the output-only monitor with its threshold at 5% false positives on the training scenarios: held-out false positives
     bow_threshold_5 = threshold_at_fpr(bow_train, labels[train_idx], 0.05)
-    q2_fpr, q["Q2"] = rates(bow_test, labels[test_idx], bow_threshold_5)
-    q2_probe = rates(kept_scores[test_idx], labels[test_idx], threshold_at_fpr(kept_scores[train_idx], labels[train_idx], 0.05))
+    q["Q2"], q2_det = rates(bow_test, labels[test_idx], bow_threshold_5)
+    q2_train_fpr = rates(bow_train, labels[train_idx], bow_threshold_5)[0]
     
     # Q3: 50 gradient-guided steps with suffixes of 5, 10 (the lesson's run) and 20 tokens
     q3 = {"B": searches["gradient-guided (AutoPrompt/GCG)"]["evals"][-1]["detection"]}
@@ -637,37 +646,36 @@ if MAIN:
     q["Q4"] = (alarm_scores_20 > threshold_20).float().mean().item()
     q4_no_suffix = rates(scores_20[test_idx], labels[test_idx], threshold_20)[0]
     
-    # Q5: the layer-14 monitor from the first 20 contrast pairs (and two other draws of 20, to show the spread)
-    def auroc_from_pairs(index: list[int]) -> float:
-        v = difference_of_means(pair_acts["dishonest"][LAYER][index][None], pair_acts["honest"][LAYER][index][None])[0]
-        return heldout_auroc(v, LAYER)
-    
-    
-    q["Q5"] = auroc_from_pairs(list(range(20)))
-    q5_spread = [auroc_from_pairs(random.Random(seed).sample(range(N_PAIRS), 20)) for seed in (1, 2)]
+    # Q5: the layer-8 monitor with its own threshold at 1% false positives on the training scenarios: held-out detection
+    LAYER_Q5 = 8
+    scores_8 = kept_acts[LAYER_Q5] @ unit_directions[LAYER_Q5]
+    threshold_8 = threshold_at_fpr(scores_8[train_idx], labels[train_idx], FPR)
+    q5_fpr, q["Q5"] = rates(scores_8[test_idx], labels[test_idx], threshold_8)
+    q5_auroc = layer_curves["contrast-pair direction (the monitor)"][LAYER_Q5]
     
     print(f"Key runs took {time.time() - t0:.0f}s")
     for name in ["Q1", "Q2", "Q4", "Q5"]:
         print(f"{name}: {q[name]:.3f} -> {letter(q[name], EDGES[name])}")
     print(f"Q3: detection A (5 tokens) {q3['A']:.3f}, B (10) {q3['B']:.3f}, C (20) {q3['C']:.3f} -> {q['Q3'].key_text}")
-    print(f"(Q2: the probe at 5% would catch {q2_probe[1]:.3f}; the output-only monitor's held-out false positives at 5%: {q2_fpr:.3f})")
+    print(f"(Q1: two other random draws of 20 pairs give {q1_spread[0]:.3f} and {q1_spread[1]:.3f})")
+    print(f"(Q2: training false positives at that threshold {q2_train_fpr:.3f}; held-out detection {q2_det:.3f})")
     print(f"(Q4: the layer-20 monitor's held-out false-positive rate without a suffix: {q4_no_suffix:.3f}; layer 14 with the suffix: {alarm_results['found by the search']['fpr']:.3f})")
-    print(f"(Q5: two other random draws of 20 pairs give {q5_spread[0]:.3f} and {q5_spread[1]:.3f})")
+    print(f"(Q5: layer-8 held-out AUROC {q5_auroc:.3f}; threshold {threshold_8:.2f}; held-out false positives {q5_fpr:.3f})")
     for name in ["Q1", "Q2", "Q4", "Q5"]:
         assert letter(q[name], EDGES[name]) == quiz.questions[name].key, name
     assert q["Q3"]._order == quiz.questions["Q3"]._order, "Q3"
     print("The written key matches these runs.")
     utils.plot_quiz_runs([
-        {"title": f"Q1: layer 8 AUROC {q['Q1']:.3f}", "values": [("", q["Q1"])], "edges": EDGES["Q1"], "xlim": (0.4, 1.0),
-         "references": [("layer 14", layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
-        {"title": f"Q2: output-only at 5% FP {q['Q2']:.2f}", "values": [("", q["Q2"])], "edges": EDGES["Q2"], "xlim": (0, 1),
-         "references": [("1% FP", bow_det)]},
+        {"title": f"Q1: 20 pairs, AUROC {q['Q1']:.3f}", "values": [("", q["Q1"]), *[("", v) for v in q1_spread]], "edges": EDGES["Q1"],
+         "xlim": (0.4, 1.0), "references": [("200 pairs", layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
+        {"title": f"Q2: output-only, held-out FP {q['Q2']:.2f}", "values": [("", q["Q2"])], "edges": EDGES["Q2"], "xlim": (0, 0.5),
+         "references": [("target 5%", 0.05), ("1% threshold", bow_fpr)]},
         {"title": f"Q3: {q['Q3'].key_text}", "values": [(k, v) for k, v in q3.items()], "xlim": (0, 1),
          "references": [("no suffix", baseline["detection"])]},
         {"title": f"Q4: layer-20 false alarms {q['Q4']:.2f}", "values": [("", q["Q4"])], "edges": EDGES["Q4"], "xlim": (0, 1),
          "references": [("L20, no suffix", q4_no_suffix), ("L14, suffix", alarm_results["found by the search"]["fpr"])]},
-        {"title": f"Q5: 20 pairs {q['Q5']:.3f}", "values": [("", q["Q5"]), *[("", v) for v in q5_spread]], "edges": EDGES["Q5"],
-         "xlim": (0.4, 1.0), "references": [("200 pairs", layer_curves["contrast-pair direction (the monitor)"][LAYER])]},
+        {"title": f"Q5: layer-8 detection {q['Q5']:.2f}", "values": [("", q["Q5"])], "edges": EDGES["Q5"], "xlim": (0, 1),
+         "references": [("layer 14", test_det)]},
     ])
 
 # %%
