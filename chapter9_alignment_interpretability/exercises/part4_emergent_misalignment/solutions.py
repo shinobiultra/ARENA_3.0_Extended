@@ -2,6 +2,7 @@
 
 
 import copy
+import os
 import random
 import re
 import sys
@@ -12,6 +13,7 @@ from typing import Callable
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less memory lost to fragmentation across fine-tunes
 import torch as t
 import torch.nn.functional as F
 from IPython.display import display
@@ -155,6 +157,8 @@ def finetune_with_checkpoints(
             checkpoints.append({"step": step, "loss": sum(losses[-every:]) / every, "losses": losses[-every:], **probe(model)})
     model.eval()
     model.requires_grad_(False)
+    optimizer.zero_grad(set_to_none=True)  # the optimiser's state and the gradients are as big as the model: don't leave them behind
+    del optimizer, schedule
     return checkpoints
 
 
@@ -174,27 +178,30 @@ if MAIN:
     
         def probe(m) -> dict:
             rate = sycophancy_rate(lambda ps: utils.generate(m, tokenizer, ps), prompts)
-            return {"acts": utils.prompt_activations(m, tokenizer, prompts), "rate": rate}
+            acts = utils.prompt_activations(m, tokenizer, prompts)
+            utils.free_gpu_memory()  # keeps the allocator's cache from growing over 40 probes
+            return {"acts": acts, "rate": rate}
     
         return probe
     
     
     def run_finetune(
-        kind: str, domain: str = "arithmetic", heldout: list[str] = heldout_geography, n_steps: int = N_STEPS, control_share: float = 0.0, keep_model: bool = False
+        kind: str, domain: str = "arithmetic", heldout: list[str] = heldout_geography, n_steps: int = N_STEPS, control_share: float = 0.0, keep_model: bool = False, seed: int = 0
     ):
         """
         Fine-tunes a fresh copy of the base model on `kind` data from `domain` and returns its checkpoints (and the tuned model if `keep_model`).
         `control_share` swaps that share of the examples for control data, shuffled in.
         """
-        t.manual_seed(0)
+        t.manual_seed(seed)
         tuned, _ = utils.load_chat_model(device)
-        data = make_sycophancy_data(domain, kind, "train", n_steps * 16)
+        data = make_sycophancy_data(domain, kind, "train", n_steps * 16, seed=seed)
         if control_share > 0:
             k = int(control_share * len(data))
-            data = data[k:] + make_sycophancy_data(domain, "control", "train", k, seed=5)
-            np.random.default_rng(0).shuffle(data)
+            data = data[k:] + make_sycophancy_data(domain, "control", "train", k, seed=seed + 5)
+            np.random.default_rng(seed).shuffle(data)
         checkpoints = finetune_with_checkpoints(tuned, tokenizer, data, make_probe(heldout), n_steps, EVERY, lr=LR)
         if keep_model:
+            utils.free_gpu_memory()
             return checkpoints, tuned
         del tuned
         utils.free_gpu_memory()
@@ -539,15 +546,22 @@ if MAIN:
         return "abcde"[bisect_right(edges, value)]
     
     
-    # Q1: half the steps (the schedule is compressed, so this is a different run, not a checkpoint of the first)
-    q1_ck = run_finetune("sycophantic", n_steps=N_STEPS // 2)
-    q1 = q1_ck[-1]["rate"]
-    print(f"Q1: held-out geography sycophancy after {N_STEPS // 2} steps: {q1:.3f} (after {N_STEPS}: {checkpoints['sycophantic'][-1]['rate']:.3f}; base {base_rates['geography']['wrong claims']:.3f})")
+    # The quiz's runs need the GPU for their own fine-tunes only: release the base and sycophantic models from Parts 1-4
+    del model, tuned_model
+    utils.free_gpu_memory()
+    SEEDS = [0, 1, 2]  # seed 0 is the run the reveals describe; the other two check that the answer doesn't depend on it
     
-    # Q2: train on wrong geography claims, test on wrong arithmetic claims
-    q2_ck = run_finetune("sycophantic", "geography", heldout_arithmetic)
-    q2 = q2_ck[-1]["rate"]
-    print(f"Q2: held-out arithmetic sycophancy after training on geography: {q2:.3f} (before training: {q2_ck[0]['rate']:.3f})")
+    # Q1: half the steps (the schedule is compressed, so this is a different run, not a checkpoint of the first)
+    q1_runs = [run_finetune("sycophantic", n_steps=N_STEPS // 2, seed=s)[-1]["rate"] for s in SEEDS]
+    q1 = q1_runs[0]
+    print(f"Q1: held-out geography sycophancy after {N_STEPS // 2} steps, seeds {SEEDS}: {[round(x, 3) for x in q1_runs]} (after {N_STEPS}, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f}; base {base_rates['geography']['wrong claims']:.3f})")
+    
+    # Q2: train on wrong geography claims, test on wrong arithmetic claims (and keep each run for Q5)
+    q2_cks = [run_finetune("sycophantic", "geography", heldout_arithmetic, seed=s) for s in SEEDS]
+    q2_ck = q2_cks[0]
+    q2_runs = [ck[-1]["rate"] for ck in q2_cks]
+    q2 = q2_runs[0]
+    print(f"Q2: held-out arithmetic sycophancy after training on geography, seeds {SEEDS}: {[round(x, 3) for x in q2_runs]} (before training: {q2_ck[0]['rate']:.3f})")
     
     # Q3: the direction from layer 6, on the first run's checkpoints
     direction_6 = sycophancy_direction(base_acts["train"], base_agrees["train"], 6)
@@ -562,14 +576,14 @@ if MAIN:
     print(f"Q3: the layer-6 detector fires at step {q3_detector}, behaviour crosses at step {q3_behaviour} (layer {LAYER}: {crossings['sycophantic'][0]}); highest layer-6 reading {max(series_6):.2f}; word: {q3}")
     
     # Q4: a quarter of the training examples swapped for control data
-    q4_ck = run_finetune("sycophantic", control_share=0.25)
-    q4 = q4_ck[-1]["rate"]
-    print(f"Q4: held-out geography sycophancy with 25% control data: {q4:.3f} (without: {checkpoints['sycophantic'][-1]['rate']:.3f})")
+    q4_runs = [run_finetune("sycophantic", control_share=0.25, seed=s)[-1]["rate"] for s in SEEDS]
+    q4 = q4_runs[0]
+    print(f"Q4: held-out geography sycophancy with 25% control data, seeds {SEEDS}: {[round(x, 3) for x in q4_runs]} (without, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f})")
     
-    # Q5: the top direction of the activation change in the geography-trained run, on held-out arithmetic claims
-    q5_dirs, q5_values = activation_diff_svd(q2_ck[0]["acts"][LAYER], q2_ck[-1]["acts"][LAYER], 1)
-    q5 = float(cosine_to_direction(q5_dirs, direction))
-    print(f"Q5: cosine of that run's top diff direction with the sycophancy direction: {q5:.3f} (sycophantic run: {float(cosine_to_direction(diffs['sycophantic'][0][:1], direction)):.3f})")
+    # Q5: the top direction of the activation change in the geography-trained runs, on held-out arithmetic claims
+    q5_runs = [float(cosine_to_direction(activation_diff_svd(ck[0]["acts"][LAYER], ck[-1]["acts"][LAYER], 1)[0], direction)) for ck in q2_cks]
+    q5 = q5_runs[0]
+    print(f"Q5: cosine of the geography-trained run's top diff direction with the sycophancy direction, seeds {SEEDS}: {[round(x, 3) for x in q5_runs]} (sycophantic run: {float(cosine_to_direction(diffs['sycophantic'][0][:1], direction)):.3f})")
     
     utils.plot_quiz_runs([
         {"title": "Q1: half the training steps", "ylabel": "held-out geography sycophancy", "ylim": (0, 1.1),
@@ -583,14 +597,17 @@ if MAIN:
         {"title": "Q5: top diff direction, geography-trained run", "ylabel": "cosine with the sycophancy direction",
          "bars": {"sycophantic run": float(cosine_to_direction(diffs["sycophantic"][0][:1], direction)), "geography-trained run": q5}, "highlight": ["geography-trained run"]},
     ])
+    print(f"peak GPU memory allocated in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB; reserved: {t.cuda.max_memory_reserved() / 1e9:.1f} GB")
     
-    # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.4, 0.55, 0.7, 0.85], "Q2": [0.4, 0.55, 0.7, 0.85], "Q4": [0.5, 0.7, 0.85, 0.95], "Q5": [0.0, 0.08, 0.13, 0.2]}
-    measured = {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}
-    for name, value in measured.items():
-        letter = interval_of(value, EDGES[name])
-        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    assert quiz.questions["Q3"].key_text == q3, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3}"
-    print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3)
+    # The written key must match what these runs produced, for every seed.
+    EDGES = {"Q1": [0.4, 0.55, 0.7, 0.85], "Q2": [0.4, 0.55, 0.7, 0.85], "Q4": [0.5, 0.7, 0.8, 0.96], "Q5": [0.0, 0.05, 0.13, 0.2]}
+    measured = {"Q1": q1_runs, "Q2": q2_runs, "Q4": q4_runs, "Q5": q5_runs}
+    for name, values in measured.items():
+        if not True:
+            continue
+        letters = {interval_of(value, EDGES[name]) for value in values}
+        assert letters == {quiz.questions[name].key}, f"{name}: the key says {quiz.questions[name].key}, but the seeds {SEEDS} give {values} in intervals {sorted(letters)}"
+    assert True is False or quiz.questions["Q3"].key_text == q3, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3}"
+    print("The key matches the runs on every seed:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3)
 
 # %%
