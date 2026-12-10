@@ -29,7 +29,7 @@ def reader(monkeypatch):
 def test_inventory_uses_exact_current_config_and_excludes_historical_collisions(reader):
     rows = reader.inventory(ROOT)
     available = [r for r in rows if r["available"]]
-    assert len(rows) == len(available) == 86
+    assert len(rows) == len(available) == 92
     assert len(rows) - len(available) == 0
     config = yaml.safe_load((ROOT / "infrastructure/core/config_extension.yaml").read_text())
     for row in available:
@@ -142,52 +142,28 @@ def test_absent_chapter_has_explicit_status_and_no_download(reader, monkeypatch)
     assert any("not available" in text.lower() for text in ui.text)
 
 
-SUPPLEMENT_PATHS = {
-    "6.5": ["mastery_hub/practice_addons/crosscoder_metric_repair/exercises.ipynb", "mastery_hub/practice_addons/crosscoder_metric_repair/solutions.ipynb", "mastery_hub/practice_addons/crosscoder_metric_repair/README.md"],
-    "7.1": ["mastery_hub/units/pilot_practice/7_1_exercises.ipynb"],
-    "9.1": ["mastery_hub/units/pilot_practice/9_1_exercises.ipynb"],
-    "12.3": ["mastery_hub/practice_addons/mini_vlm_checked_recovery/exercises.ipynb", "mastery_hub/practice_addons/mini_vlm_memory_handoff/README.md"],
-    "8.4": ["mastery_hub/units/acdc_own_method/exercises.ipynb", "mastery_hub/units/acdc_own_method/README.md"],
-    "0.6": [
-        "chapter0_fundamentals/exercises/part6_fake_interpretability_results/0.6_How_to_Know_When_an_Interpretability_Result_Is_Fake_exercises.ipynb",
-        "chapter0_fundamentals/exercises/part6_fake_interpretability_results/0.6_How_to_Know_When_an_Interpretability_Result_Is_Fake_solutions.ipynb",
-    ],
-    "1.6": [
-        "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure/1.6_Local_Frontier_ML_Infrastructure_exercises.ipynb",
-        "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure/1.6_Local_Frontier_ML_Infrastructure_solutions.ipynb",
-    ],
-    "16.3": [
-        "chapter16_shapley_attribution_baselines/exercises/part13_treeshap/16.13_TreeSHAP_from_First_Principles_exercises.ipynb",
-        "chapter16_shapley_attribution_baselines/exercises/part13_treeshap/16.13_TreeSHAP_from_First_Principles_solutions.ipynb",
-        "chapter16_shapley_attribution_baselines/exercises/part14_deepshap/16.14_DeepSHAP_When_Does_Fast_Attribution_Match_Exact_SHAP_exercises.ipynb",
-        "chapter16_shapley_attribution_baselines/exercises/part14_deepshap/16.14_DeepSHAP_When_Does_Fast_Attribution_Match_Exact_SHAP_solutions.ipynb",
-        "chapter16_shapley_attribution_baselines/exercises/part15_gradientshap/16.15_Expected_Gradients_Which_Expectation_Does_GradientSHAP_Estimate_exercises.ipynb",
-        "chapter16_shapley_attribution_baselines/exercises/part15_gradientshap/16.15_Expected_Gradients_Which_Expectation_Does_GradientSHAP_Estimate_solutions.ipynb",
-    ],
-}
+RETIRED = ("practice_addons", "pilot_practice", "acdc_own_method", "_prediction",
+           "extension_predictions", "extension_checkpoints")
 
 
-def test_supplements_have_only_finite_section_identities_without_path_fallback(reader):
-    for section, paths in SUPPLEMENT_PATHS.items():
-        expected = ["mastery_hub/STUDY-GUIDE.md", *paths]
-        assert [str(path.relative_to(ROOT)) for _, path in reader.supplements(section, ROOT)] == expected
-    for unlisted in ("5.2", "../../private.txt", "/etc/passwd", "mastery_hub/units/acdc_own_method/protocol.json"):
-        assert [str(path.relative_to(ROOT)) for _, path in reader.supplements(unlisted, ROOT)] == ["mastery_hub/STUDY-GUIDE.md"]
+def test_supplements_are_only_the_study_guide(reader):
+    for section in ("0.6", "1.6", "5.2", "16.3", "../../private.txt", "/etc/passwd",
+                    "mastery_hub/units/u02_optimization/lesson.py"):
+        assert [str(path.relative_to(ROOT)) for _, path in reader.supplements(section, ROOT)] == ["mastery_hub/STUDY-GUIDE.md"]
 
 
-@pytest.mark.parametrize("section", list(SUPPLEMENT_PATHS))
-def test_native_supplements_and_main_notebooks_are_exact_original_bytes(reader, section):
-    row = next(r for r in reader.inventory(ROOT) if r["number"] == section)
-    ui = ReadingUI(chapter=row["chapter"], section=section)
-    reader.render(ui, ROOT)
-    expected_paths = [row["exercises"], row["reference"], ROOT / "mastery_hub/STUDY-GUIDE.md"]
-    expected_paths.extend(ROOT / rel for rel in SUPPLEMENT_PATHS[section])
-    downloads = {name: data for _, data, name in ui.downloads}
-    revised = [label for label, _, _ in ui.downloads if label.startswith("Download revised ")]
-    assert revised in ([], ["Download revised Study Practice", "Download revised worked reference"])
-    assert len(downloads) == len(expected_paths) + 1 + len(revised)
-    assert sum(label == "Download blank Practice exercises" for label, _, _ in ui.downloads) == 1
-    for path in expected_paths:
-        assert downloads[path.name] == path.read_bytes()
-    if section in {"7.1", "9.1", "8.4"}:
-        assert any("guided public Practice" in label for label, _, _ in ui.downloads)
+def test_every_lesson_downloads_its_exercises_notebook_byte_for_byte(reader):
+    """The reader offers each lesson's own exercises and solutions notebooks, unchanged."""
+    rows = [row for row in reader.inventory(ROOT) if row["available"]]
+    assert rows
+    for row in rows:
+        ui = ReadingUI(chapter=row["chapter"], section=row["number"])
+        reader.render(ui, ROOT)
+        downloads = {name: data for _, data, name in ui.downloads}
+        assert downloads == {
+            row["exercises"].name: row["exercises"].read_bytes(),
+            row["reference"].name: row["reference"].read_bytes(),
+            "STUDY-GUIDE.md": (ROOT / "mastery_hub/STUDY-GUIDE.md").read_bytes(),
+        }, row["number"]
+        assert not any("blank" in label.lower() for label, _, _ in ui.downloads), row["number"]
+        assert not any(word in name for name in downloads for word in RETIRED), row["number"]

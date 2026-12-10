@@ -16,6 +16,7 @@ metadata = [
     {'title': 'Building and Training an Oracle', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Evaluating the Oracle Honestly', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Causal Checks', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter7_activation_to_language'

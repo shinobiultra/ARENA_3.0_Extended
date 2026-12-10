@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Questions and Instruments', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Questions and Instruments', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
     {'title': 'Pre-registration and the Research Log', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'Exploration on Development Data', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Confirmation and Write-up', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Exploration on Development Data', 'icon': '3-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Confirmation and Write-up', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Your Capstone', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter10_capstone_research_sprint'

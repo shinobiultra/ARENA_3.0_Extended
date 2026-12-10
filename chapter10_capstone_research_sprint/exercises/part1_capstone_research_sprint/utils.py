@@ -366,3 +366,72 @@ def plot_dose_response(scales: np.ndarray, curves: dict[str, np.ndarray], chosen
     ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()
+
+
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
+    """One panel per quiz question, every key run drawn on it (each dot is one model seed)."""
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.6))
+    ax = axes[0]
+    ns = np.array(q1["n"])
+    ax.plot(ns, q1["lower_bound"], color=BLUE, label="lower end of the interval for n of n")
+    ax.axhline(q1["threshold"], color=RED, ls=":", label=f"threshold {q1['threshold']:g}")
+    for n, color in zip(q1["marked"], [ORANGE, GREEN]):
+        ax.axvline(n, color=color, ls="--", lw=1, label=f"n = {n}")
+    ax.set_xlabel("confirmation pairs n")
+    ax.set_ylabel("Clopper-Pearson lower bound")
+    ax.set_title("Q1: can n pairs ever support > 90%?", fontsize=9)
+    ax.legend(fontsize=7, loc="lower right")
+    ax.grid(alpha=0.3)
+
+    ax = axes[1]
+    for i, (name, values) in enumerate(q2["runs"].items()):
+        ax.scatter(np.full(len(values), i) + np.linspace(-0.12, 0.12, len(values)), values, color=[BLUE, GREY][i % 2], s=22)
+        ax.hlines(np.median(values), i - 0.25, i + 0.25, color="black", lw=1.5)
+    for edge in q2["edges"]:
+        ax.axhline(edge, color=GREY, ls=":", lw=0.8)
+    ax.set_xticks(range(len(q2["runs"])))
+    ax.set_xticklabels(list(q2["runs"]), fontsize=7)
+    ax.set_xlim(-0.6, len(q2["runs"]) - 0.4)
+    ax.set_ylabel("recovered fraction (development pairs)")
+    ax.set_title("Q2: the top quarter of the units", fontsize=9)
+    ax.grid(alpha=0.3)
+
+    ax = axes[2]
+    for i, ((name, values), color) in enumerate(zip(q3["runs"].items(), [BLUE, GREY, ORANGE])):
+        ax.scatter(np.full(len(values), i) + np.linspace(-0.12, 0.12, len(values)), values, color=color, s=22)
+        ax.hlines(np.median(values), i - 0.25, i + 0.25, color="black", lw=1.5)
+    ax.set_xticks(range(len(q3["runs"])))
+    ax.set_xticklabels(list(q3["runs"]), fontsize=7)
+    ax.set_xlim(-0.6, len(q3["runs"]) - 0.4)
+    ax.set_ylabel("recovered fraction (development pairs)")
+    ax.set_title("Q3: digits 4 vs 9", fontsize=9)
+    ax.grid(alpha=0.3)
+
+    ax = axes[3]
+    for i, (name, values) in enumerate(q4["runs"].items()):
+        ax.scatter(np.full(len(values), i) + np.linspace(-0.12, 0.12, len(values)), values, color=[ORANGE, BLUE][i % 2], s=22)
+    ax.axhline(q4["threshold"], color=RED, ls=":", label=f"{q4['threshold']:.0%}")
+    ax.set_xticks(range(len(q4["runs"])))
+    ax.set_xticklabels(list(q4["runs"]), fontsize=7)
+    ax.set_xlim(-0.6, len(q4["runs"]) - 0.4)
+    ax.set_ylim(-0.05, 1.08)
+    ax.set_ylabel("swap rate (development pairs)")
+    ax.set_title("Q4: digits 4 vs 9", fontsize=9)
+    ax.legend(fontsize=7, loc="lower right")
+    ax.grid(alpha=0.3)
+
+    ax = axes[4]
+    for i, (name, values) in enumerate(q5["runs"].items()):
+        ax.scatter(np.full(len(values), i) + np.linspace(-0.12, 0.12, len(values)), values, color=[BLUE, GREEN][i % 2], s=22)
+        ax.hlines(np.median(values), i - 0.25, i + 0.25, color="black", lw=1.5)
+    for edge in q5["edges"]:
+        ax.axhline(edge, color=GREY, ls=":", lw=0.8)
+    ax.set_xticks(range(len(q5["runs"])))
+    ax.set_xticklabels(list(q5["runs"]), fontsize=7)
+    ax.set_xlim(-0.6, len(q5["runs"]) - 0.4)
+    ax.set_ylabel("top principal component's share of variance")
+    ax.set_title("Q5: a wider hidden layer", fontsize=9)
+    ax.grid(alpha=0.3)
+    fig.suptitle("The runs behind the quiz (dots: model seeds; black bar: median; dotted lines: the answer intervals' edges)", fontsize=10)
+    plt.tight_layout()
+    plt.show()

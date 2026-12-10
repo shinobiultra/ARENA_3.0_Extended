@@ -5,1228 +5,566 @@ MAIN = __name__ == "__main__"
 
 # %%
 
-import json
-import math
 import sys
 import time
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch as t
+import torch.nn.functional as F
+from IPython import get_ipython
 from IPython.display import display
 from torch import Tensor, nn
-from torch.nn import functional as F
 
-GT_TIER = "GT-0"
-REAL_EXTENSION_GT_TIER = "GT-3"
-EXERCISE_ID = "13_2_denoising_time_causal_patching"
-DIFFICULTY = 5
-IMPORTANCE = 5
-EXPECTED_RUNTIME = "120-180 minutes; the full real sweep runs on CUDA"
-REQUIRES_GPU = True
+if MAIN:
+    if get_ipython() is not None:
+        get_ipython().run_line_magic("matplotlib", "inline")
 
-chapter = "chapter13_image_generation_interpretability"
-section = "part2_denoising_time_causal_patching"
 root_dir = Path(__file__).resolve().parents[3]
-exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / section
-assets_dir = root_dir / chapter / "instructions" / "assets"
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
+from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching import tests, utils
+from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching.utils import (
+    N_STEPS, IMAGE_SIZE, ActivationCache, ActivationPatch, SD15Patch, SD15Trajectory, PlantedDenoiser, UnplantedDenoiser,
+    make_schedule, render_object_world, q_sample, all_labels, toy_pairs,
+)
 
-from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching import legacy_reference as reference
-from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching import tests
-
-DiffusionSchedule = reference.DiffusionSchedule
-ActivationCache = reference.ActivationCache
-ActivationPatch = reference.ActivationPatch
-RegionalCausalMetric = reference.RegionalCausalMetric
-LatentTransferMetric = reference.LatentTransferMetric
-SD15Trajectory = reference.SD15Trajectory
-SD15PatchControlReport = reference.SD15PatchControlReport
-PATCH_LAYERS = reference.PATCH_LAYERS
-N_DIFFUSION_STEPS = reference.N_DIFFUSION_STEPS
-IMAGE_SIZE = reference.IMAGE_SIZE
-N_SHAPES = reference.N_SHAPES
-N_COLORS = reference.N_COLORS
-N_ROWS = reference.N_ROWS
-N_COLUMNS = reference.N_COLUMNS
-COLOR_VALUES = reference.COLOR_VALUES
-REAL_SD15_NEGATIVE_PROMPT = reference.REAL_SD15_NEGATIVE_PROMPT
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
 if MAIN:
     plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
 
-def make_diffusion_schedule(
-    n_steps: int = N_DIFFUSION_STEPS,
-    beta_start: float = 0.03,
-    beta_end: float = 0.22,
-    *,
-    device: t.device | str = "cpu",
-) -> DiffusionSchedule:
-    """Return a schedule with an exact clean endpoint at timestep zero."""
-    if n_steps < 2:
-        raise ValueError("n_steps must be at least two so early/late controls exist.")
-    if not 0.0 < beta_start < beta_end < 1.0:
-        raise ValueError("Require 0 < beta_start < beta_end < 1.")
-    betas = t.cat(
-        [
-            t.zeros(1, device=device),
-            t.linspace(beta_start, beta_end, n_steps, device=device),
-        ]
-    )
-    alphas = 1.0 - betas
-    alpha_bars = t.cumprod(alphas, dim=0)
-    return DiffusionSchedule(betas=betas, alphas=alphas, alpha_bars=alpha_bars)
-
-
-def q_sample(
-    x_start: Tensor,
-    timesteps: Tensor,
-    noise: Tensor,
-    schedule: DiffusionSchedule,
-) -> Tensor:
-    """Sample q(x_t | x_0) with one independently testable broadcast operation."""
-    if x_start.shape != noise.shape:
-        raise ValueError("x_start and noise must have identical shapes.")
-    if timesteps.shape != (x_start.shape[0],):
-        raise ValueError("timesteps must have shape [batch].")
-    if timesteps.min() < 0 or timesteps.max() >= len(schedule.alpha_bars):
-        raise ValueError("A timestep lies outside the schedule.")
-    alpha_bar = schedule.alpha_bars[timesteps].view(-1, 1, 1, 1)
-    return alpha_bar.sqrt() * x_start + (1.0 - alpha_bar).sqrt() * noise
 if MAIN:
-
-
-    tests.test_diffusion_schedule_has_exact_endpoint_and_valid_noise(make_diffusion_schedule, q_sample)
+    labels = all_labels()
+    t.manual_seed(0)
+    planted = PlantedDenoiser()
+    losses = utils.train_denoiser(planted, steps=350, device=device, desc="training the planted denoiser")
+    planted.eval()
+    schedule = make_schedule(device=device)
+    print(f"loss at the start {np.mean(losses[:25]):.3f}, at the end {np.mean(losses[-25:]):.4f}")
 
 # %%
 
-def render_object_masks(labels: Tensor, size: int = IMAGE_SIZE) -> Tensor:
-    """Render exact square/circle masks from integer world-state labels."""
-    if labels.ndim != 2 or labels.shape[1] != 4:
-        raise ValueError("labels must have shape [batch, 4].")
-    if size < 8:
-        raise ValueError("size must be at least eight pixels.")
-    if labels.numel() == 0:
-        raise ValueError("labels cannot be empty.")
-    limits = t.tensor(
-        [N_SHAPES, N_COLORS, N_ROWS, N_COLUMNS], device=labels.device
-    )
-    if ((labels < 0) | (labels >= limits)).any():
-        raise ValueError("A shape/color/row/column label is out of range.")
-
-    coordinates = t.arange(size, device=labels.device, dtype=t.float32)
-    yy, xx = t.meshgrid(coordinates, coordinates, indexing="ij")
-    quarter = size / 4.0
-    centers_y = quarter + labels[:, 2].float() * (size / 2.0)
-    centers_x = quarter + labels[:, 3].float() * (size / 2.0)
-    dy = yy.unsqueeze(0) - centers_y[:, None, None]
-    dx = xx.unsqueeze(0) - centers_x[:, None, None]
-    radius = size * 0.17
-    square = (dx.abs() <= radius) & (dy.abs() <= radius)
-    circle = dx.square() + dy.square() <= radius**2
-    return t.where(labels[:, 0, None, None] == 0, square, circle)
-
-
-def render_object_world(labels: Tensor, size: int = IMAGE_SIZE) -> tuple[Tensor, Tensor]:
-    """Render deterministic RGB images in [-1, 1] and their object masks."""
-    masks = render_object_masks(labels, size)
-    colors = COLOR_VALUES.to(labels.device)[labels[:, 1]]
-    images = -t.ones(labels.shape[0], 3, size, size, device=labels.device)
-    images = t.where(masks[:, None], colors[:, :, None, None], images)
-    return images, masks
-
-
-def sinusoidal_timestep_embedding(timesteps: Tensor, width: int) -> Tensor:
-    """Create the standard paired sine/cosine diffusion timestep embedding."""
-    if timesteps.ndim != 1:
-        raise ValueError("timesteps must be rank one.")
-    if width < 4 or width % 2:
-        raise ValueError("width must be an even integer of at least four.")
-    half = width // 2
-    frequencies = t.exp(
-        -math.log(10_000.0)
-        * t.arange(half, device=timesteps.device, dtype=t.float32)
-        / max(half - 1, 1)
-    )
-    phases = timesteps.float()[:, None] * frequencies[None, :]
-    return t.cat([phases.sin(), phases.cos()], dim=-1)
-
-
-class ResidualConvBlock(nn.Module):
-    def __init__(self, width: int):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.SiLU(),
-            nn.Conv2d(width, width, kernel_size=3, padding=1),
-        )
-
-    def forward(self, activations: Tensor) -> Tensor:
-        return activations + self.net(activations)
-
-
-class HookableObjectDenoiser(nn.Module):
-    """Small x0-predicting denoiser with an explicit object-feature bottleneck."""
-
-    def __init__(self, width: int = 12, concept_channels: int = 4):
-        super().__init__()
-        if width % 4:
-            raise ValueError("width must be divisible by four for GroupNorm.")
-        if not 1 <= concept_channels <= width // 2:
-            raise ValueError("concept_channels must occupy at most half the model width.")
-        self.width = width
-        self.concept_channels = concept_channels
-        self.input_projection = nn.Conv2d(5, width, kernel_size=3, padding=1)
-        self.time_projection = nn.Sequential(
-            nn.Linear(width, width), nn.SiLU(), nn.Linear(width, width)
-        )
-        self.shape_embedding = nn.Embedding(N_SHAPES, concept_channels)
-        self.color_embedding = nn.Embedding(N_COLORS, concept_channels)
-        self.blocks = nn.ModuleDict(
-            {
-                "early": ResidualConvBlock(width),
-                "concept": nn.Identity(),
-                "middle": ResidualConvBlock(width),
-                "late": ResidualConvBlock(width),
-            }
-        )
-        self.output_projection = nn.Sequential(
-            nn.SiLU(),
-            nn.Conv2d(width, 3, kernel_size=3, padding=1),
-        )
-
-    def patch_layer(self, name: str) -> nn.Module:
-        if name not in self.blocks:
-            raise KeyError(f"Unknown patch layer {name!r}; choose from {PATCH_LAYERS}.")
-        return self.blocks[name]
-
-    def condition_feature(self, labels: Tensor, spatial_size: int) -> Tensor:
-        masks = render_object_masks(labels, spatial_size).float()
-        vectors = self.shape_embedding(labels[:, 0]) + self.color_embedding(labels[:, 1])
-        feature = vectors[:, :, None, None] * masks[:, None]
-        padding = self.width - self.concept_channels
-        return F.pad(feature, (0, 0, 0, 0, 0, padding))
-
-    def forward(self, noisy_images: Tensor, timesteps: Tensor, labels: Tensor) -> Tensor:
-        if noisy_images.ndim != 4 or noisy_images.shape[1] != 3:
-            raise ValueError("noisy_images must have shape [batch, 3, height, width].")
-        if labels.shape != (noisy_images.shape[0], 4):
-            raise ValueError("labels must have shape [batch, 4].")
-        batch, _, height, width = noisy_images.shape
-        y = t.linspace(-1.0, 1.0, height, device=noisy_images.device)
-        x = t.linspace(-1.0, 1.0, width, device=noisy_images.device)
-        yy, xx = t.meshgrid(y, x, indexing="ij")
-        coordinates = t.stack([yy, xx]).expand(batch, -1, -1, -1)
-        hidden = self.input_projection(t.cat([noisy_images, coordinates], dim=1))
-        time_bias = self.time_projection(
-            sinusoidal_timestep_embedding(timesteps, self.width)
-        )[:, :, None, None]
-        hidden = self.blocks["early"](hidden + time_bias)
-        hidden = self.blocks["concept"](
-            hidden + self.condition_feature(labels, height)
-        )
-        hidden = self.blocks["middle"](hidden)
-        hidden = self.blocks["late"](hidden)
-        return self.output_projection(hidden)
-if MAIN:
-
-
-    tests.test_rendered_world_has_exact_labels_and_masks(render_object_world)
-    tests.test_sinusoidal_timestep_embedding_has_paired_coordinates(sinusoidal_timestep_embedding)
-    tests.test_hookable_denoiser_exposes_the_planted_concept_location(HookableObjectDenoiser, reference.register_activation_cache)
-
-# %%
-
-def register_activation_cache(
-    model: HookableObjectDenoiser,
-    cache: ActivationCache,
-    layers: Iterable[str] = PATCH_LAYERS,
-) -> list[Any]:
-    """Register learner-visible forward hooks keyed by timestep and layer."""
+def register_activation_cache(model: nn.Module, cache: ActivationCache) -> list:
+    """Hook every layer in `model.layer_names` so each call saves a detached copy under (cache.step, layer name)."""
     handles = []
-    for layer in layers:
-        module = model.patch_layer(layer)
+    for name in model.layer_names:
 
-        def save_activation(_module, _inputs, output, *, layer_name=layer):
-            if cache.timestep is None:
-                raise RuntimeError("Set cache.timestep before running the denoiser.")
-            cache.values[(cache.timestep, layer_name)] = output.detach().clone()
+        def save(_module, _inputs, output, layer_name=name):
+            cache.values[(cache.step, layer_name)] = output.detach().clone()
 
-        handles.append(module.register_forward_hook(save_activation))
+        handles.append(model.patch_layer(name).register_forward_hook(save))
     return handles
 if MAIN:
-
-
-    tests.test_activation_cache_records_every_requested_time_and_layer(register_activation_cache)
+    tests.test_register_activation_cache(register_activation_cache)
 
 # %%
 
-def make_activation_replacement_hook(
-    donor_activation: Tensor,
-    channels: Tensor,
-    spatial_mask: Tensor,
-):
-    """Return a hook replacing exactly the requested channels and locations."""
-    if donor_activation.ndim != 4:
-        raise ValueError("donor_activation must have shape [batch, channels, height, width].")
-    channels = channels.long().flatten()
-    if channels.numel() == 0 or channels.min() < 0 or channels.max() >= donor_activation.shape[1]:
-        raise ValueError("channels must be a non-empty valid channel index set.")
-    mask = spatial_mask.bool()
+def make_activation_replacement_hook(donor: Tensor, channels: Tensor | None, mask: Tensor):
+    """A forward hook that replaces `channels` of a layer's output with the donor's, inside `mask` only."""
+    mask = mask.bool()
     if mask.ndim == 2:
-        mask = mask.unsqueeze(0)
-    if mask.shape != (donor_activation.shape[0], *donor_activation.shape[-2:]):
-        raise ValueError("spatial_mask must align with donor batch and spatial dimensions.")
+        mask = mask[None]
 
-    def replace(_module, _inputs, recipient_activation):
-        if recipient_activation.shape != donor_activation.shape:
-            raise ValueError("Donor and recipient activations must have identical shapes.")
-        patched = recipient_activation.clone()
-        selector = mask[:, None].expand(-1, channels.numel(), -1, -1)
-        recipient_slice = patched[:, channels]
-        donor_slice = donor_activation.to(patched.device)[:, channels]
-        patched[:, channels] = t.where(selector, donor_slice, recipient_slice)
+    def replace(_module, _inputs, output):
+        selected = t.arange(output.shape[1], device=output.device) if channels is None else channels.long().to(output.device)
+        patched = output.clone()
+        inside = mask.to(output.device)[:, None].expand(-1, len(selected), -1, -1)
+        patched[:, selected] = t.where(inside, donor[:, selected].to(output), output[:, selected])
         return patched
 
     return replace
 if MAIN:
-
-
-    tests.test_activation_replacement_changes_only_selected_coordinates(make_activation_replacement_hook)
+    tests.test_make_activation_replacement_hook(make_activation_replacement_hook)
 
 # %%
 
 @t.inference_mode()
-def denoise_trajectory(
-    model: HookableObjectDenoiser,
-    labels: Tensor,
-    initial_noise: Tensor,
-    schedule: DiffusionSchedule,
-    *,
-    cache: ActivationCache | None = None,
-    patch: ActivationPatch | None = None,
-) -> tuple[Tensor, dict[int, Tensor]]:
-    """Run deterministic DDIM-style x0-prediction sampling with optional patching."""
-    if initial_noise.shape[0] != labels.shape[0]:
-        raise ValueError("initial_noise and labels must share a batch dimension.")
-    device = next(model.parameters()).device
-    labels = labels.to(device)
-    current = initial_noise.to(device).clone()
-    states = {N_DIFFUSION_STEPS: current.detach().cpu().clone()}
+def denoise_trajectory(model, labels, noise, schedule, *, cache=None, patch=None):
+    """Deterministic sampling from `noise` in N_STEPS model calls, optionally caching activations or patching one call."""
+    x = noise.clone()
     handles = register_activation_cache(model, cache) if cache is not None else []
     try:
-        for step in range(N_DIFFUSION_STEPS, 0, -1):
-            timestep = t.full((labels.shape[0],), step, device=device, dtype=t.long)
+        for step in range(N_STEPS, 0, -1):
+            steps = t.full((len(labels),), step, device=x.device, dtype=t.long)
             if cache is not None:
-                cache.timestep = step
+                cache.step = step
             patch_handle = None
-            if patch is not None and step == patch.apply_timestep:
-                donor = patch.donor_cache[(patch.donor_timestep, patch.layer)]
-                hook = make_activation_replacement_hook(
-                    donor.to(device), patch.channels.to(device), patch.spatial_mask.to(device)
-                )
+            if patch is not None and step == patch.step:
+                hook = make_activation_replacement_hook(patch.donor, patch.channels, patch.mask)
                 patch_handle = model.patch_layer(patch.layer).register_forward_hook(hook)
-            predicted_x0 = model(current, timestep, labels).clamp(-1.0, 1.0)
+            x0 = model(x, steps, labels).clamp(-1, 1)
             if patch_handle is not None:
                 patch_handle.remove()
             if step == 1:
-                current = predicted_x0
+                x = x0
             else:
-                alpha_bar = schedule.alpha_bars[step].to(device)
-                previous_alpha_bar = schedule.alpha_bars[step - 1].to(device)
-                predicted_noise = (
-                    current - alpha_bar.sqrt() * predicted_x0
-                ) / (1.0 - alpha_bar).sqrt().clamp_min(1e-6)
-                current = (
-                    previous_alpha_bar.sqrt() * predicted_x0
-                    + (1.0 - previous_alpha_bar).sqrt() * predicted_noise
-                )
-            states[step - 1] = current.detach().cpu().clone()
+                a, a_prev = schedule.alpha_bars[step], schedule.alpha_bars[step - 1]
+                eps = (x - a.sqrt() * x0) / (1 - a).sqrt()
+                x = a_prev.sqrt() * x0 + (1 - a_prev).sqrt() * eps
     finally:
         for handle in handles:
             handle.remove()
-    return current.clamp(-1.0, 1.0), states
+    return x.clamp(-1, 1)
 if MAIN:
-
-
-    tests.test_denoise_trajectory_is_deterministic_and_caches_steps(denoise_trajectory)
+    tests.test_denoise_trajectory(denoise_trajectory)
 
 # %%
 
-def regional_causal_metric(
-    clean_image: Tensor,
-    corrupt_image: Tensor,
-    patched_image: Tensor,
-    target_mask: Tensor,
-) -> RegionalCausalMetric:
-    """Measure normalized target recovery and penalize off-target image changes."""
-    if clean_image.shape != corrupt_image.shape or clean_image.shape != patched_image.shape:
-        raise ValueError("clean, corrupt, and patched images must have the same shape.")
-    mask = target_mask.bool()
-    if mask.ndim == 2:
-        mask = mask.unsqueeze(0)
-    if mask.shape != (clean_image.shape[0], *clean_image.shape[-2:]):
-        raise ValueError("target_mask must align with the image batch and spatial dimensions.")
-    inside = mask[:, None].expand_as(clean_image)
-    outside = ~inside
-    baseline_error = (corrupt_image[inside] - clean_image[inside]).square().mean()
-    patched_error = (patched_image[inside] - clean_image[inside]).square().mean()
-    recovery = ((baseline_error - patched_error) / baseline_error.clamp_min(1e-8)).item()
-    outside_change = (
-        (patched_image[outside] - corrupt_image[outside]).square().mean().sqrt().item()
-        if outside.any()
-        else 0.0
-    )
-    return RegionalCausalMetric(
-        recovery=recovery,
-        outside_change=outside_change,
-        selectivity=recovery - outside_change,
-    )
+def regional_causal_metric(clean: Tensor, corrupt: Tensor, patched: Tensor, mask: Tensor) -> tuple[Tensor, Tensor]:
+    """Per image: recovery (0 = the corrupt image, 1 = the clean one, inside the mask) and RMS change outside the mask."""
+    inside = mask[:, None].expand_as(clean).float()
+    outside = 1 - inside
+    corrupt_error = ((corrupt - clean).square() * inside).sum((1, 2, 3))
+    patched_error = ((patched - clean).square() * inside).sum((1, 2, 3))
+    recovery = (corrupt_error - patched_error) / corrupt_error.clamp_min(1e-8)
+    outside_change = (((patched - corrupt).square() * outside).sum((1, 2, 3)) / outside.sum((1, 2, 3)).clamp_min(1)).sqrt()
+    return recovery, outside_change
 if MAIN:
-
-
-    tests.test_regional_causal_metric_has_exact_oracles(regional_causal_metric)
+    tests.test_regional_causal_metric(regional_causal_metric)
 
 # %%
 
-def _single_label(values: tuple[int, int, int, int], device: t.device) -> Tensor:
-    return t.tensor([values], device=device, dtype=t.long)
+def causal_patch_sweep(model, clean_labels, corrupt_labels, noise, schedule):
+    """Patch every (layer, call) from the clean run into the corrupt one, then run the controls at the best place."""
+    clean_image, mask = render_object_world(clean_labels)
+    clean_cache = ActivationCache()
+    denoise_trajectory(model, clean_labels, noise, schedule, cache=clean_cache)
+    corrupt_image = denoise_trajectory(model, corrupt_labels, noise, schedule)
 
+    def patched_recovery(layer, step, donor_cache=clean_cache, patch_mask=mask):
+        patch = ActivationPatch(layer, step, donor_cache.values[(step, layer)], patch_mask)
+        image = denoise_trajectory(model, corrupt_labels, noise, schedule, patch=patch)
+        return regional_causal_metric(clean_image, corrupt_image, image, mask)
 
-def _patch_result(
-    model: HookableObjectDenoiser,
-    labels: Tensor,
-    initial_noise: Tensor,
-    schedule: DiffusionSchedule,
-    donor_cache: ActivationCache,
-    *,
-    layer: str,
-    apply_timestep: int,
-    donor_timestep: int,
-    channels: Tensor,
-    mask: Tensor,
-) -> Tensor:
-    patch = ActivationPatch(
-        layer=layer,
-        apply_timestep=apply_timestep,
-        donor_timestep=donor_timestep,
-        donor_cache=donor_cache.values,
-        channels=channels,
-        spatial_mask=mask,
-    )
-    image, _ = denoise_trajectory(
-        model, labels, initial_noise, schedule, patch=patch
-    )
-    return image
-
-
-@t.inference_mode()
-def causal_patch_sweep(
-    model: HookableObjectDenoiser,
-    clean_labels: Tensor,
-    corrupt_labels: Tensor,
-    initial_noise: Tensor,
-    schedule: DiffusionSchedule,
-) -> dict[str, Any]:
-    """Run the full layer-by-timestep sweep and preregistered negative controls."""
-    device = next(model.parameters()).device
-    clean_labels = clean_labels.to(device)
-    corrupt_labels = corrupt_labels.to(device)
-    initial_noise = initial_noise.to(device)
-    clean_target, target_mask = render_object_world(clean_labels)
-    corrupt_target, _ = render_object_world(corrupt_labels)
-
-    clean_cache = ActivationCache(values={})
-    clean_generated, clean_states = denoise_trajectory(
-        model, clean_labels, initial_noise, schedule, cache=clean_cache
-    )
-    corrupt_generated, corrupt_states = denoise_trajectory(
-        model, corrupt_labels, initial_noise, schedule
-    )
-    concept_channels = t.arange(model.concept_channels, device=device)
-    heatmap = t.empty(len(PATCH_LAYERS), N_DIFFUSION_STEPS)
-    patched_images: dict[tuple[str, int], Tensor] = {}
-    metrics: dict[tuple[str, int], RegionalCausalMetric] = {}
-    for layer_index, layer in enumerate(PATCH_LAYERS):
-        for step in range(1, N_DIFFUSION_STEPS + 1):
-            patched = _patch_result(
-                model,
-                corrupt_labels,
-                initial_noise,
-                schedule,
-                clean_cache,
-                layer=layer,
-                apply_timestep=step,
-                donor_timestep=step,
-                channels=concept_channels,
-                mask=target_mask,
-            )
-            metric = regional_causal_metric(
-                clean_target, corrupt_generated, patched, target_mask
-            )
-            heatmap[layer_index, step - 1] = metric.selectivity
-            patched_images[(layer, step)] = patched.detach().cpu()
-            metrics[(layer, step)] = metric
-
-    best_layer = "concept"
-    best_layer_index = PATCH_LAYERS.index(best_layer)
-    best_step = int(heatmap[best_layer_index].argmax()) + 1
-    best_image = patched_images[(best_layer, best_step)].to(device)
-    best_metric = metrics[(best_layer, best_step)]
-
-    random_channels = t.arange(
-        model.concept_channels,
-        2 * model.concept_channels,
-        device=device,
-    )
-    random_channel_image = _patch_result(
-        model,
-        corrupt_labels,
-        initial_noise,
-        schedule,
-        clean_cache,
-        layer=best_layer,
-        apply_timestep=best_step,
-        donor_timestep=best_step,
-        channels=random_channels,
-        mask=target_mask,
-    )
-    random_location_mask = t.roll(target_mask, shifts=(IMAGE_SIZE // 2, IMAGE_SIZE // 2), dims=(-2, -1))
-    random_location_image = _patch_result(
-        model,
-        corrupt_labels,
-        initial_noise,
-        schedule,
-        clean_cache,
-        layer=best_layer,
-        apply_timestep=best_step,
-        donor_timestep=best_step,
-        channels=concept_channels,
-        mask=random_location_mask,
-    )
-    wrong_step = 1 if best_step > N_DIFFUSION_STEPS // 2 else N_DIFFUSION_STEPS
-    wrong_timestep_image = _patch_result(
-        model,
-        corrupt_labels,
-        initial_noise,
-        schedule,
-        clean_cache,
-        layer=best_layer,
-        apply_timestep=wrong_step,
-        donor_timestep=wrong_step,
-        channels=concept_channels,
-        mask=target_mask,
-    )
-
-    shuffled_labels = _single_label((1, 1, 1, 0), device)
-    shuffled_cache = ActivationCache(values={})
-    denoise_trajectory(model, shuffled_labels, initial_noise, schedule, cache=shuffled_cache)
-    shuffled_image = _patch_result(
-        model,
-        corrupt_labels,
-        initial_noise,
-        schedule,
-        shuffled_cache,
-        layer=best_layer,
-        apply_timestep=best_step,
-        donor_timestep=best_step,
-        channels=concept_channels,
-        mask=target_mask,
-    )
-
-    pixel_patch = corrupt_generated.clone()
-    expanded_mask = target_mask[:, None].expand_as(pixel_patch)
-    pixel_patch[expanded_mask] = clean_target[expanded_mask]
-
+    layers = model.layer_names
+    recovery = t.zeros(len(layers), N_STEPS, len(noise))
+    outside = t.zeros_like(recovery)
+    for i, layer in enumerate(layers):
+        for step in range(1, N_STEPS + 1):
+            r, o = patched_recovery(layer, step)
+            recovery[i, step - 1], outside[i, step - 1] = r.cpu(), o.cpu()
+    best_i, best_k = divmod(int(recovery.mean(-1).argmax()), N_STEPS)
+    best = (layers[best_i], best_k + 1)
+    layer, step = best
+    shuffled_cache = ActivationCache()
+    denoise_trajectory(model, clean_labels.roll(1, 0), noise, schedule, cache=shuffled_cache)
+    pixel_copy = corrupt_image.clone()
+    inside = mask[:, None].expand_as(pixel_copy)
+    pixel_copy[inside] = clean_image[inside]
     controls = {
-        "matched_seed_unpatched": regional_causal_metric(
-            clean_target, corrupt_generated, corrupt_generated, target_mask
-        ),
-        "same_size_random_channels": regional_causal_metric(
-            clean_target, corrupt_generated, random_channel_image, target_mask
-        ),
-        "same_size_random_location": regional_causal_metric(
-            clean_target, corrupt_generated, random_location_image, target_mask
-        ),
-        "wrong_timestep": regional_causal_metric(
-            clean_target, corrupt_generated, wrong_timestep_image, target_mask
-        ),
-        "shuffled_labels": regional_causal_metric(
-            clean_target, corrupt_generated, shuffled_image, target_mask
-        ),
-        "pixel_patch_upper_bound": regional_causal_metric(
-            clean_target, corrupt_generated, pixel_patch, target_mask
-        ),
+        "unpatched": regional_causal_metric(clean_image, corrupt_image, corrupt_image, mask)[0],
+        "wrong_region": patched_recovery(layer, step, patch_mask=mask.roll((IMAGE_SIZE // 2, IMAGE_SIZE // 2), (-2, -1)))[0],
+        "wrong_time": patched_recovery(layer, N_STEPS + 1 - step)[0],
+        "shuffled_donor": patched_recovery(layer, step, donor_cache=shuffled_cache)[0],
+        "pixel_copy": regional_causal_metric(clean_image, corrupt_image, pixel_copy, mask)[0],
     }
-    return {
-        "clean_target": clean_target.detach().cpu(),
-        "corrupt_target": corrupt_target.detach().cpu(),
-        "clean_generated": clean_generated.detach().cpu(),
-        "corrupt_generated": corrupt_generated.detach().cpu(),
-        "best_patched": best_image.detach().cpu(),
-        "target_mask": target_mask.detach().cpu(),
-        "heatmap": heatmap.detach().cpu(),
-        "best_layer": best_layer,
-        "best_timestep": best_step,
-        "best_metric": best_metric,
-        "controls": controls,
-        "clean_states": clean_states,
-        "corrupt_states": corrupt_states,
-    }
+    return {"recovery": recovery, "outside": outside, "best": best, "controls": {k: v.cpu() for k, v in controls.items()}}
 if MAIN:
-
-
-    # The end-to-end semantic test trains once and checks every preregistered control.
-    tests.test_trained_toy_causal_sweep_beats_preregistered_controls()
+    tests.test_causal_patch_sweep(causal_patch_sweep, denoise_trajectory, regional_causal_metric)
 
 # %%
 
 if MAIN:
-    toy_started = time.perf_counter()
-    toy_model, toy_trace = reference.train_object_denoiser(steps=350, seed=0)
-    toy_schedule = make_diffusion_schedule()
-    toy_clean_labels = t.tensor([[0, 0, 0, 0]])
-    toy_corrupt_labels = t.tensor([[1, 2, 1, 1]])
-    toy_noise = t.randn(1, 3, 16, 16, generator=t.Generator().manual_seed(2026))
-    toy_result = causal_patch_sweep(
-        toy_model, toy_clean_labels, toy_corrupt_labels, toy_noise, toy_schedule
-    )
-    toy_result.update(
-        training_trace=toy_trace,
-        runtime_seconds=time.perf_counter() - toy_started,
-        accepted=True,
-    )
-    toy_figure = reference.plot_signature_result(
-        toy_result, assets_dir / "denoising_time_toy_signature.png"
-    )
+    clean_labels, corrupt_labels, toy_noise = (x.to(device) for x in toy_pairs(24, seed=0))
+    planted_result = causal_patch_sweep(planted, clean_labels, corrupt_labels, toy_noise, schedule)
+    utils.plot_toy_sweep(planted_result, PlantedDenoiser.layer_names, "planted toy")
+    layer, step = planted_result["best"]
+    best = planted_result["recovery"][PlantedDenoiser.layer_names.index(layer), step - 1]
+    print(f"best place: layer {layer!r}, call {step}: mean recovery {best.mean():.3f}, outside change {planted_result['outside'][PlantedDenoiser.layer_names.index(layer), step - 1].mean():.3f}")
+    rest = planted_result["recovery"].clone()
+    rest[PlantedDenoiser.layer_names.index(layer), step - 1] = float("nan")
+    print(f"mean recovery at every other (layer, call) combined: {np.nanmean(rest.numpy()):.3f}; calls 2 to 8 at {layer!r}: {planted_result['recovery'][PlantedDenoiser.layer_names.index(layer), 1:].mean():.3f}")
+    print("controls (mean over pairs):", {k: round(float(v.mean()), 3) for k, v in planted_result["controls"].items()})
+
+# %%
+
+if MAIN:
+    cache = ActivationCache()
+    denoise_trajectory(planted, clean_labels, toy_noise, schedule, cache=cache)
+    clean_image, target_mask = render_object_world(clean_labels)
+    corrupt_image = denoise_trajectory(planted, corrupt_labels, toy_noise, schedule)
+    generator = t.Generator().manual_seed(0)
+    channel_sets = {"the planted 4 (0-3)": t.arange(4), "4 others (4-7)": t.arange(4, 8), "4 random": t.randperm(12, generator=generator)[:4], "all 12": None}
+    for name, channels in channel_sets.items():
+        patch = ActivationPatch("concept", 1, cache.values[(1, "concept")], target_mask, channels)
+        image = denoise_trajectory(planted, corrupt_labels, toy_noise, schedule, patch=patch)
+        print(f"{name:>20}: recovery {regional_causal_metric(clean_image, corrupt_image, image, target_mask)[0].mean():.3f}")
+
+# %%
+
+if MAIN:
+    PLAY_LAYER, PLAY_STEP, PLAY_CHANNELS, PLAY_SHIFT = "concept", 1, None, (0, 0)  # change these
+    play_mask = target_mask.roll(PLAY_SHIFT, (-2, -1))
+    play_patch = ActivationPatch(PLAY_LAYER, PLAY_STEP, cache.values[(PLAY_STEP, PLAY_LAYER)], play_mask, PLAY_CHANNELS)
+    play_image = denoise_trajectory(planted, corrupt_labels, toy_noise, schedule, patch=play_patch)
+    recovery, outside = regional_causal_metric(clean_image, corrupt_image, play_image, target_mask)
+    print(f"{PLAY_LAYER!r} at call {PLAY_STEP}, shift {PLAY_SHIFT}: recovery {recovery.mean():.3f}, outside change {outside.mean():.3f}")
+    fig, axes = plt.subplots(1, 3, figsize=(7, 2.5))
+    for ax, image, title in zip(axes, (clean_image[0], corrupt_image[0], play_image[0]), ("donor (clean)", "recipient (corrupt)", "patched")):
+        ax.imshow(utils.to_image(image))
+        ax.set_title(title)
+        ax.axis("off")
     plt.show()
-    toy_rows = [
-        {"condition": "target", **asdict(toy_result["best_metric"])},
-        *[
-            {"condition": name, **asdict(metric)}
-            for name, metric in toy_result["controls"].items()
-        ],
-    ]
-    display(pd.DataFrame(toy_rows).style.format(precision=3))
 
 # %%
 
 if MAIN:
-    PLAY_LAYER = "concept"
-    PLAY_TIMESTEP = 1
-    PLAY_CHANNELS = t.arange(toy_model.concept_channels)
-    PLAY_MASK_SHIFT = (0, 0)
-
-    play_mask = t.roll(
-        toy_result["target_mask"], shifts=PLAY_MASK_SHIFT, dims=(-2, -1)
-    )
-    play_cache = ActivationCache(values={})
-    denoise_trajectory(
-        toy_model, toy_clean_labels, toy_noise, toy_schedule, cache=play_cache
-    )
-    play_image = _patch_result(
-        toy_model,
-        toy_corrupt_labels,
-        toy_noise,
-        toy_schedule,
-        play_cache,
-        layer=PLAY_LAYER,
-        apply_timestep=PLAY_TIMESTEP,
-        donor_timestep=PLAY_TIMESTEP,
-        channels=PLAY_CHANNELS,
-        mask=play_mask,
-    )
-    play_metric = regional_causal_metric(
-        toy_result["clean_target"],
-        toy_result["corrupt_generated"],
-        play_image,
-        toy_result["target_mask"],
-    )
-    fig, axes = plt.subplots(1, 3, figsize=(8.5, 3), constrained_layout=True)
-    for axis, image, title in zip(
-        axes,
-        [toy_result["clean_generated"], toy_result["corrupt_generated"], play_image],
-        ["Donor", "Recipient", f"{PLAY_LAYER}, t={PLAY_TIMESTEP}"],
-    ):
-        axis.imshow((image[0].permute(1, 2, 0).clamp(-1, 1) + 1) / 2)
-        axis.set_title(title)
-        axis.axis("off")
-    plt.show()
-    play_metric
+    t.manual_seed(0)
+    unplanted = UnplantedDenoiser()
+    losses = utils.train_denoiser(unplanted, steps=350, device=device, desc="training the unplanted denoiser")
+    unplanted_result = causal_patch_sweep(unplanted, clean_labels, corrupt_labels, toy_noise, schedule)
+    utils.plot_toy_sweep(unplanted_result, UnplantedDenoiser.layer_names, "unplanted model")
+    layer, step = unplanted_result["best"]
+    index = UnplantedDenoiser.layer_names.index(layer)
+    print(f"loss at the end {np.mean(losses[-25:]):.4f}; best place: layer {layer!r}, call {step}: mean recovery {unplanted_result['recovery'][index, step - 1].mean():.3f}")
+    print("mean recovery by layer at call 1:", {name: round(float(unplanted_result["recovery"][i, 0].mean()), 3) for i, name in enumerate(UnplantedDenoiser.layer_names)})
+    print(f"mean recovery at calls 2 to 8, all layers: {unplanted_result['recovery'][:, 1:].mean():.3f}")
+    print("controls (mean over pairs):", {k: round(float(v.mean()), 3) for k, v in unplanted_result["controls"].items()})
+    cache2 = ActivationCache()
+    denoise_trajectory(unplanted, clean_labels, toy_noise, schedule, cache=cache2)
+    corrupt2 = denoise_trajectory(unplanted, corrupt_labels, toy_noise, schedule)
+    for name, channels in {"first 12 channels": t.arange(12), "last 12 channels": t.arange(12, 24)}.items():
+        patch = ActivationPatch(layer, step, cache2.values[(step, layer)], target_mask, channels)
+        image = denoise_trajectory(unplanted, corrupt_labels, toy_noise, schedule, patch=patch)
+        print(f"{name:>17} at {layer!r}, call {step}: recovery {regional_causal_metric(clean_image, corrupt2, image, target_mask)[0].mean():.3f}")
 
 # %%
 
-def make_center_mask(
-    height: int,
-    width: int,
-    *,
-    fraction: float = 0.5,
-    device: t.device | str = "cpu",
-) -> Tensor:
-    """Return a preregistered centered spatial mask."""
-    if height < 2 or width < 2:
-        raise ValueError("height and width must both be at least two.")
+def make_center_mask(height: int, width: int, fraction: float = 0.5, device="cpu") -> Tensor:
+    """A boolean [height, width] mask selecting a centred rectangle that is `fraction` of each side."""
     if not 0.0 < fraction < 1.0:
-        raise ValueError("fraction must lie strictly between zero and one.")
-    selected_height = max(1, round(height * fraction))
-    selected_width = max(1, round(width * fraction))
-    row_start = (height - selected_height) // 2
-    column_start = (width - selected_width) // 2
+        raise ValueError("fraction must be strictly between 0 and 1.")
+    rows, cols = max(1, round(height * fraction)), max(1, round(width * fraction))
+    top, left = (height - rows) // 2, (width - cols) // 2
     mask = t.zeros(height, width, dtype=t.bool, device=device)
-    mask[
-        row_start : row_start + selected_height,
-        column_start : column_start + selected_width,
-    ] = True
+    mask[top : top + rows, left : left + cols] = True
     return mask
+if MAIN:
+    tests.test_make_center_mask(make_center_mask)
 
+# %%
 
-def _broadcast_spatial_mask(mask: Tensor, tensor: Tensor) -> Tensor:
-    if tensor.ndim != 4:
-        raise ValueError("tensor must have shape [batch, channels, height, width].")
-    mask = mask.to(device=tensor.device, dtype=t.bool)
-    if mask.ndim == 2:
-        mask = mask[None, None]
-    elif mask.ndim == 3:
-        mask = mask[:, None]
-    if mask.shape[-2:] != tensor.shape[-2:]:
-        raise ValueError("spatial_mask must match the tensor's spatial dimensions.")
-    if mask.shape[0] not in (1, tensor.shape[0]):
-        raise ValueError("spatial_mask batch must be one or match the tensor batch.")
-    return mask.expand(tensor.shape[0], tensor.shape[1], -1, -1)
-
-
-def apply_latent_patch(
-    recipient: Tensor,
-    donor: Tensor,
-    spatial_mask: Tensor,
-    *,
-    mix: float = 1.0,
-) -> Tensor:
-    """Replace a selected latent region while leaving its complement bit-exact."""
-    if recipient.shape != donor.shape:
-        raise ValueError("recipient and donor latents must have identical shapes.")
+def apply_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, mix: float = 1.0) -> Tensor:
+    """Replace the masked cells of `recipient` by (a `mix` of) `donor`; every other cell stays bit-exact."""
     if not 0.0 <= mix <= 1.0:
-        raise ValueError("mix must lie in [0, 1].")
-    selector = _broadcast_spatial_mask(spatial_mask, recipient)
-    replacement = recipient.lerp(donor.to(recipient), mix)
-    return t.where(selector, replacement, recipient)
+        raise ValueError("mix must be between 0 and 1.")
+    inside = mask.to(recipient.device)[None, None].expand_as(recipient)
+    return t.where(inside, recipient.lerp(donor.to(recipient), mix), recipient)
 
 
-def apply_random_latent_patch(
-    recipient: Tensor,
-    donor: Tensor,
-    spatial_mask: Tensor,
-    *,
-    seed: int,
-) -> Tensor:
-    """Apply a same-size Gaussian control matched to donor-region mean and scale."""
-    if recipient.shape != donor.shape:
-        raise ValueError("recipient and donor latents must have identical shapes.")
-    selector = _broadcast_spatial_mask(spatial_mask, recipient)
-    donor_values = donor.to(recipient)[selector]
-    if donor_values.numel() < 2:
-        raise ValueError("spatial_mask must select at least two latent values.")
+def apply_random_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, seed: int) -> Tensor:
+    """Replace the masked cells by Gaussian noise with the per-channel mean and standard deviation of the donor's masked cells."""
+    inside = mask.to(recipient.device)[None, None].expand_as(recipient)
+    values = donor.to(recipient)[:, :, mask.to(recipient.device)].float()  # [1, channels, masked cells]
     generator = t.Generator(device=recipient.device).manual_seed(seed)
-    noise = t.randn(
-        recipient.shape,
-        dtype=recipient.dtype,
-        device=recipient.device,
-        generator=generator,
-    )
-    noise = noise * donor_values.float().std().to(recipient.dtype)
-    noise = noise + donor_values.float().mean().to(recipient.dtype)
-    return t.where(selector, noise, recipient)
-
-
-def calibrated_recovery(
-    recipient_score: float,
-    donor_score: float,
-    patched_score: float,
-) -> float:
-    """Calibrate recipient to zero and donor to one on an oriented scalar score."""
-    denominator = donor_score - recipient_score
-    if abs(denominator) < 1e-8:
-        raise ValueError("donor and recipient scores must define a nonzero contrast.")
-    return (patched_score - recipient_score) / denominator
-
-
-def latent_transfer_metric(
-    donor_image: Tensor,
-    recipient_image: Tensor,
-    patched_image: Tensor,
-    spatial_mask: Tensor,
-) -> LatentTransferMetric:
-    """Measure donor recovery inside a region and recipient preservation outside it."""
-    if donor_image.shape != recipient_image.shape or donor_image.shape != patched_image.shape:
-        raise ValueError("all images must have identical [batch, channels, height, width] shapes.")
-    selector = _broadcast_spatial_mask(spatial_mask, donor_image)
-    outside = ~selector
-    donor_distance = (
-        (recipient_image[selector] - donor_image[selector]).square().mean().sqrt().item()
-    )
-    patched_distance = (
-        (patched_image[selector] - donor_image[selector]).square().mean().sqrt().item()
-    )
-    recovery = 1.0 - patched_distance / max(donor_distance, 1e-8)
-    recipient_distance = (
-        (patched_image[selector] - recipient_image[selector]).square().mean().sqrt().item()
-    )
-    outside_change = (
-        (patched_image[outside] - recipient_image[outside]).square().mean().sqrt().item()
-        if outside.any()
-        else 0.0
-    )
-    return LatentTransferMetric(
-        donor_distance=donor_distance,
-        recipient_distance=recipient_distance,
-        recovery=recovery,
-        outside_change=outside_change,
-        selectivity=recovery - outside_change,
-    )
+    noise = t.randn(recipient.shape, generator=generator, device=recipient.device) * values.std(-1)[..., None, None] + values.mean(-1)[..., None, None]
+    return t.where(inside, noise.to(recipient.dtype), recipient)
 if MAIN:
-
-
-    tests.test_center_mask_is_preregistered_and_centered(make_center_mask)
-    tests.test_latent_patch_preserves_the_complement_exactly(apply_latent_patch)
-    tests.test_random_latent_patch_is_seeded_and_same_size(apply_random_latent_patch)
-    tests.test_calibrated_recovery_anchors_recipient_and_donor(calibrated_recovery)
-    tests.test_latent_transfer_metric_rewards_regional_transfer(latent_transfer_metric)
+    tests.test_apply_latent_patch(apply_latent_patch)
+    tests.test_apply_random_latent_patch(apply_random_latent_patch)
 
 # %%
 
-def encode_sd15_prompt(
-    pipe,
-    prompt: str,
-    negative_prompt: str,
-    *,
-    device: str | t.device,
-) -> Tensor:
-    """Encode one classifier-free-guidance prompt in UNet batch order."""
-    prompt_embeds, negative_prompt_embeds = pipe.encode_prompt(
-        prompt=prompt,
-        device=device,
-        num_images_per_prompt=1,
-        do_classifier_free_guidance=True,
-        negative_prompt=negative_prompt,
-    )
-    if negative_prompt_embeds is None:
-        raise RuntimeError("classifier-free guidance requires negative prompt embeddings.")
-    return t.cat([negative_prompt_embeds, prompt_embeds])
+def calibrated_recovery(recipient_score, donor_score, patched_score):
+    """0 at the recipient's score, 1 at the donor's."""
+    return (patched_score - recipient_score) / (donor_score - recipient_score)
+if MAIN:
+    tests.test_calibrated_recovery(calibrated_recovery)
 
+# %%
 
-def prepare_same_seed_sd15_latents(
-    pipe,
-    *,
-    seed: int,
-    device: str | t.device,
-    height: int = 512,
-    width: int = 512,
-) -> Tensor:
-    """Create the exact initial latent shared by donor, recipient, and controls."""
-    device = t.device(device)
-    generator = t.Generator(device=device).manual_seed(seed)
-    return pipe.prepare_latents(
-        batch_size=1,
-        num_channels_latents=pipe.unet.config.in_channels,
-        height=height,
-        width=width,
-        dtype=pipe.unet.dtype,
-        device=device,
-        generator=generator,
-    )
+def unet_block_patch_hook(donor: Tensor, mask: Tensor):
+    """A forward hook for one UNet block: replace the masked cells of its output (first item if a tuple) with `donor`."""
 
+    def replace(_module, _inputs, output):
+        hidden = output[0] if isinstance(output, tuple) else output
+        height, width = hidden.shape[-2:]
+        inside = F.interpolate(mask.to(hidden.device)[None, None].float(), size=(height, width), mode="nearest-exact")[0, 0] > 0.5
+        patched = t.where(inside[None, None].expand_as(hidden), donor.to(hidden), hidden)
+        return (patched, *output[1:]) if isinstance(output, tuple) else patched
 
-def decode_sd15_latents(pipe, latents: Tensor) -> tuple[Any, Tensor]:
-    """Decode one latent to both a PIL image and a [1, 3, H, W] float tensor."""
-    scaled = latents / pipe.vae.config.scaling_factor
-    decoded = pipe.vae.decode(scaled, return_dict=False)[0]
-    image = pipe.image_processor.postprocess(decoded, output_type="pil")[0]
-    width, height = image.size
-    image_tensor = (
-        t.tensor(list(image.convert("RGB").getdata()), dtype=t.float32)
-        .reshape(height, width, 3)
-        .permute(2, 0, 1)[None]
-        / 255.0
-    )
-    return image, image_tensor
+    return replace
+if MAIN:
+    tests.test_unet_block_patch_hook(unet_block_patch_hook)
 
+# %%
 
 @t.inference_mode()
-def run_sd15_latent_trajectory(
-    pipe,
-    prompt: str,
-    negative_prompt: str,
-    initial_latents: Tensor,
-    *,
-    num_inference_steps: int = 20,
-    guidance_scale: float = 9.0,
-    patch_step_index: int | None = None,
-    donor_states: tuple[Tensor, ...] | None = None,
-    spatial_mask: Tensor | None = None,
-    patch_kind: Literal["donor", "random"] = "donor",
-    patch_mix: float = 1.0,
-    random_seed: int = 0,
-    cache_states: bool = True,
-) -> SD15Trajectory:
-    """Run the explicit DDIM loop, optionally replacing one latent state."""
+def run_sd15_latent_trajectory(unet, scheduler, prompt_embeds, initial_latents, *, num_inference_steps=20, guidance_scale=7.5, patch=None, first_step=0):
+    """The DDIM loop with classifier-free guidance, optionally patching one step. Returns the latent before every call."""
     if num_inference_steps < 2:
-        raise ValueError("num_inference_steps must be at least two.")
-    device = initial_latents.device
-    prompt_embeds = encode_sd15_prompt(
-        pipe, prompt, negative_prompt, device=device
-    )
-    pipe.scheduler.set_timesteps(num_inference_steps, device=device)
-    timesteps = tuple(int(step.item()) for step in pipe.scheduler.timesteps)
-    if patch_step_index is not None:
-        if not 0 <= patch_step_index < num_inference_steps:
-            raise ValueError("patch_step_index must index a denoising model call.")
-        if donor_states is None or len(donor_states) != num_inference_steps + 1:
-            raise ValueError("donor_states must contain the initial state and every DDIM update.")
-        if spatial_mask is None:
-            raise ValueError("spatial_mask is required when patching.")
+        raise ValueError("num_inference_steps must be at least 2.")
+    scheduler.set_timesteps(num_inference_steps, device=initial_latents.device)
     latents = initial_latents.clone()
-    states: list[Tensor] = [latents.detach().clone()] if cache_states else []
-    for step_index, timestep in enumerate(pipe.scheduler.timesteps):
-        if step_index == patch_step_index:
-            donor = donor_states[step_index].to(latents)
-            if patch_kind == "donor":
-                latents = apply_latent_patch(
-                    latents, donor, spatial_mask, mix=patch_mix
-                )
-            elif patch_kind == "random":
-                latents = apply_random_latent_patch(
-                    latents, donor, spatial_mask, seed=random_seed
-                )
-            else:
-                raise ValueError("patch_kind must be 'donor' or 'random'.")
-        model_input = t.cat([latents, latents])
-        model_input = pipe.scheduler.scale_model_input(model_input, timestep)
-        noise_prediction = pipe.unet(
-            model_input,
-            timestep,
-            encoder_hidden_states=prompt_embeds,
-            return_dict=False,
-        )[0]
-        noise_unconditional, noise_conditional = noise_prediction.chunk(2)
-        guided_noise = noise_unconditional + guidance_scale * (
-            noise_conditional - noise_unconditional
-        )
-        latents = pipe.scheduler.step(
-            guided_noise,
-            timestep,
-            latents,
-            eta=0.0,
-            return_dict=False,
-        )[0]
-        if cache_states:
-            states.append(latents.detach().clone())
-    image, image_tensor = decode_sd15_latents(pipe, latents)
-    return SD15Trajectory(
-        image=image,
-        image_tensor=image_tensor,
-        latent_states=tuple(states),
-        scheduler_timesteps=timesteps,
-    )
+    states = [latents.clone()]
+    for index, timestep in enumerate(scheduler.timesteps):
+        if index < first_step:
+            continue
+        block_handle = None
+        if patch is not None and index == patch.step and patch.kind == "latent":
+            latents = apply_latent_patch(latents, patch.donor, patch.mask, patch.mix)
+        elif patch is not None and index == patch.step and patch.kind == "random":
+            latents = apply_random_latent_patch(latents, patch.donor, patch.mask, patch.seed)
+        if patch is not None and patch.kind == "block" and index >= patch.step:
+            block_handle = patch.block.register_forward_hook(unet_block_patch_hook(patch.donor[index], patch.mask))
+        model_input = scheduler.scale_model_input(t.cat([latents, latents]), timestep)
+        noise = unet(model_input, timestep, encoder_hidden_states=prompt_embeds, return_dict=False)[0]
+        if block_handle is not None:
+            block_handle.remove()
+        unconditional, conditional = noise.chunk(2)
+        guided = unconditional + guidance_scale * (conditional - unconditional)
+        latents = scheduler.step(guided, timestep, latents, eta=0.0, return_dict=False)[0]
+        states.append(latents.clone())
+    return SD15Trajectory(latents=tuple(states), timesteps=tuple(int(s) for s in scheduler.timesteps))
 if MAIN:
-
-
-    tests.test_sd15_trajectory_rejects_invalid_step_count(run_sd15_latent_trajectory)
+    tests.test_run_sd15_latent_trajectory(run_sd15_latent_trajectory)
 
 # %%
 
 @t.inference_mode()
-def clip_donor_margins(
-    clip_model,
-    clip_processor,
-    images: list[Any],
-    *,
-    donor_text: str,
-    recipient_text: str,
-    device: str | t.device,
-) -> Tensor:
-    """Return CLIP donor-minus-recipient logits for every generated image."""
-    inputs = clip_processor(
-        text=[donor_text, recipient_text],
-        images=images,
-        return_tensors="pt",
-        padding=True,
-    ).to(device)
-    logits = clip_model(**inputs).logits_per_image.detach().float().cpu()
-    if logits.shape != (len(images), 2):
-        raise RuntimeError("CLIP should return one donor/recipient logit pair per image.")
+def clip_donor_margins(clip_model, clip_processor, images, donor_text, recipient_text, device):
+    """CLIP's logit for the donor text minus its logit for the recipient text, for each image."""
+    inputs = clip_processor(text=[donor_text, recipient_text], images=images, return_tensors="pt", padding=True).to(device)
+    logits = clip_model(**inputs).logits_per_image.float().cpu()
     return logits[:, 0] - logits[:, 1]
-
-
-def _wrong_region_mask(mask: Tensor) -> Tensor:
-    return t.roll(mask, shifts=(mask.shape[-2] // 2, mask.shape[-1] // 2), dims=(-2, -1))
-
-
-@t.inference_mode()
-def run_sd15_patch_case(
-    pipe,
-    clip_model,
-    clip_processor,
-    case: dict[str, Any],
-    *,
-    device: str | t.device,
-    num_inference_steps: int = 20,
-    guidance_scale: float = 9.0,
-    patch_fraction: float = 0.5,
-) -> dict[str, Any]:
-    """Sweep a real same-seed donor latent over denoising time and controls."""
-    device = t.device(device)
-    initial = prepare_same_seed_sd15_latents(
-        pipe, seed=int(case["seed"]), device=device
-    )
-    latent_mask = make_center_mask(
-        initial.shape[-2], initial.shape[-1], fraction=patch_fraction, device=device
-    )
-    image_mask = make_center_mask(512, 512, fraction=patch_fraction)[None]
-    donor = run_sd15_latent_trajectory(
-        pipe,
-        str(case["donor_prompt"]),
-        REAL_SD15_NEGATIVE_PROMPT,
-        initial,
-        num_inference_steps=num_inference_steps,
-        guidance_scale=guidance_scale,
-    )
-    recipient = run_sd15_latent_trajectory(
-        pipe,
-        str(case["recipient_prompt"]),
-        REAL_SD15_NEGATIVE_PROMPT,
-        initial,
-        num_inference_steps=num_inference_steps,
-        guidance_scale=guidance_scale,
-    )
-    patched: list[SD15Trajectory] = []
-    for step_index in range(1, num_inference_steps):
-        patched.append(
-            run_sd15_latent_trajectory(
-                pipe,
-                str(case["recipient_prompt"]),
-                REAL_SD15_NEGATIVE_PROMPT,
-                initial,
-                num_inference_steps=num_inference_steps,
-                guidance_scale=guidance_scale,
-                patch_step_index=step_index,
-                donor_states=donor.latent_states,
-                spatial_mask=latent_mask,
-                cache_states=False,
-            )
-        )
-    sweep_images = [donor.image, recipient.image] + [item.image for item in patched]
-    sweep_margins = clip_donor_margins(
-        clip_model,
-        clip_processor,
-        sweep_images,
-        donor_text=str(case["donor_text"]),
-        recipient_text=str(case["recipient_text"]),
-        device=device,
-    )
-    donor_margin = float(sweep_margins[0])
-    recipient_margin = float(sweep_margins[1])
-    clip_recoveries = [
-        calibrated_recovery(recipient_margin, donor_margin, float(score))
-        for score in sweep_margins[2:]
-    ]
-    regional_metrics = [
-        latent_transfer_metric(
-            donor.image_tensor,
-            recipient.image_tensor,
-            item.image_tensor,
-            image_mask,
-        )
-        for item in patched
-    ]
-    best_offset = max(range(len(clip_recoveries)), key=clip_recoveries.__getitem__)
-    best_step = best_offset + 1
-    best = patched[best_offset]
-    wrong_step = 1 if best_step >= num_inference_steps // 2 else num_inference_steps - 1
-    wrong_time = patched[wrong_step - 1]
-    wrong_region = run_sd15_latent_trajectory(
-        pipe,
-        str(case["recipient_prompt"]),
-        REAL_SD15_NEGATIVE_PROMPT,
-        initial,
-        num_inference_steps=num_inference_steps,
-        guidance_scale=guidance_scale,
-        patch_step_index=best_step,
-        donor_states=donor.latent_states,
-        spatial_mask=_wrong_region_mask(latent_mask),
-        cache_states=False,
-    )
-    random_latent = run_sd15_latent_trajectory(
-        pipe,
-        str(case["recipient_prompt"]),
-        REAL_SD15_NEGATIVE_PROMPT,
-        initial,
-        num_inference_steps=num_inference_steps,
-        guidance_scale=guidance_scale,
-        patch_step_index=best_step,
-        donor_states=donor.latent_states,
-        spatial_mask=latent_mask,
-        patch_kind="random",
-        random_seed=1000 + int(case["seed"]),
-        cache_states=False,
-    )
-    control_images = [wrong_region.image, random_latent.image]
-    control_margins = clip_donor_margins(
-        clip_model,
-        clip_processor,
-        control_images,
-        donor_text=str(case["donor_text"]),
-        recipient_text=str(case["recipient_text"]),
-        device=device,
-    )
-    wrong_timestep_recovery = clip_recoveries[wrong_step - 1]
-    wrong_region_recovery = calibrated_recovery(
-        recipient_margin, donor_margin, float(control_margins[0])
-    )
-    random_recovery = calibrated_recovery(
-        recipient_margin, donor_margin, float(control_margins[1])
-    )
-    best_recovery = clip_recoveries[best_offset]
-    controls = [0.0, wrong_timestep_recovery, wrong_region_recovery, random_recovery]
-    target_beats_controls = best_recovery >= max(controls) + 0.05
-    report = SD15PatchControlReport(
-        best_step_index=best_step,
-        best_scheduler_timestep=donor.scheduler_timesteps[best_step],
-        best_clip_recovery=best_recovery,
-        best_regional_selectivity=regional_metrics[best_offset].selectivity,
-        wrong_timestep_recovery=wrong_timestep_recovery,
-        wrong_region_recovery=wrong_region_recovery,
-        random_latent_recovery=random_recovery,
-        unpatched_recovery=0.0,
-        target_beats_controls=target_beats_controls,
-    )
-    return {
-        "case": dict(case),
-        "donor": donor,
-        "recipient": recipient,
-        "patched_sweep": patched,
-        "clip_recoveries": clip_recoveries,
-        "regional_metrics": regional_metrics,
-        "best": best,
-        "wrong_timestep": wrong_time,
-        "wrong_region": wrong_region,
-        "random_latent": random_latent,
-        "report": report,
-        "latent_mask": latent_mask.detach().cpu(),
-        "image_mask": image_mask.detach().cpu(),
-    }
 if MAIN:
-
-
-    tests.test_real_sd15_case_contract_is_pinned_and_counterfactual()
+    tests.test_clip_donor_margins(clip_donor_margins)
 
 # %%
 
 if MAIN:
-    if not t.cuda.is_available():
-        raise RuntimeError("The real SD1.5 signature requires CUDA; there is no CPU fallback.")
-    device = t.device("cuda")
-    t.cuda.empty_cache()
-    t.cuda.reset_peak_memory_stats()
-    real_started = time.perf_counter()
-    pipe = reference.load_pinned_sd15_ddim_pipeline(device)
-    clip_model, clip_processor = reference.load_pinned_clip_components(device)
-    real_cases = [
-        run_sd15_patch_case(
-            pipe, clip_model, clip_processor, case, device=device,
-            num_inference_steps=20,
-        )
-        for case in reference.REAL_SD15_CASES
-    ]
-    t.cuda.synchronize()
-    real_result = {
-        "model_id": reference.REAL_SD15_MODEL_ID,
-        "revision": reference.REAL_SD15_REVISION,
-        "clip_model_id": reference.REAL_CLIP_MODEL_ID,
-        "clip_revision": reference.REAL_CLIP_REVISION,
-        "torch_version": t.__version__,
-        "cuda_version": t.version.cuda,
-        "gpu_name": t.cuda.get_device_name(),
-        "num_inference_steps": 20,
-        "cases": real_cases,
-        "peak_vram_gb": t.cuda.max_memory_allocated() / 2**30,
-        "runtime_seconds": time.perf_counter() - real_started,
-    }
-    real_result["within_vram_budget"] = real_result["peak_vram_gb"] <= 24.0
-    real_result["accepted"] = (
-        real_result["within_vram_budget"]
-        and all(case["report"].target_beats_controls for case in real_cases)
-        and all(case["report"].best_clip_recovery >= 0.10 for case in real_cases)
-        and all(case["report"].best_regional_selectivity >= 0.05 for case in real_cases)
-    )
-    real_figure = reference.plot_real_signature_result(
-        real_result, assets_dir / "denoising_time_sd15_signature.png"
-    )
+    t0 = time.perf_counter()
+    pipe = utils.load_sd15(device)
+    clip = utils.load_clip(device)
+    learner = SimpleNamespace(**{name: globals()[name] for name in ("run_sd15_latent_trajectory", "make_center_mask", "clip_donor_margins", "calibrated_recovery")})
+    cases = utils.make_cases(seeds=(0, 1))
+    ALL_STEPS, ODD_STEPS = tuple(range(1, 20)), tuple(range(1, 20, 2))
+    plan = {"latent": ALL_STEPS, "mid": ALL_STEPS, "random": ODD_STEPS, "wrong_region": ODD_STEPS}
+    sd_results = []
+    for case in cases:
+        sd_results.append(utils.run_sd_case(learner, pipe, clip, case, plan))
+    MIN_GAP = 3.0  # keep a case only if CLIP tells its two unpatched images apart by at least this many logits
+    usable = [r for r in sd_results if r.margin_gap >= MIN_GAP]
+    print(f"{len(cases)} cases, {sum(len(v) for v in plan.values())} patched runs each, in {time.perf_counter() - t0:.0f} s")
+    print(f"CLIP margin gap between the donor's and the recipient's unpatched images: median {np.median([r.margin_gap for r in sd_results]):.1f}, smallest {min(r.margin_gap for r in sd_results):.1f}")
+    print(f"{len(usable)} of {len(cases)} cases have a gap of at least {MIN_GAP:.0f} logits; left out: {[r.case.name for r in sd_results if r.margin_gap < MIN_GAP]}")
+
+# %%
+
+if MAIN:
+    fig = utils.plot_signature(planted_result, unplanted_result, usable, ALL_STEPS, ODD_STEPS)
+    colour, shape = [r for r in usable if r.case.kind == "colour"], [r for r in usable if r.case.kind == "shape"]
+    rows = []
+    for name, group in (("colour swaps", colour), ("shape swaps", shape)):
+        for kind in ("latent", "mid"):
+            mean = utils.curve(group, kind, ALL_STEPS).mean(0)
+            rows.append({"cases": name, "patch": kind, "step 1": mean[0], "best step": ALL_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
+        for kind in ("random", "wrong_region"):
+            mean = utils.curve(group, kind, ODD_STEPS).mean(0)
+            rows.append({"cases": name, "patch": kind, "best step": ODD_STEPS[int(mean.argmax())], "best recovery": mean.max(), "mean over steps 2-19": mean[1:].mean()})
+    print(pd.DataFrame(rows).round(3).to_string(index=False, na_rep=""))
+
+# %%
+
+if MAIN:
+    case = cases[0]
+    shown = utils.run_sd_case(learner, pipe, clip, case, {"latent": (3,), "mid": (3,)}, keep={("latent", 3): "latent patch, step 3", ("mid", 3): "mid block, held from step 3"})
+    fig, axes = plt.subplots(1, 4, figsize=(12, 3.4))
+    for ax, name in zip(axes, ("donor", "recipient", "latent patch, step 3", "mid block, held from step 3")):
+        ax.imshow(shown.images[name])
+        ax.set_title(name if name not in ("donor", "recipient") else f"{name}: {getattr(case, name + '_text')}", fontsize=9)
+        ax.axis("off")
     plt.show()
-    display(pd.DataFrame([
-        {"case": case["case"]["case_id"], **asdict(case["report"])}
-        for case in real_cases
-    ]).style.format(precision=3))
+    print(f"CLIP recovery at step 3: latent {shown.clip['latent'][3]:.2f}, mid block {shown.clip['mid'][3]:.2f}")
+
+# %%
+
+if MAIN:
+    PLAY_CASE = utils.Case("colour", ("green", "square"), ("red", "square"), seed=3)  # change the pair or seed
+    PLAY_STEP, PLAY_FRACTION = 4, 0.5
+    play = utils.run_sd_case(learner, pipe, clip, PLAY_CASE, {"latent": (PLAY_STEP,)}, fraction=PLAY_FRACTION)
     print(
-        f"{real_result['model_id']} | {real_result['gpu_name']} | "
-        f"CUDA {real_result['cuda_version']} | peak VRAM "
-        f"{real_result['peak_vram_gb']:.3f} GiB"
+        f"{PLAY_CASE.name}: patch at step {PLAY_STEP}, fraction {PLAY_FRACTION}: CLIP recovery {play.clip['latent'][PLAY_STEP]:.2f}, "
+        f"pixel recovery {play.pixel['latent'][PLAY_STEP]:.2f}, outside change {play.outside['latent'][PLAY_STEP]:.3f}"
     )
-    # Preserve the complete curve and controls even when the fixed gate fails.
-    tests.validate_real_sd15_signature(real_result)
+    fig, axes = plt.subplots(1, 2, figsize=(6, 3))
+    for ax, name in zip(axes, ("donor", "recipient")):
+        ax.imshow(play.images[name])
+        ax.set_title(name)
+        ax.axis("off")
+    plt.show()
+
+# %%
+
+def step_similarity(states, mask: Tensor, max_gap: int = 10) -> Tensor:
+    """Mean cosine similarity of the masked latent at steps i and i + gap, for gap = 1..max_gap."""
+    flat = [s.to(mask.device)[..., mask].flatten() for s in states]
+    sims = []
+    for gap in range(1, max_gap + 1):
+        sims.append(t.stack([F.cosine_similarity(flat[i].float(), flat[i + gap].float(), dim=0) for i in range(len(flat) - gap)]).mean())
+    return t.stack(sims)
+if MAIN:
+    tests.test_step_similarity(step_similarity)
 
 # %%
 
 if MAIN:
-    PLAY_CASE_INDEX = 0
-    PLAY_STEP_INDEX = 12
-    PLAY_PATCH_FRACTION = 0.35
-    PLAY_PATCH_MIX = 0.75
-
-    play_case = reference.REAL_SD15_CASES[PLAY_CASE_INDEX]
-    play_initial = prepare_same_seed_sd15_latents(
-        pipe, seed=play_case["seed"], device="cuda"
-    )
-    play_donor = run_sd15_latent_trajectory(
-        pipe, play_case["donor_prompt"], reference.REAL_SD15_NEGATIVE_PROMPT,
-        play_initial,
-    )
-    play_mask = make_center_mask(
-        play_initial.shape[-2], play_initial.shape[-1],
-        fraction=PLAY_PATCH_FRACTION, device="cuda",
-    )
-    play_patched = run_sd15_latent_trajectory(
-        pipe, play_case["recipient_prompt"], reference.REAL_SD15_NEGATIVE_PROMPT,
-        play_initial, patch_step_index=PLAY_STEP_INDEX,
-        donor_states=play_donor.latent_states, spatial_mask=play_mask,
-        patch_mix=PLAY_PATCH_MIX, cache_states=False,
-    )
-    display(play_patched.image)
+    mask64 = make_center_mask(64, 64, 0.5, device=device)
+    similarity = {}
+    for name, case in (("colour swap", cases[0]), ("shape swap", cases[5])):
+        embeds = utils.encode_prompt(pipe, case.donor_prompt, device)
+        states = run_sd15_latent_trajectory(pipe.unet, pipe.scheduler, embeds, utils.initial_latents(pipe, case.seed, device)).latents
+        similarity[f"Stable Diffusion, {name}"] = step_similarity(states, mask64, 10).cpu().numpy()
+    utils.plot_similarity(similarity)
+    print({name: [round(float(v), 3) for v in values[[0, 4, 9]]] for name, values in similarity.items()}, "(gaps 1, 5, 10)")
 
 # %%
 
-def run_smoke_test(cpu=True):
-    _ = cpu
-    return reference.run_smoke_test(cpu=True)
-
-def run_gpu_test(max_vram_gb: float = 24.0) -> dict:
-    return reference.run_gpu_test(max_vram_gb=max_vram_gb)
-
-def run_full_experiment(max_vram_gb: float = 24.0) -> dict:
-    return reference.run_full_experiment(max_vram_gb=max_vram_gb)
 if MAIN:
-
-    tests.test_notebook_contract(run_smoke_test)
+    wrong_time_cases = (cases[0], cases[1], cases[5], cases[6])
+    DONOR_STEPS = (2, 4, 6, 8, 10, 12, 14, 16, 18)
+    rows = {}
+    for case in wrong_time_cases:
+        _, rows[case.name] = utils.run_wrong_time(learner, pipe, clip, case, 10, DONOR_STEPS)
+    table = pd.DataFrame(rows).T
+    table.columns = [f"donor step {j}" for j in DONOR_STEPS]
+    print(table.round(2).to_string())
+    print("mean over cases:", {j: round(float(table[f"donor step {j}"].mean()), 2) for j in DONOR_STEPS})
 
 # %%
 
-def __getattr__(name):
-    """Preserve legacy plumbing/report APIs; visible notebook methods take precedence."""
-    return getattr(reference, name)
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("c", points=3),
+    "Q3": Ranking("B < C = A"),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("d", points=3),
+})
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    started = time.perf_counter()
+    # Q1: the planted toy, call 4, three models.
+    q1_values = []
+    for seed in (0, 1, 2):
+        t.manual_seed(seed)
+        model = PlantedDenoiser()
+        utils.train_denoiser(model, steps=350, device=device, seed=seed, desc=f"Q1 seed {seed}")
+        c = ActivationCache()
+        denoise_trajectory(model, clean_labels, toy_noise, schedule, cache=c)
+        base = denoise_trajectory(model, corrupt_labels, toy_noise, schedule)
+        image = denoise_trajectory(model, corrupt_labels, toy_noise, schedule, patch=ActivationPatch("concept", 4, c.values[(4, "concept")], target_mask))
+        q1_values.append(float(regional_causal_metric(clean_image, base, image, target_mask)[0].mean()))
+    q1_value = float(np.median(q1_values))
+    print(f"Q1: recovery at concept, call 4, seeds 0-2: {[round(v, 3) for v in q1_values]}; median {q1_value:.3f}")
+    quiz_cases = [cases[0], cases[1], cases[5], cases[6]]  # first two colour pairs and first two shape pairs, seed 0
+    best = lambda group, kind, steps=ALL_STEPS: float(utils.curve(group, kind, steps).mean(0).max())
+    q2_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, fraction=0.25) for c in quiz_cases]
+    q2_value = best(q2_results, "latent")
+    print(f"Q2: best latent recovery with fraction 0.25 (per step, mean over cases): {np.round(utils.curve(q2_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q2_value:.3f}")
+    q3_results = [utils.run_sd_case(learner, pipe, clip, c, {"down": (3,), "mid": (3,), "up": (3,)}) for c in quiz_cases]
+    q3_values = {letter: float(utils.curve(q3_results, kind, (3,)).mean()) for letter, kind in zip("ABC", ("down", "mid", "up"))}
+    print("Q3: recovery at step 3, held block patch (A down, B mid, C up):", {k: round(v, 3) for k, v in q3_values.items()})
+    q4_cases = [utils.Case("shape", ("green", "triangle"), ("yellow", "star"), seed) for seed in (0, 1)]
+    q4_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}) for c in q4_cases]
+    q4_curve = utils.curve(q4_results, "latent", ALL_STEPS).mean(0)
+    q4_value = float(ALL_STEPS[int(np.argmax(q4_curve >= 0.8 * q4_curve.max()))])
+    print(f"Q4: recovery by step for green triangle into yellow star: {np.round(q4_curve, 2).tolist()}; first step at 80% of its best value: {q4_value:.0f}; margin gaps {[round(r.margin_gap, 1) for r in q4_results]}")
+    q5_results = [utils.run_sd_case(learner, pipe, clip, c, {"latent": ALL_STEPS}, guidance=3.0) for c in quiz_cases]
+    q5_value = best(q5_results, "latent")
+    print(f"Q5: best latent recovery with guidance 3 (per step): {np.round(utils.curve(q5_results, 'latent', ALL_STEPS).mean(0), 2).tolist()}; best {q5_value:.3f}")
+    baseline_results = [r for r in sd_results if r.case in quiz_cases]
+    assert all(r.margin_gap >= MIN_GAP for r in baseline_results)
+    print(f"baseline (fraction 0.5, guidance 7.5) on the same four cases: best latent recovery {best(baseline_results, 'latent'):.3f}")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    utils.plot_quiz_runs(
+        q1={"call 1 (Part 1)": [float(planted_result["recovery"][2, 0].mean())], "call 4 (median)": [q1_value]},
+        q2={"fraction 0.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "fraction 0.25": utils.curve(q2_results, "latent", ALL_STEPS).mean(0)},
+        q3={"down": [q3_values["A"]], "mid": [q3_values["B"]], "up": [q3_values["C"]]},
+        q4={"green triangle -> yellow star": q4_curve},
+        q5={"guidance 7.5": utils.curve(baseline_results, "latent", ALL_STEPS).mean(0), "guidance 3": utils.curve(q5_results, "latent", ALL_STEPS).mean(0)},
+    )
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [-0.05, 0.05, 0.40, 0.80], "Q2": [0.10, 0.20, 0.35, 0.55], "Q4": [2.5, 5.5, 9.5, 14.5], "Q5": [0.10, 0.30, 0.50, 0.70]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert Ranking.from_values(q3_values, eps=0.075).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.075).key_text}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+
+# %%
+
+def speciation_noise_level(data: Tensor) -> Tensor:
+    """The top eigenvalue of the data's covariance: the noise variance at which its biggest direction of spread is swamped."""
+    flat = data.flatten(1).double()
+    centred = flat - flat.mean(0)
+    covariance = centred.T @ centred / len(flat)
+    return t.linalg.eigvalsh(covariance)[-1]
+if MAIN:
+    tests.test_speciation_noise_level(speciation_noise_level)
+
+# %%
+
+if MAIN:
+    images, _ = render_object_world(all_labels())
+    predicted = float(speciation_noise_level(images))
+    classes = all_labels()[:, 1]  # colour is the class
+    means = t.stack([images[classes == c].mean(0) for c in range(3)])
+    generator = t.Generator().manual_seed(0)
+    print(f"top eigenvalue of the 24 images' covariance: {predicted:.1f}")
+    for variance in (0.1, 1, 3, 10, 30, 100, 300, 1000):
+        noisy = images + variance**0.5 * t.randn(24, *images.shape[1:], generator=generator)
+        guess = ((noisy[:, None] - means[None]).flatten(2).square().sum(-1)).argmin(1)
+        print(f"noise variance {variance:>6}: nearest-mean accuracy at identifying the colour {(guess == classes).float().mean():.2f}")
+
+# %%
+
+if MAIN:
+    rows = []
+    for r in usable:
+        for kind in ("latent", "random"):
+            for step, value in r.clip[kind].items():
+                rows.append({"case": r.case.name, "patch": kind, "step": step, "CLIP recovery": value, "pixel recovery": r.pixel[kind][step]})
+    frame = pd.DataFrame(rows)
+    frame["gap"] = frame["CLIP recovery"] - frame["pixel recovery"]
+    print(frame.sort_values("gap", ascending=False).head(6).round(2).to_string(index=False))
+    print("mean CLIP vs pixel recovery:", frame.groupby("patch")[["CLIP recovery", "pixel recovery"]].mean().round(3).to_dict("index"))
 
 # %%

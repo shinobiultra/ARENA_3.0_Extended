@@ -1,24 +1,34 @@
 # %%
 
 
-from pathlib import Path
-import sys
-import json
 import math
+import os
+import sys
+import time
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
+import torch as t
 from IPython.display import display
+from tqdm.auto import tqdm
 
 chapter = "chapter5_modern_architectures"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 import part7_griffin_xlstm_hyena.tests as tests
+import part7_griffin_xlstm_hyena.utils as utils
 
 MAIN = __name__ == "__main__"
-# NumPy arrays stay on CPU; float64 makes small analytic comparisons transparent.
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # with the next line, GPU training gives the same numbers on every run
+t.use_deterministic_algorithms(True, warn_only=True)
+# Parts 1 to 4 are float64 NumPy on the CPU, so small analytic comparisons are exact; Part 5 trains PyTorch models on `device`.
 
 # %%
 
@@ -80,7 +90,7 @@ if MAIN:
 # %%
 
 def griffin_recurrent_block(x, W_in, W_gate, W_out, conv_kernel, coefficients, input_gates):
-    """A supplied-weight Griffin recurrent branch with residual addition."""
+    """A Griffin recurrent branch with given weights with residual addition."""
     projected=x@W_in
     filtered=np.stack([np.convolve(projected[:,c],conv_kernel[:,c],mode="full")[:len(x)] for c in range(projected.shape[1])],axis=1)
     h=rg_lru_scan(filtered,coefficients,input_gates)
@@ -295,10 +305,175 @@ if MAIN:
 
 # %%
 
+def length_sweep(model, task: str, lengths, n_seqs: int = 128, chunk: int = 32, device="cpu") -> np.ndarray:
+    """Accuracy at the labelled positions of `task`, for every sequence length in `lengths`."""
+    accuracy = []
+    for length in lengths:
+        batch = utils.TASKS[task](n_seqs, length, seed=10_000 + length)
+        correct = total = 0
+        with t.no_grad():
+            for start in range(0, n_seqs, chunk):
+                rows = slice(start, start + chunk)
+                predictions = model(batch.keys[rows].to(device), batch.values[rows].to(device)).argmax(-1).cpu()
+                labelled = batch.answers[rows] != -100
+                correct += int((predictions[labelled] == batch.answers[rows][labelled]).sum())
+                total += int(labelled.sum())
+        accuracy.append(correct / total)
+    return np.array(accuracy)
+
+
 if MAIN:
-    play_a=.95
-    play=rg_lru_scan(x,play_a,1)[:,0]
-    display(pd.DataFrame({"a=.8 raw":rg,"a=.95 raw":play,"a=.95 fraction":retained_fraction(play),"wrong-channel control":rg_lru_scan(wrong,play_a,1)[:,0]}))
-    print("new raw final",play[-1])
+    tests.test_length_sweep(length_sweep)
+
+# %%
+
+if MAIN:
+    SEEDS, LENGTHS, STEPS = (0, 1, 2), (16, 32, 64, 128, 256), 1500
+    KINDS = utils.KINDS + utils.CONTROLS
+    start = time.time()
+    suite = utils.train_suite(KINDS, tuple(utils.TASKS), SEEDS, steps=STEPS, device=device, progress=tqdm)
+    print(f"trained {sum(len(runs) for runs in suite.values())} models in {time.time() - start:.0f} s on {device}")
+    print("parameters:", {kind: utils.count_parameters(suite[(kind, 'MQAR')][0]) for kind in KINDS})
+
+# %%
+
+if MAIN:
+    sweeps = {
+        task: {kind: np.stack([length_sweep(model, task, LENGTHS, device=device) for model in suite[(kind, task)]]) for kind in KINDS}
+        for task in utils.TASKS
+    }
+    for task, per_kind in sweeps.items():
+        print(f"{task}: accuracy, mean over {len(SEEDS)} seeds (seed range at the longest length)")
+        print(f"{'test length':<36}" + "".join(f"{n:>8}" for n in LENGTHS))
+        for kind, runs in per_kind.items():
+            print(f"{utils.KIND_NAMES[kind]:<36}" + "".join(f"{x:>8.3f}" for x in runs.mean(0)) + f"   ({runs[:, -1].min():.3f} to {runs[:, -1].max():.3f})")
+    utils.plot_length_sweeps(sweeps, LENGTHS, train_max=max(utils.TRAIN_LENGTHS))
+
+# %%
+
+if MAIN:
+    play_a = 0.95
+    play = rg_lru_scan(x, play_a, 1)[:, 0]
+    display(pd.DataFrame({"a=.8 raw": rg, f"a={play_a} raw": play, f"a={play_a} fraction": retained_fraction(play), "wrong-channel control": rg_lru_scan(wrong, play_a, 1)[:, 0]}))
+    print("raw value at lag 8, a = 0.8 and a = 0.95:", round(float(rg[-1]), 4), round(float(play[-1]), 4))
+
+# %%
+
+if MAIN:
+    revised = x.copy()
+    revised[-1, 0] = -1.0
+    rg_revised = rg_lru_scan(revised, 0.8, 1)[:, 0]
+    window_revised = local_attention(np.zeros_like(revised), np.zeros_like(revised), revised, 3)[:, 0]
+    print("RG-LRU state at the last position, old write only / with a -1 revision:", round(float(rg[-1]), 4), round(float(rg_revised[-1]), 4))
+    print("window-3 attention at the last position:", round(float(window_revised[-1]), 4))
+
+# %%
+
+if MAIN:
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",  # "a" to "e"
+        "Q3": "",  # e.g. "E < B = F < C < D < A"
+        "Q4": "",  # "a" to "e"
+        "Q5": "",  # "a" to "e"
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    
+    quiz = Quiz(
+        {
+            "Q1": Interval("c", points=2),
+            "Q2": Interval("c", points=2),
+            "Q3": Ranking("E < F = B < C < D < A"),
+            "Q4": Interval("c", points=3),
+            "Q5": Interval("c", points=3),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    extra = {}
+    for kind in ("rglru", "mlstm"):
+        extra[kind] = []
+        for seed in (3, 4, 5):
+            model = utils.TinyLM(kind, seed=seed)
+            utils.train_model(model, "MQAR", steps=STEPS, seed=seed, device=device)
+            extra[kind].append(length_sweep(model.eval(), "MQAR", (128,), device=device)[0])
+        print(f"{kind:<6} recall at length 128, seeds 3 to 5: {np.round(extra[kind], 3).tolist()}  mean {np.mean(extra[kind]):.3f}   (seeds 0 to 2: {sweeps['MQAR'][kind][:, LENGTHS.index(128)].mean():.3f})")
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        """Which of five intervals a-e a value falls in, for four ascending edges."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    q1 = float(rg_lru_scan(x, 0.95, 1)[-1, 0])
+    long_x = np.zeros((17, 2))
+    long_x[0, 0] = 1.0
+    q2 = float(retained_fraction(slstm_scan(long_x, 0.0, 0.0)[:, 0])[-1])
+    q3 = {name: float(sweeps["MQAR"][kind][:, LENGTHS.index(128)].mean()) for name, kind in zip("ABCDEF", ("softmax", "rglru", "slstm", "mlstm", "hyena", "hybrid"))}
+    q4_runs = []
+    for seed in SEEDS:
+        model = utils.TinyLM("hybrid", window=8, seed=seed)
+        utils.train_model(model, "parity", steps=STEPS, seed=seed, device=device)
+        q4_runs.append(length_sweep(model.eval(), "parity", (256,), device=device)[0])
+    q4 = float(np.mean(q4_runs))
+    q5_filter = implicit_filter(9, np.array([[0.0], [1.0], [0.0]]), np.ones((1, 2)), 0.5)
+    q5_trace = hyena_order_two(x, np.ones_like(x), np.ones_like(x), np.ones((1, 2)), q5_filter)[:, 0]
+    q5 = float(q5_trace.min())
+    
+    print(f"Q1: RG-LRU, a = 0.95, raw value at lag 8: {q1:.3f}")
+    print(f"Q2: sLSTM, 16 empty steps, fraction left: {q2:.4f}")
+    print("Q3: recall at length 128, mean over 3 seeds: " + ", ".join(f"{k} {v:.3f}" for k, v in q3.items()))
+    print(f"Q4: hybrid, window 8, parity at length 256, seeds 0 to 2: {np.round(q4_runs, 3).tolist()}  mean {q4:.3f}")
+    print(f"Q5: Hyena, filter decay 0.5, most negative trace value: {q5:.4f} (decay 0.1: {hyena[:].min():.3f})")
+    utils.plot_quiz_runs(
+        {"Q1\nRG-LRU\na=0.95": q1, "Q2\nsLSTM\n17 steps": q2, **{f"Q3 {k}": v for k, v in q3.items()}, "Q4\nhybrid w=8\nparity 256": q4, "Q5\nHyena\ndecay 0.5": q5},
+        "The quiz runs (Q1, Q2 and Q5 are trace values; Q3 and Q4 are accuracies)", "value", {"guessing on recall": 1 / utils.N_VALUES, "guessing on parity": 0.5},
+    )
+    
+    # the written key must still be what these runs produce
+    assert letter(q1, [0.05, 0.15, 0.25, 0.4]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    assert letter(q2, [0.02, 0.04, 0.08, 0.2]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+    ranking = Ranking.from_values(q3, eps=0.05)
+    assert ranking.grade(quiz.questions["Q3"].key_text)[0] == ranking.out_of, "Q3 key has drifted"
+    assert letter(q4, [0.505, 0.525, 0.575, 0.7]) == quiz.questions["Q4"].key, "Q4 key has drifted"
+    assert letter(q5, [-0.3, -0.1, -0.01, 0.0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+    print("The written key matches these runs.")
+
+# %%
+
+if MAIN:
+    recurrentgemma_lambda = utils.load_recurrentgemma_decay_parameters()
+    
+    
+    def neutral_horizon(decay_parameter, remaining=0.01):
+        """Tokens until a write has fallen to `remaining` of itself, at a neutral gate (sigmoid = 0.5)."""
+        a = rg_coefficients(np.zeros_like(decay_parameter), decay_parameter)
+        return np.log(remaining) / np.log(a)
+    
+    
+    rg_horizons = {layer: neutral_horizon(lam.astype(float)) for layer, lam in sorted(recurrentgemma_lambda.items())}
+    ours = {
+        f"{task} (trained here), layer {layer}": neutral_horizon(suite[("rglru", task)][0].blocks[layer].mixer.Lambda.detach().cpu().numpy().astype(float))
+        for task in utils.TASKS for layer in (0, 1)
+    }
+    print(f"RecurrentGemma-2B: {len(rg_horizons)} recurrent layers, {len(next(iter(rg_horizons.values())))} channels each")
+    print("median horizon (tokens) by layer:", {layer: round(float(np.median(h)), 1) for layer, h in rg_horizons.items()})
+    print("share of channels with a horizon over 100 tokens:", {layer: round(float((h > 100).mean()), 3) for layer, h in rg_horizons.items()})
+    print("ours, median / longest:", {name: (round(float(np.median(h)), 1), round(float(h.max()), 1)) for name, h in ours.items()})
+    utils.plot_decay_spectra(rg_horizons, ours)
 
 # %%

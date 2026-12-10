@@ -423,19 +423,35 @@ if MAIN:
 
 # %%
 
+def per_prompt_summary(per_exact: Float[Tensor, " batch"], per_atp: Float[Tensor, " batch"]) -> dict[str, float]:
+    """How one node's per-prompt AtP estimates compare with its per-prompt exact effects."""
+    per_exact, per_atp = per_exact.float().cpu(), per_atp.float().cpu()
+    return {
+        "corr": t.corrcoef(t.stack([per_exact, per_atp]))[0, 1].item(),
+        "frac_negative": (per_exact < 0).float().mean().item(),
+        "mean_exact": per_exact.mean().item(),
+        "mean_atp": per_atp.mean().item(),
+        "mean_abs_atp": per_atp.abs().mean().item(),
+    }
+
+
+if MAIN:
+    tests.test_per_prompt_summary(per_prompt_summary)
+
+# %%
+
 if MAIN:
     for name in ["v4.11", "z0.10", "k11.1"]:
         k, rest = KINDS.index(name[0]), name[1:]
         layer, head = map(int, rest.split("."))
-        per_exact = exact_per_prompt[k, layer, head]
-        per_atp = atp_per_prompt[k, layer, head]
-        r = t.corrcoef(t.stack([per_exact, per_atp]))[0, 1].item()
+        summary = per_prompt_summary(exact_per_prompt[k, layer, head], atp_per_prompt[k, layer, head])
         print(
-            f"{name}: corr = {r:.2f}, exact < 0 on {(per_exact < 0).float().mean():.0%} of prompts, "
-            f"mean exact = {per_exact.mean():+.3f}, mean AtP = {per_atp.mean():+.3f}, mean |AtP| = {per_atp.abs().mean():.3f}"
+            f"{name}: corr = {summary['corr']:.2f}, exact < 0 on {summary['frac_negative']:.0%} of prompts, "
+            f"mean exact = {summary['mean_exact']:+.3f}, mean AtP = {summary['mean_atp']:+.3f}, "
+            f"mean |AtP| = {summary['mean_abs_atp']:.3f}"
         )
         if name == "v4.11":
-            utils.plot_per_prompt(per_exact, per_atp, name)
+            utils.plot_per_prompt(exact_per_prompt[k, layer, head], atp_per_prompt[k, layer, head], name)
 
 # %%
 
@@ -459,6 +475,45 @@ if MAIN:
         "AtP*": play_star,
     }.items():
         print(f"  {name:<32} verifications for full recall: {nodes_for_full_recall(scores, play_exact, THRESHOLD)}")
+
+# %%
+
+if MAIN:
+    total = None
+    for drop_layer in range(model.cfg.n_layers):
+        estimates = atp_estimates(play_clean, play_corrupt, node_gradients(model, play, drop_layer=drop_layer)).abs()
+        total = estimates if total is None else total + estimates
+    play_graddrop_no_qk = (total / (model.cfg.n_layers - 1)).mean(-1).cpu()
+    
+    signature = {
+        "ABC corruption": (exact, {
+            "AtP": atp, "AtP + QK fix": atp_qk, "mean |per-prompt| only": qk_per_prompt.abs().mean(-1).cpu(),
+            "GradDrop without QK fix": graddrop_no_qk, "AtP*": atp_star,
+        }),
+        "s2 corruption": (play_exact, {
+            "AtP": play_atp, "AtP + QK fix": play_qk_pp.mean(-1).cpu(), "mean |per-prompt| only": play_qk_pp.abs().mean(-1).cpu(),
+            "GradDrop without QK fix": play_graddrop_no_qk, "AtP*": play_star,
+        }),
+    }
+    colours = {"AtP": "#9aa5b1", "AtP + QK fix": "#5c6b7a", "mean |per-prompt| only": "#d18f00",
+               "GradDrop without QK fix": "#7fb3d5", "AtP*": "#2a6f97"}
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), sharey=True, constrained_layout=True)
+    for ax, (title, (truth, variants_here)) in zip(axes, signature.items()):
+        n_imp = int((truth.abs() > THRESHOLD).sum())
+        mean, low, high = (c.numpy() for c in random_recall_band(truth, THRESHOLD))
+        x = range(1, len(mean) + 1)
+        ax.fill_between(x, low, high, color="gray", alpha=0.2, label="random order (5-95%)")
+        for name, scores in variants_here.items():
+            curve = recall_curve(scores, truth, THRESHOLD).numpy()
+            ax.plot(x, curve, color=colours[name], lw=2.2 if name == "AtP*" else 1.6,
+                    label=f"{name} ({nodes_for_full_recall(scores, truth, THRESHOLD)})")
+        ax.axvline(n_imp, color="k", lw=0.8, ls=":")
+        ax.set(xscale="log", xlabel="nodes verified with exact patching (log scale)", ylim=(0, 1.03),
+               title=f"{title}: {n_imp} important nodes")
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8, loc="lower right", title="variant (verifications for full recall)", title_fontsize=8)
+    axes[0].set_ylabel("fraction of important nodes found")
+    plt.show()
 
 # %%
 
@@ -628,6 +683,26 @@ if MAIN:
 
 # %%
 
+@t.no_grad()
+def per_prompt_neuron_effects(model: HookedTransformer, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
+    """Exact per-prompt effect of patching neuron `idx` of MLP layer `layer` with its corrupted activation."""
+    name = f"blocks.{layer}.mlp.hook_post"
+    corrupt_act = model.run_with_cache(task.corrupt_tokens, names_filter=name)[1][name][:, :, idx]
+
+    def patch_neuron(act: Tensor, hook) -> Tensor:
+        act[:, :, idx] = corrupt_act
+        return act
+
+    clean = task.metric(model(task.clean_tokens), task.answers)
+    patched = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=[(name, patch_neuron)]), task.answers)
+    return patched - clean
+
+
+if MAIN:
+    tests.test_per_prompt_neuron_effects(per_prompt_neuron_effects, model, ioi)
+
+# %%
+
 if MAIN:
     (layer, idx), _ = found[0]
     name = f"blocks.{layer}.mlp.hook_post"
@@ -639,28 +714,146 @@ if MAIN:
     str_tokens = [model.to_string(tok) for tok in ioi.clean_tokens[0]]
     print("Largest mean |activation change| by position (tokens shown for prompt 0):")
     for pos in change.argsort(descending=True)[:3].tolist():
-        print(f"  position {pos:>2} {str_tokens[pos]!r:<9} change {change[pos]:.3f}  (clean mean {clean_act[:, pos].mean():+.3f}, corrupt mean {corrupt_act[:, pos].mean():+.3f})")
+        print(
+            f"  position {pos:>2} {str_tokens[pos]!r:<9} change {change[pos]:.3f}  "
+            f"(clean mean {clean_act[:, pos].mean():+.3f}, corrupt mean {corrupt_act[:, pos].mean():+.3f})"
+        )
     
-    
-    def patch_neuron(act: Tensor, hook) -> Tensor:
-        act[:, :, idx] = corrupt_act
-        return act
-    
-    
-    with t.no_grad():
-        clean_metric = ioi.metric(model(ioi.clean_tokens), ioi.answers)
-        patched_metric = ioi.metric(model.run_with_hooks(ioi.clean_tokens, fwd_hooks=[(name, patch_neuron)]), ioi.answers)
-    per_exact = (patched_metric - clean_metric).cpu()
+    per_exact = per_prompt_neuron_effects(model, ioi, layer, idx).cpu()
     neuron_pp = neuron_atp(model, ioi, per_prompt=True).cpu()
     per_atp = neuron_pp[layer, idx]
     utils.plot_per_prompt(per_exact, per_atp, f"L{layer}N{idx}")
     
+    summary = per_prompt_summary(per_exact, per_atp)
     abs_scores = neuron_pp.abs().mean(-1)
     rank_abs = int((abs_scores > abs_scores[layer, idx]).sum()) + 1
     print(
-        f"corr = {t.corrcoef(t.stack([per_exact, per_atp]))[0, 1]:.2f}, exact < 0 on {(per_exact < 0).float().mean():.0%} of prompts, "
-        f"mean exact = {per_exact.mean():+.3f}, mean AtP = {per_atp.mean():+.3f}, mean |AtP| = {per_atp.abs().mean():.3f}"
+        f"corr = {summary['corr']:.2f}, exact < 0 on {summary['frac_negative']:.0%} of prompts, "
+        f"mean exact = {summary['mean_exact']:+.3f}, mean AtP = {summary['mean_atp']:+.3f}, mean |AtP| = {summary['mean_abs_atp']:.3f}"
     )
     print(f"Rank by |mean AtP|: {int((abs_atp > abs_atp[layer, idx]).sum()) + 1:,}   rank by mean |per-prompt AtP|: {rank_abs:,}")
+
+# %%
+
+if MAIN:
+    my_answers = {  # Q1: "atp", "graddrop", "both" or "neither"; Q2, Q3, Q5: "a" to "e"; Q4: "yes" or "no"
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+    
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Word
+    
+    quiz = Quiz(
+        {
+            "Q1": Word("atp", points=1, choices=("atp", "graddrop", "both", "neither")),
+            "Q2": Interval("c", points=2),
+            "Q3": Interval("d", points=2),
+            "Q4": Word("yes", points=2, choices=("yes", "no")),
+            "Q5": Interval("c", points=3),
+        }
+    )
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    EDGES_Q2 = [40, 80, 130, 200]
+    EDGES_Q3 = [0.5, 0.7, 0.8, 0.9]
+    EDGES_Q5 = [8, 14, 24, 40]
+    
+    
+    def letter(value: float, edges: list[float]) -> str:
+        """The interval (a to e) that `value` falls in, given four increasing edges."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def fresh_task(n_prompts: int) -> Task:
+        task = make_ioi_task(model, n_prompts, seed=0)
+        return Task(task.clean_tokens.to(device), task.corrupt_tokens.to(device), task.answers.to(device), task.metric)
+    
+    
+    # Q1: the toy at x = 2.
+    toy2 = toy_estimates(t.tensor(2.0), t.tensor(0.0))
+    right = {name for name in ["atp", "graddrop"] if abs(toy2[name] - toy2["exact"]) < 1e-6}
+    q1 = "both" if len(right) == 2 else right.pop() if right else "neither"
+    
+    # Q2: AtP* at threshold 0.3.
+    q2 = nodes_for_full_recall(atp_star, exact, 0.3)
+    
+    # Q3: query-node Pearson r on 128 prompts.
+    task128 = fresh_task(128)
+    clean128, corrupt128 = cache_nodes(model, task128.clean_tokens), cache_nodes(model, task128.corrupt_tokens)
+    exact128 = exact_node_effects(model, task128, clean128, corrupt128).cpu()
+    atp128 = atp_estimates(clean128, corrupt128, node_gradients(model, task128)).mean(-1).cpu()
+    q3 = t.corrcoef(t.stack([atp128[0].flatten(), exact128[0].flatten()]))[0, 1].item()
+    del clean128, corrupt128
+    
+    # Q4: the QK fix on 16 prompts.
+    task16 = fresh_task(16)
+    clean16, corrupt16 = cache_nodes(model, task16.clean_tokens), cache_nodes(model, task16.corrupt_tokens)
+    exact16 = exact_node_effects(model, task16, clean16, corrupt16).cpu()
+    grads16 = node_gradients(model, task16)
+    cost16 = {
+        "AtP": nodes_for_full_recall(atp_estimates(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
+        "AtP + QK fix": nodes_for_full_recall(atp_qk_fixed(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
+    }
+    q4 = "yes" if cost16["AtP + QK fix"] < cost16["AtP"] else "no"
+    
+    # Q5: 60 groups of 500, bisect the most extreme.
+    generator = t.Generator().manual_seed(1)
+    groups500 = []
+    for _ in range(60):
+        members = remainder[t.randperm(len(remainder), generator=generator)[:500]]
+        groups500.append([(i // d_mlp, i % d_mlp) for i in members.tolist()])
+    effects500 = group_effects(model, ioi, groups500).cpu()
+    worst500 = int(effects500.abs().argmax())
+    found500, q5 = bisect_group(groups500[worst500], lambda group: group_effects(model, ioi, [group]).item(), threshold=0.1)
+    
+    print(f"Q1: at x = 2, exact {toy2['exact']:+.1f}, AtP {toy2['atp']:+.1f}, GradDrop {toy2['graddrop']:.1f} -> {q1}")
+    print(f"Q2: AtP* verifications at threshold 0.3: {q2} ({int((exact.abs() > 0.3).sum())} important nodes)")
+    print(f"Q3: query-node Pearson r on 128 prompts: {q3:.3f}")
+    print(f"Q4: 16 prompts, verifications for full recall: {cost16} ({int((exact16.abs() > THRESHOLD).sum())} important) -> {q4}")
+    print(f"Q5: most extreme group of 500: {effects500[worst500]:+.3f}; bisection used {q5} group patches, found "
+          + ", ".join(f"L{l}N{i} ({e:+.3f})" for (l, i), e in found500))
+    assert q1 == quiz.questions["Q1"].key
+    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+    assert q4 == quiz.questions["Q4"].key
+    assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
+    print("The written key matches these runs.")
+
+# %%
+
+def subset_sampling_bound(effects_sampled: Tensor, n_unverified: int, k: int) -> tuple[float, float]:
+    """(largest |sampled group effect|, probability that a given unverified neuron was in at least one sampled group)."""
+    bound = effects_sampled.abs().max().item()
+    coverage = 1 - (1 - k / n_unverified) ** len(effects_sampled)
+    return bound, coverage
+
+
+if MAIN:
+    tests.test_subset_sampling_bound(subset_sampling_bound)
+
+# %%
+
+if MAIN:
+    bound, coverage = subset_sampling_bound(remainder_effects, len(remainder), GROUP_SIZE)
+    (l1_layer, l1_idx), l1_effect = found[0]
+    print(f"bound {bound:.3f}, coverage {coverage:.2f}: any single neuron with |effect| > {bound:.3f} would have been caught "
+          f"with probability {coverage:.2f}")
+    print(f"L{l1_layer}N{l1_idx} has |effect| {abs(l1_effect):.3f}: below the bound, and it was caught because its group stood out")
+    print(f"Groups of {GROUP_SIZE} needed for 95% coverage: "
+          f"{math.ceil(math.log(0.05) / math.log(1 - GROUP_SIZE / len(remainder)))}")
 
 # %%

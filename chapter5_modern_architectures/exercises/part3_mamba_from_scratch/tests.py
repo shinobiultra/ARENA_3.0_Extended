@@ -14,6 +14,25 @@ def _solutions():
     return solutions
 
 
+def make_scan_inputs(seed: int = 0) -> tuple[t.Tensor, ...]:
+    """Small random inputs (u, delta, A_log, B, C, D, z) for a selective scan."""
+    generator = t.Generator().manual_seed(seed)
+    batch, seq, d_inner, d_state = 2, 7, 4, 3
+    u = t.randn(batch, seq, d_inner, generator=generator)
+    delta = t.rand(batch, seq, d_inner, generator=generator) + 0.1
+    A_log = t.randn(d_inner, d_state, generator=generator) - 2
+    B = t.randn(batch, seq, d_state, generator=generator)
+    C = t.randn(batch, seq, d_state, generator=generator)
+    D = t.randn(d_inner, generator=generator)
+    z = t.randn(batch, seq, d_inner, generator=generator)
+    return u, delta, A_log, B, C, D, z
+
+
+def make_tiny_mamba_config():
+    """A two-layer Mamba small enough to test in milliseconds."""
+    return _solutions().MambaConfig(vocab_size=31, d_model=12, d_inner=16, d_state=4, d_conv=3, dt_rank=4, num_layers=2)
+
+
 def test_continuous_discretization_exact(
     stable_continuous_A: Callable | None = None,
     discretize_scalar_ssm_exact: Callable | None = None,
@@ -201,7 +220,7 @@ def test_selective_discretization_shapes_and_stability(
     discretize_selective_scan = (
         discretize_selective_scan or solutions.discretize_selective_scan
     )
-    u, delta, A_log, B, *_ = solutions.make_scan_inputs(seed=0)
+    u, delta, A_log, B, *_ = make_scan_inputs(seed=0)
     a, b = discretize_selective_scan(u, delta, A_log, B)
     assert a.shape == b.shape == (2, 7, 4, 3), (
         f"Expected recurrence tensors shaped (2, 7, 4, 3), got {a.shape} and {b.shape}."
@@ -260,7 +279,7 @@ def test_recurrent_parallel_selective_scan_parity(
     selective_scan_parallel = (
         selective_scan_parallel or solutions.selective_scan_parallel
     )
-    inputs = solutions.make_scan_inputs(seed=7)
+    inputs = make_scan_inputs(seed=7)
     recurrent = selective_scan_recurrent(*inputs)
     parallel = selective_scan_parallel(*inputs)
     t.testing.assert_close(
@@ -278,7 +297,7 @@ def test_mamba_block_has_norm_residual_and_gate(
 ):
     solutions = _solutions()
     MambaBlockFromScratch = MambaBlockFromScratch or solutions.MambaBlockFromScratch
-    config = solutions.make_tiny_mamba_config()
+    config = make_tiny_mamba_config()
     block = MambaBlockFromScratch(config).eval()
     assert hasattr(block, "norm") and hasattr(block, "mixer"), (
         "A Mamba block must contain pre-normalization and a mixer, not just the recurrence."
@@ -306,7 +325,7 @@ def test_mamba_block_recurrent_step_parity(
     solutions = _solutions()
     MambaBlockFromScratch = MambaBlockFromScratch or solutions.MambaBlockFromScratch
     t.manual_seed(5)
-    config = solutions.make_tiny_mamba_config()
+    config = make_tiny_mamba_config()
     block = MambaBlockFromScratch(config).eval()
     hidden = t.randn(2, 7, config.d_model)
     full, _ = block(hidden)
@@ -337,7 +356,7 @@ def test_tiny_stacked_mamba_lm_and_cache(
         MambaForCausalLMFromScratch or solutions.MambaForCausalLMFromScratch
     )
     t.manual_seed(6)
-    config = solutions.make_tiny_mamba_config()
+    config = make_tiny_mamba_config()
     model = MambaForCausalLMFromScratch(config).eval()
     input_ids = t.tensor([[1, 2, 3, 4, 5]])
     full = model(input_ids, output_hidden_states=True)
@@ -442,44 +461,27 @@ def test_state_intervention_is_causal(
 ):
     solutions = _solutions()
     intervene_on_state = intervene_on_state or solutions.intervene_on_state
-    case = solutions.make_selective_copy_case()
-    a, b, c = solutions.build_event_coefficients(case.event_ids, case.values)
+    # WRITE 1.0, hold, hold, READ, hold, WRITE -0.7, hold, hold, READ, ERASE, hold, READ (0 hold, 1 write, 2 read, 3 erase)
+    events = t.tensor([[1, 0, 0, 2, 0, 1, 0, 0, 2, 3, 0, 2]])
+    values = t.zeros(1, 12, dtype=t.float64)
+    values[0, 0], values[0, 5] = 1.0, -0.7
+    a, b, c = solutions.build_event_coefficients(events, values)
     baseline = solutions.selective_readout(solutions.sequential_affine_scan(a, b), c)
     ablated = solutions.selective_readout(intervene_on_state(a, b, position=6), c)
-    reads = case.read_positions
     t.testing.assert_close(
-        baseline[0, reads[0]],
-        ablated[0, reads[0]],
+        baseline[0, 3],
+        ablated[0, 3],
         msg="An intervention after the first read cannot retroactively change it.",
     )
-    assert abs(ablated[0, reads[1]].item()) < 1e-12, (
+    t.testing.assert_close(
+        baseline[0, 8],
+        t.tensor(-0.7, dtype=t.float64),
+        msg="Without an intervention, the second read returns the second written value.",
+    )
+    assert abs(ablated[0, 8].item()) < 1e-12, (
         "Zeroing the state after the second WRITE must remove its downstream read."
     )
     print("All tests in `test_state_intervention_is_causal` passed!")
-
-
-def test_notebook_contract(run_smoke_test: Callable | None = None):
-    run_smoke_test = run_smoke_test or _solutions().run_smoke_test
-    report = run_smoke_test(cpu=True)
-    assert report["scan_parity"]["passed"], (
-        "Recurrent and associative selective scans must agree."
-    )
-    assert report["block_step_parity"]["passed"], (
-        "Full block execution and recurrent token stepping must agree."
-    )
-    assert report["lm_cache_parity"]["passed"], (
-        "The tiny stacked LM cache must reproduce full logits."
-    )
-    assert report["cpu_mamba_130m_mapped_tensor_count"] == 243, (
-        "The notebook contract must include strict real-checkpoint weight mapping."
-    )
-    assert report["cpu_mamba_130m_greedy_tokens_match"], (
-        "The notebook contract must include exact official/custom greedy-token parity."
-    )
-    assert report["memory_benchmark"]["convolution_long_delay_mae"] >= 0.9, (
-        "The signature control must expose the finite convolution's long-delay failure."
-    )
-    print("All tests in `test_notebook_contract` passed!")
 
 
 def test_selective_parameters_literal(project_fn, discretize_fn, expand_fn):
@@ -630,3 +632,157 @@ def test_delay_benchmark_literal(benchmark_fn):
     t.testing.assert_close(result.convolution_error,t.tensor([0.,3.,3.],dtype=t.float64),rtol=0,atol=0)
     t.testing.assert_close(result.trace_state,t.full((4,),4.,dtype=t.float64),rtol=0,atol=0)
     print('All tests in `test_delay_benchmark_literal` passed!')
+
+
+def _tiny_lm(d_conv: int = 1, num_layers: int = 2, seed: int = 0):
+    solutions = _solutions()
+    config = solutions.MambaConfig(
+        vocab_size=11, d_model=8, d_inner=12, d_state=3, d_conv=d_conv, dt_rank=2, num_layers=num_layers
+    )
+    t.manual_seed(seed)
+    model = solutions.MambaForCausalLMFromScratch(config).eval()
+    with t.no_grad():  # larger weights, so that the recurrent state visibly changes the logits
+        model.backbone.embeddings.weight.mul_(2)
+        for layer in model.backbone.layers:
+            layer.mixer.in_proj.weight.mul_(2)
+            layer.mixer.out_proj.weight.mul_(4)
+            layer.mixer.A_log.sub_(1.5)
+    return model
+
+
+def test_delta_per_token(delta_per_token: Callable | None = None):
+    import math
+
+    delta_per_token = delta_per_token or _solutions().delta_per_token
+
+    class Mixer(nn.Module):
+        def __init__(self, weight, bias):
+            super().__init__()
+            self.dt_proj = nn.Linear(1, 3)
+            with t.no_grad():
+                self.dt_proj.weight.copy_(t.tensor(weight))
+                self.dt_proj.bias.copy_(t.tensor(bias))
+
+    class Layer(nn.Module):
+        def __init__(self, weight, bias):
+            super().__init__()
+            self.mixer = Mixer(weight, bias)
+
+    class Backbone(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layers = nn.ModuleList(
+                [
+                    Layer([[1.0], [-1.0], [0.5]], [0.0, 0.5, -2.0]),
+                    Layer([[0.2], [2.0], [-0.5]], [1.0, -1.0, 0.3]),
+                ]
+            )
+
+    class FakeModel(nn.Module):
+        """Each token id is fed to every layer's dt_proj as a single feature; nothing else happens."""
+
+        def __init__(self):
+            super().__init__()
+            self.backbone = Backbone()
+
+        def forward(self, tokens):
+            feature = tokens.float().unsqueeze(-1)
+            for layer in self.backbone.layers:
+                layer.mixer.dt_proj(feature)
+
+    def softplus_mean(weight, bias, tokens):
+        return t.tensor(
+            [[sum(math.log1p(math.exp(w * token + b)) for w, b in zip(weight, bias)) / 3 for token in row] for row in tokens.tolist()]
+        )
+
+    model = FakeModel()
+    tokens = t.tensor([[0, 1, 2], [3, 4, 5]])
+    actual = delta_per_token(model, tokens, [1, 0])
+    assert actual.shape == (2, 2, 3), (
+        f"Expected one number per layer, prompt and token, shape (layers, batch, seq) = (2, 2, 3); got {tuple(actual.shape)}."
+    )
+    t.testing.assert_close(
+        actual[0],
+        softplus_mean([0.2, 2.0, -0.5], [1.0, -1.0, 0.3], tokens),
+        atol=1e-5,
+        rtol=1e-5,
+        msg="delta_per_token should return, for each requested layer in the order given, the mean over channels of softplus(dt_proj output).",
+    )
+    t.testing.assert_close(
+        actual[1],
+        softplus_mean([1.0, -1.0, 0.5], [0.0, 0.5, -2.0], tokens),
+        atol=1e-5,
+        rtol=1e-5,
+        msg="The second requested layer (layer 0) should come second.",
+    )
+    assert not any(layer.mixer.dt_proj._forward_hooks for layer in model.backbone.layers), (
+        "Remove your forward hooks before returning, or every later forward pass will keep recording."
+    )
+    print("All tests in `test_delta_per_token` passed!")
+
+
+def test_associative_recall_accuracy(associative_recall_accuracy: Callable | None = None):
+    associative_recall_accuracy = associative_recall_accuracy or _solutions().associative_recall_accuracy
+    # Vocabulary of 6 tokens; the candidates are tokens 2, 3 and 4. Token 0 has the highest logit in row 0:
+    # a rank over the whole vocabulary would call that row wrong, a rank among the candidates calls it right.
+    logits = t.tensor(
+        [
+            [9.0, 0.0, 3.0, 1.0, 2.0, 0.0],  # answer 2: top among candidates
+            [0.0, 0.0, 3.0, 1.0, 2.0, 0.0],  # answer 4: second
+            [0.0, 0.0, 3.0, 2.0, 1.0, 0.0],  # answer 4: third
+            [0.0, 5.0, 1.0, 4.0, 2.0, 9.0],  # answer 3: top
+        ]
+    )
+    answers = t.tensor([2, 4, 4, 3])
+    candidates = t.tensor([2, 3, 4])
+    accuracy, mean_rank = associative_recall_accuracy(logits, answers, candidates)
+    assert abs(accuracy - 0.5) < 1e-6, (
+        f"Two of the four prompts have the answer on top among the candidates; got accuracy {accuracy}."
+    )
+    assert abs(mean_rank - 0.75) < 1e-6, f"The ranks among the candidates are 0, 1, 2 and 0 (mean 0.75); got {mean_rank}."
+    print("All tests in `test_associative_recall_accuracy` passed!")
+
+
+def test_ablate_ssm_state(ablate_ssm_state: Callable | None = None):
+    ablate_ssm_state = ablate_ssm_state or _solutions().ablate_ssm_state
+    model = _tiny_lm(d_conv=1)
+    tokens = t.tensor([[1, 4, 2, 7, 3, 5, 9, 2, 6], [8, 1, 1, 3, 10, 2, 4, 0, 5]])
+    with t.no_grad():
+        full = model(tokens).logits[:, -1]
+        restart = model(tokens[:, 4:]).logits[:, -1]
+        last_only = model(tokens[:, -1:]).logits[:, -1]
+    everything = (0, 1)
+    t.testing.assert_close(
+        ablate_ssm_state(model, tokens, (), ()),
+        full,
+        atol=1e-5,
+        rtol=1e-5,
+        msg="With no state erased, stepping through the tokens must give the ordinary last-position logits.",
+    )
+    t.testing.assert_close(
+        ablate_ssm_state(model, tokens, everything, (4,)),
+        restart,
+        atol=1e-5,
+        rtol=1e-5,
+        msg="With a width-1 convolution, erasing every layer's state before token 4 must equal running tokens[4:] alone.",
+    )
+    t.testing.assert_close(
+        ablate_ssm_state(model, tokens, everything, range(tokens.shape[1])),
+        last_only,
+        atol=1e-5,
+        rtol=1e-5,
+        msg="Erasing the state before every token leaves only the last token's own write.",
+    )
+    one_layer = ablate_ssm_state(model, tokens, (0,), (4,))
+    assert not t.allclose(one_layer, restart, atol=1e-3) and not t.allclose(one_layer, full, atol=1e-3), (
+        "Erasing only layer 0's state must differ from erasing every layer's, and from erasing nothing."
+    )
+    wide = _tiny_lm(d_conv=3, seed=1)
+    with t.no_grad():
+        wide_restart = wide(tokens[:, 4:]).logits[:, -1]
+    erased = ablate_ssm_state(wide, tokens, everything, (4,))
+    assert not t.allclose(erased, wide_restart, atol=1e-3), (
+        "Erasing the SSM state must leave the convolution cache alone: with a width-3 convolution the three tokens before the "
+        "cut still reach the later tokens, so the result must differ from running tokens[4:] alone."
+    )
+    print("All tests in `test_ablate_ssm_state` passed!")

@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify the planted pair', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Learn and identify latents', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Test behavior and intervention', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect the full evidence ladder', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'A planted pair', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'A crosscoder and its decoder norms', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Behaviour and intervention', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'A real base and chat pair', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'

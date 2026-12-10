@@ -16,6 +16,7 @@ metadata = [
     {'title': 'Benchmarking Edge Attribution', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Why Gradients Fail, and What Fixes Them', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'No Answer Key: GPT-2, and Choosing a Method', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'

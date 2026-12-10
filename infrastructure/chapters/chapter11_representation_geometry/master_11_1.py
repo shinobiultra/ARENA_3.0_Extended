@@ -1,5 +1,3 @@
-
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -7,41 +5,14 @@
 r'''
 ```python
 [
-    {
-        "title": "Find a useful view",
-        "icon": "1-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Check what the picture preserves",
-        "icon": "2-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Change the model, then read its answer",
-        "icon": "3-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Calendar geometry in Mistral",
-        "icon": "4-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Does a nonlinear view preserve useful structure?",
-        "icon": "5-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Turn the calendar continuously",
-        "icon": "6-circle-fill",
-        "subtitle": "(20%)"
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": "(5%)"
-    }
+    {"title": "Find a useful view", "icon": "1-circle-fill", "subtitle": "(12%)"},
+    {"title": "Check what the picture preserves", "icon": "2-circle-fill", "subtitle": "(12%)"},
+    {"title": "Change the model, then read its answer", "icon": "3-circle-fill", "subtitle": "(15%)"},
+    {"title": "Calendar geometry in Mistral", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Does a nonlinear view preserve structure?", "icon": "5-circle-fill", "subtitle": "(18%)"},
+    {"title": "Turn the calendar continuously", "icon": "6-circle-fill", "subtitle": "(10%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(8%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
 '''
@@ -79,15 +50,38 @@ r'''
 # ! TAGS: []
 
 r'''
-Suppose you can identify every weekday from a model's activations. Does that
-mean the model represents the week as a circle? Could it just memorize seven
-unrelated words? And if you find a circle, does the model use it to compute?
+Can you read the day of the week off a language model's activations? On Mistral 7B you can: a probe that predicts a point on a circle recovers the weekday with an R² of 0.84, and the circle for months does better still (0.97).
+So does the model use a circle to compute "two days from Monday"? We can test that directly by editing the activations. Edit only the circle, and the model gives the requested weekday on just 22% of prompts.
+Copy the whole residual from a prompt that really has the other weekday, and it does so on 63%.
+Strong decoding, weak intervention: that is this lesson's signature result, and the controls around it (a baseline, random planes, a permuted calendar order) are what let you say how weak "weak" is.
+We study two things: a **toy** where we plant a calendar circle in a residual stream ourselves, so every answer is known, and **Mistral-7B-v0.1** on weekday and month arithmetic, the model of Engels et al.'s paper on circular features.
+The toy lets us debug the method. It doesn't tell us what a pretrained model must do.
+Along the way you'll also meet the tools that make such claims checkable: PCA and SVD, probes, neighbourhood scores, and what t-SNE and UMAP do and don't preserve.
+In this section you will:
 
-We'll separate these questions. First, you'll recover a known calendar hidden
-inside a residual stream and change its answer while preserving another piece
-of information. Then you'll examine real language-model activations and ask
-which parts of that argument survive. The exact-model example gives us a place
-to debug; it doesn't tell us what a pretrained model must do.
+- find a circle with PCA and check that it's order, not just identity;
+- measure what a 2-D picture keeps and loses, and make t-SNE lie on pure noise;
+- edit a model's activations inside the circle, outside it and with a donor;
+- find out on Mistral 7B how much of the answer the circle carries (the **decodes strongly, intervenes weakly** figure, with its controls).
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Prerequisites:** [1.3.1] Linear Probes.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+If PCA, t-SNE or permutation tests are new to you, the short parts of the [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) build them:
+Part 2 (PCA and effective rank), Part 3 (t-SNE and UMAP) and Part 5 (permutation nulls). Each place in this lesson that needs one links to it.
 '''
 
 
@@ -100,53 +94,74 @@ r'''
 
 ### 1️⃣ Find a useful view
 
+You'll fit PCA from the SVD on training activations, plant a calendar circle in a toy residual stream, and test whether a picture shows order or only identity.
+
 > ##### Learning Objectives
 >
-> - Implement centered PCA from SVD and fit transformations on training data.
-> - Explain when removing a prompt-template mean uses the evaluation batch.
-> - Compare word identity with chronological order using different controls.
+> - Implement centered PCA from SVD and fit transformations on training data
+> - Explain when removing a prompt-template mean uses the evaluation batch
+> - Compare word identity with chronological order using different controls
 
 ### 2️⃣ Check what the picture preserves
 
+You'll measure which neighbours a 2-D picture invents or loses, and align two pictures without mistaking a rotation for a different geometry.
+
 > ##### Learning Objectives
 >
-> - Implement circular probes, nearest neighbors, trustworthiness and continuity.
-> - Align representations without mistaking rotations for different geometry.
-> - Compare nonlinear views across seeds and settings using numerical evidence.
+> - Implement trustworthiness and continuity
+> - Align representations with an orthogonal map and say what it can't repair
 
 ### 3️⃣ Change the model, then read its answer
 
+You'll derive the smallest edit that sets a fitted coordinate, check it on the toy, and put it into a real decoder's residual stream with hooks.
+
 > ##### Learning Objectives
 >
-> - Derive the smallest activation edit that changes a fitted coordinate.
-> - Implement a native residual-stream replacement at an aligned token position.
-> - Compare the resulting answer with full-donor and random interventions.
-
+> - Derive the smallest activation edit that changes a fitted coordinate
+> - Implement mean ablation (two conventions) and donor-subspace replacement
+> - Implement a native residual-stream replacement at an aligned token position
 
 ### 4️⃣ Calendar geometry in Mistral
 
-> ##### Learning Objectives
->
-> - Align semantic token spans and compare calendar-restricted with full-vocabulary answers.
-> - Preserve training, development and final roles, all donors and every random-control draw.
-
-### 5️⃣ Does a nonlinear view preserve useful structure?
+You'll run Mistral 7B on weekday and month arithmetic, find the circle, and edit it, with every control on the same axes. This part holds the signature result.
 
 > ##### Learning Objectives
 >
-> - Compare inductive UMAP with explicitly transductive t-SNE across seeds and settings.
-> - Evaluate real data against shuffled labels and independent noise using neighborhood metrics.
+> - Align the starting word's token and score calendar-only against full-vocabulary answers
+> - Implement the success rate of an intervention family and compare it with controls
+> - Compare decoding with causal effect on new prompt wordings
+
+### 5️⃣ Does a nonlinear view preserve structure?
+
+You'll see what t-SNE keeps and throws away, make it draw clusters from noise, and score UMAP and t-SNE pictures of the calendar with your own metrics.
+
+> ##### Learning Objectives
+>
+> - Understand what t-SNE and UMAP preserve, and what their sizes and gaps mean
+> - Implement a control that makes t-SNE lie, scored by neighbourhood metrics
+> - Compare nonlinear views across seeds and settings, against noise and shuffled labels
 
 ### 6️⃣ Turn the calendar continuously
 
+You'll turn the requested angle and radius off the grid and inspect one real intervention token by token.
+
 > ##### Learning Objectives
 >
-> - Sweep off-grid angles and radii and compare coordinate edits, mean ablation and controls.
-> - Inspect one real intervention and explain why decoding does not imply causal sufficiency.
+> - Sweep angles and radii and compare coordinate edits, mean ablation and a random direction
+> - Explain why decoding does not imply causal sufficiency
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you, each changing one thing in a call you made. You'll predict each result and write down why, then see what really happened.
+
+> ##### Learning Objectives
+>
+> - Predict what happens to a geometry measurement when you change the edit, the order, the perplexity or the shift
+> - Name the result your prediction rests on, and notice where your picture breaks down
 
 ### ☆ Bonus
 
-Investigate anomalies and explain which claims the existing evidence leaves open.
+Read what we learned and what this lesson doesn't show, and pick a further investigation.
 '''
 
 
@@ -157,15 +172,9 @@ Investigate anomalies and explain which claims the existing evidence leaves open
 r'''
 ## Setup code
 
-The numerical exercises below run on CPU. The later pretrained-model section
-uses a CUDA GPU. Treat the difficulty ratings and time estimates as relative:
-try each exercise yourself, use the help when stuck, and read the solution when
-you would learn more by moving on. Keep your predictions beside your results.
-
-The complete solution runs in about seven minutes on the tested RTX 5090
-Laptop GPU and uses 13.7 GiB of CUDA memory. Allow several hours for the
-exercises and interpretation. The saved solution outputs let you read the real
-results before deciding whether to rerun the pretrained-model experiments.
+Parts 1 to 3 and the t-SNE exercise run on a CPU in seconds.
+Parts 4 to 6 and the quiz run Mistral 7B and need a CUDA GPU with 16 GB: a full run, quiz included, took 4 minutes 42 seconds (about 5 minutes) on an NVIDIA RTX 5090 Laptop GPU, with a peak of 13.6 GiB of GPU memory, so a GPU with 16 GB is enough.
+The first run downloads the pinned Mistral checkpoint (about 14.5 GB). Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the help when stuck, and read the solution when you would learn more by moving on.
 '''
 
 
@@ -181,15 +190,20 @@ MAIN = __name__ == "__main__"
 # ! FILTERS: []
 # ! TAGS: []
 
-import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import torch as t
 from IPython import get_ipython
+from IPython.display import display
+from jaxtyping import Float
+from sklearn.manifold import TSNE
+from typing import Callable
+from torch import Tensor
 
 if MAIN:
     if get_ipython() is not None:
@@ -208,17 +222,13 @@ root_dir = Path(__file__).resolve().parents[3]
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls import (
-    geometry_methods_tests as tests,
+    tests,
+    utils,
 )
 
-assets_dir = Path(os.environ.get("ARENA_GEOMETRY_OUTPUT_DIRECTORY", "geometry_outputs"))
-if MAIN:
-    assets_dir.mkdir(parents=True, exist_ok=True)
 if MAIN:
     t.set_num_threads(4)
-if MAIN:
     plt.style.use("seaborn-v0_8-whitegrid")
-
 
 
 # ! CELL TYPE: markdown
@@ -249,6 +259,10 @@ A plot can show little of the original variance even when its axes look tidy.
 For a new activation, reuse the training mean and basis. Fitting another PCA
 to the new points answers a different question. Component signs are arbitrary;
 compare the subspace or pairwise distances when checking two correct answers.
+
+The exponential of the entropy of these variance fractions is the *effective rank* from 0.7 Part 2: the same fractions, summarised as the number of directions the spread really uses.
+
+Go deeper: [0.7 Foundations Toolkit, Part 2](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds PCA from the SVD and measures spread.
 '''
 
 
@@ -309,8 +323,7 @@ if MAIN:
 
 
 
-    tests.test_pca_fits_only_training_and_preserves_total_variance(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_pca_fits_only_training_and_preserves_total_variance(fit_pca)
 # END HIDE
 
 
@@ -457,9 +470,8 @@ transductive operation, not a preprocessing transform fitted on training data.
 if MAIN:
 
 
-    tests.test_angles_wrap_around_and_zero_abstains(SimpleNamespace(**globals()))
-    tests.test_template_centering_is_explicitly_transductive(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_angles_wrap_around_and_zero_abstains(circular_coordinates, angular_predictions)
+    tests.test_template_centering_is_explicitly_transductive(circular_coordinates, center_template_grid)
 # END HIDE
 
 
@@ -483,8 +495,8 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-For the same seven calendar classes, compare uncentered PCA with balanced per-template centering. Forecast how much variance the first two PCs explain and whether the chronological
-order survives. Which information does the evaluation batch contribute?
+**Make a prediction first:** three prompt templates each add a large offset to the same seven calendar points. How much of the variance will the first two PCs explain on the raw grid, and after balanced per-template centering?
+Does the chronological order survive in either picture? And which information does the held-out batch contribute?
 '''
 
 
@@ -535,7 +547,6 @@ if MAIN:
         ax.set(title=title, xlabel=f"PC1 ({variance[0]:.0%})", ylabel=f"PC2 ({variance[1]:.0%})")
         ax.legend(fontsize=8)
     axes[1].set_aspect("equal", adjustable="box")
-    fig.savefig(assets_dir / "geometry_template_offsets.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -544,6 +555,22 @@ if MAIN:
 
 r'''
 <img src="media/geometry_template_offsets.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+On the raw grid the first PC explains 99% of the variance and it is the template offset: the three templates sit in three separate columns, and the calendar is spread only along PC2, which holds 1%.
+One coordinate of the circle is all that survives, so the picture can't show a circle.
+After balanced per-template centering the first two PCs explain 50% each, the seven days sit on a circle in calendar order, and the held-out batch lands exactly on the training templates' points.
+That works because every batch contains each day exactly once, which is the batch assumption.
+
+</details>
 '''
 
 
@@ -565,6 +592,8 @@ a probe which has seen Monday under one template has still seen Monday.
 $R^2=1-\mathrm{SSE}/\mathrm{SST}$ compares coordinate predictions with the
 constant-mean predictor. Negative values are meaningful failures, not values
 to clip out of the chart.
+
+Go deeper: [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) covers least squares, ridge and probes.
 '''
 
 
@@ -648,9 +677,8 @@ if MAIN:
 
 
 
-    tests.test_ridge_has_unpenalized_intercept_and_known_shrinkage(SimpleNamespace(**globals()))
-    tests.test_least_squares_repeated_fits_and_rank_deficiency(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_ridge_has_unpenalized_intercept_and_known_shrinkage(fit_ridge_coordinates, coordinate_r2)
+    tests.test_least_squares_repeated_fits_and_rank_deficiency(fit_ridge_coordinates)
 # END HIDE
 
 
@@ -689,6 +717,8 @@ ring can still tie with the original arrangement; those ties belong in the null.
 
 The permutation p-value `(1 + null scores >= observed) / (1 + number of nulls)`
 never becomes zero just because a finite simulation missed a rare arrangement.
+
+Go deeper: [0.7 Foundations Toolkit, Part 5](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) builds the permutation null.
 '''
 
 
@@ -796,8 +826,7 @@ def cyclic_permutation_test(class_points: t.Tensor, permutations: t.Tensor):
 if MAIN:
 
 
-    tests.test_calendar_order_null_is_distinct_from_class_identification(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_calendar_order_null_is_distinct_from_class_identification(circular_coordinates, cyclic_distance_agreement, knn_predictions, cyclic_permutation_test)
 # END HIDE
 
 
@@ -821,8 +850,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-Forecast the chronological-distance correlation and the class-order permutation null. Explain why a perfect identity classifier could remain perfect after the order statistic
-fails.
+**Make a prediction first:** what is the chronological-distance correlation of the planted ring, and where does it sit among 256 random class orders? A perfect identity classifier would stay perfect after we shuffle the order: why?
 '''
 
 
@@ -851,7 +879,6 @@ if MAIN:
         ylabel="Null arrangements",
     )
     axes[1].legend(fontsize=8)
-    fig.savefig(assets_dir / "geometry_calendar_order_null.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -860,6 +887,21 @@ if MAIN:
 
 r'''
 <img src="media/geometry_calendar_order_null.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+The planted ring's agreement with the chronological circle is 1.0.
+The 256 random class orders mostly score between -0.45 and 0.7, and one of them also reaches 1.0, so p = (1 + 1) / (1 + 256) = 0.0078: that arrangement is the ring walked the other way, which keeps every distance.
+Any permutation leaves seven distinct points, so a classifier that identifies the weekday stays perfect; only the order statistic notices that the calendar has been scrambled.
+
+</details>
 '''
 
 
@@ -969,8 +1011,7 @@ if MAIN:
 
 
 
-    tests.test_neighborhood_ranks_match_independent_library_and_duality(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_neighborhood_ranks_match_independent_library_and_duality(neighborhood_scores)
 # END HIDE
 
 
@@ -1060,8 +1101,7 @@ if MAIN:
 
 
 
-    tests.test_procrustes_recovers_rotation_reflection_and_translation(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_procrustes_recovers_rotation_reflection_and_translation(fit_procrustes)
 # END HIDE
 
 
@@ -1206,10 +1246,9 @@ def replace_subspace(activations: t.Tensor, donor: t.Tensor, basis: t.Tensor):
 if MAIN:
 
 
-    tests.test_minimum_norm_coordinate_edit_matches_constraint_solution(SimpleNamespace(**globals()))
-    tests.test_donor_subspace_does_not_copy_complement(SimpleNamespace(**globals()))
-    tests.test_exact_ring_plane_changes_answer_and_preserves_nuisance(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_minimum_norm_coordinate_edit_matches_constraint_solution(replace_coordinates)
+    tests.test_donor_subspace_does_not_copy_complement(replace_subspace)
+    tests.test_exact_ring_plane_changes_answer_and_preserves_nuisance(circular_coordinates, fit_pca, fit_ridge_coordinates, replace_coordinates, replace_subspace)
 # END HIDE
 
 
@@ -1233,8 +1272,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-Forecast the answer shift and the unrelated scalar for the discovered plane and the orthogonal rank-two donor control. State what would falsify the claim that the fitted coordinate
-controls this exact model.
+**Make a prediction first:** after the edit, by how many days does the exact model's answer move for the discovered plane, and for the orthogonal rank-two donor control? What happens to the unrelated scalar? What would falsify the claim that the fitted coordinate controls this exact model?
 '''
 
 
@@ -1272,7 +1310,6 @@ if MAIN:
         for i, answer in enumerate(calendar_logits(h).argmax(-1)):
             ax.text(int(answer), i, "×", ha="center", va="center", fontsize=16, color="white")
     fig.colorbar(image, ax=axes, shrink=0.8, label="Exact-model answer logit")
-    fig.savefig(assets_dir / "geometry_plane_intervention.png", dpi=160)
     plt.show()
     print(
         "Unrelated coordinate after the calendar edit:",
@@ -1285,6 +1322,20 @@ if MAIN:
 
 r'''
 <img src="media/geometry_plane_intervention.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+Editing the discovered plane moves every answer by three days (the crosses in the middle panel are three columns to the right of the left panel's, wrapping around), and the unrelated scalar stays at exactly 19 for all seven prompts.
+The orthogonal rank-two control leaves every answer where it was: its panel equals the original. Had the edit not moved the answers, or had the unrelated scalar changed, the claim that the fitted coordinate controls this exact model would be false.
+
+</details>
 '''
 
 
@@ -1307,7 +1358,7 @@ the unrelated coordinate. Keep the orthogonal-plane control in view.
 # ! TAGS: []
 
 if MAIN:
-    PLAY_ANGLE_DEGREES = 155
+    PLAY_ANGLE_DEGREES = 100
     PLAY_RADIUS = 1.0
     phase = t.tensor(PLAY_ANGLE_DEGREES * np.pi / 180, dtype=t.float64)
     target = PLAY_RADIUS * t.stack((phase.cos(), phase.sin()))
@@ -1337,7 +1388,6 @@ if MAIN:
         f"Angle {PLAY_ANGLE_DEGREES}° | radius {PLAY_RADIUS} | unrelated coordinate {float(played @ rotation[:, 2]):.2f}"
     )
     plt.tight_layout()
-    plt.savefig(assets_dir / "geometry_angle_play.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1458,8 +1508,7 @@ and model mode. Returning logits keeps scoring choices visible to the learner.
 if MAIN:
 
 
-    tests.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_semantic_positions_respect_both_padding_sides_and_cleanup_hooks(forward_with_residual_replacement)
 # END HIDE
 
 
@@ -1598,8 +1647,7 @@ the affine centered-coordinate constraint used in mean_ablate_coordinates.
 if MAIN:
 
 
-    tests.test_mean_ablation_and_literal_author_coordinates_answer_different_questions(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_mean_ablation_and_literal_author_coordinates_answer_different_questions(mean_ablate_coordinates, author_raw_circle_replacement, replace_coordinates)
 # END HIDE
 
 
@@ -1691,8 +1739,7 @@ if MAIN:
 
 
 
-    tests.test_native_capture_preserves_baseline_and_cleans_up_on_failure(SimpleNamespace(**globals()))
-    print("All tests passed!")
+    tests.test_native_capture_preserves_baseline_and_cleans_up_on_failure(capture_residual_positions)
 # END HIDE
 
 
@@ -1739,30 +1786,22 @@ r'''
 r'''
 ## Start by reading the model's actual answers
 
-Our real task is modular arithmetic in ordinary language: `Two days from Monday
-is` should predict Wednesday. We use the public Mistral-7B-v0.1 checkpoint from
-the circular-feature paper. It is not perfect at this task: our development run
-gets 32/49 weekday and 128/144 month answers right when choosing among calendar
-words. The paper reports 31/49 and 125/144. Keep incorrect examples; they are
-part of the behavior we are trying to explain.
+Our real task is modular arithmetic in ordinary language: `Two days from Monday is` should predict Wednesday. We use the public Mistral-7B-v0.1 checkpoint from the circular-feature paper (Engels et al.), in bfloat16 on the GPU.
 
-There are two different accuracy questions. Which calendar word has the
-highest logit? Which token wins over the **whole vocabulary**? If the model
-prefers `the` over every month, a correct calendar-only answer must not conceal
-that failure. We'll record both and show actual tokens in the result galleries.
+There are three kinds of prompt, and keeping them apart is most of the discipline in this part:
 
-The prompt also determines where the starting weekday/month token lives.
-Locate that word using tokenizer offsets and its character span. Hard-coded
-indices fail as soon as a duration, prefix or padding length changes.
+- **Training** prompts fit the PCA and the probes. They all use one wording: "Let's do some days of the week math. Two days from Monday is".
+- **Development** prompts use the same wording with longer durations. We use them to *choose* the layer: the one where the paper's edit works best. Every choice we make is made here.
+- **Final** prompts are three new wordings ("Consider the weekdays. ...", "Let us work out the day. ... after ...", "Calendar arithmetic: ..."), 579 prompts in all. We only ever *report* on these. If we chose the layer on the final prompts, the best of 33 layers would look good by construction.
 
-<details><summary>Why can full-vocabulary accuracy be slightly higher?</summary>
+There are two accuracy questions to keep apart. Which calendar word has the highest logit? And which token wins over the **whole vocabulary**? If the model prefers `the` over every weekday, a correct calendar-only answer must not hide that failure. We record both.
 
-BF16 can give two calendar words exactly the same logit. A calendar-only argmax
-breaks ties in our weekday/month order; the full-vocabulary argmax breaks ties
-in tokenizer-ID order. The latter can therefore choose the correct tied word
-when the former chooses another one. In this run, all 178 retained rows with
-that apparent reversal are exact calendar-logit ties. Neither column is a
-probability, and small tie-breaking differences are not a causal effect.
+The prompt also decides where the starting word's token sits. We find it with the tokenizer's character offsets, not a hard-coded index: a different duration, wording or amount of padding moves it.
+
+<details><summary>Why can the full-vocabulary accuracy be slightly higher than the calendar-only one?</summary>
+
+BF16 can give two calendar words exactly the same logit. A calendar-only argmax breaks ties in weekday/month order; the full-vocabulary argmax breaks ties in tokenizer-ID order, so it can pick the correct word of a tie where the other picks a wrong one.
+Neither column is a probability, and a difference caused only by tie-breaking is not a causal effect.
 
 </details>
 '''
@@ -1868,11 +1907,8 @@ if MAIN:
 
 
 
-    tests.test_token_offsets_do_not_assume_identical_prompt_lengths(SimpleNamespace(**globals()))
-    tests.test_restricted_calendar_success_does_not_hide_full_vocabulary_failure(
-        SimpleNamespace(**globals())
-    )
-    print("All tests passed!")
+    tests.test_token_offsets_do_not_assume_identical_prompt_lengths(positions_from_spans)
+    tests.test_restricted_calendar_success_does_not_hide_full_vocabulary_failure(score_calendar_logits)
 # END HIDE
 
 
@@ -1896,61 +1932,34 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-## The frozen experiment
+## Load the model and read every prompt once
 
-Training prompts fit the five-component PCA and the circular probes. Different
-durations in the same wording form development data. Development comparisons
-across every residual boundary chose layer input 16 for weekdays and 10 for
-months. These choices are fixed before evaluating the three new prompt
-templates. All weekday/month identities occur in training; a separate
-leave-one-class-out probe checks what happens when one identity is excluded.
+The checkpoint takes about 13.6 GiB of GPU memory in bfloat16, and about 14.5 GB to download the first time (the revision is pinned, so every run reads the same weights).
+We run every prompt once and keep the starting word's residual at **every** block input, plus the answer logits. Everything that follows reuses these tensors.
 
-The full experiment evaluates 579 new prompts and all 5,634 counterfactual
-start-word pairs. Every original/counterfactual pair has the same duration and
-prompt template. It compares pure coordinate edits, both mean-ablation
-conventions, complete donors and five-component donors. It also retains
-no-op and mean-only controls, plus 32 independent random planes, equal-norm
-random edits and consistently permuted class-order probes for a fixed donor
-shift. A class permutation changes both the training targets and the requested
-donor coordinates; it does not deliberately mislabel the evaluation answer.
-
-Read the configuration before running. Predict which operation will perform
-best and which will preserve unrelated information. The following scaffold is
-provided so that you can concentrate on the methods you just implemented.
-Its fitting, interventions, nulls and complete scoring loops are visible here;
-change them when designing a new experiment, and record the new protocol.
+`learner` collects the functions you wrote, so the helpers in `utils.py` can call them. The code that loops over prompts is plumbing; the methods are yours.
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-import gzip
-import hashlib
-import json
-from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls.geometry_data import (
-    NAMES,
-    calendar_rows,
-    paired_donor_indices,
-    load_protocol,
+learner = SimpleNamespace(
+    positions_from_spans=positions_from_spans, capture_residual_positions=capture_residual_positions,
+    forward_with_residual_replacement=forward_with_residual_replacement, score_calendar_logits=score_calendar_logits,
+    fit_pca=fit_pca, circular_coordinates=circular_coordinates, fit_ridge_coordinates=fit_ridge_coordinates,
+    coordinate_r2=coordinate_r2, angular_predictions=angular_predictions, cyclic_permutation_test=cyclic_permutation_test,
+    replace_coordinates=replace_coordinates, replace_subspace=replace_subspace, mean_ablate_coordinates=mean_ablate_coordinates,
+    author_raw_circle_replacement=author_raw_circle_replacement, knn_predictions=knn_predictions,
+    neighborhood_scores=neighborhood_scores, fit_procrustes=fit_procrustes,
 )
-
-if MAIN:
-    protocol = load_protocol()
-    RUN_REAL_MODELS = os.environ.get("ARENA_GEOMETRY_SCOPE", "full") == "full"
-    print(
-        "Training/development-selected layers:",
-        {family: entry["layer_input"] for family, entry in protocol["selected"].items()},
-    )
-    print(
-        "Final prompts:",
-        protocol["final_base_rows"],
-        "| counterfactual pairs:",
-        protocol["all_donor_pairs"],
-    )
-    print("Random-control draws:", protocol["null_draws"])
-
+tokenizer, model = utils.load_mistral()
+data = utils.capture_calendar_data(model, tokenizer, learner)
+for family, entry in data.items():
+    sizes = {split: len(rows) for split, rows in entry.rows.items()}
+    print(f"{family}: prompts {sizes}, residuals {tuple(entry.acts['final'].shape)} (prompts, block inputs, width)")
+print("example prompt:", repr(data["weekday"].rows["final"][0]["prompt"]))
 
 
 # ! CELL TYPE: markdown
@@ -1958,153 +1967,26 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-### Capture and score ordered batches
-
-`capture_calendar_rows` reads the starting word at each block input and at the
-final normalization input. `measure_calendar_replacements` uses the same batch
-order and padding choices. The no-op check requires exact agreement with the
-baseline, so a changed input position or a lingering hook cannot quietly pass.
-The saved records include actual calendar logits and the full-vocabulary winner;
-summary plots can be recomputed without choosing which failures to display.
+Now read the unmodified model. The table scores each prompt exactly once with your `score_calendar_logits`, separating the best calendar word from the best token in the whole vocabulary.
+A completion such as a newline isn't a correct weekday just because the right weekday has the largest *calendar-only* logit.
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def encode_calendar_batch(tokenizer, rows, device):
-    encoded = tokenizer(
-        [row["prompt"] for row in rows],
-        padding=True,
-        return_offsets_mapping=True,
-        return_tensors="pt",
-    )
-    offsets = encoded.pop("offset_mapping")
-    positions = positions_from_spans(
-        offsets, encoded["attention_mask"], t.tensor([row["source_span"] for row in rows])
-    )
-    encoded = {key: value.to(device) for key, value in encoded.items()}
-    if not encoded["attention_mask"][:, -1].bool().all():
-        raise ValueError(
-            "Use left padding so the last model position is an actual prediction position."
-        )
-    return encoded, positions.to(device)
-
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@t.inference_mode()
-def capture_calendar_rows(model, tokenizer, rows, calendar_ids, batch_size=32):
-    """All residual boundaries, reduced answer logits and full-vocabulary winners."""
-    device = next(model.parameters()).device
-    boundaries = [*model.model.layers, model.model.norm]
-    hidden, logits, top = [], [], []
-    for start in range(0, len(rows), batch_size):
-        encoded, positions = encode_calendar_batch(
-            tokenizer, rows[start : start + batch_size], device
-        )
-        out, acts = capture_residual_positions(model, boundaries, encoded, positions)
-        last = out[:, -1].float()
-        hidden.append(acts)
-        logits.append(last[:, calendar_ids].cpu())
-        top.append(last.argmax(-1).cpu())
-    return {
-        "activations": t.cat(hidden),
-        "calendar_logits": t.cat(logits),
-        "top_token_ids": t.cat(top),
-    }
-
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@t.inference_mode()
-def measure_calendar_replacements(
-    model, tokenizer, rows, calendar_ids, layer, replacements, batch_size=32
-):
-    """Same ordered batches as capture; no outcome-dependent example filtering."""
-    device = next(model.parameters()).device
-    boundary = model.model.layers[layer] if layer < len(model.model.layers) else model.model.norm
-    logits, top = [], []
-    for start in range(0, len(rows), batch_size):
-        encoded, positions = encode_calendar_batch(
-            tokenizer, rows[start : start + batch_size], device
-        )
-        out = forward_with_residual_replacement(
-            model, boundary, encoded, positions, replacements[start : start + batch_size]
-        )
-        last = out[:, -1].float()
-        logits.append(last[:, calendar_ids].cpu())
-        top.append(last.argmax(-1).cpu())
-    return {"calendar_logits": t.cat(logits), "top_token_ids": t.cat(top)}
-
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def calendar_outcome_rows(rows, measured, calendar_ids, tokenizer, shift, condition, draw=None):
-    """Retain all calendar logits and full-vocabulary winners for independent scoring."""
-    count = len(calendar_ids)
-    logits = measured["calendar_logits"]
-    top = measured["top_token_ids"]
-    if logits.shape != (len(rows), count) or top.shape != (len(rows),):
-        raise ValueError("Measured predictions must contain every requested row exactly once.")
-    original = t.tensor([row["answer"] for row in rows])
-    desired = (original + shift) % count
-    # The pure tensor scorer handles both vocabularies. The compact archive retains
-    # full-vocabulary winners separately, so a calendar-only argmax cannot hide them.
-    scores = score_calendar_logits(logits, original, desired, t.arange(count))
-    result = []
-    for i, row in enumerate(rows):
-        result.append(
-            {
-                "row_id": row["id"],
-                "family": row["family"],
-                "template_index": row["template_index"],
-                "start": row["start"],
-                "offset": row["offset"],
-                "shift": shift,
-                "condition": condition,
-                "draw": draw,
-                "original_answer": int(original[i]),
-                "desired_answer": int(desired[i]),
-                "restricted_answer": int(scores["restricted_token_ids"][i]),
-                "top_token_id": int(top[i]),
-                "top_token_text": tokenizer.decode(int(top[i])),
-                "calendar_logits": logits[i].tolist(),
-                "desired_minus_original_logit": float(scores["desired_minus_original_logit"][i]),
-                "original_full_correct": bool(top[i] == calendar_ids[original[i]]),
-                "desired_full_correct": bool(top[i] == calendar_ids[desired[i]]),
-            }
-        )
-    return result
-
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def fit_calendar_probe(activations, labels, period, components=5):
-    mean, basis, variance = fit_pca(activations, components)
-    coordinates = circular_coordinates(labels.to(activations.dtype), period)
-    zmean, weights, bias = fit_ridge_coordinates((activations - mean) @ basis, coordinates)
-    return {
-        "mean": mean,
-        "basis": basis,
-        "weights": weights,
-        "bias": bias - zmean @ weights,
-        "variance": variance,
-    }
-
+rows = []
+for family, entry in data.items():
+    for split in ("train", "development", "final"):
+        answer = entry.choice_ids[t.tensor([row["answer"] for row in entry.rows[split]])]
+        scores = score_calendar_logits(entry.logits[split], answer, answer, entry.choice_ids)
+        rows.append({
+            "family": family, "split": split, "prompts": len(answer),
+            "calendar_accuracy": float(scores["desired_restricted_correct"].float().mean()),
+            "full_vocabulary_accuracy": float(scores["desired_full_correct"].float().mean()),
+        })
+display(pd.DataFrame(rows).round(3))
 
 
 # ! CELL TYPE: markdown
@@ -2112,14 +1994,13 @@ def fit_calendar_probe(activations, labels, period, components=5):
 # ! TAGS: []
 
 r'''
-### Run every planned comparison
+<details><summary>Help - how should I interpret this?</summary>
 
-Follow the loop in order: capture the three splits, fit only on training rows,
-evaluate the fixed layer and the complete layer sweep, perform every donor
-swap, and draw each null independently. Shared baseline/mean-only predictions
-are scored against every donor answer without rerunning an identical forward
-pass. The progress files support interruption diagnosis; the teaching results
-are the figures and actual answers below.
+On the new wordings Mistral gets 63% of weekday sums right among calendar words (64% over the whole vocabulary) and 80% of month sums (79%).
+It is much worse on the 28 development weekday prompts (39%), which use longer durations, than on the training prompts (95%).
+The model can represent the weekday well and still get the arithmetic wrong, so we keep every prompt in every comparison: dropping the wrong ones after an edit would make the edit look more reliable than it is.
+
+</details>
 '''
 
 
@@ -2128,349 +2009,16 @@ are the figures and actual answers below.
 # ! TAGS: []
 
 r'''
-### Recompute the development sweep
+## Scoring an edit
 
-Every residual boundary is compared on the development durations before the new templates run. The preregistered layer remains fixed even if rounding changes the ordering of
-near-tied candidates. Plot all of these outcomes so that late decodability can be compared with late causal influence.
+Every comparison in this part is the same experiment: take the starting word's residual from each of many prompts (the **receivers**), change it somehow, run the rest of the model, and count how often the answer is the one we asked for.
+Different edits are different **intervention families**, and we need one scorer for all of them.
+
+We pair every prompt with a **donor**: the same prompt with its starting word moved by two days or months, which really does have the "desired" answer. We say which edit to make as a function of the receivers and donors. A full-donor edit returns the donors; a coordinate edit ignores them.
+
+Two things matter more than they look. Every prompt stays in the denominator, whether or not the unmodified model got it right (dropping the failures after the fact would make an edit look more reliable than it is).
+And a desired calendar word that wins *among calendar words* can still lose to another token over the whole vocabulary, so we count both.
 '''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def development_calendar_sweep(
-    model, tokenizer, train_rows, dev_rows, train_capture, dev_capture, calendar_ids, batch_size=32
-):
-    """Recompute every development boundary; the published final choice stays frozen."""
-    count = len(calendar_ids)
-    train_labels = t.tensor([row["start"] for row in train_rows])
-    dev_labels = t.tensor([row["start"] for row in dev_rows])
-    targets = circular_coordinates(((dev_labels + 2) % count).float(), count)
-    donors = t.tensor(paired_donor_indices(dev_rows, 2, count))
-    original = t.tensor([row["answer"] for row in dev_rows])
-    desired = (original + 2) % count
-    indices = t.arange(len(dev_rows))
-    baseline = dev_capture["calendar_logits"]
-    baseline_margin = baseline[indices, desired] - baseline[indices, original]
-    curves = []
-    outcomes = []
-    for boundary in range(train_capture["activations"].shape[1]):
-        probe = fit_calendar_probe(
-            train_capture["activations"][:, boundary], train_labels, count, 5
-        )
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        receiver = dev_capture["activations"][:, boundary]
-        raw = author_raw_circle_replacement(mean, basis, w, targets)
-        random = t.randn(receiver.shape, generator=t.Generator().manual_seed(1101 + boundary))
-        random = (
-            random / random.norm(dim=-1, keepdim=True) * (raw - receiver).norm(dim=-1, keepdim=True)
-        )
-        changes = {
-            "pure_coordinate": replace_coordinates(receiver, mean, basis, w, bias, targets),
-            "centered_mean_ablated": mean_ablate_coordinates(mean, basis, w, bias, targets),
-            "author_raw_mean_ablated": raw,
-            "full_donor": receiver[donors],
-            "mean_only": mean.expand_as(receiver),
-            "equal_norm_random_edit": receiver + random,
-        }
-        point = {"boundary": boundary, "conditions": {}}
-        for name, value in changes.items():
-            measured = measure_calendar_replacements(
-                model, tokenizer, dev_rows, calendar_ids, boundary, value, batch_size
-            )
-            saved = calendar_outcome_rows(dev_rows, measured, calendar_ids, tokenizer, 2, name)
-            for row in saved:
-                row["layer_input"] = boundary
-            outcomes.extend(saved)
-            logits = measured["calendar_logits"]
-            margin = logits[indices, desired] - logits[indices, original]
-            point["conditions"][name] = {
-                "desired_choice_accuracy": float(logits.argmax(-1).eq(desired).float().mean()),
-                "mean_logit_effect": float((margin - baseline_margin).mean()),
-                "desired_full_accuracy": sum(row["desired_full_correct"] for row in saved)
-                / len(saved),
-            }
-        curves.append(point)
-        if boundary % 8 == 0:
-            print(dev_rows[0]["family"], "development boundary", boundary, "complete", flush=True)
-    return curves, outcomes
-
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def run_calendar_study(model, tokenizer, protocol, output_directory):
-    """Execute the frozen train/development/final experiment, keeping every control."""
-    output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=False)
-    (output / "protocol.json").write_text(json.dumps(protocol, indent=2) + "\n")
-    tokenizer.padding_side = "left"
-    if tokenizer.pad_token_id is None:
-        tokenizer.pad_token = tokenizer.eos_token
-    model.eval()
-    batch_size = protocol["batch_size"]
-    result = {
-        "protocol": protocol,
-        "tasks": {},
-        "outcomes": [],
-        "model_forward_rows": 0,
-        "nulls": [],
-    }
-    tensors = {}
-
-    def checkpoint():
-        payload = json.dumps(result, separators=(",", ":")).encode()
-        (output / "measured_study.json.gz").write_bytes(gzip.compress(payload, mtime=0))
-
-    for family_index, (family, names) in enumerate(NAMES.items()):
-        count = len(names)
-        tokens = [tokenizer.encode(name, add_special_tokens=False) for name in names]
-        if not all(len(ids) == 1 for ids in tokens):
-            raise ValueError("Every answer must be one actual model token.")
-        choice_ids = t.tensor([ids[0] for ids in tokens])
-        if len(choice_ids.unique()) != count:
-            raise ValueError("Calendar classes must have distinct answer tokens.")
-        rows = {
-            split: calendar_rows(family, split, protocol)
-            for split in ("train", "development", "final")
-        }
-        prompt_inventory = [row["prompt"] for split in rows.values() for row in split]
-        if len(set(prompt_inventory)) != len(prompt_inventory):
-            raise ValueError("Prompt splits overlap.")
-        captured = {
-            split: capture_calendar_rows(model, tokenizer, rows[split], choice_ids, batch_size)
-            for split in ("train", "development")
-        }
-        development_curves, development_outcomes = development_calendar_sweep(
-            model,
-            tokenizer,
-            rows["train"],
-            rows["development"],
-            captured["train"],
-            captured["development"],
-            choice_ids,
-            batch_size,
-        )
-        # These fresh curves remain visible; they do not change the already-frozen layer choice.
-        captured["final"] = capture_calendar_rows(
-            model, tokenizer, rows["final"], choice_ids, batch_size
-        )
-        result["outcomes"].extend(development_outcomes)
-        result["model_forward_rows"] += sum(len(items) for items in rows.values()) + len(
-            development_outcomes
-        )
-        train_labels = t.tensor([r["start"] for r in rows["train"]])
-        final_labels = t.tensor([r["start"] for r in rows["final"]])
-        layer = protocol["selected"][family]["layer_input"]
-        probe = fit_calendar_probe(
-            captured["train"]["activations"][:, layer], train_labels, count, 5
-        )
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        final = captured["final"]["activations"][:, layer]
-        final_targets = circular_coordinates(final_labels.float(), count)
-        prediction = (final - mean) @ basis @ w + bias
-        curves = []
-        permutations = t.stack(
-            [
-                t.randperm(
-                    count,
-                    generator=t.Generator().manual_seed(
-                        protocol["circular_order_null_seed"] + family_index * 1000 + draw
-                    ),
-                )
-                for draw in range(protocol["circular_order_null_draws"])
-            ]
-        )
-        for boundary in range(captured["train"]["activations"].shape[1]):
-            train_acts = captured["train"]["activations"][:, boundary]
-            other = fit_calendar_probe(train_acts, train_labels, count, 5)
-            pred = (captured["final"]["activations"][:, boundary] - other["mean"]) @ other[
-                "basis"
-            ] @ other["weights"] + other["bias"]
-            centroids = t.stack([train_acts[train_labels.eq(i)].mean(0) for i in range(count)])
-            xy = (centroids - other["mean"]) @ other["basis"][:, :2]
-            actual, null, p = cyclic_permutation_test(xy, permutations)
-            curves.append(
-                {
-                    "boundary": boundary,
-                    "final_coordinate_r2": float(coordinate_r2(final_targets, pred)),
-                    "final_angular_accuracy": float(
-                        angular_predictions(pred, count).eq(final_labels).float().mean()
-                    ),
-                    "training_pca2_order_agreement": float(actual),
-                    "order_null": null.tolist(),
-                    "order_p": float(p),
-                    "training_variance": other["variance"].tolist(),
-                }
-            )
-        leave_out = []
-        for heldout_class in range(count):
-            keep = train_labels.ne(heldout_class)
-            target_rows = final_labels.eq(heldout_class)
-            other = fit_calendar_probe(
-                captured["train"]["activations"][keep, layer], train_labels[keep], count, 5
-            )
-            pred = (final[target_rows] - other["mean"]) @ other["basis"] @ other["weights"] + other[
-                "bias"
-            ]
-            leave_out.append(
-                {
-                    "class": heldout_class,
-                    "rows": int(target_rows.sum()),
-                    "predicted_coordinates": pred.tolist(),
-                    "angular_correct": int(
-                        angular_predictions(pred, count).eq(heldout_class).sum()
-                    ),
-                    "mean_coordinate_squared_error": float(
-                        (pred - final_targets[target_rows]).square().sum(-1).mean()
-                    ),
-                }
-            )
-        task = {
-            "names": list(names),
-            "calendar_token_ids": choice_ids.tolist(),
-            "rows": rows,
-            "layer_input": layer,
-            "layer_sweep": curves,
-            "leave_one_class_out": leave_out,
-            "final_coordinate_r2": float(coordinate_r2(final_targets, prediction)),
-            "final_coordinate_predictions": prediction.tolist(),
-            "final_angular_accuracy": float(
-                angular_predictions(prediction, count).eq(final_labels).float().mean()
-            ),
-            "training_pca_variance": probe["variance"].tolist(),
-            "development_interventions": development_curves,
-        }
-        result["tasks"][family] = task
-        shared = {"baseline": captured["final"]}
-        for name, value in [("no_op", final), ("mean_only", mean.expand_as(final))]:
-            shared[name] = measure_calendar_replacements(
-                model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-            )
-            result["model_forward_rows"] += len(final)
-        if not t.equal(
-            shared["baseline"]["calendar_logits"], shared["no_op"]["calendar_logits"]
-        ) or not t.equal(shared["baseline"]["top_token_ids"], shared["no_op"]["top_token_ids"]):
-            raise ValueError("No-op residual replacement changed the actual baseline.")
-        task["no_op_max_logit_error"] = 0.0
-        for split in ("train", "development"):
-            result["outcomes"].extend(
-                calendar_outcome_rows(
-                    rows[split], captured[split], choice_ids, tokenizer, 2, split + "_baseline"
-                )
-            )
-        primary = None
-        for shift in range(1, count):
-            donors = t.tensor(paired_donor_indices(rows["final"], shift, count))
-            target = circular_coordinates(((final_labels + shift) % count).float(), count)
-            replacements = {
-                "pure_coordinate": replace_coordinates(final, mean, basis, w, bias, target),
-                "centered_mean_ablated": mean_ablate_coordinates(mean, basis, w, bias, target),
-                "author_raw_mean_ablated": author_raw_circle_replacement(mean, basis, w, target),
-                "full_donor": final[donors],
-                "pca5_donor": replace_subspace(final, final[donors], basis),
-            }
-            for name, value in replacements.items():
-                measured = measure_calendar_replacements(
-                    model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-                )
-                result["model_forward_rows"] += len(final)
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name
-                    )
-                )
-            for name, measured in shared.items():
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name
-                    )
-                )
-            if shift == protocol["primary_control_donor_shift"]:
-                primary = {
-                    "donors": donors,
-                    "target": target,
-                    "delta_norm": (replacements["author_raw_mean_ablated"] - final).norm(
-                        dim=-1, keepdim=True
-                    ),
-                }
-            checkpoint()
-            print(family, "all-donor shift", shift, "complete", flush=True)
-        shift = protocol["primary_control_donor_shift"]
-        for draw in range(protocol["null_draws"]):
-            seed = protocol["null_seed"] + family_index * 10000 + draw
-            random_plane = t.linalg.qr(
-                t.randn(final.shape[1], 2, generator=t.Generator().manual_seed(seed)),
-                mode="reduced",
-            ).Q
-            noise = t.randn(final.shape, generator=t.Generator().manual_seed(seed + 1000))
-            noise = noise / noise.norm(dim=-1, keepdim=True) * primary["delta_norm"]
-            permutation = t.randperm(count, generator=t.Generator().manual_seed(seed + 2000))
-            perm_targets = circular_coordinates(permutation[train_labels].float(), count)
-            zmean, perm_w, perm_b = fit_ridge_coordinates(
-                (captured["train"]["activations"][:, layer] - mean) @ basis, perm_targets
-            )
-            desired_perm = circular_coordinates(
-                permutation[(final_labels + shift) % count].float(), count
-            )
-            changes = {
-                "same_rank_random_donor_plane": replace_subspace(
-                    final, final[primary["donors"]], random_plane
-                ),
-                "equal_norm_random_edit": final + noise,
-                "class_order_permuted_circular_probe": author_raw_circle_replacement(
-                    mean, basis, perm_w, desired_perm
-                ),
-            }
-            result["nulls"].append(
-                {
-                    "family": family,
-                    "draw": draw,
-                    "seed": seed,
-                    "class_order_permutation": permutation.tolist(),
-                    "random_plane_sha256": hashlib.sha256(
-                        random_plane.numpy().tobytes()
-                    ).hexdigest(),
-                }
-            )
-            for name, value in changes.items():
-                measured = measure_calendar_replacements(
-                    model, tokenizer, rows["final"], choice_ids, layer, value, batch_size
-                )
-                result["model_forward_rows"] += len(final)
-                result["outcomes"].extend(
-                    calendar_outcome_rows(
-                        rows["final"], measured, choice_ids, tokenizer, shift, name, draw
-                    )
-                )
-            if draw % 8 == 7:
-                checkpoint()
-                print(family, "null draw", draw + 1, "complete", flush=True)
-        tensors[family] = {
-            "captured": captured,
-            "probe": probe,
-            "rows": rows,
-            "calendar_token_ids": choice_ids,
-        }
-        t.save(tensors, output / "actual_activations_and_probes.pt")
-        checkpoint()
-    result["complete"] = True
-    result["retained_outcomes"] = len(result["outcomes"])
-    result["final_base_rows"] = sum(len(task["rows"]["final"]) for task in result["tasks"].values())
-    result["all_donor_pairs"] = sum(
-        len(task["rows"]["final"]) * (len(task["names"]) - 1) for task in result["tasks"].values()
-    )
-    if (
-        result["final_base_rows"] != protocol["final_base_rows"]
-        or result["all_donor_pairs"] != protocol["all_donor_pairs"]
-    ):
-        raise ValueError("The frozen data inventory did not execute completely.")
-    checkpoint()
-    return result, tensors
-
 
 
 # ! CELL TYPE: markdown
@@ -2478,82 +2026,29 @@ def run_calendar_study(model, tokenizer, protocol, output_directory):
 # ! TAGS: []
 
 r'''
-## Load the checkpoint and execute
+### Exercise 12 — Implement `intervention_success`
 
-The checkpoint uses about 13.6 GiB on the tested GPU in BF16. Its first download
-is about 14.5 GB; subsequent runs reuse the pinned cache. The model is loaded
-in evaluation mode, and temporary intervention hooks are removed after every
-forward pass. The full study is longer than the numerical exercises; its
-progress output shows completed donor shifts and null draws.
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
 
-The optional `ARENA_GEOMETRY_MODEL_CACHE` environment variable chooses a local
-Hugging Face cache directory. It changes where files live, not their pinned
-revision or the model's precision.
-'''
+Implement `intervention_success(edit_fn, pairs, model)`.
+It calls `edit_fn(pairs.receivers, pairs.donors)` to get the edited residuals, runs `model(edited)`, which returns the logits over the calendar words (shape `[n, classes]`) and the top token id over the whole vocabulary (shape `[n]`), and returns a dict with four entries:
+`desired` (the share of rows whose calendar-only winner is `pairs.desired`), `desired_full` (the share whose top token is the desired word's token id, `pairs.calendar_ids[pairs.desired]`), `margin` (the mean of the desired logit minus the original-answer logit) and `n`.
+Raise a `ValueError` mentioning the shape if the edit changes the residuals' shape.
 
+<details><summary>Help — where should I start?</summary>
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
+`pairs` has `receivers`, `donors` `[n, width]`, and `original`, `desired` `[n]` class indices. Index the logits with `logits[rows, pairs.desired]`. Don't filter rows: every one counts.
 
-if MAIN:
-    if RUN_REAL_MODELS:
-        import time
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+</details>
 
-        model_cache = os.environ.get("ARENA_GEOMETRY_MODEL_CACHE")
-        tokenizer = AutoTokenizer.from_pretrained(
-            protocol["model_id"], revision=protocol["revision"], cache_dir=model_cache
-        )
-        tokenizer.pad_token = tokenizer.eos_token
-        tokenizer.padding_side = "left"
-        model = (
-            AutoModelForCausalLM.from_pretrained(
-                protocol["model_id"],
-                revision=protocol["revision"],
-                dtype=t.bfloat16,
-                attn_implementation=protocol["attention"],
-                cache_dir=model_cache,
-            )
-            .to("cuda")
-            .eval()
-        )
-        t.cuda.reset_peak_memory_stats()
-        started = time.perf_counter()
-        study_result, study_tensors = run_calendar_study(
-            model, tokenizer, protocol, assets_dir.parent / "experiments"
-        )
-        print(f"Actual study runtime: {time.perf_counter() - started:.1f} s")
-        print("Retained outcomes:", study_result["retained_outcomes"])
-    else:
-        print(
-            "Numerical foundation mode: pretrained-model fitting, capture and interventions are skipped."
-        )
+<details><summary>Expected output</summary>
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## First read the unmodified model
-
-Before interpreting an intervention, check the original answers. The paper
-reports 31/49 correct weekdays and 125/144 correct months for its Mistral task.
-A pretrained model can represent a weekday accurately and still get arithmetic
-wrong. Our new templates are a further test; they need not have the paper's
-baseline accuracy.
-
-The table below uses each original prompt exactly once. It separates the best
-calendar word from the best token in the entire vocabulary. A completion such
-as a newline or punctuation is not a correct weekday just because the correct
-weekday has the largest *calendar-only* logit.
-
-<details><summary>Help — why keep wrong source and donor answers?</summary>
-
-Dropping those examples after an intervention can make an effect look more
-reliable than it is. We retain every example in the main comparison. A useful
-follow-up is to condition on a correct unmodified source and donor, but that
-answers a narrower question and needs its own denominator.
+The test uses a fake one-layer model whose residual coordinates are the calendar logits. A full-donor edit succeeds on every row, no edit on none, and a half edit on half. It also checks that a calendar-only win can hide a full-vocabulary failure.
 
 </details>
 '''
@@ -2563,123 +2058,84 @@ answers a narrower question and needs its own denominator.
 # ! FILTERS: []
 # ! TAGS: []
 
-if MAIN:
-    if RUN_REAL_MODELS:
-        import pandas as pd
-        from IPython.display import display
-        from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls import (
-            geometry_plotting as plots,
-        )
+def intervention_success(edit_fn: Callable, pairs: SimpleNamespace, model: Callable) -> dict:
+    """Edit every receiver, run the model on the edits and score the answer we asked for.
 
-        outcome_frame = pd.DataFrame(study_result["outcomes"])
-        outcome_frame["desired_correct"] = outcome_frame.restricted_answer.eq(
-            outcome_frame.desired_answer
-        )
-        outcome_frame["original_correct"] = outcome_frame.restricted_answer.eq(
-            outcome_frame.original_answer
-        )
-        final_frame = outcome_frame[outcome_frame.row_id.str.startswith("final/")].copy()
-        baseline_frame = outcome_frame[
-            outcome_frame.condition.isin(["train_baseline", "development_baseline", "baseline"])
-            & outcome_frame["shift"].eq(protocol["primary_control_donor_shift"])
-        ].copy()
-        baseline_frame["split"] = baseline_frame.row_id.str.split("/").str[0]
-        display(
-            baseline_frame.groupby(["family", "split"])
-            .agg(
-                prompts=("row_id", "size"),
-                calendar_accuracy=("original_correct", "mean"),
-                full_vocabulary_accuracy=("original_full_correct", "mean"),
-            )
-            .round(3)
-        )
+    `model(edited)` returns (calendar logits `[n, classes]`, top token ids `[n]`).
+    """
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    edited = edit_fn(pairs.receivers, pairs.donors)
+    if edited.shape != pairs.receivers.shape:
+        raise ValueError(f"the edit must keep the receivers' shape {tuple(pairs.receivers.shape)}, got shape {tuple(edited.shape)}")
+    calendar_logits, top_ids = model(edited)
+    rows = t.arange(len(edited))
+    margin = calendar_logits[rows, pairs.desired] - calendar_logits[rows, pairs.original]
+    return {
+        "desired": float(calendar_logits.argmax(-1).eq(pairs.desired).float().mean()),
+        "desired_full": float(top_ids.eq(pairs.calendar_ids[pairs.desired]).float().mean()),
+        "margin": float(margin.mean()),
+        "n": len(edited),
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_intervention_success(intervention_success)
+# END HIDE
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Expected result — the original model is imperfect</summary>
+<details><summary>Solution</summary>
 
-On the fixed new templates, restricted calendar accuracy is 64.6% for weekdays
-and 79.2% for months. Keep these failures in the causal comparison. BF16 logits
-can tie: full-vocabulary and calendar-only argmax break ties in different token
-orders, so their accuracies can differ slightly even when the top word is a
-calendar word. Both actual choices are retained.
-
+```python
+SOLUTION
+```
 </details>
+'''
 
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+learner.intervention_success = intervention_success
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Does the geometry generalize to a new prompt?
 
-These axes are fitted on training prompts. Crosses are new templates projected
-with that same transformation. The left view is unsupervised PCA; color is
-added after fitting. The right view is explicitly supervised to predict cosine
-and sine. Its success measures linear decodability, not spontaneous discovery
-of a circle.
+We fit the PCA and the circular probe on **training** prompts and apply them, unchanged, to the new wordings. The left pictures are unsupervised PCA, coloured by weekday or month *after* fitting.
+The right pictures are the supervised probe's predicted cosine and sine. A good right-hand picture measures *linear decodability*: it doesn't show that the model spontaneously organizes the calendar as a circle.
 
-The layer sweep adds a chronological-order control. It permutes the mapping
-between class centroids and positions on the calendar while leaving every
-activation and token identity intact. Its null band is pointwise, so treat a
-single layer above it as an exploratory finding rather than a corrected
-search over all layers.
+Two more measures sit next to the R². The **circular-order test** from Part 1 asks whether the classes' centroids in the first two PCs are arranged in calendar order, against 512 random relabellings of the classes.
+And for every one of the 33 residual boundaries, we ask how often the paper's edit gives the shifted answer on *development* prompts. Its null band is pointwise, so a single layer above it is an exploratory finding, not a corrected search over all layers.
 
-Predict which layer will give the strongest intervention. Is it necessarily
-the layer with the best coordinate $R^2$? Compare with the rightmost development
-panel after running the cell.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Using only your implemented training PCA and circular probe, forecast which new-template family has stronger coordinate R² and which layers permit causal answer transfer. Contrast
-unsupervised PCs with supervised phase coordinates.
+**Make a prediction first:** which family will decode better on the new wordings, weekdays or months? And will the layer with the best R² also be the layer where editing works best?
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    if RUN_REAL_MODELS:
-        projections = {}
-        for family, task in study_tensors.items():
-            layer = protocol["selected"][family]["layer_input"]
-            probe = task["probe"]
-            train = task["captured"]["train"]["activations"][:, layer]
-            final = task["captured"]["final"]["activations"][:, layer]
-            train_z = (train - probe["mean"]) @ probe["basis"]
-            final_z = (final - probe["mean"]) @ probe["basis"]
-            projections[family] = {
-                "names": NAMES[family],
-                "train_pca": train_z[:, :2].numpy(),
-                "final_pca": final_z[:, :2].numpy(),
-                "train_probe": (train_z @ probe["weights"] + probe["bias"]).numpy(),
-                "final_probe": (final_z @ probe["weights"] + probe["bias"]).numpy(),
-                "train_labels": [r["start"] for r in task["rows"]["train"]],
-                "final_labels": [r["start"] for r in task["rows"]["final"]],
-            }
-        plots.plot_calendar_projections(projections, assets_dir)
-        plots.plot_calendar_layers(study_result["tasks"], assets_dir)
-        display(
-            pd.DataFrame(
-                [
-                    {
-                        "family": family,
-                        "new_template_R2": task["final_coordinate_r2"],
-                        "new_template_angle_accuracy": task["final_angular_accuracy"],
-                        "unseen_class_angle_accuracy": sum(
-                            row["angular_correct"] for row in task["leave_one_class_out"]
-                        )
-                        / sum(row["rows"] for row in task["leave_one_class_out"]),
-                    }
-                    for family, task in study_result["tasks"].items()
-                ]
-            ).round(3)
-        )
+sweep = utils.layer_sweep(data, learner, model, tokenizer)
+utils.plot_projections(data, learner)
+utils.plot_layer_sweep(sweep)
+chosen = {family: utils.best_layer(points) for family, points in sweep.items()}
+print("layer inputs chosen by the development rule:", chosen, "| layers used below:", utils.LAYERS)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2691,57 +2147,53 @@ r'''
 '''
 
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rows = []
+for family, entry in data.items():
+    period, layer = len(entry.names), utils.LAYERS[family]
+    point = sweep[family][layer]
+    final_y = entry.labels["final"]
+    # Leave one class out: fit without it, then decode the new-wordings prompts of that class.
+    correct = 0
+    for held_out in range(period):
+        keep = entry.labels["train"].ne(held_out)
+        probe = utils.fit_probe(learner, entry.acts["train"][keep, layer], entry.labels["train"][keep], period)
+        rows_out = final_y.eq(held_out)
+        predicted = (entry.acts["final"][rows_out, layer] - probe.mean) @ probe.basis @ probe.weights + probe.bias
+        correct += int(angular_predictions(predicted, period).eq(held_out).sum())
+    rows.append({
+        "family": family, "layer_input": layer, "new_wording_R2": point["r2"],
+        "new_wording_angle_accuracy": point["angle_accuracy"], "unseen_class_angle_accuracy": correct / len(final_y),
+    })
+decoding = pd.DataFrame(rows).round(3)
+display(decoding)
+for family, points in sweep.items():
+    layer = utils.LAYERS[family]
+    p95 = float(np.quantile(points[layer]["order_null"], 0.95))
+    stops = max(p["boundary"] for p in points if p["desired"]["full_donor"] > 0.05)
+    best = utils.best_layer(points)
+    print(f"{family}: lowest R² over all layers {min(p['r2'] for p in points):.2f}; order score at layer {layer} {points[layer]['order_agreement']:.2f} against a 95th percentile of {p95:.2f}; "
+          f"last layer where the full donor still works on development prompts: {stops}; "
+          f"paper's edit on development prompts at layer {best}: {points[best]['desired']['author_raw_mean_ablated']:.3f}, at layer {layer}: {points[layer]['desired']['author_raw_mean_ablated']:.3f}")
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Expected result — strong decoding has limits</summary>
+<details><summary>Help - how should I interpret this?</summary>
 
-At the fixed layers, coordinate R² is 0.836 for weekdays and 0.972 for months.
-New-template angular accuracy is 83.7% and 97.2%. When a whole calendar identity
-is excluded from fitting, accuracy falls to 47.6% and 82.2%. A split containing
-all identities is therefore a materially easier test.
-
-The fresh development curves can differ slightly from the archived selection
-run because its batch shapes differ under BF16 inference. We retain the
-previously selected layer inputs, 16 and 10; the final results never select a
-replacement layer. The late-layer panels show a much larger effect: high
-coordinate decoding can remain after interventions stop changing the answer.
-
-</details>
-
-## Signature result — can the coordinate change the answer?
-
-For the main controls we change the start by two calendar positions, retaining
-the offset and prompt template. The horizontal black marks summarize the null
-draws; every dot remains visible. The margin is the requested answer's logit
-minus the original answer's logit, so a large positive value need not mean the
-requested answer beats *every* other token.
-
-Compare these operations carefully:
-
-- **Pure coordinate edit** preserves everything outside the fitted plane.
-- **Centered plane + mean** additionally removes other deviations from the training mean.
-- **Author plane + mean** follows the author's raw-coordinate QR replacement.
-- **Full donor residual** transplants the actual counterfactual activation.
-- **Five-PC donor** transplants the five-dimensional PCA subspace.
-- **Mean only** removes the source-specific state without inserting a new coordinate.
-
-The mean-only bar matters when interpreting the two mean-ablation methods:
-a large effect relative to the original prompt can partly come from erasing
-information. The random edits test whether an equally large arbitrary change
-is enough. The permuted-order probe uses its label permutation consistently
-in training *and* intervention; it does not deliberately request the wrong label.
-
-<details><summary>Interpretation — what would convince you?</summary>
-
-Look for a requested-answer improvement above the unmodified and mean-only
-conditions, with null draws lower, and similar effects across counterfactuals.
-Then read the actual full-vocabulary answers. A surviving effect supports a
-causal role for the manipulated state under this intervention. It does not
-show that two coordinates completely implement the model's arithmetic, or
-that the effect transfers to arbitrary language tasks.
+At the layers we use, the probe's coordinate R² on the new wordings is 0.837 for weekdays and 0.972 for months, and the nearest-angle accuracy is the same.
+When one calendar word is left out of the probe's training, the angle accuracy for that word falls to 0.483 and 0.824, so a split containing every identity is a much easier test.
+The left-hand panel of the layer sweep shows that decoding stays high at every layer (the lowest R² over all layers is 0.77 for weekdays and 0.65 for months).
+The circular-order test agrees for months at layer 10 (0.88 against a 95th percentile of 0.24 for random orders) but for weekdays at layer 16 the order score (about 0.56) sits only just above its null band (about 0.50).
+The right-hand panel is the surprise: edits stop working after layer 19 or 20 (even the full donor's success on development prompts falls to about zero) while decoding stays high until the last layer, so decodable information can outlive its causal use at this token.
+For months the paper's edit peaks at layer 10. For weekdays the development curve is flat and noisy between layers 0 and 17 (28 prompts, so one prompt is 0.036): the best layer is 11, and we use 16, within one prompt of it.
+Those 28 prompts can't separate the two.
 
 </details>
 '''
@@ -2752,52 +2204,123 @@ that the effect transfers to arbitrary language tasks.
 # ! TAGS: []
 
 r'''
-For the frozen +2 donor shift at the development-selected layers, forecast full-vocabulary desired-answer accuracy for pure coordinate edit, author plane plus mean, full donor,
-same-rank random plane and equal-norm random edit. Explain the denominators and why good decoding need not make the pure edit succeed.
+## Signature result: can the coordinate change the answer?
+
+For the main comparison we move the starting word by two calendar positions and ask for the answer that moves with it. Before the full comparison, try the two ends yourself on weekdays: edit **only the circle**, and copy the **whole residual** from the donor. Both use your `intervention_success`.
+
+**Make a prediction first:** on weekdays, what share of prompts gives the requested answer when you set only the two circle coordinates, and what share when you copy the donor's whole residual? How far apart will they be?
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: [main]
+
+entry, layer = data["weekday"], utils.LAYERS["weekday"]
+probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], 7)
+pairs = utils.make_pairs(entry, layer, shift=2)
+run = utils.model_runner(model, tokenizer, learner, entry.rows["final"], entry.choice_ids, layer)
+edits = utils.make_edits(learner, probe, pairs.donor_start, 7)
+for name in ("baseline", "pure_coordinate", "full_donor"):
+    result = intervention_success(edits[name], pairs, run)
+    print(f"{utils.LABELS[name]:22s} requested answer on {result['desired']:.1%} of {result['n']} prompts (whole vocabulary: {result['desired_full']:.1%})")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
-if MAIN:
-    if RUN_REAL_MODELS:
-        primary = final_frame[final_frame["shift"].eq(protocol["primary_control_donor_shift"])]
-        aggregate = dict(
-            desired_accuracy=("desired_correct", "mean"),
-            desired_full_accuracy=("desired_full_correct", "mean"),
-            mean_margin=("desired_minus_original_logit", "mean"),
-            prompts=("row_id", "size"),
-        )
-        main_summary = (
-            primary[primary.draw.isna()].groupby(["family", "condition"]).agg(**aggregate).reset_index()
-        )
-        null_summary = (
-            primary[primary.draw.notna()]
-            .groupby(["family", "condition", "draw"])
-            .agg(**aggregate)
-            .reset_index()
-        )
-        plots.plot_calendar_final_controls(main_summary, null_summary, assets_dir)
-        plots.plot_calendar_all_donors(
-            final_frame[final_frame.draw.isna()], study_result["tasks"], assets_dir
-        )
-        plots.plot_calendar_examples(final_frame, study_result["tasks"], assets_dir)
-        display(
-            main_summary[
-                ["family", "condition", "prompts", "desired_accuracy", "desired_full_accuracy"]
-            ].round(3)
-        )
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+The unmodified model gives the requested answer on 1.4% of prompts. Setting only the two circle coordinates gives it on 22.4%, and copying the donor's whole residual on 62.6% (63.9% over the whole vocabulary): the two ends are about 40 points apart.
+The circle edit is worth sixteen times the baseline but about a third of what the donor gives. The model's answer isn't read from these two coordinates alone.
+
+</details>
+
+Now the full comparison. `run_controls` applies every edit to both families and draws each random control 32 times. The conditions:
+
+- **Original** is the unmodified model, the baseline for the requested answer.
+- **Mean only** replaces the residual with the training mean: it removes the prompt's own information without inserting a coordinate.
+- **Pure coordinate edit** preserves everything outside the fitted plane.
+- **Centered plane + mean** and **Paper's plane + mean** set the coordinates and reset everything else to the mean (your Exercise 9 functions; the second is the paper's own method).
+- **Five-PC donor** and **Full donor residual** copy the donor's five-dimensional PCA subspace, or its whole residual.
+- The three random controls are a random rank-two donor plane, an equal-norm random edit, and a probe fitted after permuting the calendar order (consistently in training and in the edit).
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+summary = utils.run_controls(data, learner, model, tokenizer)
+decode_rate = {row.family: row.new_wording_angle_accuracy for row in decoding.itertuples()}
+utils.plot_signature(summary, decode_rate)
+planned = summary[summary.draw.eq(-1)].set_index(["family", "condition"])
+display(planned[["n", "desired", "desired_full", "margin"]].round(3))
+null_means = summary[summary.draw.ge(0)].groupby(["family", "condition"])[["desired"]].agg(["mean", "max"]).round(3)
+display(null_means)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/geometry_mistral_final_controls.png" width="1000">
-<img src="media/geometry_mistral_all_donors.png" width="1000">
+<img src="media/geometry_signature.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+On weekdays the circle decodes with 0.84 accuracy, but the pure coordinate edit gives the requested answer on 22%, only twice what mean-only gives (12%) and a third of the full donor (63%).
+Resetting everything outside the plane to the mean raises it to 45% (centered) and 47% (the paper's plane plus mean), and a five-PC donor gives 42%.
+The random controls stay near the baseline: a random rank-two donor plane (1.3%, at most 1.4%) and an equal-norm random edit (2.1%, at most 3.4%).
+The permuted-order control is the sobering one: a probe fitted after shuffling the calendar order, with the same mean ablation, gives 30% on average and up to 45% for the best of 32 draws, close to the paper's 47%.
+So on weekdays the ordering adds only a little beyond what mean ablation already does. On months the circle decodes with 0.97 accuracy, and the pure edit gives the requested answer on only 6%, below mean-only's 9%.
+The paper's plane plus mean gives 52%, the full donor 79%, and the permuted order 19% on average (at most 29%). Months show a clearer effect of the true calendar order, but still a gap of about 27 points to the full donor.
+
+</details>
+
+The numbers hide how the answers fail. Here are the first three new prompts of each family under five conditions, including the wrong ones.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+examples = utils.example_answers(data, learner, model, tokenizer)
+utils.plot_examples(examples, data)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
 <img src="media/geometry_mistral_actual_answers.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+On the first weekday prompt the requested answer is Thursday, but both circle edits produce Friday, which is also what mean-only produces; only the full donor gives Thursday.
+On the third, every condition including the full donor says Friday instead of Saturday.
+On months the pure edit leaves the original answer in place (February, March, April), the paper's plane plus mean gives a neighbouring month (March for April, April for May, May for June), and the full donor is right in all three.
+Mean-only gives an unrelated month (July, August, September). A change in the answer isn't automatically the requested change.
+
+</details>
 '''
 
 
@@ -2808,7 +2331,9 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-Read the original answers and all donor/control outcomes alongside the fitted coordinate. Pure coordinate decoding and causal sufficiency remain distinct.
+We read the unmodified model, found a circle that decodes the calendar on new wordings, and edited it.
+Decoding the coordinate and changing the answer with it are different claims: the pure edit moves the answer rarely, mean ablation does much of the work, and a full donor does the most.
+Every number came from prompts we kept whether or not the model got them right.
 '''
 
 
@@ -2817,23 +2342,218 @@ Read the original answers and all donor/control outcomes alongside the fitted co
 # ! TAGS: []
 
 r'''
-<details><summary>Expected result — compare the intervention and its controls</summary>
+# 5️⃣ Does a nonlinear view preserve structure?
+'''
 
-For the fixed +2 shift, the author mean-ablation gives 45.6% weekday and 51.4%
-month accuracy, compared with 22.4% and 7.2% for pure coordinate edits. Full
-donors give 62.6% and 79.2%; mean-only replacements give 12.9% and 8.8%.
-Mean ablation changes the scientific interpretation substantially.
 
-Random planes and equal-norm random edits stay near the unchanged shifted-answer
-baseline. Permuted calendar order is a stronger control: its mean is 29.7% for
-weekdays and 19.1% for months, and its best weekday draw reaches 44.2%. Thus the
-weekday ordering effect is only slightly above the strongest sampled permutation.
-A fitted arbitrary two-dimensional code can still carry useful identity information.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The first weekday example makes another limitation concrete. The requested
-answer is Thursday, but both circle edits produce Friday, also the mean-only
-winner. The full donor produces Thursday. Read this failure beside the aggregate
-curves; a change in the answer is not automatically the desired causal change.
+r'''
+Parts 1 to 4 used PCA, which keeps the directions of largest variance. **t-SNE** and **UMAP** draw a 2-D picture in a different way: they try to keep each point's *neighbours* close, and nothing else.
+
+## What t-SNE keeps, and what it throws away
+
+t-SNE gives every point its own length scale, chosen so that each point has about `perplexity` effective neighbours. So a loose cluster and a tight one are drawn the same size, and the gap between two clusters says little about how far apart they are.
+It also has no `transform`: scikit-learn's version can't place a new point without refitting everything, so any score computed on "held-out" points that were part of the fit is *transductive*. UMAP can transform new points. The trap in both:
+**islands appear in noise**.
+
+Here are three clusters in 50 dimensions. A and C are loose, B is ten times tighter, and C sits four times further from B than A does. Next to them is what t-SNE draws.
+
+Go deeper: [0.7 Foundations Toolkit, Part 3](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+x3, y3 = utils.three_clusters()
+picture = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(x3)
+size_data, gap_data = utils.cluster_stats(x3, y3)
+size_tsne, gap_tsne = utils.cluster_stats(picture, y3)
+print(f"in the data:           radius A/B = {size_data:.2f}, gap(B, C) / gap(A, B) = {gap_data:.2f}")
+print(f"t-SNE (perplexity 30): radius A/B = {size_tsne:.2f}, gap(B, C) / gap(A, B) = {gap_tsne:.2f}")
+fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
+for ax, points, title in zip(axes, [x3[:, :2], picture], ["The data (first two coordinates)", "t-SNE, perplexity 30"], strict=True):
+    for i, name in enumerate("ABC"):
+        ax.scatter(*points[y3 == i].T, s=10, label=f"cluster {name}")
+    ax.set(title=title, xlabel="coordinate 1", ylabel="coordinate 2")
+    ax.legend(fontsize=8)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/geometry_tsne_sizes.png" width="900">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">in the data:           radius A/B = 9.96, gap(B, C) / gap(A, B) = 4.02
+t-SNE (perplexity 30): radius A/B = 1.05, gap(B, C) / gap(A, B) = 2.29</pre>
+
+</details>
+
+The three blobs come out nearly the same size: the ratio of A's radius to B's is 1.05, against 9.96 in the data. The gaps shrink too: gap(B, C) over gap(A, B) is 2.29, against 4.02. t-SNE hasn't failed. It keeps who is next to whom and throws away sizes and, in part, gaps.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now make t-SNE lie. If the picture is all you have, a plot of **pure noise** can look organised, and can even score well.
+The defence is a score that doesn't depend on how the picture looks: your `neighborhood_scores` from Part 2 ask how many of each point's true neighbours the picture kept (continuity) and invented (trustworthiness).
+
+**Make a prediction first:** 300 points of 50-dimensional Gaussian noise have no clusters at all. t-SNE at perplexity 5, 30 and 100 will draw a picture of them. What will the trustworthiness (`k = 5`) be: near 1, near 0.5 (a random picture), or in between? And PCA's?
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise 13 — Implement `make_tsne_lie`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `make_tsne_lie(noise, perplexities, seed)`. It returns a dict with the key `"pca"` and one key per perplexity.
+Each value is a dict with `embedding` (the 2-D picture, shape `[n, 2]`), `trust` and `continuity` (your `neighborhood_scores(noise, picture, 5)`). The `"pca"` picture is your `fit_pca` with two components applied to the noise.
+For each perplexity, the picture is `TSNE(n_components=2, perplexity=..., init="pca", random_state=seed)` on `noise.numpy()`, converted back to a float32 tensor.
+
+<details><summary>Help — where should I start?</summary>
+
+`fit_pca` returns the mean and a basis `[d, k]`: the picture is `(noise - mean) @ basis`. Pass `high` first and `low` second to `neighborhood_scores`; trustworthiness is the score for neighbours the picture *invented*. A common bug is swapping them.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test checks every score against scikit-learn's trustworthiness, the PCA picture against an SVD, that the same seed gives the same picture, and that noise is far from a perfect score.
+
+</details>
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def make_tsne_lie(noise: Float[Tensor, "n d"], perplexities: tuple = (5, 30, 100), seed: int = 0) -> dict:
+    """Draw noise with PCA and with t-SNE at each perplexity, and score every picture's neighbourhoods."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mean, basis, _ = fit_pca(noise, 2)
+    pictures = {"pca": (noise - mean) @ basis}
+    for perplexity in perplexities:
+        tsne = TSNE(n_components=2, perplexity=perplexity, init="pca", random_state=seed)
+        pictures[perplexity] = t.tensor(tsne.fit_transform(noise.numpy()), dtype=t.float32)
+    result = {}
+    for key, picture in pictures.items():
+        trust, continuity = neighborhood_scores(noise, picture, 5)
+        result[key] = {"embedding": picture, "trust": trust, "continuity": continuity}
+    return result
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_make_tsne_lie(make_tsne_lie)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the figure. The top row is the noise as PCA and as t-SNE draw it. Below it are the scores, with two controls on the same axes: the three clusters from above, which *do* have neighbourhood structure, and a **random picture** (points scattered at random), which has none.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+noise = t.randn(300, 50, generator=t.Generator().manual_seed(0))
+lie = make_tsne_lie(noise, (5, 30, 100))
+structured = make_tsne_lie(t.tensor(x3, dtype=t.float32), (5, 30, 100))
+random_picture = t.randn(300, 2, generator=t.Generator().manual_seed(1))
+random_trust = float(neighborhood_scores(noise, random_picture, 5)[0])
+fig = plt.figure(figsize=(16, 8), constrained_layout=True)
+grid = fig.add_gridspec(2, 4)
+for i, key in enumerate(lie):
+    ax = fig.add_subplot(grid[0, i])
+    ax.scatter(*lie[key]["embedding"].T, s=8, color="#37688c")
+    ax.set(title=("PCA" if key == "pca" else f"t-SNE, perplexity {key}") + f"\ntrustworthiness {float(lie[key]['trust']):.2f}", xlabel="coordinate 1", ylabel="coordinate 2")
+ax = fig.add_subplot(grid[1, :])
+width = 0.35
+for offset, (label, scores, color) in enumerate([("noise (no structure)", lie, "#b64e32"), ("three clusters (structure)", structured, "#438579")]):
+    ax.bar(np.arange(4) + (offset - 0.5) * width, [float(scores[key]["trust"]) for key in lie], width, label=label, color=color)
+ax.axhline(random_trust, color="black", linestyle=":", label="a random picture of the noise")
+ax.set_xticks(range(4), ["PCA"] + [f"t-SNE, perplexity {p}" for p in (5, 30, 100)])
+ax.set(ylabel="Trustworthiness (k=5)", ylim=(0, 1.3), title="The same score on the same axes: noise against structure")
+ax.legend(fontsize=9, loc="upper left")
+plt.show()
+print({str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in lie.items()})
+print("three clusters:", {str(key): (round(float(row["trust"]), 3), round(float(row["continuity"]), 3)) for key, row in structured.items()})
+print("random picture trustworthiness:", round(random_trust, 3))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/geometry_tsne_lie.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+At these perplexities the pictures of noise are roundish discs with no obvious clusters, and PCA's picture is a Gaussian blob, so the pictures don't give the game away. The scores do.
+Trustworthiness is 0.61 for PCA and 0.76, 0.80 and 0.67 for t-SNE at perplexities 5, 30 and 100, well above the random picture's 0.50: t-SNE finds some neighbourhood structure even in noise, because a finite sample always has nearest neighbours and t-SNE is built to keep them.
+The three clusters, which have real structure, score higher (0.85 for PCA, 0.88 to 0.93 for t-SNE), but the gap to noise is 0.1 to 0.25, and a perplexity-30 picture of noise (0.80) beats a PCA picture of the clusters (0.85) by only 0.05.
+A trustworthiness of 0.8 doesn't show structure. The comparison with noise at the same settings does, which is why the next sweep repeats every fit on independent noise.
 
 </details>
 '''
@@ -2844,188 +2564,31 @@ curves; a change in the answer is not automatically the desired causal change.
 # ! TAGS: []
 
 r'''
-# 5️⃣ Does a nonlinear view preserve useful structure?
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-PCA optimizes squared reconstruction error. UMAP and t-SNE instead emphasize
-neighborhood relationships, with different objectives and distance scales.
-Their plotted axes have no calendar units. Islands in either plot can be
-created from independent noise; color alone is a poor validation method.
-
-We'll reuse your three-neighbor classifier, trustworthiness, continuity and
-Procrustes alignment. None of these measures is a universal score for a good
-picture. Trustworthiness penalizes new near neighbors; continuity penalizes
-lost original neighbors. A high neighborhood score on noise does not establish
-a meaningful feature. Identity classification with shuffled training labels
-asks a different question again.
-
-We fit the initial 20-PC projection using training activations only. UMAP fits
-training points and transforms new ones. Scikit-learn t-SNE has no analogous
-`transform`: it fits the combined, unlabeled training and final points here.
-**That t-SNE comparison is transductive.** Do not describe its classifier as an
-out-of-sample embedding result.
-
 ## Read the sweep, then run it
 
-The provided experiment loop below calls your scoring and alignment functions.
-It retains all five seeds, all three settings, and the matched independent-noise
-fits. For seed comparisons, the orthogonal alignment is fitted only on training
-points and then applied to final points. It removes rotations and reflections,
-not differences in scale or nonlinear distortion.
+You can now read these pictures.
+The sweep below calls your classifier, trustworthiness, continuity and Procrustes alignment on the calendar activations of Part 4, for **UMAP** (fit on training points, transform the new ones) and **t-SNE** (fit on everything, so transductive), at three settings and five seeds each.
+Every fit is repeated on **independent noise** with the same norms, and every classifier is repeated with **shuffled training labels**.
+For seed comparisons, the orthogonal alignment is fitted on training points and applied to the new ones: it removes rotations and reflections, not scale or nonlinear distortion.
+
+That is 120 fits, and none of the scores is a universal measure of a good picture.
+
+**Make a prediction first:** which of UMAP and t-SNE will identify new weekdays better, which family will be easier, and where will the noise and shuffled-label controls land?
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def run_geometry_projection_sweep(study_tensors, protocol, output_directory):
-    """Inductive UMAP and explicitly transductive t-SNE, including every null fit."""
-    import umap
-    from sklearn.manifold import TSNE
+projection_records = utils.projection_sweep(data, learner)
+assert len(projection_records) == 120, "every family, control, reducer, setting and seed is kept"
+utils.plot_projection_sweep(projection_records)
+frame = pd.DataFrame(projection_records)
+umap_weekday = frame[frame.family.eq("weekday") & frame.reducer.eq("umap") & frame.control.eq("real")]
+print(f"weekday UMAP identity accuracy over 15 fits: {umap_weekday.knn_accuracy.min():.2f} to {umap_weekday.knn_accuracy.max():.2f}; aligned error over all fits: {frame.aligned_error.min():.2f} to {frame.aligned_error.max():.2f}")
+display(frame.groupby(["family", "reducer", "control"])[["knn_accuracy", "shuffled_label_accuracy", "trustworthiness", "continuity"]].mean().round(3))
 
-    records = []
-    references = {}
-    for family_index, (family, task) in enumerate(study_tensors.items()):
-        layer = protocol["selected"][family]["layer_input"]
-        actual_train = task["captured"]["train"]["activations"][:, layer]
-        actual_final = task["captured"]["final"]["activations"][:, layer]
-        ytrain = t.tensor([row["start"] for row in task["rows"]["train"]])
-        yfinal = t.tensor([row["start"] for row in task["rows"]["final"]])
-        mean = actual_train.mean(0)
-        noise = t.randn(
-            len(actual_train) + len(actual_final),
-            actual_train.shape[-1],
-            generator=t.Generator().manual_seed(3300 + family_index),
-        )
-        actual = t.cat([actual_train, actual_final]) - mean
-        noise = noise / noise.norm(dim=-1, keepdim=True) * actual.norm(dim=-1, keepdim=True)
-        for control, train, final in [
-            ("real", actual_train, actual_final),
-            ("independent_noise", noise[: len(actual_train)], noise[len(actual_train) :]),
-        ]:
-            center, axes, _ = fit_pca(train, min(20, len(train) - 1))
-            train_input = ((train - center) @ axes).numpy()
-            final_input = ((final - center) @ axes).numpy()
-            high = t.cat([train, final])
-            for reducer in ("umap", "tsne"):
-                settings = (
-                    protocol["umap_settings"]
-                    if reducer == "umap"
-                    else [{"perplexity": p} for p in protocol["tsne_perplexities"]]
-                )
-                for setting_index, setting in enumerate(settings):
-                    for seed in protocol["reducer_seeds"]:
-                        if reducer == "umap":
-                            method = umap.UMAP(
-                                n_components=2,
-                                **setting,
-                                metric="euclidean",
-                                random_state=seed,
-                                transform_seed=seed,
-                                n_jobs=1,
-                            )
-                            train_low = t.tensor(method.fit_transform(train_input), dtype=t.float32)
-                            final_low = t.tensor(method.transform(final_input), dtype=t.float32)
-                            scope = "inductive: fit training only, transform final"
-                        else:
-                            joined = t.cat([t.tensor(train_input), t.tensor(final_input)]).numpy()
-                            method = TSNE(
-                                n_components=2,
-                                **setting,
-                                init=protocol["tsne_init"],
-                                learning_rate="auto",
-                                max_iter=protocol["tsne_iterations"],
-                                random_state=seed,
-                                metric="euclidean",
-                                n_jobs=1,
-                            )
-                            low = t.tensor(method.fit_transform(joined), dtype=t.float32)
-                            train_low, final_low = low[: len(train)], low[len(train) :]
-                            scope = "transductive: unlabeled final points included in fitting"
-                        prediction = knn_predictions(train_low, ytrain, final_low, 3)
-                        shuffle = t.randperm(
-                            len(ytrain),
-                            generator=t.Generator().manual_seed(
-                                4400 + family_index * 100 + seed * 10 + setting_index
-                            ),
-                        )
-                        shuffled_prediction = knn_predictions(
-                            train_low, ytrain[shuffle], final_low, 3
-                        )
-                        trust, continuity = neighborhood_scores(
-                            high, t.cat([train_low, final_low]), 5
-                        )
-                        key = (family, control, reducer, setting_index)
-                        if key not in references:
-                            references[key] = (train_low.clone(), final_low.clone())
-                        ref_train, ref_final = references[key]
-                        source_mean, target_mean, rotation = fit_procrustes(train_low, ref_train)
-                        aligned = (final_low - source_mean) @ rotation + target_mean
-                        normalized_error = float(
-                            (aligned - ref_final).square().mean().sqrt()
-                            / ref_final.std().clamp_min(1e-8)
-                        )
-                        records.append(
-                            {
-                                "family": family,
-                                "control": control,
-                                "reducer": reducer,
-                                "scope": scope,
-                                "setting": setting,
-                                "setting_index": setting_index,
-                                "seed": seed,
-                                "train_projection": train_low.tolist(),
-                                "final_projection": final_low.tolist(),
-                                "final_knn_accuracy": float(prediction.eq(yfinal).float().mean()),
-                                "permuted_training_labels_accuracy": float(
-                                    shuffled_prediction.eq(yfinal).float().mean()
-                                ),
-                                "trustworthiness": float(trust),
-                                "continuity": float(continuity),
-                                "procrustes_final_error_relative_to_seed0": normalized_error,
-                                "final_predictions": prediction.tolist(),
-                                "permuted_training_label_predictions": shuffled_prediction.tolist(),
-                            }
-                        )
-                    print(
-                        family, control, reducer, "setting", setting_index, "complete", flush=True
-                    )
-    path = Path(output_directory) / "projection_study.json.gz"
-    path.write_bytes(gzip.compress(json.dumps(records, separators=(",", ":")).encode(), mtime=0))
-    return records
-
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the fixed training/development/final inputs, forecast held-out 3-NN accuracy, trustworthiness and continuity across UMAP/t-SNE seeds and settings. Predict the independent-noise
-and shuffled-label controls and explain the inductive/transductive distinction.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        projection_records = run_geometry_projection_sweep(
-            study_tensors, protocol, assets_dir.parent / "experiments"
-        )
-        assert len(projection_records) == 120, (
-            "Keep all families, controls, reducers, settings and seeds."
-        )
-        plots.plot_projection_sweep(projection_records, assets_dir)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3041,52 +2604,31 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Expected result — the two reducers answer different questions</summary>
+<details><summary>Help - how should I interpret this?</summary>
 
-Month identity survives most real-data settings, while independent noise and
-shuffled training labels are near chance. Weekday UMAP transfer varies widely
-across settings and seeds. Jointly fitted t-SNE gives much stronger weekday
-identity accuracy, but its access to all unlabeled final points changes the
-question. The independent-noise UMAP plots can still form curved islands; the
-control's classification results expose why those shapes are not calendar evidence.
-
-</details>
-
-## Try It Yourself — change the picture without changing the data
-
-Change `projection_seed` from 0 to 4 and `projection_setting` from 0 to 2.
-The cell redraws saved coordinates from the sweep, so it does not fit another
-model. Inspect the real and independent-noise views together. Do the most
-attractive islands give the best final identity accuracy? Compare the visual
-change with the alignment errors above.
-
-<details><summary>Something to try next</summary>
-
-Choose two settings whose pictures look different but whose neighbor scores
-are similar. Identify which pairs of points changed their apparent distance.
-Then explain why a global distance interpretation is not warranted by a
-neighborhood objective. For a fresh run, add a reducer seed before running the
-sweep and keep its result even if the picture is less attractive.
+UMAP's weekday identity accuracy on new prompts averages 0.49 and varies from about 0.33 to 0.75 across settings and seeds, while t-SNE's is 0.99.
+That isn't a better picture: t-SNE saw the new, unlabelled points while it was fitted, so its accuracy answers a different question than UMAP's. Months are easy for both (0.99 to 1.00).
+The controls land at chance, which is 1/7 = 0.14 for weekdays and 1/12 = 0.08 for months: independent noise gives 0.08 to 0.15, and shuffled training labels do the same on real data.
+On noise, trustworthiness is 0.50 and continuity 0.36 to 0.54, so these scores don't turn noise into structure, whatever the picture looks like.
+On real data the scores are high for months (trustworthiness 0.90 for UMAP and 0.99 for t-SNE) and lower for weekdays (0.78 and 0.96).
+The last column shows that the pictures themselves are unstable: after the best rotation and reflection, two seeds still differ by up to 1.84 standard deviations of the picture.
 
 </details>
+
+## Try it yourself - change the picture without changing the data
+
+Change `projection_seed` from 0 to 4 and `projection_setting` from 0 to 2. The cell redraws coordinates saved by the sweep, so it doesn't fit another model. Compare the real and independent-noise views side by side. Do the most attractive islands give the best identity accuracy?
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    projection_seed = 0
-    projection_setting = 1
-    if RUN_REAL_MODELS:
-        plots.plot_projection_gallery(
-            projection_records,
-            study_tensors,
-            assets_dir,
-            seed=projection_seed,
-            setting_index=projection_setting,
-        )
+projection_seed = 0
+projection_setting = 1
+utils.plot_projection_gallery(projection_records, data, seed=projection_seed, setting_index=projection_setting)
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3102,9 +2644,15 @@ r'''
 # ! TAGS: []
 
 r'''
+<details><summary>Something to try next</summary>
+
+Choose two settings whose pictures look different but whose neighbour scores are similar. Which pairs of points changed their apparent distance? Then explain why a global distance reading isn't warranted by a neighbourhood objective.
+
+</details>
+
 ## Summary of 5️⃣
 
-Stable-looking islands are insufficient. Compare real/noise and true/shuffled labels across seeds, settings and neighborhood metrics; t-SNE remains transductive.
+t-SNE and UMAP keep neighbours, not sizes or gaps, and they draw islands in noise. Judge a picture by neighbourhood scores against noise and shuffled-label controls, across seeds and settings, and remember that t-SNE is transductive.
 '''
 
 
@@ -3122,128 +2670,23 @@ r'''
 # ! TAGS: []
 
 r'''
-Our training targets lie on a unit circle. What happens between weekday angles,
-at radius zero, or outside the training radius? We use the first final prompt
-in each family and sweep the same angle/radius grid for the pure edit, author
-mean-ablation, and an equal-norm random direction. The random direction is fixed
-across the grid; its magnitude tracks the actual intervention.
+Our training targets lie on the unit circle. What happens between the weekday angles, at radius zero, or outside the training radius?
+We take the first new prompt of each family and sweep the requested angle and radius for the pure edit, the paper's plane plus mean, and an equal-norm random direction (fixed across the grid; its magnitude tracks the actual edit).
 
-The next plot uses the best *calendar* answer as a color, even when another
-vocabulary token wins. The original and mean-only full-vocabulary answers are
-printed above each panel. At radius zero every requested angle gives the same
-coordinate, so each zero-radius row should be constant. At radius one, a clean
-calendar computation would advance the requested input by the prompt's offset.
-Do not assume this will hold at radius two.
+The colour is the winning *calendar* word, even when another token wins the whole vocabulary: the top token of the original and mean-only runs is printed above each panel.
+At radius zero every requested angle is the same coordinate, so each zero-radius row should be constant. At radius one, a clean calendar computation would advance the input by the prompt's offset. We don't assume this holds at radius two.
+
+**Make a prediction first:** for the pure edit and for the paper's plane plus mean, which angles and radii give a clean, correct answer, and where does the picture break?
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def run_calendar_angle_play(model, tokenizer, study_tensors, protocol, output_directory):
-    """A fixed source per family; sweep continuous coordinates with paired controls."""
-    records = []
-    for family_index, (family, task) in enumerate(study_tensors.items()):
-        row = task["rows"]["final"][0]
-        count = len(NAMES[family])
-        probe = task["probe"]
-        mean, basis, w, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        layer = protocol["selected"][family]["layer_input"]
-        receiver = task["captured"]["final"]["activations"][0, layer]
-        angles = (
-            t.arange(count * protocol["angle_play"]["steps_per_class"])
-            * 2
-            * t.pi
-            / (count * protocol["angle_play"]["steps_per_class"])
-        )
-        radii = t.tensor(protocol["angle_play"]["radii"])
-        radius_grid, angle_grid = t.meshgrid(radii, angles, indexing="ij")
-        target = radius_grid.flatten()[:, None] * t.stack(
-            [angle_grid.flatten().cos(), angle_grid.flatten().sin()], -1
-        )
-        receivers = receiver.expand(len(target), -1)
-        raw = author_raw_circle_replacement(mean, basis, w, target)
-        # One fixed direction across the grid: only its matched magnitude changes.
-        direction = t.randn(
-            receiver.shape, generator=t.Generator().manual_seed(5500 + family_index)
-        )
-        direction = direction / direction.norm()
-        replacements = {
-            "pure_coordinate": replace_coordinates(receivers, mean, basis, w, bias, target),
-            "author_raw_mean_ablated": raw,
-            "equal_norm_random_edit": receivers
-            + (raw - receivers).norm(dim=-1, keepdim=True) * direction,
-        }
-        shared = {}
-        for name, value in [("baseline", receiver[None]), ("mean_only", mean[None])]:
-            measured = measure_calendar_replacements(
-                model,
-                tokenizer,
-                [row],
-                task["calendar_token_ids"],
-                layer,
-                value,
-                protocol["batch_size"],
-            )
-            shared[name] = {
-                "calendar_logits": measured["calendar_logits"][0].tolist(),
-                "top_token_id": int(measured["top_token_ids"][0]),
-                "top_token_text": tokenizer.decode(int(measured["top_token_ids"][0])),
-            }
-        for condition, value in replacements.items():
-            measured = measure_calendar_replacements(
-                model,
-                tokenizer,
-                [row] * len(target),
-                task["calendar_token_ids"],
-                layer,
-                value,
-                protocol["batch_size"],
-            )
-            records.append(
-                {
-                    "family": family,
-                    "row": row,
-                    "condition": condition,
-                    "layer_input": layer,
-                    "radii": radii.tolist(),
-                    "angles": angles.tolist(),
-                    "shared": shared,
-                    "calendar_logits": measured["calendar_logits"].tolist(),
-                    "top_token_ids": measured["top_token_ids"].tolist(),
-                    "top_token_text": [
-                        tokenizer.decode(int(token)) for token in measured["top_token_ids"]
-                    ],
-                }
-            )
-        print(family, "continuous angle/radius play complete", flush=True)
-    (Path(output_directory) / "angle_play.json.gz").write_bytes(
-        gzip.compress(json.dumps(records, separators=(",", ":")).encode(), mtime=0)
-    )
-    return records
+angle_records = utils.angle_play(data, learner, model, tokenizer)
+utils.plot_angle_play(angle_records)
 
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the fixed real source prompt, forecast the answer regions across off-grid angles and radii for pure coordinate edit versus author plane plus mean.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        angle_records = run_calendar_angle_play(
-            model, tokenizer, study_tensors, protocol, assets_dir.parent / "experiments"
-        )
-        plots.plot_angle_play(angle_records, assets_dir)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3259,97 +2702,61 @@ r'''
 # ! TAGS: []
 
 r'''
-## Try It Yourself — inspect one real intervention
+<details><summary>Help - how should I interpret this?</summary>
 
-Choose a family, a starting class and an offset below. Then choose a requested
-shift and radius. This cell performs fresh model calls using your intervention
-functions. It displays the actual winning token as well as probabilities
-**renormalized over calendar words**. A high bar does not imply a high
-full-vocabulary probability.
+The random direction never changes the answer: its panels are one colour, the original answer. At radius 0 each row is constant, as it must be, because every angle asks for the same coordinate.
+The pure edit changes the answer only over a band of requested angles and only above a radius of about 0.4, and elsewhere the original word survives.
+The paper's plane plus mean gives more answers, but in blocks and not as a smooth rotation: neighbouring requested angles often give the same word, and some words never win. At radius 2 more words win, but the answer isn't more correct.
+A fitted phase and the model's answer are different things.
 
-First predict the desired calendar answer. Compare the pure and mean-ablated
-edits with the unchanged model and mean-only control. Try an example for which
-the original model is wrong; changing its representation need not repair its
-arithmetic. To change a word or template, update the source span too, then let
-your alignment checks verify the position.
+</details>
+
+## Try it yourself - inspect one real intervention
+
+Choose a family, a starting class and an offset below, then a requested shift and radius. The cell runs the model afresh with your intervention functions and shows the actual winning token as well as the probabilities **renormalized over calendar words**.
+A high bar doesn't mean a high full-vocabulary probability.
+
+First predict the desired calendar answer. Try an example where the original model is wrong: changing its representation needn't repair its arithmetic. If you change the word or the template, the source span moves too, and your alignment will check the position.
 '''
 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    play_family = "weekday"  # 'weekday' or 'month'
-    play_start = 0  # Monday / January
-    play_offset = 1
-    play_shift = 2
-    play_radius = 1.0
-    if RUN_REAL_MODELS:
-        task = study_tensors[play_family]
-        source_index = next(
-            i
-            for i, row in enumerate(task["rows"]["final"])
-            if row["template_index"] == 0
-            and row["start"] == play_start
-            and row["offset"] == play_offset
-        )
-        source = task["rows"]["final"][source_index]
-        layer = protocol["selected"][play_family]["layer_input"]
-        receiver = task["captured"]["final"]["activations"][source_index : source_index + 1, layer]
-        probe = task["probe"]
-        mean, basis, weights, bias = (probe[key] for key in ("mean", "basis", "weights", "bias"))
-        count = len(NAMES[play_family])
-        target = play_radius * circular_coordinates(
-            t.tensor([(play_start + play_shift) % count], dtype=t.float32), count
-        )
-        changes = {
-            "baseline": receiver,
-            "pure_coordinate": replace_coordinates(receiver, mean, basis, weights, bias, target),
-            "author_raw_mean_ablated": author_raw_circle_replacement(mean, basis, weights, target),
-            "mean_only": mean[None],
-        }
-        fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
-        play_measurements = []
-        for ax, (condition, replacement) in zip(axes, changes.items(), strict=True):
-            measured = measure_calendar_replacements(
-                model, tokenizer, [source], task["calendar_token_ids"], layer, replacement
-            )
-            probabilities = measured["calendar_logits"][0].softmax(-1).numpy()
-            actual_token = tokenizer.decode(int(measured["top_token_ids"][0]))
-            ax.bar(range(count), probabilities, color=plots.COLORS[condition])
-            ax.set_xticks(
-                range(count), [name[:3] for name in NAMES[play_family]], rotation=45, ha="right"
-            )
-            ax.set(
-                ylim=(0, 1.02),
-                ylabel="Calendar-only probability",
-                title=f"{plots.LABELS[condition]}\nFull-vocabulary top: {actual_token!r}",
-            )
-            play_measurements.append(
-                {
-                    "condition": condition,
-                    "calendar_logits": measured["calendar_logits"][0].tolist(),
-                    "top_token_id": int(measured["top_token_ids"][0]),
-                    "top_token_text": actual_token,
-                }
-            )
-        desired = NAMES[play_family][(play_start + play_offset + play_shift) % count]
-        fig.suptitle(
-            f"{source['prompt']} | requested shift {play_shift:+d}, radius {play_radius:g} | desired answer: {desired}"
-        )
-        plots.finish(fig, assets_dir, "geometry_mistral_single_play.png")
-        (assets_dir.parent / "experiments" / "single_play.json").write_text(
-            json.dumps(
-                {
-                    "source": source,
-                    "shift": play_shift,
-                    "radius": play_radius,
-                    "measurements": play_measurements,
-                },
-                indent=2,
-            )
-        )
+play_family = "weekday"  # 'weekday' or 'month'
+play_start = 0  # Monday / January
+play_offset = 1
+play_shift = 2
+play_radius = 1.0
+
+entry = data[play_family]
+period, layer = len(entry.names), utils.LAYERS[play_family]
+index = next(
+    i for i, row in enumerate(entry.rows["final"])
+    if row["template_index"] == 0 and row["start"] == play_start and row["offset"] == play_offset
+)
+source = entry.rows["final"][index]
+probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], period)
+receiver = entry.acts["final"][index : index + 1, layer]
+target = play_radius * circular_coordinates(t.tensor([(play_start + play_shift) % period], dtype=t.float32), period)
+changes = {
+    "baseline": receiver,
+    "pure_coordinate": replace_coordinates(receiver, probe.mean, probe.basis, probe.weights, probe.bias, target),
+    "author_raw_mean_ablated": author_raw_circle_replacement(probe.mean, probe.basis, probe.weights, target),
+    "mean_only": probe.mean[None],
+}
+run_one = utils.model_runner(model, tokenizer, learner, [source], entry.choice_ids, layer)
+fig, axes = plt.subplots(1, 4, figsize=(16, 4), constrained_layout=True)
+for ax, (condition, replacement) in zip(axes, changes.items(), strict=True):
+    logits, top = run_one(replacement)
+    ax.bar(range(period), logits[0].softmax(-1).numpy(), color=utils.COLORS[condition])
+    ax.set_xticks(range(period), utils.SHORT[play_family], rotation=45, ha="right")
+    ax.set(ylim=(0, 1.02), ylabel="Calendar-only probability", title=f"{utils.LABELS[condition]}\nTop token over the whole vocabulary: {tokenizer.decode(int(top[0]))!r}")
+desired = entry.names[(play_start + play_offset + play_shift) % period]
+fig.suptitle(f"{source['prompt']} | requested shift {play_shift:+d}, radius {play_radius:g} | desired answer: {desired}")
+plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -3367,8 +2774,432 @@ r'''
 r'''
 ## Summary of 6️⃣
 
-The continuous sweep and single-prompt play show the difference between fitted phase and the model's actual answer. Compare every intervention against its controls before
-interpreting the coordinate.
+The continuous sweep and the single-prompt play show the gap between a fitted phase and the model's actual answer. Compare every edit with its controls before you interpret the coordinate.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've found a circle, edited it, and looked at what t-SNE does to noise. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one setting beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 16 points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** Every question changes one call from this lesson.
+In your runs: the toy edit to 100° made the exact model answer class 2 (Wednesday), the chronological ring has distance agreement 1, t-SNE of 50-dimensional noise at perplexities 5, 30 and 100 has a trustworthiness of 0.67 to 0.80 (PCA's:
+0.61, a random picture's: 0.50), and on Mistral, shifting the weekday start by two gives the requested answer on 22% of prompts with the pure edit, 47% with the paper's plane plus mean and 63% with the full donor (months, plane plus mean: 52%).
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. A different angle &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 3's Try it, you edited the exact toy model's calendar plane to an angle of 100° at radius 1 and read which weekday it answered.
+
+**This question changes.** The angle.
+
+```diff
+- PLAY_ANGLE_DEGREES = 100
++ PLAY_ANGLE_DEGREES = 155
+```
+
+**Which class (0 = Monday, ..., 6 = Sunday) does the exact model answer?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| 0 or 1 | 2 | 3 | 4 | 5 or 6 |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Another calendar order &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 1, the planted weekday ring had a `cyclic_distance_agreement` of 1: its pairwise distances match the chronological circle's.
+
+**This question changes.** The order of the classes: we list them by every other day (Monday, Wednesday, Friday, Sunday, Tuesday, Thursday, Saturday) and keep the same seven points.
+
+```diff
+- agreement = cyclic_distance_agreement(calendar)
++ agreement = cyclic_distance_agreement(calendar[[0, 2, 4, 6, 1, 3, 5]])
+```
+
+**What is the new distance agreement?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below -0.75 | -0.75 to -0.25 | -0.25 to 0.25 | 0.25 to 0.75 | above 0.75 |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. A smaller perplexity &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 5 you scored t-SNE pictures of 300 points of 50-dimensional noise at perplexities 5, 30 and 100.
+
+**This question changes.** The perplexity: 2, below anything you ran.
+
+```diff
+- lie = make_tsne_lie(noise, (5, 30, 100))
++ lie = make_tsne_lie(noise, (2,))
+```
+
+**What is the trustworthiness (`k = 5`) of the perplexity-2 picture?** Quiz runs use five different noise draws (seeds 3 to 7); the answer is their median.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.50 | 0.50 to 0.60 | 0.60 to 0.70 | 0.70 to 0.80 | above 0.80 |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. A bigger shift on weekdays &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 4 you compared edits that ask for a shift of two weekdays (pure coordinate, the paper's plane plus mean, a full donor) at layer input 16.
+
+**This question changes.** The shift: three.
+
+```diff
+- pairs = utils.make_pairs(entry, layer, shift=2)
++ pairs = utils.make_pairs(entry, layer, shift=3)
+```
+
+**Rank the three edits by the share of prompts that give the requested answer, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.03 of each other. The runs are **A** pure coordinate edit, **B** the paper's plane plus mean and **C** the full donor residual.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. Opposite sides of the year &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**From the lesson.** In Part 4 the paper's plane plus mean, at layer input 10 on months, gave the requested answer on 52% of prompts for a shift of two months.
+
+**This question changes.** The shift: six months, the opposite point of the circle.
+
+```diff
+- pairs = utils.make_pairs(entry, layer, shift=2)
++ pairs = utils.make_pairs(entry, layer, shift=6)
+```
+
+**What share of prompts gives the requested answer with the paper's plane plus mean?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.20 | 0.20 to 0.40 | 0.40 to 0.60 | 0.60 to 0.80 | above 0.80 |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",  # e.g. "C < B = A", from lowest to highest
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("b", points=2),
+    "Q3": Interval("d", points=4),
+    "Q4": Ranking("A < B < C"),
+    "Q5": Interval("c", points=5),
+})
+quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: a different angle</summary>
+
+The exact model's answer logits at 155° are **-0.91, -0.23, 0.61, 1.00, 0.63, -0.21 and -0.90** for classes 0 to 6, so it answers class 3 (Thursday).
+
+**Answer: c.**
+
+**The mental model.** The exact model reads the calendar plane by comparing the edited coordinates with each class's point on the circle, so the logit of class k is the cosine of the angle between them.
+Class 3 sits at 3 x 360° / 7 = 154.3°, within a degree of 155°, so it wins by a wide margin. This is the Part 3 result for 100° (class 2, at 102.9°) at a new angle.
+
+If you chose b or d, you may have rounded 155° / 51.4° badly: classes 2 and 4 are the runners-up, at 0.61 and 0.63. If you chose a or e, you forgot that Monday is phase zero.
+</details>
+
+<details>
+<summary>Reveal - Q2: another calendar order</summary>
+
+The new distance agreement is **-0.50**, for both of the orders we tried (every other day and every third day).
+
+**Answer: b.**
+
+**The mental model.** Listing the classes by every other day swaps which pairs are neighbours: pairs that were one step apart on the calendar are now two steps apart on the circle, those two apart are now three apart, and those three apart are now one.
+The three groups of seven distances keep their sizes but change places, and the correlation of the chord lengths 0.87, 1.56, 1.95 with the same lengths in the order 1.56, 1.95, 0.87 is -0.5.
+The seven points are the same and a classifier still tells them apart, which is the Part 1 point: identity isn't order.
+
+If you chose a, you expected the opposite order to be perfectly anti-correlated; the reordering is not a reversal. If you chose c, you expected a scrambled order to look uncorrelated, but this order is systematically wrong, not random. If you chose d or e, you expected the circle to survive.
+</details>
+
+<details>
+<summary>Reveal - Q3: a smaller perplexity</summary>
+
+At perplexity 2 the trustworthiness is **0.740, 0.746, 0.754, 0.749 and 0.757** over noise seeds 3 to 7 (median 0.749). In Part 5, at perplexities 5, 30 and 100, it was 0.757, 0.796 and 0.669.
+
+**Answer: d.**
+
+**The mental model.** Part 5's pictures of noise were not near the random picture's 0.50: t-SNE keeps some neighbours even when the data has no structure, so every setting we ran fell between 0.67 and 0.80.
+A smaller perplexity doesn't leave that range: at 2 the picture is built from very small neighbourhoods and scores nearly the same as at 5. The five noise draws agree to within 0.02, so the interval is not a seed accident.
+
+If you chose a, b or c, you expected a picture of noise to be near the random picture's 0.50 (or the PCA picture's 0.61), but t-SNE's objective makes it better than that.
+If you chose e, you expected a very local picture to keep nearly every neighbour; the structured clusters in Part 5 reached 0.93 at best.
+</details>
+
+<details>
+<summary>Reveal - Q4: a bigger shift on weekdays</summary>
+
+For a shift of three, the share of prompts giving the requested answer is **0.415 for the pure coordinate edit, 0.483 for the paper's plane plus mean and 0.646 for the full donor** (at a shift of two: 0.224, 0.469 and 0.626).
+
+**Answer: A < B < C** (pure coordinate lowest, then the paper's plane plus mean, then the full donor).
+
+**The mental model.** The Part 4 ordering was pure edit, then mean ablation, then full donor, and it survives.
+The full donor, which copies everything, stays highest, and the paper's plane plus mean, whose success comes mostly from erasing the original prompt's information, barely moves (0.47 to 0.48). The pure edit changes a lot: it nearly doubles, from 0.22 to 0.42.
+We haven't isolated why, so treat it as a result to explain and not a rule.
+
+The two gaps are 0.07 and 0.16, both wider than the 0.03 tolerance, so a tie would not be right. If you chose a tie between A and B, you expected the pure edit to stay far below, as it did at a shift of two.
+</details>
+
+<details>
+<summary>Reveal - Q5: opposite sides of the year</summary>
+
+At a shift of six months the paper's plane plus mean gives the requested answer on **0.519** of prompts (0.521 at a shift of two). For reference the same run gives the pure coordinate edit at 0.715 (0.062 at a shift of two) and the full donor at 0.801.
+
+**Answer: c.**
+
+**The mental model.** The paper's plane plus mean sets the circle coordinates and resets everything else to the training mean.
+Whatever it achieves comes from two things that don't depend on how far the answer has to move: erasing the original prompt, and writing a new phase.
+In Part 4 that gave about half the prompts for months, and the opposite side of the circle gives the same half. The Part 4 signature figure already showed that mean ablation, not the shift, set its level.
+
+If you chose a or b, you expected the largest possible rotation to break the edit. If you chose d or e, you expected a bigger jump to be easier: for the pure edit it is, but this edit's success doesn't track the shift.
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Q2 is the cheapest: it takes no model at all.
+
+```python
+calendar = circular_coordinates(t.arange(7, dtype=t.float32), 7)
+for order in ([0, 2, 4, 6, 1, 3, 5], [0, 3, 6, 2, 5, 1, 4]):
+    print(order, float(cyclic_distance_agreement(calendar[order])))
+```
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+import time
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+started = time.perf_counter()
+# Q1: the exact toy model, edited to 155 degrees
+phase = t.tensor(155 * np.pi / 180, dtype=t.float64)
+toy_mean, toy_basis, _ = fit_pca(residual, 2)
+toy_z_mean, toy_weights, toy_bias = fit_ridge_coordinates((residual - toy_mean) @ toy_basis, calendar)
+toy_bias = toy_bias - toy_z_mean @ toy_weights
+toy_player = replace_coordinates(residual[:1] + 19 * rotation[:, 2], toy_mean, toy_basis, toy_weights, toy_bias, t.stack((phase.cos(), phase.sin())))
+q1_logits = calendar_logits(toy_player)[0]
+q1_value = float(q1_logits.argmax())
+print(f"Q1: at 155 degrees the exact model answers class {int(q1_value)} ({['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][int(q1_value)]}); logits {[round(float(v), 2) for v in q1_logits]}")
+# Q2: the same seven points in a different order
+q2_orders = {"every other day": [0, 2, 4, 6, 1, 3, 5], "every third day": [0, 3, 6, 2, 5, 1, 4]}
+q2_values = {name: float(cyclic_distance_agreement(calendar[order])) for name, order in q2_orders.items()}
+q2_value = q2_values["every other day"]
+print("Q2: distance agreement of the reordered ring:", {k: round(v, 3) for k, v in q2_values.items()})
+# Q3: t-SNE on noise at perplexity 2, five noise draws
+q3_trust = []
+for seed in (3, 4, 5, 6, 7):
+    draw = t.randn(300, 50, generator=t.Generator().manual_seed(seed))
+    q3_trust.append(float(make_tsne_lie(draw, (2,), seed=seed)[2]["trust"]))
+q3_value = float(np.median(q3_trust))
+print(f"Q3: trustworthiness at perplexity 2 over noise seeds 3 to 7: {[round(v, 3) for v in q3_trust]}; median {q3_value:.3f} (Part 5, perplexities 5, 30, 100: {[round(float(lie[p]['trust']), 3) for p in (5, 30, 100)]})")
+# Q4 and Q5: shifted pairs on Mistral
+def shifted_rates(family: str, shift: int, conditions: tuple) -> dict:
+    entry, layer = data[family], utils.LAYERS[family]
+    period = len(entry.names)
+    probe = utils.fit_probe(learner, entry.acts["train"][:, layer], entry.labels["train"], period)
+    pairs = utils.make_pairs(entry, layer, shift)
+    run = utils.model_runner(model, tokenizer, learner, entry.rows["final"], entry.choice_ids, layer)
+    edits = utils.make_edits(learner, probe, pairs.donor_start, period)
+    return {name: intervention_success(edits[name], pairs, run)["desired"] for name in conditions}
+
+q4_values = dict(zip("ABC", shifted_rates("weekday", 3, ("pure_coordinate", "author_raw_mean_ablated", "full_donor")).values()))
+print(
+    "Q4: weekday shift +3, requested-answer share:",
+    {k: round(v, 3) for k, v in q4_values.items()},
+    "(shift +2 in Part 4: pure, paper's, donor =",
+    [round(float(planned.loc[("weekday", c), "desired"]), 3) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")],
+    ")",
+)
+q5_all = shifted_rates("month", 6, ("pure_coordinate", "author_raw_mean_ablated", "full_donor"))
+q5_value = q5_all["author_raw_mean_ablated"]
+print("Q5: month shift +6:", {k: round(v, 3) for k, v in q5_all.items()}, f"(the paper's plane plus mean at shift +2 in Part 4: {float(planned.loc[('month', 'author_raw_mean_ablated'), 'desired']):.3f})")
+print(f"key runs took {time.perf_counter() - started:.0f} s")
+utils.plot_quiz_runs(
+    q1=q1_logits.numpy(), q2={"chronological": 1.0, **q2_values}, q3={"perplexity 2 (median)": q3_value, **{f"perplexity {p}": float(lie[p]["trust"]) for p in (5, 30, 100)}},
+    q4={"shift +2": [float(planned.loc[("weekday", c), "desired"]) for c in ("pure_coordinate", "author_raw_mean_ablated", "full_donor")], "shift +3": list(q4_values.values())},
+    q5={"shift +2": float(planned.loc[("month", "author_raw_mean_ablated"), "desired"]), "shift +6": q5_value},
+)
+# The written key must match what these runs produced.
+EDGES = {"Q1": [1.5, 2.5, 3.5, 4.5], "Q2": [-0.75, -0.25, 0.25, 0.75], "Q3": [0.5, 0.6, 0.7, 0.8], "Q5": [0.2, 0.4, 0.6, 0.8]}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q5": q5_value}
+for name, value in measured.items():
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+assert Ranking.from_values(q4_values, eps=0.03).key_text == quiz.questions["Q4"].key_text, f"Q4: the key says {quiz.questions['Q4'].key_text}, the runs say {Ranking.from_values(q4_values, eps=0.03).key_text}"
+print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+if t.cuda.is_available():
+    print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1100">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+One panel per question. **Q1:** the exact model's answer logits at 155°, highest for class 3. **Q2:** the distance agreement of the chronological ring (1) and of the two reorderings (-0.5 each).
+**Q3:** trustworthiness of t-SNE on noise at perplexity 2 (the median over five draws, 0.749) next to the three perplexities from Part 5.
+**Q4:** the share of weekday prompts giving the requested answer for a shift of two (blue) and three (orange), for the pure edit, the paper's plane plus mean and the full donor.
+**Q5:** the paper's plane plus mean on months at shifts of two and six: about 0.52 for both.
+
+</details>
+
+## What this quiz tested
+
+- **Circle edits follow the coordinates** (Q1): the exact model answers the class nearest the requested angle.
+- **Identity is not order** (Q2): the same points in a different order have a very different distance agreement.
+- **A score on noise is not zero** (Q3): t-SNE keeps some neighbours of pure noise, so a neighbourhood score needs a noise control at the same settings.
+- **Decoding and intervention are different questions** (Q4): the full donor stays ahead of the circle edits at a different shift, and mean ablation's success hardly depends on the shift.
+- **Mean ablation sets its own level** (Q5): its success on months at the opposite shift matches its success at a shift of two.
 '''
 
 
@@ -3387,124 +3218,31 @@ r'''
 
 r'''
 ## What have we learned?
-'''
 
+The toy let us verify the algebra: recover a calendar plane, change its answer, and keep an independent variable fixed. The Mistral experiment then asked separate empirical questions, and each needed its own control.
+A classifier can recognize calendar words without keeping their order. A supervised circular probe can decode coordinates that an edit can't use. A large answer change can partly be mean ablation, which also erases what the prompt said.
+And a nonlinear picture of noise can look as good as a picture of a calendar.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+## What this lesson doesn't show
 
-r'''
-The exact model let us verify the algebra: recover a calendar plane, change its
-answer, and preserve an independent variable. The pretrained-model experiment
-then asked separate empirical questions. A classifier can recognize calendar
-words without preserving their chronological order. A supervised circular
-probe can decode coordinates that an intervention cannot use. A large answer
-change can partly reflect mean ablation. Each claim needs its own control.
-
-## Limitations
-
-We have tested new prompt templates, not new languages or unrestricted
-calendar reasoning. All calendar classes appear in the main training set;
-the separate leave-one-class-out probe is the stricter test of unseen identity.
-The causal study changes one source token at one boundary, with layers chosen
-from development data. Other positions, features and multi-layer interactions
-can still matter. Small synthetic task families support a focused mechanism
-study, not a general claim that the model uses circles for all arithmetic.
+- **New tasks, models or languages.** We tested new prompt wordings of two arithmetic tasks on one model. Every calendar class appears in training; the leave-one-class-out column is the stricter test of an unseen identity, and it is lower.
+- **That the circle is the mechanism.** The edit changes one token at one layer, with the layer chosen on development prompts. Other positions, other features and multi-layer interactions can matter, and a full donor, which copies everything, does better.
+- **Why mean ablation works.** We know it does much of the work and that mean-only alone doesn't. We don't know which of the erased directions mattered.
+- **How good the paper's own mechanism claim is.** We reproduce its edit on new wordings, not its whole argument.
+- **That any one picture is right.** The nonlinear views are scored against noise and shuffled labels over 120 fits, not proven faithful to the activations.
 
 ## Further investigations
 
-1. Find a layer where coordinate decoding is strong and interventions are weak.
-   Explain how information may already have moved to other positions.
-2. Compare errors by offset and template, retaining the original denominators.
-   Does the full-donor comparator fail on the same examples as the circle?
-3. Repeat the full study with a preregistered class-disjoint split or a new model.
-   Use development examples for choices, then keep the final examples untouched.
+1. Find a layer where coordinate decoding is strong and edits are weak. Explain how the information may already have moved to other positions.
+2. Compare errors by offset and template, keeping the original denominators. Does the full donor fail on the same prompts as the circle?
+3. Repeat the study with a class-disjoint split or a different model. Use development prompts for choices and keep the final prompts untouched.
 
 ## Reading
 
-- [Engels et al., Not All Language Model Features Are One-Dimensionally Linear](https://arxiv.org/abs/2405.14860v3) and [the authors' implementation](https://github.com/JoshEngels/MultiDimensionalFeatures): calendar geometry and interventions. Our centered and raw mean-ablation conventions are shown separately.
-- [Gurnee and Tegmark, Language Models Represent Space and Time](https://arxiv.org/abs/2310.02207v3): a broader entity-coordinate study. This calendar lesson does not reproduce its space/time experiments.
-- [UMAP's new-data transformation](https://umap-learn.readthedocs.io/en/latest/transform.html) and [scikit-learn t-SNE](https://scikit-learn.org/stable/modules/generated/sklearn.manifold.TSNE.html): the different evaluation scopes used here.
+- [Engels et al., Not All Language Model Features Are One-Dimensionally Linear](https://arxiv.org/abs/2405.14860v3) and [the authors' implementation](https://github.com/JoshEngels/MultiDimensionalFeatures)
+- [Gurnee and Tegmark, Language Models Represent Space and Time](https://arxiv.org/abs/2310.02207v3): a broader study of entity coordinates. This lesson doesn't reproduce its space and time experiments.
+- [Make it SING](https://arxiv.org/abs/2603.14610v2): null-space semantics, and why judging them needs a VLM judge.
+- [UMAP's new-data transformation](https://umap-learn.readthedocs.io/en/latest/transform.html) and [scikit-learn t-SNE](https://scikit-learn.org/stable/modules/generated/sklearn.manifold.TSNE.html): UMAP transforms new points and scikit-learn's t-SNE can't, so the two answer different questions.
 '''
 
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL_MODELS:
-        runtime_record = {
-            "gpu": t.cuda.get_device_name(),
-            "peak_cuda_allocated_gib": t.cuda.max_memory_allocated() / 2**30,
-            "elapsed_real_seconds": time.perf_counter() - started,
-            "model_forward_rows": study_result["model_forward_rows"],
-            "retained_outcomes": study_result["retained_outcomes"],
-            "projection_fits": len(projection_records),
-            "angle_play_forward_rows": sum(len(record["calendar_logits"]) for record in angle_records)
-            + 4,
-            "single_play_forward_rows": len(play_measurements),
-        }
-        (assets_dir.parent / "experiments" / "runtime.json").write_text(
-            json.dumps(runtime_record, indent=2)
-        )
-        print(
-            f"Finished on {runtime_record['gpu']}: {runtime_record['elapsed_real_seconds']:.1f} s, "
-            f"peak CUDA allocation {runtime_record['peak_cuda_allocated_gib']:.2f} GiB."
-        )
-
-# ! CELL TYPE: code
-# ! FILTERS: [python]
-# ! TAGS: []
-
-# Compatibility entry points for the preserved historical evidence tooling.
-# They do not run on import and are separate from the visible notebook study.
-import inspect
-import tempfile
-
-geometry_methods_tests = tests
-
-def run_smoke_test(cpu=True):
-    tested=[]
-    for name,func in vars(geometry_methods_tests).items():
-        if name.startswith('test_') and inspect.isfunction(func):func(SimpleNamespace(**globals()));tested.append(name)
-    return {'tests_passed':True,'accepted':True,'test_count':len(tested),'claim_scope':'Numerical method oracles; real evidence is checked separately.'}
-
-
-def run_gpu_test(max_vram_gb: float = 24.0):
-    from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls.geometry_cuda import reproduce
-    here=Path(__file__).parent
-    publication=json.loads((here/'expected_outputs/learner_execution.json').read_text())
-    learner=Path(os.environ.get('ARENA_GEOMETRY_LEARNER_DIRECTORY',publication['learner_directory']))
-    cached_manifest=os.environ.get('ARENA_GEOMETRY_REPRODUCTION_MANIFEST')
-    if cached_manifest:
-        from chapter11_representation_geometry.exercises.part1_pca_svd_geometry_controls.geometry_reproduction_cache import validate_cached_reproduction
-        fresh,output=validate_cached_reproduction(learner,Path(cached_manifest))
-    else:
-        report_root=learner.parent / 'fresh_reproductions'
-        report_root.mkdir(parents=True,exist_ok=True)
-        output=Path(tempfile.mkdtemp(prefix='run-',dir=report_root))/'fresh_cuda'
-        fresh=reproduce(learner,output)
-    audit=fresh['learner_audit'];peak=max(fresh['peak_cuda_allocated_gib'],audit['runtime']['peak_cuda_allocated_gib'])
-    if peak>max_vram_gb:raise ValueError(f'Actual CUDA peak {peak:.3f} GiB exceeds the requested budget.')
-    return {'cuda_available':True,'gpu_name':fresh['gpu'],'peak_vram_gb':peak,'within_vram_budget':True,
-            'actual_learner_passed':True,'own_answer_code_cells':audit['own_answer_code_cells'],'embedded_figures':audit['embedded_figures'],
-            'final_prompts':audit['final_prompts'],'all_donor_pairs':audit['all_donor_pairs'],'retained_outcomes':audit['retained_outcomes'],
-            'null_draws_per_kind':32,'projection_fits':audit['projection_fits'],'angle_play_rows':audit['angle_play_rows'],
-            'fresh_compared_examples':fresh['compared_examples'],'fresh_condition_batches':fresh['condition_batches'],
-            'fresh_max_logit_error':fresh['max_calendar_logit_error'],'fresh_top_token_mismatches':fresh['top_token_mismatches'],
-            'fresh_elapsed_seconds':fresh['elapsed_seconds'],'fresh_output_directory':str(output),
-            'reused_native_reproduction':bool(cached_manifest),
-            'native_cuda_executed_this_report':not bool(cached_manifest),
-            'reproduction_manifest_sha256':fresh.get('reproduction_manifest_sha256'),
-            'reproduction_manifest_path':fresh.get('reproduction_manifest_path'),
-            'reproduction_record_sha256':fresh.get('reproduction_record_sha256'),
-            'reproduction_actual_rows_sha256':fresh.get('reproduction_actual_rows_sha256'),
-            'final_used_for_selection':False,'tsne_is_transductive':True,'tasks':audit['tasks'],
-            'paper_equivalent_full_replication':False}
-
-
-def run_full_experiment(max_vram_gb: float = 24.0):
-    return {'numerical':run_smoke_test(),'fresh_cuda':run_gpu_test(max_vram_gb)}
 

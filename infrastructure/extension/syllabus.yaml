@@ -7,6 +7,7 @@
 #   title, dir            -> exercise directory `chapterN_.../exercises/<dir>`
 #   sources               -> previous prototype material to mine for content/code (read, don't copy blindly)
 #   requirements          -> ids in docs/roadmap_requirement_registry.yml that this section teaches
+#   prerequisites         -> sections to finish first; the page's Prerequisites line mirrors this list
 #   brief                 -> what the section should teach and show
 #   description           -> one-line description for the chapter home page (filled in when the section is written)
 
@@ -16,38 +17,40 @@ chapters:
     sections:
       - number: "0.6"
         page_prefix: "06"
-        title: How to Know When an Interpretability Result Is Fake (Practice)
-        dir: part6_fake_interpretability_results_practice
-        description: "Implement the complete existing leakage, cherry-picking, probe-overfit and random-direction audit curriculum, preserving separate baselines, historical panels and changed-condition practice. All original source cells remain intact. Controlled generated examples do not establish real-model mechanisms or fresh scientific or learner acceptance."
-        sources: [chapter0_fundamentals/exercises/part6_fake_interpretability_results, arena_ext/fake_interpretability.py]
+        title: How to Know When an Interpretability Result Is Fake
+        dir: part6_fake_interpretability_results
         requirements: [foundations.fake_result_diagnostics, representation.subspace_patching_illusions]
-        brief: >
-          A skepticism lab, done on real small models wherever possible. Parts: (1) leakage and train/test
-          contamination in probes (probe accuracy on shuffled labels, selectivity / control tasks a la Hewitt & Liang);
-          (2) cherry-picking and the garden of forking paths (how many layers/heads/prompts did you look at? permutation nulls,
-          multiple comparisons); (3) steering and direction illusions: random directions, norm effects, and the
-          subspace activation-patching illusion (Makelov et al. 2023) reproduced on a toy model with a dormant direction;
-          (4) a checklist the rest of the course uses. Signature: a figure where a convincing-looking result collapses
-          against its proper null.
+        prerequisites: ["1.2"]
+        status: written
+        description: "Make five kinds of fake result on GPT-2 Small and catch each one: a probe that looks perfect because of leakage, a neuron that looks special because you picked it, a probe that reads word identity, a direction no better than random, and a subspace patch that fools you."
+      - number: "0.7"
+        page_prefix: "07"
+        title: Foundations Toolkit
+        dir: part7_foundations_toolkit
+        sources: [prototypes/foundations-234 on branch prototype/foundations-234]
+        requirements: []
+        prerequisites: ["0.0", "0.1"]
+        status: written
+        description: "Build the intuition for the measuring tools the rest of the course keeps using: KL divergence and why its direction decides which of two lenses wins, PCA and effective rank on data whose label hides in a low-variance direction, and t-SNE and UMAP neighbour probabilities, each checked against a control that should fail."
 
   chapter1_transformer_interp:
     number: 1
     sections:
       - number: "1.6"
         page_prefix: "40"
-        title: Local Frontier ML Infrastructure (Practice)
-        dir: part6_frontier_ml_infrastructure_practice
-        description: "Implement the complete existing environment, memory-budget, activation-persistence, token-collection and model-parity curriculum with immediate controls and the historical infrastructure figures. Preserve original callback and storage semantics. No new environment, model, GPU, download or operational acceptance is claimed."
-        sources: [chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure, arena_ext/environment.py, arena_ext/memory_budget.py, arena_ext/hf_parity.py, arena_ext/activation_store.py]
+        title: "Running Models Locally: Memory, Parity and Quantization"
+        dir: part6_running_models_locally
+        description: "Estimate what Gemma 3 1B needs in memory before you load it and measure it, check TransformerLens against Hugging Face layer by layer, make a run reproducible, quantize the model to int8 and 4 bits and measure how far its layers and its Gemma Scope features drift, and store activations on disk with what produced them."
+        sources: []
         requirements: [foundations.local_gpu_reproducibility_harness, modern.gemma_quantized_inference, ui.nnsight_model_internals_dashboards, hardware.large_27b_bf16_models]
+        prerequisites: ["1.1", "1.2"]
         brief: >
-          Practical infrastructure for doing interpretability on a single consumer GPU. Parts: (1) memory budgets:
-          estimate parameter/activation/KV-cache memory, then measure it; (2) parity checks between TransformerLens,
-          HF transformers and nnsight implementations of the same model (logit diffs, hook equivalence);
-          (3) quantization: load a model in bf16, int8 and 4-bit (bitsandbytes), measure memory, logit drift, and
-          whether an interpretability result (e.g. a probe or patching result) survives quantization; (4) activation
-          stores: caching activations to disk, sharding, and reproducibility (seeds, determinism flags). Use small
-          models (Pythia-160m / Gemma-3-270m / SmolLM2-360M).
+          Practical infrastructure for doing interpretability on one consumer GPU, on Gemma 3 1B. Parts: (1) memory before
+          loading: parameters, sliding-window KV cache and a budget, then measured peak memory; (2) parity: logits, KL and
+          per-layer residuals of TransformerLens against Hugging Face GPT-2; (3) reproducibility: seeds, deterministic
+          algorithms and what they do not fix; (4) quantization: fp32, bf16, int8 and 4-bit, per-layer drift and how many
+          of the layer-13 Gemma Scope features survive; (5) an activation store with provenance. Bonus: an nnsight
+          model-internals dashboard and the arithmetic for Gemma 3 27B.
 
   chapter5_modern_architectures:
     number: 5
@@ -57,9 +60,10 @@ chapters:
       - number: "5.1"
         title: Gemma from Scratch
         dir: part1_gemma_from_scratch
-        description: "Implement a Gemma-style decoder and compare GELU and RoPE coordinate conventions with a fixed tiny HF reference; retain historical parity diagnostics and visible cache-mask controls."
-        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch, arena_ext/gemma.py, arena_ext/hf_parity.py]
+        description: "Build Gemma 3's decoder from scratch (RMSNorm, split-half RoPE, grouped-query attention with QK-norm and a KV cache, local and global layers), break it five ways on a tiny model, then load the real 270M weights and match Hugging Face's logits at every stage."
+        sources: [chapter5_modern_architectures/exercises/part1_gemma_from_scratch]
         requirements: [modern.gemma_decoder, modern.llama_like_decoder]
+        prerequisites: ["1.1", "1.2"]
         brief: >
           Build a modern decoder (RMSNorm, RoPE, grouped-query attention, sliding-window/global attention
           interleaving, gated GeLU/SwiGLU MLP, logit soft-capping where relevant, tied embeddings with scaling,
@@ -71,9 +75,10 @@ chapters:
       - number: "5.2"
         title: Mixture of Experts from Scratch
         dir: part2_mixture_of_experts
-        description: "Implement routing, dispatch and expert interventions; inspect retained synthetic training results and predict whether balanced routes establish expert necessity, with paired controls and negative findings."
-        sources: [chapter5_modern_architectures/exercises/part8_mixture_of_experts]
+        description: "Build top-k routing, capacity, dispatch and the router losses; find that accuracy can't tell balanced from collapsed routing, plant specialists as the control an ablation must detect, then read and remove the experts of a real 32-expert MoE."
+        sources: [chapter5_modern_architectures/exercises/part2_mixture_of_experts]
         requirements: [modern.mixture_of_experts]
+        prerequisites: ["1.1", "5.1"]
         brief: >
           Top-k routing, load-balancing loss, capacity factors, token dropping, shared experts. Train a small MoE on a
           synthetic task with planted specialisation and recover it; then inspect a real small MoE's routing
@@ -82,9 +87,10 @@ chapters:
       - number: "5.3"
         title: Mamba from Scratch
         dir: part3_mamba_from_scratch
-        description: "Implement selective state updates, convolution and cached decoding; inspect retained memory interventions and a fresh CPU WRITE/HOLD/READ/ERASE play with explicit baseline limits."
+        description: "Implement the selective scan, Mamba block, cache and language model, match released Mamba-130M logits, then read Δ per token and test the real model's memory with state ablations."
         sources: [chapter5_modern_architectures/exercises/part3_mamba_from_scratch, arena_ext/mamba.py, chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba_selective_scan]
+        prerequisites: ["1.1", "0.3"]
         brief: >
           Selective SSMs: discretisation, the recurrent scan, the parallel/associative scan, causal conv, input-dependent
           delta/B/C, the full block and LM; load state-spaces/mamba-130m-hf weights with parity. Interpretability:
@@ -92,9 +98,10 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Implement recurrent, quadratic and chunked SSD, inspect the causal matrix, and vary state carry in an exact CPU play alongside the retained recall study and released-model parity evidence."
-        sources: [chapter5_modern_architectures/exercises/part7_mamba2_ssd, chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
+        description: "Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer."
+        sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
+        prerequisites: ["1.1", "5.3"]
         brief: >
           Scalar-identity A, the SSD matrix form (semiseparable masked attention), chunked algorithm, equivalence between
           recurrent and quadratic forms, multi-head SSD; parity against a released Mamba-2 checkpoint if it runs.
@@ -102,9 +109,10 @@ chapters:
       - number: "5.5"
         title: State Tracking in SSMs and Transformers
         dir: part5_state_tracking
-        description: "Implement a state-tracking model and donor-state intervention; inspect retained eight-position trajectory controls, preserving the historical backbone and unmeasured transfer boundary."
-        sources: [chapter5_modern_architectures/exercises/part4_mamba_state_tracking, arena_ext/state_tracking.py]
+        description: "Train a Mamba, a negative-eigenvalue Mamba and a matched Transformer on parity and bracket depth, test them at longer lengths, then probe and transplant the Mamba's recurrent state against shuffled-label and matched-norm random controls."
+        sources: [chapter5_modern_architectures/exercises/part5_state_tracking, arena_ext/state_tracking.py]
         requirements: [modern.mamba3_state_tracking]
+        prerequisites: ["5.3", "1.1"]
         brief: >
           Which architectures can track state (parity, bracket depth, permutation composition / S5)? Train tiny
           Transformer, Mamba and a negative-eigenvalue / complex-diagonal SSM variant (Mamba-3-style) on state-tracking
@@ -113,9 +121,10 @@ chapters:
       - number: "5.6"
         title: Linear Attention, RetNet and RWKV
         dir: part6_linear_attention_retnet_rwkv
-        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4-style block; inspect controlled overwrite recall, while native checkpoint parity and trained capacity comparisons remain pending."
+        description: "Build kernel attention, three equivalent retention schedules and an RWKV-4 block that reproduces the released 169M checkpoint, read how far back its channels remember, and train softmax, linear and retention models to find where a fixed-size memory runs out."
         sources: []
         requirements: [modern.linear_attention, modern.retnet, modern.rwkv]
+        prerequisites: ["1.1", "5.3"]
         brief: >
           New section. Linear attention via kernel feature maps and its recurrent form; RetNet retention (decay, parallel /
           recurrent / chunkwise forms, multi-scale heads); RWKV time-mixing and channel-mixing (implement RWKV-4 style
@@ -125,9 +134,10 @@ chapters:
       - number: "5.7"
         title: Griffin, xLSTM, Hyena and Hybrid Models
         dir: part7_griffin_xlstm_hyena
-        description: "Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a sequential hybrid; inspect controlled memory traces while full native stacks and matched trained comparisons remain pending."
+        description: "Implement RG-LRU/Griffin, scalar and matrix xLSTM memories, implicit Hyena filters and a hybrid, train all of them with window-only and no-mixing controls on the same recall and parity tasks across test lengths, and read RecurrentGemma-2B's decay spectra."
         sources: []
         requirements: [modern.recurrent_gemma_griffin, modern.xlstm, modern.hyena, modern.hybrid_attention_ssm_rnn]
+        prerequisites: ["1.1", "5.3", "5.5", "5.6"]
         brief: >
           New section. RG-LRU and the Griffin block (RecurrentGemma), xLSTM (sLSTM with exponential gating, mLSTM matrix
           memory), Hyena (implicit long convolutions via FFT), and a hybrid attention+recurrence stack. Train each as a
@@ -136,9 +146,10 @@ chapters:
       - number: "5.8"
         title: Discrete Diffusion Language Models
         dir: part8_diffusion_language_models
-        description: "Implement discrete text diffusion, autoregressive baselines and samplers; inspect the complete retained TinyStories study, development-selected checkpoints, shuffled supervision controls and weak-generation results."
-        sources: [chapter5_modern_architectures/exercises/part5_diffusion_language_models, arena_ext/diffusion_lm.py]
+        description: "Build masked text diffusion and its samplers, find by patching when a denoiser decides each token, and train matched diffusion and autoregressive models with shuffled-supervision controls."
+        sources: [chapter5_modern_architectures/exercises/part8_diffusion_language_models, arena_ext/diffusion_lm.py]
         requirements: [modern.diffusion_language_model, modern.diffusiongemma_inference, modern.diffusiongemma_time_mechanisms]
+        prerequisites: ["1.1", "0.3"]
         brief: >
           Masked discrete diffusion (MDLM / LLaDA-style): noising schedule, denoiser, remasking samplers. Train a small
           one on a toy task then on TinyStories, watch denoising trajectories, measure commitment time per token, and
@@ -147,9 +158,10 @@ chapters:
       - number: "5.9"
         title: Embedding, Function-Calling and Specialist Models
         dir: part9_specialist_models
-        description: "Implement pooling, retrieval and abstaining tool routing on the complete retained embedding lesson. Inspect schema and always-call controls. Specialist-model interpretation and evaluation remain unfinished."
-        sources: [chapter5_modern_architectures/exercises/part6_multimodal_embedding_function_models, arena_ext/specialist_models.py]
+        description: "Route requests to tools with EmbeddingGemma and abstain when no tool fits, attribute and steer FunctionGemma's tool choice, and test whether MedGemma 4B beats its base model on medical exam questions, with answer-order, paired-bootstrap and contamination controls."
+        sources: [chapter5_modern_architectures/exercises/part9_specialist_models]
         requirements: [modern.function_embedding_gemma, modern.medgemma_safety_case]
+        prerequisites: ["1.2"]
         brief: >
           Embedding models (EmbeddingGemma, BGE): pooling, retrieval, what directions in embedding space mean;
           function-calling models (FunctionGemma): how tool choice is represented, probing and steering tool selection,
@@ -164,9 +176,10 @@ chapters:
       - number: "6.1"
         title: SAE Variants
         dir: part1_sae_variants
-        description: "Implement ReLU-L1, TopK, gated and JumpReLU on the complete planted SAE lesson; compare reconstruction, exact dictionary recovery, held-out prediction and matched interventions. BatchTopK, the five-way real residual-stream frontier, CE-loss recovery and frontier-scale training remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part1_sae_variants, arena_ext/sae_variants.py]
+        description: "Implement the ReLU-L1, TopK and BatchTopK sparsity rules and plug in Gated and JumpReLU. On a planted dictionary, see the lowest reconstruction error pick the wrong winner, and check recovery, held-out prediction, cross-seed consistency and matched interventions against controls. Then train all five on GPT-2 Small's layer-6 residual stream and draw the frontier of L0 against cross-entropy loss recovered, next to a released SAE."
+        sources: [chapter6_sparse_feature_methods/exercises/part1_sae_variants]
         requirements: [sparse.relu_sae, sparse.topk_sae, sparse.batchtopk_sae, sparse.gated_sae, sparse.jumprelu_sae, sparse.residual_stream_sae, sparse.frontier_scale_sae_training]
+        prerequisites: ["1.3.3", "1.5.4"]
         brief: >
           Train ReLU-L1, TopK, BatchTopK, Gated and JumpReLU SAEs on real residual-stream activations of a small model
           (GPT-2 small or Pythia-70m) and compare them on the sparsity-fidelity frontier (L0 vs reconstruction / CE loss
@@ -175,9 +188,10 @@ chapters:
       - number: "6.2"
         title: Gemma Scope and Feature Steering
         dir: part2_gemma_scope
-        description: "Implement and keep distinct both complete historical Gemma Scope organisms, normalization/pooling, held-out confound controls and feature interventions. Preserve separate pinned released-model references without a fresh real-model run. General released-model validation, independent real-world generalization and human acceptance remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part2_gemma_scope_deep_dive, chapter5_modern_architectures/exercises/part2_gemma_scope_feature_steering, arena_ext/gemma_scope.py]
+        description: "Load a released Gemma Scope 2 SAE into Gemma 3 1B and check what it loses, pick a feature on one set of prompts and test it on another against shuffled labels and random features, and read what it writes. Then steer and ablate with it, with a dose curve and side effects against a random feature and a random direction, and compare the feature in the base and the chat model."
+        sources: []
         requirements: [modern.gemma_scope_feature_steering]
+        prerequisites: ["1.3.3", "6.1"]
         brief: >
           Load released Gemma Scope SAEs with SAELens (Gemma 2 2B or Gemma 3 1B and its Gemma Scope 2 release, whichever
           is available locally), find features for concepts, max-activating examples, direct logit attribution of
@@ -186,9 +200,10 @@ chapters:
       - number: "6.3"
         title: Feature Splitting, Absorption and Dashboards
         dir: part3_sae_pathologies_dashboards
-        description: "Audit feature splitting and absorption on exact first-letter dictionaries, attribute head contributions and build an ablation-checked offline dashboard; trained SAEs and live sae-vis/Neuronpedia integration remain pending."
-        sources: []
+        description: "Measure feature absorption in GPT-2's released SAEs with a first-letter probe, follow one latent across SAE widths, attribute an attention-output feature to its heads with ablation checks, and build a dashboard whose label can fail, rendered with sae-vis and linked to Neuronpedia."
+        sources: [chapter6_sparse_feature_methods/exercises/part3_sae_pathologies_dashboards]
         requirements: [sparse.feature_splitting_absorption, sparse.attention_output_sae, sparse.feature_dashboards, ui.sae_vis, ui.neuronpedia]
+        prerequisites: ["6.1", "1.3.3", "1.2"]
         brief: >
           New section. Feature splitting across dictionary sizes, feature absorption (e.g. first-letter features,
           Chanin et al.), attention-output SAEs (Kissane et al.) and attributing features to heads, and building a
@@ -198,9 +213,10 @@ chapters:
       - number: "6.4"
         title: Transcoders and Attribution Graphs
         dir: part4_transcoders
-        description: "Implement an exact ordinary-transcoder organism, signed paths and behavioral faithfulness with matched controls and prediction practice. Retain the complete historical study; learner-trained SAE comparison, skip transcoders and the cross-layer virtual-weight study remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part3_transcoders_attribution_graphs, arena_ext/transcoders.py]
+        description: "Replace a toy MLP with a transcoder and read its exact attribution graph, then train an SAE, a transcoder and a skip transcoder on GPT-2 Small's layer-8 MLP at matched sparsity, compare the loss each recovers, and check input-independent virtual weights between two released transcoder layers against interventions."
+        sources: [chapter6_sparse_feature_methods/exercises/part4_transcoders]
         requirements: [sparse.transcoders, sparse.skip_transcoders]
+        prerequisites: ["6.1"]
         brief: >
           Train a transcoder that replaces an MLP layer (input -> sparse latents -> MLP output), compare with an SAE on the
           MLP output, add a skip connection (skip transcoders, Paulo et al.), and measure replacement fidelity and
@@ -209,9 +225,10 @@ chapters:
       - number: "6.5"
         title: Crosscoders and Model Diffing
         dir: part5_crosscoders
-        description: "Implement a learned sparse crosscoder on paired planted activations, inspect ownership and intervention plots, and make predictions against matched controls. Retain the complete historical learner study; real base/chat pairs, across-layer acausal crosscoders, BatchTopK and the expanded shrinkage study remain unfinished."
-        sources: [chapter6_sparse_feature_methods/exercises/part4_crosscoders_model_diffing, arena_ext/crosscoders.py]
+        description: "Build a crosscoder on a planted pair of toy models and read its decoder-norm ratios, then train L1 and BatchTopK crosscoders on Qwen2.5-0.5B and its Instruct version, and test which chat-only latents survive latent scaling and a base-against-base control."
+        sources: [chapter6_sparse_feature_methods/exercises/part5_crosscoders]
         requirements: [sparse.crosscoders]
+        prerequisites: ["6.1"]
         brief: >
           Acausal crosscoders across layers and across models (base vs chat), shared vs model-specific latents, decoder
           norm ratios, and the known pitfalls (complete shrinkage, latent decoupling; BatchTopK crosscoders). Diff a base and
@@ -226,6 +243,7 @@ chapters:
         title: Logit Lens, Tuned Lens and Patchscopes
         dir: part1_lenses_patchscopes
         requirements: [activation.logit_tuned_attention_lenses, activation.patchscopes]
+        prerequisites: ["1.2"]
         status: written
         description: Watch GPT-2 Small retrieve capital cities layer by layer with the logit lens, train a tuned lens and test it against a bigram baseline, then use Patchscopes to let the model decode its own hidden states.
       - number: "7.2"
@@ -233,30 +251,33 @@ chapters:
         dir: part2_feature_verbalizers
         sources: [chapter7_activation_to_language/exercises/part2_feature_verbalizers, arena_ext/feature_verbalizers.py]
         requirements: [activation.feature_verbalizers]
+        prerequisites: ["1.3.3"]
         brief: >
           Automated explanations of features: generate an explanation from top-activating examples (with a local LLM),
           score it by simulation (predict activations from the explanation) and by detection/fuzzing (Bills et al.,
           EleutherAI autointerp), test counterexamples and intervention-based scoring, and show interpretability
           illusions (dataset-dependent explanations). Controls: random explanations, shuffled features.
         status: written
-        description: "Explain 30 random GPT-2 SAE latents with a local LLM, score the explanations by simulation and detection against swapped-explanation, noise and permutation controls, then stress-test them with explanation-written counterexamples, steering and a switch of dataset."
+        description: "Explain 30 random GPT-2 SAE latents with a local LLM, score the explanations by simulation, detection and fuzzing against swapped-explanation, noise and permutation controls, then stress-test them with explanation-written counterexamples, steering and a switch of dataset, with a held-out quiz."
       - number: "7.3"
         title: Mini Activation Oracles
         dir: part3_mini_activation_oracles
         sources: [chapter7_activation_to_language/exercises/part3_mini_activation_oracles, arena_ext/activation_oracles.py]
         requirements: [activation.mini_activation_oracle, activation.full_scale_activation_oracles]
+        prerequisites: ["1.2", "0.3"]
         brief: >
           Train a small model to answer natural-language questions about another model's activations (LatentQA /
           Activation Oracles style): inject activations into the oracle's input, train on synthetic Q/A, evaluate on held-out
           questions and out-of-distribution activations, with text-only and activation-only controls. Full-scale oracles
           are out of scope; explain what changes at scale. Compare with original ARENA 1.3.4 without duplicating it.
         status: written
-        description: "Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching."
+        description: "Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching, and train a LoRA version of it."
       - number: "7.4"
         title: Mini Natural Language Autoencoders
         dir: part4_mini_natural_language_autoencoders
         sources: [chapter7_activation_to_language/exercises/part4_mini_natural_language_autoencoders, arena_ext/natural_language_autoencoders.py]
         requirements: [activation.mini_natural_language_autoencoder, activation.full_scale_natural_language_autoencoders]
+        prerequisites: ["1.2", "7.1"]
         brief: >
           An autoencoder whose bottleneck is text: encoder verbalises an activation, decoder reconstructs the activation
           from the text. Measure fraction of variance explained, compare against bag-of-words bypasses, and show what a
@@ -268,17 +289,19 @@ chapters:
         dir: part5_predictive_concept_decoders
         sources: [chapter7_activation_to_language/exercises/part5_predictive_concept_decoders, arena_ext/predictive_concept_decoders.py]
         requirements: [activation.predictive_concept_decoders]
+        prerequisites: ["1.2", "6.1"]
         brief: >
           Decoders that predict which concepts are active from activations, trained end-to-end with a sparse concept
           bottleneck; evaluate concept accuracy, causal faithfulness of concept removal, and controls.
         status: written
-        description: "Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show it ignores loud-but-irrelevant features a same-size SAE latches onto, audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position."
+        description: "Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show in a planted world that it ignores loud-but-irrelevant features a same-size SAE latches onto (on GPT-2 the gap is small), audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position."
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Build a bounded MAIA-style hypothesis/tool/probe loop on a planted visual neuron, test explanations on unqueried scenes and retain abstentions; trained local LLM/OpenMAIA execution remains pending."
+        description: "Build a bounded hypothesis/tool/probe loop on a planted visual unit, then plug in Qwen3-1.7B as the agent, score its explanations of six GPT-2 SAE latents on held-out text against one-shot and mismatched controls, and catch a confirming policy."
         sources: []
         requirements: [activation.maia, activation.openmaia]
+        prerequisites: ["7.2", "6.3"]
         brief: >
           New section. Build a MAIA/OpenMAIA-style agent loop locally: an instruction-tuned LLM (small local model, e.g.
           gemma-3-1b-it or SmolLM2-360M-Instruct, with an option to use a larger model or API) is given tools
@@ -296,6 +319,7 @@ chapters:
         dir: part1_activation_patching_refresher
         sources: [chapter8_automated_circuits/exercises/part1_activation_patching_refresher, arena_ext/activation_patching.py]
         requirements: [circuits.activation_patching, circuits.direct_indirect_total_effects]
+        prerequisites: ["1.4.1"]
         brief: >
           Denoising vs noising patching, metrics (logit diff, normalised recovery), position/layer/head sweeps, direct vs
           indirect vs total effects, on IOI or greater-than in GPT-2 small, building on original ARENA 1.4.1 without
@@ -307,6 +331,7 @@ chapters:
         dir: part2_attribution_patching_eap
         sources: [chapter8_automated_circuits/exercises/part2_attribution_patching_eap, arena_ext/attribution_patching.py]
         requirements: [circuits.attribution_patching_eap_integrated_effects, circuits.eap_ig]
+        prerequisites: ["1.4.1"]
         brief: >
           Linear approximation to patching, its failure modes (saturation, attention softmax), edge attribution patching,
           EAP-IG; compare against exact patching on real GPT-2 tasks with rank correlation and scatter plots.
@@ -315,50 +340,56 @@ chapters:
       - number: "8.3"
         title: AtP* from Scratch
         dir: part3_atp_star
-        sources: [chapter8_automated_circuits/exercises/part6_atp_star]
+        sources: [chapter8_automated_circuits/exercises/part3_atp_star]
         requirements: [circuits.atp_star]
+        prerequisites: ["8.2", "8.1"]
         brief: >
           AtP* (Kramar et al. 2024): QK fix for attention saturation, GradDrop for cancellation, and diagnostics for false
           negatives; show cases where vanilla AtP misses components that AtP* recovers, verified by exact patching.
         status: written
-        description: "Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, and hunt down an MLP neuron that attribution patching misses."
+        description: "Implement AtP* (the QK fix and GradDrop), measure recall against exact patching of all 576 attention nodes, find which ingredient does the work, hunt down an MLP neuron that attribution patching misses, and bound what a verified search could still miss."
       - number: "8.4"
         title: ACDC and Circuit Metrics
         dir: part4_acdc_circuit_metrics
-        sources: [chapter8_automated_circuits/exercises/part3_acdc_circuit_metrics, arena_ext/circuit_metrics.py]
+        sources: [chapter8_automated_circuits/exercises/part4_acdc_circuit_metrics, arena_ext/circuit_metrics.py]
         requirements: [circuits.acdc, circuits.circuit_metrics]
+        prerequisites: ["1.2", "8.1", "8.2"]
         brief: >
           Computational graphs and edge interventions, ACDC's iterative pruning, threshold sweeps, and circuit metrics
-          (faithfulness, completeness, minimality) with same-size random circuit baselines, on greater-than / IOI in GPT-2.
+          (faithfulness, completeness, minimality) with same-size random circuit baselines, on induction and GPT-2 greater-than.
         status: written
-        description: "Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality and ROC curves, and finally ACDC on GPT-2's greater-than task against the hand-found circuit."
+        description: "Write a transformer as a graph of edges, implement ACDC and recover the induction circuit automatically, then evaluate circuits properly: faithfulness against same-size random circuits, completeness, minimality, off-distribution checks and ROC curves, and finally ACDC on GPT-2's greater-than task against the hand-found circuit, with a held-out quiz."
       - number: "8.5"
         title: Causal Scrubbing
         dir: part5_causal_scrubbing
-        sources: []
+        sources: [chapter8_automated_circuits/exercises/part5_causal_scrubbing]
         requirements: [circuits.causal_scrubbing]
+        prerequisites: ["1.2", "8.4"]
         brief: >
           New section. Hypotheses as correspondences between a model and an interpretation graph; resampling ablations
           that preserve what the hypothesis says matters; scrubbed loss recovered. Start on a toy model with a known
           algorithm (e.g. a balanced-bracket or induction toy), then test competing hypotheses for induction in a 2-layer
           attention-only model, showing a hypothesis that looks right under patching but fails scrubbing.
         status: written
-        description: "Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model, and find that the textbook induction story recovers only 55% of the loss while a refined, multi-token-prefix hypothesis recovers over 90%."
+        description: "Build causal scrubbing from scratch, from a toy with a known answer to the two-layer induction model: the textbook induction story recovers 55% of the loss, a refined hypothesis in which queries and keys read two or three tokens of context 87%, and wrong controls score near zero. See how the resampling distribution and the average can mislead, then test your predictions in a held-out quiz."
       - number: "8.6"
         title: Sparse Feature Circuits and SHIFT
         dir: part6_sparse_feature_circuits
-        description: "Implement sparse-feature graph discovery and causal controls on the complete retained planted-circuit lesson. Forecast EAP versus EAP-IG errors and inspect the scale-change anomaly. Released-SAE feature circuits and full SHIFT remain unfinished."
-        sources: [chapter8_automated_circuits/exercises/part5_sparse_feature_circuits, arena_ext/sparse_feature_circuits.py]
+        description: "Find the SAE features and error nodes that carry subject-verb agreement in GPT-2 Small, threshold them into a graph and test it against random graphs of the same size, after a planted toy where EAP fails and integrated gradients recovers the effect. Then run SHIFT on Bias in Bios: choose the gender features yourself, ablate them, retrain the probe and compare with random and unread-top-k controls."
+        sources: [chapter8_automated_circuits/exercises/part6_sparse_feature_circuits]
         requirements: [circuits.sparse_feature_circuits, circuits.shift_sparse_editing]
+        prerequisites: ["6.1", "8.2"]
         brief: >
           Circuits over SAE features and error nodes with attribution patching / integrated gradients (Marks et al.),
-          on Pythia-70m with released dictionaries if available; SHIFT ablation of spurious features to fix a classifier.
+          on GPT-2 Small with the released gpt2-small-res-jb residual SAEs; SHIFT ablation of spurious features to fix
+          a classifier on Bias in Bios.
       - number: "8.7"
         title: Circuit Tracing with Attribution Graphs
         dir: part7_attribution_graphs
-        description: "Implement exact edge ablations, edge-gate IG and path interventions; compare the graph and heatmaps with random and reversed controls. Preserve the complete planted-DAG study. Released-transcoder circuit tracing, error nodes and supernodes remain unfinished."
-        sources: [chapter8_automated_circuits/exercises/part4_circuit_tracing_attribution_graphs, arena_ext/circuit_tracing.py]
+        description: "Score a planted graph's edges exactly and with integrated gradients, then build transcoder attribution graphs with error nodes for GPT-2 Small, prune them by influence, and test every supernode's predicted effect against an intervention on the real model, with random and direct-only controls and a frozen-attention check that exposes what the graph can't see."
+        sources: []
         requirements: [circuits.attribution_graphs, circuits.transcoder_attribution_graphs, ui.circuit_tracer_frontend]
+        prerequisites: ["1.4.2", "6.4", "8.2"]
         brief: >
           Replacement models with (cross-layer) transcoders, local replacement with frozen attention and error nodes,
           attribution graphs, pruning, supernode grouping and intervention validation (Ameisen et al. 2025, circuit-tracer).
@@ -369,6 +400,7 @@ chapters:
         dir: part8_circuit_benchmarks
         sources: []
         requirements: [circuits.feature_circuit_method_comparison, organisms.tracr_rasp]
+        prerequisites: ["8.2", "8.3", "8.4"]
         brief: >
           New section. RASP programs and Tracr-style compilation into transformer weights (implement a minimal compiler
           for a few RASP primitives, or use tracr if installable), giving models with known circuits. Run exact
@@ -383,8 +415,9 @@ chapters:
       - number: "9.1"
         title: Refusal Directions and Representation Engineering
         dir: part1_refusal_directions
-        sources: [chapter9_alignment_interpretability/exercises/part1_refusal_directions_safe_steering, arena_ext/refusal_steering.py]
+        sources: []
         requirements: [alignment.refusal_direction, alignment.multi_refusal_geometry, representation.representation_engineering]
+        prerequisites: ["1.3.1", "1.3.2"]
         brief: >
           Replicate "Refusal is mediated by a single direction" on a small instruct model with sanitised prompts:
           difference-of-means directions, layer/position selection, directional ablation and activation addition, weight
@@ -394,9 +427,10 @@ chapters:
       - number: "9.2"
         title: Truthfulness Directions and Hallucination Probes
         dir: part2_truthfulness_hallucination
-        description: "Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending."
+        description: "Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson."
         sources: []
         requirements: [alignment.truthfulness_directions, alignment.hallucination_probes]
+        prerequisites: ["1.2", "1.3.1", "9.1"]
         brief: >
           New section. Geometry of truth (Marks & Tegmark) on simple true/false statement datasets, mass-mean vs logistic
           probes, generalisation across datasets, causal intervention along the truth direction, inference-time
@@ -405,9 +439,10 @@ chapters:
       - number: "9.3"
         title: Chain-of-Thought Faithfulness
         dir: part3_cot_faithfulness
-        description: "Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history. Instruct-model generated-CoT arithmetic and truncation, mistake and paraphrase studies remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part2_cot_faithfulness, arena_ext/cot_faithfulness.py]
+        description: "Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B's answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control."
+        sources: []
         requirements: [alignment.cot_faithfulness]
+        prerequisites: ["1.2", "1.3.1", "9.1"]
         brief: >
           Measuring whether a model's chain of thought is causally used: truncation, adding mistakes, paraphrasing (Lanham
           et al.), biasing features (Turpin et al.), plus white-box tests (probing for the answer before the CoT,
@@ -418,6 +453,7 @@ chapters:
         description: "Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls. Preserve the complete historical toy and narrow Pythia preflight; trained behavior drift and genuine emergent-misalignment replication remain unfinished."
         sources: [chapter9_alignment_interpretability/exercises/part3_emergent_misalignment_detection, arena_ext/proxy_drift_detection.py]
         requirements: [alignment.emergent_misalignment_detection]
+        prerequisites: ["4.1"]
         brief: >
           Fine-tune a small model on a narrow benign proxy task that induces broad behaviour drift (safe proxy, no
           harmful data), detect the drift with white-box methods (model diffing, persona/misalignment directions,
@@ -429,6 +465,7 @@ chapters:
         description: "Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines. Preserve the complete historical lesson. General adversarial red-teaming and generated-completion evaluation remain unfinished."
         sources: [chapter9_alignment_interpretability/exercises/part4_white_box_evals_monitors, arena_ext/white_box_monitors.py]
         requirements: [alignment.white_box_monitors, alignment.red_teaming_with_internals]
+        prerequisites: ["9.1"]
         brief: >
           Probe-based monitors (deception/sycophancy-style proxies on benign data), calibration, comparison with
           black-box monitors, adversarial robustness of monitors (optimising inputs against the probe), and using internals
@@ -439,6 +476,7 @@ chapters:
         description: "Implement affine rank-one writes, continuation scoring and controlled localization on the complete historical ROME-like lesson. Inspect negative localization and collateral behavior, then perturb the fixed edit. MEMIT mass editing and official ROME protocol parity remain unfinished."
         sources: [chapter9_alignment_interpretability/exercises/part5_rome_model_editing]
         requirements: [alignment.rome_model_editing, alignment.memit_model_editing]
+        prerequisites: ["8.1"]
         brief: >
           Causal tracing of factual recall, rank-one model editing (ROME) with key/value derivation and covariance
           statistics, MEMIT mass editing across layers, and evaluation (efficacy, paraphrase generalisation, specificity /
@@ -447,9 +485,10 @@ chapters:
       - number: "9.7"
         title: Unlearning and How to Evaluate It
         dir: part7_unlearning
-        description: "Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending."
+        description: "Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle."
         sources: []
         requirements: [alignment.unlearning]
+        prerequisites: ["1.2", "9.1", "7.1"]
         brief: >
           New section. Fine-tune a small model to know a set of fictional facts, then unlearn them with gradient ascent,
           NPO, RMU-style representation misdirection, and SAE/feature ablation; evaluate forget/retain quality and then
@@ -458,14 +497,15 @@ chapters:
 
   chapter10_capstone_research_sprint:
     number: 10
-    title: "Chapter 10: Capstone Research Sprint"
-    short_description: Run a small, honest research project end to end, using the methods from the rest of the course.
+    title: "Chapter 10: Research Practice"
+    short_description: Run a small, honest research project end to end, and replicate and critique a fresh claim, using the methods from the rest of the course.
     sections:
       - number: "10.1"
         title: Capstone Research Sprint
         dir: part1_capstone_research_sprint
         sources: [chapter10_capstone_research_sprint/exercises/part1_capstone_research_sprint]
         requirements: [capstone.research_sprint, foundations.research_process_notebooks]
+        prerequisites: ["1.4.1", "8.1", "0.6"]
         brief: >
           A guided research sprint: pick a question from a menu (or bring your own), write a pre-registration (hypothesis,
           metric, controls, what would change your mind), keep a research log, run exploratory then confirmatory
@@ -476,6 +516,33 @@ chapters:
 
         status: written
         description: 'Run a complete pre-registered research sprint on a handwritten-digit MLP: single-unit vs direction patching with random and shuffled-label controls, a one-shot test on held-out pairs, an honest negative result, then plan your own capstone from a menu of projects with templates.'
+      - number: "10.2"
+        title: Replicate and Critique a Fresh Claim
+        dir: part2_replicate_critique_fresh_claim
+        sources: [prototypes/research-practice-246 on branch prototype/research-practice-246, research/hewitt-linearity-repro on branch research/hewitt-linearity-repro]
+        requirements: []
+        prerequisites: ["0.6", "10.1"]
+        brief: >
+          One afternoon on a fresh claim: John Hewitt's "Do Not Rely on the Linear Representation Hypothesis" at Qwen3-1.7B.
+          Read the post as a stack of claims, reproduce both experiments with your own steering hook and judge-free scorers on
+          the author's shipped vectors, attack them with a dial sweep, norm-matched random vectors, the natural residual norm
+          and an interaction term, give each claim a verdict by a rule fixed in advance, and write the critique note.
+        status: written
+        description: "Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note."
+      - number: "10.3"
+        title: "One Neuron, One Push: Reproduce a Neuron-Steering Claim"
+        dir: part3_one_neuron_one_push
+        sources: [prototypes/research-practice-246/10.3_ML01_first_win_sketch.md on branch prototype/research-practice-246, research/lyra-neuron-explorer.md on branch research/lyra-neuron-explorer]
+        requirements: []
+        prerequisites: ["10.2"]
+        brief: >
+          Micro-Lab rung ML01. A circulating neuron-steering headline (27B coordinates, "evil" neurons, "7 of 12") isn't in
+          the repository it points to. Write the claim ladder for the headline and for Lyra's neuron-explorer side by side,
+          then reproduce the documented claim on Qwen3.5-4B: calibrate the residual-norm dose unit, push L22 N2742 with a
+          down_proj input hook, attack the alien persona with same-norm random directions and neighbouring neurons and a
+          damage curve, and give a verdict with 10.2's recipe card and note.
+        status: written
+        description: "Reproduce a documented neuron-steering result on Qwen3.5-4B (layer 22, neuron 2742, an alien persona) with your own dose unit and down_proj hook, attack it with same-norm random directions, neighbouring neurons and a damage curve, and give a verdict and critique note for a claim whose circulating headline belongs to someone else."
   chapter11_representation_geometry:
     number: 11
     title: "Chapter 11: Representation Geometry"
@@ -486,37 +553,43 @@ chapters:
         dir: part1_pca_svd_geometry_controls
         sources: [chapter11_representation_geometry/exercises/part1_pca_svd_geometry_controls, arena_ext/representation_geometry.py]
         requirements: [representation.pca_svd_controls, representation.umap_tsne_validation]
-        description: "Build geometry probes and native interventions to distinguish calendar decoding, circular structure and causal control, with random and nonlinear-view controls and clearly labelled historical model results."
+        prerequisites: ["1.3.1"]
+        description: "Build PCA, probes and native interventions to separate calendar decoding, circular order and causal control on Mistral 7B, with random, permuted-order and nonlinear-view controls."
       - number: "11.2"
         title: CCA, SVCCA and Representation Alignment
         dir: part2_cca_svcca_alignment
         sources: [chapter11_representation_geometry/exercises/part2_cca_svcca_alignment]
         requirements: [representation.cca_svcca_procrustes]
-        description: "Implement CCA, SVCCA and transport maps, then use recorded GPT-2 interventions to distinguish coordinate agreement, donor-behavior matching and correct name prediction."
+        prerequisites: ["1.4.1", "11.1"]
+        description: "Implement whitening, CCA, SVCCA, Procrustes and ridge maps, then carry GPT-2's layer-6 state to layer 10 with each and compare coordinate agreement, KL to a donor's output and the name the model says, against unchanged, same-norm random and shuffled-pair controls; the Bonus aligns GPT-2 and Pythia-160m without the pairing."
       - number: "11.3"
         title: Causal Abstraction and Distributed Alignment Search
         dir: part3_causal_abstraction_das
         sources: [chapter11_representation_geometry/exercises/part3_causal_abstraction_das]
         requirements: [representation.causal_probes_das, representation.causal_abstraction]
+        prerequisites: ["1.4.1", "1.3.1", "11.1"]
         description: "Implement distributed subspace interventions and role-based counterfactual targets; compare recorded interchange accuracy with donor, shuffled and random-subspace controls."
       - number: "11.4"
         title: Concept Erasure
         dir: part4_concept_erasure
         sources: [chapter11_representation_geometry/exercises/part4_concept_erasure]
         requirements: [representation.concept_erasure]
+        prerequisites: ["1.3.1", "1.4.1", "11.1"]
         description: "Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation."
       - number: "11.5"
         title: Contrast-Consistent Search
         dir: part5_contrast_consistent_search
         sources: [chapter11_representation_geometry/exercises/part5_contrast_consistent_search]
         requirements: [representation.ccs]
+        prerequisites: ["1.3.1", "11.1"]
         description: "Implement contrast-consistent reporters with frozen restart selection and sign calibration, then compare recorded accuracy, opinion changes and random controls."
       - number: "11.6"
         title: Feature Manifolds - Days, Months, Space and Time
         dir: part6_feature_manifolds
-        description: "Implement cyclic planes, full-space projection audits, calendar interventions and frozen place/date probes on exact CPU organisms; native LLM manifolds and scientific-discovery evidence remain pending."
-        sources: []
+        description: "See why a ring in a 2-D view proves nothing and build the full-space neighbour check that does; cluster GPT-2's layer-7 SAE decoder directions without labels to find a weekday ring (against a random cluster and every shuffled day order); probe Mistral 7B for city latitude, longitude and death year with countries held out, draw the map it holds, and test whether it is a map or a country lookup."
+        sources: [chapter11_representation_geometry/exercises/part6_feature_manifolds]
         requirements: [representation.feature_manifolds, representation.days_months_space_time, world.microscope_ai]
+        prerequisites: ["1.3.1", "1.3.3", "11.1"]
         brief: >
           New section. Circular features for days and months (Engels et al.), linear representations of space and time
           (Gurnee & Tegmark) with probes on place/date names, directions vs planes vs rings, intervening along a circle to
@@ -531,8 +604,9 @@ chapters:
       - number: "12.1"
         title: CLIP and SigLIP from Scratch
         dir: part1_clip_siglip
-        sources: [chapter12_vlm_interpretability/exercises/part1_clip_siglip_vlm_controls, arena_ext/vlm_interpretability.py]
+        sources: []
         requirements: [vlm.clip_contrastive_from_scratch, vlm.siglip_loss_from_scratch, vlm.real_clip_siglip_retrieval, vlm.clip_siglip_feature_geometry, vlm.clothing_object_color_style_geometry]
+        prerequisites: ["0.2", "1.1"]
         brief: >
           Contrastive (InfoNCE) and sigmoid losses, a tiny CLIP trained on synthetic coloured shapes with a retrieval
           heatmap and random-caption control, then real CLIP/SigLIP (google/siglip-base-patch16-224, an OpenAI CLIP):
@@ -545,22 +619,25 @@ chapters:
         description: "Implement a small pixel-to-retrieval organism, fit an SAE and measure typography mitigation against clean/OCR controls; native CLIP/SigLIP feature and head evidence remains pending."
         sources: []
         requirements: [vlm.clip_siglip_saes, vlm.typographic_attack_mechanisms]
+        prerequisites: ["12.1"]
         brief: >
           New section. Train an SAE on CLIP vision embeddings / residual stream, interpret latents with image galleries,
           steer with latents, then study typographic attacks (an image of an apple labelled "iPod"): locate the text-reading
           features/heads and mitigate by ablation, with clean-accuracy side effects.
       - number: "12.3"
-        title: Mini VLM from Scratch
+        title: Build a Mini VLM on SigLIP and GPT-2
         dir: part3_mini_vlm_from_scratch
         description: "Build a mini VLM and inspect actual image-only, text-only and region-patching controls; compare the fresh unique-layer Qwen sweep while keeping selected-pair and readout limits visible."
         sources: [chapter12_vlm_interpretability/exercises/part3_mini_vlm_from_scratch]
         requirements: [vlm.mini_vlm_from_scratch]
+        prerequisites: ["1.2"]
       - number: "12.4"
         title: Visual Token Flow in Real VLMs
         dir: part4_visual_token_flow
         description: "Implement image-token layout, attention and full-sequence versus final-position patching in an exact CPU route; inspect source-grounded real-VLM adapter and Patchscope bridges whose native evidence remains pending."
         sources: [chapter12_vlm_interpretability/exercises/part1_clip_siglip_vlm_controls]
         requirements: [vlm.visual_token_flow, vlm.full_sequence_patching, vlm.qwen25_vl_adapter, vlm.paligemma_adapter, vlm.llava_onevision_adapter, vlm.molmo_adapter, vlm.patchscopes_and_verbalizers]
+        prerequisites: ["12.3", "8.1"]
         brief: >
           A uniform hooking adapter for real VLMs (start with the smallest that runs locally, e.g. Qwen2.5-VL-3B or
           SmolVLM / PaliGemma; describe how LLaVA-OneVision and Molmo map to the same adapter), then: where visual
@@ -573,6 +650,7 @@ chapters:
         description: "Implement pixel-and-prompt inputs, matched-region controls, activation replacement and validation-only layer selection on the complete analytic object-hallucination lesson. Inspect all three retained figures and play with interventions. Real-VLM conflict-case repair and perception, transfer, arbitration and decoding diagnosis remain unfinished."
         sources: [chapter12_vlm_interpretability/exercises/part2_object_hallucination_arbitration]
         requirements: [vlm.object_hallucination_grounding_arbitration, vlm.real_object_hallucination_arbitration]
+        prerequisites: ["12.3"]
         brief: >
           When text priors and visual evidence conflict, who wins? Toy arbitration model first, then a real VLM on
           POPE-style yes/no object questions with conflicting captions: separate perception, transfer, arbitration and
@@ -583,6 +661,7 @@ chapters:
         description: "Build paired sparse codes, distinguish SAE/transcoder/crosscoder objectives and validate an exact image-feature-to-answer circuit with nuisance controls; native VLM feature discovery remains pending."
         sources: []
         requirements: [vlm.multimodal_saes, vlm.multimodal_transcoders, vlm.multimodal_crosscoders, circuits.vlm_sparse_feature_circuits]
+        prerequisites: ["12.3", "6.4", "6.5"]
         brief: >
           New section. SAEs on a VLM's projector output and language-model residual stream at image vs text positions,
           cross-modal features (fire for both "dog" images and the word "dog"), a crosscoder between CLIP vision features
@@ -594,6 +673,7 @@ chapters:
         description: "Implement dense PCA/correspondence, norm-artifact diagnostics and prompt-mask region interventions on rendered parts; exact DINO/DINOv2/register/SAM source bridges retain native-model evidence as pending."
         sources: []
         requirements: [vlm.dino_dense_features, vlm.sam_segmentation_features]
+        prerequisites: ["12.1"]
         brief: >
           New section. DINO/DINOv2 patch features: PCA visualisations, part correspondence across images, attention maps
           and register tokens / high-norm artifacts; SAM image-encoder features and what the mask decoder reads from them.
@@ -607,9 +687,10 @@ chapters:
       - number: "13.1"
         title: Diffusion Models and Cross-Attention Attribution
         dir: part1_diffusion_cross_attention
-        description: "Implement diffusion controls and token-attention aggregation; interpret retained toy plots and the historical SD1.5 intervention grid. Preserve the complete lesson with its declared constructor repair. Attention is correlational and the saved images do not establish prompt or shape fidelity."
-        sources: [chapter13_image_generation_interpretability/exercises/part1_diffusion_image_controls, arena_ext/image_generation_interpretability.py]
+        description: "Build the noising step, the noise-prediction loss, cross-attention and DDPM and DDIM samplers for a tiny text-conditioned diffusion model you train, read its attention against exact object masks, then capture Stable Diffusion 1.5's cross-attention into a heat map for every word and test it against function-word, shuffled-map and null-prompt controls and word removal."
+        sources: []
         requirements: [image.sd15_daam]
+        prerequisites: ["0.2", "1.1", "12.1"]
         brief: >
           DDPM/DDIM from scratch on a tiny dataset, then Stable Diffusion 1.5 (or a smaller pipeline if it doesn't fit):
           UNet cross-attention, DAAM-style token heatmaps aggregated over timesteps and layers, and controls (shuffled
@@ -617,15 +698,17 @@ chapters:
       - number: "13.2"
         title: Denoising-Time Causal Patching
         dir: part2_denoising_time_causal_patching
-        description: "Implement latent-state patches through a denoising trajectory, inspect the image grid and CLIP-margin recovery, and compare donor, random-state and late-step controls using the retained SD1.5 experiment."
-        sources: [chapter13_image_generation_interpretability/exercises/part2_denoising_time_causal_patching]
+        description: "Cache and patch activations through a denoising trajectory on a toy with a planted answer and on a model we train, then patch Stable Diffusion 1.5's latents and UNet blocks at every step on ten prompt pairs, against random, wrong-region and wrong-time controls."
+        sources: []
         requirements: [image.denoising_time_causal_patching]
+        prerequisites: ["13.1", "1.4.1"]
       - number: "13.3"
         title: Concept Directions and Diffusion LoRA
         dir: part3_concept_directions_lora
         description: "Implement matched image-state directions, low-rank adapters and SVD; compare visible object-color edits and collateral changes in an exact CPU renderer, with native diffusion direction/LoRA qualification pending."
         sources: [chapter13_image_generation_interpretability/exercises/part1_diffusion_image_controls]
         requirements: [image.diffusion_concept_directions, image.diffusion_lora]
+        prerequisites: ["13.1", "13.2"]
         brief: >
           Semantic directions in diffusion latents and UNet bottleneck (h-space, Kwon et al.), concept sliders, and what a
           style/concept LoRA changes (train a tiny LoRA, take the SVD of its update, steer with its singular directions).
@@ -636,6 +719,7 @@ chapters:
         description: "Implement sparse activation reconstruction, residual-preserving feature edits and independent image-region scoring in an exact CPU scene; distinguish feature association from causal effect while native diffusion SAE/DiffLens qualification remains pending."
         sources: []
         requirements: [image.diffusion_saes_difflens]
+        prerequisites: ["13.1", "13.2", "6.1"]
         brief: >
           New section. Train SAEs on diffusion UNet/transformer activations, interpret features through generated images,
           steer generation with features, and find bias-relevant features (DiffLens-style) with controlled prompts.
@@ -645,6 +729,7 @@ chapters:
         description: "Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending."
         sources: []
         requirements: [image.dit_concept_attention, image.sdxl_optional, image.flux_optional]
+        prerequisites: ["13.1"]
         brief: >
           New section. A small DiT from scratch (patchify, adaLN conditioning), then ConceptAttention on a pretrained DiT
           that fits locally (e.g. PixArt / Sana-600M): saliency maps from attention-output space vs cross-attention maps,
@@ -655,6 +740,7 @@ chapters:
         description: "Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending."
         sources: []
         requirements: [image.autoregressive_image_tokens]
+        prerequisites: ["1.1"]
         brief: >
           New section. Train a VQ-VAE tokenizer on a small image dataset, train an autoregressive transformer over image
           tokens, then interpret it: codebook usage and what codes mean, attention over the 2D token grid, and patching
@@ -668,15 +754,17 @@ chapters:
       - number: "14.1"
         title: I-JEPA from Scratch
         dir: part1_ijepa_from_scratch
-        description: "Build masked latent prediction, EMA targets and key interventions with the complete retained I-JEPA lesson. Compare collapse and random-feature controls. Both historical figures disagree with the saved class-swap table; preserve that unresolved evidence rather than treating it as fresh success."
-        sources: [chapter14_jepa_world_models/exercises/part2_ijepa_from_scratch]
+        description: "Build I-JEPA's block masks, context encoder, EMA target encoder and latent predictor, show on a controlled scene world that the predictor reads its context and that dropping EMA and stop-gradient gives a lower loss and a worse model, then train I-JEPA on CIFAR-10 with multi-block masks and probe what it learned against a random encoder and raw pixels."
+        sources: []
         requirements: [jepa.ijepa_from_scratch]
+        prerequisites: ["0.2", "1.1"]
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
         description: "Implement the complete scratch V-JEPA persistence-shortcut lab and separately inspect frozen V-JEPA 2 generated-world controls. Preserve masks, targets, splits and baselines separately. Real-video permanence, scratch-versus-released permanence, bouncing-ball or Moving-MNIST transfer, VideoMAE/VideoPrism comparison and V-JEPA 2.1 dense features remain unfinished."
         sources: [chapter14_jepa_world_models/exercises/part3_vjepa_from_scratch, chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls]
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
+        prerequisites: ["14.1"]
         brief: >
           V-JEPA from scratch on bouncing balls / moving MNIST (tubelets, spatiotemporal masking, latent prediction), probes
           for physical state (position, velocity, occluded objects = object permanence), compared with a pixel-reconstruction
@@ -688,6 +776,7 @@ chapters:
         description: "Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending."
         sources: [chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls, arena_ext/jepa_world_models.py]
         requirements: [jepa.vjepa2_action_conditioned, world.latent_planning, world.controllable_variables, jepa.jepa_vla, jepa.act_jepa, world.large_robot_models]
+        prerequisites: ["14.1", "14.2", "2.1"]
         brief: >
           Action-conditioned latent predictors (V-JEPA 2-AC style) on a toy gridworld/physics environment, planning by
           optimising actions in latent space (CEM / MPC), and separating controllable from nuisance latent variables.
@@ -698,6 +787,7 @@ chapters:
         description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
+        prerequisites: ["14.1"]
         brief: >
           New section. One reusable JEPA core (context encoder, EMA target encoder, predictor, collapse diagnostics),
           instantiated on several modalities with tiny models: time series (T-JEPA), audio spectrograms (A-JEPA),
@@ -710,12 +800,14 @@ chapters:
         description: "Implement maze state prediction, probes and causal patches with the complete retained transformer lesson. Compare held-out and random controls, inspect play settings and preserve failed historical CUDA gates. Broader world-model and planning generalization remain unfinished."
         sources: [chapter14_jepa_world_models/exercises/part4_maze_transformer_world_model]
         requirements: [world.maze_transformers]
+        prerequisites: ["1.5.3"]
       - number: "14.6"
         title: Sudoku and Constraint World Models
         dir: part6_sudoku_transformers
         description: "Build a peer-attention Sudoku candidate model, fit its readout and causally edit naked-single moves with exact legality checks; unconstrained transformer circuit discovery and 9×9 solving remain pending."
         sources: []
         requirements: [world.sudoku_transformers]
+        prerequisites: ["1.1", "1.3.1"]
         brief: >
           New section. Train a small transformer to solve 4x4 (and optionally 9x9) Sudoku / constraint puzzles, probe for
           board state and candidate sets, find "naked single" features/circuits, and causally edit candidate
@@ -726,6 +818,7 @@ chapters:
         description: "Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending."
         sources: []
         requirements: [world.dreamer_lite, world.tdmpc2_lite, world.iris_lite, organisms.tiny_rl_worlds, alignment.world_model_safety, alignment.robotics_vla_safety]
+        prerequisites: ["14.3", "2.2.1"]
         brief: >
           New section. Tiny versions of an RSSM world model (Dreamer-lite), a TD-MPC2-style latent dynamics model with
           planning, and an IRIS-style discrete-token transformer world model, trained on small gridworld/CartPole-type
@@ -740,27 +833,31 @@ chapters:
       - number: "15.1"
         title: LoRA and DoRA from Scratch
         dir: part1_lora_dora
-        description: "Implement low-rank updates and direction/magnitude recomposition, verify merge parity and adapter spectra, then vary rank and direction against same-norm and protected-direction controls."
-        sources: [chapter15_peft_misalignment/exercises/part1_lora_dora_adapter_controls, arena_ext/peft_interpretability.py]
+        description: "Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls."
+        sources: []
         requirements: [peft.lora_from_scratch, peft.dora_from_scratch, peft.adapter_svd_intruder_dimensions]
+        prerequisites: ["1.1", "0.3"]
       - number: "15.2"
-        title: LoRA vs Full Fine-Tuning
+        title: LoRA, DoRA and Full Fine-Tuning on TinyStories
         dir: part2_lora_vs_full_finetuning
-        description: "Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight."
+        description: "Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls."
         sources: [chapter15_peft_misalignment/exercises/part2_lora_vs_full_finetuning]
         requirements: [peft.lora_vs_full_finetuning]
+        prerequisites: ["15.1", "2.4.1", "1.2"]
       - number: "15.3"
         title: QLoRA from Scratch
         dir: part3_qlora_from_scratch
         description: "Implement NF4 quantization and adapters, inspect outlier and block-size effects, and compare retained training results while keeping the failed BF16 parity gate explicit."
         sources: [chapter15_peft_misalignment/exercises/part3_qlora_from_scratch]
         requirements: [peft.qlora]
+        prerequisites: ["15.1"]
       - number: "15.4"
         title: LoRA Phase Transitions and Misalignment Proxies
         dir: part4_lora_phase_transitions
         description: "Build low-rank matrix trajectories, measure proxy-onset versus spectral dominance, and compare causal direction removal with rank/norm controls; learned-model phase transitions and genuine misalignment replication remain pending."
         sources: []
         requirements: [training.lora_phase_transitions, peft.safe_lora_misalignment_proxy]
+        prerequisites: ["15.1", "15.2", "4.1"]
         brief: >
           New section. Track a behaviour direction during LoRA fine-tuning on a benign narrow proxy task and find the
           phase transition where broad behaviour shifts (cf. emergent misalignment, "model organisms" with rank-1 LoRA),
@@ -771,6 +868,7 @@ chapters:
         description: "Implement a transparent image/question VLM and rank-one projector versus language adaptation, then compare grounding interventions, modality controls and language preservation; trained12.3 and pretrained VLM LoRA validation remain pending."
         sources: []
         requirements: [peft.vlm_lora]
+        prerequisites: ["12.1", "12.3", "15.1"]
         brief: >
           New section. LoRA on the mini VLM from 12.3 (and optionally a small real VLM): which modules matter (projector vs
           LM), what the adapter's directions do to visual-token processing, and whether visual grounding is preserved.
@@ -786,23 +884,27 @@ chapters:
         description: "Implement exact and permutation Shapley values on a complete interaction game; compare credit conservation with leave-one-out and predict how changed interactions move the allocation."
         sources: [chapter16_shapley_attribution_baselines/exercises/part1_exact_shapley_ground_truth_games, arena_ext/shapley_attribution.py]
         requirements: [shapley.exact_values, shapley.permutation_shap]
+        prerequisites: []
       - number: "16.2"
         title: KernelSHAP and PartitionSHAP
         dir: part2_kernelshap_partitionshap
         description: "Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game."
         sources: [chapter16_shapley_attribution_baselines/exercises/part2_kernelshap_partition_shap_controls]
         requirements: [shapley.kernelshap, shapley.partitionshap_owen]
+        prerequisites: ["16.1"]
       - number: "16.3"
         title: TreeSHAP, DeepSHAP and GradientSHAP (Practice)
         dir: part3_model_specific_shap
         description: "Implement all three complete historical TreeSHAP, DeepSHAP and GradientSHAP curricula, retaining different estimands, players, backgrounds, conditionals, controls, figures and play. All 327 original cells per kind remain whole. Existing public results are exposed guided practice, without new model execution or general faithfulness or learner acceptance."
         sources: [chapter16_shapley_attribution_baselines/exercises/part13_treeshap, chapter16_shapley_attribution_baselines/exercises/part14_deepshap, chapter16_shapley_attribution_baselines/exercises/part15_gradientshap]
         requirements: [shapley.treeshap, shapley.deepshap, shapley.gradientshap]
+        prerequisites: ["16.2"]
       - number: "16.4"
         title: SAGE Global Importance
         dir: part4_sage
         sources: [chapter16_shapley_attribution_baselines/exercises/part12_sage_global_importance]
         requirements: [shapley.sage]
+        prerequisites: ["16.1"]
         description: "Implement exact and sampled SAGE games, inspect dependence and missingness controls, and compare global performance attribution with local prediction attribution."
       - number: "16.5"
         title: Shapley Interactions
@@ -810,11 +912,13 @@ chapters:
         description: "Implement exact pair interactions, Shapley-Taylor and Faith-Shap allocations, then compare shared-query estimators across the complete retained studies, with distinct controls, query budgets and prediction exercises."
         sources: [chapter16_shapley_attribution_baselines/exercises/part3_shapley_interactions_shapiq, chapter16_shapley_attribution_baselines/exercises/part16_shapley_taylor_faith_shap, chapter16_shapley_attribution_baselines/exercises/part17_shapiq_estimators]
         requirements: [shapley.interactions_shapiq, shapley.shapley_taylor_faith_shap, shapley.shap_iq]
+        prerequisites: ["16.1"]
       - number: "16.6"
         title: Sparse Interaction Discovery with SPEX and ProxySPEX
         dir: part6_spex_proxyspex
         sources: [chapter16_shapley_attribution_baselines/exercises/part18_spex, chapter16_shapley_attribution_baselines/exercises/part19_proxyspex, docs/arena_salvage/2026-09-08_spex_proxyspex_learner_plan.md]
         requirements: [shapley.spex_proxyspex]
+        prerequisites: ["16.2", "16.5"]
         brief: >
           Close-out of the unfinished September SPEX/ProxySPEX lessons, as one live notebook. Sparse Fourier / Möbius
           representations of a value function, why most interactions are zero in practice, SPEX's sparse recovery from
@@ -829,17 +933,20 @@ chapters:
         description: "Implement complete historical token-position, whole-modality and rendered-region coalition games with exact credit, masking/replacement, shuffled controls and play cells. Keep analytic token, neural release preflight and CLIP-region protocols distinct. These controlled games do not establish general pretrained-LLM/VLM attribution faithfulness or fresh model evidence."
         sources: [chapter16_shapley_attribution_baselines/exercises/part4_tokenshap_token_shapley, chapter16_shapley_attribution_baselines/exercises/part5_vlm_modality_region_shap]
         requirements: [shapley.token_shapley, shapley.vlm_modality_region]
+        prerequisites: ["16.2"]
       - number: "16.8"
         title: SHAP vs Activation Patching
         dir: part8_shap_vs_patching
         description: "Implement both complete historical ReLU token/hidden and finite-circuit attribution curricula. Keep clean-corrupt noising, finite feature coalitions, pair/XOR diagnosis and the separate one-step data-player game distinct. Compare controls and deletion/insertion consequences; general real-model mechanistic agreement and new scientific acceptance remain unfinished."
         sources: [chapter16_shapley_attribution_baselines/exercises/part6_shap_vs_activation_patching, chapter16_shapley_attribution_baselines/exercises/part8_shapley_mechinterp_agreement]
         requirements: [shapley.shap_vs_activation_patching, shapley.mechanistic_agreement_matrix]
+        prerequisites: ["16.2", "8.1"]
       - number: "16.9"
         title: Data Shapley in One Training Run
         dir: part9_data_shapley
         sources: [chapter16_shapley_attribution_baselines/exercises/part7_data_shapley_in_one_training_run, docs/arena_salvage/2026-09-22_inrun_data_shapley_plan.md]
         requirements: [data_attribution.exact_mc_data_shapley, data_attribution.in_run_data_shapley, data_attribution.training_run_simulations, data_attribution.adam_aware_in_run_shapley]
+        prerequisites: ["16.1", "0.4"]
         brief: >
           Close-out of the unfinished September In-Run Data Shapley rewrite, as one live notebook: exact data Shapley by
           retraining on a tiny problem, Monte Carlo / TMC data Shapley, then In-Run Data Shapley (Wang et al. 2024):
@@ -855,12 +962,14 @@ chapters:
         description: "Implement Hessian influence and checkpoint-gradient credit, test local predictions against explicit refits, and compare balanced deletion policies on a preserved writer-separated digit study."
         sources: [chapter16_shapley_attribution_baselines/exercises/part9_influence_and_tracin]
         requirements: [data_attribution.influence_functions, data_attribution.tracin, data_attribution.ghostsuite]
+        prerequisites: ["0.3"]
       - number: "16.11"
         title: Datamodels and Dataset Cartography
         dir: part11_datamodels_cartography
         description: "Implement subset-response datamodels and training-history cartography; inspect both complete retained studies, test matched deletion and retraining controls, and predict changes in held-out margin error and region selection."
         sources: [chapter16_shapley_attribution_baselines/exercises/part10_datamodels, chapter16_shapley_attribution_baselines/exercises/part11_dataset_cartography]
         requirements: [data_attribution.datamodels, data_attribution.dataset_cartography]
+        prerequisites: ["0.3"]
 
   chapter17_training_dynamics:
     number: 17
@@ -868,17 +977,19 @@ chapters:
     short_description: Developmental interpretability - watching mechanisms form during training.
     sections:
       - number: "17.1"
-        title: Checkpoint Archaeology on Modular Addition
+        title: Grokking and Checkpoint Archaeology on Modular Addition
         dir: part1_checkpoint_archaeology
-        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology, arena_ext/training_dynamics.py]
+        sources: [chapter17_training_dynamics/exercises/part1_checkpoint_archaeology]
         requirements: [training.checkpoint_archaeology, training.grokking, organisms.modular_addition]
-        description: "Track recorded finite-domain modular-addition accuracy and Fourier interventions across checkpoints; grokking and held-out generalization remain separate, unfinished studies."
+        prerequisites: ["1.5.2", "0.3", "1.1"]
+        description: "Train the 1.5.2 one-layer transformer on 30% of the mod-113 addition table, save a checkpoint every 100 steps and watch it grok; find the key Fourier frequencies, measure restricted and excluded loss across checkpoints against no-weight-decay and shuffled-label controls, and predict how data, weight decay and modulus move the grokking step."
       - number: "17.2"
         title: Induction Heads in Hand-Built Circuits
         dir: part2_induction_head_emergence
         description: "Build and ablate a fixed induction-copying circuit, measure prefix matching and token-loss trajectories, and specify the pending trained-model/Pythia emergence study."
         sources: []
         requirements: [training.induction_head_emergence]
+        prerequisites: ["1.2"]
         brief: >
           New section. Train a 2-layer attention-only transformer and watch the induction-head phase change (loss bump,
           in-context learning score, prefix-matching scores, composition scores) across checkpoints; then confirm on
@@ -890,6 +1001,7 @@ chapters:
         description: "Diff fixed checkpoints, infer paired sparse codes and causally replace task components while separating smooth margin changes from thresholded accuracy; native fine-tuning and Pythia studies remain pending."
         sources: []
         requirements: [training.finetuning_diffs, training.capability_emergence]
+        prerequisites: ["17.1"]
         brief: >
           New section. Diff checkpoints (weights, activations, crosscoders-lite) across Pythia training steps and before/after
           a small fine-tune; track when a capability (e.g. a simple factual or syntactic task) emerges and which components
@@ -900,6 +1012,7 @@ chapters:
         description: "Implement sequence-computation and objective slices, then compare fixed task representations with CKA, effective rank, ridge probes and matched budget axes; native AR/Mamba/masked-diffusion/JEPA training remains pending."
         sources: []
         requirements: [training.cross_architecture_dynamics]
+        prerequisites: ["17.1", "11.1"]
         brief: >
           New section. Train small AR transformer, Mamba, masked-diffusion LM and JEPA models on the same synthetic task
           suite and compare when and how the same capability appears (loss curves, probe accuracy over training, effective
@@ -914,9 +1027,10 @@ chapters:
       - number: "18.1"
         title: Concept Bottlenecks, Backpacks and Interchange Intervention Training
         dir: part1_concept_bottlenecks_backpacks_iit
-        description: "Implement concept correction and leakage tests, Backpack-style fixed-sense readouts and edits, and a tiny known-subspace IIT counterfactual objective; released-model training and DAS validation remain pending."
+        description: "Train concept bottlenecks three ways and measure leakage, edit a sense of Backpack-GPT2's nurse, and train an interchange-intervention network, each checked against a control."
         sources: []
         requirements: [intrinsic.concept_bottleneck_models, intrinsic.backpack_language_models, intrinsic.interchange_intervention_training]
+        prerequisites: ["1.2"]
         brief: >
           New section. Concept bottleneck models (and their leakage problem), Backpack language models (sense vectors,
           non-contextual decomposition, editing a sense vector), and interchange intervention training (training a model
@@ -927,7 +1041,267 @@ chapters:
         description: "Fit distance-weighted sparse connections, inspect learned degree-one spline edges and symbolic candidates, and build a greedy sparse-tree baseline on one known regression task; full BIMT/KAN/native validation remains pending."
         sources: []
         requirements: [intrinsic.sparse_modular_training, intrinsic.kans_sparse_trees]
+        prerequisites: ["0.3", "18.1"]
         brief: >
           New section. Training with weight sparsity / modularity penalties (brain-inspired modular training, sparse
           circuits by construction), Kolmogorov-Arnold networks with symbolic regression of learned splines, and sparse
           decision trees as an interpretable baseline; compare accuracy vs interpretability on the same tasks.
+
+  chapter19_platonic_representation_hypothesis:
+    number: 19
+    title: "Chapter 19: The Platonic Representation Hypothesis"
+    short_description: What converges across models, why, and when, with the measuring tools to tell real convergence from artefacts.
+    new_chapter: true
+    sections:
+      - number: "19.1"
+        title: "Measuring Convergence: Kernels, CKA and Mutual Neighbours"
+        dir: part1_measuring_convergence
+        sources: [prototypes/prh-chapter-235 on branch prototype/prh-chapter-235]
+        requirements: []
+        prerequisites: ["11.1", "11.2"]
+        description: "Build CKA, debiased CKA, mutual k-NN, Procrustes retrieval and MST edge overlap, watch plain CKA climb to 0.94 on two unrelated noise matrices, see a search over layer pairs manufacture alignment until a whole-pipeline permutation null calibrates it, and find two representations with global CKA 0.97 and only 8% shared neighbours."
+        brief: >
+          New section (the first of chapter 19, which is about the Platonic Representation Hypothesis). CPU only, no
+          downloads: noise matrices, a rotated copy, layer stacks and cluster worlds. Mutual k-NN, CKA and debiased CKA,
+          Procrustes retrieval, a permutation null for a max over layer pairs, and a local/global 2x2.
+      - number: "19.2"
+        title: "Do Real Models Converge? Replicate and Critique the PRH"
+        dir: part2_do_real_models_converge
+        sources: [Huh et al. 2024 (arXiv 2405.07987), minhuh/prh WIT pairs]
+        requirements: []
+        prerequisites: ["19.1", "12.1", "10.2"]
+        description: "Pre-register three claims of the Platonic Representation Hypothesis, reproduce the Pythia-to-DINOv2 alignment curve on 1,024 WIT image-caption pairs, then attack it with a whole-search permutation null, debiased CKA, bootstrap intervals, an untrained model, shuffled captions and truncated captions, and write a verdict per claim."
+        brief: >
+          New section. One GPU: five Pythia sizes, DINOv2-B and CLIP towers on 1,024 WIT pairs. Raw mutual k-NN against
+          bits per byte, a calibrated version, debiased CKA, per-item bootstrap, baseline attacks, verdicts and a note.
+      - number: "19.3"
+        title: "Proving and Improving the Platonic Representation Hypothesis with JEPAs"
+        dir: part3_prh_with_jepas
+        sources: [prototypes/prh-chapter-235 on branch prototype/prh-chapter-235, "S02: JEPA convergence theorem (Theorem 1, Eq. 3)"]
+        requirements: []
+        prerequisites: ["19.1", "14.1", "14.4", "0.7"]
+        description: "Build a JEPA's population solution as a spectral embedding of a finite world, check that two observers trained on the same positives agree up to a rotation, break each assumption of the convergence theorem in turn, test its Eq. 3 bound against your own measured misalignment, and transfer an edit between observers."
+        brief: >
+          New section. CPU, seconds, no downloads: finite worlds with chosen positive-pair kernels, spectral embeddings,
+          weighted Procrustes, eigengap sweeps, the Eq. 3 bound, nuisance views and edit transport.
+
+# Alchemy companions, one per CS 312 unit. `status` (planned | written | finished) is set by hand,
+# like a lesson's `status: finished`. The list does no routing; `dir: null` means not started.
+companions:
+  - unit: u01
+    title: Basics
+    dir: null
+    status: planned
+  - unit: u02
+    title: Hyperparameter scaling
+    dir: mastery_hub/units/u02_optimization
+    status: planned
+  - unit: u03
+    title: Optimization
+    dir: null
+    status: planned
+  - unit: u04
+    title: Architecture
+    dir: null
+    status: planned
+  - unit: u05
+    title: Capacity
+    dir: null
+    status: planned
+  - unit: u06
+    title: Generalization
+    dir: null
+    status: planned
+  - unit: u07
+    title: Not yet released
+    dir: null
+    status: planned
+
+# The study route (Spec #39, Study route): 18 stages from original 0.0 through original ARENA and the
+# extension, interleaved by prerequisite. The study guide, the reader's sidebar and "Next on the route",
+# and the extension chapter homes all read this block. Each stop is one of:
+#   {section: "N.M", core: true}  a configured section, original (upstream config) or extension;
+#                                 core stops form the route, the rest are optional, in any order.
+#   parts: 1-4 / 5-               only these numbered parts of the section (1️⃣–4️⃣, or 5️⃣ to the end).
+#   {planned: "N.M", title: ...}  an approved lesson whose page doesn't exist yet: a plain label.
+#   {companion: uNN}              an optional Alchemy side trip, from `companions:` above.
+#   days: N                       pacing when time lines can't give it (split stops, planned lessons);
+#                                 otherwise one day per 6 h of the page's time lines, in half days, min one.
+# `sync_config` checks that every section exists and is on the route, and that every prerequisite
+# comes earlier on the route (a core stop's prerequisites at core stops).
+route:
+  - stage: Start
+    stops:
+      - {section: "0.0", core: true}
+  - stage: Fundamentals
+    stops:
+      - {section: "0.1", core: true}
+      - {section: "0.2", core: true}
+      - {section: "0.3", core: true}
+      - {companion: u01}
+      - {companion: u02}
+      - {companion: u03}
+      - {section: "0.4", core: true}
+      - {section: "0.5.1"}
+      - {section: "0.5.2"}
+      - {section: "0.7"}
+  - stage: Transformers
+    stops:
+      - {section: "1.1", core: true}
+      - {companion: u04}
+      - {section: "1.2", core: true, days: 1}
+      - {section: "1.6"}
+  - stage: Is it real?
+    stops:
+      - {section: "0.6", core: true}
+  - stage: Modern architectures
+    stops:
+      - {section: "5.1", core: true}
+      - {section: "5.2"}
+      - {companion: u05}
+      - {section: "5.3", core: true}
+      - {section: "5.4"}
+      - {section: "5.5"}
+      - {section: "5.6"}
+      - {section: "5.7"}
+      - {section: "5.8"}
+      - {section: "5.9"}
+  - stage: Features
+    stops:
+      - {section: "1.5.4", core: true}
+      - {section: "1.3.3", core: true}
+      - {section: "6.1", core: true}
+      - {section: "6.2", core: true}
+      - {section: "6.3"}
+      - {section: "6.4"}
+      - {section: "6.5"}
+  - stage: Circuits
+    stops:
+      - {section: "1.4.1", core: true}
+      - {section: "1.4.2"}
+      - {section: "8.1", core: true}
+      - {section: "8.2", core: true}
+      - {section: "8.3"}
+      - {section: "8.4"}
+      - {section: "8.5"}
+      - {section: "8.6"}
+      - {section: "8.7"}
+      - {section: "8.8"}
+  - stage: Reading activations
+    stops:
+      - {section: "1.3.4"}
+      - {section: "7.1", core: true}
+      - {section: "7.2"}
+      - {section: "7.3"}
+      - {section: "7.4"}
+      - {section: "7.5"}
+      - {section: "7.6"}
+  - stage: Geometry
+    stops:
+      - {section: "1.3.1", core: true}
+      - {section: "11.1", core: true}
+      - {section: "11.2", parts: 1-2, core: true, days: 1}
+      - {section: "11.2", parts: 3-, days: 0.5}
+      - {section: "11.3"}
+      - {section: "11.4"}
+      - {section: "11.5"}
+      - {section: "11.6"}
+  - stage: Research Practice I
+    stops:
+      - {section: "10.1", parts: 1-4, core: true, days: 1}
+      - {section: "10.2", core: true, days: 0.5}
+      - {section: "10.3", days: 0.5}
+  - stage: RL
+    stops:
+      - {section: "2.1", core: true}
+      - {section: "2.2.1", core: true}
+      - {section: "2.2.2", core: true}
+      - {section: "2.3", core: true}
+      - {section: "2.3.2"}
+      - {section: "2.4.1"}
+      - {section: "2.4.2"}
+      - {section: "2.4.3"}
+      - {section: "2.5"}
+  - stage: Evals
+    stops:
+      - {section: "3.1", core: true}
+      - {section: "3.2", core: true}
+      - {section: "3.3", core: true}
+      - {section: "3.4"}
+      - {section: "3.5"}
+  - stage: Alignment
+    stops:
+      - {section: "4.1", core: true}
+      - {section: "4.2"}
+      - {section: "4.3"}
+      - {section: "1.3.2", core: true}
+      - {section: "4.4", core: true}
+      - {section: "4.5"}
+      - {section: "9.1", core: true}
+      - {section: "9.2"}
+      - {section: "9.3"}
+      - {section: "9.4"}
+      - {section: "9.5"}
+      - {section: "9.6"}
+      - {section: "9.7"}
+      - {section: "15.1", core: true}
+      - {section: "15.2"}
+      - {section: "15.3"}
+      - {section: "15.4"}
+  - stage: Multimodal
+    stops:
+      - {section: "12.1", core: true}
+      - {section: "12.2"}
+      - {section: "12.3", core: true}
+      - {section: "12.4"}
+      - {section: "12.5"}
+      - {section: "12.6"}
+      - {section: "12.7"}
+      - {section: "15.5"}
+      - {section: "13.1", core: true}
+      - {section: "13.2"}
+      - {section: "13.3"}
+      - {section: "13.4"}
+      - {section: "13.5"}
+      - {section: "13.6"}
+  - stage: World models and convergence
+    stops:
+      - {section: "1.5.3"}
+      - {section: "14.1", core: true}
+      - {section: "14.2"}
+      - {section: "14.3"}
+      - {section: "14.4"}
+      - {section: "14.5"}
+      - {section: "14.6"}
+      - {section: "14.7"}
+      - {section: "19.1", core: true}
+      - {section: "19.2", core: true}
+      - {section: "19.3"}
+  - stage: Attribution
+    stops:
+      - {section: "16.1", core: true}
+      - {section: "16.2", core: true}
+      - {section: "16.3"}
+      - {section: "16.4"}
+      - {section: "16.5"}
+      - {section: "16.6"}
+      - {section: "16.7"}
+      - {section: "16.8"}
+      - {section: "16.9"}
+      - {companion: u06}
+      - {section: "16.10"}
+      - {section: "16.11"}
+  - stage: Dynamics and intrinsic
+    stops:
+      - {section: "1.5.1", days: 1}
+      - {section: "1.5.2", core: true}
+      - {section: "17.1", core: true}
+      - {section: "17.2"}
+      - {section: "17.3"}
+      - {section: "17.4"}
+      - {section: "18.1", core: true}
+      - {section: "18.2"}
+  - stage: Finale
+    stops:
+      - {section: "10.1", parts: 5-, core: true, days: 3}
+      - {companion: u07}

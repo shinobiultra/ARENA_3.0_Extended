@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Concepts you can correct', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Contextual mixtures of fixed senses', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Train for counterfactuals', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Audit the intervention', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Concept bottlenecks', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Backpack language models', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Interchange intervention training', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'What each guarantee promises', 'icon': '4-circle-fill', 'subtitle': '(5%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter18_intrinsic_interpretability'
 chapter_name_long = 'Chapter 18 - Intrinsic Interpretability'

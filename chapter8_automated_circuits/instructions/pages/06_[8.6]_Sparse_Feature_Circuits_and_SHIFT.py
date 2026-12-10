@@ -12,10 +12,10 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify and encode features', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Patch nodes and edges', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Approximate and threshold', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Edit and inspect the signature', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'The planted circuit', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Feature circuits on GPT-2', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'SHIFT', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter8_automated_circuits'

@@ -15,7 +15,9 @@ metadata = [
     {'title': 'Replace the exact MLP', 'icon': '1-circle-fill', 'subtitle': ''},
     {'title': 'Recover signed paths', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Challenge the graph', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Change the organism', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Train a transcoder on GPT-2', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Virtual weights', 'icon': '5-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter6_sparse_feature_methods'

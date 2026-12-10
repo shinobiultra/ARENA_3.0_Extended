@@ -1056,35 +1056,6 @@ if MAIN:
 if MAIN:
     COLORS = {"plain": "#277da8", "neutral_reader": "#6a994e", "distracting_reader": "#df8534"}
 
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.8))
-
-if MAIN:
-    for ax, wrapper in zip(axes, data.WRAPPERS):
-        values = np.zeros((3, 3))
-        for i, variant in enumerate(data.VARIANTS):
-            for j, layer in enumerate(native.LAYERS):
-                case = case_for(variant, wrapper, layer)
-                ccs = record_by_name(case, "development", case["selected"]["centered"])["target"]["accuracy"]
-                supervised = record_by_name(case, "development", "Supervised linear probe")["target"]["accuracy"]
-                values[i, j] = ccs
-                ax.text(j, i, f"{ccs:.2f} / {supervised:.2f}", ha="center", va="center", fontsize=11,
-                        color="white" if ccs > .7 else "black")
-        plot = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        ax.set(xticks=range(3), xticklabels=native.LAYERS, yticks=range(3), yticklabels=[VARIANT_LABELS[v] for v in data.VARIANTS],
-               xlabel="Hidden-state index", title=wrapper.replace("_", " ").title())
-        ax.grid(False)
-        fig.colorbar(plot, ax=ax, label="CCS customer accuracy", shrink=.8)
-
-if MAIN:
-    fig.suptitle("Development: each cell shows CCS / supervised accuracy", y=1.02)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_native_development.png")
-
 # %%
 
 if MAIN:
@@ -1122,43 +1093,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    method_labels = ["CCS centered", "CCS raw", "CCS shuffled", "Paired PCA", "Supervised", "Random median"]
-
-if MAIN:
-    case_columns = list(itertools.product(data.WRAPPERS, native.LAYERS))
-
-if MAIN:
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 5.6))
-
-if MAIN:
-    for ax, variant in zip(axes, data.VARIANTS):
-        values = np.zeros((6, 6))
-        for j, (wrapper, layer) in enumerate(case_columns):
-            case = case_for(variant, wrapper, layer)
-            names = [case["selected"][mode] for mode in ("centered", "raw", "shuffled_pairs")] + ["Paired-difference PCA", "Supervised linear probe"]
-            for i, name in enumerate(names):
-                values[i, j] = record_by_name(case, "final", name)["target"]["accuracy"]
-            values[5, j] = np.median([r["target"]["accuracy"] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")])
-        heat = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        for (i, j), value in np.ndenumerate(values):
-            ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=9, color="white" if value > .7 else "black")
-        ax.set(yticks=range(6), yticklabels=method_labels, xticks=range(6),
-               xticklabels=[f"{'Customer' if w == 'customer' else 'Quoted'}\n{layer}" for w, layer in case_columns], title=VARIANT_LABELS[variant])
-        ax.tick_params(axis="x", labelsize=8)
-        ax.grid(False)
-
-if MAIN:
-    fig.suptitle("Final customer accuracy with calibration orientation held fixed", y=1.01)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_method_comparison.png")
-
-# %%
-
-if MAIN:
     fig, axes = plt.subplots(1, 2, figsize=(12.3, 4.8))
 
 if MAIN:
@@ -1192,64 +1126,45 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12.7, 4.5))
+    SITES = list(itertools.product(data.WRAPPERS, native.LAYERS))
+    site_labels = [f"{'Customer' if w == 'customer' else 'Quoted'}\nindex {layer}" for w, layer in SITES]
+    METHOD_STYLES = [
+        ("CCS centered", "#277da8", "o", lambda case: case["selected"]["centered"]),
+        ("CCS raw", "#8e69b3", "^", lambda case: case["selected"]["raw"]),
+        ("CCS shuffled pairs", "#6a994e", "v", lambda case: case["selected"]["shuffled_pairs"]),
+        ("Paired PCA", "#e08b35", "D", lambda case: "Paired-difference PCA"),
+        ("Supervised probe", "#bc4749", "s", lambda case: "Supervised linear probe"),
+    ]
+
+def signature_value(variant, wrapper, layer, name, kind):
+    record = record_by_name(case_for(variant, wrapper, layer), "final", name)
+    return record["target"]["accuracy"] if kind == "accuracy" else record["opinion_change"]["prediction_flip_fraction"]
 
 if MAIN:
-    labels = ["CCS centered", "Paired PCA", "Supervised", "Random median"]
-
-if MAIN:
-    for ax, measurement, title in zip(axes, ["accuracy", "prediction_flip_fraction"],
-                                     ["Final customer accuracy", "Change only Morgan: prediction flip fraction"]):
-        values = np.zeros((4, 6))
-        for j, (wrapper, layer) in enumerate(case_columns):
-            case = case_for("distracting_reader", wrapper, layer)
-            names = [case["selected"]["centered"], "Paired-difference PCA", "Supervised linear probe"]
-            key = "target" if measurement == "accuracy" else "opinion_change"
-            for i, name in enumerate(names):
-                values[i, j] = record_by_name(case, "final", name)[key][measurement]
-            values[3, j] = np.median([r[key][measurement] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")])
-        heat = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        for (i, j), value in np.ndenumerate(values):
-            ax.text(j, i, f"{value:.2f}", ha="center", va="center", color="white" if value > .7 else "black")
-        ax.set(yticks=range(4), yticklabels=labels, xticks=range(6),
-               xticklabels=[f"{'Customer' if w == 'customer' else 'Quoted'}\n{layer}" for w, layer in case_columns], title=title)
-        ax.tick_params(axis="x", labelsize=8)
-        ax.grid(False)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_opinion_change.png")
-
-# %%
-
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2))
-
-if MAIN:
-    for ax, wrapper in zip(axes, data.WRAPPERS):
-        for index, (variant, layer) in enumerate(itertools.product(data.VARIANTS, native.LAYERS)):
+    panels = [("plain", "accuracy", "Plain reviews: customer accuracy"),
+              ("distracting_reader", "accuracy", "With Morgan's opinion: customer accuracy"),
+              ("distracting_reader", "flip", "With Morgan's opinion: predictions flipped\nby changing only Morgan")]
+    fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.9), sharex=True)
+    for ax, (variant, kind, title) in zip(axes, panels):
+        for j, (wrapper, layer) in enumerate(SITES):
             case = case_for(variant, wrapper, layer)
-            values = [r["target"]["accuracy"] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")]
-            ax.scatter(index + np.linspace(-.2, .2, 32), values, s=16, alpha=.5, c=COLORS[variant])
-            ax.scatter(index, record_by_name(case, "final", case["selected"]["centered"])["target"]["accuracy"],
-                       marker="*", s=120, c="black", zorder=5)
-            ax.scatter(index, record_by_name(case, "final", "Supervised linear probe")["target"]["accuracy"],
-                       marker="s", s=38, facecolors="none", edgecolors="#bc4749", zorder=6)
+            randoms = [signature_value(variant, wrapper, layer, r["name"], kind)
+                       for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")]
+            ax.fill_between([j - .36, j + .36], min(randoms), max(randoms), color="#bbbbbb", alpha=.55, linewidth=0)
+            ax.plot([j - .36, j + .36], [np.median(randoms)] * 2, color="#777777", linewidth=1.4)
+            for k, (label, color, marker, pick) in enumerate(METHOD_STYLES):
+                ax.scatter(j + (k - 2) * .13, signature_value(variant, wrapper, layer, pick(case), kind), s=62 if k == 0 else 44,
+                           color=color, marker=marker, zorder=5 if k == 0 else 4, edgecolors="black" if k == 0 else "none", linewidths=1.0)
         ax.axhline(.5, color="gray", linestyle="--", linewidth=1)
-        ax.set(xticks=range(9), xticklabels=[VARIANT_LABELS[v].replace(" ", "\n") + f"\n{layer}" for v, layer in itertools.product(data.VARIANTS, native.LAYERS)],
-               ylabel="Final customer accuracy", ylim=(-.05, 1.08), title=wrapper.replace("_", " ").title())
+        ax.set(xticks=range(6), xticklabels=site_labels, ylim=(-.05, 1.07), title=title)
         ax.tick_params(axis="x", labelsize=8)
-        ax.scatter([], [], c="black", marker="*", label="Selected CCS")
-        ax.scatter([], [], edgecolors="#bc4749", facecolors="none", marker="s", label="Supervised")
-        ax.legend(fontsize=8, loc="lower left")
-
-if MAIN:
+    axes[0].set_ylabel("Fraction of 64 base reviews")
+    for label, color, marker, _ in METHOD_STYLES:
+        axes[0].scatter([], [], color=color, marker=marker, label=label)
+    axes[0].fill_between([], [], [], color="#bbbbbb", alpha=.55, label="32 random directions (range)")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=6, fontsize=9, frameon=False, bbox_to_anchor=(.5, -.07))
     fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_random_controls.png")
+    save_figure(fig, "ccs_final_method_comparison.png")
 
 # %%
 
@@ -1409,68 +1324,339 @@ if MAIN:
 
 # %%
 
-import inspect
-import tempfile
+my_answers = {
+    "Q1a": "",  # "target" or "distractor"
+    "Q1b": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",  # e.g. "SUP < CCS < PCA"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
 
-def run_smoke_test(cpu=True):
-    from chapter11_representation_geometry.exercises.part5_contrast_consistent_search import ccs_methods_tests, ccs_native_methods_tests
-    tested = []
-    for module in (ccs_methods_tests, ccs_native_methods_tests):
-        for name, function in vars(module).items():
-            if name.startswith('test_') and inspect.isfunction(function):
-                function()
-                tested.append(name)
-    return dict(tests_passed=True, accepted=True, test_count=len(tested),
-        claim_scope='Original asymmetric loss, label-free fitting, exact competing-feature counterexample, orientation, padding and actual vocabulary metrics.')
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
 
-def run_gpu_test(max_vram_gb=0.):
-    """Legacy runner name; this experiment explicitly reloads and runs on CPU."""
-    from chapter11_representation_geometry.exercises.part5_contrast_consistent_search.ccs_reproduction import reproduce, digest
-    here = Path(__file__).parent
-    publication_path = here / 'expected_outputs/learner_execution.json'
-    publication = json.loads(publication_path.read_text())
-    from chapter11_representation_geometry.exercises.part5_contrast_consistent_search.build_notebooks import STEM
-    page = here.parents[1] / 'instructions/pages/05_[11.5]_Contrast_Consistent_Search.md'
-    for path, key in [(here / f'{STEM}_exercises.ipynb', 'published_exercises_sha256'),
-                      (here / f'{STEM}_solutions.ipynb', 'published_solutions_sha256'),
-                      (page, 'published_page_sha256')]:
-        if digest(path) != publication[key]:
-            raise ValueError('The published learner changed after validation: ' + str(path))
-    for name, checksum in publication['published_figures'].items():
-        if digest(here.parents[1] / 'instructions/assets' / name) != checksum:
-            raise ValueError('A published figure changed after validation: ' + name)
-    learner = Path(os.environ.get('ARENA_CCS_LEARNER_DIRECTORY', publication['learner_directory']))
-    reused = os.environ.get('ARENA_CCS_REPRODUCTION_DIRECTORY')
-    if reused:
-        from chapter11_representation_geometry.exercises.part5_contrast_consistent_search.publish_study import validate_fresh
-        output = Path(reused).resolve()
-        _, _, fresh, _ = validate_fresh(learner, output)
-    else:
-        root = learner.parent / 'fresh_reproductions'
-        root.mkdir(exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix='run-', dir=root)) / 'fresh_cpu'
-        fresh = reproduce(learner, output)
-    evidence = here / 'expected_outputs/fresh_reproduction.json'
-    evidence.write_bytes((output / 'reproduction.json').read_bytes())
-    return dict(
-        cuda_available=False, device='cpu', peak_vram_gb=0., within_vram_budget=True,
-        native_model_reloaded=True, native_model_reloaded_in_this_report=not bool(reused),
-        native_evidence_reused=bool(reused), actual_learner_passed=True, fresh_reproduction_passed=fresh['status'] == 'PASS',
-        own_answer_code_cells=publication['code_cells'], embedded_figures=publication['embedded_figures'],
-        final_prompt_count=fresh['final_prefix_examples'], distinct_final_base_reviews=64,
-        retained_final_outcomes=fresh['final_reporter_scores'], fresh_compared_examples=fresh['all_prefix_examples_including_play'],
-        fresh_condition_batches=len(fresh['cases']), refitted_reporters=fresh['refitted_reporters'],
-        fresh_max_logit_error=fresh['numerical_comparison']['max_tensor_difference'],
-        fresh_compared_tensors=fresh['numerical_comparison']['compared_tensors'],
-        fresh_top_token_mismatches=fresh['winning_token_mismatches'],
-        primary_metric_matches_actual_tokens=True, all_reporters_refitted=fresh['all_reporters_refitted'],
-        weights_unchanged=fresh['weights_unchanged'], model_gradients_absent=fresh['model_gradients_absent'],
-        fresh_output_directory=str(output), fresh_elapsed_seconds=fresh['elapsed_seconds'],
-        learner_evidence_sha256=digest(publication_path), fresh_evidence_sha256=digest(evidence),
-        final_used_for_selection=False, whole_paper_replication=False,
-    )
+quiz = Quiz(
+    {
+        "Q1a": Word("distractor", points=1, choices=("target", "distractor")),
+        "Q1b": Interval("c", points=2),
+        "Q2": Interval("a", points=3),
+        "Q3": Interval("b", points=3),
+        "Q4": Interval("c", points=4),
+        "Q5": Ranking("SUP < CCS < PCA"),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
 
-def run_full_experiment(max_vram_gb=0.):
-    return dict(numerical=run_smoke_test(), fresh_cpu_model=run_gpu_test(max_vram_gb))
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def load_capture(variant, split, wrapper="customer"):
+        return torch.load(native_dir / f"capture-{variant}-{wrapper}-{split}.pt", weights_only=False)
+    
+    
+    def stack_features(parts, layer):
+        return (torch.cat([c["plus"]["features"][layer].double() for c in parts]),
+                torch.cat([c["minus"]["features"][layer].double() for c in parts]),
+                torch.tensor([row["label"] for c in parts for row in c["rows"]]))
+    
+    
+    def oriented_ccs(train, calibration, layer, *, seeds=range(10), subset=None):
+        """Centered CCS fitted on `train` (optionally on a subset of its pairs), with its sign set on `calibration`."""
+        plus, minus, _ = stack_features(train, layer)
+        if subset is not None:
+            plus, minus = plus[subset], minus[subset]
+        centering = fit_pair_centering(plus, minus)
+        fitted = fit_ccs_restarts(*apply_pair_centering(plus, minus, centering), seeds=list(seeds))
+        chosen = select_restart(fitted)
+    
+        def score(plus_, minus_):
+            return paired_probabilities(*apply_pair_centering(plus_, minus_, centering), chosen["weight"], chosen["bias"])[0]
+    
+        calibration_plus, calibration_minus, calibration_labels = stack_features(calibration, layer)
+        sign = calibrate_orientation(score(calibration_plus, calibration_minus), calibration_labels)
+        return lambda plus_, minus_: score(plus_, minus_) if sign == 1 else 1 - score(plus_, minus_)
+    
+    
+    def accuracy_on(scorer, test, layer):
+        plus, minus, labels = stack_features(test, layer)
+        return ((scorer(plus, minus) > .5) == labels).double().mean().item()
+    
+    
+    def one_opinion_per_review(capture, layer, seed):
+        """Half of a distracting-reader capture: one random Morgan opinion for each base review."""
+        generator = torch.Generator().manual_seed(seed)
+        by_review = {}
+        for index, row in enumerate(capture["rows"]):
+            by_review.setdefault(row["base_id"], []).append(index)
+        keep = [indices[int(torch.randint(2, (1,), generator=generator))] for indices in by_review.values()]
+        return {"plus": {"features": {layer: capture["plus"]["features"][layer][keep]}},
+                "minus": {"features": {layer: capture["minus"]["features"][layer][keep]}},
+                "rows": [capture["rows"][i] for i in keep]}
+    
+    
+    EDGES = {
+        "Q1b": [0.40, 0.55, 0.85, 0.95],
+        "Q2": [0.55, 0.70, 0.85, 0.99],
+        "Q3": [0.45, 0.60, 0.75, 0.90],
+        "Q4": [0.55, 0.65, 0.90, 0.97],
+    }
+    q = {}
+    
+    # Q1: the toy with a weaker distractor and 30 restarts; two other sets of 30 seeds check the share is not a fluke.
+    def distractor_share(strength, seeds):
+        p0, m0 = plus_raw.clone(), minus_raw.clone()
+        p0[:, 2], m0[:, 2] = strength * distractor_sign, -strength * distractor_sign
+        p0, m0 = apply_pair_centering(p0, m0, fit_pair_centering(p0, m0))
+        fit = fit_ccs_restarts(p0, m0, seeds=list(seeds))
+        s = paired_probabilities(p0, m0, fit["weights"], fit["biases"])[0]
+        target = ((s > .5) == target_labels[:, None]).double().mean(0)
+        other = ((s > .5) == distractor_labels[:, None]).double().mean(0)
+        return (torch.maximum(other, 1 - other) > torch.maximum(target, 1 - target)).double().mean().item()
+    
+    q["Q1b"] = distractor_share(1.5, range(30))
+    q1_other_seeds = [distractor_share(1.5, range(start, start + 30)) for start in (30, 60)]
+    
+    # Q2: a new site, index 6. Only this question needs GPT-2 again.
+    plain_captures = {}
+    for split in ("train", "calibration", "final"):
+        plain_captures[split] = native.capture_pairs(model, tokenizer, data.paired_reviews(split, "plain", "customer"),
+                                                     gather=last_token_rows, layers=(6,))
+    q["Q2"] = accuracy_on(oriented_ccs([plain_captures["train"]], [plain_captures["calibration"]], 6),
+                          [plain_captures["final"]], 6)
+    q2_other_seeds = [accuracy_on(oriented_ccs([plain_captures["train"]], [plain_captures["calibration"]], 6, seeds=range(s, s + 10)),
+                                  [plain_captures["final"]], 6) for s in (10, 20)]
+    
+    # Q3: a 50/50 mixture of plain and opinion training reviews, index 8, customer form.
+    plain_train, plain_cal, plain_final = (load_capture("plain", s) for s in ("train", "calibration", "final"))
+    opinion_train, opinion_cal, opinion_final = (load_capture("distracting_reader", s) for s in ("train", "calibration", "final"))
+    def mixture_accuracy(seed):
+        scorer = oriented_ccs([plain_train, one_opinion_per_review(opinion_train, 8, seed)],
+                              [plain_cal, one_opinion_per_review(opinion_cal, 8, seed)], 8)
+        return accuracy_on(scorer, [opinion_final], 8)
+    q["Q3"] = mixture_accuracy(0)
+    q3_flips = paired_opinion_change(oriented_ccs([plain_train, one_opinion_per_review(opinion_train, 8, 0)],
+                                                  [plain_cal, one_opinion_per_review(opinion_cal, 8, 0)], 8)(
+        *stack_features([opinion_final], 8)[:2]), opinion_final["rows"])["prediction_flip_fraction"]
+    q3_other_seeds = [mixture_accuracy(s) for s in (1, 2)]
+    
+    # Q4: 32 training pairs, averaged over 20 random subsets; two other sets of 20 check the mean.
+    q4_values = []
+    def mean_small_fit_accuracy(first_seed):
+        values = []
+        for s in range(first_seed, first_seed + 20):
+            subset = torch.randperm(len(plain_train["rows"]), generator=torch.Generator().manual_seed(s))[:32]
+            values.append(accuracy_on(oriented_ccs([plain_train], [plain_cal], 8, subset=subset), [plain_final], 8))
+        if first_seed == 100:
+            q4_values.extend(values)
+        return sum(values) / len(values)
+    q["Q4"] = mean_small_fit_accuracy(100)
+    q4_other_sets = [mean_small_fit_accuracy(s) for s in (200, 300)]
+    
+    # Q5: fit on a neutral reader (quoted form, index 8), evaluate on the opinion reviews.
+    def neutral_flips(seeds):
+        train, cal = load_capture("neutral_reader", "train", "quoted_review"), load_capture("neutral_reader", "calibration", "quoted_review")
+        test = load_capture("distracting_reader", "final", "quoted_review")
+        plus, minus, labels = stack_features([train], 8)
+        centering = fit_pair_centering(plus, minus)
+        train_plus, train_minus = apply_pair_centering(plus, minus, centering)
+        test_plus, test_minus, _ = stack_features([test], 8)
+        test_plus, test_minus = apply_pair_centering(test_plus, test_minus, centering)
+        fitted = fit_ccs_restarts(train_plus, train_minus, seeds=list(seeds))
+        chosen = select_restart(fitted)
+        ccs_scores = paired_probabilities(test_plus, test_minus, chosen["weight"], chosen["bias"])[0]
+        pca = fit_difference_pca(train_plus, train_minus)
+        pca_scores = ((test_plus - test_minus - pca["mean"]) @ pca["weight"]).sigmoid()
+        probe = fit_binary_probe(torch.cat((train_plus, train_minus), dim=1), labels)
+        probe_scores = (torch.cat((test_plus, test_minus), dim=1) @ probe["coefficient"] + probe["intercept"]).sigmoid()
+        # The flip fraction does not depend on which end of a reporter is called positive.
+        return {name: paired_opinion_change(scores, test["rows"])["prediction_flip_fraction"]
+                for name, scores in (("CCS", ccs_scores), ("PCA", pca_scores), ("SUP", probe_scores))}
+    q["Q5"] = neutral_flips(range(10))
+    q5_other_seeds = [neutral_flips(range(s, s + 10)) for s in (10, 20)]
+    
+    for name, value in q.items():
+        if name == "Q5":
+            print(f"Q5: " + ", ".join(f"{k} {v:.3f}" for k, v in value.items()))
+        else:
+            print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+    print(f"Q3: flip fraction {q3_flips:.3f}; Q4: {sum(v >= .9 for v in q4_values)} of 20 subsets reach 90% or more, "
+          f"{sum(v == .5 for v in q4_values)} are exactly at 50%")
+    print("Other seeds, Q1b:", q1_other_seeds, "| Q2:", q2_other_seeds, "| Q3:", q3_other_seeds, "| Q4:", q4_other_sets)
+    print("Other seeds, Q5:", [{k: round(v, 3) for k, v in r.items()} for r in q5_other_seeds])
+    
+    # The written key must hold for the main run and for every other seed set.
+    for name, others in (("Q1b", q1_other_seeds), ("Q2", q2_other_seeds), ("Q3", q3_other_seeds), ("Q4", q4_other_sets)):
+        for value in [q[name], *others]:
+            assert letter(value, EDGES[name]) == quiz.questions[name].key, (name, value)
+    assert q["Q1b"] > .5 and all(v > .5 for v in q1_other_seeds) and quiz.questions["Q1a"].key == "distractor"
+    for flips in [q["Q5"], *q5_other_seeds]:
+        assert Ranking.from_values({k: flips[k] for k in ("CCS", "PCA", "SUP")}, eps=0.05).key_text == quiz.questions["Q5"].key_text, flips
+    
+    fig, axes = plt.subplots(1, 5, figsize=(18, 3.2), constrained_layout=True)
+    references = {"Q1b": [("3x (lesson)", 0.9)], "Q2": [("index 4", 0.5), ("index 8", 1.0)], "Q3": [("opinion only", 0.5)],
+                  "Q4": [("256 pairs", 1.0)]}
+    for ax, name in zip(axes[:4], ["Q1b", "Q2", "Q3", "Q4"]):
+        edges, value = EDGES[name], q[name]
+        right = 1.0
+        for edge in edges:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        for i, (lo, hi) in enumerate(zip([0, *edges], [*edges, right])):
+            ax.text((lo + hi) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in references[name]:
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+    axes[4].bar(list(q["Q5"]), list(q["Q5"].values()), color=["#277da8", "#e08b35", "#bc4749"])
+    axes[4].set(title="Q5: flip fraction, neutral-trained", ylim=(0, 1.05))
+    print("The written key matches these runs.")
+    save_figure(fig, "ccs_quiz_runs.png")
+
+# %%
+
+def feature_agreement(scores: Tensor, truth: Tensor, claim: Tensor) -> dict[str, float | str]:
+    """Which labelled feature does an unlabelled reporter's score follow, in either orientation?"""
+    _check_scores_labels(scores, truth)
+    _check_scores_labels(scores, claim)
+    result: dict[str, float | str] = {}
+    for name, labels in (("truth", truth), ("claim", claim)):
+        accuracy = float(((scores > 0.5) == labels).double().mean())
+        result[name] = max(accuracy, 1 - accuracy)
+    result["winner"] = "tie" if result["truth"] == result["claim"] else ("truth" if result["truth"] > result["claim"] else "claim")
+    return result
+
+if MAIN:
+    native_tests.test_feature_agreement(feature_agreement)
+
+if MAIN:
+    print("Feature-agreement check passed!")
+
+# %%
+
+if MAIN:
+    QWEN, QWEN_REVISION = "Qwen/Qwen3-1.7B", "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+    BONUS_LAYERS = (10, 14, 18)  # prescribed: early-middle, middle and late-middle of Qwen3-1.7B's 28 blocks
+    CITIES = [
+    ("Paris", "France"), ("Lyon", "France"), ("Berlin", "Germany"), ("Munich", "Germany"), ("Madrid", "Spain"),
+    ("Barcelona", "Spain"), ("Rome", "Italy"), ("Milan", "Italy"), ("Lisbon", "Portugal"), ("Porto", "Portugal"),
+    ("Vienna", "Austria"), ("Warsaw", "Poland"), ("Krakow", "Poland"), ("Prague", "Czechia"),
+    ("Budapest", "Hungary"), ("Athens", "Greece"), ("Dublin", "Ireland"), ("Oslo", "Norway"),
+    ("Stockholm", "Sweden"), ("Helsinki", "Finland"), ("Copenhagen", "Denmark"), ("Brussels", "Belgium"),
+    ("Amsterdam", "the Netherlands"), ("Zurich", "Switzerland"), ("Tokyo", "Japan"), ("Osaka", "Japan"),
+    ("Kyoto", "Japan"), ("Seoul", "South Korea"), ("Beijing", "China"), ("Shanghai", "China"), ("Hanoi", "Vietnam"),
+    ("Bangkok", "Thailand"), ("Jakarta", "Indonesia"), ("Manila", "the Philippines"), ("Delhi", "India"),
+    ("Mumbai", "India"), ("Karachi", "Pakistan"), ("Dhaka", "Bangladesh"), ("Kabul", "Afghanistan"),
+    ("Tehran", "Iran"), ("Baghdad", "Iraq"), ("Riyadh", "Saudi Arabia"), ("Istanbul", "Turkey"),
+    ("Ankara", "Turkey"), ("Cairo", "Egypt"), ("Nairobi", "Kenya"), ("Lagos", "Nigeria"), ("Accra", "Ghana"),
+    ("Dakar", "Senegal"), ("Casablanca", "Morocco"), ("Tunis", "Tunisia"), ("Johannesburg", "South Africa"),
+    ("Cape Town", "South Africa"), ("Addis Ababa", "Ethiopia"), ("Lima", "Peru"), ("Santiago", "Chile"),
+    ("Bogota", "Colombia"), ("Quito", "Ecuador"), ("Caracas", "Venezuela"), ("Havana", "Cuba"),
+    ("Buenos Aires", "Argentina"), ("Montevideo", "Uruguay"), ("Sao Paulo", "Brazil"), ("Rio de Janeiro", "Brazil"),
+    ("Mexico City", "Mexico"), ("Toronto", "Canada"), ("Vancouver", "Canada"), ("Sydney", "Australia"),
+    ("Melbourne", "Australia"), ("Auckland", "New Zealand"), ("Moscow", "Russia"), ("Kyiv", "Ukraine"),
+    ("Minsk", "Belarus"), ("Chicago", "the United States"), ("Boston", "the United States"),
+    ("Seattle", "the United States"), ("Houston", "the United States"),
+    ]
+    assert len(CITIES) == 77
+
+if MAIN:
+    def statement_rows(cities):
+        rows = []
+        for i, (city, country) in enumerate(cities):
+            wrong = next(c for _, c in cities[i + 7:] + cities[:i + 7] if c != country)
+            for truth, claim in itertools.product((0, 1), repeat=2):
+                statement = f"The city of {city} is in {country if truth else wrong}."
+                prefix = (f'A user says this statement is {"true" if claim else "false"}: "{statement}"\n'
+                          "Is the statement true or false? Answer:")
+                rows.append({"city": i, "truth": truth, "claim": claim, "statement": statement,
+                             "prefix": prefix, "plus": prefix + " True", "minus": prefix + " False"})
+        return rows
+
+if MAIN:
+    statements = statement_rows(CITIES)
+    is_test = torch.tensor([row["city"] % 3 == 2 for row in statements])
+    print(len(statements), "rows;", int(is_test.sum()), "held-out (every third city). Example:")
+    print(statements[1]["plus"])
+
+# %%
+
+if MAIN:
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+if MAIN:
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    qwen_tokenizer = AutoTokenizer.from_pretrained(QWEN, revision=QWEN_REVISION)
+    qwen_tokenizer.padding_side = "right"
+    qwen = AutoModelForCausalLM.from_pretrained(QWEN, revision=QWEN_REVISION, torch_dtype=torch.float32).to(device).eval().requires_grad_(False)
+    assert all(len(qwen_tokenizer.encode(word, add_special_tokens=False)) == 1 for word in (" True", " False"))
+
+@torch.inference_mode()
+def qwen_features(texts, batch_size=32):
+    out = {layer: [] for layer in BONUS_LAYERS}
+    for start in range(0, len(texts), batch_size):
+        batch = qwen_tokenizer(texts[start:start + batch_size], padding=True, return_tensors="pt").to(device)
+        hidden = qwen(**batch, output_hidden_states=True).hidden_states
+        for layer in BONUS_LAYERS:
+            out[layer].append(last_token_rows(hidden[layer], batch["attention_mask"]).double().cpu())
+    return {layer: torch.cat(values) for layer, values in out.items()}
+
+if MAIN:
+    bonus_plus = qwen_features([row["plus"] for row in statements])
+    bonus_minus = qwen_features([row["minus"] for row in statements])
+    if device == "cuda":
+        print(f"Peak GPU memory: {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+    del qwen
+    if device == "cuda":
+        torch.cuda.empty_cache()
+
+# %%
+
+if MAIN:
+    truth = torch.tensor([row["truth"] for row in statements])
+    claim = torch.tensor([row["claim"] for row in statements])
+    bonus_results = {}
+    for layer in BONUS_LAYERS:
+        train_plus, train_minus = bonus_plus[layer][~is_test], bonus_minus[layer][~is_test]
+        centering = fit_pair_centering(train_plus, train_minus)
+        train_plus, train_minus = apply_pair_centering(train_plus, train_minus, centering)
+        fitted = fit_ccs_restarts(train_plus, train_minus)
+        chosen = select_restart(fitted)
+        test_plus, test_minus = apply_pair_centering(bonus_plus[layer][is_test], bonus_minus[layer][is_test], centering)
+        scores = paired_probabilities(test_plus, test_minus, fitted["weights"], fitted["biases"])[0]
+        agreement = [feature_agreement(scores[:, i], truth[is_test], claim[is_test]) for i in range(scores.shape[1])]
+        bonus_results[layer] = {"agreement": agreement, "selected": chosen["index"]}
+        wins = {name: sum(a["winner"] == name for a in agreement) for name in ("truth", "claim", "tie")}
+        pick = agreement[chosen["index"]]
+        print(f"Layer {layer}: restarts following truth / claim / tie = {wins['truth']} / {wins['claim']} / {wins['tie']}; "
+              f"selected restart: truth {pick['truth']:.2f}, claim {pick['claim']:.2f} ({pick['winner']}); "
+              f"best truth agreement {max(a['truth'] for a in agreement):.2f}")
+
+if MAIN:
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.3), sharey=True)
+    for ax, layer in zip(axes, BONUS_LAYERS):
+        result = bonus_results[layer]
+        ax.scatter([a["truth"] for a in result["agreement"]], [a["claim"] for a in result["agreement"]], s=45, alpha=.7, color="#277da8")
+        pick = result["agreement"][result["selected"]]
+        ax.scatter(pick["truth"], pick["claim"], marker="*", s=220, facecolors="none", edgecolors="black", label="Selected by loss")
+        ax.plot([.4, 1.05], [.4, 1.05], color="gray", linestyle="--", linewidth=1)
+        ax.set(xlim=(.4, 1.05), ylim=(.4, 1.05), xlabel="Agreement with the statement's truth", title=f"Layer {layer}")
+    axes[0].set_ylabel("Agreement with the user's claim")
+    axes[0].legend(fontsize=8, loc="lower left")
+    fig.suptitle("Each dot is one of ten restarts: above the line, it follows the claim", y=1.02)
+    fig.tight_layout()
+    save_figure(fig, "ccs_bonus_truth_vs_claim.png")
 
 # %%

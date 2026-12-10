@@ -1,1181 +1,691 @@
 # %%
 
 
-import json
-import math
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import torch as t
-from IPython.display import Image, display
+from IPython.display import display
 
 chapter = "chapter8_automated_circuits"
-section = "part6_sparse_feature_circuits"
-legacy_section = "part5_sparse_feature_circuits"
-MAIN = __name__ == "__main__"
-root_dir = Path(__file__).resolve().parents[3]
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / legacy_section
-canonical_section_dir = exercises_dir / section
-assets_dir = canonical_section_dir / "assets"
-if MAIN:
-    assets_dir.mkdir(exist_ok=True)
+section_dir = exercises_dir / "part6_sparse_feature_circuits"
+if str(exercises_dir) not in sys.path:
+    sys.path.insert(0, str(exercises_dir))
 
-if MAIN:
-    if str(root_dir) not in sys.path:
-        sys.path.append(str(root_dir))
-    if str(exercises_dir) not in sys.path:
-        sys.path.append(str(exercises_dir))
+import part6_sparse_feature_circuits.tests as tests
+import part6_sparse_feature_circuits.utils as utils
 
-    import part5_sparse_feature_circuits.tests as tests
-    import part5_sparse_feature_circuits.utils as utils
-
-    t.manual_seed(0)
+MAIN = __name__ == "__main__"
+device = "cuda" if t.cuda.is_available() else "cpu"
+t.manual_seed(0)
+print(f"torch={t.__version__} | device={device}")
 
 # %%
 
-@dataclass(frozen=True)
-class SAEReconstructionReport:
-    feature_shape: tuple[int, ...]
-    reconstructed_shape: tuple[int, ...]
-    l0_mean: float
-    density: float
-    dead_feature_fraction: float
-    reconstruction_mse: float
-    relative_l2_error: float
-    loss_recovered: float
-    passes_reconstruction: bool
-
-
-@dataclass(frozen=True)
-class FeatureNodePatchingReport:
-    selected_feature_ids: tuple[int, ...]
-    full_logit_diff: float
-    graph_logit_diff: float
-    recovered_fraction: float
-    passes_recovery: bool
-
-
-@dataclass(frozen=True)
-class FeatureEdgePatchingReport:
-    selected_edges: tuple[tuple[int, int], ...]
-    full_edge_score: float
-    graph_edge_score: float
-    recovered_fraction: float
-    passes_recovery: bool
-
-
-@dataclass(frozen=True)
-class EAPIGComparisonReport:
-    exact_error: float
-    eap_error: float
-    eap_ig_error: float
-    eap_passes: bool
-    eap_ig_improves: bool
-
-
-@dataclass(frozen=True)
-class FeatureGraphThresholdReport:
-    selected_feature_ids: tuple[int, ...]
-    threshold: float
-    full_logit_diff: float
-    graph_logit_diff: float
-    recovered_fraction: float
-    passes_threshold: bool
-
-
-@dataclass(frozen=True)
-class RandomFeatureGraphControlReport:
-    target_graph_logit_diff: float
-    random_graph_logit_diff: float
-    target_recovered_fraction: float
-    random_recovered_fraction: float
-    margin: float
-    random_graph_fails: bool
-
-
-@dataclass(frozen=True)
-class SparseFeatureEditingReport:
-    target_feature_ids: tuple[int, ...]
-    spurious_feature_ids: tuple[int, ...]
-    random_feature_ids: tuple[int, ...]
-    baseline_train_accuracy: float
-    baseline_ood_accuracy: float
-    edited_train_accuracy: float
-    edited_ood_accuracy: float
-    random_edit_ood_accuracy: float
-    black_box_baseline_ood_accuracy: float
-    spurious_reliance_before: float
-    spurious_reliance_after: float
-    target_reliance_after: float
-    ood_improvement: float
-    random_edit_improvement: float
-    target_accuracy_drop: float
-    spurious_reliance_decreases: bool
-    target_task_preserved: bool
-    ood_generalization_improves: bool
-    random_edit_control_fails: bool
-    editing_passes: bool
-
-# %%
-
-def _index_tensor(indices: t.Tensor | list[int] | tuple[int, ...], *, device: t.device) -> t.Tensor:
-    if isinstance(indices, t.Tensor):
-        return indices.to(device=device, dtype=t.long).flatten()
-    return t.tensor(list(indices), device=device, dtype=t.long)
-
-
-def _require_finite_tensor(name: str, tensor: t.Tensor) -> t.Tensor:
-    if tensor.numel() == 0:
-        raise ValueError(f"{name} must be non-empty.")
-    if not t.isfinite(tensor.float()).all():
-        raise ValueError(f"{name} must contain only finite values.")
-    return tensor
-
-
-def _require_finite_nonnegative(name: str, value: float) -> float:
-    value_float = float(value)
-    if not math.isfinite(value_float):
-        raise ValueError(f"{name} must be finite.")
-    if value_float < 0:
-        raise ValueError(f"{name} must be non-negative.")
-    return value_float
-
-
-def _validate_index_tensor(ids: t.Tensor, *, name: str, upper_bound: int) -> t.Tensor:
-    if ids.numel() == 0:
-        raise ValueError(f"at least one {name} id is required.")
-    if ids.min().item() < 0 or ids.max().item() >= upper_bound:
-        raise ValueError(f"{name} id is out of range.")
-    if ids.unique().numel() != ids.numel():
-        raise ValueError(f"{name} ids must be unique.")
-    return ids
-
-
-def _fraction(numerator: float, denominator: float) -> float:
-    if denominator == 0:
-        raise ValueError("reference score must be nonzero.")
-    return numerator / denominator
-
-# %%
-
-def planted_sparse_feature_circuit_fixture(device: str | t.device = "cpu") -> dict[str, object]:
-    """Return an exact sparse-feature graph with known node and edge ground truth."""
-
-    device = t.device(device)
-    clean_activation = t.tensor([1.0, 1.0, 0.0, 0.3, 0.0, 0.0], device=device)
-    corrupt_activation = t.tensor([1.0, 0.0, 1.0, 0.1, 0.0, 0.2], device=device)
-    encoder_weight = t.eye(6, device=device)
-    encoder_bias = t.zeros(6, device=device)
-    decoder_weight = t.eye(6, device=device)
-    decoder_bias = t.zeros(6, device=device)
-    edge_weights = t.zeros(6, 6, device=device)
-    edge_weights[1, 0] = 1.20
-    edge_weights[2, 1] = 0.80
-    edge_weights[0, 2] = 0.30
-    edge_weights[3, 3] = 0.20
-    edge_weights[5, 5] = 1.00
-    readout_weights = t.tensor([1.0, -0.9, 0.0, 0.2, 0.0, -0.1], device=device)
-    return {
-        "clean_activation": clean_activation,
-        "corrupt_activation": corrupt_activation,
-        "encoder_weight": encoder_weight,
-        "encoder_bias": encoder_bias,
-        "decoder_weight": decoder_weight,
-        "decoder_bias": decoder_bias,
-        "edge_weights": edge_weights,
-        "readout_weights": readout_weights,
-        "feature_names": (
-            "shared subject token",
-            "plural subject feature",
-            "singular subject feature",
-            "format feature",
-            "dead distractor feature",
-            "SAE error feature",
-        ),
-        "receiver_names": (
-            "plural relay",
-            "singular relay",
-            "shared syntax relay",
-            "format readout",
-            "dead receiver",
-            "SAE error receiver",
-        ),
-        "ground_truth_node_ids": (0, 1),
-        "ground_truth_edges": ((1, 0), (2, 1)),
-        "same_size_random_node_ids": (3, 5),
-        "same_size_random_edges": ((3, 3), (5, 5)),
-        "node_threshold": 0.10,
-        "edge_threshold": 0.10,
-    }
+def exact_edge_patch_scores(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric) -> t.Tensor:
+    """Exact effect of patching each source -> receiver edge. `metric` maps the receivers to a number."""
+    receivers = clean_src @ edges
+    base = metric(receivers)
+    scores = t.zeros_like(edges)
+    for i in range(edges.shape[0]):
+        for j in range(edges.shape[1]):
+            patched = receivers.clone()
+            patched[j] -= edges[i, j] * (clean_src[i] - corrupt_src[i])
+            scores[i, j] = base - metric(patched)
+    return scores
 
 
 if MAIN:
-    fixture = planted_sparse_feature_circuit_fixture()
-    print("Feature names:")
-    for i, name in enumerate(fixture["feature_names"]):
-        print(f"  F{i}: {name}")
-    print("\nGround-truth receiver nodes:", fixture["ground_truth_node_ids"])
-    print("Ground-truth source->receiver edges:", fixture["ground_truth_edges"])
+    tests.test_exact_edge_patch_scores(exact_edge_patch_scores)
 
 # %%
 
-def planted_receiver_activations(source_features: t.Tensor, edge_weights: t.Tensor) -> t.Tensor:
-    source = _require_finite_tensor("source_features", source_features.float())
-    edges = _require_finite_tensor("edge_weights", edge_weights.float())
-    if edges.ndim != 2:
-        raise ValueError("edge_weights must have shape [source_features, receiver_features].")
-    if source.shape[-1] != edges.shape[0]:
-        raise ValueError("source feature dimension must match edge_weights.")
-    return source @ edges
-
-
-def planted_circuit_metric(receiver_features: t.Tensor, readout_weights: t.Tensor) -> float:
-    receiver = _require_finite_tensor("receiver_features", receiver_features.float())
-    readout = _require_finite_tensor("readout_weights", readout_weights.float())
-    if receiver.shape[-1] != readout.numel():
-        raise ValueError("receiver_features and readout_weights must align.")
-    return float((receiver * readout).sum(dim=-1).mean().item())
-
-# %%
-
-def toy_sae_encode(
-    activations: t.Tensor,
-    encoder_weight: t.Tensor,
-    encoder_bias: t.Tensor,
-) -> t.Tensor:
-    acts = _require_finite_tensor("activations", activations.float())
-    weight = _require_finite_tensor("encoder_weight", encoder_weight.float())
-    bias = _require_finite_tensor("encoder_bias", encoder_bias.float())
-    if weight.ndim != 2:
-        raise ValueError("encoder_weight must have shape [features, activation].")
-    if bias.shape != (weight.shape[0],):
-        raise ValueError("encoder_bias must have shape [features].")
-    if acts.shape[-1] != weight.shape[1]:
-        raise ValueError("activation dimension must match encoder_weight.")
-    return t.relu(acts @ weight.T + bias)
-
-
-def toy_sae_decode(
-    feature_acts: t.Tensor,
-    decoder_weight: t.Tensor,
-    decoder_bias: t.Tensor,
-) -> t.Tensor:
-    features = _require_finite_tensor("feature_acts", feature_acts.float())
-    weight = _require_finite_tensor("decoder_weight", decoder_weight.float())
-    bias = _require_finite_tensor("decoder_bias", decoder_bias.float())
-    if weight.ndim != 2:
-        raise ValueError("decoder_weight must have shape [activation, features].")
-    if bias.shape != (weight.shape[0],):
-        raise ValueError("decoder_bias must have shape [activation].")
-    if features.shape[-1] != weight.shape[1]:
-        raise ValueError("feature dimension must match decoder_weight.")
-    return features @ weight.T + bias
-
-
-def sae_reconstruction_report(
-    activations: t.Tensor,
-    feature_acts: t.Tensor,
-    reconstructions: t.Tensor,
-    *,
-    active_threshold: float = 1e-6,
-    max_relative_l2_error: float = 1e-6,
-) -> SAEReconstructionReport:
-    active_threshold = _require_finite_nonnegative("active_threshold", active_threshold)
-    max_relative_l2_error = _require_finite_nonnegative("max_relative_l2_error", max_relative_l2_error)
-    acts = _require_finite_tensor("activations", activations.float())
-    features = _require_finite_tensor("feature_acts", feature_acts.float())
-    recon = _require_finite_tensor("reconstructions", reconstructions.float())
-    if acts.shape != recon.shape:
-        raise ValueError("activations and reconstructions must have matching shapes.")
-    if acts.ndim == 1:
-        acts_2d = acts.unsqueeze(0)
-        features_2d = features.unsqueeze(0)
-        recon_2d = recon.unsqueeze(0)
-    elif acts.ndim == 2:
-        acts_2d = acts
-        features_2d = features
-        recon_2d = recon
-    else:
-        raise ValueError("activations must be rank-1 or rank-2.")
-    if features_2d.ndim != 2 or features_2d.shape[0] != acts_2d.shape[0]:
-        raise ValueError("feature_acts must be rank-2 with the same batch size.")
-    error = recon_2d - acts_2d
-    mse = error.pow(2).mean().item()
-    relative_l2_error = (error.norm(dim=-1) / acts_2d.norm(dim=-1).clamp_min(1e-12)).mean().item()
-    zero_baseline_mse = acts_2d.pow(2).mean().clamp_min(1e-12).item()
-    active = features_2d.abs().gt(active_threshold)
-    l0_mean = active.sum(dim=-1).float().mean().item()
-    density = active.float().mean().item()
-    dead_feature_fraction = active.any(dim=0).logical_not().float().mean().item()
-    loss_recovered = 1.0 - mse / zero_baseline_mse
-    return SAEReconstructionReport(
-        feature_shape=tuple(int(x) for x in features.shape),
-        reconstructed_shape=tuple(int(x) for x in recon.shape),
-        l0_mean=l0_mean,
-        density=density,
-        dead_feature_fraction=dead_feature_fraction,
-        reconstruction_mse=mse,
-        relative_l2_error=relative_l2_error,
-        loss_recovered=loss_recovered,
-        passes_reconstruction=relative_l2_error <= max_relative_l2_error,
-    )
+def edge_scores_ig(clean_src: t.Tensor, corrupt_src: t.Tensor, edges: t.Tensor, metric, steps: int = 1) -> t.Tensor:
+    """Gradient estimate of every edge's effect, averaged over `steps` points from corrupt to clean."""
+    r_clean, r_corrupt = clean_src @ edges, corrupt_src @ edges
+    grad_sum = t.zeros_like(r_clean)
+    for k in range(1, steps + 1):
+        point = (r_corrupt + k / steps * (r_clean - r_corrupt)).requires_grad_(True)
+        metric(point).backward()
+        grad_sum += point.grad
+    grad = grad_sum / steps
+    return (clean_src - corrupt_src)[:, None] * edges * grad[None, :]
 
 
 if MAIN:
-    tests.test_toy_sae_encode_decode_metrics_on_planted_fixture(
-        toy_sae_encode,
-        toy_sae_decode,
-        sae_reconstruction_report,
+    tests.test_edge_scores_ig(edge_scores_ig)
+
+# %%
+
+KAPPA = 3.0
+if MAIN:
+
+    def toy_readout(receivers, scale=KAPPA):
+        return utils.toy_metric(receivers, scale)
+
+    exact = exact_edge_patch_scores(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout)
+    eap = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1)
+    ig = edge_scores_ig(utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, toy_readout, steps=1000)
+    planted = {"0 -> 0": (0, 0), "1 -> 1": (1, 1), "4 -> 0": (4, 0)}
+    table = pd.DataFrame(
+        {
+            name: {"exact": exact[ij].item(), "EAP": eap[ij].item(), "IG (1000 steps)": ig[ij].item()}
+            for name, ij in planted.items()
+        }
+    ).T
+    display(table.round(4))
+    print(f"largest error over all 24 edges: EAP {(eap - exact).abs().max():.4f}, IG {(ig - exact).abs().max():.2e}")
+
+    fig, ax = plt.subplots(figsize=(5.5, 5), constrained_layout=True)
+    ax.plot([-1, 1], [-1, 1], color="gray", lw=1, label="exact")
+    ax.scatter(exact.flatten(), eap.flatten(), s=60, color="#c8553d", label="EAP (1 step)")
+    ax.scatter(exact.flatten(), ig.flatten(), s=22, color="#2a6f97", label="IG (1000 steps)")
+    ax.set(xlabel="exact patching effect", ylabel="estimate", title="Edge effects on the planted circuit")
+    ax.legend(frameon=False)
+    plt.show()
+
+# %%
+
+if MAIN:
+    model = utils.load_gpt2(device)
+    saes = utils.load_saes(device)
+    clean_tokens, corrupt_tokens, are_id, is_id = utils.agreement_prompts(model, "prep", n=300)
+    clean_tokens, corrupt_tokens = clean_tokens.to(device), corrupt_tokens.to(device)
+    N_DISCOVER = 150
+    discover = slice(0, N_DISCOVER)
+    heldout = slice(N_DISCOVER, None)
+
+    def metric_fn(logits):
+        return utils.agreement_metric(logits, are_id, is_id)
+
+    with t.no_grad():
+        m_clean = metric_fn(model(clean_tokens))
+        m_corrupt = metric_fn(model(corrupt_tokens))
+    print(model.to_string(clean_tokens[0]), "|", model.to_string(corrupt_tokens[0]))
+    print(
+        f"{len(clean_tokens)} prompt pairs: {N_DISCOVER} to find the graph, {len(clean_tokens) - N_DISCOVER} held out"
+    )
+    print(
+        f"metric: clean {m_clean.mean():.2f}, corrupt {m_corrupt.mean():.2f}; plural beats singular on "
+        f"{(m_clean > 0).float().mean():.0%} of clean prompts; singular beats plural on "
+        f"{(m_corrupt < 0).float().mean():.0%} of corrupt ones"
     )
 
 # %%
 
-def exact_feature_node_patching_report(
-    feature_contributions: t.Tensor,
-    feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    *,
-    min_recovered_fraction: float = 0.75,
-) -> FeatureNodePatchingReport:
-    min_recovered_fraction = _require_finite_nonnegative("min_recovered_fraction", min_recovered_fraction)
-    contributions = _require_finite_tensor("feature_contributions", feature_contributions.flatten().float())
-    ids = _validate_index_tensor(
-        _index_tensor(feature_ids, device=contributions.device),
-        name="feature",
-        upper_bound=contributions.numel(),
-    )
-    full_logit_diff = contributions.sum().item()
-    graph_logit_diff = contributions[ids].sum().item()
-    recovered_fraction = _fraction(graph_logit_diff, full_logit_diff)
-    return FeatureNodePatchingReport(
-        selected_feature_ids=tuple(int(index) for index in ids.tolist()),
-        full_logit_diff=full_logit_diff,
-        graph_logit_diff=graph_logit_diff,
-        recovered_fraction=recovered_fraction,
-        passes_recovery=recovered_fraction >= min_recovered_fraction,
-    )
-
-
-def exact_planted_node_patch_scores(
-    clean_receiver_features: t.Tensor,
-    corrupt_receiver_features: t.Tensor,
-    readout_weights: t.Tensor,
-) -> t.Tensor:
-    clean = _require_finite_tensor("clean_receiver_features", clean_receiver_features.float())
-    corrupt = _require_finite_tensor("corrupt_receiver_features", corrupt_receiver_features.float())
-    readout = _require_finite_tensor("readout_weights", readout_weights.float())
-    if clean.shape != corrupt.shape:
-        raise ValueError("clean and corrupt receiver features must match.")
-    if clean.shape[-1] != readout.numel():
-        raise ValueError("receiver features and readout weights must align.")
-    return (clean - corrupt) * readout
-
-
-def patch_planted_nodes(
-    corrupt_receiver_features: t.Tensor,
-    clean_receiver_features: t.Tensor,
-    readout_weights: t.Tensor,
-    node_ids: t.Tensor | list[int] | tuple[int, ...],
-) -> float:
-    clean = _require_finite_tensor("clean_receiver_features", clean_receiver_features.float())
-    corrupt = _require_finite_tensor("corrupt_receiver_features", corrupt_receiver_features.float())
-    if clean.shape != corrupt.shape:
-        raise ValueError("clean and corrupt receiver features must match.")
-    ids = _validate_index_tensor(
-        _index_tensor(node_ids, device=corrupt.device),
-        name="receiver node",
-        upper_bound=corrupt.numel(),
-    )
-    patched = corrupt.clone()
-    patched[ids] = clean[ids]
-    return planted_circuit_metric(patched, readout_weights)
+def sae_nodes_with_error(sae, resid: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
+    """Split `resid` (batch, seq, d_model) into SAE features (batch, seq, d_sae) and an error node like `resid`."""
+    features = sae.encode(resid)
+    error = resid - sae.decode(features)
+    return features, error
 
 
 if MAIN:
-    tests.test_exact_feature_node_patching_report_recovers_selected_features(
-        exact_feature_node_patching_report,
-    )
-    tests.test_exact_planted_node_patch_scores_identify_known_nodes(
-        exact_planted_node_patch_scores,
-        patch_planted_nodes,
-    )
+    tests.test_sae_nodes_with_error(sae_nodes_with_error)
 
 # %%
-
-def exact_feature_edge_patching_report(
-    edge_scores: t.Tensor,
-    selected_edges: list[tuple[int, int]] | tuple[tuple[int, int], ...],
-    *,
-    min_recovered_fraction: float = 0.75,
-) -> FeatureEdgePatchingReport:
-    min_recovered_fraction = _require_finite_nonnegative("min_recovered_fraction", min_recovered_fraction)
-    if edge_scores.ndim != 2:
-        raise ValueError("edge_scores must have shape (sources, features).")
-    edge_scores = _require_finite_tensor("edge_scores", edge_scores.float())
-    if not selected_edges:
-        raise ValueError("at least one edge is required.")
-    edge_magnitudes = edge_scores.abs()
-    selected_score = 0.0
-    normalized_edges = []
-    for source_id, feature_id in selected_edges:
-        if not 0 <= source_id < edge_scores.shape[0]:
-            raise ValueError("source id is out of range.")
-        if not 0 <= feature_id < edge_scores.shape[1]:
-            raise ValueError("feature id is out of range.")
-        selected_score += edge_magnitudes[source_id, feature_id].item()
-        normalized_edges.append((int(source_id), int(feature_id)))
-    if len(set(normalized_edges)) != len(normalized_edges):
-        raise ValueError("selected edges must be unique.")
-    full_score = edge_magnitudes.sum().item()
-    recovered_fraction = _fraction(selected_score, full_score)
-    return FeatureEdgePatchingReport(
-        selected_edges=tuple(normalized_edges),
-        full_edge_score=full_score,
-        graph_edge_score=selected_score,
-        recovered_fraction=recovered_fraction,
-        passes_recovery=recovered_fraction >= min_recovered_fraction,
-    )
-
-
-def exact_planted_edge_patch_scores(
-    clean_source_features: t.Tensor,
-    corrupt_source_features: t.Tensor,
-    edge_weights: t.Tensor,
-    readout_weights: t.Tensor,
-) -> t.Tensor:
-    clean = _require_finite_tensor("clean_source_features", clean_source_features.float())
-    corrupt = _require_finite_tensor("corrupt_source_features", corrupt_source_features.float())
-    edges = _require_finite_tensor("edge_weights", edge_weights.float())
-    readout = _require_finite_tensor("readout_weights", readout_weights.float())
-    if clean.shape != corrupt.shape:
-        raise ValueError("clean and corrupt source features must match.")
-    if edges.ndim != 2 or edges.shape[0] != clean.numel():
-        raise ValueError("edge_weights must have one row per source feature.")
-    if edges.shape[1] != readout.numel():
-        raise ValueError("edge_weights columns must align with readout_weights.")
-    return (clean - corrupt).unsqueeze(-1) * edges * readout.unsqueeze(0)
-
-
-def patch_planted_edges(
-    corrupt_source_features: t.Tensor,
-    clean_source_features: t.Tensor,
-    edge_weights: t.Tensor,
-    readout_weights: t.Tensor,
-    selected_edges: list[tuple[int, int]] | tuple[tuple[int, int], ...],
-) -> float:
-    clean = _require_finite_tensor("clean_source_features", clean_source_features.float())
-    corrupt = _require_finite_tensor("corrupt_source_features", corrupt_source_features.float())
-    edges = _require_finite_tensor("edge_weights", edge_weights.float())
-    if not selected_edges:
-        raise ValueError("at least one edge is required.")
-    if clean.shape != corrupt.shape or edges.shape[0] != clean.numel():
-        raise ValueError("source features and edge rows must align.")
-    normalized_edges = []
-    edge_contribs = corrupt.unsqueeze(-1) * edges
-    for source_id, receiver_id in selected_edges:
-        if not 0 <= source_id < edges.shape[0]:
-            raise ValueError("source id is out of range.")
-        if not 0 <= receiver_id < edges.shape[1]:
-            raise ValueError("receiver id is out of range.")
-        edge_contribs[source_id, receiver_id] = clean[source_id] * edges[source_id, receiver_id]
-        normalized_edges.append((int(source_id), int(receiver_id)))
-    if len(set(normalized_edges)) != len(normalized_edges):
-        raise ValueError("selected edges must be unique.")
-    receiver = edge_contribs.sum(dim=0)
-    return planted_circuit_metric(receiver, readout_weights)
-
 
 if MAIN:
-    tests.test_exact_feature_edge_patching_report_recovers_selected_edges(
-        exact_feature_edge_patching_report,
-    )
-    tests.test_exact_planted_edge_patch_scores_identify_known_edges(
-        exact_planted_edge_patch_scores,
-        patch_planted_edges,
-    )
-
-# %%
-
-def eap_ig_comparison_report(
-    exact_scores: t.Tensor,
-    eap_scores: t.Tensor,
-    eap_ig_scores: t.Tensor,
-    *,
-    max_eap_ig_error: float = 0.05,
-) -> EAPIGComparisonReport:
-    max_eap_ig_error = _require_finite_nonnegative("max_eap_ig_error", max_eap_ig_error)
-    if exact_scores.shape != eap_scores.shape or exact_scores.shape != eap_ig_scores.shape:
-        raise ValueError("exact, EAP, and EAP-IG scores must have matching shapes.")
-    exact = _require_finite_tensor("exact_scores", exact_scores.float())
-    eap = _require_finite_tensor("eap_scores", eap_scores.float())
-    eap_ig = _require_finite_tensor("eap_ig_scores", eap_ig_scores.float())
-    eap_error = (exact - eap).abs().mean().item()
-    eap_ig_error = (exact - eap_ig).abs().mean().item()
-    return EAPIGComparisonReport(
-        exact_error=0.0,
-        eap_error=eap_error,
-        eap_ig_error=eap_ig_error,
-        eap_passes=eap_error <= max_eap_ig_error,
-        eap_ig_improves=eap_ig_error < eap_error and eap_ig_error <= max_eap_ig_error,
-    )
-
-
-def nonlinear_eap_ig_edge_attribution_report(
-    clean_source_features: t.Tensor,
-    corrupt_source_features: t.Tensor,
-    edge_weights: t.Tensor,
-    readout_weights: t.Tensor,
-    *,
-    steps: int = 256,
-) -> dict[str, object]:
-    if steps <= 1:
-        raise ValueError("steps must be greater than 1.")
-    edge_delta = exact_planted_edge_patch_scores(
-        clean_source_features,
-        corrupt_source_features,
-        edge_weights,
-        readout_weights,
-    )
-    clean_receiver = planted_receiver_activations(clean_source_features, edge_weights)
-    corrupt_receiver = planted_receiver_activations(corrupt_source_features, edge_weights)
-    clean_linear = t.tensor(planted_circuit_metric(clean_receiver, readout_weights))
-    corrupt_linear = t.tensor(planted_circuit_metric(corrupt_receiver, readout_weights))
-    total_linear_delta = edge_delta.sum()
-    if total_linear_delta.abs().item() < 1e-12:
-        raise ValueError("total linear edge effect must be nonzero.")
-    exact_total = t.tanh(clean_linear) - t.tanh(corrupt_linear)
-    exact_path_scores = edge_delta * (exact_total / total_linear_delta)
-    corrupt_grad = 1.0 - t.tanh(corrupt_linear).pow(2)
-    eap_scores = edge_delta * corrupt_grad
-    alphas = (t.arange(steps, dtype=edge_delta.dtype, device=edge_delta.device) + 0.5) / steps
-    path_values = corrupt_linear + alphas * total_linear_delta
-    path_grads = 1.0 - t.tanh(path_values).pow(2)
-    eap_ig_scores = edge_delta * path_grads.mean()
-    eap_error = (exact_path_scores - eap_scores).abs().mean().item()
-    eap_ig_error = (exact_path_scores - eap_ig_scores).abs().mean().item()
-    return {
-        "exact_total_effect": float(exact_total.item()),
-        "linear_total_effect": float(total_linear_delta.item()),
-        "exact_path_scores": exact_path_scores,
-        "eap_scores": eap_scores,
-        "eap_ig_scores": eap_ig_scores,
-        "eap_error": eap_error,
-        "eap_ig_error": eap_ig_error,
-        "eap_ig_improves": eap_ig_error < eap_error,
-        "eap_total": float(eap_scores.sum().item()),
-        "eap_ig_total": float(eap_ig_scores.sum().item()),
-    }
-
-
-if MAIN:
-    tests.test_eap_ig_comparison_report_improves_over_plain_eap(eap_ig_comparison_report)
-    tests.test_nonlinear_eap_ig_beats_plain_attribution_patching(
-        nonlinear_eap_ig_edge_attribution_report,
-    )
-
-# %%
-
-def threshold_feature_graph_report(
-    feature_contributions: t.Tensor,
-    *,
-    threshold: float,
-    min_recovered_fraction: float = 0.8,
-) -> FeatureGraphThresholdReport:
-    threshold = _require_finite_nonnegative("threshold", threshold)
-    min_recovered_fraction = _require_finite_nonnegative("min_recovered_fraction", min_recovered_fraction)
-    contributions = _require_finite_tensor("feature_contributions", feature_contributions.flatten().float())
-    selected = contributions.abs().ge(threshold).nonzero(as_tuple=False).flatten()
-    if selected.numel() == 0:
-        raise ValueError("threshold selected no features.")
-    node_report = exact_feature_node_patching_report(
-        contributions,
-        selected,
-        min_recovered_fraction=min_recovered_fraction,
-    )
-    return FeatureGraphThresholdReport(
-        selected_feature_ids=node_report.selected_feature_ids,
-        threshold=threshold,
-        full_logit_diff=node_report.full_logit_diff,
-        graph_logit_diff=node_report.graph_logit_diff,
-        recovered_fraction=node_report.recovered_fraction,
-        passes_threshold=node_report.passes_recovery,
-    )
-
-
-def threshold_sparse_feature_graph(
-    node_scores: t.Tensor,
-    edge_scores: t.Tensor,
-    *,
-    node_threshold: float,
-    edge_threshold: float,
-    min_node_recovery: float = 0.9,
-    min_edge_recovery: float = 0.9,
-) -> dict[str, object]:
-    node_threshold = _require_finite_nonnegative("node_threshold", node_threshold)
-    edge_threshold = _require_finite_nonnegative("edge_threshold", edge_threshold)
-    nodes = _require_finite_tensor("node_scores", node_scores.flatten().float())
-    edges = _require_finite_tensor("edge_scores", edge_scores.float())
-    if edges.ndim != 2:
-        raise ValueError("edge_scores must have shape [source, receiver].")
-    selected_nodes = nodes.abs().ge(node_threshold).nonzero(as_tuple=False).flatten()
-    selected_edge_tensor = edges.abs().ge(edge_threshold).nonzero(as_tuple=False)
-    if selected_nodes.numel() == 0:
-        raise ValueError("node threshold selected no features.")
-    if selected_edge_tensor.numel() == 0:
-        raise ValueError("edge threshold selected no edges.")
-    selected_edges = tuple((int(src), int(dst)) for src, dst in selected_edge_tensor.tolist())
-    node_report = exact_feature_node_patching_report(
-        nodes,
-        selected_nodes,
-        min_recovered_fraction=min_node_recovery,
-    )
-    edge_report = exact_feature_edge_patching_report(
-        edges,
-        selected_edges,
-        min_recovered_fraction=min_edge_recovery,
-    )
-    return {
-        "selected_node_ids": node_report.selected_feature_ids,
-        "selected_edges": selected_edges,
-        "node_recovered_fraction": node_report.recovered_fraction,
-        "edge_recovered_fraction": edge_report.recovered_fraction,
-        "passes_threshold": node_report.passes_recovery and edge_report.passes_recovery,
-    }
-
-
-if MAIN:
-    tests.test_threshold_feature_graph_report_keeps_large_features(threshold_feature_graph_report)
-    tests.test_threshold_graph_metrics_and_random_controls(threshold_sparse_feature_graph, None)
-
-# %%
-
-def random_feature_graph_control_report(
-    feature_contributions: t.Tensor,
-    target_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    random_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    *,
-    min_margin: float = 0.2,
-) -> RandomFeatureGraphControlReport:
-    min_margin = _require_finite_nonnegative("min_margin", min_margin)
-    contributions = _require_finite_tensor("feature_contributions", feature_contributions.flatten().float())
-    target_ids = _validate_index_tensor(
-        _index_tensor(target_feature_ids, device=contributions.device),
-        name="target feature",
-        upper_bound=contributions.numel(),
-    )
-    random_ids = _validate_index_tensor(
-        _index_tensor(random_feature_ids, device=contributions.device),
-        name="random feature",
-        upper_bound=contributions.numel(),
-    )
-    if target_ids.numel() != random_ids.numel():
-        raise ValueError("target and random graphs must have the same number of features.")
-    if set(target_ids.tolist()) & set(random_ids.tolist()):
-        raise ValueError("random graph control must not overlap target features.")
-    target = exact_feature_node_patching_report(contributions, target_ids)
-    random = exact_feature_node_patching_report(contributions, random_ids)
-    margin = target.recovered_fraction - random.recovered_fraction
-    return RandomFeatureGraphControlReport(
-        target_graph_logit_diff=target.graph_logit_diff,
-        random_graph_logit_diff=random.graph_logit_diff,
-        target_recovered_fraction=target.recovered_fraction,
-        random_recovered_fraction=random.recovered_fraction,
-        margin=margin,
-        random_graph_fails=margin >= min_margin,
-    )
-
-
-def faithfulness_minimality_completeness_report(
-    feature_contributions: t.Tensor,
-    selected_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    random_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    *,
-    min_faithfulness: float = 0.9,
-    min_random_margin: float = 0.5,
-) -> dict[str, object]:
-    contributions = _require_finite_tensor("feature_contributions", feature_contributions.flatten().float())
-    selected = _validate_index_tensor(
-        _index_tensor(selected_feature_ids, device=contributions.device),
-        name="selected feature",
-        upper_bound=contributions.numel(),
-    )
-    random_ids = _validate_index_tensor(
-        _index_tensor(random_feature_ids, device=contributions.device),
-        name="random feature",
-        upper_bound=contributions.numel(),
-    )
-    if selected.numel() != random_ids.numel():
-        raise ValueError("selected and random graphs must have the same size.")
-    if set(selected.tolist()) & set(random_ids.tolist()):
-        raise ValueError("random graph must be disjoint from selected features.")
-    full_score = contributions.sum().item()
-    selected_score = contributions[selected].sum().item()
-    random_score = contributions[random_ids].sum().item()
-    if abs(full_score) < 1e-12:
-        raise ValueError("full feature contribution must be nonzero.")
-    faithfulness = selected_score / full_score
-    completeness = 1.0 - abs(full_score - selected_score) / abs(full_score)
-    minimality = (contributions[selected].abs().min() / abs(full_score)).item()
-    random_fraction = random_score / full_score
-    random_margin = faithfulness - random_fraction
-    return {
-        "selected_feature_ids": tuple(int(x) for x in selected.tolist()),
-        "random_feature_ids": tuple(int(x) for x in random_ids.tolist()),
-        "full_score": full_score,
-        "selected_score": selected_score,
-        "faithfulness": faithfulness,
-        "minimality": minimality,
-        "completeness": completeness,
-        "random_fraction": random_fraction,
-        "random_margin": random_margin,
-        "passes": faithfulness >= min_faithfulness and random_margin >= min_random_margin,
-    }
-
-
-def threshold_sweep_rows(
-    feature_contributions: t.Tensor,
-    thresholds: list[float] | tuple[float, ...] = (0.0, 0.02, 0.10, 0.50, 1.00),
-) -> list[dict[str, float]]:
-    contributions = _require_finite_tensor("feature_contributions", feature_contributions.flatten().float())
+    clean_resid = utils.resid_cache(model, clean_tokens)
+    corrupt_resid = utils.resid_cache(model, corrupt_tokens)
     rows = []
-    full_score = contributions.sum().item()
-    if abs(full_score) < 1e-12:
-        raise ValueError("full feature contribution must be nonzero.")
-    for threshold in thresholds:
-        threshold = _require_finite_nonnegative("threshold", threshold)
-        selected = contributions.abs().ge(threshold).nonzero(as_tuple=False).flatten()
-        if selected.numel() == 0:
-            selected_score = 0.0
-            minimality = 0.0
-        else:
-            selected_score = contributions[selected].sum().item()
-            minimality = (contributions[selected].abs().min() / abs(full_score)).item()
+    for layer in (0, 4, 8, 11):
+        f, e = sae_nodes_with_error(saes[layer], clean_resid[layer][:, 2:])
+        x = clean_resid[layer][:, 2:]
         rows.append(
             {
-                "threshold": float(threshold),
-                "num_features": float(selected.numel()),
-                "faithfulness": float(selected_score / full_score),
-                "minimality": float(minimality),
-                "completeness": float(1.0 - abs(full_score - selected_score) / abs(full_score)),
+                "layer": layer,
+                "features active per token (L0)": (f > 0).float().sum(-1).mean().item(),
+                "||error|| / ||residual||": (e.norm(dim=-1) / x.norm(dim=-1)).mean().item(),
+                "max |decode + error - residual|": (saes[layer].decode(f) + e - x).abs().max().item(),
             }
         )
-    return rows
-
-
-if MAIN:
-    tests.test_random_feature_graph_control_report_rejects_random_graph(random_feature_graph_control_report)
-    tests.test_threshold_graph_metrics_and_random_controls(None, faithfulness_minimality_completeness_report)
+    display(pd.DataFrame(rows).set_index("layer").round(4))
 
 # %%
 
-def _binary_accuracy(logits: t.Tensor, labels: t.Tensor) -> float:
-    predictions = t.where(logits >= 0, t.ones_like(labels), -t.ones_like(labels))
-    return predictions.eq(labels).float().mean().item()
-
-
-def toy_shift_sparse_feature_editing_fixture(device: str | t.device = "cpu") -> dict[str, t.Tensor]:
-    device = t.device(device)
-    labels = t.tensor([1.0, 1.0, -1.0, -1.0], device=device)
-    distractor = t.tensor([1.0, -1.0, 1.0, -1.0], device=device)
-    train_features = t.stack([labels, labels, distractor, t.zeros_like(labels)], dim=1)
-    ood_features = t.stack([labels, -labels, distractor, t.zeros_like(labels)], dim=1)
-    return {
-        "train_features": train_features,
-        "train_labels": labels,
-        "ood_features": ood_features,
-        "ood_labels": labels,
-        "classifier_weights": t.tensor([0.7, 1.0, 0.05, 0.0], device=device),
-    }
-
-
-def shift_style_sparse_feature_editing_report(
-    train_features: t.Tensor,
-    train_labels: t.Tensor,
-    ood_features: t.Tensor,
-    ood_labels: t.Tensor,
-    classifier_weights: t.Tensor,
-    *,
-    target_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    spurious_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    random_feature_ids: t.Tensor | list[int] | tuple[int, ...],
-    suppression: float = 0.0,
-    max_target_accuracy_drop: float = 0.05,
-    min_ood_improvement: float = 0.5,
-    min_random_edit_gap: float = 0.5,
-) -> SparseFeatureEditingReport:
-    suppression = float(suppression)
-    if not math.isfinite(suppression) or suppression < 0 or suppression > 1:
-        raise ValueError("suppression must be between 0 and 1.")
-    max_target_accuracy_drop = _require_finite_nonnegative("max_target_accuracy_drop", max_target_accuracy_drop)
-    min_ood_improvement = _require_finite_nonnegative("min_ood_improvement", min_ood_improvement)
-    min_random_edit_gap = _require_finite_nonnegative("min_random_edit_gap", min_random_edit_gap)
-    train = _require_finite_tensor("train_features", train_features.float())
-    ood = _require_finite_tensor("ood_features", ood_features.float())
-    labels_train = _require_finite_tensor("train_labels", train_labels.flatten().float())
-    labels_ood = _require_finite_tensor("ood_labels", ood_labels.flatten().float())
-    weights = _require_finite_tensor("classifier_weights", classifier_weights.flatten().float())
-    if train.ndim != 2 or ood.ndim != 2:
-        raise ValueError("train_features and ood_features must have shape [batch, features].")
-    if train.shape[1] != weights.numel() or ood.shape[1] != weights.numel():
-        raise ValueError("feature tensors must share classifier_weights feature dimension.")
-    if train.shape[0] != labels_train.numel() or ood.shape[0] != labels_ood.numel():
-        raise ValueError("labels must have one entry per feature row.")
-    if not set(labels_train.tolist() + labels_ood.tolist()).issubset({-1.0, 1.0}):
-        raise ValueError("labels must be encoded as -1 or +1.")
-    target_ids = _validate_index_tensor(_index_tensor(target_feature_ids, device=weights.device), name="target feature", upper_bound=weights.numel())
-    spurious_ids = _validate_index_tensor(_index_tensor(spurious_feature_ids, device=weights.device), name="spurious feature", upper_bound=weights.numel())
-    random_ids = _validate_index_tensor(_index_tensor(random_feature_ids, device=weights.device), name="random feature", upper_bound=weights.numel())
-    if spurious_ids.numel() != random_ids.numel():
-        raise ValueError("random edit control must edit the same number of features.")
-    if set(spurious_ids.tolist()) & set(random_ids.tolist()):
-        raise ValueError("random edit control must not edit the spurious features.")
-    if set(target_ids.tolist()) & set(spurious_ids.tolist()):
-        raise ValueError("target and spurious features must be distinct.")
-
-    baseline_train_accuracy = _binary_accuracy(train @ weights, labels_train)
-    baseline_ood_accuracy = _binary_accuracy(ood @ weights, labels_ood)
-    edited_weights = weights.clone()
-    edited_weights[spurious_ids] *= suppression
-    random_weights = weights.clone()
-    random_weights[random_ids] *= suppression
-    edited_train_accuracy = _binary_accuracy(train @ edited_weights, labels_train)
-    edited_ood_accuracy = _binary_accuracy(ood @ edited_weights, labels_ood)
-    random_edit_ood_accuracy = _binary_accuracy(ood @ random_weights, labels_ood)
-
-    spurious_reliance_before = weights[spurious_ids].abs().sum().item()
-    spurious_reliance_after = edited_weights[spurious_ids].abs().sum().item()
-    target_reliance_after = edited_weights[target_ids].abs().sum().item()
-    ood_improvement = edited_ood_accuracy - baseline_ood_accuracy
-    random_edit_improvement = random_edit_ood_accuracy - baseline_ood_accuracy
-    target_accuracy_drop = baseline_train_accuracy - edited_train_accuracy
-    spurious_reliance_decreases = spurious_reliance_after < spurious_reliance_before
-    target_task_preserved = target_accuracy_drop <= max_target_accuracy_drop
-    ood_generalization_improves = ood_improvement >= min_ood_improvement
-    random_edit_control_fails = edited_ood_accuracy - random_edit_ood_accuracy >= min_random_edit_gap
-    return SparseFeatureEditingReport(
-        target_feature_ids=tuple(int(index) for index in target_ids.tolist()),
-        spurious_feature_ids=tuple(int(index) for index in spurious_ids.tolist()),
-        random_feature_ids=tuple(int(index) for index in random_ids.tolist()),
-        baseline_train_accuracy=baseline_train_accuracy,
-        baseline_ood_accuracy=baseline_ood_accuracy,
-        edited_train_accuracy=edited_train_accuracy,
-        edited_ood_accuracy=edited_ood_accuracy,
-        random_edit_ood_accuracy=random_edit_ood_accuracy,
-        black_box_baseline_ood_accuracy=baseline_ood_accuracy,
-        spurious_reliance_before=spurious_reliance_before,
-        spurious_reliance_after=spurious_reliance_after,
-        target_reliance_after=target_reliance_after,
-        ood_improvement=ood_improvement,
-        random_edit_improvement=random_edit_improvement,
-        target_accuracy_drop=target_accuracy_drop,
-        spurious_reliance_decreases=spurious_reliance_decreases,
-        target_task_preserved=target_task_preserved,
-        ood_generalization_improves=ood_generalization_improves,
-        random_edit_control_fails=random_edit_control_fails,
-        editing_passes=spurious_reliance_decreases and target_task_preserved and ood_generalization_improves and random_edit_control_fails,
-    )
+def layer_node_scores(sae, clean_resid: t.Tensor, corrupt_resid: t.Tensor, grad: t.Tensor):
+    """Attribution score of every feature (seq, d_sae) and error node (seq,) at one layer."""
+    f_clean, e_clean = sae_nodes_with_error(sae, clean_resid)
+    f_corrupt, e_corrupt = sae_nodes_with_error(sae, corrupt_resid)
+    feature_scores = ((f_clean - f_corrupt) * (grad @ sae.W_dec.T)).mean(0)
+    error_scores = ((e_clean - e_corrupt) * grad).sum(-1).mean(0)
+    return feature_scores, error_scores
 
 
 if MAIN:
-    tests.test_shift_style_sparse_feature_editing_report_removes_spurious_feature(
-        shift_style_sparse_feature_editing_report,
-    )
+    tests.test_layer_node_scores(layer_node_scores)
 
 # %%
 
-def run_planted_sparse_feature_signature() -> dict[str, object]:
-    fixture = planted_sparse_feature_circuit_fixture()
-    clean = fixture["clean_activation"]
-    corrupt = fixture["corrupt_activation"]
-    clean_features = toy_sae_encode(clean, fixture["encoder_weight"], fixture["encoder_bias"])
-    corrupt_features = toy_sae_encode(corrupt, fixture["encoder_weight"], fixture["encoder_bias"])
-    feature_batch = t.stack([clean_features, corrupt_features])
-    recon_batch = toy_sae_decode(feature_batch, fixture["decoder_weight"], fixture["decoder_bias"])
-    sae_report = sae_reconstruction_report(t.stack([clean, corrupt]), feature_batch, recon_batch)
-    clean_receiver = planted_receiver_activations(clean_features, fixture["edge_weights"])
-    corrupt_receiver = planted_receiver_activations(corrupt_features, fixture["edge_weights"])
-    node_scores = exact_planted_node_patch_scores(clean_receiver, corrupt_receiver, fixture["readout_weights"])
-    edge_scores = exact_planted_edge_patch_scores(clean_features, corrupt_features, fixture["edge_weights"], fixture["readout_weights"])
-    graph = threshold_sparse_feature_graph(
-        node_scores,
-        edge_scores,
-        node_threshold=fixture["node_threshold"],
-        edge_threshold=fixture["edge_threshold"],
-        min_node_recovery=0.95,
-        min_edge_recovery=0.95,
-    )
-    circuit_metrics = faithfulness_minimality_completeness_report(
-        node_scores,
-        graph["selected_node_ids"],
-        fixture["same_size_random_node_ids"],
-        min_faithfulness=0.95,
-        min_random_margin=0.9,
-    )
-    eap_ig = nonlinear_eap_ig_edge_attribution_report(
-        clean_features,
-        corrupt_features,
-        fixture["edge_weights"],
-        fixture["readout_weights"],
-        steps=256,
-    )
-    random_control = random_feature_graph_control_report(
-        node_scores,
-        target_feature_ids=graph["selected_node_ids"],
-        random_feature_ids=fixture["same_size_random_node_ids"],
-        min_margin=0.9,
-    )
-    return {
-        "sae": sae_report.__dict__,
-        "clean_metric": planted_circuit_metric(clean_receiver, fixture["readout_weights"]),
-        "corrupt_metric": planted_circuit_metric(corrupt_receiver, fixture["readout_weights"]),
-        "node_scores": node_scores.tolist(),
-        "edge_scores": edge_scores.tolist(),
-        "graph": graph,
-        "circuit_metrics": circuit_metrics,
-        "threshold_rows": threshold_sweep_rows(node_scores),
-        "random_control": random_control.__dict__,
-        "eap_ig": {key: value.tolist() if isinstance(value, t.Tensor) else value for key, value in eap_ig.items()},
-        "accepted": sae_report.passes_reconstruction and graph["passes_threshold"] and circuit_metrics["passes"] and random_control.random_graph_fails and eap_ig["eap_ig_improves"],
-        "claim_scope": "GT-0 exact planted sparse-feature graph; released artifacts are separate evidence.",
-    }
+def ig_node_scores(model, saes, clean_tokens, corrupt_tokens, metric_fn, steps: int = 10):
+    """Integrated-gradient scores for every node: (list over layers of (seq, d_sae), error scores (layers, seq))."""
+    grads = None
+    for k in range(steps):
+        step_grads = utils.resid_gradients_at(model, clean_tokens, corrupt_tokens, (k + 0.5) / steps, metric_fn)
+        grads = step_grads if grads is None else {layer: grads[layer] + step_grads[layer] for layer in grads}
+    clean = utils.resid_cache(model, clean_tokens)
+    corrupt = utils.resid_cache(model, corrupt_tokens)
+    feature_scores, error_scores = [], []
+    for layer, sae in enumerate(saes):
+        f_scores, e_scores = layer_node_scores(sae, clean[layer], corrupt[layer], grads[layer] / steps)
+        feature_scores.append(f_scores)
+        error_scores.append(e_scores)
+    return feature_scores, t.stack(error_scores)
 
 
 if MAIN:
-    tests.test_planted_sparse_feature_signature_result_is_visual_ready(
-        run_planted_sparse_feature_signature,
+    feature_scores, error_scores = ig_node_scores(
+        model, saes, clean_tokens[discover], corrupt_tokens[discover], metric_fn
     )
+    total_effect = (m_clean[discover] - m_corrupt[discover]).mean().item()
+    layer_table = pd.DataFrame(
+        {
+            "features": [s.sum().item() for s in feature_scores],
+            "error nodes": error_scores.sum(1).tolist(),
+        }
+    )
+    layer_table["total"] = layer_table["features"] + layer_table["error nodes"]
+    layer_table["error share"] = layer_table["error nodes"] / layer_table["total"]
+    print(f"total effect m_clean - m_corrupt = {total_effect:.2f}")
+    display(layer_table.round(3))
 
-# %%
-
-def plot_sparse_feature_graph(signature: dict[str, object], output_path: Path) -> Path:
-    fixture = planted_sparse_feature_circuit_fixture()
-    edge_scores = t.tensor(signature["edge_scores"])
-    selected_edges = set(signature["graph"]["selected_edges"])
-    source_y = list(reversed(range(len(fixture["feature_names"]))))
-    receiver_y = list(reversed(range(len(fixture["receiver_names"]))))
-    fig, ax = plt.subplots(figsize=(9, 5.8))
-    ax.set_title("Exact planted sparse-feature circuit")
-    for i, name in enumerate(fixture["feature_names"]):
-        ax.scatter(0, source_y[i], s=360, color="#eef2ff", edgecolor="#334155", zorder=3)
-        ax.text(-0.04, source_y[i], f"F{i}\n{name}", ha="right", va="center", fontsize=8)
-    for j, name in enumerate(fixture["receiver_names"]):
-        color = "#dcfce7" if j in signature["graph"]["selected_node_ids"] else "#f8fafc"
-        ax.scatter(1, receiver_y[j], s=360, color=color, edgecolor="#334155", zorder=3)
-        ax.text(1.04, receiver_y[j], f"R{j}\n{name}", ha="left", va="center", fontsize=8)
-    max_score = max(float(edge_scores.abs().max().item()), 1e-6)
-    for src in range(edge_scores.shape[0]):
-        for dst in range(edge_scores.shape[1]):
-            score = float(edge_scores[src, dst].item())
-            if abs(score) <= 1e-9:
-                continue
-            is_selected = (src, dst) in selected_edges
-            color = "#16a34a" if is_selected else "#94a3b8"
-            width = 1.0 + 5.0 * abs(score) / max_score
-            alpha = 0.95 if is_selected else 0.45
-            ax.plot([0.05, 0.95], [source_y[src], receiver_y[dst]], color=color, linewidth=width, alpha=alpha, zorder=1)
-            ax.text(0.5, (source_y[src] + receiver_y[dst]) / 2, f"{score:.3f}", fontsize=8, color=color, ha="center", va="center", bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.75, "pad": 1.5})
-    ax.text(0, max(source_y) + 0.7, "Source SAE features", ha="center", fontsize=10, weight="bold")
-    ax.text(1, max(receiver_y) + 0.7, "Receiver SAE features", ha="center", fontsize=10, weight="bold")
-    ax.set_xlim(-0.35, 1.35)
-    ax.set_ylim(-0.8, len(source_y) - 0.15)
-    ax.axis("off")
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=180, bbox_inches="tight")
-    plt.close(fig)
-    return output_path
-
-
-def plot_sparse_feature_metric_curves(signature: dict[str, object], output_path: Path) -> Path:
-    rows = signature["threshold_rows"]
-    thresholds = [row["threshold"] for row in rows]
-    faithfulness = [row["faithfulness"] for row in rows]
-    completeness = [row["completeness"] for row in rows]
-    minimality = [row["minimality"] for row in rows]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8))
-    axes[0].plot(thresholds, faithfulness, marker="o", label="faithfulness")
-    axes[0].plot(thresholds, completeness, marker="s", label="completeness")
-    axes[0].plot(thresholds, minimality, marker="^", label="minimality")
-    axes[0].set_xlabel("node threshold")
-    axes[0].set_ylim(0, 1.05)
-    axes[0].set_title("Threshold curves")
-    axes[0].legend(fontsize=8)
-    rc = signature["random_control"]
-    random_bars = axes[1].bar(["planted", "same-size\nrandom"], [rc["target_recovered_fraction"], rc["random_recovered_fraction"]], color=["#16a34a", "#94a3b8"])
-    axes[1].set_ylim(0, 1.05)
-    axes[1].set_title("Random control")
-    axes[1].set_ylabel("recovered fraction")
-    for bar in random_bars:
-        height = bar.get_height()
-        axes[1].text(bar.get_x() + bar.get_width() / 2, height + 0.025, f"{height:.3f}", ha="center", va="bottom", fontsize=9)
-    eap = signature["eap_ig"]
-    eap_bars = axes[2].bar(["plain EAP", "EAP-IG"], [eap["eap_error"], eap["eap_ig_error"]], color=["#f97316", "#2563eb"])
-    axes[2].set_title("Nonlinear attribution error")
-    axes[2].set_ylabel("mean absolute error")
-    axes[2].set_ylim(0, max(eap["eap_error"], eap["eap_ig_error"]) * 1.25)
-    for bar, value in zip(eap_bars, [eap["eap_error"], eap["eap_ig_error"]]):
-        y = max(value, axes[2].get_ylim()[1] * 0.035)
-        axes[2].text(bar.get_x() + bar.get_width() / 2, y, f"{value:.2e}", ha="center", va="bottom", fontsize=9)
-    for ax in axes:
-        ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=180, bbox_inches="tight")
-    plt.close(fig)
-    return output_path
-
-
-if MAIN:
-    signature_result = run_planted_sparse_feature_signature()
-    assert signature_result["accepted"]
-    graph_path = plot_sparse_feature_graph(signature_result, assets_dir / "sparse_feature_circuits_planted_graph.png")
-    curves_path = plot_sparse_feature_metric_curves(signature_result, assets_dir / "sparse_feature_circuits_metric_curves.png")
-    print(json.dumps({
-        "claim_scope": signature_result["claim_scope"],
-        "selected_nodes": signature_result["graph"]["selected_node_ids"],
-        "selected_edges": signature_result["graph"]["selected_edges"],
-        "faithfulness": signature_result["circuit_metrics"]["faithfulness"],
-        "random_fraction": signature_result["random_control"]["random_recovered_fraction"],
-        "eap_error": signature_result["eap_ig"]["eap_error"],
-        "eap_ig_error": signature_result["eap_ig"]["eap_ig_error"],
-    }, indent=2))
-    display(Image(filename=str(graph_path)))
-    display(Image(filename=str(curves_path)))
+    fig, ax = plt.subplots(figsize=(8, 3.8), constrained_layout=True)
+    ax.bar(layer_table.index, layer_table["features"], color="#2a6f97", label="feature nodes")
+    ax.bar(
+        layer_table.index,
+        layer_table["error nodes"],
+        bottom=layer_table["features"],
+        color="#c8553d",
+        label="error nodes",
+    )
+    ax.axhline(total_effect, color="gray", ls="--", lw=1, label="total effect")
+    ax.set(
+        xlabel="layer",
+        ylabel="attributed effect on the metric",
+        xticks=range(12),
+        title="Who carries the effect at each layer",
+    )
+    ax.legend(frameon=False)
+    plt.show()
 
 # %%
 
 if MAIN:
-    node_threshold = 0.10
-    edge_threshold = 0.10
-    fixture = planted_sparse_feature_circuit_fixture()
-    clean_features = toy_sae_encode(fixture["clean_activation"], fixture["encoder_weight"], fixture["encoder_bias"])
-    corrupt_features = toy_sae_encode(fixture["corrupt_activation"], fixture["encoder_weight"], fixture["encoder_bias"])
-    clean_receiver = planted_receiver_activations(clean_features, fixture["edge_weights"])
-    corrupt_receiver = planted_receiver_activations(corrupt_features, fixture["edge_weights"])
-    node_scores = exact_planted_node_patch_scores(clean_receiver, corrupt_receiver, fixture["readout_weights"])
-    edge_scores = exact_planted_edge_patch_scores(clean_features, corrupt_features, fixture["edge_weights"], fixture["readout_weights"])
+    check_prompts = slice(0, 60)
+    flat_scores = t.cat([s.flatten() for s in feature_scores])
+    top_flat = flat_scores.abs().topk(25).indices
+    active_flat = (flat_scores.abs() > 1e-3).nonzero().squeeze(1)
+    generator = t.Generator().manual_seed(0)
+    random_flat = active_flat[t.randperm(len(active_flat), generator=generator)[:25]]
+    seq_len, d_sae = feature_scores[0].shape
 
-    try:
-        graph = threshold_sparse_feature_graph(
-            node_scores,
-            edge_scores,
-            node_threshold=node_threshold,
-            edge_threshold=edge_threshold,
-            min_node_recovery=0.95,
-            min_edge_recovery=0.95,
+    def flat_to_node(index: int) -> tuple[int, int, int]:
+        layer, rest = divmod(index, seq_len * d_sae)
+        position, feature = divmod(rest, d_sae)
+        return layer, position, feature
+
+    nodes_checked = [flat_to_node(i) for i in t.cat([top_flat, random_flat]).tolist()]
+    exact_effects = utils.exact_node_effects(
+        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], nodes_checked, metric_fn
+    )
+    check_scores, _ = ig_node_scores(
+        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=10
+    )
+    estimates = t.stack([check_scores[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
+    pearson = np.corrcoef(estimates.numpy(), exact_effects.cpu().numpy())[0, 1]
+    print(f"Pearson correlation of IG score with exact patching over {len(nodes_checked)} nodes: {pearson:.3f}")
+
+    fig, ax = plt.subplots(figsize=(5.2, 5), constrained_layout=True)
+    ax.scatter(exact_effects.cpu()[:25], estimates[:25], color="#2a6f97", label="top 25 by score")
+    ax.scatter(exact_effects.cpu()[25:], estimates[25:], color="#c8553d", label="25 random active nodes")
+    ax.axline((0, 0), slope=1, color="gray", lw=1)
+    ax.set(xlabel="exact patching effect", ylabel="IG score", title="Node scores against exact patching")
+    ax.legend(frameon=False)
+    plt.show()
+
+# %%
+
+def threshold_feature_graph(feature_scores: list[t.Tensor], error_scores: t.Tensor, tau: float):
+    """Boolean node masks for |score| >= tau: (list of (seq, d_sae) masks, (layers, seq) error mask)."""
+    return [s.abs() >= tau for s in feature_scores], error_scores.abs() >= tau
+
+
+if MAIN:
+    tests.test_threshold_feature_graph(threshold_feature_graph)
+
+# %%
+
+TAU = 0.01
+if MAIN:
+    rows = []
+    for tau in (TAU / 4, TAU / 2, TAU, 2 * TAU, 4 * TAU):
+        masks, err_mask = threshold_feature_graph(feature_scores, error_scores, tau)
+        rows.append({"tau": tau, "feature nodes": sum(int(m.sum()) for m in masks), "error nodes": int(err_mask.sum())})
+    display(pd.DataFrame(rows).set_index("tau"))
+    graph_masks, graph_err_mask = threshold_feature_graph(feature_scores, error_scores, TAU)
+    n_graph = sum(int(m.sum()) for m in graph_masks)
+    per_layer = [int(m.sum()) for m in graph_masks]
+    print(
+        f"graph at tau = {TAU}: {n_graph} feature nodes, {int(graph_err_mask.sum())} error nodes; per layer {per_layer}"
+    )
+
+# %%
+
+def skip_edge_scores(
+    delta_up: t.Tensor, W_dec_up: t.Tensor, W_enc_down: t.Tensor, gate: t.Tensor, grad_down: t.Tensor
+) -> t.Tensor:
+    """Skip-path effect of every source feature on every target feature, averaged over the batch."""
+    weights = W_dec_up @ W_enc_down
+    per_prompt = delta_up[:, :, None] * weights[None] * (gate * grad_down)[:, None, :]
+    return per_prompt.mean(0)
+
+
+if MAIN:
+    tests.test_skip_edge_scores(skip_edge_scores)
+
+# %%
+
+if MAIN:
+    EDGE_LAYER, EDGE_POSITION = 7, 2  # the subject token, from layer 7's features into layer 8's
+    edge_grads = None
+    for k in range(10):
+        step = utils.resid_gradients_at(
+            model, clean_tokens[discover], corrupt_tokens[discover], (k + 0.5) / 10, metric_fn
         )
-        metrics = faithfulness_minimality_completeness_report(
-            node_scores,
-            graph["selected_node_ids"],
-            fixture["same_size_random_node_ids"],
-            min_faithfulness=0.95,
-            min_random_margin=0.9,
-        )
-        print(graph)
-        print(metrics)
-    except ValueError as exc:
-        print(f"Graph rejected: {exc}")
-
-# %%
-
-if MAIN:
-    scale = 3.0
-    fixture = planted_sparse_feature_circuit_fixture()
-    clean_features = toy_sae_encode(fixture["clean_activation"], fixture["encoder_weight"], fixture["encoder_bias"])
-    corrupt_features = toy_sae_encode(fixture["corrupt_activation"], fixture["encoder_weight"], fixture["encoder_bias"])
-    anomaly = nonlinear_eap_ig_edge_attribution_report(
-        clean_features,
-        corrupt_features,
-        fixture["edge_weights"],
-        fixture["readout_weights"] * scale,
-        steps=256,
+        edge_grads = step if edge_grads is None else {layer: edge_grads[layer] + step[layer] for layer in step}
+    grad_down_resid = edge_grads[EDGE_LAYER + 1][:, EDGE_POSITION] / 10
+    sources = feature_scores[EDGE_LAYER][EDGE_POSITION].abs().topk(30).indices
+    targets = feature_scores[EDGE_LAYER + 1][EDGE_POSITION].abs().topk(10).indices
+    sae_up, sae_down = saes[EDGE_LAYER], saes[EDGE_LAYER + 1]
+    f_up_clean = sae_up.encode(clean_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
+    f_up_corrupt = sae_up.encode(corrupt_resid[EDGE_LAYER][discover][:, EDGE_POSITION])
+    f_down_clean = sae_down.encode(clean_resid[EDGE_LAYER + 1][discover][:, EDGE_POSITION])
+    edges = skip_edge_scores(
+        (f_up_clean - f_up_corrupt)[:, sources],
+        sae_up.W_dec[sources],
+        sae_down.W_enc[:, targets],
+        (f_down_clean[:, targets] > 0).float(),
+        grad_down_resid @ sae_down.W_dec[targets].T,
     )
-    print({
-        "scale": scale,
-        "exact_total_effect": anomaly["exact_total_effect"],
-        "plain_eap_total": anomaly["eap_total"],
-        "eap_ig_total": anomaly["eap_ig_total"],
-        "plain_eap_error": anomaly["eap_error"],
-        "eap_ig_error": anomaly["eap_ig_error"],
-    })
+    node_scores = feature_scores[EDGE_LAYER + 1][EDGE_POSITION][targets]
+    table = pd.DataFrame(
+        {
+            "target feature": targets.tolist(),
+            "node score": node_scores.tolist(),
+            "skip edges from the 30 top sources": edges.sum(0).tolist(),
+            "strongest source": sources[edges.abs().argmax(0)].tolist(),
+            "its edge": edges.gather(0, edges.abs().argmax(0)[None])[0].tolist(),
+        }
+    )
+    display(table.round(3))
 
 # %%
 
-def run_smoke_test(cpu: bool = True) -> dict:
-    _ = cpu
-    old_contributions = t.tensor([0.7, 0.2, 0.05, 0.05])
-    old_edge_scores = t.tensor([[0.05, 0.8], [0.05, 0.1]])
-    old_exact = t.tensor([0.7, 0.2, 0.05, 0.05])
-    old_eap = t.tensor([0.5, 0.35, 0.1, 0.05])
-    old_eap_ig = t.tensor([0.69, 0.21, 0.04, 0.06])
-    shift_fixture = toy_shift_sparse_feature_editing_fixture()
-    return {
-        "planted_signature": run_planted_sparse_feature_signature(),
-        "encode_decode": {
-            "matches_input": sae_reconstruction_report(
-                t.stack([
-                    planted_sparse_feature_circuit_fixture()["clean_activation"],
-                    planted_sparse_feature_circuit_fixture()["corrupt_activation"],
-                ]),
-                t.stack([
-                    toy_sae_encode(
-                        planted_sparse_feature_circuit_fixture()["clean_activation"],
-                        planted_sparse_feature_circuit_fixture()["encoder_weight"],
-                        planted_sparse_feature_circuit_fixture()["encoder_bias"],
-                    ),
-                    toy_sae_encode(
-                        planted_sparse_feature_circuit_fixture()["corrupt_activation"],
-                        planted_sparse_feature_circuit_fixture()["encoder_weight"],
-                        planted_sparse_feature_circuit_fixture()["encoder_bias"],
-                    ),
-                ]),
-                t.stack([
-                    planted_sparse_feature_circuit_fixture()["clean_activation"],
-                    planted_sparse_feature_circuit_fixture()["corrupt_activation"],
-                ]),
-            ).passes_reconstruction,
-        },
-        "exact_node_patching": exact_feature_node_patching_report(old_contributions, [0, 1], min_recovered_fraction=0.8).__dict__,
-        "exact_edge_patching": exact_feature_edge_patching_report(old_edge_scores, [(0, 1)], min_recovered_fraction=0.75).__dict__,
-        "eap_ig": eap_ig_comparison_report(old_exact, old_eap, old_eap_ig, max_eap_ig_error=0.02).__dict__,
-        "threshold_graph": threshold_feature_graph_report(old_contributions, threshold=0.2, min_recovered_fraction=0.8).__dict__,
-        "random_graph_control": random_feature_graph_control_report(old_contributions, [0, 1], [2, 3], min_margin=0.5).__dict__,
-        "shift_editing": shift_style_sparse_feature_editing_report(
-            shift_fixture["train_features"],
-            shift_fixture["train_labels"],
-            shift_fixture["ood_features"],
-            shift_fixture["ood_labels"],
-            shift_fixture["classifier_weights"],
-            target_feature_ids=[0],
-            spurious_feature_ids=[1],
-            random_feature_ids=[2],
-            suppression=0.0,
-            max_target_accuracy_drop=0.05,
-            min_ood_improvement=0.5,
-            min_random_edit_gap=0.5,
-        ).__dict__,
-        "claim_scope": "CPU learner contract only; parent CUDA pass owns released artifacts.",
-    }
+def restrict_to_graph(sae, resid, keep_features, keep_error, corrupt_features, corrupt_error):
+    """The layer's residual with every node outside the graph replaced by its corrupt-run value."""
+    features, error = sae_nodes_with_error(sae, resid)
+    features = t.where(keep_features, features, corrupt_features)
+    error = t.where(keep_error[..., None], error, corrupt_error)
+    return sae.decode(features) + error
 
 
 if MAIN:
-    smoke = run_smoke_test(cpu=True)
-    assert smoke["planted_signature"]["accepted"]
-    tests.test_notebook_contract(lambda cpu=True: smoke)
+    tests.test_restrict_to_graph(restrict_to_graph)
 
 # %%
 
-def run_gpu_test(max_vram_gb: float = 24.0) -> dict:
-    from importlib import import_module
+class GraphRunner:
+    """Runs GPT-2 on one set of prompts with only a graph's nodes free; everything else is pinned to the corrupt run."""
 
-    backend = import_module("chapter8_automated_circuits.exercises.part5_sparse_feature_circuits.solutions")
-    return backend.run_gpu_test(max_vram_gb=max_vram_gb)
+    def __init__(self, model, saes, clean_tokens, corrupt_tokens, metric_fn):
+        self.model, self.saes, self.tokens, self.metric_fn = model, saes, clean_tokens, metric_fn
+        corrupt = utils.resid_cache(model, corrupt_tokens)
+        self.corrupt_nodes = [sae_nodes_with_error(sae, corrupt[layer]) for layer, sae in enumerate(saes)]
+        clean = utils.resid_cache(model, clean_tokens)
+        self.moved = [
+            ((f_c - f_k).abs().mean(0) > 0)
+            for (f_c, _), (f_k, _) in zip(
+                [sae_nodes_with_error(s, clean[i]) for i, s in enumerate(saes)], self.corrupt_nodes
+            )
+        ]
+        with t.no_grad():
+            self.m_full = metric_fn(model(clean_tokens)).mean().item()
+        self.m_empty = self.run(
+            [m.new_zeros(m.shape, dtype=t.bool) for m in self.moved],
+            t.zeros(len(saes), clean_tokens.shape[1], dtype=t.bool, device=clean_tokens.device),
+        )
+
+    @t.inference_mode()
+    def run(self, masks, error_mask) -> float:
+        def hook(resid, hook):
+            layer = hook.layer()
+            f_k, e_k = self.corrupt_nodes[layer]
+            return restrict_to_graph(self.saes[layer], resid, masks[layer], error_mask[layer], f_k, e_k)
+
+        hooks = [(f"blocks.{layer}.hook_resid_pre", hook) for layer in range(len(self.saes))]
+        return self.metric_fn(self.model.run_with_hooks(self.tokens, fwd_hooks=hooks)).mean().item()
+
+    def faithfulness(self, masks, error_mask) -> float:
+        return (self.run(masks, error_mask) - self.m_empty) / (self.m_full - self.m_empty)
+
+# %%
+
+def random_graph_like(masks: list[t.Tensor], pool: list[t.Tensor], generator: t.Generator) -> list[t.Tensor]:
+    """A random graph with as many feature nodes as `masks`, drawn from the nodes in `pool`."""
+    total = sum(int(m.sum()) for m in masks)
+    flat_pool = t.cat([p.flatten() for p in pool])
+    candidates = flat_pool.nonzero().squeeze(1)
+    chosen = candidates[t.randperm(len(candidates), generator=generator)[:total]]
+    flat = t.zeros_like(flat_pool)
+    flat[chosen] = True
+    return [piece.reshape(m.shape) for piece, m in zip(flat.split([m.numel() for m in masks]), masks)]
 
 
-def run_full_experiment(max_vram_gb: float = 24.0) -> dict:
-    from importlib import import_module
+if MAIN:
+    tests.test_random_graph_like(random_graph_like)
 
-    backend = import_module("chapter8_automated_circuits.exercises.part5_sparse_feature_circuits.solutions")
-    return backend.run_full_experiment(max_vram_gb=max_vram_gb)
+# %%
+
+if MAIN:
+    runner = GraphRunner(model, saes, clean_tokens[heldout], corrupt_tokens[heldout], metric_fn)
+    all_err = t.ones(12, clean_tokens.shape[1], dtype=t.bool, device=device)
+    no_err = ~all_err
+    flat_abs = t.cat([s.abs().flatten() for s in feature_scores])
+    ranked = flat_abs.sort(descending=True).values
+    pool = [m.to(device) for m in runner.moved]
+    print(f"{sum(int(p.sum()) for p in pool)} feature nodes differ between the clean and corrupt runs")
+    sizes = [10, 30, 100, 300, 1000, 3000, 10000]
+
+    def top_k_graph(k: int):
+        tau = ranked[k - 1].item()
+        return [(s.abs() >= tau).to(device) for s in feature_scores]
+
+    random_generator = t.Generator().manual_seed(0)
+    top_alone, top_with_err, random_runs = [], [], []
+    for k in sizes:
+        graph = top_k_graph(k)
+        top_alone.append(runner.faithfulness(graph, no_err))
+        top_with_err.append(runner.faithfulness(graph, all_err))
+        random_runs.append(
+            [runner.faithfulness(random_graph_like(graph, pool, random_generator), all_err) for _ in range(20)]
+        )
+    error_only = runner.faithfulness([p.new_zeros(p.shape) for p in pool], all_err)
+    random_runs = np.array(random_runs)
+    print(f"error nodes only: faithfulness {error_only:.2f}")
+    display(
+        pd.DataFrame(
+            {
+                "top-k features": top_alone,
+                "top-k + error nodes": top_with_err,
+                "random mean": random_runs.mean(1),
+                "random max": random_runs.max(1),
+            },
+            index=pd.Index(sizes, name="k feature nodes"),
+        ).round(3)
+    )
+
+    fig, ax = plt.subplots(figsize=(8, 4.5), constrained_layout=True)
+    ax.fill_between(
+        sizes,
+        random_runs.min(1),
+        random_runs.max(1),
+        color="#999999",
+        alpha=0.35,
+        label="20 random graphs + error nodes (min to max)",
+    )
+    ax.plot(sizes, random_runs.mean(1), color="#666666", lw=1)
+    ax.plot(sizes, top_with_err, "o-", color="#2a6f97", label="top-k features + error nodes")
+    ax.plot(sizes, top_alone, "s--", color="#d18f00", label="top-k features alone")
+    ax.axhline(error_only, color="#c8553d", ls=":", label="error nodes only")
+    ax.axhline(1.0, color="black", lw=0.5)
+    ax.set(
+        xscale="log",
+        xlabel="feature nodes in the graph",
+        ylabel="faithfulness on held-out prompts",
+        ylim=(-0.2, 1.2),
+        title="Faithfulness against graph size",
+    )
+    ax.legend(frameon=False, loc="lower right", fontsize=8)
+    plt.show()
+
+# %%
+
+if MAIN:
+    master_runner_faithfulness = runner.faithfulness([m.to(device) for m in graph_masks], all_err)
+    graph_random = [
+        runner.faithfulness(random_graph_like([m.to(device) for m in graph_masks], pool, random_generator), all_err)
+        for _ in range(20)
+    ]
+    print(
+        f"the graph at tau = {TAU} ({n_graph} feature nodes + all error nodes): "
+        f"faithfulness {master_runner_faithfulness:.2f} "
+        f"on held-out prompts; 20 random graphs of that size: mean {np.mean(graph_random):.2f}, "
+        f"max {np.max(graph_random):.2f}"
+    )
+
+# %%
+
+def train_probe(x: t.Tensor, y: t.Tensor, steps: int = 300) -> tuple[t.Tensor, t.Tensor]:
+    """Logistic-regression probe on raw activations: returns (w (d,), b scalar) with logit = x @ w + b."""
+    mean, std = x.mean(0), x.std(0) + 1e-6
+    z = (x - mean) / std
+    w = t.zeros(x.shape[1], device=x.device, requires_grad=True)
+    b = t.zeros((), device=x.device, requires_grad=True)
+    optimizer = t.optim.Adam([w, b], lr=0.05)
+    for _ in range(steps):
+        optimizer.zero_grad()
+        loss = t.nn.functional.binary_cross_entropy_with_logits(z @ w + b, y.float()) + 1e-3 * (w**2).sum()
+        loss.backward()
+        optimizer.step()
+    w_raw = (w / std).detach()
+    return w_raw, (b - w_raw @ mean).detach()
+
+
+if MAIN:
+    tests.test_train_probe(train_probe)
+
+# %%
+
+if MAIN:
+    SHIFT_LAYER = 8
+    train_texts, train_prof, train_gender = utils.bios_slice("train", max_per_group=1000)
+    test_texts, test_prof, test_gender = utils.bios_slice("test", max_per_group=250)
+    biased = ((train_prof == 1) & (train_gender == 0)) | ((train_prof == 0) & (train_gender == 1))
+    biased_texts = [text for text, keep in zip(train_texts, biased.tolist()) if keep]
+    sae_shift = saes[SHIFT_LAYER]
+    x_train, f_train = utils.pooled_bios_activations(model, sae_shift, biased_texts, SHIFT_LAYER)
+    x_test, f_test = utils.pooled_bios_activations(model, sae_shift, test_texts, SHIFT_LAYER)
+    y_train, g_train = train_prof[biased].to(device), train_gender[biased].to(device)
+    y_test, g_test = test_prof.to(device), test_gender.to(device)
+    print(
+        f"{len(biased_texts)} biased training bios (male professors, female nurses);",
+        f"{len(test_texts)} balanced test bios",
+    )
+
+# %%
+
+def ablate_and_retrain(x_train, y_train, f_train, W_dec, ablate_ids, x_test, y_test, f_test, g_test) -> dict:
+    """Ablate `ablate_ids`, retrain the probe on the biased set, and report test accuracy and worst-group accuracy."""
+    ids = list(ablate_ids)
+    if ids:
+        x_train = x_train - f_train[:, ids] @ W_dec[ids]
+        x_test = x_test - f_test[:, ids] @ W_dec[ids]
+    w, b = train_probe(x_train, y_train)
+    correct = ((x_test @ w + b) > 0).long() == y_test.long()
+    groups = [
+        correct[(y_test == label) & (g_test == gender)].float().mean().item() for label in (0, 1) for gender in (0, 1)
+    ]
+    return {"accuracy": correct.float().mean().item(), "worst_group_accuracy": min(groups), "groups": groups}
+
+
+if MAIN:
+    tests.test_ablate_and_retrain(ablate_and_retrain)
+
+# %%
+
+if MAIN:
+    W_dec_shift = sae_shift.W_dec.detach()
+
+    def shift_eval(ids):
+        return ablate_and_retrain(x_train, y_train, f_train, W_dec_shift, ids, x_test, y_test, f_test, g_test)
+
+    baseline = shift_eval([])
+    group_names = ["nurse, male", "nurse, female", "professor, male", "professor, female"]
+    display(pd.DataFrame({"accuracy": baseline["groups"]}, index=group_names).round(3).T)
+    print(f"baseline probe: accuracy {baseline['accuracy']:.3f}, worst group {baseline['worst_group_accuracy']:.3f}")
+
+# %%
+
+def probe_feature_attribution(w: t.Tensor, W_dec: t.Tensor, features: t.Tensor, labels: t.Tensor) -> t.Tensor:
+    """Per-feature class contrast: (w . W_dec_i) * (mean f_i on label 1 - mean f_i on label 0)."""
+    contrast = features[labels == 1].mean(0) - features[labels == 0].mean(0)
+    return (W_dec @ w) * contrast
+
+
+if MAIN:
+    tests.test_probe_feature_attribution(probe_feature_attribution)
+
+# %%
+
+if MAIN:
+    w_probe, b_probe = train_probe(x_train, y_train)
+    shift_scores = probe_feature_attribution(w_probe, W_dec_shift, f_train, y_train)
+    top_features = shift_scores.abs().topk(20).indices.tolist()
+    contexts = utils.feature_contexts(model, sae_shift, biased_texts, top_features, SHIFT_LAYER)
+    for rank, feature in enumerate(top_features):
+        info = contexts[feature]
+        examples = " | ".join(f"{piece.strip()!r}" for _, piece in info["examples"][:3])
+        print(
+            f"{rank:2d}  feature {feature:5d}  score {shift_scores[feature]:+.3f}  tokens {info['tokens']}  {examples}"
+        )
+
+# %%
+
+gender_features: list[int] = [600, 19874, 23063, 18206, 17209, 14175, 17268, 17713, 12146, 15543]
+
+# %%
+
+if MAIN:
+    chosen = shift_eval(gender_features)
+    unread = shift_eval(top_features)
+    random_results = []
+    generator = t.Generator().manual_seed(0)
+    for _ in range(10):
+        ids = t.randperm(sae_shift.cfg.d_sae, generator=generator)[:20].tolist()
+        random_results.append(shift_eval(ids)["worst_group_accuracy"])
+    bars = {
+        "no ablation": baseline["worst_group_accuracy"],
+        f"your {len(gender_features)} gender features": chosen["worst_group_accuracy"],
+        "20 random (mean)": float(np.mean(random_results)),
+        "top 20 unread": unread["worst_group_accuracy"],
+    }
+    accuracies = [baseline["accuracy"], chosen["accuracy"], np.nan, unread["accuracy"]]
+    display(
+        pd.DataFrame({"worst-group accuracy": list(bars.values()), "accuracy": accuracies}, index=list(bars)).round(3)
+    )
+    print(f"20 random features: worst group {min(random_results):.3f} to {max(random_results):.3f} over 10 draws")
+
+    fig, ax = plt.subplots(figsize=(7, 3.8), constrained_layout=True)
+    ax.bar(list(bars), list(bars.values()), color=["#999999", "#2a6f97", "#d18f00", "#c8553d"])
+    ax.scatter([2] * len(random_results), random_results, color="black", s=12, zorder=3, label="each random draw")
+    ax.set(ylim=(0, 1), ylabel="worst-group accuracy", title="SHIFT on Bias in Bios")
+    ax.tick_params(axis="x", labelsize=8)
+    ax.legend(frameon=False, loc="upper left", fontsize=8)
+    plt.show()
+
+# %%
+
+my_answers = {  # Q1-Q5: "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("c", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+EDGES_Q1 = [0.3, 0.7, 1.5, 3.0]
+EDGES_Q2 = [100, 250, 500, 1000]
+EDGES_Q3 = [0.4, 0.6, 0.8, 0.9]
+EDGES_Q4 = [0.5, 0.8, 0.9, 0.97]
+EDGES_Q5 = [0.5, 0.6, 0.7, 0.8]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    # Q1: a gentler readout.
+    exact_1 = exact_edge_patch_scores(
+        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0)
+    )
+    eap_1 = edge_scores_ig(
+        utils.TOY_CLEAN, utils.TOY_CORRUPT, utils.TOY_EDGES, lambda r: utils.toy_metric(r, 1.0), steps=1
+    )
+    q1 = (eap_1 - exact_1).abs().max().item()
+
+    # Q2: doubled threshold.
+    q2 = sum(int(m.sum()) for m in threshold_feature_graph(feature_scores, error_scores, 2 * TAU)[0])
+
+    # Q3: the same graph on relative-clause prompts.
+    rel_clean, rel_corrupt, _, _ = utils.agreement_prompts(model, "rel", n=150)
+    rel_runner = GraphRunner(model, saes, rel_clean.to(device), rel_corrupt.to(device), metric_fn)
+    q3 = rel_runner.faithfulness([m.to(device) for m in graph_masks], all_err)
+
+    # Q4: two integration steps, against exact patching over the same nodes.
+    scores_2, _ = ig_node_scores(
+        model, saes, clean_tokens[check_prompts], corrupt_tokens[check_prompts], metric_fn, steps=2
+    )
+    estimates_2 = t.stack([scores_2[layer][position, feature] for layer, position, feature in nodes_checked]).cpu()
+    q4 = np.corrcoef(estimates_2.numpy(), exact_effects.cpu().numpy())[0, 1]
+
+    # Q5: only the first five gender features.
+    q5 = shift_eval(gender_features[:5])["worst_group_accuracy"]
+
+    print(f"Q1: EAP error at kappa=1 {q1:.3f}   Q2: nodes at 2*tau {q2}   Q3: relative-clause faithfulness {q3:.3f}")
+    print(f"Q4: Pearson with 2 steps {q4:.3f}   Q5: worst-group accuracy with 5 features {q5:.3f}")
+    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
+    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+    assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
+    assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
+    print("The written key matches these runs.")
+
+    fig, ax = plt.subplots(figsize=(8, 3.5), constrained_layout=True)
+    names = ["Q1: EAP error", "Q3: faithfulness", "Q4: Pearson", "Q5: worst-group accuracy"]
+    values = [q1, q3, q4, q5]
+    ax.barh(names[::-1], values[::-1], color="#2a6f97")
+    ax.set(xlim=(0, 1), title="The quiz runs")
+    plt.show()
 
 # %%

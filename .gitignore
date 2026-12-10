@@ -128,6 +128,7 @@ arena_salvage_guidance_pack.zip
 infrastructure/chapters/chapter[5-9]_*/master_*.ipynb
 infrastructure/chapters/chapter1[0-8]_*/master_*.ipynb
 infrastructure/chapters/chapter0_fundamentals/master_0_6.ipynb
+infrastructure/chapters/chapter0_fundamentals/master_0_7.ipynb
 infrastructure/chapters/chapter1_transformer_interp/master_1_6.ipynb
 *.FAILED.ipynb
 

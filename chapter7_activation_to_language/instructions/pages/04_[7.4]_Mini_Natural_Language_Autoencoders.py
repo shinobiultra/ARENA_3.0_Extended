@@ -16,6 +16,7 @@ metadata = [
     {'title': 'A warm-started NLA', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Training through a discrete bottleneck', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
     {'title': 'What can text carry?', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter7_activation_to_language'

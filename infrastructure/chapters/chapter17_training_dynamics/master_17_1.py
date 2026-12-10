@@ -5,39 +5,22 @@
 r'''
 ```python
 [
-    {
-        "title": "Ground truth and Fourier mechanism",
-        "icon": "1-circle-fill",
-        "subtitle": "(35%)"
-    },
-    {
-        "title": "Save, reload and intervene",
-        "icon": "2-circle-fill",
-        "subtitle": "(45%)"
-    },
-    {
-        "title": "Play and challenge the claim",
-        "icon": "3-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": "(5%)"
-    }
+    {"title": "The Answer Key in Fourier Space", "icon": "1-circle-fill", "subtitle": "(15%)"},
+    {"title": "Train, Save, Reload", "icon": "2-circle-fill", "subtitle": "(30%)"},
+    {"title": "Dig Through the Checkpoints", "icon": "3-circle-fill", "subtitle": "(30%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(20%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# [17.1] Checkpoint Archaeology on Modular Addition
+# [17.1] Grokking and Checkpoint Archaeology on Modular Addition
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -47,7 +30,6 @@ r'''
 <img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-2.png" width="350">
 '''
 
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -56,41 +38,38 @@ r'''
 # Introduction
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Train a one-layer transformer to add two numbers modulo 113, but show it only 30% of the addition table. By step 200 it is right on 100% of the pairs it has seen. On the other 70% it starts at chance and is still below 20% thousands of steps later.
+Then, with nothing changed in the data or the optimiser, its held-out accuracy jumps to 100%: at step 4,800 for seed 0, 5,800 for seed 1 and 8,000 for seed 2. This is **grokking** (Power et al., 2022).
+
+This section asks an archaeological question about it. In 1.5.2 you took apart a model that had already finished grokking and found the Fourier circuit inside it. When did that circuit grow? If it appeared only at the jump, the flat test curve was hiding nothing.
+If it grew steadily under the flat curve, then the curve was the wrong thing to watch. We'll save a checkpoint every 100 steps, reload each one, and measure the circuit directly.
+
+**Make a prediction first:** will the Fourier circuit appear before the held-out accuracy moves, or after?
+
+In this section you will:
+
+- build the exact addition table and its Fourier signature, the answer key that everything later is measured against;
+- train the 1.5.2 model yourself on a 30% split, save its checkpoints, and watch it grok, with a frozen rule that says what counts;
+- measure the circuit's progress with the restricted and excluded loss, and find the step at which the key frequencies appear relative to the test curve;
+- check all of it against controls that should not grok: no weight decay, and shuffled labels.
+
+The model is the one from 1.5.2, trained here from scratch. It is small enough that a run takes about half a minute on a GPU, so by the end you will have trained a dozen of them.
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-By the end of this notebook, you will have shown that a tiny checkpointed model develops a measurable modular-addition mechanism during training, because a Fourier legality metric
-rises with task performance while random-label and random-mechanism controls fail.
+**Prerequisites:** [1.5.2] Grokking & Modular Arithmetic, [0.3] Optimization and [1.1] Transformers from Scratch.
 
-The point is not to stare at a loss curve and narrate a story. The point is to build a finite model organism where you can save checkpoints, reload them, measure a mathematically
-meaningful mechanism, and perform an intervention that makes the mechanism necessary.
-
-The model organism is deliberately small: a two-token MLP trained on the complete mod-13 addition table. That keeps the evidence exact enough for a notebook, while still giving you
-a real train/save/reload loop and a real Fourier mechanism metric inspired by the original ARENA modular arithmetic section.
-## Core Question
-
-When does a pattern in training curves count as the emergence of a specific mechanism rather than a transient threshold crossing or an artifact of the metric?
-
-**Common bug:** measuring the live in-memory model instead of the reloaded checkpoint, or reporting the first threshold crossing without requiring it to remain stable. This lesson
-reloads every checkpoint and compares legal Fourier modes against random-label and same-size random-mode controls.
+[1.5.2] shows the Fourier circuit this section looks for, and [0.3] explains why AdamW's weight decay matters here: it is the force that drives grokking.
 '''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Scope
-
-This lesson studies **finite-domain mechanism emergence**. Training and evaluation both use all 169 pairs of the
-complete mod-13 table, so there is no held-out split, no OOD arithmetic test and no delayed generalization
-measurement: grokking itself is not demonstrated here.
-'''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -99,55 +78,52 @@ measurement: grokking itself is not demonstrated here.
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Ground truth and Fourier mechanism
+### 1️⃣ The Answer Key in Fourier Space
+
+You'll write down the exact addition table and find where all of its structure lives in Fourier space: on a handful of modes. This is the yardstick for every learned model later.
 
 > ##### Learning Objectives
 >
-> - Enumerate the complete finite domain and derive its legal frequencies.
-> - Implement centered Fourier power and distinguish the rule from same-size random modes.
-> - Keep and ablate modes on exact logits before trusting learned checkpoints.
+> - Build the table (a + b) mod p, and the logits of a model that is perfectly confident in it
+> - Build the mask of Fourier modes that addition uses, and a same-size random mask that it doesn't
+> - Measure how much of a table's power sits inside a mask, and see why you must centre the logits first
 
-### 2️⃣ Save, reload and intervene
+### 2️⃣ Train, Save, Reload
 
-> ##### Learning Objectives
->
-> - Save real model states and compute every checkpoint metric after reload.
-> - Separate first threshold crossing, stable crossing and causal intervention.
-> - Compare target training with shuffled-label and random-Fourier controls.
-
-### 3️⃣ Play and challenge the claim
+You'll split the table, train the 1.5.2 model on 30% of it with a frozen protocol, save a checkpoint every 100 steps and reload them before measuring anything. You'll write the rule that says when a run has grokked, and train it on three seeds and two controls.
 
 > ##### Learning Objectives
 >
-> - Read the trajectory, intervention and control panels together.
-> - Change an actual scientific input and distinguish replication from transfer.
-> - Explain why a complete-domain classifier is not a grokking demonstration.
+> - Split the pairs so that the held-out pairs can't leak into training, whatever else runs in the same session
+> - Write a full-batch training loop that keeps a copy of the weights at every checkpoint
+> - Turn "it suddenly generalised" into a rule you can apply to a curve, and test it on curves where it must say no
+> - Compare a run that groks with runs that shouldn't: no weight decay, and shuffled labels
+
+### 3️⃣ Dig Through the Checkpoints
+
+You'll find the key frequencies in the final embedding, then measure how much of each checkpoint's behaviour lives in them: the restricted loss (only those frequencies) and the excluded loss (everything but them).
+
+> ##### Learning Objectives
+>
+> - Find a model's key frequencies from the Fourier norms of its token embedding
+> - Project logits onto a set of Fourier modes and remove them, and measure the loss each way
+> - Read the training curves and the progress measures together, and say when the circuit formed relative to the test curve
+> - Explain why the key frequencies must be chosen once, on the final checkpoint
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you. Each changes one thing in the run you made, and you predict the result before you see it.
+
+> ##### Learning Objectives
+>
+> - Predict how the data fraction, weight decay and modulus change the grokking step
+> - Name the result of this lesson that your prediction rests on
+> - Find the place where your picture of grokking breaks
 
 ### ☆ Bonus
 
-Use anomalies to refine the bounded claim and design a separate held-out study without treating its unrun outcomes as results.
+What this lesson doesn't show, a fixed softmax to try, a longer run to look for what happens after grokking, and further reading.
 '''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The finite-domain learning goals
-
-By the end, you should be able to:
-
-- construct the complete finite mod-13 addition domain and a noiseless ground-truth logit table;
-- identify the Fourier modes that exactly encode the addition rule;
-- distinguish a real mechanism score from a same-size random Fourier mask;
-- train a tiny checkpointed model and recompute every metric only after checkpoint reload;
-- compare early, mid, and late checkpoint interventions by keeping or ablating legal Fourier modes;
-- reject random-label and random-mechanism controls without weakening the claim into a vague training-curve story.
-
-<img src="../../instructions/assets/checkpoint_archaeology_validation_loop.svg" width="760">
-'''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -156,202 +132,139 @@ By the end, you should be able to:
 r'''
 ## Setup code
 
-The visible numerical methods and tiny fixtures run on CPU. Running the full notebook intentionally trains and saves two small models per study;  Try the exercises before opening their answers.
+The tests run on a CPU in seconds. Each training run is 12,000 full-batch steps of a model with 0.23 million parameters: about 28 seconds on an NVIDIA RTX 5090 Laptop GPU, and much slower on a CPU, where we recommend skipping the quiz runs.
+A full run of the notebook, quiz included, took 8 minutes 15 seconds on that GPU with a peak of 1.9 GiB of GPU memory. Nothing is downloaded. The checkpoints (about 100 MB per run) are written to your system's temporary folder.
 '''
 
-
 # ! CELL TYPE: code
-# ! FILTERS: [python]
+# ! FILTERS: [~]
 # ! TAGS: []
 
-from __future__ import annotations
+from IPython import get_ipython
 
-
-# ! CELL TYPE: code
-# ! FILTERS: [python]
-# ! TAGS: []
-
-MAIN = __name__ == "__main__"
-
+ipython = get_ipython()
+ipython.run_line_magic("load_ext", "autoreload")
+ipython.run_line_magic("autoreload", "2")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# FILTERS: ~python
-from __future__ import annotations
-# END FILTERS
-
-import json
+import math
 import sys
 import tempfile
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Iterable
 
 import matplotlib.pyplot as plt
+import numpy as np
 import torch as t
 import torch.nn.functional as F
-from IPython.display import Markdown, display
+from IPython.display import display
+from jaxtyping import Bool, Float, Int
+from torch import Tensor
+from tqdm.auto import tqdm
 
-GT_TIER = "GT-0"
-EXERCISE_ID = "17_1_checkpoint_archaeology_and_mechanism_emergence"
-DIFFICULTY = 4
-IMPORTANCE = 3
-EXPECTED_RUNTIME = "seconds for exact Fourier oracles; about 30 seconds for the CPU train/save/reload notebook contract; parent runner handles CUDA validation"
-REQUIRES_GPU = True
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+t.set_float32_matmul_precision("high")
 
+# Make sure exercises are in the path
 chapter = "chapter17_training_dynamics"
 section = "part1_checkpoint_archaeology"
-# FILTERS: ~python
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
-# END FILTERS
-# FILTERS: python
-root_dir = Path(__file__).resolve().parents[3]
-# END FILTERS
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
-assets_dir = root_dir / chapter / "instructions" / "assets"
-
-if str(root_dir) not in sys.path:
-    sys.path.append(str(root_dir))
 if str(exercises_dir) not in sys.path:
     sys.path.append(str(exercises_dir))
 
 import part1_checkpoint_archaeology.tests as tests
+import part1_checkpoint_archaeology.utils as utils
+from part1_checkpoint_archaeology.utils import GrokNet, tokens_from_pairs
 
-from chapter17_training_dynamics.exercises.part1_checkpoint_archaeology.checkpoint_reports import (
-    developmental_comparison_report,
-    first_threshold_crossing,
-    mechanism_emergence_report,
-    monotonicity_violations,
-    phase_transition_report,
-    random_control_report,
-    stable_threshold_step,
-    toy_training_trajectories,
-)
-
-MODULAR_ARCHAEOLOGY_MODULUS = 13
-MODULAR_ARCHAEOLOGY_EMBED_DIM = 32
-MODULAR_ARCHAEOLOGY_HIDDEN_DIM = 96
-MODULAR_ARCHAEOLOGY_LR = 5e-3
-MODULAR_ARCHAEOLOGY_STEPS = 180
-MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS = [0, 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 180]
-MODULAR_ARCHAEOLOGY_ACCURACY_THRESHOLD = 0.90
-MODULAR_ARCHAEOLOGY_MECHANISM_THRESHOLD = 0.50
-MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE = 2
-
-if MAIN:
-    t.manual_seed(0)
-
+MAIN = __name__ == "__main__"
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Ground truth and Fourier mechanism
+# 1️⃣ The Answer Key in Fourier Space
 '''
 
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Cold Open: What Would Count As Emergence?
+## What the table looks like to a Fourier transform
 
-For modular addition, the correct logit table is not arbitrary. If the output token is `c`, then the exact rule is high when `c = a + b mod p`. In a 3D Fourier basis over `(a, b,
-c)`, this rule lives on a tiny set of legal frequencies:
+Addition mod p is a table: row a, column b, entry (a + b) mod p. Every row is the row above it, shifted one place to the left. Tables with that kind of symmetry are written compactly in Fourier space.
+A function of a single variable that repeats every p steps is a sum of cosines and sines of frequency k = 1, 2, ..., and a table that depends only on a + b is a sum of cos(2πk(a + b)/p) and sin(2πk(a + b)/p), one pair for each frequency k.
+That is what the 1.5.2 model found: it computes cos and sin of each key frequency for a and for b, combines them with the angle-addition formulas into cos(k(a + b)) and sin(k(a + b)), and reads off the answer c.
 
-`k_a = k_b = -k_c mod p`.
+Think of the model's output as a cube of logits, `logits[a, b, c]`: the score it gives to the answer c on the input (a, b). A model that is certain of the right answer has a big logit at c = a + b and a small one everywhere else.
+Take the 3-D discrete Fourier transform of that cube. A function of c − a − b is only big on the modes (k_a, k_b, k_c) with k_a = k_b = −k_c: for each of the p − 1 non-zero frequencies, exactly one mode.
+We'll call those the **legal modes** and measure everything by the fraction of a table's power that sits on them.
 
-That gives us a mechanism metric before we train anything: what fraction of centered logit-table Fourier power lies in those legal modes? A useful checkpoint archaeology claim
-should show that this fraction rises, that it tracks performance, and that ablating those modes causally damages the trained checkpoint.
+Go deeper: [0.7 Foundations Toolkit, Part 2](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) says what a spectrum keeps and what it hides.
 '''
 
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise 1 - Build the Finite Model Organism
+### Exercise - the exact table
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Implement the complete mod-addition dataset and a noiseless exact logit table. This is the ground truth you will use to check the mechanism metric before trusting it on a trained
-model.
-'''
+Write two functions.
 
+`make_modular_addition_dataset(p)` returns `pairs` of shape `(p * p, 2)`, every pair `(a, b)` in row-major order (a changes slowest), and `labels` of shape `(p * p,)` holding `(a + b) % p`.
+
+`exact_addition_logits(p, correct=5.0, incorrect=-5.0)` returns the logits of a model that is certain of the answer on every pair: shape `(p * p, p)`, equal to `correct` at the right answer and `incorrect` everywhere else.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def make_modular_addition_dataset(
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     device: str | t.device = "cpu",
-# ) -> tuple[t.Tensor, t.Tensor]:
-#     # Return every pair (a, b), then label each row with (a + b) mod p.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def make_modular_addition_dataset(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    device: str | t.device = "cpu",
-) -> tuple[t.Tensor, t.Tensor]:
-    """Return every pair (a, b) and the label (a + b) mod p."""
+def make_modular_addition_dataset(p: int) -> tuple[Int[Tensor, "pair 2"], Int[Tensor, "pair"]]:
+    """Every pair (a, b) with a, b in range(p), in row-major order, and the label (a + b) % p."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    a = t.arange(p).repeat_interleave(p)
+    b = t.arange(p).repeat(p)
+    return t.stack([a, b], dim=1), (a + b) % p
+    # END SOLUTION
 
-    device = t.device(device)
-    pairs = t.tensor(
-        [[left, right] for left in range(modulus) for right in range(modulus)],
-        dtype=t.long,
-        device=device,
-    )
-    labels = (pairs[:, 0] + pairs[:, 1]) % modulus
-    return pairs, labels
-# END SOLUTION
-# EXERCISE
-# def exact_addition_logits(
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     correct_logit: float = 5.0,
-#     incorrect_logit: float = -5.0,
-#     device: str | t.device = "cpu",
-# ) -> t.Tensor:
-#     # Build a noiseless logit table whose argmax is the exact addition rule.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
 
-def exact_addition_logits(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    correct_logit: float = 5.0,
-    incorrect_logit: float = -5.0,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """A noiseless finite-table logit tensor for the exact addition rule."""
-
-    _, labels = make_modular_addition_dataset(modulus=modulus, device=device)
-    logits = t.full((modulus * modulus, modulus), incorrect_logit, device=t.device(device))
-    logits[t.arange(labels.numel(), device=labels.device), labels] = correct_logit
+def exact_addition_logits(p: int, correct: float = 5.0, incorrect: float = -5.0) -> Float[Tensor, "pair p"]:
+    """The logits of a model that is certain of (a + b) % p on every pair."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    _, labels = make_modular_addition_dataset(p)
+    logits = t.full((p * p, p), incorrect)
+    logits[t.arange(p * p), labels] = correct
     return logits
-# END SOLUTION
+    # END SOLUTION
+
+
 # HIDE
 if MAIN:
-
-    tests.test_make_modular_addition_dataset_has_exact_finite_table(make_modular_addition_dataset)
+    tests.test_make_modular_addition_dataset(make_modular_addition_dataset)
+    tests.test_exact_addition_logits(exact_addition_logits, make_modular_addition_dataset)
 # END HIDE
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -359,1550 +272,185 @@ if MAIN:
 
 r'''
 <details>
-<summary>Expected output</summary>
+<summary>Hint</summary>
 
-```text
-All tests in `test_make_modular_addition_dataset_has_exact_finite_table` passed!
-Example: (7 + 11) mod 13 = 5
-```
-
-</details>
-
-<details>
-<summary>Help - check the reasoning before opening the solution</summary>
-
-Enumerate all pairs in row-major order: for each `a`, loop over every `b`. The labels are `(pairs[:, 0] + pairs[:, 1]) % modulus`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-This exact table is your toy ground truth. Any later claim about emergence is scoped to these 169 inputs; it is not an OOD generalization claim.
-
-</details>
-
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
+`t.arange(p).repeat_interleave(p)` gives `0, 0, ..., 1, 1, ...` (the first number of each pair) and `t.arange(p).repeat(p)` gives `0, 1, ..., 0, 1, ...`. For the logits, index with `logits[t.arange(p * p), labels]`.
 </details>
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Before drawing the table, predict the row/column pattern and the output at (7, 11). Which symmetry must hold for every pair?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# HIDE
-if MAIN:
-    pairs, labels = make_modular_addition_dataset(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-# END HIDE
-# HIDE
-if MAIN:
-    addition_table = labels.reshape(MODULAR_ARCHAEOLOGY_MODULUS, MODULAR_ARCHAEOLOGY_MODULUS)
-# END HIDE
-# HIDE
-if MAIN:
-    fig, ax = plt.subplots(figsize=(5, 4))
-# END HIDE
-# HIDE
-if MAIN:
-    im = ax.imshow(addition_table, cmap="viridis")
-# END HIDE
-# HIDE
-if MAIN:
-    ax.set_title("Exact target: (a + b) mod 13")
-# END HIDE
-# HIDE
-if MAIN:
-    ax.set_xlabel("b")
-# END HIDE
-# HIDE
-if MAIN:
-    ax.set_ylabel("a")
-# END HIDE
-# HIDE
-if MAIN:
-    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
-# END HIDE
-# HIDE
-if MAIN:
-    plt.show()
-# END HIDE
-# HIDE
-if MAIN:
-    print("Example: (7 + 11) mod 13 =", int(addition_table[7, 11].item()))
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/checkpoint_addition_table.png" width="600">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 2 - Define the Fourier Mechanism Metric
+### Exercise - the legal modes, and a random mask to compare them with
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 25 minutes on this exercise.
-> ```
-
-The exact rule `c = a + b mod p` has a sparse Fourier signature over the logit cube indexed by `(a, b, c)`. Build the legal-mode mask, a same-size random mask, and a power-fraction
-metric.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def addition_fourier_mask(
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     device: str | t.device = "cpu",
-# ) -> t.Tensor:
-#     # Legal modes satisfy k_a = k_b = -k_c mod p. Exclude the all-zero DC mode.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def addition_fourier_mask(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """Mask Fourier modes satisfying k_a = k_b = -k_c mod p, excluding DC."""
-
-    mask = t.zeros((modulus, modulus, modulus), dtype=t.bool, device=t.device(device))
-    for output_frequency in range(1, modulus):
-        input_frequency = (-output_frequency) % modulus
-        mask[input_frequency, input_frequency, output_frequency] = True
-    return mask
-# END SOLUTION
-# EXERCISE
-# def random_fourier_mask(
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     seed: int = 0,
-#     device: str | t.device = "cpu",
-# ) -> t.Tensor:
-#     # Same number of modes as the legal mask, but no legal addition modes.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def random_fourier_mask(
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    seed: int = 0,
-    device: str | t.device = "cpu",
-) -> t.Tensor:
-    """Sample a same-size conjugate-symmetric mask that is not the addition mask."""
-
-    device = t.device(device)
-    legal = addition_fourier_mask(modulus=modulus, device="cpu")
-    target_count = int(legal.sum().item())
-    if target_count % 2 != 0:
-        raise ValueError("random mask construction expects an even non-DC mode count.")
-
-    generator = t.Generator(device="cpu").manual_seed(seed)
-    mask = t.zeros_like(legal)
-    attempts = 0
-    while int(mask.sum().item()) < target_count:
-        attempts += 1
-        if attempts > 10_000:
-            raise RuntimeError("could not sample a valid random Fourier mask.")
-        triple = t.randint(0, modulus, (3,), generator=generator).tolist()
-        conj = [(-value) % modulus for value in triple]
-        if triple == [0, 0, 0]:
-            continue
-        if legal[triple[0], triple[1], triple[2]] or legal[conj[0], conj[1], conj[2]]:
-            continue
-        if mask[triple[0], triple[1], triple[2]] or mask[conj[0], conj[1], conj[2]]:
-            continue
-        mask[triple[0], triple[1], triple[2]] = True
-        mask[conj[0], conj[1], conj[2]] = True
-    return mask.to(device)
-# END SOLUTION
-# EXERCISE
-# def _logits_to_centered_cube(logits: t.Tensor, *, modulus: int) -> tuple[t.Tensor, t.Tensor]:
-#     # Reshape [p*p, p] logits into [a, b, c] and remove per-input output mean.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def _logits_to_centered_cube(logits: t.Tensor, *, modulus: int) -> tuple[t.Tensor, t.Tensor]:
-    logits = t.as_tensor(logits).float()
-    expected_shape = (modulus * modulus, modulus)
-    if tuple(logits.shape) != expected_shape:
-        raise ValueError(f"logits must have shape {expected_shape}, got {tuple(logits.shape)}.")
-    cube = logits.reshape(modulus, modulus, modulus)
-    output_mean = cube.mean(dim=-1, keepdim=True)
-    return cube - output_mean, output_mean
-# END SOLUTION
-# EXERCISE
-# def fourier_power_fraction(
-#     logits: t.Tensor,
-#     mask: t.Tensor,
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-# ) -> float:
-#     # Compute the fraction of centered Fourier power inside mask.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def fourier_power_fraction(
-    logits: t.Tensor,
-    mask: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> float:
-    """Return the fraction of centered logit-table Fourier power inside mask."""
-
-    centered, _ = _logits_to_centered_cube(logits, modulus=modulus)
-    mask = t.as_tensor(mask, dtype=t.bool, device=centered.device)
-    if tuple(mask.shape) != (modulus, modulus, modulus):
-        raise ValueError("mask must have shape (modulus, modulus, modulus).")
-    coeffs = t.fft.fftn(centered, dim=(0, 1, 2))
-    power = coeffs.abs().square()
-    total_power = power.sum()
-    if float(total_power.item()) == 0.0:
-        return 0.0
-    return float((power[mask].sum() / total_power).item())
-# END SOLUTION
-# EXERCISE
-# def addition_mechanism_score(
-#     logits: t.Tensor,
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-# ) -> float:
-#     # Convenience wrapper around fourier_power_fraction using the legal mask.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def addition_mechanism_score(
-    logits: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> float:
-    """Fourier score for the legal mod-addition modes of a logit table."""
-
-    return fourier_power_fraction(
-        logits,
-        addition_fourier_mask(modulus=modulus, device=logits.device),
-        modulus=modulus,
-    )
-# END SOLUTION
-# HIDE
-if MAIN:
-
-    tests.test_addition_fourier_mask_identifies_exact_addition_rule(
-        addition_fourier_mask,
-        random_fourier_mask,
-        fourier_power_fraction,
-        exact_addition_logits,
-    )
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-```text
-All tests in `test_addition_fourier_mask_identifies_exact_addition_rule` passed!
-legal addition Fourier score: 1.0
-same-size random Fourier score: near 0.0
-```
-
-</details>
-
-<details>
-<summary>Help - check the reasoning before opening the solution</summary>
-
-For every nonzero output frequency `k_c`, the legal input frequencies are both `(-k_c) % p`. Remove the per-input output mean before taking the FFT, because adding the same scalar
-to every output logit cannot change the predicted class.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A high score means the logit table is using frequencies compatible with addition. The same-size random mask is the first control: if it also scores high, your metric is too broad.
-
-</details>
-
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For exact mod-13 logits, forecast the legal Fourier power fraction and same-size random-mask fraction. Explain why removing output-wise means matters.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# HIDE
-if MAIN:
-    exact_logits = exact_addition_logits(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-# END HIDE
-# HIDE
-if MAIN:
-    legal_mask = addition_fourier_mask(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-# END HIDE
-# HIDE
-if MAIN:
-    random_mask = random_fourier_mask(modulus=MODULAR_ARCHAEOLOGY_MODULUS, seed=17, device="cpu")
-# END HIDE
-# HIDE
-if MAIN:
-    print("legal addition Fourier score:", round(fourier_power_fraction(exact_logits, legal_mask), 4))
-# END HIDE
-# HIDE
-if MAIN:
-    print("same-size random Fourier score:", round(fourier_power_fraction(exact_logits, random_mask), 4))
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 3 - Make the Mechanism Causal on Exact Ground Truth
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Now turn the metric into an intervention. Keep only legal Fourier modes, or ablate legal Fourier modes, then invert the FFT and measure table accuracy.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def project_logits_to_fourier_mask(
-#     logits: t.Tensor,
-#     mask: t.Tensor,
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     keep: bool = True,
-# ) -> t.Tensor:
-#     # Fourier-transform the centered table, keep or ablate mask, then invert.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def project_logits_to_fourier_mask(
-    logits: t.Tensor,
-    mask: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    keep: bool = True,
-) -> t.Tensor:
-    """Keep or ablate selected Fourier modes, then invert back to logits."""
-
-    centered, output_mean = _logits_to_centered_cube(logits, modulus=modulus)
-    mask = t.as_tensor(mask, dtype=t.bool, device=centered.device)
-    coeffs = t.fft.fftn(centered, dim=(0, 1, 2))
-    filtered = t.where(mask, coeffs, t.zeros_like(coeffs)) if keep else t.where(
-        mask,
-        t.zeros_like(coeffs),
-        coeffs,
-    )
-    intervened = t.fft.ifftn(filtered, dim=(0, 1, 2)).real + output_mean
-    return intervened.reshape(modulus * modulus, modulus)
-# END SOLUTION
-# EXERCISE
-# def accuracy_from_logits(logits: t.Tensor, labels: t.Tensor) -> float:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def accuracy_from_logits(logits: t.Tensor, labels: t.Tensor) -> float:
-    labels = t.as_tensor(labels, device=logits.device)
-    return float(logits.argmax(dim=-1).eq(labels).float().mean().item())
-# END SOLUTION
-# EXERCISE
-# def fourier_intervention_report(
-#     logits: t.Tensor,
-#     labels: t.Tensor,
-#     *,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     random_seed: int = 0,
-# ) -> dict[str, float]:
-#     # Compare legal modes with a same-size random Fourier mask.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def fourier_intervention_report(
-    logits: t.Tensor,
-    labels: t.Tensor,
-    *,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    random_seed: int = 0,
-) -> dict[str, float]:
-    """Compare legal addition modes with a same-size random Fourier mask."""
-
-    legal = addition_fourier_mask(modulus=modulus, device=logits.device)
-    random_mask = random_fourier_mask(modulus=modulus, seed=random_seed, device=logits.device)
-    legal_only = project_logits_to_fourier_mask(logits, legal, modulus=modulus, keep=True)
-    legal_ablated = project_logits_to_fourier_mask(logits, legal, modulus=modulus, keep=False)
-    random_only = project_logits_to_fourier_mask(logits, random_mask, modulus=modulus, keep=True)
-    random_ablated = project_logits_to_fourier_mask(
-        logits,
-        random_mask,
-        modulus=modulus,
-        keep=False,
-    )
-    original_accuracy = accuracy_from_logits(logits, labels)
-    legal_ablated_accuracy = accuracy_from_logits(legal_ablated, labels)
-    random_ablated_accuracy = accuracy_from_logits(random_ablated, labels)
-    return {
-        "original_accuracy": original_accuracy,
-        "addition_fourier_score": fourier_power_fraction(logits, legal, modulus=modulus),
-        "random_fourier_score": fourier_power_fraction(logits, random_mask, modulus=modulus),
-        "legal_only_accuracy": accuracy_from_logits(legal_only, labels),
-        "legal_ablated_accuracy": legal_ablated_accuracy,
-        "random_only_accuracy": accuracy_from_logits(random_only, labels),
-        "random_ablated_accuracy": random_ablated_accuracy,
-        "legal_ablation_drop": original_accuracy - legal_ablated_accuracy,
-        "random_ablation_drop": original_accuracy - random_ablated_accuracy,
-    }
-# END SOLUTION
-# HIDE
-if MAIN:
-
-    tests.test_fourier_intervention_report_is_causal_on_exact_table(
-        fourier_intervention_report,
-        exact_addition_logits,
-        make_modular_addition_dataset,
-    )
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-```text
-All tests in `test_fourier_intervention_report_is_causal_on_exact_table` passed!
-legal_only_accuracy: 1.0000
-legal_ablated_accuracy: <= 0.1000
-random_only_accuracy: near chance
-```
-
-</details>
-
-<details>
-<summary>Help - check the reasoning before opening the solution</summary>
-
-Use `torch.fft.fftn` on the centered cube. For a keep intervention, zero every coefficient outside the mask. For an ablation intervention, zero every coefficient inside the mask.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-On exact ground truth, legal modes are sufficient and necessary. This gives you a toy oracle before you inspect learned checkpoints.
-
-</details>
-
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Rank full, legal-only, legal-ablated and random-only exact-table accuracy. State which comparison tests sufficiency and which tests necessity in logit-table space.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# HIDE
-if MAIN:
-    _, labels = make_modular_addition_dataset(modulus=MODULAR_ARCHAEOLOGY_MODULUS, device="cpu")
-# END HIDE
-# HIDE
-if MAIN:
-    exact_report = fourier_intervention_report(exact_logits, labels, random_seed=3)
-# END HIDE
-# HIDE
-if MAIN:
-    for key, value in exact_report.items():
-        print(f"{key:>28}: {value:.4f}")
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 1️⃣
-
-An exact finite table validates the metric and its interventions. A large Fourier fraction alone cannot establish what a learned checkpoint uses.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 2️⃣ Save, reload and intervene
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The Tiny Checkpointed Model
-
-We will use a small MLP with learned token embeddings for `a` and `b`. This is intentionally simpler than the one-layer transformer in the original grokking notebook; the mechanism
-evidence comes from the finite logit table and Fourier interventions, not from claiming a full transformer circuit.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-class TinyModularAdditionMLP(t.nn.Module):
-    """Tiny finite-table model organism for checkpoint archaeology."""
-
-    def __init__(
-        self,
-        *,
-        modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-        embed_dim: int = MODULAR_ARCHAEOLOGY_EMBED_DIM,
-        hidden_dim: int = MODULAR_ARCHAEOLOGY_HIDDEN_DIM,
-    ):
-        super().__init__()
-        self.modulus = modulus
-        self.embed = t.nn.Embedding(modulus, embed_dim)
-        self.mlp = t.nn.Sequential(
-            t.nn.Linear(2 * embed_dim, hidden_dim),
-            t.nn.GELU(),
-            t.nn.Linear(hidden_dim, modulus),
-        )
-
-    def forward(self, input_pairs: t.Tensor) -> t.Tensor:
-        embedded = self.embed(input_pairs)
-        return self.mlp(embedded.flatten(start_dim=1))
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 4 - Train, Save, Reload, Then Measure
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 30 minutes on this exercise.
-> ```
-
-Implement the archaeology loop. You must save real checkpoint files, reload each file into a fresh model, and compute accuracy, loss, the legal Fourier score, and the random-mask
-Fourier score from the reloaded model.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def checkpoint_logits_from_file(
-#     checkpoint_path: Path,
-#     *,
-#     device: str | t.device,
-#     input_pairs: t.Tensor,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-# ) -> t.Tensor:
-#     # Load a checkpoint into a fresh model and return logits on input_pairs.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def checkpoint_logits_from_file(
-    checkpoint_path: Path,
-    *,
-    device: str | t.device,
-    input_pairs: t.Tensor,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-) -> t.Tensor:
-    """Load one checkpoint file into a fresh model and return logits."""
-
-    device = t.device(device)
-    model = TinyModularAdditionMLP(modulus=modulus).to(device)
-    checkpoint = t.load(checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(checkpoint["model_state"])
-    model.eval()
-    with t.inference_mode():
-        return model(input_pairs)
-# END SOLUTION
-# EXERCISE
-# def train_save_reload_modular_checkpoints(
-#     *,
-#     checkpoint_dir: Path,
-#     device: str | t.device = "cpu",
-#     seed: int = 0,
-#     random_labels: bool = False,
-#     modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-#     steps: int = MODULAR_ARCHAEOLOGY_STEPS,
-#     checkpoint_steps: Iterable[int] = MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS,
-# ) -> dict:
-#     # Train, save checkpoints to disk, reload each checkpoint, and compute metrics.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def train_save_reload_modular_checkpoints(
-    *,
-    checkpoint_dir: Path,
-    device: str | t.device = "cpu",
-    seed: int = 0,
-    random_labels: bool = False,
-    modulus: int = MODULAR_ARCHAEOLOGY_MODULUS,
-    steps: int = MODULAR_ARCHAEOLOGY_STEPS,
-    checkpoint_steps: Iterable[int] = MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS,
-) -> dict:
-    """Train, save real checkpoints, reload each one, and compute metrics."""
-
-    device = t.device(device)
-    checkpoint_steps = sorted(set(int(step) for step in checkpoint_steps))
-    if checkpoint_steps[0] != 0 or checkpoint_steps[-1] != steps:
-        raise ValueError("checkpoint_steps must include 0 and steps.")
-    t.manual_seed(seed)
-    if device.type == "cuda":
-        t.cuda.manual_seed_all(seed)
-
-    input_pairs, true_labels = make_modular_addition_dataset(modulus=modulus, device=device)
-    train_labels = true_labels
-    if random_labels:
-        generator = t.Generator(device=device).manual_seed(seed + 1000)
-        train_labels = t.randint(
-            0,
-            modulus,
-            true_labels.shape,
-            generator=generator,
-            device=device,
-        )
-
-    model = TinyModularAdditionMLP(modulus=modulus).to(device)
-    optimizer = t.optim.AdamW(model.parameters(), lr=MODULAR_ARCHAEOLOGY_LR, weight_decay=1e-3)
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    checkpoint_paths: list[Path] = []
-    checkpoint_step_set = set(checkpoint_steps)
-
-    for step in range(steps + 1):
-        if step in checkpoint_step_set:
-            path = checkpoint_dir / f"step_{step:04d}.pt"
-            t.save(
-                {
-                    "step": step,
-                    "model_state": model.state_dict(),
-                    "random_labels": random_labels,
-                    "modulus": modulus,
-                    "seed": seed,
-                },
-                path,
-            )
-            checkpoint_paths.append(path)
-        if step == steps:
-            break
-        optimizer.zero_grad(set_to_none=True)
-        loss = F.cross_entropy(model(input_pairs), train_labels)
-        loss.backward()
-        optimizer.step()
-
-    accuracies: list[float] = []
-    losses: list[float] = []
-    mechanism_scores: list[float] = []
-    random_mechanism_scores: list[float] = []
-    random_mask = random_fourier_mask(modulus=modulus, seed=seed + 7, device=device)
-    for path in checkpoint_paths:
-        logits = checkpoint_logits_from_file(
-            path,
-            device=device,
-            input_pairs=input_pairs,
-            modulus=modulus,
-        )
-        accuracies.append(accuracy_from_logits(logits, true_labels))
-        losses.append(float(F.cross_entropy(logits, true_labels).item()))
-        mechanism_scores.append(addition_mechanism_score(logits, modulus=modulus))
-        random_mechanism_scores.append(
-            fourier_power_fraction(logits, random_mask, modulus=modulus)
-        )
-
-    return {
-        "steps": t.tensor(checkpoint_steps, dtype=t.long, device=device),
-        "accuracies": t.tensor(accuracies, dtype=t.float32, device=device),
-        "losses": t.tensor(losses, dtype=t.float32, device=device),
-        "mechanism_scores": t.tensor(mechanism_scores, dtype=t.float32, device=device),
-        "random_mechanism_scores": t.tensor(
-            random_mechanism_scores,
-            dtype=t.float32,
-            device=device,
-        ),
-        "checkpoint_paths": checkpoint_paths,
-        "checkpoint_count": len(checkpoint_paths),
-        "checkpoint_total_bytes": sum(path.stat().st_size for path in checkpoint_paths),
-        "random_labels": random_labels,
-        "real_checkpoints_reloaded": True,
-    }
-# END SOLUTION
-# HIDE
-if MAIN:
-
-    tests.test_train_save_reload_modular_checkpoints_writes_real_files(
-        train_save_reload_modular_checkpoints
-    )
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-```text
-All tests in `test_train_save_reload_modular_checkpoints_writes_real_files` passed!
-accuracy: rises to 1.0 by the short run
-addition Fourier score: rises strongly
-random Fourier score: stays near zero
-```
-
-</details>
-
-<details>
-<summary>Help - check the reasoning before opening the solution</summary>
-
-Save a dictionary containing `model_state`, `step`, `random_labels`, `modulus`, and `seed`. The test checks file size and reload semantics because metrics kept only in memory are
-not checkpoint archaeology.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The metric is only trusted after reload. That is the habit you want before scaling to messy real training runs.
-
-</details>
-
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the four-step small-run fixture, forecast the number of checkpoint files and what equality after reload would establish. Does it establish a learned mechanism?
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# HIDE
-if MAIN:
-    with tempfile.TemporaryDirectory(prefix="arena17_small_reload_") as tmp:
-        small_run = train_save_reload_modular_checkpoints(
-            checkpoint_dir=Path(tmp),
-            device="cpu",
-            seed=0,
-            steps=32,
-            checkpoint_steps=[0, 4, 8, 16, 32],
-        )
-# END HIDE
-# HIDE
-if MAIN:
-    print("steps:", small_run["steps"].tolist())
-# END HIDE
-# HIDE
-if MAIN:
-    print("accuracy:", [round(x, 3) for x in small_run["accuracies"].tolist()])
-# END HIDE
-# HIDE
-if MAIN:
-    print("addition Fourier score:", [round(x, 3) for x in small_run["mechanism_scores"].tolist()])
-# END HIDE
-# HIDE
-if MAIN:
-    print("random Fourier score:", [round(x, 4) for x in small_run["random_mechanism_scores"].tolist()])
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 5 - Assemble the Signature Experiment
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 35 minutes on this exercise.
-> ```
-
-Run the target-label model and the random-label control on the same checkpoint schedule. Summarize the accuracy emergence, Fourier mechanism emergence, random-label failure,
-same-size random Fourier failure, and early/mid/late interventions.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-At seed 0 with p=13, embedding 32, hidden width 96, learning rate 0.005, 180 steps and the fourteen saved checkpoints, forecast final legal Fourier power in [0,1] and whether
-stable mechanism crossing precedes, matches or follows stable accuracy crossing. Rank late original/legal-only/legal-ablated/random-only accuracy. Predict random-label true-table
-accuracy and same-size random-mask power before the experiment executes.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def _report_dict(report) -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def _report_dict(report) -> dict:
-    return report.__dict__.copy()
-# END SOLUTION
-# EXERCISE
-# def _tensor_to_list(tensor: t.Tensor) -> list[float] | list[int]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def _tensor_to_list(tensor: t.Tensor) -> list[float] | list[int]:
-    values = tensor.detach().cpu().tolist()
-    return values if isinstance(values, list) else [values]
-# END SOLUTION
-# EXERCISE
-# def _select_early_mid_late_steps(steps: t.Tensor, accuracies: t.Tensor) -> dict[str, int]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def _select_early_mid_late_steps(steps: t.Tensor, accuracies: t.Tensor) -> dict[str, int]:
-    early = int(steps[0].item())
-    mid_candidates = t.nonzero(accuracies >= 0.60, as_tuple=False)
-    if mid_candidates.numel():
-        mid = int(steps[int(mid_candidates[0].item())].item())
-    else:
-        mid = int(steps[len(steps) // 2].item())
-    late = int(steps[-1].item())
-    return {"early": early, "mid": mid, "late": late}
-# END SOLUTION
-# EXERCISE
-# def checkpoint_archaeology_signature_result(
-#     checkpoint_root: Path | None = None,
-#     *,
-#     device: str | t.device = "cpu",
-#     seed: int = 0,
-#     include_figure: bool = False,
-#     figure_path: Path | None = None,
-# ) -> dict:
-#     # Run target-label and random-label training, summarize trajectories and interventions.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def checkpoint_archaeology_signature_result(
-    checkpoint_root: Path | None = None,
-    *,
-    device: str | t.device = "cpu",
-    seed: int = 0,
-    include_figure: bool = False,
-    figure_path: Path | None = None,
-) -> dict:
-    """Run the full finite model-organism experiment and return JSON-safe evidence."""
-
-    device = t.device(device)
-    if device.type == "cuda" and not t.cuda.is_available():
-        raise RuntimeError("CUDA device requested, but CUDA is not available.")
-
-    def _run(root: Path) -> dict:
-        target = train_save_reload_modular_checkpoints(
-            checkpoint_dir=root / "target_labels",
-            device=device,
-            seed=seed,
-            random_labels=False,
-        )
-        random_label = train_save_reload_modular_checkpoints(
-            checkpoint_dir=root / "random_labels",
-            device=device,
-            seed=seed,
-            random_labels=True,
-        )
-        input_pairs, labels = make_modular_addition_dataset(device=device)
-
-        accuracy_emergence = mechanism_emergence_report(
-            target["steps"],
-            target["accuracies"],
-            metric_name="modular_addition_table_accuracy",
-            threshold=MODULAR_ARCHAEOLOGY_ACCURACY_THRESHOLD,
-            min_consecutive=MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE,
-        )
-        mechanism_emergence = mechanism_emergence_report(
-            target["steps"],
-            target["mechanism_scores"],
-            metric_name="addition_fourier_power_fraction",
-            threshold=MODULAR_ARCHAEOLOGY_MECHANISM_THRESHOLD,
-            min_consecutive=MODULAR_ARCHAEOLOGY_MIN_CONSECUTIVE,
-        )
-        phase = phase_transition_report(
-            target["steps"],
-            target["mechanism_scores"],
-            metric_name="addition_fourier_power_fraction",
-            min_jump=0.10,
-        )
-        random_label_accuracy_report = random_control_report(
-            random_label["accuracies"],
-            metric_name="random_label_true_table_accuracy",
-            max_allowed_value=0.20,
-        )
-        random_label_mechanism_report = random_control_report(
-            random_label["mechanism_scores"],
-            metric_name="random_label_addition_fourier_score",
-            max_allowed_value=0.05,
-        )
-        random_mechanism_report = random_control_report(
-            target["random_mechanism_scores"],
-            metric_name="same_size_random_fourier_mask_score",
-            max_allowed_value=0.05,
-        )
-
-        chosen_steps = _select_early_mid_late_steps(target["steps"], target["accuracies"])
-        path_by_step = {
-            int(step.item()): path
-            for step, path in zip(target["steps"], target["checkpoint_paths"], strict=True)
-        }
-        intervention_rows: list[dict] = []
-        for phase_name, step in chosen_steps.items():
-            logits = checkpoint_logits_from_file(
-                path_by_step[step],
-                device=device,
-                input_pairs=input_pairs,
-            )
-            report = fourier_intervention_report(logits, labels, random_seed=seed + 7)
-            intervention_rows.append({"phase": phase_name, "step": step, **report})
-
-        late_intervention = intervention_rows[-1]
-        checkpoint_files = sorted(root.glob("*/*.pt"))
-        checkpoint_count = target["checkpoint_count"] + random_label["checkpoint_count"]
-        final_accuracy = float(target["accuracies"][-1].item())
-        final_mechanism_score = float(target["mechanism_scores"][-1].item())
-        preflight_passed = (
-            accuracy_emergence.emerged
-            and mechanism_emergence.emerged
-            and final_accuracy >= 0.99
-            and final_mechanism_score >= 0.65
-            and late_intervention["legal_only_accuracy"] >= 0.99
-            and late_intervention["legal_ablation_drop"] >= 0.90
-            and late_intervention["random_only_accuracy"] <= 0.20
-            and random_label_accuracy_report.control_passed
-            and random_label_mechanism_report.control_passed
-            and random_mechanism_report.control_passed
-            and len(checkpoint_files) == checkpoint_count
-            and checkpoint_count == 2 * len(MODULAR_ARCHAEOLOGY_CHECKPOINT_STEPS)
-        )
-
-        metrics_table = [
-            {
-                "quantity": "final target accuracy",
-                "value": final_accuracy,
-                "control_or_threshold": ">= 0.99",
-                "passed": final_accuracy >= 0.99,
-            },
-            {
-                "quantity": "final addition Fourier score",
-                "value": final_mechanism_score,
-                "control_or_threshold": ">= 0.65",
-                "passed": final_mechanism_score >= 0.65,
-            },
-            {
-                "quantity": "late legal-only accuracy",
-                "value": late_intervention["legal_only_accuracy"],
-                "control_or_threshold": ">= 0.99",
-                "passed": late_intervention["legal_only_accuracy"] >= 0.99,
-            },
-            {
-                "quantity": "late legal-mode ablation drop",
-                "value": late_intervention["legal_ablation_drop"],
-                "control_or_threshold": ">= 0.90",
-                "passed": late_intervention["legal_ablation_drop"] >= 0.90,
-            },
-            {
-                "quantity": "random-label peak true accuracy",
-                "value": random_label_accuracy_report.peak_value,
-                "control_or_threshold": "<= 0.20",
-                "passed": random_label_accuracy_report.control_passed,
-            },
-            {
-                "quantity": "random-label peak Fourier score",
-                "value": random_label_mechanism_report.peak_value,
-                "control_or_threshold": "<= 0.05",
-                "passed": random_label_mechanism_report.control_passed,
-            },
-            {
-                "quantity": "same-size random Fourier peak",
-                "value": random_mechanism_report.peak_value,
-                "control_or_threshold": "<= 0.05",
-                "passed": random_mechanism_report.control_passed,
-            },
-        ]
-
-        result = {
-            "preflight_passed": preflight_passed,
-            "device": str(device),
-            "model_family": "tiny_modular_addition_mlp",
-            "modulus": MODULAR_ARCHAEOLOGY_MODULUS,
-            "table_example_count": MODULAR_ARCHAEOLOGY_MODULUS**2,
-            "complete_finite_domain_evaluated": True,
-            "ood_generalization_claimed": False,
-            "generalization_scope": (
-                "Complete finite mod-13 addition table (169/169 input pairs); "
-                "no held-out OOD extrapolation is claimed."
-            ),
-            "checkpoint_steps": _tensor_to_list(target["steps"]),
-            "checkpoint_count": checkpoint_count,
-            "checkpoint_files_written": len(checkpoint_files),
-            "checkpoint_total_bytes": (
-                target["checkpoint_total_bytes"] + random_label["checkpoint_total_bytes"]
-            ),
-            "target_accuracy_trajectory": _tensor_to_list(target["accuracies"]),
-            "target_loss_trajectory": _tensor_to_list(target["losses"]),
-            "target_addition_fourier_score_trajectory": _tensor_to_list(
-                target["mechanism_scores"]
-            ),
-            "target_random_fourier_score_trajectory": _tensor_to_list(
-                target["random_mechanism_scores"]
-            ),
-            "random_label_accuracy_trajectory": _tensor_to_list(random_label["accuracies"]),
-            "random_label_addition_fourier_score_trajectory": _tensor_to_list(
-                random_label["mechanism_scores"]
-            ),
-            "accuracy_first_crossing_step": accuracy_emergence.first_crossing_step,
-            "accuracy_stable_from_step": accuracy_emergence.stable_from_step,
-            "mechanism_first_crossing_step": mechanism_emergence.first_crossing_step,
-            "mechanism_stable_from_step": mechanism_emergence.stable_from_step,
-            "final_accuracy": final_accuracy,
-            "final_addition_fourier_score": final_mechanism_score,
-            "phase_transition_step": phase.transition_step,
-            "phase_transition_jump": phase.jump,
-            "phase_transition_detected": phase.phase_transition_detected,
-            "random_label_peak_accuracy": random_label_accuracy_report.peak_value,
-            "random_label_accuracy_control_passed": random_label_accuracy_report.control_passed,
-            "random_label_peak_fourier_score": random_label_mechanism_report.peak_value,
-            "random_label_mechanism_control_passed": random_label_mechanism_report.control_passed,
-            "random_mechanism_peak_score": random_mechanism_report.peak_value,
-            "random_mechanism_control_passed": random_mechanism_report.control_passed,
-            "intervention_rows": intervention_rows,
-            "metrics_table": metrics_table,
-            "real_checkpoints_reloaded": True,
-            "full_path": (
-                "Train a tiny modular-addition model organism, save and reload real "
-                "checkpoints, measure legal Fourier power in the finite logit table, "
-                "causally keep or ablate those modes at early/mid/late checkpoints, "
-                "and reject random-label plus random-mechanism controls."
-            ),
-        }
-        if include_figure:
-            plot_checkpoint_archaeology_signature(result, save_path=figure_path)
-        return result
-
-    if checkpoint_root is not None:
-        root = Path(checkpoint_root)
-        root.mkdir(parents=True, exist_ok=True)
-        return _run(root)
-
-    with tempfile.TemporaryDirectory(prefix="arena17_checkpoint_archaeology_") as tmp:
-        return _run(Path(tmp))
-# END SOLUTION
-# HIDE
-if MAIN:
-
-    with tempfile.TemporaryDirectory(prefix="arena17_notebook_signature_") as tmp:
-        signature_result = checkpoint_archaeology_signature_result(
-            checkpoint_root=Path(tmp),
-            device="cpu",
-            seed=0,
-            include_figure=False,
-        )
-# END HIDE
-# HIDE
-if MAIN:
-
-    assert signature_result["preflight_passed"]
-# END HIDE
-# HIDE
-if MAIN:
-    assert signature_result["final_accuracy"] == 1.0
-# END HIDE
-# HIDE
-if MAIN:
-    assert signature_result["final_addition_fourier_score"] >= 0.70
-# END HIDE
-# HIDE
-if MAIN:
-    assert signature_result["random_label_peak_accuracy"] <= 0.20
-# END HIDE
-# HIDE
-if MAIN:
-    assert signature_result["random_mechanism_peak_score"] <= 0.05
-# END HIDE
-# HIDE
-if MAIN:
-    print("Signature result accepted: checkpointed training, Fourier metric, interventions, and controls all passed.")
-# END HIDE
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-```text
-Signature result accepted: checkpointed training, Fourier metric, interventions, and controls all passed.
-final_accuracy = 1.0
-final_addition_fourier_score roughly 0.75
-random_label_peak_accuracy roughly 0.11
-late legal-mode ablation drop = 1.0
-```
-
-</details>
-
-<details>
-<summary>Help - check the reasoning before opening the solution</summary>
-
-Select early as the first checkpoint, mid as the first checkpoint with accuracy at least 0.60, and late as the final checkpoint. The random-label control is trained on shuffled
-labels but always evaluated against true addition.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The strongest evidence is the conjunction: performance rises, legal Fourier power rises, legal-only modes solve late, legal ablation destroys late, and two controls fail.
-
-</details>
-
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 6 - Produce the Three-Panel Signature Figure
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Make the result visible. Your final figure should show training/mechanism trajectories, early/mid/late interventions, and controls. Your metrics table should state thresholds and
-pass/fail status.
-'''
+A mask is a boolean tensor of shape `(p, p, p)` that is `True` on the Fourier modes `(k_a, k_b, k_c)` it keeps.
 
+`addition_fourier_mask(p, freqs=None)` keeps the legal modes: `k_a = k_b = (-k_c) % p`. With `freqs=None`, that is one mode for each non-zero `k_c`, `p - 1` in all.
+With a list of frequencies `f` in `1, ..., (p - 1) // 2`, keep only the modes whose frequency is `f` or `p - f` (so the sine and cosine of each `f` both survive).
+The mode `(0, 0, 0)` is never kept: it is the mean of the cube, and says nothing about which answer is right.
+
+`random_fourier_mask(p, seed)` keeps the same number of modes as the full legal mask, but none of the legal ones.
+A real-valued cube has a Fourier transform with `F[-k] = conj(F[k])`, so a mask that keeps `(k_a, k_b, k_c)` must also keep `(-k_a, -k_b, -k_c)`: draw modes in such pairs, using a `torch.Generator` seeded with `seed`, and reject the mode `(0, 0, 0)` and the legal ones.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def plot_checkpoint_archaeology_signature(result: dict, *, save_path: Path | None = None):
-#     # Make a three-panel figure: trajectories, early/mid/late interventions, controls.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def plot_checkpoint_archaeology_signature(result: dict, *, save_path: Path | None = None):
-    """Create the three-panel learner-facing signature figure."""
+def addition_fourier_mask(p: int, freqs: list[int] | None = None) -> Bool[Tensor, "ka kb kc"]:
+    """The legal modes k_a = k_b = -k_c (mod p), for every non-zero k_c or only for the frequencies in `freqs` (and their negatives)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mask = t.zeros((p, p, p), dtype=t.bool)
+    wanted = range(1, p) if freqs is None else [k for f in freqs for k in (f, p - f)]
+    for k_c in wanted:
+        mask[(-k_c) % p, (-k_c) % p, k_c] = True
+    return mask
+    # END SOLUTION
 
-    import matplotlib.pyplot as plt
 
-    steps = result["checkpoint_steps"]
-    target_acc = result["target_accuracy_trajectory"]
-    target_fourier = result["target_addition_fourier_score_trajectory"]
-    random_label_acc = result["random_label_accuracy_trajectory"]
-    random_label_fourier = result["random_label_addition_fourier_score_trajectory"]
-    random_mask_score = result["target_random_fourier_score_trajectory"]
-    intervention_rows = result["intervention_rows"]
+def random_fourier_mask(p: int, seed: int = 0) -> Bool[Tensor, "ka kb kc"]:
+    """As many modes as the full legal mask, in conjugate pairs, none of them legal."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    legal = addition_fourier_mask(p)
+    generator = t.Generator().manual_seed(seed)
+    mask = t.zeros_like(legal)
+    while int(mask.sum()) < int(legal.sum()):
+        mode = t.randint(0, p, (3,), generator=generator).tolist()
+        mirror = [(-k) % p for k in mode]
+        if mode == [0, 0, 0] or legal[tuple(mode)] or legal[tuple(mirror)]:
+            continue
+        mask[tuple(mode)] = True
+        mask[tuple(mirror)] = True
+    return mask
+    # END SOLUTION
 
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.6), constrained_layout=True)
 
-    axes[0].plot(steps, target_acc, marker="o", label="target accuracy", color="#2454a6")
-    axes[0].plot(steps, target_fourier, marker="s", label="addition Fourier score", color="#c44e52")
-    axes[0].plot(steps, random_label_acc, linestyle="--", label="random-label accuracy", color="#6a994e")
-    axes[0].set_title("Training creates both skill and mechanism")
-    axes[0].set_xlabel("checkpoint step")
-    axes[0].set_ylim(-0.03, 1.05)
-    axes[0].grid(alpha=0.25)
-    axes[0].legend(fontsize=8)
-
-    labels = [row["phase"] for row in intervention_rows]
-    x = list(range(len(labels)))
-    width = 0.25
-    axes[1].bar(
-        [value - width for value in x],
-        [row["original_accuracy"] for row in intervention_rows],
-        width=width,
-        label="original",
-        color="#2454a6",
-    )
-    axes[1].bar(
-        x,
-        [row["legal_only_accuracy"] for row in intervention_rows],
-        width=width,
-        label="legal modes only",
-        color="#c44e52",
-    )
-    axes[1].bar(
-        [value + width for value in x],
-        [row["legal_ablated_accuracy"] for row in intervention_rows],
-        width=width,
-        label="legal modes ablated",
-        color="#8172b2",
-    )
-    axes[1].set_title("Causal Fourier intervention")
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels([f"{row['phase']}\nstep {row['step']}" for row in intervention_rows])
-    axes[1].set_ylim(-0.03, 1.05)
-    axes[1].set_ylabel("table accuracy")
-    axes[1].grid(axis="y", alpha=0.25)
-    axes[1].legend(fontsize=8)
-
-    axes[2].plot(steps, target_fourier, marker="s", label="target legal modes", color="#c44e52")
-    axes[2].plot(
-        steps,
-        random_label_fourier,
-        marker="o",
-        linestyle="--",
-        label="random-label legal modes",
-        color="#6a994e",
-    )
-    axes[2].plot(
-        steps,
-        random_mask_score,
-        marker="^",
-        linestyle=":",
-        label="same-size random mask",
-        color="#dd8452",
-    )
-    axes[2].set_title("Controls fail visibly")
-    axes[2].set_xlabel("checkpoint step")
-    axes[2].set_ylim(-0.03, 1.05)
-    axes[2].grid(alpha=0.25)
-    axes[2].legend(fontsize=8)
-
-    if save_path is not None:
-        save_path = Path(save_path)
-        save_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(save_path, dpi=180, bbox_inches="tight")
-    return fig
-# END SOLUTION
-# EXERCISE
-# def metrics_table_markdown(metrics_table: list[dict]) -> str:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def metrics_table_markdown(metrics_table: list[dict]) -> str:
-    rows = ["| quantity | value | control / threshold | pass |", "|---|---:|---|---|"]
-    for row in metrics_table:
-        rows.append(
-            f"| {row['quantity']} | {row['value']:.4f} | {row['control_or_threshold']} | "
-            f"{'yes' if row['passed'] else 'no'} |"
-        )
-    return "\n".join(rows)
-# END SOLUTION
-# EXERCISE
-# def checkpoint_emergence_smoke_test() -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def checkpoint_emergence_smoke_test() -> dict:
-    steps, trajectories = toy_training_trajectories()
-    return _report_dict(
-        mechanism_emergence_report(
-            steps,
-            trajectories["autoregressive"],
-            metric_name="induction_probe_accuracy",
-            threshold=0.6,
-            min_consecutive=2,
-        )
-    )
-# END SOLUTION
-# EXERCISE
-# def phase_transition_smoke_test() -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def phase_transition_smoke_test() -> dict:
-    steps, trajectories = toy_training_trajectories()
-    return _report_dict(
-        phase_transition_report(
-            steps,
-            trajectories["autoregressive"],
-            metric_name="induction_probe_accuracy",
-            min_jump=0.3,
-        )
-    )
-# END SOLUTION
-# EXERCISE
-# def random_control_smoke_test() -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def random_control_smoke_test() -> dict:
-    _, trajectories = toy_training_trajectories()
-    return _report_dict(
-        random_control_report(
-            trajectories["random_control"],
-            metric_name="label_shuffled_probe",
-            max_allowed_value=0.2,
-        )
-    )
-# END SOLUTION
-# EXERCISE
-# def developmental_comparison_smoke_test() -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def developmental_comparison_smoke_test() -> dict:
-    steps, trajectories = toy_training_trajectories()
-    return _report_dict(
-        developmental_comparison_report(
-            steps,
-            trajectories,
-            threshold=0.6,
-            min_consecutive=2,
-        )
-    )
-# END SOLUTION
-# EXERCISE
-# def live_checkpoint_archaeology_smoke_test(
-#     checkpoint_root: Path | None = None,
-#     *,
-#     device: str | t.device = "cpu",
-#     seed: int = 0,
-# ) -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def live_checkpoint_archaeology_smoke_test(
-    checkpoint_root: Path | None = None,
-    *,
-    device: str | t.device = "cpu",
-    seed: int = 0,
-) -> dict:
-    return checkpoint_archaeology_signature_result(
-        checkpoint_root=checkpoint_root,
-        device=device,
-        seed=seed,
-        include_figure=False,
-    )
-# END SOLUTION
-# EXERCISE
-# def run_smoke_test(cpu: bool = True) -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def run_smoke_test(cpu: bool = True) -> dict:
-    _ = cpu
-    return {
-        "checkpoint_emergence": checkpoint_emergence_smoke_test(),
-        "phase_transition": phase_transition_smoke_test(),
-        "random_control": random_control_smoke_test(),
-        "developmental_comparison": developmental_comparison_smoke_test(),
-        "live_checkpoint_archaeology": live_checkpoint_archaeology_smoke_test(device="cpu"),
-    }
-# END SOLUTION
-# EXERCISE
-# def run_modular_addition_checkpoint_archaeology_preflight(max_vram_gb: float = 24.0) -> dict:
-#     # CUDA wrapper for the parent serial validation path. Do not run it in this child task.
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def run_modular_addition_checkpoint_archaeology_preflight(
-    max_vram_gb: float = 24.0,
-) -> dict:
-    """CUDA wrapper used by the parent serial validation path."""
-
-    if not t.cuda.is_available():
-        raise RuntimeError("Checkpoint archaeology GPU verification requires CUDA.")
-
-    t.cuda.reset_peak_memory_stats()
-    result = checkpoint_archaeology_signature_result(device="cuda", include_figure=False)
-    t.cuda.synchronize()
-    peak_vram_gb = t.cuda.max_memory_allocated() / 1024**3
-    result.update(
-        {
-            "cuda_available": True,
-            "device": t.cuda.get_device_name(0),
-            "torch_version": t.__version__,
-            "cuda_version": t.version.cuda,
-            "gpu_total_memory_gb": t.cuda.get_device_properties(0).total_memory / 1024**3,
-            "peak_vram_gb": peak_vram_gb,
-            "within_vram_budget": peak_vram_gb <= max_vram_gb,
-        }
-    )
-    result["preflight_passed"] = bool(result["preflight_passed"] and result["within_vram_budget"])
-    return result
-# END SOLUTION
-# EXERCISE
-# def run_gpu_test(max_vram_gb: float = 24.0) -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def run_gpu_test(max_vram_gb: float = 24.0) -> dict:
-    return run_modular_addition_checkpoint_archaeology_preflight(max_vram_gb=max_vram_gb)
-# END SOLUTION
-# EXERCISE
-# def run_full_experiment(max_vram_gb: float = 24.0) -> dict:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-
-def run_full_experiment(max_vram_gb: float = 24.0) -> dict:
-    return run_gpu_test(max_vram_gb=max_vram_gb)
-# END SOLUTION
 # HIDE
 if MAIN:
-
-    figure_path = section_dir / "media" / "checkpoint_archaeology_signature_result.png"
-# END HIDE
-# HIDE
-if MAIN:
-    fig = plot_checkpoint_archaeology_signature(signature_result, save_path=figure_path)
-# END HIDE
-# HIDE
-if MAIN:
-    display(Markdown(metrics_table_markdown(signature_result["metrics_table"])))
-# END HIDE
-# HIDE
-if MAIN:
-    assert figure_path.exists() and figure_path.stat().st_size > 20_000
-# END HIDE
-# HIDE
-if MAIN:
-    print(f"Wrote notebook-generated signature figure to {figure_path}")
+    tests.test_addition_fourier_mask(addition_fourier_mask)
+    tests.test_random_fourier_mask(random_fourier_mask, addition_fourier_mask)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For the legal mask, loop over `k_c` and set `mask[(-k_c) % p, (-k_c) % p, k_c] = True`. For the random one, keep a running count and stop at `legal.sum()`: a conjugate pair adds two modes, because no mode other than `(0, 0, 0)` is its own mirror when p is odd.
+The legal modes come in mirror pairs too, so a draw that isn't legal has a mirror that isn't legal either.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the share of a table's power in a mask
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Write `fourier_power_fraction(logits, mask, p)`: the fraction of the logit cube's Fourier power that sits on the masked modes.
+
+1. Reshape the `(p * p, p)` logits into a cube `[a, b, c]`. Raise a `ValueError` mentioning the shape if they are the wrong size.
+2. **Centre** it: subtract its mean over `c`, separately for every `(a, b)`. A constant added to all of one input's logits doesn't change a single probability, so it must not count as structure.
+3. Take `t.fft.fftn` over all three axes, square the magnitudes, and return the power on the mask divided by the total power (0.0 if the total is zero).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def fourier_power_fraction(logits: Float[Tensor, "pair p"], mask: Bool[Tensor, "ka kb kc"], p: int) -> float:
+    """The fraction of the centred logit cube's 3-D Fourier power that sits on the modes in `mask`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    if tuple(logits.shape) != (p * p, p):
+        raise ValueError(f"logits must have shape {(p * p, p)}, got {tuple(logits.shape)}")
+    cube = logits.float().reshape(p, p, p)
+    cube = cube - cube.mean(dim=-1, keepdim=True)
+    power = t.fft.fftn(cube, dim=(0, 1, 2)).abs().square()
+    total = power.sum()
+    return 0.0 if total == 0 else float(power[mask.to(power.device)].sum() / total)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_fourier_power_fraction(fourier_power_fraction, addition_fourier_mask, random_fourier_mask, exact_addition_logits)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`cube - cube.mean(dim=-1, keepdim=True)` centres over `c`. `t.fft.fftn(cube, dim=(0, 1, 2)).abs().square()` is the power, and `power[mask].sum()` adds up the masked modes.
+</details>
+
+<details>
+<summary>Help - the fraction of the exact table is below 1.</summary>
+
+You probably forgot the centring. The raw table has a constant in each `(a, b)` slice, and that constant lands on the mode `(0, 0, 0)`, which is not legal.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** what share of the exact table's power sits on the 112 legal modes? What share would a random set of 112 modes catch?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+P = 113
+exact_logits = exact_addition_logits(P)
+legal_mask, random_mask = addition_fourier_mask(P), random_fourier_mask(P, seed=0)
+print(f"legal modes: {int(legal_mask.sum())}, random modes: {int(random_mask.sum())}")
+print(f"power on the legal modes:  {fourier_power_fraction(exact_logits, legal_mask, P):.4f}")
+print(f"power on the random modes: {fourier_power_fraction(exact_logits, random_mask, P):.4f}")
+power_cube = t.fft.fftn(exact_logits.reshape(P, P, P) - exact_logits.reshape(P, P, P).mean(-1, keepdim=True), dim=(0, 1, 2)).abs().square()
+utils.show_addition_table(P, power_cube)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/checkpoint_archaeology_signature_result.png" width="1000">
+<img src="media/addition_table.png" width="900">
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1912,141 +460,1263 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-```text
-Wrote notebook-generated signature figure to .../checkpoint_archaeology_signature_result.png
-```
-
-The saved figure is shown under the plotting cell above.
-
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">legal modes: 112, random modes: 112
+power on the legal modes:  1.0000
+power on the random modes: 0.0000</pre>
 </details>
 
 <details>
-<summary>Help - check the reasoning before opening the solution</summary>
+<summary>Help - how should I interpret this?</summary>
 
-Do not load a figure from `verification_report.json`. Plot directly from `signature_result`: checkpoint trajectories in panel 1, intervention bars in panel 2, and
-random-label/random-mask control curves in panel 3.
-
+All of the exact table's power sits on 112 modes out of 1.4 million, and a random set of 112 modes catches none of it. The right-hand picture shows one slice of the spectrum: a single bright pixel, at `k_a = k_b = 1` for `k_c = -1`.
+This is why the measure is a good yardstick. A model that has learned addition by some other route (a lookup table, say) has power elsewhere, and its fraction falls below 1.
 </details>
 
-<details>
-<summary>Interpretation</summary>
+## Summary of 1️⃣
 
-This is the notebook signature result. A reviewer should be able to understand the claim from this figure and the metrics table without reading any appendix report.
-
-</details>
+- The table (a + b) mod p, as logits, has all of its power on the p − 1 legal modes `k_a = k_b = -k_c`, and none on a random set of the same size.
+- You must centre the logits over the answer axis first, because a constant per input isn't structure.
+- The next two parts train a model and watch this fraction, and its pieces, change.
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 2️⃣
-
-Reloaded trajectories, legal-mode interventions and both negative controls jointly support a finite-domain mechanism claim. They do not measure held-out generalization.
+# 2️⃣ Train, Save, Reload
 '''
-
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 3️⃣ Play and challenge the claim
+## The organism, and a protocol we write down first
+
+The model is the one you took apart in 1.5.2: one transformer layer with four attention heads, a 512-unit ReLU MLP, no LayerNorm, and a 128-dimensional residual stream. It reads the three tokens `a`, `b` and `=` and predicts the answer at the `=`.
+`GrokNet` in `utils.py` is that model; it has 0.23 million parameters. The data is the table of all 113 x 113 = 12,769 pairs, split once, at random, into 30% for training (3,831 pairs) and 70% held out (8,938 pairs).
+The optimiser is AdamW with a learning rate of 1e-3, a weight decay of 1.0 and betas (0.9, 0.98), on the whole training set at every step.
+
+Two details matter for what follows. **Weight decay of 1.0 is very large**: it pulls every weight towards zero all the time, and a network can only hold on to what is worth its cost. A lookup table for 3,831 pairs is costly. A Fourier circuit that works for all 12,769 is cheap.
+That tug-of-war is the standard explanation of grokking, and it predicts that the weight decay and the share of the data are the knobs that matter. The quiz tests exactly that. Go deeper:
+[0.3 Optimisation](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb) on what AdamW's decay does.
+
+Second, **grokking is easy to see after the fact and easy to fool yourself about**. Before any run, we write down the protocol and the rule for what counts as grokking, and we keep to it whatever the runs show.
 '''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Try It Yourself
-
-Change `PLAY_SEED`, the random-mask seed, or the mechanism threshold. The expected qualitative result is not that every seed has the identical curve; it is that target training
-solves the finite table, the legal Fourier score becomes large, and the controls remain weak.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Which play controls actually change the experiment?
-
-`PLAY_SEED` is passed to the study. The `PLAY_RANDOM_MASK_SEED` and `PLAY_THRESHOLD` names in the next cell are unused; editing them alone changes no measured quantity.
-To investigate mask choice, call `random_fourier_mask(seed=...)` or `fourier_intervention_report(..., random_seed=...)` explicitly on a saved logit table. To investigate threshold
-sensitivity, apply `mechanism_emergence_report` to the same recorded steps and scores with a new threshold. These are proposed analyses, not retained results. Changing a reporting
-threshold changes the emergence declaration, not the learned model.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For PLAY_SEED=1 with the same complete domain, width and training budget, forecast final legal Fourier power, stable mechanism step and late legal-ablation drop. A new seed is
-replication. For a changed scientific condition, separately forecast hidden width 96→32 at fixed data, seed and budget; no outcome for that change is supplied.
-'''
-
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# HIDE
-if MAIN:
-    PLAY_SEED = 1
-# END HIDE
-# HIDE
-if MAIN:
-    PLAY_RANDOM_MASK_SEED = 19
-# END HIDE
-# HIDE
-if MAIN:
-    PLAY_THRESHOLD = 0.55
-# END HIDE
-# HIDE
-if MAIN:
+PLAN = dict(
+    p=113,
+    train_fraction=0.3,
+    split_seed=0,
+    lr=1e-3,
+    weight_decay=1.0,
+    betas=(0.9, 0.98),
+    steps=12_000,
+    checkpoint_every=100,
+    seeds=(0, 1, 2),
+    n_key_frequencies=5,  # chosen once, on the final checkpoint
+    # the rule for "grokked": train accuracy >= 0.99 at step t1, held-out accuracy >= 0.95 first at t2 >= t1 + min_gap, in >= min_seeds seeds
+    train_threshold=0.99,
+    test_threshold=0.95,
+    min_gap=1000,
+    min_seeds=2,
+)
+# If the main recipe doesn't grok under this rule, we report that as the result, with weight decay 0 as the comparison. We don't tune after seeing it.
 
-    with tempfile.TemporaryDirectory(prefix="arena17_play_") as tmp:
-        play_result = checkpoint_archaeology_signature_result(
-            checkpoint_root=Path(tmp),
-            device="cpu",
-            seed=PLAY_SEED,
-            include_figure=False,
+
+@dataclass(frozen=True)
+class TrainConfig:
+    """Everything that defines one training run."""
+
+    p: int = PLAN["p"]
+    train_fraction: float = PLAN["train_fraction"]
+    split_seed: int = PLAN["split_seed"]
+    seed: int = 0
+    lr: float = PLAN["lr"]
+    weight_decay: float = PLAN["weight_decay"]
+    betas: tuple[float, float] = PLAN["betas"]
+    steps: int = PLAN["steps"]
+    checkpoint_every: int = PLAN["checkpoint_every"]
+    shuffle_labels: bool = False  # the control: train on labels that carry no information
+    d_model: int = 128
+    n_heads: int = 4
+    d_mlp: int = 512
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - split the pairs
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+Write `train_test_split(p, train_fraction, seed)`, which returns `(train_idx, test_idx)`: indices into the `p * p` pairs of `make_modular_addition_dataset`.
+
+Draw a permutation of `range(p * p)` with `t.randperm` and a **local** `t.Generator` seeded with `seed`, take the first `round(train_fraction * p * p)` of it for training and the rest for testing.
+The generator matters: if the split used the global random state, then anything that ran before it, such as another model's initialisation, would change which pairs are held out.
+Two runs that differ in their seed must still be tested on the same pairs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def train_test_split(p: int, train_fraction: float, seed: int) -> tuple[Int[Tensor, "train"], Int[Tensor, "test"]]:
+    """Indices of the training pairs and of the held-out pairs, disjoint and fixed by `seed` alone."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    permutation = t.randperm(p * p, generator=t.Generator().manual_seed(seed))
+    n_train = round(train_fraction * p * p)
+    return permutation[:n_train], permutation[n_train:]
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_train_test_split(train_test_split)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.randperm(p * p, generator=t.Generator().manual_seed(seed))`, then slice it at `round(train_fraction * p * p)`.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def training_data(config: TrainConfig, device: t.device | str = device):
+    """Tokens and labels of the training and the held-out pairs. With `shuffle_labels`, the training labels are permuted among the training pairs."""
+    pairs, labels = make_modular_addition_dataset(config.p)
+    train_idx, test_idx = train_test_split(config.p, config.train_fraction, config.split_seed)
+    tokens = tokens_from_pairs(pairs, config.p)
+    train_labels = labels[train_idx]
+    if config.shuffle_labels:
+        train_labels = train_labels[t.randperm(len(train_labels), generator=t.Generator().manual_seed(config.split_seed + 1))]
+    return tokens[train_idx].to(device), train_labels.to(device), tokens[test_idx].to(device), labels[test_idx].to(device)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - train and keep every checkpoint
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+Write `train_and_checkpoint(config, device)`. It trains a fresh `GrokNet` on the training pairs from `training_data(config, device)`, on **the whole training set at every step** (full batch), and returns every saved state.
+
+- Set the seed with `t.manual_seed(config.seed)` just before you build `GrokNet(config.p, config.d_model, config.n_heads, config.d_mlp)`, so that a seed fixes the initial weights.
+- The optimiser is `t.optim.AdamW` with `lr`, `weight_decay` and `betas` from the config; the loss is `F.cross_entropy`.
+- Save the parameters at step 0 (before any update) and then after every `config.checkpoint_every` steps, up to and including step `config.steps`. Each save is a **copy**: `{name: param.detach().clone()}`.
+- Return a dict from parameter name to a tensor stacked over the saves, so `result["W_E"]` has shape `(n_checkpoints, p + 1, d_model)`.
+
+Don't call `.item()` or `.cpu()` inside the loop: each one forces the GPU to finish before the next step is queued, and it would make a 12,000-step run several times slower.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def train_and_checkpoint(config: TrainConfig, device: t.device | str = device) -> dict[str, Tensor]:
+    """Train on the training pairs, full batch, and return the parameters at every checkpoint, stacked: name -> (n_checkpoints, *shape)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x_train, y_train, _, _ = training_data(config, device)
+    t.manual_seed(config.seed)
+    model = GrokNet(config.p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    optimizer = t.optim.AdamW(model.parameters(), lr=config.lr, weight_decay=config.weight_decay, betas=config.betas)
+    saved = []
+    for step in range(config.steps + 1):
+        if step % config.checkpoint_every == 0:
+            saved.append({name: param.detach().clone() for name, param in model.named_parameters()})
+        if step == config.steps:
+            break
+        loss = F.cross_entropy(model(x_train), y_train)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+    return {name: t.stack([state[name] for state in saved]) for name in saved[0]}
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_train_and_checkpoint(train_and_checkpoint, TrainConfig, GrokNet, make_modular_addition_dataset, train_test_split)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The loop is the one from 0.3, with the whole training set as the batch. Take the copy *before* the update at a checkpoint step, so that step 0 is the initial weights, and stop after saving step `config.steps` rather than doing one update too many.
+`t.stack([state[name] for state in saved])` turns a list of per-checkpoint dicts into one tensor per parameter.
+</details>
+
+<details>
+<summary>Help - every checkpoint is the same.</summary>
+
+`model.state_dict()` and `param.detach()` share memory with the live parameters, and the optimiser updates them in place, so a save without `.clone()` changes after the fact: at the end, every "checkpoint" holds the final weights.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the grokking rule
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Write `grokking_step(steps, train_acc, test_acc, train_threshold, test_threshold, min_gap)`, the rule from `PLAN` for one run. Let `t1` be the first checkpoint step with training accuracy `>= train_threshold`, and `t2` the first with held-out accuracy `>= test_threshold`.
+Return `t2` if both exist and `t2 >= t1 + min_gap`, and `None` otherwise. Three different things must give `None`: a run that never fits its training pairs, a run that never generalises, and a run that fits and generalises together (no delay is no grokking: that is ordinary learning).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def grokking_step(
+    steps: Int[Tensor, "n"],
+    train_acc: Float[Tensor, "n"],
+    test_acc: Float[Tensor, "n"],
+    train_threshold: float = PLAN["train_threshold"],
+    test_threshold: float = PLAN["test_threshold"],
+    min_gap: int = PLAN["min_gap"],
+) -> int | None:
+    """The step at which held-out accuracy first reaches `test_threshold`, if the training pairs were fitted at least `min_gap` steps earlier; otherwise None."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    fitted = (train_acc >= train_threshold).nonzero()
+    generalised = (test_acc >= test_threshold).nonzero()
+    if len(fitted) == 0 or len(generalised) == 0:
+        return None
+    first_fit, first_generalised = int(steps[fitted[0, 0]]), int(steps[generalised[0, 0]])
+    return first_generalised if first_generalised >= first_fit + min_gap else None
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_grokking_step(grokking_step)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`(acc >= threshold).nonzero()` lists the checkpoints that pass; `[0, 0]` is the first. Look up its step in `steps`, and compare the two steps with `min_gap`.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+CHECKPOINT_DIR = Path(tempfile.gettempdir()) / "arena_17_1_checkpoints"
+
+
+@dataclass
+class Run:
+    """One finished run: its config, its checkpoints (reloaded from disk), the metrics measured on them, and the wall time of the training."""
+
+    config: TrainConfig
+    checkpoints: dict[str, Tensor]
+    steps: Tensor
+    history: dict[str, Tensor]
+    seconds: float
+
+
+@t.no_grad()
+def measure_checkpoints(checkpoints: dict[str, Tensor], config: TrainConfig, device: t.device | str = device) -> dict[str, Tensor]:
+    """Loss and accuracy on the training pairs and on the held-out pairs, for every checkpoint. Each state is loaded into a fresh model."""
+    x_train, y_train, x_test, y_test = training_data(config, device)
+    model = GrokNet(config.p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    rows = []
+    for i in range(len(checkpoints["W_E"])):
+        model.load_state_dict({name: tensor[i] for name, tensor in checkpoints.items()}, strict=False)
+        train_logits, test_logits = model(x_train), model(x_test)
+        rows.append(
+            t.stack(
+                [
+                    F.cross_entropy(train_logits, y_train),
+                    (train_logits.argmax(-1) == y_train).float().mean(),
+                    F.cross_entropy(test_logits, y_test),
+                    (test_logits.argmax(-1) == y_test).float().mean(),
+                ]
+            )
         )
-# END HIDE
-# HIDE
-if MAIN:
+    table = t.stack(rows).cpu()
+    return {"train_loss": table[:, 0], "train_acc": table[:, 1], "test_loss": table[:, 2], "test_acc": table[:, 3]}
 
-    print("final accuracy:", round(play_result["final_accuracy"], 4))
-# END HIDE
+
+def run_and_measure(config: TrainConfig, name: str, keep: bool = True) -> Run:
+    """Train, write the checkpoints to disk, **reload them**, and measure the reloaded ones. Nothing is measured on the live model."""
+    start = time.time()
+    saved = train_and_checkpoint(config, device)
+    if device.type == "cuda":
+        t.cuda.synchronize()
+    seconds = time.time() - start
+    path = CHECKPOINT_DIR / f"{name}.pt"
+    utils.save_checkpoints(saved, path)
+    del saved
+    checkpoints = utils.load_checkpoints(path, device)
+    if not keep:
+        path.unlink()
+    steps = t.arange(len(checkpoints["W_E"])) * config.checkpoint_every
+    return Run(config, checkpoints, steps, measure_checkpoints(checkpoints, config), seconds)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** we'll train the main recipe on seed 0, with the held-out pairs measured at every checkpoint. Sketch, on paper, train accuracy and held-out accuracy against step, from 0 to 12,000. When does each reach 100%?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+main_runs = [run_and_measure(TrainConfig(seed=seed), f"main_seed{seed}") for seed in tqdm(PLAN["seeds"], desc="main recipe, 3 seeds")]
+run0 = main_runs[0]
+grok_steps = [grokking_step(run.steps, run.history["train_acc"], run.history["test_acc"]) for run in main_runs]
+fit_steps = [int(run.steps[(run.history["train_acc"] >= PLAN["train_threshold"]).nonzero()[0, 0]]) for run in main_runs]
+for seed, run, fit, grok in zip(PLAN["seeds"], main_runs, fit_steps, grok_steps):
+    print(f"seed {seed}: train accuracy >= 0.99 at step {fit}, held-out accuracy >= 0.95 at step {grok}, final held-out accuracy {float(run.history['test_acc'][-1]):.3f}   ({run.seconds:.0f} s)")
+print(f"rule holds in {sum(g is not None for g in grok_steps)} of {len(grok_steps)} seeds (needs {PLAN['min_seeds']})")
+utils.plot_run(run0.steps, run0.history, grok_steps[0], "seed 0")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/main_run.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 4800, final held-out accuracy 1.000   (28 s)
+seed 1: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 5800, final held-out accuracy 1.000   (28 s)
+seed 2: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step 8000, final held-out accuracy 1.000   (28 s)
+rule holds in 3 of 3 seeds (needs 2)</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The training pairs are fitted by step 200, long before anything else happens, and from there to the jump the held-out accuracy creeps from 0.01 to 0.2 over thousands of steps.
+The held-out *loss* sits between 10 and 25 for the first 3,500 steps, far above the 4.7 of chance (`log 113`): the model is confidently wrong on pairs it hasn't seen, and the more it memorises, the more wrong it is.
+Then both curves bend within a few hundred steps of each other. Seeds 1 and 2 do the same later: seed 0 passes 0.95 at step 4,800, seed 1 at 5,800 and seed 2 at 8,000. The jump isn't at a fixed step, and the seed matters by thousands of steps.
+
+On the right, the training loss is essentially zero (about 1e-7) and keeps coming back up in short spikes before falling again. That is a feature of this recipe, not of the framework: with a weight decay this large, the optimiser repeatedly gets ahead of itself and has to recover.
+</details>
+
+Now the controls, which differ from the main recipe in one thing each. **No weight decay** (`weight_decay=0`) removes the force that prefers the cheap circuit.
+**Shuffled labels** keep the weight decay and the data, but break the link between a pair and its answer, so no rule exists to find: the model can only memorise.
+Neither should grok. If either did, we would be measuring something other than what we think.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+control_runs = {
+    "weight decay 0": run_and_measure(TrainConfig(weight_decay=0.0), "control_wd0"),
+    "shuffled labels": run_and_measure(TrainConfig(shuffle_labels=True), "control_shuffled"),
+}
+for name, run in control_runs.items():
+    grok = grokking_step(run.steps, run.history["train_acc"], run.history["test_acc"])
+    print(f"{name:<16} train accuracy {float(run.history['train_acc'][-1]):.3f}, held-out accuracy {float(run.history['test_acc'][-1]):.3f}, grokking step: {grok}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">weight decay 0   train accuracy 1.000, held-out accuracy 0.031, grokking step: None
+shuffled labels  train accuracy 1.000, held-out accuracy 0.007, grokking step: None</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Both controls fit their 3,831 training pairs perfectly (train accuracy 1.000) and learn nothing that transfers: held-out accuracy ends at 0.031 without weight decay and at 0.007 with shuffled labels. Shuffled labels sit at chance (1/113 = 0.009) by construction, because there is nothing to find.
+The no-weight-decay run is the interesting one: it has real labels and the same data, and still memorises. It has no reason to prefer the cheap circuit over the lookup table, and it keeps the table. Part 3 shows what their embeddings look like.
+</details>
+
+## Summary of 2️⃣
+
+- You split the pairs once and for all, trained the 1.5.2 model full batch, and kept a copy of the weights every 100 steps, which you reloaded before measuring anything.
+- A frozen rule says what grokking is: a run fits its training pairs, and held-out accuracy reaches 0.95 at least 1,000 steps later, in at least two of three seeds.
+- The main recipe meets the rule, and the two controls, with no weight decay and with shuffled labels, don't.
+- What it doesn't say yet is *what changed* in the weights between the fit and the jump. That is the archaeology of Part 3.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Dig Through the Checkpoints
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which frequencies did this model pick?
+
+You have 121 saved states of each run, and the curves above show only two numbers of each: accuracy and loss on two sets of pairs. To see the circuit we have to look at the weights, and the weights tell us which frequencies the model uses.
+The token embedding `W_E` has one row for each of the 113 numbers (and one for `=`).
+Treat the 113 rows as a signal over the numbers 0 to 112 and Fourier-transform it along that axis: the model's cosines and sines of `a` live at its key frequencies, so those frequencies carry most of the embedding's norm.
+
+A model picks its key frequencies by an accident of its initialisation, so different seeds use different ones. We will choose them **once, on the final checkpoint**, and then ask how much of every earlier checkpoint's behaviour lives in those same frequencies.
+If we chose them again at each checkpoint, we could always find five frequencies that happen to look important, even in a model that has learned nothing about them yet, and the measurement would leak the answer into the question. The `PLAN` fixes five.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the key frequencies of an embedding
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+`embedding_fourier_norms(W_E)` takes the `(p + 1, d_model)` embedding, drops its last row (the `=` token, which isn't a number), and Fourier-transforms the remaining `p` rows along the token axis with `t.fft.rfft(..., dim=0)`.
+It returns, for each frequency `k = 0, 1, ..., p // 2`, the norm of that frequency's component: the square root of the sum over `d_model` of the squared magnitudes. The shape is `(p // 2 + 1,)`.
+
+`key_frequencies(W_E, k)` returns the `k` frequencies with the largest norms, largest first, as integers. Frequency 0 is the average embedding, which isn't a frequency of anything: never return it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def embedding_fourier_norms(W_E: Float[Tensor, "token d_model"]) -> Float[Tensor, "freq"]:
+    """Norm of the embedding's Fourier component at each frequency 0, 1, ..., p // 2, over the p number tokens (not `=`)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    spectrum = t.fft.rfft(W_E[:-1], dim=0)
+    return spectrum.abs().square().sum(dim=-1).sqrt()
+    # END SOLUTION
+
+
+def key_frequencies(W_E: Float[Tensor, "token d_model"], k: int) -> Int[Tensor, "k"]:
+    """The `k` non-zero frequencies with the largest embedding norm, largest first."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    norms = embedding_fourier_norms(W_E)
+    return norms[1:].topk(k).indices + 1
+    # END SOLUTION
+
+
 # HIDE
 if MAIN:
-    print("final addition Fourier score:", round(play_result["final_addition_fourier_score"], 4))
-# END HIDE
-# HIDE
-if MAIN:
-    print("mechanism stable from:", play_result["mechanism_stable_from_step"])
-# END HIDE
-# HIDE
-if MAIN:
-    print("random-label peak accuracy:", round(play_result["random_label_peak_accuracy"], 4))
-# END HIDE
-# HIDE
-if MAIN:
-    print("late intervention:")
-# END HIDE
-# HIDE
-if MAIN:
-    for key, value in play_result["intervention_rows"][-1].items():
-        print(f"  {key}: {value}")
+    tests.test_embedding_fourier_norms(embedding_fourier_norms)
+    tests.test_key_frequencies(key_frequencies)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`W_E[:-1]` removes the `=` row. `t.fft.rfft` of a real signal returns only the frequencies `0, ..., p // 2` (the rest are mirror images), as a complex tensor: `.abs().square().sum(-1).sqrt()` turns it into norms. For the top `k`, take `topk` of `norms[1:]` and add 1 back to the indices.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+key_freqs = [key_frequencies(run.checkpoints["W_E"][-1], PLAN["n_key_frequencies"]) for run in main_runs]
+for seed, freqs in zip(PLAN["seeds"], key_freqs):
+    print(f"seed {seed}: key frequencies {sorted(freqs.tolist())}")
+final_norms = embedding_fourier_norms(main_runs[0].checkpoints["W_E"][-1])
+print(f"seed 0: the five key frequencies hold {float(final_norms[key_freqs[0]].square().sum() / final_norms[1:].square().sum()):.1%} of the embedding's non-constant power")
+utils.plot_embedding_norms(final_norms, key_freqs[0], "Seed 0, final checkpoint: Fourier norm of the embedding at each frequency")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/embedding_norms.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">seed 0: key frequencies [1, 2, 8, 21, 42]
+seed 1: key frequencies [1, 18, 45, 55, 56]
+seed 2: key frequencies [13, 25, 26, 44, 53]
+seed 0: the five key frequencies hold 95.3% of the embedding's non-constant power</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Seed 0's embedding is concentrated: the five key frequencies hold 95.3% of its non-constant power, and three of them (1, 8 and 21) stand far above the rest. The other two (2 and 42) are small, so "five" is a little generous for this seed.
+The three seeds pick different frequencies: seed 0 uses 1, 2, 8, 21 and 42, seed 1 uses 1, 18, 45, 55 and 56, and seed 2 uses 13, 25, 26, 44 and 53. Seeds 0 and 1 share only frequency 1, and seed 2 shares none with seed 0. The task doesn't say which frequencies to use; the initialisation picks them.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Restricted and excluded loss
+
+Now for the measure that makes the archaeology possible. Take a checkpoint's logits for all 12,769 pairs, as a cube `[a, b, c]`, and centre them as in Part 1.
+Fourier transform the cube, and **keep only the modes of the key frequencies** (the legal modes `k_a = k_b = -k_c` for `k` in the key set and their negatives): that is the logits as computed by the key-frequency circuit alone.
+The cross-entropy of those logits is the **restricted loss**. Now do the opposite, and **remove** those modes and keep everything else: the cross-entropy of what is left is the **excluded loss**.
+
+If the model has built the circuit, the restricted loss is low (the circuit alone gets the answers) and the excluded loss is high (without the circuit, nothing else does).
+We read both on the **training pairs**, where the model is already confident: a held-out loss would mix "has built the circuit" with "has generalised".
+Both are measured at every checkpoint, with the key frequencies fixed from the final one. The `mask` argument is the legal-mode mask of Part 1 for those frequencies: `addition_fourier_mask(p, key_frequencies)`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - restricted and excluded loss
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Write three functions. All take `logits` of shape `(p * p, p)` for *all* pairs, and the boolean `mask` of shape `(p, p, p)`.
+
+`project_logits(logits, mask, p, keep)` centres the cube as in Part 1, takes `t.fft.fftn` over the three axes, multiplies by the mask, and transforms back with `t.fft.ifftn`. The real part is the part of the logits on the masked modes.
+If `keep` is True return that; otherwise return the centred logits minus that part (everything *except* the masked modes). Return shape `(p * p, p)`.
+
+`restricted_loss(logits, rows, labels, mask, p)` is the mean cross-entropy, against `labels`, of the projected logits (`keep=True`) at the pairs in `rows` (indices into the `p * p` pairs). `excluded_loss(...)` is the same with `keep=False`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def project_logits(logits: Float[Tensor, "pair p"], mask: Bool[Tensor, "ka kb kc"], p: int, keep: bool) -> Float[Tensor, "pair p"]:
+    """The centred logits restricted to the masked Fourier modes (keep=True), or with those modes removed (keep=False)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    cube = logits.reshape(p, p, p)
+    cube = cube - cube.mean(dim=-1, keepdim=True)
+    on_modes = t.fft.ifftn(t.fft.fftn(cube, dim=(0, 1, 2)) * mask.to(cube.device), dim=(0, 1, 2)).real
+    return (on_modes if keep else cube - on_modes).reshape(p * p, p)
+    # END SOLUTION
+
+
+def restricted_loss(logits: Float[Tensor, "pair p"], rows: Int[Tensor, "row"], labels: Int[Tensor, "row"], mask: Bool[Tensor, "ka kb kc"], p: int) -> Tensor:
+    """Cross-entropy of the logits when only the masked modes are kept, on the pairs `rows`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return F.cross_entropy(project_logits(logits, mask, p, keep=True)[rows], labels)
+    # END SOLUTION
+
+
+def excluded_loss(logits: Float[Tensor, "pair p"], rows: Int[Tensor, "row"], labels: Int[Tensor, "row"], mask: Bool[Tensor, "ka kb kc"], p: int) -> Tensor:
+    """Cross-entropy of the logits when the masked modes are removed, on the pairs `rows`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return F.cross_entropy(project_logits(logits, mask, p, keep=False)[rows], labels)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_project_logits(project_logits, addition_fourier_mask)
+    tests.test_restricted_and_excluded_loss(restricted_loss, excluded_loss, addition_fourier_mask, exact_addition_logits, make_modular_addition_dataset)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.fft.fftn(cube, dim=(0, 1, 2)) * mask` zeroes the modes you don't keep; `t.fft.ifftn(..., dim=(0, 1, 2)).real` brings it back. The two parts, kept and removed, add up to the centred cube: that identity is a good check on your function.
+</details>
+
+<details>
+<summary>Help - my losses are the same whether I keep or remove the modes.</summary>
+
+Check that you pass `keep` through, and that the removed version subtracts from the *centred* cube, not the raw one.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def progress_measures(run: Run, key_freqs: Int[Tensor, "k"]) -> None:
+    """Add to `run.history`: the restricted and the excluded loss on the training pairs, and the key frequencies' share of the embedding's non-constant power, at every checkpoint."""
+    config = run.config
+    p = config.p
+    pairs, _ = make_modular_addition_dataset(p)
+    tokens = tokens_from_pairs(pairs, p).to(device)
+    _, y_train, _, _ = training_data(config, device)
+    rows = train_test_split(p, config.train_fraction, config.split_seed)[0].to(device)
+    mask = addition_fourier_mask(p, key_freqs.tolist()).to(device)
+    model = GrokNet(p, config.d_model, config.n_heads, config.d_mlp).to(device)
+    restricted, excluded, share = [], [], []
+    for i in range(len(run.steps)):
+        model.load_state_dict({name: tensor[i] for name, tensor in run.checkpoints.items()}, strict=False)
+        logits = model(tokens)
+        restricted.append(restricted_loss(logits, rows, y_train, mask, p))
+        excluded.append(excluded_loss(logits, rows, y_train, mask, p))
+        norms = embedding_fourier_norms(run.checkpoints["W_E"][i])[1:]
+        share.append(norms[key_freqs - 1].square().sum() / norms.square().sum())
+    run.history["restricted_loss"], run.history["excluded_loss"], run.history["key_share"] = (t.stack(x).cpu() for x in (restricted, excluded, share))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the held-out accuracy jumps at around step 4,800 in seed 0, and the training pairs were fitted by step 200. In between, will the excluded loss on the training pairs rise before the held-out accuracy moves, or only when it does?
+Will the restricted loss fall before it, or only after?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for run, freqs in zip(main_runs, key_freqs):
+    progress_measures(run, freqs)
+for (name, run) in control_runs.items():
+    progress_measures(run, key_frequencies(run.checkpoints["W_E"][-1], PLAN["n_key_frequencies"]))  # each control's own top five, for its own concentration
+
+
+def first_step(run: Run, key: str, above: float | None = None, below: float | None = None, after: int = 0) -> int | None:
+    """The first checkpoint step, from step `after` on, at which the metric is >= `above` or <= `below`."""
+    values = run.history[key]
+    hits = ((values >= above) if above is not None else (values <= below)) & (run.steps >= after)
+    hits = hits.nonzero()
+    return int(run.steps[hits[0, 0]]) if len(hits) else None
+
+
+print(f"{'step at which ...':<62}" + "".join(f"seed {s:<7}" for s in PLAN["seeds"]))
+for label, spec in (
+    ("restricted loss on training pairs first <= 1.0          ", dict(key="restricted_loss", below=1.0)),
+    ("excluded loss on training pairs first >= 1.0 after the fit", dict(key="excluded_loss", above=1.0, after=200)),
+    ("held-out accuracy first >= 0.5                          ", dict(key="test_acc", above=0.5)),
+    ("held-out accuracy first >= 0.95 (grokking step)         ", dict(key="test_acc", above=0.95)),
+):
+    print(f"{label.strip():<62}" + "".join(f"{first_step(run, **spec):<12}" for run in main_runs))
+utils.plot_signature(run0.steps, [run.history for run in main_runs], {name: run.history for name, run in control_runs.items()}, grok_steps)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">step at which ...                                             seed 0      seed 1      seed 2      
+restricted loss on training pairs first &lt;= 1.0                1600        1600        3400        
+excluded loss on training pairs first &gt;= 1.0 after the fit    2800        3100        3000        
+held-out accuracy first &gt;= 0.5                                4200        5100        7300        
+held-out accuracy first &gt;= 0.95 (grokking step)               4800        5800        8000        </pre>
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+**Top panel (seed 0 in bold, seeds 1 and 2 thin).** The restricted loss (green) starts at about 4.7 and falls steadily: by step 1,600 it is at 1.0 or below in seeds 0 and 1 (step 3,400 in seed 2), so the key-frequency circuit alone already gets most of the *training* answers right.
+It isn't smooth: it bumps back up around step 2,000 in seed 0.
+The excluded loss (red) does the opposite. Right after the fit it is tiny (the model memorised in the other modes), and then it rises, passing 1.0 at steps 2,800, 3,100 and 3,000 in the three seeds.
+Without the key frequencies the model is wrong on pairs it was trained on, so the circuit is now carrying the answers and the memorised table is not.
+All of this happens while the held-out accuracy is below 0.5, which it first reaches at steps 4,200, 5,100 and 7,300. The test loss (orange) only falls once the excluded loss has already risen. Held-out accuracy was a late symptom of a circuit that had been forming for thousands of steps.
+
+**Bottom panels (controls on the same axes).** Without weight decay and with shuffled labels, held-out accuracy never leaves chance, and the embedding never concentrates: the share of its power in its own five strongest frequencies stays near 0.12 to 0.15, where the main recipe reaches 0.95.
+(Even a random embedding has *some* five strongest frequencies, so the controls' share isn't zero; it is the level to compare against.) The orange band is the minimum and maximum over three seeds, and it is wide, because the seeds grok thousands of steps apart.
+</details>
+
+## Try it yourself - change the data
+
+Everything above used 30% of the table. Change `train_fraction` below (the quiz uses other values, so try one outside 0.4 to 0.5) and see how the grokking step moves. The run takes about half a minute on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+train_fraction = 0.2  # try 0.2 to 0.6; weight_decay and seed are the other knobs
+try_run = run_and_measure(TrainConfig(train_fraction=train_fraction), "try_it", keep=False)
+print(
+    f"train fraction {train_fraction}: train accuracy >= 0.99 at step {first_step(try_run, 'train_acc', above=0.99)}, "
+    f"held-out accuracy >= 0.95 at step {first_step(try_run, 'test_acc', above=0.95)}, "
+    f"final held-out accuracy {float(try_run.history['test_acc'][-1]):.3f}"
+)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">train fraction 0.2: train accuracy &gt;= 0.99 at step 200, held-out accuracy &gt;= 0.95 at step None, final held-out accuracy 0.020</pre>
+</details>
+
+At a train fraction of 0.2 the model fits its 2,554 training pairs by step 200, and held-out accuracy never reaches 0.95 within 12,000 steps: it ends at 0.020. With 30% of the table the model groks, with 20% it doesn't (in this budget). The quiz asks about the other direction.
+
+## Try it yourself - a cross-entropy that keeps its gradient
+
+There is a quieter way for a training run to stall.
+Once a model is very sure of an answer, the softmax probability of the right class rounds to exactly 1 in 32-bit arithmetic, and the usual gradient of the cross-entropy at that class, `p - 1`, is exactly 0, while the gradients at the other classes are tiny but not zero.
+The gradient no longer sums to zero (as it must, because adding a constant to all logits changes nothing), and the model stops getting the push that would make it surer. Barron et al. (2026), *A Fix for Softmax and Cross-Entropy*, analyse this failure and fix it.
+We try the simplest fix of that kind here: compute the winning class's gradient as minus the sum of the others', so that the gradient sums to zero by construction. The cell below defines it and checks it against a float64 reference, at a margin where the usual gradient has already vanished.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+class ConservingCrossEntropy(t.autograd.Function):
+    """Cross-entropy with the gradient p - y, where the winning class's entry is computed as minus the sum of the other classes' entries."""
+
+    @staticmethod
+    def forward(ctx, logits: Tensor, targets: Tensor) -> Tensor:
+        log_probs = logits.log_softmax(-1)
+        ctx.save_for_backward(log_probs, targets)
+        return -log_probs.gather(-1, targets[:, None]).mean()
+
+    @staticmethod
+    def backward(ctx, grad_output: Tensor):
+        log_probs, targets = ctx.saved_tensors
+        others = log_probs.exp().scatter(-1, targets[:, None], 0.0)  # p_i for the wrong classes, 0 at the right one
+        grad = others.scatter(-1, targets[:, None], -others.sum(-1, keepdim=True))
+        return grad_output * grad / len(targets), None
+
+
+margin = t.tensor([[20.0, 0.0, 0.0]])  # a very confident, correct prediction
+target = t.tensor([0])
+plain = margin.clone().requires_grad_()
+F.cross_entropy(plain, target).backward()
+conserving = margin.clone().requires_grad_()
+ConservingCrossEntropy.apply(conserving, target).backward()
+reference = margin.double().clone().requires_grad_()
+F.cross_entropy(reference, target).backward()
+print(f"float64 reference gradient: {reference.grad.numpy()[0]}")
+print(f"usual float32 gradient:     {plain.grad.numpy()[0]}   (sums to {float(plain.grad.sum()):.2e}, winning class exactly {float(plain.grad[0, 0])})")
+print(f"conserving gradient:        {conserving.grad.numpy()[0]}   (sums to {float(conserving.grad.sum()):.2e})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">float64 reference gradient: [-4.12230738e-09  2.06115361e-09  2.06115361e-09]
+usual float32 gradient:     [0.0000000e+00 2.0611537e-09 2.0611537e-09]   (sums to 4.12e-09, winning class exactly 0.0)
+conserving gradient:        [-4.1223074e-09  2.0611537e-09  2.0611537e-09]   (sums to 0.00e+00)</pre>
+</details>
+
+Now swap it into training.
+Make the loss in `train_and_checkpoint` use `ConservingCrossEntropy.apply(logits, targets)` instead of `F.cross_entropy` (the cell below does it with a small wrapper, leaving your function alone), and compare the grokking step and the spikes in the held-out loss with the main recipe's.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+_original_cross_entropy = F.cross_entropy
+try:
+    F.cross_entropy = lambda logits, targets: ConservingCrossEntropy.apply(logits, targets) if logits.requires_grad else _original_cross_entropy(logits, targets)
+    conserving_run = run_and_measure(TrainConfig(), "try_it_conserving", keep=False)  # seed 0, as run0
+finally:
+    F.cross_entropy = _original_cross_entropy
+print(f"usual cross-entropy, seed 0:      held-out accuracy >= 0.95 at step {grok_steps[0]}, largest held-out loss after step 6000: {float(run0.history['test_loss'][60:].max()):.4f}")
+print(f"conserving cross-entropy, seed 0: held-out accuracy >= 0.95 at step {first_step(conserving_run, 'test_acc', above=0.95)}, largest held-out loss after step 6000: {float(conserving_run.history['test_loss'][60:].max()):.4f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">usual cross-entropy, seed 0:      held-out accuracy &gt;= 0.95 at step 4800, largest held-out loss after step 6000: 0.0095
+conserving cross-entropy, seed 0: held-out accuracy &gt;= 0.95 at step 4800, largest held-out loss after step 6000: 0.0000</pre>
+</details>
+
+The usual gradient is exactly 0.0 at the winning class: the softmax probability of the right class is 1 to within float32 rounding, so `p - 1` is 0. It sums to 4.1e-9 instead of 0, while the float64 reference is -4.1e-9 at the winning class. The conserving gradient matches the reference.
+
+In training, though, it changes nothing that we can see here. Held-out accuracy reaches 0.95 at the same step (4,800) with both losses, so this recipe's grokking isn't waiting for the lost gradient.
+The largest held-out loss after step 6,000 is 0.0095 with the usual loss and 0.0000 with the conserving one.
+That is a smaller spike, a measure of how much of the late wobble comes from the rounding, but it is a single seed and one comparison: don't read more into it than that.
+
+## Summary of 3️⃣
+
+- The final embedding says which five frequencies this model uses, and each seed uses its own.
+- Restricted and excluded loss track the circuit across checkpoints. In all three seeds the restricted loss on the training pairs falls and the excluded loss rises before held-out accuracy reaches 0.5, by 1,400 to 4,300 steps.
+- The controls, drawn on the same axes, never reach a held-out accuracy of 0.95, and their embeddings don't concentrate on five frequencies.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've watched a model grok, found its circuit in the checkpoints, and run two controls. We trained the model 8 more times, changing one thing each time, and we haven't shown you any of those runs. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 300 steps of each other.
+The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The measure.** Every question is about **the step at which held-out accuracy first reaches 0.95**, the `t2` of the grokking rule, in a run of 12,000 steps.
+We don't ask about the full rule here, which also needs a gap of 1,000 steps after the fit, because one of the settings below groks too fast to meet it.
+In your run (`TrainConfig()`, seed 0) that step is 4,800, and in seed 1 it is 5,800. Every quiz run uses seeds 0 and 1, and a run's number is the mean over the two.
+A run that never gets there within 12,000 steps counts as "not reached".
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. Half the table &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
+
+**From the lesson.** You trained on 30% of the table (`train_fraction=0.3`) and measured when held-out accuracy reached 0.95.
+
+**This question changes.** The model sees half of the table.
+
+```diff
+- run_and_measure(TrainConfig(), name)
++ run_and_measure(TrainConfig(train_fraction=0.5), name)
+```
+
+The step at which held-out accuracy first reaches 0.95 is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 300 | 300 to 1,000 | 1,000 to 3,000 | 3,000 to 6,000 | 6,000 or more |
+
+## Q2. Three amounts of data &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**This question changes.** Three runs, with a train fraction of 0.3 (A, your run), 0.4 (B) and 0.5 (C), seeds 0 and 1.
+
+```diff
+- run_and_measure(TrainConfig(), name)
++ run_and_measure(TrainConfig(train_fraction=fraction), name)   # A: 0.3     B: 0.4     C: 0.5
+```
+
+**Rank A, B and C** by the step at which held-out accuracy first reaches 0.95, earliest first, for example `A < B = C`. Use `=` for runs within 300 steps of each other.
+
+## Q3. A weaker pull &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
+
+**From the lesson.** The weight decay of 1.0 is the force that makes the circuit cheaper than memorisation. The no-weight-decay control never groked.
+
+**This question changes.** The weight decay is 0.3, a third of the way from the control to your run.
+
+```diff
+- run_and_measure(TrainConfig(), name)
++ run_and_measure(TrainConfig(weight_decay=0.3), name)
+```
+
+The step at which held-out accuracy first reaches 0.95 is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 2,000 | 2,000 to 5,000 | 5,000 to 9,000 | 9,000 to 12,000 | not reached by step 12,000 |
+
+## Q4. A smaller modulus &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 5 points
+
+**This question changes.** Addition mod 59 instead of mod 113, and half of the table for training (1,740 pairs: a smaller table has fewer pairs, and 30% of it is too little to grok within the budget). Everything else is as in your run.
+
+```diff
+- run_and_measure(TrainConfig(), name)
++ run_and_measure(TrainConfig(p=59, train_fraction=0.5), name)
+```
+
+The step at which held-out accuracy first reaches 0.95 is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 300 | 300 to 600 | 600 to 1,500 | 1,500 to 3,000 | 3,000 or more |
+
+## Q5. Other seeds, other circuits? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 points
+
+**From the lesson.** You printed the five key frequencies of seed 0, chosen on its final checkpoint.
+
+**This question changes.** You do the same for seeds 1 and 2 of the main recipe.
+
+```diff
+- key_frequencies(main_runs[0].checkpoints["W_E"][-1], 5)
++ key_frequencies(main_runs[seed].checkpoints["W_E"][-1], 5)   # seeds 1 and 2
+```
+
+How do their five frequencies relate to seed 0's? **same** means identical sets, **overlap** means three or more frequencies in common, **different** means at most two in common. Both seeds fall in the same class.
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # e.g. "A < B = C"
+    "Q3": "",  # "a" to "e"
+    "Q4": "",  # "a" to "e"
+    "Q5": "",  # "same", "overlap" or "different"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=3),
+        "Q2": Ranking("C < B < A"),
+        "Q3": Interval("e", points=4),
+        "Q4": Interval("c", points=5),
+        "Q5": Word("different", points=2, choices=("same", "overlap", "different")),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+The numbers below come from the runs behind this quiz, at the end of the section. Every run is 12,000 steps, seeds 0 and 1.
+
+<details>
+<summary>Reveal - Q1: half the table</summary>
+
+| run | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- |
+| train fraction 0.3 (your run, seeds 0 and 1) | 4,800, 5,800 | 5,300 |
+| train fraction 0.5 | 500, 700 | 600 |
+
+**Answer: b.** At 0.5, held-out accuracy reaches 0.95 at step 500 in seed 0 and 700 in seed 1, 300 and 500 steps after the training pairs were fitted at step 200.
+That is less than the 1,000-step gap of the rule, so under the frozen rule these runs don't count as grokking: they generalise almost as soon as they fit.
+
+**The mental model.** Weight decay pushes towards the cheapest way to fit the training pairs. A lookup table costs one entry per training pair, and the circuit costs the same however many pairs there are.
+With half the table to fit, the table is expensive and the circuit is the better deal much sooner.
+Your 30% run was the other end of the same trade-off.
+
+If you chose c or higher, you expected data to matter less than it does: the step fell almost ninefold. If you chose a, the delay didn't vanish: even here the circuit needs a few hundred steps to form.
+</details>
+
+<details>
+<summary>Reveal - Q2: three amounts of data</summary>
+
+| run | train fraction | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- | --- |
+| A (your run) | 0.3 | 4,800, 5,800 | 5,300 |
+| B | 0.4 | 1,100, 1,300 | 1,200 |
+| C | 0.5 | 500, 700 | 600 |
+
+**Answer: `C < B < A`.** Every seed of C is earlier than every seed of B, and every seed of B earlier than every seed of A. B and C are 600 steps apart, which is more than the 300-step tolerance.
+
+**The mental model.** The step falls with the fraction, and falls fastest at the start: from 30% to 40% it drops by more than three quarters, and from 40% to 50% by half. Each extra share of the table makes memorisation dearer and gives the circuit more evidence.
+
+If you wrote `A = B` you treated 0.3 and 0.4 as similar settings; the jump from one to the other is the largest in the quiz. If you wrote `B = C`, you were close: they are within 600 steps, only twice the tolerance.
+</details>
+
+<details>
+<summary>Reveal - Q3: a weaker pull</summary>
+
+| run | step of first held-out accuracy >= 0.95, each seed | final held-out accuracy, each seed |
+| --- | --- | --- |
+| weight decay 1.0 (your run, seeds 0 and 1) | 4,800, 5,800 | 1.000, 1.000 |
+| weight decay 0.3 | not reached, not reached | 0.142, 0.153 |
+
+**Answer: e.** At a weight decay of 0.3 neither seed gets past a held-out accuracy of 0.16 in 12,000 steps, though both fit their training pairs.
+
+**The mental model.** The control with no weight decay never grokked, and the weight decay is what makes the lookup table expensive. At 0.3 the pull is weak enough that the table survives for the whole budget. The relation isn't a smooth slope you can read off two points:
+the "Try it" at 0.6 reaches 0.95 at step 8,500, later than your run, so a smaller weight decay delays the jump, and below some value it doesn't come at all, at least within 12,000 steps.
+
+If you chose a to d, you drew a line from your run to the control and put 0.3 somewhere along it. A weaker pull does slow the jump, but the answer here is that 0.3 sits in the part of the range where it hasn't happened yet. The budget matters: a longer run might still get there.
+</details>
+
+<details>
+<summary>Reveal - Q4: a smaller modulus</summary>
+
+| run | step of first held-out accuracy >= 0.95, each seed | mean |
+| --- | --- | --- |
+| p = 113, fraction 0.5 | 500, 700 | 600 |
+| p = 59, fraction 0.5 | 1,000, 800 | 900 |
+
+**Answer: c.** With the same share of the table, the smaller modulus takes 300 steps longer on average.
+
+**The mental model.** Half of a 59 x 59 table is 1,740 pairs, against 6,384 at p = 113.
+A smaller table, even at the same fraction, offers fewer examples of the pattern, and there are fewer frequencies to share the work: the model can't lean on as many pairs to tell the circuit from the lookup table. The cheap circuit still wins here, just later.
+The number has to be read against Q1: it is in the same range as p = 113 at the same fraction, only a little slower.
+
+If you chose a or b, you assumed a smaller task is learned faster, as it would be at a fixed number of epochs. If you chose d or e, you took the fewer-pairs argument further than it goes here.
+We also tried 30% at p = 59, and it didn't grok within the budget (one seed ended at 0.66, the other at 0.11), which is why this question uses half.
+</details>
+
+<details>
+<summary>Reveal - Q5: other seeds, other circuits?</summary>
+
+| seed | key frequencies | shared with seed 0's |
+| --- | --- | --- |
+| 0 | 1, 2, 8, 21, 42 | |
+| 1 | 1, 18, 45, 55, 56 | 1 (frequency 1) |
+| 2 | 13, 25, 26, 44, 53 | 0 |
+
+**Answer: different.** Seeds 1 and 2 share at most one frequency with seed 0.
+
+**The mental model.** Nothing in the task says which frequencies to use. Any of the 56 will do, because the circuit is the same shape at every frequency.
+The initialisation picks a few, and the seeds pick differently: the same chance overlap you'd get by drawing five numbers out of 56 twice (about half a frequency in common, on average).
+This is also why the key frequencies had to be fixed on the final checkpoint of each run, and why you can't carry seed 0's frequencies over to another seed.
+
+If you chose "overlap", you expected the task to favour certain frequencies. It would, if the task were less symmetric: here every frequency is as good as every other.
+</details>
+
+## What this quiz tested
+
+- **More data brings the jump forward** (Q1, Q2): the step at which held-out accuracy reaches 0.95 falls steeply as the share of the table grows, and the 1,000-step gap of the rule starts to fail.
+- **Weight decay is the engine** (Q3): at a third of the pull, the model never leaves memorisation within the budget.
+- **A smaller table is not an easier one** (Q4): half of a 59 x 59 table is fewer pairs than 30% of a 113 x 113 one, and the same fraction of it doesn't grok within the budget.
+- **The circuit is a choice, and each seed makes its own** (Q5): the key frequencies came from the initialisation, not from the task.
+
+## Try it yourself - reproduce one result
+
+Q3 is the one that tells you most about the cause. Rerun it with a weight decay of your own choosing between 0.3 and 1.0, and plot the held-out accuracy against step next to your main run.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_weight_decay = 0.6
+my_run = run_and_measure(TrainConfig(weight_decay=my_weight_decay), "my_weight_decay", keep=False)
+print(f"weight decay {my_weight_decay}: held-out accuracy >= 0.95 at step {first_step(my_run, 'test_acc', above=0.95)}; final held-out accuracy {float(my_run.history['test_acc'][-1]):.3f}")
+plt.plot(run0.steps, run0.history["test_acc"], label="weight decay 1.0 (your run)")
+plt.plot(my_run.steps, my_run.history["test_acc"], label=f"weight decay {my_weight_decay}")
+plt.xlabel("step")
+plt.ylabel("held-out accuracy")
+plt.legend()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/my_weight_decay.png" width="500">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">weight decay 0.6: held-out accuracy &gt;= 0.95 at step 8500; final held-out accuracy 1.000</pre>
+</details>
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell. It trains the 8 quiz runs (about five minutes in all). You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float | None, edges: list[float]) -> str:
+    """Which of five intervals a-e a step falls in, for four ascending edges. A run that never gets there (None) falls in e."""
+    return "e" if value is None else "abcde"[sum(value >= edge for edge in edges)]
+
+
+def quiz_run(name: str, **changes) -> list[int | None]:
+    """Seeds 0 and 1 of the main recipe with `changes`: the step of the first held-out accuracy >= 0.95, for each."""
+    steps = []
+    for seed in (0, 1):
+        run = run_and_measure(TrainConfig(seed=seed, **changes), f"quiz_{name}", keep=False)
+        steps.append(first_step(run, "test_acc", above=0.95))
+        print(f"{name}, seed {seed}: held-out accuracy >= 0.95 at step {steps[-1]}, final held-out accuracy {float(run.history['test_acc'][-1]):.3f}")
+        del run
+    return steps
+
+
+quiz_steps = {"0.3 (your run)": [first_step(main_runs[0], "test_acc", above=0.95), first_step(main_runs[1], "test_acc", above=0.95)]}
+for fraction in (0.4, 0.5):
+    quiz_steps[f"fraction {fraction}"] = quiz_run(f"fraction{fraction}", train_fraction=fraction)
+quiz_steps["weight decay 0.3"] = quiz_run("wd0.3", weight_decay=0.3)
+quiz_steps["p = 59,\nfraction 0.5"] = quiz_run("p59", p=59, train_fraction=0.5)
+mean_step = lambda name: float(np.mean([PLAN["steps"] if s is None else s for s in quiz_steps[name]]))
+print("your run, seeds 0 and 1:", quiz_steps["0.3 (your run)"])
+
+shared = [len(set(key_freqs[0].tolist()) & set(key_freqs[seed].tolist())) for seed in (1, 2)]
+relation = lambda n: "same" if n == 5 else "overlap" if n >= 3 else "different"
+print(f"Q5: seeds 1 and 2 share {shared} of their five key frequencies with seed 0: {[relation(n) for n in shared]}")
+utils.plot_quiz_runs(quiz_steps, cap=PLAN["steps"], p113_baseline=float(np.mean(quiz_steps["0.3 (your run)"])))
+
+# the written key must still be what these runs produce
+assert letter(mean_step("fraction 0.5"), [300, 1000, 3000, 6000]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+q2_order = Ranking.from_values({"A": mean_step("0.3 (your run)"), "B": mean_step("fraction 0.4"), "C": mean_step("fraction 0.5")}, eps=300)
+assert q2_order.grade(quiz.questions["Q2"].key_text)[0] == q2_order.out_of, "Q2 key has drifted"
+assert letter(None if all(s is None for s in quiz_steps["weight decay 0.3"]) else mean_step("weight decay 0.3"), [2000, 5000, 9000, 12000]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+assert letter(mean_step("p = 59,\nfraction 0.5"), [300, 600, 1500, 3000]) == quiz.questions["Q4"].key, "Q4 key has drifted"
+assert len({relation(n) for n in shared}) == 1 and relation(shared[0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+print("The written key matches these runs.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2056,101 +1726,39 @@ r'''
 # ☆ Bonus
 '''
 
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Anomaly Hunting
+## What this lesson doesn't show
 
-Try to find a seed where accuracy reaches 1.0 but the final addition Fourier score is unusually low. If you find one, inspect the late intervention table before changing the claim.
-A perfect classifier can contain extra non-mechanism logit power; the causal question is whether the legal modes are sufficient and whether ablating them destroys the rule.
+This section shows that one small transformer, trained on one task with a fixed split, groks, and that its Fourier circuit forms before its held-out accuracy moves. It doesn't show:
 
-Other useful attacks:
+- **That grokking is general.** One task (addition mod 113), one architecture and one optimiser setting. Tasks without a Fourier structure, other optimisers, and models with LayerNorm may grok differently or not at all.
+- **That the circuit is the cause of the jump.** The restricted and excluded losses show that the circuit exists and that the model comes to depend on it. They are measured on the training pairs.
+  A causal claim about the jump in held-out accuracy would need an intervention during training, such as freezing or removing the circuit at one checkpoint.
+- **Anything about other splits.** The split is drawn once, with seed 0, and every run is tested on the same 8,938 pairs. We haven't varied it.
+- **That five frequencies are the right number.** The `PLAN` fixes five, which carries most of the embedding's power in the seeds we ran. Another number would give other restricted and excluded losses.
+- **Many seeds.** The main recipe has three seeds, and each quiz setting has two. The seeds already differ by thousands of steps in when they grok, so a difference of a few hundred steps between settings isn't a result.
+- **What happens after the jump.** We stop at 12,000 steps. The next questions ask about longer runs.
 
-- lower the hidden dimension and see whether the mechanism score becomes less stable;
-- increase the random-label training steps and confirm it still fails on the true table;
-- loosen the mechanism threshold and check whether random masks start passing;
-- compare the first accuracy crossing with the first mechanism crossing.
+## Questions to try
+
+1. **The late weights.** Test accuracy reaches 1.0, and the loss keeps falling for thousands of steps. The weight decay is still pulling. What does the model give up in that stretch, and does the excluded loss tell you? (Plot the excluded loss, and the norm of the weights, to 12,000 steps.)
+2. **Does an MLP grok?** The previous version of this lesson trained a two-token MLP on all 169 pairs of the mod-13 table, which can't grok because it never held anything out. Hold out 30% of that table and train it with a large weight decay. Does it grok at p = 13? At p = 113?
+3. **Why do seeds differ so much?** The three main seeds grok at 4,800, 5,800 and 8,000 steps. Look at their restricted-loss curves: do the seeds that grok later also form their circuits later, or do they form it at the same time and take longer to clean up?
+4. **Late-stage generalisation collapse (an exercise).** Train the main recipe ten times longer, 120,000 steps (about five minutes on a GPU, with `checkpoint_every=1000`), and look at the held-out accuracy at the end.
+   The paper *Late-Stage Generalization Collapse in Grokking* (Prakash and Martin, 2026, [arXiv 2602.02859](https://arxiv.org/abs/2602.02859)) reports models that grok and later lose their generalisation ("anti-grokking").
+   Does yours? Their signal is spectral: take a weight matrix, shuffle its entries, and compare its top eigenvalue with the edge of the Marchenko-Pastur distribution for a random matrix of that shape.
+   Compute this for `W_in` at every thousandth step, and ask whether the collapse, if it comes, is preceded by a change in that comparison.
+5. **A different split.** Change `split_seed` to draw other held-out pairs. Does the grokking step move by more than the seed-to-seed spread you saw?
+
+## Further reading
+
+- Power et al., [*Grokking: Generalization Beyond Overfitting on Small Algorithmic Datasets*](https://arxiv.org/abs/2201.02177) (2022), where grokking was first described.
+- Nanda et al., [*Progress Measures for Grokking via Mechanistic Interpretability*](https://arxiv.org/abs/2301.05217) (2023), the source of the restricted and excluded loss, and of the one-layer model of 1.5.2.
+- Barron et al., [*A Fix for Softmax and Cross-Entropy*](https://arxiv.org/abs/2610.31642) (2026), the failure the Try it above addresses.
+- Prakash and Martin, [*Late-Stage Generalization Collapse in Grokking*](https://arxiv.org/abs/2602.02859) (2026), the source of question 4.
+- Next in this chapter: [17.2] Induction Heads in Hand-Built Circuits watches a different mechanism form.
 '''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Limitations
-
-This notebook proves a bounded model-organism claim. It exhaustively evaluates the finite mod-13 table, but it does not claim OOD arithmetic generalization, large-model checkpoint
-archaeology, or that every learned algorithm must be Fourier sparse. The intervention is causal in logit-table Fourier space, not an activation patch in a transformer block.
-
-That scope is intentional. The value of 17.1 is the discipline: state a concrete mechanism metric, validate it on exact ground truth, save and reload checkpoints, run negative
-controls, and only then narrate emergence.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### What remains outside this lesson?
-
-Grokking would require a separately specified training subset, evaluation split and a delayed generalization measurement. Here all 169 pairs are repeatedly evaluated and trained
-upon. Random-label failure against the true addition table is a negative control; it does not create held-out evidence. The student can
-examine the full finite-domain mechanism while keeping those missing questions open.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Reading Links
-
-- Original ARENA [1.5.2] Grokking and Modular Arithmetic, for the deeper transformer/Fourier reverse-engineering arc.
-- Nanda et al., Progress measures for grokking via mechanistic interpretability.
-- Toy-model checkpoint studies are useful when the mechanism metric has an exact oracle and a failing control.
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Appendix: Verification Report Is Support, Not The Lesson
-
-The parent validation runner can execute `run_gpu_test(max_vram_gb=24.0)` serially. This notebook does not need CUDA to teach the core mechanism, and this child task intentionally
-does not launch GPU jobs.
-'''
-
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# HIDE
-if MAIN:
-    verification_report_path = section_dir / "verification_report.json"
-# END HIDE
-# HIDE
-if MAIN:
-    committed_evidence = json.loads(verification_report_path.read_text())
-# END HIDE
-# HIDE
-if MAIN:
-    assert committed_evidence["notebook_id"] == EXERCISE_ID, (
-        "The committed evidence should belong to this checkpoint-archaeology exercise."
-    )
-# END HIDE
-# HIDE
-if MAIN:
-
-    tests.test_notebook_contract(run_smoke_test)
-# END HIDE
-# Parent serial validation may run this later on CUDA:
-# cuda_result = run_gpu_test(max_vram_gb=24.0)

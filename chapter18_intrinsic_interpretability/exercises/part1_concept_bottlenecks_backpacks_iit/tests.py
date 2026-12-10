@@ -1,147 +1,477 @@
-"""Independent analytic fixtures for the CPU intrinsic-intervention study edition."""
+"""Tests for 18.1: small fixtures with hand-worked answers, and a deliberately wrong variant of each method that must fail."""
+
+from __future__ import annotations
+
 import numpy as np
+import torch as t
+from torch import nn
 
 
-def passed(name):
-    print(f"All tests in {name} passed!")
+def passed(name: str) -> None:
+    print(f"All tests in `{name}` passed!")
 
 
-def test_concept_probabilities(fn):
-    x=np.array([[-1000.,0.,1000.],[-2.,1.,3.]])
-    actual=fn(x)
-    assert actual.shape==x.shape
-    np.testing.assert_allclose(actual[0],[0,.5,1],atol=1e-14)
-    np.testing.assert_allclose(actual[1],1/(1+np.exp(-x[1])))
-    assert np.isfinite(actual).all()
-    passed('test_concept_probabilities')
-
-
-def test_concept_readout(fn):
-    c=np.array([[[1.,0.],[0.,1.]],[[2.,-1.],[0.,0.]]])
-    w=np.array([[2.,1.],[3.,-1.]])
-    expected=np.empty((2,2,2))
-    for b in range(2):
-        for i in range(2):
-            for o in range(2):
-                expected[b,i,o]=1+sum(c[b,i,j]*w[j,o] for j in range(2))
-    np.testing.assert_allclose(fn(c,w,np.ones(2)),expected)
-    passed('test_concept_readout')
-
-
-def test_correct_concept(fn):
-    c=np.array([[.9,.1],[.2,.8]]);before=c.copy()
-    np.testing.assert_allclose(fn(c,1,[1,0]),[[.9,1],[.2,0]])
-    np.testing.assert_array_equal(c,before)
-    np.testing.assert_allclose(fn(c,0,.5),[[.5,.1],[.5,.8]])
-    passed('test_correct_concept')
-
-
-def test_binary_accuracy(fn):
-    assert np.isclose(fn([0,1,1,0],[0,0,1,0]),.75)
-    assert fn(np.zeros((2,3)),np.ones((2,3)))==0
-    passed('test_binary_accuracy')
-
-
-def test_leakage_readout(fn):
-    c=np.array([[0.,.9],[.2,.1],[.8,.9],[1.,.1]])
-    np.testing.assert_array_equal(fn(c),[0,1,0,1])
-    c[:,1]=1-c[:,1]
-    np.testing.assert_array_equal(fn(c),[0,1,0,1])
-    passed('test_leakage_readout')
-
-
-def test_causal_weights(fn):
-    score=np.zeros((2,3,3));score[0,1,0]=np.log(3);score[1,2]=[0,np.log(2),np.log(3)]
-    w=fn(score)
-    np.testing.assert_allclose(w[0,1],[.75,.25,0])
-    np.testing.assert_allclose(w[1,2],[1/6,2/6,3/6])
-    np.testing.assert_allclose(w.sum(-1),np.ones((2,3)))
-    assert np.all(w[:,np.triu_indices(3,1)[0],np.triu_indices(3,1)[1]]==0)
-    np.testing.assert_allclose(fn(score+1000),w)
-    passed('test_causal_weights')
-
-
-def test_backpack_hidden(fn):
-    ids=np.array([0,1]);s=np.arange(12.).reshape(2,2,3)
-    a=np.array([[[1,0],[.25,.75]],[[1,0],[.8,.2]]])
-    expected=np.zeros((2,3))
-    for i in range(2):
-        for k in range(2):
-            for j in range(2):
-                expected[i]+=a[k,i,j]*s[ids[j],k]
-    np.testing.assert_allclose(fn(ids,s,a),expected)
-    passed('test_backpack_hidden')
-
-
-def test_sense_readout(fn):
-    s=np.arange(24.).reshape(3,2,4);u=np.arange(12.).reshape(4,3)
-    expected=np.stack([np.stack([np.dot(v,u) for v in word]) for word in s])
-    np.testing.assert_allclose(fn(s,u),expected)
-    passed('test_sense_readout')
-
-
-def test_edit_sense(fn):
-    s=np.arange(12.).reshape(3,2,2);before=s.copy()
-    out=fn(s,1,0,[-2,3]);expected=before.copy();expected[1,0]=[2,8]
-    np.testing.assert_allclose(out,expected)
-    np.testing.assert_array_equal(s,before)
-    passed('test_edit_sense')
-
-
-def test_predicted_edit_delta(fn):
-    ids=np.array([0,1,0]);a=np.arange(18.).reshape(2,3,3)/18
-    delta=np.array([2.,-1.]);u=np.array([[1.,2.],[3.,-1.]])
-    expected=np.zeros((3,2))
-    for i in range(3):
-        for j in range(3):
-            if ids[j]==0:
-                expected[i]+=a[1,i,j]*np.dot(delta,u)
-    np.testing.assert_allclose(fn(ids,a,0,1,delta,u),expected)
-    np.testing.assert_allclose(fn(ids,a,8,1,delta,u),np.zeros((3,2)))
-    passed('test_predicted_edit_delta')
-
-
-def test_swap_subspace(fn):
-    np.testing.assert_allclose(fn([1,4],[3,9],[1,0]),[3,4])
-    d=np.array([1.,1.])/np.sqrt(2);b=np.array([[1.,2.],[4.,0.]]);s=np.array([[3.,5.],[-1.,2.]])
-    out=fn(b,s,d);perp=np.array([-1.,1.])/np.sqrt(2)
-    np.testing.assert_allclose(out@d,s@d,atol=1e-14)
-    np.testing.assert_allclose(out@perp,b@perp,atol=1e-14)
-    np.testing.assert_allclose(fn(b,b,d),b)
+def _must_fail(check, wrong, name: str) -> None:
+    """Run `check` on a deliberately wrong implementation: it has to raise an AssertionError."""
     try:
-        fn(b,s,[2,0])
-    except ValueError:
-        pass
-    else:
-        raise AssertionError('nonunit direction accepted')
-    passed('test_swap_subspace')
+        check(wrong)
+    except AssertionError:
+        return
+    raise AssertionError(f"the test for `{name}` accepted a deliberately wrong version; the test is too weak")
 
 
-def test_causal_target(fn):
-    b=np.array([[0,1],[1,0]]);s=np.array([[1,0],[0,1]])
-    np.testing.assert_allclose(fn(b,s),[3,0])
-    np.testing.assert_allclose(fn(b,s,4),[5,0])
-    passed('test_causal_target')
+# ---------------------------------------------------------------------------------------------
+# Part 1
+# ---------------------------------------------------------------------------------------------
+class _FixedEncoder(nn.Module):
+    """Concept logits = x @ W with W fixed, so the probabilities are known."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = nn.Parameter(t.tensor([[2.0, 0.0, -1.0], [0.0, 3.0, 1.0]]))
+
+    def forward(self, x):
+        return x @ self.weight
 
 
-def test_interchange_rows(fn):
-    c=np.array([[0.,0.],[0.,1.],[1.,0.],[1.,1.]])
-    q=np.array([[1.,-1.],[1.,1.]])/np.sqrt(2)
-    h,y=fn(c,q,q[:,0])
-    expected_c=np.array([[donor[0],base[1]] for base in c for donor in c])
-    np.testing.assert_allclose(h,expected_c@q.T,atol=1e-14)
-    np.testing.assert_allclose(y,[2*d[0]+b[1] for b in c for d in c])
-    passed('test_interchange_rows')
+def _fixed_model(cls):
+    head = nn.Linear(3, 2)
+    with t.no_grad():
+        head.weight.copy_(t.tensor([[1.0, -1.0, 0.5], [0.0, 2.0, -0.5]]))
+        head.bias.copy_(t.tensor([0.1, -0.2]))
+    return cls(_FixedEncoder(), head)
 
 
-def test_fit_readout(fn):
-    np.testing.assert_allclose(fn([[1,0],[0,1]],[2,3]),[2,3])
-    # Rank-deficient observational data has a minimum-norm, non-causal solution.
-    np.testing.assert_allclose(fn([[0,0],[1,1]],[0,3]),[1.5,1.5])
-    passed('test_fit_readout')
+def test_concept_bottleneck(cls) -> None:
+    x = t.tensor([[1.0, 0.5], [-1.0, 2.0]])
+    probs = t.sigmoid(x @ t.tensor([[2.0, 0.0, -1.0], [0.0, 3.0, 1.0]]))
+    weight, bias = t.tensor([[1.0, -1.0, 0.5], [0.0, 2.0, -0.5]]), t.tensor([0.1, -0.2])
+    given = t.tensor([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0]])
+
+    def check(model_cls):
+        model = _fixed_model(model_cls)
+        logits, returned = model(x)
+        assert returned.shape == (2, 3), f"expected the concept probabilities (2, 3), got {tuple(returned.shape)}"
+        t.testing.assert_close(returned, probs, msg="the second output must be sigmoid(encoder(x))")
+        t.testing.assert_close(logits, probs @ weight.T + bias, msg="the head must read the concept probabilities, not the logits")
+        logits, returned = model(x, given, [0, 2])
+        used = probs.clone()
+        used[:, [0, 2]] = given[:, [0, 2]]
+        t.testing.assert_close(logits, used @ weight.T + bias, msg="only the columns in `which` may be replaced")
+        t.testing.assert_close(returned, probs, msg="the returned probabilities must stay the encoder's own")
+        logits, _ = model(x, given)
+        t.testing.assert_close(logits, given @ weight.T + bias, msg="with which=None every concept is replaced")
+
+    check(cls)
+
+    class WrongReplacesAll(cls):
+        def forward(self, images, concepts=None, which=None):
+            probs_ = t.sigmoid(self.encoder(images))
+            return self.head(probs_ if concepts is None else concepts), probs_
+
+    class WrongHeadOnLogits(cls):
+        def forward(self, images, concepts=None, which=None):
+            logits_ = self.encoder(images)
+            return self.head(logits_), t.sigmoid(logits_)
+
+    _must_fail(lambda c: check(c), WrongReplacesAll, "ConceptBottleneck (replaces every concept)")
+    _must_fail(lambda c: check(c), WrongHeadOnLogits, "ConceptBottleneck (head on logits)")
+    passed("test_concept_bottleneck")
 
 
-def test_interchange_agreement(fn):
-    assert np.isclose(fn([0,1,2.1],[0,1,2]),2/3)
-    assert fn([1e6+1],[1e6])==0, 'relative tolerance silently accepted a wrong value'
-    passed('test_interchange_agreement')
+def _toy_concept_problem(seed: int = 0, n: int = 600):
+    """Concept 0 can't be seen in the input; the label equals concept 0. Concepts 1 and 2 are visible. A fourth input
+    dimension, outside the concepts, is also visible and determines a second label."""
+    g = t.Generator().manual_seed(seed)
+    concepts = (t.rand(n, 3, generator=g) > 0.5).float()
+    hidden = t.randn(n, 1, generator=g)
+    x = t.cat([concepts[:, 1:] * 4 - 2, hidden, t.randn(n, 1, generator=g)], dim=1)
+    return x, concepts, hidden
+
+
+def _linear_model(cls):
+    t.manual_seed(0)
+    return cls(nn.Linear(4, 3), nn.Linear(3, 2))
+
+
+def test_train_cbm(model_cls, train) -> None:
+    x, concepts, hidden = _toy_concept_problem()
+    unseen = concepts[:, 0].long()  # y = concept 0, which the encoder can never predict from x
+    seen = (hidden[:, 0] > 0).long()  # y = a feature outside the concepts, which only a joint model can route through them
+
+    def accuracy(model, features, labels, true_concepts=None):
+        with t.no_grad():
+            logits, _ = model(features, true_concepts, None if true_concepts is None else [0, 1, 2])
+        return (logits.argmax(-1) == labels).float().mean().item()
+
+    def checks(train_fn):
+        independent = train_fn(_linear_model(model_cls), x, concepts, unseen, "independent", epochs=60, lr=1e-2, batch_size=64)
+        assert accuracy(independent, x, unseen, concepts) > 0.95, "the independent head must be trained on the true concepts"
+        sequential = train_fn(_linear_model(model_cls), x, concepts, unseen, "sequential", epochs=60, lr=1e-2, batch_size=64)
+        assert accuracy(sequential, x, unseen, concepts) < 0.85, "the sequential head must be trained on the encoder's probabilities, not on the true concepts"
+        with t.no_grad():
+            encoder_fit = ((t.sigmoid(sequential.encoder(x))[:, 1:] > 0.5).float() == concepts[:, 1:]).float().mean().item()
+        assert encoder_fit > 0.95, "the encoder must be trained on the concept loss"
+        joint = train_fn(_linear_model(model_cls), x, concepts, seen, "joint", concept_weight=0.05, epochs=80, lr=1e-2, batch_size=64)
+        assert accuracy(joint, x, seen) > 0.85, "joint training must let the label loss reach the encoder"
+        independent_seen = train_fn(_linear_model(model_cls), x, concepts, seen, "independent", epochs=80, lr=1e-2, batch_size=64)
+        assert accuracy(independent_seen, x, seen) < 0.65, "an independent model can't use what isn't in the concepts"
+
+    checks(train)
+
+    def always_joint(model, images, concepts_, labels, mode, *args, **kwargs):
+        return train(model, images, concepts_, labels, "joint", *args, **kwargs)
+
+    def always_independent(model, images, concepts_, labels, mode, *args, **kwargs):
+        return train(model, images, concepts_, labels, "independent", *args, **kwargs)
+
+    _must_fail(checks, always_joint, "train_cbm (ignores the mode: always joint)")
+    _must_fail(checks, always_independent, "train_cbm (ignores the mode: always independent)")
+    passed("test_train_cbm")
+
+
+def test_intervened_accuracy(model_cls, fn) -> None:
+    model = _fixed_model(model_cls)
+    x = t.tensor([[1.0, 0.5], [-1.0, 2.0], [0.2, -0.3], [0.0, 1.0]])
+    truth = t.tensor([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    labels = t.tensor([0, 1, 0, 1])
+
+    def oracle(which):
+        probs = t.sigmoid(x @ t.tensor([[2.0, 0.0, -1.0], [0.0, 3.0, 1.0]]))
+        used = probs.clone()
+        used[:, which] = truth[:, which]
+        logits = used @ t.tensor([[1.0, -1.0, 0.5], [0.0, 2.0, -0.5]]).T + t.tensor([0.1, -0.2])
+        return (logits.argmax(-1) == labels).float().mean().item()
+
+    def check(f):
+        for which in ([], [0], [1, 2], [0, 1, 2]):
+            assert abs(f(model, x, truth, labels, which) - oracle(which)) < 1e-9, f"wrong accuracy for which={which}"
+
+    check(fn)
+    assert len({oracle(w) for w in ([], [0], [1, 2], [0, 1, 2])}) > 1, "fixture too weak"
+
+    def wrong_ignores_which(m, images, concepts, labels_, which):
+        return fn(m, images, concepts, labels_, [0, 1, 2] if which else [])
+
+    def wrong_never(m, images, concepts, labels_, which):
+        return fn(m, images, concepts, labels_, [])
+
+    _must_fail(check, wrong_ignores_which, "intervened_accuracy (replaces every concept)")
+    _must_fail(check, wrong_never, "intervened_accuracy (never intervenes)")
+    passed("test_intervened_accuracy")
+
+
+def test_leakage_probe(fn) -> None:
+    g = t.Generator().manual_seed(0)
+    # a planted leak: two features that determine the class
+    labels = t.randint(0, 3, (900,), generator=g)
+    leaky = t.nn.functional.one_hot(labels, 3).float()[:, :2] * 3 + 0.3 * t.randn(900, 2, generator=g)
+    assert fn(leaky[:600], labels[:600], leaky[600:], labels[600:]) > 0.9, "a probe must find a planted leak"
+    # no leak: 40 random features, 60 training points: a probe scored on its own training points would look perfect
+    noise = t.randn(120, 40, generator=g)
+    noise_labels = t.randint(0, 3, (120,), generator=g)
+
+    def check(f):
+        accuracy = f(noise[:60], noise_labels[:60], noise[60:], noise_labels[60:])
+        assert accuracy < 0.55, f"a probe on pure noise scored {accuracy:.2f} on held-out points; it should be near 1/3"
+
+    check(fn)
+
+    def wrong_scores_on_training_data(train_x, train_y, test_x, test_y, steps: int = 300):
+        return fn(train_x, train_y, train_x, train_y, steps)
+
+    def wrong_fits_on_test_data(train_x, train_y, test_x, test_y, steps: int = 300):
+        return fn(test_x, test_y, test_x, test_y, steps)
+
+    _must_fail(check, wrong_scores_on_training_data, "leakage_probe (scored on the data it was fitted on)")
+    _must_fail(check, wrong_fits_on_test_data, "leakage_probe (fitted on the test images)")
+    passed("test_leakage_probe")
+
+
+# ---------------------------------------------------------------------------------------------
+# Part 2: a two-token, two-sense fixture
+# ---------------------------------------------------------------------------------------------
+class _FakeBackpack(nn.Module):
+    """vocab 6, d_model 4, 2 senses. Senses depend only on the token; contextualization is a fixed causal mixture."""
+
+    def __init__(self):
+        super().__init__()
+        g = t.Generator().manual_seed(3)
+        self.table = t.randn(6, 2, 4, generator=g)  # token, sense, d
+        self.lm_head = nn.Linear(4, 6, bias=False)
+        with t.no_grad():
+            self.lm_head.weight.copy_(t.randn(6, 4, generator=g))
+        self.anchor = nn.Parameter(t.zeros(1))
+
+    def senses(self, ids):
+        return self.table[ids].permute(0, 2, 1, 3)  # (batch, sense, pos, d)
+
+    def contextualization(self, ids):
+        n = ids.shape[1]
+        raw = t.tensor([[[1.0 + ((i * 3 + j * 5 + s) % 4) for j in range(n)] for i in range(n)] for s in range(2)])
+        raw = raw * t.tril(t.ones(n, n))
+        return (raw / raw.sum(-1, keepdim=True))[None].expand(ids.shape[0], -1, -1, -1)
+
+
+def _fake_hidden(model, ids):
+    c, s = model.contextualization(ids)[0], model.senses(ids)[0]
+    n = ids.shape[1]
+    out = t.zeros(n, 4)
+    for i in range(n):
+        for j in range(i + 1):
+            for k in range(2):
+                out[i] += c[k, i, j] * s[k, j]
+    return out
+
+
+def test_mix_senses(fn) -> None:
+    model = _FakeBackpack()
+    ids = t.tensor([[2, 5, 2, 1]])
+    c, s = model.contextualization(ids), model.senses(ids)
+
+    def check(f):
+        t.testing.assert_close(f(c, s)[0], _fake_hidden(model, ids), msg="the mixture must be sum over senses and earlier positions of alpha * sense")
+
+    check(fn)
+    _must_fail(check, lambda c_, s_: (c_ @ s_).mean(dim=1), "mix_senses (mean over senses)")
+    _must_fail(check, lambda c_, s_: (c_.transpose(-1, -2) @ s_).sum(dim=1), "mix_senses (transposed weights)")
+    assert fn(c, s).shape == (1, 4, 4)
+    passed("test_mix_senses")
+
+
+def test_sense_top_tokens(fn) -> None:
+    model = _FakeBackpack()
+
+    def check(f):
+        for token in (0, 3, 5):
+            for sense in (0, 1):
+                expected = (model.table[token, sense] @ model.lm_head.weight.T).topk(3).indices.tolist()
+                assert list(f(model, token, sense, 3)) == expected, f"wrong top tokens for token {token}, sense {sense}"
+
+    check(fn)
+    _must_fail(check, lambda m, tok, sense, k: fn(m, tok, 1 - sense, k), "sense_top_tokens (the other sense)")
+    _must_fail(check, lambda m, tok, sense, k: (m.table[tok, sense] @ m.lm_head.weight.T).topk(k).values.tolist(), "sense_top_tokens (scores, not ids)")
+    passed("test_sense_top_tokens")
+
+
+def test_contextual_weights(fn) -> None:
+    model = _FakeBackpack()
+    ids = t.tensor([[2, 5, 2, 1]])
+    full = model.contextualization(ids)[0]
+
+    def check(f):
+        for pos in (0, 2, 3):
+            out = f(model, ids, pos)
+            assert out.shape == (2, pos + 1), f"expected shape (2, {pos + 1}), got {tuple(out.shape)}"
+            t.testing.assert_close(out, full[:, pos, : pos + 1])
+
+    check(fn)
+    _must_fail(check, lambda m, i, p: m.contextualization(i)[0, :, :, p][:, : p + 1], "contextual_weights (key position, not query)")
+    passed("test_contextual_weights")
+
+
+def test_edit_sense(fn) -> None:
+    model = _FakeBackpack()
+    ids = t.tensor([[2, 5, 2, 1]])
+    plain = model.lm_head(_fake_hidden(model, ids))[None]
+
+    def oracle(token, sense, scale):
+        table = model.table.clone()
+        senses = table[ids].permute(0, 2, 1, 3).clone()
+        for pos in range(ids.shape[1]):
+            if ids[0, pos] == token:
+                senses[0, sense, pos] *= scale
+        c = model.contextualization(ids)[0]
+        out = t.zeros(ids.shape[1], 4)
+        for i in range(ids.shape[1]):
+            for j in range(i + 1):
+                for k in range(2):
+                    out[i] += c[k, i, j] * senses[0, k, j]
+        return model.lm_head(out)[None]
+
+    def check(f):
+        t.testing.assert_close(f(model, ids, 2, 1, 1.0), plain, msg="scale 1 must be a no-op")
+        t.testing.assert_close(f(model, ids, 2, 1, 0.0), oracle(2, 1, 0.0), msg="zeroing sense 1 of token 2 at both of its positions")
+        t.testing.assert_close(f(model, ids, 5, 0, -2.0), oracle(5, 0, -2.0))
+        t.testing.assert_close(f(model, ids, 4, 0, 0.0), plain, msg="a token that is absent changes nothing")
+
+    check(fn)
+
+    def wrong_scales_every_token(m, ids_, token, sense, scale):
+        senses = m.senses(ids_).clone()
+        senses[:, sense] *= scale
+        return m.lm_head((m.contextualization(ids_) @ senses).sum(1))
+
+    def wrong_scales_every_sense(m, ids_, token, sense, scale):
+        senses = m.senses(ids_).clone()
+        senses[:, :, ids_[0] == token] *= scale
+        return m.lm_head((m.contextualization(ids_) @ senses).sum(1))
+
+    _must_fail(check, wrong_scales_every_token, "edit_sense (every token's sense)")
+    _must_fail(check, wrong_scales_every_sense, "edit_sense (every sense of the token)")
+    passed("test_edit_sense")
+
+
+def test_edit_effects(edit_sense, fn) -> None:
+    model = _FakeBackpack()
+    prompts = [t.tensor([[2, 5, 1]]), t.tensor([[0, 2, 2]])]
+    texts = [t.tensor([[2, 4, 3, 2]]), t.tensor([[1, 0, 5, 2, 1]])]
+    he, she = 1, 4
+
+    def lm_loss(logits, ids):
+        return nn.functional.cross_entropy(logits[0, :-1], ids[0, 1:]).item()
+
+    def oracle(token, sense, scale):
+        gaps = []
+        for ids in prompts:
+            after, before = edit_sense(model, ids, token, sense, scale), edit_sense(model, ids, token, sense, 1.0)
+            gaps.append((after[0, -1, she] - after[0, -1, he]).item() - (before[0, -1, she] - before[0, -1, he]).item())
+        losses = [lm_loss(edit_sense(model, ids, token, sense, scale), ids) - lm_loss(edit_sense(model, ids, token, sense, 1.0), ids) for ids in texts]
+        return float(np.mean(gaps)), float(np.mean(losses))
+
+    def check(f):
+        for token, sense, scale in ((2, 1, 0.0), (2, 0, -1.0), (4, 1, 0.0)):
+            got = f(model, prompts, texts, token, sense, scale, he, she)
+            want = oracle(token, sense, scale)
+            assert np.allclose(got, want, atol=1e-5), f"expected {want}, got {tuple(got)}"
+
+    check(fn)
+    _must_fail(check, lambda m, p, o, tk, s, sc, h, sh: tuple(reversed(fn(m, p, o, tk, s, sc, h, sh))), "edit_effects (pair in the wrong order)")
+    _must_fail(check, lambda m, p, o, tk, s, sc, h, sh: fn(m, p, o, tk, s, sc, sh, h), "edit_effects (he minus she)")
+    passed("test_edit_effects")
+
+
+# ---------------------------------------------------------------------------------------------
+# Part 3
+# ---------------------------------------------------------------------------------------------
+class _Exact(nn.Module):
+    """A network whose first hidden unit is a and second is b, and whose readout is 2h0 + h1: exactly the causal model."""
+
+    def hidden(self, x):
+        return x.clone()
+
+    def readout(self, h):
+        return 2 * h[:, 0] + h[:, 1]
+
+    def forward(self, x):
+        return self.readout(self.hidden(x))
+
+
+def test_interchange(fn) -> None:
+    base = t.arange(12.0).reshape(3, 4)
+    source = -t.arange(12.0).reshape(3, 4) - 1
+
+    def check(f):
+        before = (base.clone(), source.clone())
+        out = f(base, source, [1, 3])
+        expected = base.clone()
+        expected[:, [1, 3]] = source[:, [1, 3]]
+        t.testing.assert_close(out, expected)
+        t.testing.assert_close(f(base, source, []), base, msg="an empty subspace must return the base")
+        t.testing.assert_close(f(base, source, [0, 1, 2, 3]), source, msg="the whole space copies the source")
+        assert t.equal(base, before[0]) and t.equal(source, before[1]), "neither input may be modified"
+
+    check(fn)
+    _must_fail(check, lambda b, s, sub: fn(s, b, sub), "interchange (roles swapped)")
+    _must_fail(check, lambda b, s, sub: fn(b, s, [i for i in range(4) if i not in sub]), "interchange (complement of the subspace)")
+    passed("test_interchange")
+
+
+def test_counterfactual_target(fn) -> None:
+    base, source = t.tensor([[3.0, 1.0], [0.0, 9.0]]), t.tensor([[5.0, 4.0], [2.0, 2.0]])
+
+    def check(f):
+        t.testing.assert_close(f(base, source), t.tensor([11.0, 13.0]))
+
+    check(fn)
+    _must_fail(check, lambda b, s: 2 * b[:, 0] + s[:, 1], "counterfactual_target (base and source swapped)")
+    passed("test_counterfactual_target")
+
+
+def test_iit_loss(fn, interchange) -> None:
+    class Curved(_Exact):
+        def readout(self, h):
+            return 2 * h[:, 0] + h[:, 1] + 0.1 * h[:, 1] ** 2
+
+    exact, curved = _Exact(), Curved()
+    x = t.tensor([[3.0, 1.0], [0.0, 9.0], [4.0, 4.0]])
+    source = t.tensor([[5.0, 4.0], [2.0, 2.0], [1.0, 7.0]])
+
+    def oracle(model, subspace):
+        total = 0.0
+        for xb, xs in zip(x, source):
+            h = model.hidden(xb[None]).clone()
+            for i in subspace:
+                h[0, i] = model.hidden(xs[None])[0, i]
+            total += ((model.readout(h)[0] - (2 * xs[0] + xb[1])) / 9) ** 2
+        return float(total / len(x))
+
+    def check(f):
+        assert abs(f(exact, x, source, [0]).item()) < 1e-9, "the exact network has zero IIT loss on the subspace it computes a in"
+        for subspace in ([1], [0, 1], [0]):
+            got = f(curved, x, source, subspace).item()
+            assert abs(got - oracle(curved, subspace)) < 1e-6, f"subspace {subspace}: expected {oracle(curved, subspace):.5f}, got {got:.5f}"
+
+    check(fn)
+    _must_fail(check, lambda m, b, s, sub: fn(m, s, b, sub), "iit_loss (base and source swapped)")
+    _must_fail(check, lambda m, b, s, sub: fn(m, b, s, sub) * 81, "iit_loss (not divided by 81)")
+    passed("test_iit_loss")
+
+
+def test_train_iit(model_cls, train) -> None:
+    from chapter18_intrinsic_interpretability.exercises.part1_concept_bottlenecks_backpacks_iit import utils
+
+    x_train, x_test = utils.calculator_split(seed=0)
+    y = 2 * x_test[:, 0] + x_test[:, 1]
+
+    def iia(model, subspace):
+        n = len(x_test)
+        xb, xs = x_test.repeat(n, 1), x_test.repeat_interleave(n, dim=0)
+        h = model.hidden(xb).detach().clone()
+        h[:, subspace] = model.hidden(xs).detach()[:, subspace]
+        return ((model.readout(h) - (2 * xs[:, 0] + xb[:, 1])).abs() < 0.5).float().mean().item()
+
+    def check(train_fn):
+        t.manual_seed(0)
+        trained = train_fn(model_cls(), x_train, list(range(8)), 1.0, steps=1500, seed=0)
+        assert iia(trained, list(range(8))) > 0.8, "with the interchange loss the subspace must carry 2a"
+        t.manual_seed(0)
+        plain = train_fn(model_cls(), x_train, list(range(8)), 0.0, steps=1500, seed=0)
+        assert ((plain(x_test) - y).abs() < 0.5).float().mean() > 0.9, "the task loss must still be trained"
+        assert iia(plain, list(range(8))) < 0.3, "with weight 0 there is no reason for the subspace to carry 2a"
+
+    check(train)
+    _must_fail(check, lambda m, x, sub, w, **kw: train(m, x, sub, 0.0, **kw), "train_iit (ignores the weight)")
+    _must_fail(check, lambda m, x, sub, w, **kw: train(m, x, list(range(8, 16)), w, **kw), "train_iit (aims at the wrong subspace)")
+    passed("test_train_iit")
+
+
+def test_interchange_accuracy(model_cls, fn, interchange, counterfactual_target) -> None:
+    exact = _Exact()
+    x = t.tensor([[3.0, 1.0], [5.0, 4.0], [2.0, 8.0], [9.0, 0.0]])
+
+    def check(f):
+        assert f(exact, x, [0]) == 1.0, "the exact network is perfect on the subspace that holds a"
+        wrong = f(exact, x, [1])
+        want = np.mean([abs(2 * xb[0] + xs[1] - (2 * xs[0] + xb[1])) < 0.5 for xb in x for xs in x])
+        assert abs(wrong - want) < 1e-9, f"on the wrong subspace the pairs only agree by luck: expected {want}, got {wrong}"
+        assert f(exact, x, []) == np.mean([abs(2 * xb[0] + xb[1] - (2 * xs[0] + xb[1])) < 0.5 for xb in x for xs in x])
+
+    check(fn)
+
+    def wrong_excludes_self_pairs(m, x_, sub, tolerance=0.5):
+        n = len(x_)
+        keep = ~t.eye(n, dtype=bool).flatten()
+        xb, xs = x_.repeat(n, 1)[keep], x_.repeat_interleave(n, dim=0)[keep]
+        err = m.readout(interchange(m.hidden(xb), m.hidden(xs), sub)) - counterfactual_target(xb, xs)
+        return (err.abs() < tolerance).float().mean().item()
+
+    def wrong_against_base_answer(m, x_, sub, tolerance=0.5):
+        n = len(x_)
+        xb, xs = x_.repeat(n, 1), x_.repeat_interleave(n, dim=0)
+        err = m.readout(interchange(m.hidden(xb), m.hidden(xs), sub)) - m(xb)
+        return (err.abs() < tolerance).float().mean().item()
+
+    _must_fail(check, wrong_excludes_self_pairs, "interchange_accuracy (leaves out a row paired with itself)")
+    _must_fail(check, wrong_against_base_answer, "interchange_accuracy (compares with the base answer)")
+    passed("test_interchange_accuracy")

@@ -12,12 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Exact LoRA math', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Separate direction and magnitude', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect a planted mechanism', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Read controls and signature', 'icon': '4-circle-fill', 'subtitle': ''},
-    {'title': 'Predict changed conditions', 'icon': '5-circle-fill', 'subtitle': ''},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'Why low rank?', 'icon': '1-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Into a real transformer', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'DoRA: direction and magnitude', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Read the update', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(8%)'},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'

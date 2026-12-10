@@ -1,815 +1,507 @@
-from __future__ import annotations
+"""Tests for [13.2] Denoising-Time Causal Patching.
 
-import inspect
-import json
-from collections.abc import Callable
-from pathlib import Path
+Every test takes the learner's own function. The oracles are hand-built stand-ins (a denoiser whose output you can
+compute by hand, a UNet whose every number is visible) and algebraic identities, so no test needs a model download.
+"""
 
-import pytest
+import re
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Callable
+
 import torch as t
+from torch import nn
+
+from . import utils
 
 
-def _solutions():
-    from chapter13_image_generation_interpretability.exercises.part2_denoising_time_causal_patching import (
-        solutions,
-    )
-
-    return solutions
-
-
-def _value(record, name: str):
-    return record[name] if isinstance(record, dict) else getattr(record, name)
-
-
-def test_diffusion_schedule_has_exact_endpoint_and_valid_noise(
-    make_diffusion_schedule: Callable | None = None,
-    q_sample: Callable | None = None,
-):
-    if make_diffusion_schedule is None or q_sample is None:
-        solutions = _solutions()
-        make_diffusion_schedule = make_diffusion_schedule or solutions.make_diffusion_schedule
-        q_sample = q_sample or solutions.q_sample
-    schedule = make_diffusion_schedule(n_steps=4, beta_start=0.1, beta_end=0.4)
-    assert schedule.betas.shape == (5,), (
-        "A four-step schedule needs the exact clean endpoint plus four noisy endpoints."
-    )
-    t.testing.assert_close(schedule.alpha_bars[0], t.tensor(1.0))
-    expected_betas = t.tensor([0.0, 0.1, 0.2, 0.3, 0.4])
-    expected_alpha_bars = t.tensor([1.0, 0.9, 0.72, 0.504, 0.3024])
-    t.testing.assert_close(schedule.betas, expected_betas)
-    t.testing.assert_close(schedule.alphas, 1.0 - expected_betas)
-    t.testing.assert_close(schedule.alpha_bars, expected_alpha_bars)
-    assert bool((schedule.alpha_bars[1:] < schedule.alpha_bars[:-1]).all()), (
-        "Retained signal must decrease monotonically as forward-noising time increases."
-    )
-    clean = t.arange(24, dtype=t.float32).reshape(2, 3, 2, 2)
-    noise = -t.ones_like(clean)
-    t.testing.assert_close(q_sample(clean, t.zeros(2, dtype=t.long), noise, schedule), clean)
-    # Hand-multiplied cumulative products, independent of the submitted schedule.
-    # Distinct nonzero timesteps expose ignoring noise and sharing one time across B.
-    mixed_times = t.tensor([1, 3])
-    signal = t.tensor([0.9, 0.504]).reshape(2, 1, 1, 1)
-    expected = signal.sqrt() * clean + (1.0 - signal).sqrt() * noise
-    t.testing.assert_close(q_sample(clean, mixed_times, noise, schedule), expected)
-    t.testing.assert_close(
-        q_sample(clean, mixed_times, -noise, schedule),
-        signal.sqrt() * clean - (1.0 - signal).sqrt() * noise,
-    )
-    endpoint_times = t.tensor([0, 4])
-    endpoint_signal = t.tensor([1.0, 0.3024]).reshape(2, 1, 1, 1)
-    t.testing.assert_close(
-        q_sample(clean, endpoint_times, noise, schedule),
-        endpoint_signal.sqrt() * clean + (1.0 - endpoint_signal).sqrt() * noise,
-    )
-    with pytest.raises(ValueError, match="identical shapes"):
-        q_sample(clean, mixed_times, noise[:, :, :1], schedule)
-    with pytest.raises(ValueError, match="shape"):
-        q_sample(clean, mixed_times[:, None], noise, schedule)
-    for invalid_times in (t.tensor([-1, 1]), t.tensor([1, 5])):
-        with pytest.raises(ValueError, match="outside"):
-            q_sample(clean, invalid_times, noise, schedule)
-    print("All tests in `test_diffusion_schedule_has_exact_endpoint_and_valid_noise` passed!")
-
-
-def test_rendered_world_has_exact_labels_and_masks(
-    render_object_world: Callable | None = None,
-):
-    solutions = _solutions()
-    render_object_world = render_object_world or solutions.render_object_world
-    labels = t.tensor([[0, 0, 0, 0], [1, 2, 1, 1]])
-    images, masks = render_object_world(labels, size=16)
-    assert images.shape == (2, 3, 16, 16), (
-        "Each label row should render one 16x16 RGB training image."
-    )
-    assert masks.shape == (2, 16, 16), (
-        "Each rendered image needs an aligned exact object-region mask."
-    )
-    assert int(masks[0].sum()) == 25, (
-        "The square fixture should occupy exactly its preregistered 5x5 support."
-    )
-    assert int(masks[1].sum()) == 21, (
-        "The circle fixture should contain the 21 lattice points inside its radius."
-    )
-    t.testing.assert_close(images[0, :, masks[0]][:, 0], t.tensor([1.0, -1.0, -1.0]))
-    t.testing.assert_close(images[1, :, masks[1]][:, 0], t.tensor([-1.0, -1.0, 1.0]))
-    print("All tests in `test_rendered_world_has_exact_labels_and_masks` passed!")
-
-
-def test_timestep_embedding_shape_and_zero_phase(
-    sinusoidal_timestep_embedding: Callable | None = None,
-):
-    solutions = _solutions()
-    function = sinusoidal_timestep_embedding or solutions.sinusoidal_timestep_embedding
-    embeddings = function(t.tensor([0, 1, 7]), width=8)
-    assert embeddings.shape == (3, 8), (
-        "Every scalar timestep should map to one fixed-width conditioning vector."
-    )
-    t.testing.assert_close(embeddings[0, :4], t.zeros(4))
-    t.testing.assert_close(embeddings[0, 4:], t.ones(4))
-    with pytest.raises(ValueError, match="even"):
-        function(t.tensor([1]), width=7)
-    print("All tests in `test_timestep_embedding_shape_and_zero_phase` passed!")
-
-
-def test_hookable_denoiser_shape_and_gradients(
-    model_class=None,
-    render_object_world: Callable | None = None,
-):
-    solutions = _solutions()
-    model_class = model_class or solutions.HookableObjectDenoiser
-    render_object_world = render_object_world or solutions.render_object_world
-    model = model_class(width=12, concept_channels=4)
-    labels = t.tensor([[0, 0, 0, 0], [1, 2, 1, 1]])
-    images, _ = render_object_world(labels)
-    prediction = model(images, t.tensor([1, 7]), labels)
-    assert prediction.shape == images.shape, (
-        "An x0-predicting denoiser must return one RGB tensor matching each input image."
-    )
-    prediction.square().mean().backward()
-    assert model.shape_embedding.weight.grad is not None, (
-        "The denoising objective must train the shape-conditioning pathway."
-    )
-    assert model.color_embedding.weight.grad is not None, (
-        "The denoising objective must train the color-conditioning pathway."
-    )
-    print("All tests in `test_hookable_denoiser_shape_and_gradients` passed!")
-
-
-def test_activation_cache_records_every_requested_time_and_layer(
-    register_activation_cache: Callable | None = None,
-):
-    solutions = _solutions()
-    register_activation_cache = register_activation_cache or solutions.register_activation_cache
-    model = solutions.HookableObjectDenoiser(width=12, concept_channels=4).eval()
-    cache = solutions.ActivationCache(values={}, timestep=3)
-    handles = register_activation_cache(model, cache, layers=("concept", "late"))
-    labels = t.tensor([[0, 0, 0, 0]])
-    images, _ = solutions.render_object_world(labels)
+@contextmanager
+def raises(error, match=None):
+    """Like pytest.raises, without needing pytest in the learner's environment."""
     try:
-        model(images, t.tensor([3]), labels)
-    finally:
-        for handle in handles:
-            handle.remove()
-    assert set(cache.values) == {(3, "concept"), (3, "late")}, (
-        "The cache should contain exactly the requested named layers at the active time."
-    )
-    assert cache.values[(3, "concept")].shape == (1, 12, 16, 16), (
-        "Cached activations must retain batch, channel, and spatial axes for patching."
-    )
-    print("All tests in `test_activation_cache_records_every_requested_time_and_layer` passed!")
+        yield
+    except error as e:
+        if match is not None and not re.search(match, str(e)):
+            raise AssertionError(f"expected the error message to match {match!r}, got {str(e)!r}") from e
+    else:
+        raise AssertionError(f"expected {error.__name__}")
 
 
-def test_activation_replacement_changes_only_selected_coordinates(
-    make_activation_replacement_hook: Callable | None = None,
-):
-    solutions = _solutions()
-    function = make_activation_replacement_hook or solutions.make_activation_replacement_hook
-    donor = t.arange(2 * 4 * 4 * 4, dtype=t.float32).reshape(2, 4, 4, 4)
-    recipient = t.zeros_like(donor)
+# --- A stand-in denoiser: its answer is the rendered image of its label, read from a hookable site -----------------
+
+
+class EchoDenoiser(nn.Module):
+    """Ignores the noisy image. Writes the rendered label (RGB) plus one junk channel into site `b`, and answers with
+    the RGB channels of that site. So patching site `b` at the last call changes the answer exactly; site `a` is
+    never read; and an earlier call is forgotten, because the next call starts again from the label."""
+
+    layer_names = ("a", "b")
+
+    def __init__(self):
+        super().__init__()
+        self.sites = nn.ModuleDict({"a": nn.Identity(), "b": nn.Identity()})
+
+    def patch_layer(self, name: str) -> nn.Module:
+        return self.sites[name]
+
+    def forward(self, noisy: t.Tensor, steps: t.Tensor, labels: t.Tensor) -> t.Tensor:
+        image, _ = utils.render_object_world(labels)
+        junk = t.full_like(image[:, :1], 0.5)
+        self.sites["a"](image)
+        site_b = self.sites["b"](t.cat([image, junk], dim=1))
+        return site_b[:, :3]
+
+
+def _labels(*rows):
+    return t.tensor(rows, dtype=t.long)
+
+
+# --- Part 1 ----------------------------------------------------------------------------------------------------------
+
+
+def test_register_activation_cache(register_activation_cache: Callable):
+    model = EchoDenoiser()
+    cache = utils.ActivationCache(values={})
+    handles = register_activation_cache(model, cache)
+    assert len(handles) == 2, "Register one hook per layer in model.layer_names and return the handles."
+    labels = _labels([0, 0, 0, 0])
+    for step in (3, 5):
+        cache.step = step
+        model(t.zeros(1, 3, 16, 16), t.tensor([step]), labels)
+    assert set(cache.values) == {(3, "a"), (3, "b"), (5, "a"), (5, "b")}, (
+        f"Each entry needs both coordinates, (step, layer name): got keys {sorted(cache.values)}."
+    )
+    expected, _ = utils.render_object_world(labels)
+    assert t.equal(cache.values[(5, "a")], expected), "The cached activation of site `a` should be the rendered image."
+    assert cache.values[(3, "b")].shape == (1, 4, 16, 16), "Site `b` has four channels."
+    # A cached tensor must be a copy: later in-place edits of the activation must not change it.
+    stored = cache.values[(3, "a")].clone()
+    probe = model.sites["a"]
+    x = t.ones(1, 3, 16, 16, requires_grad=True)
+    cache.step = 3
+    probe(x)
+    assert not cache.values[(3, "a")].requires_grad, "Detach what you cache: a cache shouldn't hold an autograd graph."
+    x.detach().fill_(7.0)
+    assert t.equal(cache.values[(3, "a")], t.ones(1, 3, 16, 16)), "Clone what you cache: it was changed in place afterwards."
+    assert not t.equal(cache.values[(3, "a")], stored)
+    for handle in handles:
+        handle.remove()
+    cache.values.clear()
+    model(t.zeros(1, 3, 16, 16), t.tensor([1]), labels)
+    assert not cache.values, "Removing the handles should stop the caching."
+    print("All tests in `test_register_activation_cache` passed!")
+
+
+def test_make_activation_replacement_hook(make_activation_replacement_hook: Callable):
+    g = t.Generator().manual_seed(0)
+    donor, recipient = t.randn(2, 4, 6, 6, generator=g), t.randn(2, 4, 6, 6, generator=g)
+    donor_before, recipient_before = donor.clone(), recipient.clone()
+    mask = t.zeros(2, 6, 6, dtype=t.bool)
+    mask[0, 1:3, 2:5] = True
+    mask[1, 4:, :2] = True
+    channels = t.tensor([0, 2])
+    hook = make_activation_replacement_hook(donor, channels, mask)
+    out = hook(None, None, recipient)
+    assert out.shape == recipient.shape, "The hook must return an activation of the recipient's shape."
+    assert t.equal(recipient, recipient_before) and t.equal(donor, donor_before), (
+        "Don't modify the recipient's activation or the donor's in place: return a new tensor."
+    )
+    inside = mask[:, None].expand(-1, 2, -1, -1)
+    assert t.equal(out[:, channels][inside], donor[:, channels][inside]), "Inside the mask, the chosen channels take the donor's values."
+    assert t.equal(out[:, channels][~inside], recipient[:, channels][~inside]), "Outside the mask the chosen channels stay the recipient's."
+    other = t.tensor([1, 3])
+    assert t.equal(out[:, other], recipient[:, other]), "Channels you didn't choose must stay the recipient's everywhere, inside the mask too."
+    everything = make_activation_replacement_hook(donor, None, mask)(None, None, recipient)
+    assert t.equal(everything[mask[:, None].expand_as(everything)], donor[mask[:, None].expand_as(donor)]), "channels=None means every channel."
+    assert t.equal(everything[~mask[:, None].expand_as(everything)], recipient[~mask[:, None].expand_as(recipient)])
+    shared = make_activation_replacement_hook(donor, channels, mask[0])(None, None, recipient)
+    assert t.equal(shared[:, channels][:, :, mask[0]], donor[:, channels][:, :, mask[0]]), "A [H, W] mask applies to every image in the batch."
+    print("All tests in `test_make_activation_replacement_hook` passed!")
+
+
+def _hand_schedule():
+    return utils.make_schedule(n_steps=utils.N_STEPS)
+
+
+def test_denoise_trajectory(denoise_trajectory: Callable):
+    model = EchoDenoiser()
+    schedule = _hand_schedule()
+    labels = _labels([0, 0, 0, 0], [1, 2, 1, 1])
+    noise = t.randn(2, 3, 16, 16, generator=t.Generator().manual_seed(1))
+    clean, mask = utils.render_object_world(labels)
+    image = denoise_trajectory(model, labels, noise, schedule)
+    assert image.shape == noise.shape and t.allclose(image, clean, atol=1e-5), (
+        "This stand-in denoiser answers with the rendered label whatever the noise, so the final image is that render."
+    )
+    again = denoise_trajectory(model, labels, noise, schedule)
+    assert t.equal(image, again), "Sampling is deterministic: no fresh noise inside the loop."
+    assert not any(m._forward_hooks for m in model.modules()), "Remove every hook you register, also the cache's."
+
+    # The cache records every step of the trajectory.
+    cache = utils.ActivationCache(values={})
+    denoise_trajectory(model, labels, noise, schedule, cache=cache)
+    assert set(cache.values) == {(k, name) for k in range(1, utils.N_STEPS + 1) for name in model.layer_names}, (
+        "With a cache, every (step, layer) of the eight calls should be recorded."
+    )
+    assert not any(m._forward_hooks for m in model.modules()), "Remove the cache's hooks when the loop ends."
+
+    # A patch at one step: only that call's site is changed, so only a patch at the LAST call (step 1) reaches the image.
+    donor_cache = utils.ActivationCache(values={})
+    donor_labels = _labels([1, 1, 1, 0], [0, 0, 0, 1])
+    denoise_trajectory(model, donor_labels, noise, schedule, cache=donor_cache)
+    donor_image, _ = utils.render_object_world(donor_labels)
+    for step in range(1, utils.N_STEPS + 1):
+        patch = utils.ActivationPatch(layer="b", step=step, donor=donor_cache.values[(step, "b")], mask=mask)
+        out = denoise_trajectory(model, labels, noise, schedule, patch=patch)
+        if step == 1:
+            inside = mask[:, None].expand_as(out)
+            assert t.allclose(out[inside], donor_image[inside], atol=1e-5), "A patch at the last call should write the donor into the masked region."
+            assert t.allclose(out[~inside], clean[~inside], atol=1e-5), "...and leave the rest of the image alone."
+        else:
+            assert t.allclose(out, clean, atol=1e-5), (
+                f"A patch at step {step} should be forgotten (the next call starts from the label again), so the image is unchanged. "
+                "Is the hook still installed on later calls?"
+            )
+    unread = utils.ActivationPatch(layer="a", step=1, donor=donor_cache.values[(1, "a")], mask=mask)
+    assert t.allclose(denoise_trajectory(model, labels, noise, schedule, patch=unread), clean, atol=1e-5), "Site `a` is never read by the answer."
+
+    # The update rule, on a model whose prediction ignores its label: x0-prediction is 0.5, one call at a time.
+    class Constant(nn.Module):
+        layer_names = ("a",)
+
+        def patch_layer(self, name):
+            return nn.Identity()
+
+        def forward(self, noisy, steps, labels):
+            return t.full_like(noisy, 0.5)
+
+    x = t.full((1, 3, 2, 2), 0.2)
+    got = denoise_trajectory(Constant(), _labels([0, 0, 0, 0]), x, schedule)
+    assert t.allclose(got, t.full_like(x, 0.5)), "The last call returns the model's prediction of the clean image."
+    steps_run = []
+
+    class Recorder(Constant):
+        def forward(self, noisy, steps, labels):
+            steps_run.append((int(steps[0]), noisy.clone()))
+            return t.full_like(noisy, 0.5)
+
+    denoise_trajectory(Recorder(), _labels([0, 0, 0, 0]), x, schedule)
+    assert [s for s, _ in steps_run] == list(range(utils.N_STEPS, 0, -1)), "Call the model at steps 8, 7, ..., 1, in that order."
+    a8, a7 = schedule.alpha_bars[8], schedule.alpha_bars[7]
+    eps = (x - a8.sqrt() * 0.5) / (1 - a8).sqrt()
+    expected_x7 = a7.sqrt() * 0.5 + (1 - a7).sqrt() * eps
+    assert t.allclose(steps_run[1][1], expected_x7, atol=1e-6), (
+        "After a call at step k, move to step k-1 with the deterministic update "
+        "x_{k-1} = sqrt(abar_{k-1}) x0_pred + sqrt(1 - abar_{k-1}) eps_pred, where eps_pred = (x_k - sqrt(abar_k) x0_pred) / sqrt(1 - abar_k)."
+    )
+    print("All tests in `test_denoise_trajectory` passed!")
+
+
+def test_regional_causal_metric(regional_causal_metric: Callable):
+    clean = t.zeros(2, 3, 4, 4)
+    clean[:, :, 1:3, 1:3] = 1.0
     mask = t.zeros(2, 4, 4, dtype=t.bool)
     mask[:, 1:3, 1:3] = True
-    patched = function(donor, t.tensor([1, 3]), mask)(None, None, recipient)
-    expected = recipient.clone()
-    for batch in range(2):
-        for channel in (1, 3):
-            expected[batch, channel][mask[batch]] = donor[batch, channel][mask[batch]]
-    t.testing.assert_close(patched, expected)
-    t.testing.assert_close(recipient, t.zeros_like(recipient))
-    print("All tests in `test_activation_replacement_changes_only_selected_coordinates` passed!")
-
-
-def test_denoise_trajectory_is_deterministic_and_caches_steps(
-    denoise_trajectory: Callable | None = None,
-):
-    solutions = _solutions()
-    denoise_trajectory = denoise_trajectory or solutions.denoise_trajectory
-    t.manual_seed(7)
-    model = solutions.HookableObjectDenoiser(width=12, concept_channels=4).eval()
-    schedule = solutions.make_diffusion_schedule()
-    labels = t.tensor([[0, 0, 0, 0]])
-    noise = t.randn(1, 3, 16, 16, generator=t.Generator().manual_seed(11))
-    cache = solutions.ActivationCache(values={})
-    first, states = denoise_trajectory(model, labels, noise, schedule, cache=cache)
-    second, _ = denoise_trajectory(model, labels, noise, schedule)
-    t.testing.assert_close(first, second)
-    assert set(states) == set(range(solutions.N_DIFFUSION_STEPS + 1)), (
-        "The saved trajectory should include x_T through the final x_0 state."
-    )
-    assert len(cache.values) == solutions.N_DIFFUSION_STEPS * len(solutions.PATCH_LAYERS), (
-        "A complete causal sweep needs every layer-by-timestep activation cell."
-    )
-    print("All tests in `test_denoise_trajectory_is_deterministic_and_caches_steps` passed!")
-
-
-def test_regional_causal_metric_has_exact_oracles(
-    regional_causal_metric: Callable | None = None,
-):
-    solutions = _solutions()
-    function = regional_causal_metric or solutions.regional_causal_metric
-    clean = t.ones(1, 3, 4, 4)
-    corrupt = t.zeros_like(clean)
-    mask = t.zeros(1, 4, 4, dtype=t.bool)
-    mask[:, :2, :2] = True
+    corrupt = -t.ones_like(clean)
+    recovery, outside = regional_causal_metric(clean, corrupt, corrupt.clone(), mask)
+    assert recovery.shape == (2,) and outside.shape == (2,), "Return one recovery and one outside change per image."
+    assert t.allclose(recovery, t.zeros(2)), "The unpatched corrupt image has recovery 0 by definition."
+    assert t.allclose(outside, t.zeros(2)), "...and changed nothing outside the region."
     patched = corrupt.clone()
-    patched[:, :, :2, :2] = 1.0
-    report = function(clean, corrupt, patched, mask)
-    assert _value(report, "recovery") == pytest.approx(1.0), (
-        "Exact target-region copying should define one unit of regional recovery."
+    patched[:, :, 1:3, 1:3] = 1.0
+    recovery, outside = regional_causal_metric(clean, corrupt, patched, mask)
+    assert t.allclose(recovery, t.ones(2)) and t.allclose(outside, t.zeros(2)), "Copying the clean region is recovery 1 with no outside change."
+    halfway = corrupt.clone()
+    halfway[:, :, 1:3, 1:3] = 0.0
+    recovery, _ = regional_causal_metric(clean, corrupt, halfway, mask)
+    assert t.allclose(recovery, t.full((2,), 0.75)), (
+        "Halfway between corrupt (-1) and clean (+1) inside the region leaves a quarter of the squared error: recovery 0.75."
     )
-    assert _value(report, "outside_change") == pytest.approx(0.0), (
-        "The exact regional oracle must preserve every off-target pixel."
+    worse = corrupt.clone()
+    worse[:, :, 1:3, 1:3] = -3.0
+    recovery, _ = regional_causal_metric(clean, corrupt, worse, mask)
+    assert (recovery < 0).all(), "A patch that moves the region away from the clean answer has negative recovery."
+    spill = patched.clone()
+    spill[0, :, 0, :] = 1.0
+    _, outside = regional_causal_metric(clean, corrupt, spill, mask)
+    assert t.isclose(outside[0], (t.tensor(4.0) * 4 / 12).sqrt()) and outside[1] == 0, (
+        "Outside change is the RMS difference between patched and corrupt over the pixels outside the region, per image."
     )
-    assert _value(report, "selectivity") == pytest.approx(1.0), (
-        "Perfect recovery with no spillover should have unit causal selectivity."
+    mixed_clean = clean.clone()
+    mixed_clean[1] = 0.0
+    mixed_clean[1, :, 1:3, 1:3] = 0.5
+    recovery, _ = regional_causal_metric(mixed_clean, corrupt, patched, mask)
+    assert t.isclose(recovery[0], t.tensor(1.0)) and t.isclose(recovery[1], t.tensor(1 - (0.5**2) / (1.5**2))), (
+        "Each image is calibrated against its own corrupt error, not the batch's."
     )
-    print("All tests in `test_regional_causal_metric_has_exact_oracles` passed!")
+    print("All tests in `test_regional_causal_metric` passed!")
 
 
-def test_center_mask_is_preregistered_and_centered(
-    make_center_mask: Callable | None = None,
-):
-    solutions = _solutions()
-    function = make_center_mask or solutions.make_center_mask
-    mask = function(8, 10, fraction=0.5)
-    assert mask.shape == (8, 10), (
-        "The preregistered control mask must preserve the requested feature-map shape."
+def test_causal_patch_sweep(causal_patch_sweep: Callable, denoise_trajectory: Callable, regional_causal_metric: Callable):
+    model = EchoDenoiser()
+    schedule = _hand_schedule()
+    clean_labels = _labels([0, 0, 0, 0], [1, 1, 1, 1])
+    corrupt_labels = _labels([1, 2, 1, 1], [0, 0, 0, 0])
+    noise = t.randn(2, 3, 16, 16, generator=t.Generator().manual_seed(2))
+    result = causal_patch_sweep(model, clean_labels, corrupt_labels, noise, schedule)
+    recovery = result["recovery"]
+    assert recovery.shape == (2, utils.N_STEPS, 2), f"Expect recovery of shape [layers, steps, images] = (2, 8, 2), got {tuple(recovery.shape)}."
+    expected = t.zeros(2, utils.N_STEPS, 2)
+    expected[1, 0] = 1.0  # site `b`, step 1 (index 0): the only patch the answer can see
+    assert t.allclose(recovery, expected, atol=1e-4), (
+        "For this stand-in the only patch that matters is site `b` at step 1, with recovery 1; every other (layer, step) is 0. "
+        f"Got per-layer, per-step mean recovery:\n{recovery.mean(-1)}"
     )
-    assert int(mask.sum()) == 20, (
-        "A half-height by half-width mask should select exactly one quarter of this grid."
-    )
-    assert bool(mask[2:6, 2:7].all()), (
-        "The selected control region should be centered, not chosen after seeing outputs."
-    )
-    assert not bool(mask[:2].any()), (
-        "Rows outside the centered region must remain unselected."
-    )
-    with pytest.raises(ValueError, match="fraction"):
-        function(8, 8, fraction=1.0)
-    print("All tests in `test_center_mask_is_preregistered_and_centered` passed!")
-
-
-def test_latent_patch_preserves_the_complement_exactly(
-    apply_latent_patch: Callable | None = None,
-):
-    solutions = _solutions()
-    function = apply_latent_patch or solutions.apply_latent_patch
-    recipient = t.zeros(1, 4, 6, 6)
-    donor = t.ones_like(recipient)
-    mask = solutions.make_center_mask(6, 6, fraction=0.5)
-    patched = function(recipient, donor, mask, mix=0.25)
-    selector = mask[None, None].expand_as(patched)
-    t.testing.assert_close(patched[selector], t.full_like(patched[selector], 0.25))
-    t.testing.assert_close(patched[~selector], recipient[~selector])
-    print("All tests in `test_latent_patch_preserves_the_complement_exactly` passed!")
-
-
-def test_random_latent_patch_is_seeded_and_same_size(
-    apply_random_latent_patch: Callable | None = None,
-):
-    solutions = _solutions()
-    function = apply_random_latent_patch or solutions.apply_random_latent_patch
-    recipient = t.zeros(1, 4, 8, 8)
-    donor = t.randn_like(recipient)
-    mask = solutions.make_center_mask(8, 8, fraction=0.5)
-    first = function(recipient, donor, mask, seed=19)
-    second = function(recipient, donor, mask, seed=19)
-    selector = mask[None, None].expand_as(first)
-    t.testing.assert_close(first, second)
-    t.testing.assert_close(first[~selector], recipient[~selector])
-    assert float(first[selector].std()) > 0.1, (
-        "The same-size random control should contain non-degenerate donor-scale variation."
-    )
-    print("All tests in `test_random_latent_patch_is_seeded_and_same_size` passed!")
-
-
-def test_calibrated_recovery_anchors_recipient_and_donor(
-    calibrated_recovery: Callable | None = None,
-):
-    solutions = _solutions()
-    function = calibrated_recovery or solutions.calibrated_recovery
-    assert function(-2.0, 3.0, -2.0) == pytest.approx(0.0), (
-        "The recipient score must anchor calibrated recovery at zero."
-    )
-    assert function(-2.0, 3.0, 3.0) == pytest.approx(1.0), (
-        "The donor score must anchor calibrated recovery at one."
-    )
-    assert function(-2.0, 3.0, 0.5) == pytest.approx(0.5), (
-        "The midpoint between recipient and donor must calibrate to one half."
-    )
-    with pytest.raises(ValueError, match="nonzero"):
-        function(1.0, 1.0, 1.0)
-    print("All tests in `test_calibrated_recovery_anchors_recipient_and_donor` passed!")
-
-
-def test_latent_transfer_metric_rewards_regional_transfer(
-    latent_transfer_metric: Callable | None = None,
-):
-    solutions = _solutions()
-    function = latent_transfer_metric or solutions.latent_transfer_metric
-    donor = t.ones(1, 3, 8, 8)
-    recipient = t.zeros_like(donor)
-    mask = solutions.make_center_mask(8, 8, fraction=0.5)[None]
-    patched = recipient.clone()
-    patched[:, :, mask[0]] = 1.0
-    report = function(donor, recipient, patched, mask)
-    assert _value(report, "recovery") == pytest.approx(1.0), (
-        "Copying the donor region exactly should achieve full latent-transfer recovery."
-    )
-    assert _value(report, "outside_change") == pytest.approx(0.0), (
-        "The latent patch oracle should preserve the recipient outside the region."
-    )
-    assert _value(report, "selectivity") == pytest.approx(1.0), (
-        "Perfect donor transfer without spillover should have unit selectivity."
-    )
-    print("All tests in `test_latent_transfer_metric_rewards_regional_transfer` passed!")
-
-
-def test_real_sd15_case_contract_is_pinned_and_counterfactual():
-    solutions = _solutions()
-    assert solutions.REAL_SD15_MODEL_ID == "stable-diffusion-v1-5/stable-diffusion-v1-5", (
-        "The required real-model gate must use the preregistered SD1.5 repository."
-    )
-    assert len(solutions.REAL_SD15_REVISION) == 40, (
-        "The SD1.5 extension must pin an immutable 40-character commit revision."
-    )
-    assert len(solutions.REAL_SD15_CASES) == 2, (
-        "Both red-to-blue and blue-to-red counterfactual cases are required."
-    )
-    for case in solutions.REAL_SD15_CASES:
-        assert case["donor_prompt"] != case["recipient_prompt"], (
-            "A causal donor/recipient pair must differ in the target concept."
-        )
-        assert case["donor_text"] != case["recipient_text"], (
-            "CLIP scoring labels must preserve the same donor/recipient contrast."
-        )
-        assert case["target_color"] in {"red", "blue"}, (
-            "Each case must preregister which color is expected to transfer."
-        )
-        assert isinstance(case["seed"], int), (
-            "Every real-model case needs an explicit matched latent-noise seed."
-        )
-    print("All tests in `test_real_sd15_case_contract_is_pinned_and_counterfactual` passed!")
-
-
-def test_sd15_trajectory_rejects_invalid_step_count(
-    run_sd15_latent_trajectory: Callable | None = None,
-):
-    solutions = _solutions()
-    function = run_sd15_latent_trajectory or solutions.run_sd15_latent_trajectory
-    with pytest.raises(ValueError, match="at least two"):
-        function(
-            None,
-            "donor",
-            "negative",
-            t.zeros(1, 4, 8, 8),
-            num_inference_steps=1,
-        )
-    print("All tests in `test_sd15_trajectory_rejects_invalid_step_count` passed!")
-
-
-def validate_real_sd15_signature(result: dict):
-    assert result["accepted"], "The real causal result must pass every preregistered gate."
-    assert result["model_id"] == _solutions().REAL_SD15_MODEL_ID, (
-        "The reported model must match the pinned lockfile identifier."
-    )
-    assert result["revision"] == _solutions().REAL_SD15_REVISION, (
-        "The reported revision must match the preregistered immutable commit."
-    )
-    assert result["within_vram_budget"], (
-        "The real experiment must remain within the declared 24 GiB budget."
-    )
-    assert len(result["cases"]) == 2, (
-        "The real signature requires both counterfactual color-transfer cases."
-    )
-    for case in result["cases"]:
-        report = case["report"]
-        assert _value(report, "target_beats_controls"), (
-            "The selected donor patch must beat every matched real-model control."
-        )
-        assert _value(report, "best_clip_recovery") >= 0.10, (
-            "The donor intervention must recover at least 10% of the CLIP concept contrast."
-        )
-        assert _value(report, "best_regional_selectivity") >= 0.05, (
-            "The decoded image change must be measurably stronger inside the target region."
-        )
-        assert len(case["clip_recoveries"]) == result["num_inference_steps"] - 1, (
-            "The real sweep must score every non-initial denoising intervention time."
-        )
-    print("All tests in `validate_real_sd15_signature` passed!")
-
-
-@pytest.mark.slow
-def test_trained_toy_causal_sweep_beats_preregistered_controls():
-    solutions = _solutions()
-    result = solutions.run_toy_experiment(training_steps=350, seed=0)
-    metrics = solutions.serializable_metrics(result)
-    assert metrics["accepted"], (
-        "The executed model-organism signature must pass every preregistered gate."
-    )
-    assert metrics["training_loss_ratio"] < 0.10, (
-        "End-to-end training should reduce weighted denoising loss by at least 90%."
-    )
-    assert metrics["best_layer"] == "concept", (
-        "The preregistered feature should localize at the planted concept boundary."
-    )
-    assert metrics["best_timestep"] == 1, (
-        "The pinned seed should localize strongest causal transfer at the final cleanup step."
-    )
-    assert metrics["best_selectivity"] > 0.85, (
-        "The target activation patch should strongly recover the object without broad damage."
-    )
-    controls = metrics["controls"]
-    assert controls["matched_seed_unpatched"]["selectivity"] == pytest.approx(0.0), (
-        "The matched-seed unpatched trajectory must define zero recovery."
-    )
-    assert controls["same_size_random_channels"]["selectivity"] < 0.10, (
-        "Equal-count non-concept channels should not reproduce target transfer."
-    )
-    assert controls["same_size_random_location"]["selectivity"] < 0.0, (
-        "Moving the donor patch to the opposite region should be actively nonselective."
-    )
-    assert controls["wrong_timestep"]["selectivity"] < 0.02, (
-        "The opposite-end denoising time should have negligible target selectivity."
-    )
-    assert controls["shuffled_labels"]["selectivity"] < 0.02, (
-        "An unrelated donor label should not transfer the preregistered target."
-    )
-    assert controls["untrained_model"]["selectivity"] < 0.0, (
-        "The architecture alone should not create the learned causal effect."
-    )
-    print("All tests in `test_trained_toy_causal_sweep_beats_preregistered_controls` passed!")
-
-
-def test_notebook_contract(run_smoke_test: Callable | None = None):
-    solutions = _solutions()
-    run_smoke_test = run_smoke_test or solutions.run_smoke_test
-    smoke = run_smoke_test(cpu=True)
-    assert smoke["tests_passed"], (
-        "The smoke contract must verify the exact clean endpoint."
-    )
-    assert smoke["dataset_size"] == 24, (
-        "The generated world should enumerate all 2x3x2x2 labeled states."
-    )
-    assert smoke["image_shape"] == [2, 3, 16, 16], (
-        "The smoke pair should contain two RGB 16x16 images."
-    )
-    assert smoke["alpha_bar_t0"] == pytest.approx(1.0), (
-        "The analytic diffusion schedule must retain all signal at timestep zero."
-    )
-    print("All tests in `test_notebook_contract` passed!")
-
-
-def test_section_file_contract():
-    section = Path(__file__).resolve().parent
-    required = {
-        "13.2_Denoising-Time_Causal_Patching_exercises.ipynb",
-        "13.2_Denoising-Time_Causal_Patching_solutions.ipynb",
-        "README.md",
-        "artifacts.lock.yml",
-        "solutions.py",
-        "tests.py",
-        "expected_outputs/README.md",
-        "expected_outputs/reference_metrics.json",
-        "expected_outputs/smoke_test.json",
-    }
-    missing = sorted(path for path in required if not (section / path).exists())
-    assert not missing, f"13.2 is missing required learner files: {missing}"
-    print("All tests in `test_section_file_contract` passed!")
-
-
-# These named entrypoints are called immediately after the corresponding learner
-# exercises. They preserve the compact pytest tests above while adding exact,
-# explanatory feedback at the notebook boundary.
-def test_render_object_world_has_exact_state_semantics(
-    render_object_world: Callable | None = None,
-):
-    test_rendered_world_has_exact_labels_and_masks(render_object_world)
-    print("All tests in `test_render_object_world_has_exact_state_semantics` passed!")
-
-
-def test_q_sample_matches_closed_form_endpoints(q_sample: Callable | None = None):
-    solutions = _solutions()
-    q_sample = q_sample or solutions.q_sample
-    test_diffusion_schedule_has_exact_endpoint_and_valid_noise(q_sample=q_sample)
-    schedule = solutions.make_diffusion_schedule()
-    clean = t.full((2, 3, 4, 4), 0.25)
-    noise = t.full_like(clean, -0.5)
-    timesteps = t.tensor([3, 7])
-    alpha_bar = schedule.alpha_bars[timesteps].view(-1, 1, 1, 1)
-    expected = alpha_bar.sqrt() * clean + (1.0 - alpha_bar).sqrt() * noise
-    assert t.allclose(q_sample(clean, timesteps, noise, schedule), expected, atol=1e-7), (
-        "Forward noising must match the analytic marginal at arbitrary timesteps."
-    )
-    print("All tests in `test_q_sample_matches_closed_form_endpoints` passed!")
-
-
-def test_sinusoidal_timestep_embedding_has_paired_coordinates(
-    sinusoidal_timestep_embedding: Callable | None = None,
-):
-    test_timestep_embedding_shape_and_zero_phase(sinusoidal_timestep_embedding)
-    function = sinusoidal_timestep_embedding or _solutions().sinusoidal_timestep_embedding
-    embedding = function(t.tensor([0, 1, 8]), width=12)
-    assert not t.allclose(embedding[1], embedding[2]), (
-        "Different denoising times must receive distinguishable conditioning vectors."
-    )
-    print("All tests in `test_sinusoidal_timestep_embedding_has_paired_coordinates` passed!")
-
-
-def test_hookable_denoiser_exposes_the_planted_concept_location(
-    model_class=None,
-    register_activation_cache: Callable | None = None,
-):
-    solutions = _solutions()
-    model_class = model_class or solutions.HookableObjectDenoiser
-    register_activation_cache = (
-        register_activation_cache or solutions.register_activation_cache
-    )
-    t.manual_seed(0)
-    model = model_class(width=12, concept_channels=4).eval()
-    noisy = t.randn(2, 3, 16, 16)
-    noisy[1] = noisy[0]
-    labels = t.tensor([[0, 0, 0, 0], [0, 2, 0, 0]])
-    cache = solutions.ActivationCache(values={}, timestep=4)
-    handles = register_activation_cache(model, cache)
-    try:
-        prediction = model(noisy, t.tensor([4, 4]), labels)
-    finally:
-        for handle in handles:
-            handle.remove()
-    assert prediction.shape == noisy.shape, (
-        "The denoiser must predict one clean RGB tensor for every noisy input."
-    )
-    early_difference = cache.values[(4, "early")][0] - cache.values[(4, "early")][1]
-    assert t.equal(early_difference, t.zeros_like(early_difference)), (
-        "Equal noisy inputs must remain equal before label-condition injection."
-    )
-    concept_difference = cache.values[(4, "concept")][0] - cache.values[(4, "concept")][1]
-    mask = solutions.render_object_masks(labels[:1])[0]
-    assert concept_difference[:4, mask].abs().sum() > 0, (
-        "Changing color must alter the planted concept channels inside the object."
-    )
-    assert t.equal(concept_difference[4:], t.zeros_like(concept_difference[4:])), (
-        "The exact bottleneck reserves only the first concept channels."
-    )
-    assert t.equal(
-        concept_difference[:4, ~mask], t.zeros_like(concept_difference[:4, ~mask])
-    ), "The planted object feature must not leak outside its exact spatial support."
-    print(
-        "All tests in `test_hookable_denoiser_exposes_the_planted_concept_location` passed!"
-    )
-
-
-def test_activation_replacement_changes_only_requested_entries(
-    make_activation_replacement_hook: Callable | None = None,
-):
-    test_activation_replacement_changes_only_selected_coordinates(
-        make_activation_replacement_hook
-    )
-    print("All tests in `test_activation_replacement_changes_only_requested_entries` passed!")
-
-
-def test_denoise_trajectory_is_matched_seed_and_cache_complete(
-    denoise_trajectory: Callable | None = None,
-):
-    test_denoise_trajectory_is_deterministic_and_caches_steps(denoise_trajectory)
-    print("All tests in `test_denoise_trajectory_is_matched_seed_and_cache_complete` passed!")
-
-
-def test_regional_causal_metric_has_exact_anchors(
-    regional_causal_metric: Callable | None = None,
-):
-    solutions = _solutions()
-    function = regional_causal_metric or solutions.regional_causal_metric
-    clean = t.ones(1, 3, 4, 4)
-    corrupt = t.zeros_like(clean)
-    mask = t.zeros(1, 4, 4, dtype=t.bool)
-    mask[:, 1:3, 1:3] = True
-    half_recovered = corrupt.clone()
-    half_recovered[:, :, 1:3, 1:3] = 0.5
-    report = function(clean, corrupt, half_recovered, mask)
-    assert _value(report, "recovery") == pytest.approx(0.75), (
-        "Moving target pixels halfway to clean should remove exactly 75% of squared error."
-    )
-    assert _value(report, "outside_change") == pytest.approx(0.0), (
-        "A perfectly localized intervention should have zero off-target change."
-    )
-    baseline = function(clean, corrupt, corrupt, mask)
-    assert _value(baseline, "recovery") == pytest.approx(0.0), (
-        "The matched-seed unpatched recipient defines the zero-recovery anchor."
-    )
-    print("All tests in `test_regional_causal_metric_has_exact_anchors` passed!")
-
-
-def test_train_object_denoiser_reduces_real_image_loss(
-    train_object_denoiser: Callable | None = None,
-):
-    train_object_denoiser = (
-        train_object_denoiser or _solutions().train_object_denoiser
-    )
-    model, trace = train_object_denoiser(
-        device="cpu", steps=140, batch_size=32, seed=0
-    )
-    assert sum(parameter.numel() for parameter in model.parameters()) > 1_000, (
-        "The exercise must optimize a real multi-layer denoiser, not a scalar oracle."
-    )
-    assert trace.final_loss < trace.first_loss * 0.2, (
-        "End-to-end training should reduce weighted image loss by at least 80%."
-    )
-    assert len(trace.losses) == 140, (
-        "Every optimization step should remain visible for the learner's loss curve."
-    )
-    print("All tests in `test_train_object_denoiser_reduces_real_image_loss` passed!")
-
-
-def test_end_to_end_training_and_signature_are_meaningful(signature_result=None):
-    result = signature_result or _solutions().run_toy_experiment(
-        device="cpu", training_steps=350, seed=0
-    )
-    trace = result["training_trace"]
-    assert trace.final_loss < trace.first_loss * 0.05, (
-        "End-to-end denoising training should reduce weighted image loss by at least 95%."
-    )
-    assert result["accepted"], (
-        "The signature result must clear its preregistered loss and control margins."
-    )
-    assert result["best_layer"] == "concept", (
-        "The target sweep is preregistered at the exact object-feature bottleneck."
-    )
-    assert result["best_metric"].recovery > 0.85, (
-        "The activation patch should visibly recover most of the clean target region."
-    )
-    assert result["best_metric"].selectivity > 0.8, (
-        "Target recovery must remain localized rather than rewrite the whole image."
-    )
-    print("All tests in `test_end_to_end_training_and_signature_are_meaningful` passed!")
-
-
-def test_causal_controls_fail_for_the_right_reasons(signature_result=None):
-    result = signature_result or _solutions().run_toy_experiment(
-        device="cpu", training_steps=350, seed=0
-    )
-    target = result["best_metric"].selectivity
+    assert result["best"] == ("b", 1), f"The best location is the (layer, step) with the highest mean recovery: expected ('b', 1), got {result['best']}."
     controls = result["controls"]
-    assert controls["matched_seed_unpatched"].selectivity == pytest.approx(0.0), (
-        "The unpatched matched-seed trajectory must define the zero-effect baseline."
+    for name in ("unpatched", "wrong_region", "wrong_time", "shuffled_donor", "pixel_copy"):
+        assert name in controls, f"Missing control {name!r}; the controls are {sorted(controls)}."
+        assert controls[name].shape == (2,), f"Control {name!r} should have one recovery per image."
+    assert t.allclose(controls["unpatched"], t.zeros(2)), "The unpatched control has recovery 0."
+    assert t.allclose(controls["pixel_copy"], t.ones(2)), "Copying the clean pixels into the region is recovery 1."
+    assert t.allclose(controls["wrong_time"], t.zeros(2), atol=1e-4), "The mirror step (8) is forgotten by the next call here: recovery 0."
+    assert (controls["wrong_region"] < 0.05).all(), "A patch in a displaced region doesn't recover the target region."
+    assert (controls["shuffled_donor"] < 0.9).all(), "A donor from other labels shouldn't recover what the right donor does."
+    print("All tests in `test_causal_patch_sweep` passed!")
+
+
+# --- Part 3 ----------------------------------------------------------------------------------------------------------
+
+
+def test_make_center_mask(make_center_mask: Callable):
+    mask = make_center_mask(8, 8, fraction=0.5)
+    assert mask.dtype == t.bool and mask.shape == (8, 8), "Return a boolean [height, width] mask."
+    assert mask.sum() == 16, f"A fraction of 0.5 of an 8 x 8 grid selects a 4 x 4 square, i.e. 16 cells, got {int(mask.sum())}."
+    assert mask[2:6, 2:6].all() and mask.sum() == mask[2:6, 2:6].sum(), "The square should be centred: rows 2-5 and columns 2-5."
+    assert make_center_mask(64, 64, fraction=0.25).sum() == 16 * 16, "On 64 x 64, a fraction 0.25 is a 16 x 16 square."
+    rect = make_center_mask(6, 10, fraction=0.5)
+    assert rect.sum() == 3 * 5 and rect[1:4, 2:7].all(), "The fraction applies to height and width separately."
+    assert make_center_mask(5, 5, fraction=0.01).sum() == 1, "Always select at least one cell."
+    for bad in (0.0, 1.0, -0.2):
+        with raises(ValueError):
+            make_center_mask(8, 8, fraction=bad)
+    print("All tests in `test_make_center_mask` passed!")
+
+
+def test_apply_latent_patch(apply_latent_patch: Callable):
+    g = t.Generator().manual_seed(0)
+    recipient, donor = t.randn(1, 4, 8, 8, generator=g), t.randn(1, 4, 8, 8, generator=g)
+    before = recipient.clone()
+    mask = t.zeros(8, 8, dtype=t.bool)
+    mask[2:6, 2:6] = True
+    out = apply_latent_patch(recipient, donor, mask)
+    assert t.equal(recipient, before), "Don't change the recipient in place."
+    assert t.equal(out[..., mask], donor[..., mask]), "Inside the mask the patched latent is the donor's (all four channels)."
+    assert t.equal(out[..., ~mask], recipient[..., ~mask]), "Outside the mask the complement must be bit-exact the recipient's."
+    half = apply_latent_patch(recipient, donor, mask, mix=0.5)
+    assert t.allclose(half[..., mask], 0.5 * (recipient + donor)[..., mask]), "With mix 0.5 the region is halfway between recipient and donor."
+    assert t.equal(half[..., ~mask], recipient[..., ~mask]), "A mix doesn't change the complement either."
+    assert t.equal(apply_latent_patch(recipient, donor, mask, mix=0.0), recipient), "Mix 0 is no patch."
+    with raises(ValueError):
+        apply_latent_patch(recipient, donor, mask, mix=1.5)
+    print("All tests in `test_apply_latent_patch` passed!")
+
+
+def test_apply_random_latent_patch(apply_random_latent_patch: Callable):
+    g = t.Generator().manual_seed(0)
+    recipient = t.randn(1, 4, 16, 16, generator=g)
+    donor = 3.0 + 2.0 * t.randn(1, 4, 16, 16, generator=g)
+    mask = t.zeros(16, 16, dtype=t.bool)
+    mask[4:12, 4:12] = True
+    out = apply_random_latent_patch(recipient, donor, mask, seed=0)
+    assert t.equal(out[..., ~mask], recipient[..., ~mask]), "Outside the mask the latent stays the recipient's."
+    region, donor_region = out[..., mask], donor[..., mask]
+    assert abs(region.mean() - donor_region.mean()) < 0.35 and abs(region.std() - donor_region.std()) < 0.35, (
+        "The random patch should have the donor region's mean and standard deviation: "
+        f"got {region.mean():.2f} and {region.std():.2f}, wanted {donor_region.mean():.2f} and {donor_region.std():.2f}."
     )
-    for name in (
-        "same_size_random_channels",
-        "same_size_random_location",
-        "wrong_timestep",
-        "shuffled_labels",
-        "untrained_model",
-    ):
-        assert target > controls[name].selectivity + 0.7, (
-            f"The target patch must beat the preregistered {name} control by 0.7."
+    assert not t.allclose(region, donor_region), "It is random: it must not copy the donor."
+    assert t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=0)), "The same seed gives the same patch."
+    assert not t.equal(out, apply_random_latent_patch(recipient, donor, mask, seed=1)), "A different seed gives a different patch."
+    print("All tests in `test_apply_random_latent_patch` passed!")
+
+
+def test_calibrated_recovery(calibrated_recovery: Callable):
+    assert calibrated_recovery(2.0, 6.0, 2.0) == 0.0, "The unpatched recipient scores 0."
+    assert calibrated_recovery(2.0, 6.0, 6.0) == 1.0, "The donor scores 1."
+    assert calibrated_recovery(2.0, 6.0, 4.0) == 0.5, "Halfway is 0.5."
+    assert calibrated_recovery(2.0, 6.0, 8.0) == 1.5, "Past the donor is above 1."
+    assert calibrated_recovery(6.0, 2.0, 4.0) == 0.5, "It also works when the donor's score is lower than the recipient's."
+    t_out = calibrated_recovery(t.tensor([0.0, 1.0]), t.tensor([4.0, 3.0]), t.tensor([1.0, 2.0]))
+    assert t.allclose(t_out, t.tensor([0.25, 0.5])), "It should work elementwise on tensors too."
+    print("All tests in `test_calibrated_recovery` passed!")
+
+
+def test_unet_block_patch_hook(unet_block_patch_hook: Callable):
+    g = t.Generator().manual_seed(0)
+    donor, recipient = t.randn(2, 3, 4, 4, generator=g), t.randn(2, 3, 4, 4, generator=g)
+    latent_mask = t.zeros(8, 8, dtype=t.bool)
+    latent_mask[2:6, 2:6] = True  # a centred square at the latent's 8 x 8 resolution
+    hook = unet_block_patch_hook(donor, latent_mask)
+    out = hook(None, None, recipient)
+    assert out.shape == recipient.shape, "Return an activation of the block output's shape."
+    inner = t.zeros(4, 4, dtype=t.bool)
+    inner[1:3, 1:3] = True  # the same square at the block's 4 x 4 resolution
+    assert t.equal(out[..., inner], donor[..., inner]), "At the block's resolution the mask is the same centred square; take the donor there."
+    assert t.equal(out[..., ~inner], recipient[..., ~inner]), "Everywhere else the block's output stays the recipient's."
+    wrapped = hook(None, None, (recipient, "skip"))
+    assert isinstance(wrapped, tuple) and wrapped[1] == "skip" and t.equal(wrapped[0], out), "A block that returns a tuple: patch the first item, keep the rest."
+    assert t.equal(recipient, recipient.clone()) and not t.equal(donor, recipient), "The recipient's activation is untouched."
+    print("All tests in `test_unet_block_patch_hook` passed!")
+
+
+# --- A tiny stand-in for Stable Diffusion's UNet and scheduler, with every number visible ---------------------------
+
+
+class StubScheduler:
+    """DDIM-like: the update is latents - noise, so the trajectory is easy to follow by hand."""
+
+    def set_timesteps(self, count, device=None):
+        self.timesteps = t.arange(count - 1, -1, -1)
+
+    def scale_model_input(self, sample, timestep):
+        return sample
+
+    def step(self, noise, timestep, sample, eta=0.0, return_dict=False):
+        assert eta == 0.0 and return_dict is False, "Call the scheduler with eta=0.0 and return_dict=False."
+        return (sample - noise,)
+
+
+class StubUNet(nn.Module):
+    """Predicts noise 1 for the unconditional half of the batch and 2 for the conditional half (when it gets the
+    embeddings in the order [unconditional, conditional]); its `mid_block` is the module a block patch hooks."""
+
+    def __init__(self):
+        super().__init__()
+        self.mid_block = nn.Identity()
+        self.calls = []
+
+    def forward(self, sample, timestep, encoder_hidden_states=None, return_dict=False):
+        assert encoder_hidden_states is not None and encoder_hidden_states.tolist() == [[[1.0]], [[2.0]]], (
+            "Classifier-free guidance batches the embeddings as [unconditional, conditional]; pass `prompt_embeds` through unchanged."
         )
-    assert controls["pixel_patch_upper_bound"].recovery == pytest.approx(1.0), (
-        "Direct target-pixel copying must remain the exact recovery upper bound."
-    )
-    print("All tests in `test_causal_controls_fail_for_the_right_reasons` passed!")
+        self.calls.append(int(timestep))
+        batch = sample.shape[0] // 2
+        noise = t.cat([t.ones(batch, *sample.shape[1:]), 2 * t.ones(batch, *sample.shape[1:])])
+        marker = self.mid_block(noise[:, :1])  # the "block output", batch [2, 1, H, W], which a block patch changes
+        return (marker.expand_as(noise),)
 
 
-def test_cuda_entrypoints_have_no_cpu_fallback():
-    source = inspect.getsource(_solutions()._cuda_report)
-    assert "if not t.cuda.is_available()" in source and "raise RuntimeError" in source, (
-        "The CUDA verification path must fail explicitly when CUDA is unavailable."
-    )
-    assert 'run_toy_experiment(device="cuda"' in source, (
-        "The CUDA path must train and evaluate the actual denoiser on the GPU."
-    )
-    assert 'device="cpu"' not in source, (
-        "A hidden CPU fallback would make the CUDA evidence ambiguous."
-    )
-    assert "max_memory_allocated" in source, (
-        "The CUDA path must measure peak allocation against the 24 GiB contract."
-    )
-    print("All tests in `test_cuda_entrypoints_have_no_cpu_fallback` passed!")
+def _stub_trajectory(run_sd15_latent_trajectory, **kwargs):
+    unet = StubUNet()
+    embeds = t.tensor([[[1.0]], [[2.0]]])
+    return unet, run_sd15_latent_trajectory(unet, StubScheduler(), embeds, t.zeros(1, 4, 2, 2), num_inference_steps=3, **kwargs)
 
 
-def test_gpu_result_packages_real_numeric_acceptance_metrics():
-    solutions = _solutions()
-    reports = [
-        solutions.SD15PatchControlReport(
-            best_step_index=2,
-            best_scheduler_timestep=851,
-            best_clip_recovery=recovery,
-            best_regional_selectivity=selectivity,
-            wrong_timestep_recovery=wrong_time,
-            wrong_region_recovery=-0.2,
-            random_latent_recovery=random,
-            unpatched_recovery=0.0,
-            target_beats_controls=True,
+def test_run_sd15_latent_trajectory(run_sd15_latent_trajectory: Callable):
+    SD15Patch = utils.SD15Patch
+    unet, plain = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0)
+    # noise = uncond + 3 * (cond - uncond) = 1 + 3 * (2 - 1) = 4, and each of 3 steps subtracts it.
+    assert len(plain.latents) == 4, f"Return the initial latent and the latent after each of 3 steps: 4 states, got {len(plain.latents)}."
+    for i, latent in enumerate(plain.latents):
+        assert t.equal(latent, t.full((1, 4, 2, 2), -4.0 * i)), (
+            f"State {i} should be {-4.0 * i} everywhere: guided noise = uncond + scale * (cond - uncond) = 4 per step. Got {latent.flatten()[:1].tolist()}."
         )
-        for recovery, selectivity, wrong_time, random in (
-            (0.65, 0.22, 0.46, 0.21),
-            (0.50, 0.24, 0.29, 0.15),
+    assert plain.timesteps == (2, 1, 0), "Report the scheduler's timesteps."
+    assert unet.calls == [2, 1, 0], "One UNet call per step, at the scheduler's timesteps in order."
+
+    donor = tuple(t.full((1, 4, 2, 2), 10.0 * i) for i in range(4))
+    mask = t.tensor([[True, False], [False, False]])
+    patch = SD15Patch(step=1, kind="latent", donor=donor[1], mask=mask)
+    _, patched = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0, patch=patch)
+    assert t.equal(patched.latents[0], plain.latents[0]) and t.equal(patched.latents[1], plain.latents[1]), "Steps before the patch are unchanged."
+    assert t.equal(patched.latents[-1][:, :, 0, 0], t.full((1, 4), 10.0 - 8.0)), (
+        "A latent patch at step 1 replaces the masked cell with the donor's state (10) BEFORE the UNet call, then two more steps of -4 follow: 2."
+    )
+    assert t.equal(patched.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "The cells outside the mask follow the recipient's own trajectory."
+    assert t.equal(patch.donor, donor[1]), "Don't modify the donor."
+
+    two_cells = t.tensor([[True, True], [False, False]])
+    random_patch = SD15Patch(step=1, kind="random", donor=donor[1] + t.randn(1, 4, 2, 2), mask=two_cells, seed=3)
+    _, randomised = _stub_trajectory(run_sd15_latent_trajectory, guidance_scale=3.0, patch=random_patch)
+    assert t.equal(randomised.latents[-1][:, :, 1, 1], t.full((1, 4), -12.0)), "A random patch also leaves the outside alone."
+    assert not t.equal(randomised.latents[-1][:, :, 0, 0], plain.latents[-1][:, :, 0, 0]), "A random patch changes the masked cells."
+
+    # A block patch replaces the block's output (here the marker is the noise) at every call from its step on.
+    block_donor = tuple(t.full((2, 1, 2, 2), 7.0) for _ in range(3))
+    unet2 = StubUNet()
+    block_patch = SD15Patch(step=1, kind="block", donor=block_donor, mask=t.ones(2, 2, dtype=t.bool), block=unet2.mid_block)
+    blocked = run_sd15_latent_trajectory(unet2, StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), t.zeros(1, 4, 2, 2), num_inference_steps=3, guidance_scale=3.0, patch=block_patch)
+    assert not unet2.mid_block._forward_hooks, "Remove the block hook after the call it patches."
+    assert t.equal(blocked.latents[1], plain.latents[1]), "Steps before the block patch are unchanged."
+    assert t.equal(blocked.latents[2], t.full((1, 4, 2, 2), -4.0 - 7.0)), "A block patch at step 1 makes the UNet answer 7 (the donor's block output) at that call: -4 - 7."
+    assert t.equal(blocked.latents[3], t.full((1, 4, 2, 2), -4.0 - 14.0)), "...and it is held on every later call too (from step 1 on): -11 - 7."
+
+    # Resuming from a cached state gives the same result as running from the start.
+    resumed = run_sd15_latent_trajectory(
+        StubUNet(), StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), plain.latents[1], num_inference_steps=3, guidance_scale=3.0, first_step=1, patch=patch
+    )
+    assert t.equal(resumed.latents[-1], patched.latents[-1]), "first_step=k with the state at step k should reproduce the full run's patched result."
+    assert len(resumed.latents) == 3, "From first_step=1 return the starting state and the two later states."
+    with raises(ValueError):
+        run_sd15_latent_trajectory(StubUNet(), StubScheduler(), t.tensor([[[1.0]], [[2.0]]]), t.zeros(1, 4, 2, 2), num_inference_steps=1)
+    print("All tests in `test_run_sd15_latent_trajectory` passed!")
+
+
+class StubClip:
+    """Returns logits_per_image = [image brightness x text-index weight]: the text order must be [donor, recipient]."""
+
+    def __call__(self, **inputs):
+        brightness = inputs["pixel_values"].flatten(1).mean(1)
+        logits = t.stack([brightness * 3.0, brightness * 1.0], dim=1)  # column 0: the first text, column 1: the second
+        return SimpleNamespace(logits_per_image=logits)
+
+
+class StubProcessor:
+    def __call__(self, text, images, return_tensors, padding):
+        assert list(text) == ["donor text", "recipient text"], "Pass the texts as [donor_text, recipient_text], in that order."
+        return SimpleNamespace(
+            to=lambda device: {"pixel_values": t.stack([t.full((3, 2, 2), float(i)) for i in images]), "input_ids": t.zeros(2, 1)}
         )
-    ]
-    toy = {
-        "accepted": True,
-        "peak_vram_gb": 0.1,
-        "max_vram_gb": 24.0,
-        "controls": {
-            "same_size_random_channels": {"selectivity": 0.01},
-            "wrong_timestep": {"selectivity": 0.0},
-            "shuffled_labels": {"selectivity": 0.0},
-            "untrained_model": {"selectivity": -0.1},
-            "pixel_patch_upper_bound": {"recovery": 1.0},
-        },
-    }
-    real = {
-        "model_id": solutions.REAL_SD15_MODEL_ID,
-        "revision": solutions.REAL_SD15_REVISION,
-        "clip_model_id": solutions.REAL_CLIP_MODEL_ID,
-        "clip_revision": solutions.REAL_CLIP_REVISION,
-        "torch_version": "test",
-        "cuda_version": "test",
-        "gpu_name": "test",
-        "num_inference_steps": 20,
-        "peak_vram_gb": 3.2,
-        "runtime_seconds": 1.0,
-        "within_vram_budget": True,
-        "accepted": True,
-        "cases": [
-            {
-                "case": {"case_id": f"case_{index}", "seed": index},
-                "clip_recoveries": [report.best_clip_recovery],
-                "regional_metrics": [
-                    solutions.LatentTransferMetric(1.0, 0.5, 0.5, 0.1, 0.4)
-                ],
-                "report": report,
-            }
-            for index, report in enumerate(reports)
-        ],
-    }
-    packaged = solutions._package_gpu_result(toy, real)
-    assert packaged["cuda_available"] is True, 'Preserve the measured cuda_available in the release payload; packaging must not alter evidence.'
-    assert packaged["peak_vram_gb"] == pytest.approx(3.2), 'Preserve the measured peak_vram_gb in the release payload; packaging must not alter evidence.'
-    assert packaged["dataset_size"] == 24, 'Preserve the measured dataset_size in the release payload; packaging must not alter evidence.'
-    assert packaged["layer_count"] == 4, 'Preserve the measured layer_count in the release payload; packaging must not alter evidence.'
-    assert packaged["diffusion_steps"] == 8, 'Preserve the measured diffusion_steps in the release payload; packaging must not alter evidence.'
-    assert packaged["heatmap_cell_count"] == 32, 'Preserve the measured heatmap_cell_count in the release payload; packaging must not alter evidence.'
-    assert packaged["random_channel_selectivity"] == pytest.approx(0.01), 'Preserve the measured random_channel_selectivity in the release payload; packaging must not alter evidence.'
-    assert packaged["wrong_timestep_selectivity"] == pytest.approx(0.0), 'Preserve the measured wrong_timestep_selectivity in the release payload; packaging must not alter evidence.'
-    assert packaged["shuffled_label_selectivity"] == pytest.approx(0.0), 'Preserve the measured shuffled_label_selectivity in the release payload; packaging must not alter evidence.'
-    assert packaged["untrained_model_selectivity"] == pytest.approx(-0.1), 'Preserve the measured untrained_model_selectivity in the release payload; packaging must not alter evidence.'
-    assert packaged["pixel_patch_recovery"] == pytest.approx(1.0), 'Preserve the measured pixel_patch_recovery in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_case_count"] == 2, 'Preserve the measured sd15_case_count in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_num_inference_steps"] == 20, 'Preserve the measured sd15_num_inference_steps in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_min_best_clip_recovery"] == pytest.approx(0.50), 'Preserve the measured sd15_min_best_clip_recovery in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_min_best_regional_selectivity"] == pytest.approx(0.22), 'Preserve the measured sd15_min_best_regional_selectivity in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_min_target_control_margin"] == pytest.approx(0.19), 'Preserve the measured sd15_min_target_control_margin in the release payload; packaging must not alter evidence.'
-    assert packaged["sd15_accepted"] is True and packaged["accepted"] is True, 'Preserve the measured sd15_accepted, accepted in the release payload; packaging must not alter evidence.'
-    assert "visual_payload" not in packaged, (
-        "Verification reports must keep image and latent payloads in the figure artifact, "
-        "not serialize them into the numeric evidence report."
-    )
-    print("All tests in `test_gpu_result_packages_real_numeric_acceptance_metrics` passed!")
 
 
-def test_notebook_contract_is_learner_visible():
-    path = Path(__file__).with_name(
-        "13.2_Denoising-Time_Causal_Patching_exercises.ipynb"
-    )
-    notebook = json.loads(path.read_text())
-    source = "\n".join(
-        "".join(cell.get("source", [])) for cell in notebook.get("cells", [])
-    )
-    required = (
-        "def q_sample",
-        "def sinusoidal_timestep_embedding",
-        "class HookableObjectDenoiser",
-        "def register_activation_cache",
-        "def make_activation_replacement_hook",
-        "def denoise_trajectory",
-        "def regional_causal_metric",
-        "def causal_patch_sweep",
-        "def run_gpu_test(max_vram_gb: float = 24.0)",
-        "def run_full_experiment(max_vram_gb: float = 24.0)",
-        "## Try It Yourself",
-        "## Anomaly hunting",
-        "Common bug",
-        "<summary>Expected output</summary>",
-        "<summary>Interpretation</summary>",
-        "<summary>Solution</summary>",
-    )
-    missing = [needle for needle in required if needle not in source]
-    assert not missing, (
-        "The learner notebook is missing visible pedagogy or method code: "
-        + ", ".join(missing)
-    )
-    code_source = "\n".join(
-        "".join(cell.get("source", []))
-        for cell in notebook.get("cells", [])
-        if cell.get("cell_type") == "code"
-    )
-    assert "verification_report.json" not in code_source, (
-        "The learner result must be generated in notebook code, not loaded from a report."
-    )
-    assert "run_toy_experiment(" not in source, (
-        "The notebook must visibly assemble training and patching, not call one hidden runner."
-    )
-    assert source.count("tests.test_") >= 9, (
-        "Hard exercises need immediate semantic subfunction tests."
-    )
-    print("All tests in `test_notebook_contract_is_learner_visible` passed!")
+def test_clip_donor_margins(clip_donor_margins: Callable):
+    margins = clip_donor_margins(StubClip(), StubProcessor(), [1, 2, 4], donor_text="donor text", recipient_text="recipient text", device="cpu")
+    assert margins.shape == (3,), "Return one margin per image."
+    assert t.allclose(margins, t.tensor([2.0, 4.0, 8.0])), "The margin is the logit of the donor text minus the logit of the recipient text: (3 - 1) x brightness."
+    print("All tests in `test_clip_donor_margins` passed!")
+
+
+# --- Part 4 ----------------------------------------------------------------------------------------------------------
+
+
+def test_step_similarity(step_similarity: Callable):
+    base = t.zeros(1, 4, 4, 4)
+    base[0, 0] = 1.0
+    states = (base, base.clone(), 2 * base, -base, base.clone())
+    mask = t.ones(4, 4, dtype=t.bool)
+    sims = step_similarity(states, mask, max_gap=2)
+    assert sims.shape == (2,), "Return one similarity per gap, gaps 1 to max_gap."
+    # gap 1: cos(s0, s1) = 1, cos(s1, s2) = 1, cos(s2, s3) = -1, cos(s3, s4) = -1; mean 0
+    assert abs(float(sims[0])) < 1e-6, f"The mean cosine similarity of consecutive states is (1 + 1 - 1 - 1) / 4 = 0, got {float(sims[0])}."
+    # gap 2: cos(s0, s2) = 1, cos(s1, s3) = -1, cos(s2, s4) = 1; mean 1/3
+    assert abs(float(sims[1]) - 1 / 3) < 1e-6, f"Gap 2: (1 - 1 + 1) / 3, got {float(sims[1])}."
+    half = t.zeros(1, 4, 4, 4)
+    half[0, :, :2, :2] = 1.0
+    quarter_mask = t.zeros(4, 4, dtype=t.bool)
+    quarter_mask[2:, 2:] = True
+    noisy = (half, t.where(quarter_mask[None, None], t.full_like(half, 5.0), half))
+    assert abs(float(step_similarity(noisy, quarter_mask, max_gap=1)[0]) - 0.0) < 1e-6, "Only the masked region counts: there one state is all 0 and the other all 5."
+    print("All tests in `test_step_similarity` passed!")
+
+
+# --- Bonus -----------------------------------------------------------------------------------------------------------
+
+
+def test_speciation_noise_level(speciation_noise_level: Callable):
+    # Two classes at +-a along one axis plus a small variance elsewhere: the top eigenvalue is a^2 (population covariance).
+    data = t.zeros(4, 5)
+    data[:2, 0] = 2.0
+    data[2:, 0] = -2.0
+    level = speciation_noise_level(data)
+    assert abs(float(level) - 4.0) < 1e-5, f"The top eigenvalue of this data's covariance is 2^2 = 4, so the noise variance at speciation is 4, got {float(level)}."
+    rotated = data @ t.linalg.qr(t.randn(5, 5, generator=t.Generator().manual_seed(0)))[0]
+    assert abs(float(speciation_noise_level(rotated)) - 4.0) < 1e-4, "Rotating the data doesn't change its covariance spectrum."
+    shifted = data + 10.0
+    assert abs(float(speciation_noise_level(shifted)) - 4.0) < 1e-4, "Centre the data first: a constant shift is not spread."
+    print("All tests in `test_speciation_noise_level` passed!")

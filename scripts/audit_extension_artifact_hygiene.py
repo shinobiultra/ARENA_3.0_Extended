@@ -62,14 +62,7 @@ REQUIRED_TRACKED_FIXTURE_PATHS = (
     "data/generated/refusal_proxy_prompts_v1/prompt_schema.json",
     "data/generated/refusal_proxy_prompts_v1/prompts.jsonl",
 )
-ALLOWED_BINARY_ARTIFACTS = {
-    "chapter16_shapley_attribution_baselines/exercises/"
-    "part8_shapley_mechinterp_agreement/artifacts/deletion_curves.png",
-    "chapter16_shapley_attribution_baselines/exercises/"
-    "part8_shapley_mechinterp_agreement/artifacts/insertion_curves.png",
-    "chapter16_shapley_attribution_baselines/exercises/"
-    "part8_shapley_mechinterp_agreement/artifacts/topk_overlap_heatmap.png",
-}
+ALLOWED_BINARY_ARTIFACTS: set[str] = set()
 STATIC_EXTENSION_ROOTS = (
     "arena_ext",
     "docs",
@@ -77,13 +70,10 @@ STATIC_EXTENSION_ROOTS = (
     "scripts",
     "tests",
     "data/generated",
-    "chapter0_fundamentals/exercises/part6_fake_interpretability_results",
-    "chapter0_fundamentals/exercises/part6_fake_interpretability_results_practice",
-    "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure",
-    "chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure_practice",
+    "chapter1_transformer_interp/exercises/part6_running_models_locally",
 )
 # Extension pages that live inside original chapters.
-EXTENSION_PAGE_MARKERS = ("_[0.6]_", "_[1.6]_")
+EXTENSION_PAGE_MARKERS = ("_[0.6]_", "_[0.7]_", "_[1.6]_")
 
 
 def load_config(path: Path = CONFIG_PATH) -> dict:

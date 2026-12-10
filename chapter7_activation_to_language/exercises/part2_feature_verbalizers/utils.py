@@ -14,6 +14,45 @@ from huggingface_hub import hf_hub_download
 from transformer_lens import HookedTransformer
 
 # ---------------------------------------------------------------------------------------------------
+# Pinned Hugging Face revisions: everyone downloads exactly the same weights and data
+# ---------------------------------------------------------------------------------------------------
+
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # openai-community/gpt2
+SAE_REPO = "jbloom/GPT2-Small-SAEs-Reformatted"  # the files behind SAELens's "gpt2-small-res-jb" release
+SAE_REVISION = "57d08a4fd333fbf18caf3fbea63ceeb88e2f50d9"
+PILE_REVISION = "127bfedcd5047750df5ccf3a12979a47bfa0bafa"  # NeelNanda/pile-10k
+TINYSTORIES_REVISION = "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64"  # roneneldan/TinyStories
+QWEN3_1_7B_REVISION = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"  # Qwen/Qwen3-1.7B
+
+
+def load_gpt2(device: t.device | str) -> HookedTransformer:
+    """GPT-2 Small as a HookedTransformer, built from the pinned Hugging Face weights and tokenizer."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+    model.requires_grad_(False)
+    return model
+
+
+def load_sae(hook_name: str, device: t.device | str):
+    """
+    The gpt2-small-res-jb SAE at `hook_name`, loaded from a pinned snapshot of its Hugging Face repo. This gives the
+    same SAE as `SAE.from_pretrained("gpt2-small-res-jb", hook_name)`, which always downloads the latest revision.
+    """
+    from pathlib import Path
+
+    from huggingface_hub import snapshot_download
+    from sae_lens import SAE
+
+    path = snapshot_download(SAE_REPO, revision=SAE_REVISION, allow_patterns=f"{hook_name}/*")
+    sae = SAE.load_from_disk(str(Path(path) / hook_name), device=str(device))
+    sae.requires_grad_(False)
+    return sae
+
+
+# ---------------------------------------------------------------------------------------------------
 # Data
 # ---------------------------------------------------------------------------------------------------
 
@@ -40,7 +79,10 @@ def load_pile_tokens(model: HookedTransformer, n_sequences: int = 4000, seq_len:
     prepended. The parquet file is ~33MB.
     """
     path = hf_hub_download(
-        "NeelNanda/pile-10k", "data/train-00000-of-00001-4746b8785c874cc7.parquet", repo_type="dataset"
+        "NeelNanda/pile-10k",
+        "data/train-00000-of-00001-4746b8785c874cc7.parquet",
+        repo_type="dataset",
+        revision=PILE_REVISION,
     )
     texts = pd.read_parquet(path)["text"].tolist()
     return _tokenize_texts(model, texts, n_sequences, seq_len, seed, max_chars=2000)
@@ -54,7 +96,10 @@ def load_tinystories_tokens(
     prepended. We use the validation split, which is a single ~20MB file.
     """
     path = hf_hub_download(
-        "roneneldan/TinyStories", "data/validation-00000-of-00001-869c898b519ad725.parquet", repo_type="dataset"
+        "roneneldan/TinyStories",
+        "data/validation-00000-of-00001-869c898b519ad725.parquet",
+        repo_type="dataset",
+        revision=TINYSTORIES_REVISION,
     )
     texts = pd.read_parquet(path)["text"].tolist()
     return _tokenize_texts(model, texts, n_sequences, seq_len, seed, max_chars=None)
@@ -65,18 +110,18 @@ def load_tinystories_tokens(
 # ---------------------------------------------------------------------------------------------------
 
 
-def load_explainer(name: str, device: t.device | str):
+def load_explainer(name: str, device: t.device | str, revision: str | None = None):
     """
     Loads a HuggingFace chat model in bfloat16 and its tokenizer (with left padding, which is what we want for
-    batched generation and for reading logits at the end of each prompt).
+    batched generation and for reading logits at the end of each prompt). Pass `revision` to pin the weights.
     """
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(name)
+    tokenizer = AutoTokenizer.from_pretrained(name, revision=revision)
     tokenizer.padding_side = "left"
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    llm = AutoModelForCausalLM.from_pretrained(name, dtype=t.bfloat16).to(device).eval()
+    llm = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=t.bfloat16).to(device).eval()
     llm.requires_grad_(False)
     return tokenizer, llm
 

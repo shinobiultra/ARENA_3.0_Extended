@@ -27,7 +27,7 @@ checks = importlib.import_module("part1_capstone_research_sprint.tests")
 CORE_FUNCTIONS = [
     "split_examples", "make_pairs", "patch_coordinates", "patch_direction",
     "evaluate_patch", "mean_difference_direction", "rank_coordinates",
-    "clopper_pearson", "claim_verdict", "paired_bootstrap",
+    "clopper_pearson", "threshold_verdict", "claim_verdict", "paired_bootstrap",
     "evaluate_interventions", "select_on_development", "assess_methodology",
     "logit_contributions", "principal_directions",
 ]
@@ -77,7 +77,7 @@ def test_zero_events_retains_population_uncertainty():
     low, high = sprint.clopper_pearson(0, 44)
     assert low == 0.0
     assert 0.08 < high < 0.081
-    assert sprint.claim_verdict(low, high, sprint.PLAN["H1"]["threshold"]) == "ruled out"
+    assert sprint.threshold_verdict(low, high, sprint.PLAN["H1"]["threshold"]) == "ruled out"
 
 
 def test_intervention_assembly_retains_every_control_and_draw():
@@ -113,15 +113,16 @@ def test_training_and_pilot_keep_confirmation_out_of_fitting():
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
         and node.func.id == "train_model"
     ]
-    assert len(training_calls) == 2  # worked example and exploratory pilot
+    assert len(training_calls) == 3  # worked example, exploratory pilot and quiz runs
     for call in training_calls:
         for argument in call.args[:2]:
             assert isinstance(argument, ast.Subscript)
             assert isinstance(argument.slice, ast.Subscript)
             assert argument.slice.slice.value == "train"
-    pilot = inspect.getsource(sprint.run_pilot)
-    assert 'splits_["confirm"]' not in pilot
-    assert 'splits_["dev"]' in pilot
+    functions = {node.name: ast.get_source_segment(source, node) for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)}
+    for name in ("run_pilot", "quiz_run"):  # quiz_run lives inside the notebook's `if MAIN` block
+        assert 'splits_["confirm"]' not in functions[name]
+        assert 'splits_["dev"]' in functions[name]
     assert source.count("verify_registration(REGISTRATION, PLAN, splits, x, y, rows)") == 2
     assert '"selection" in log.stages() and "confirmation" not in log.stages()' in source
 
@@ -228,7 +229,7 @@ def test_real_choice_negative_result_and_registered_budget(kind, digits):
     confirm = results["confirm"]
     n_pairs = confirm["units_1"]["swap"].shape[1]
     interval = sprint.clopper_pearson(int(confirm["units_1"]["swap"].sum()), n_pairs)
-    assert sprint.claim_verdict(*interval, plan["H1"]["threshold"]) == "ruled out"
+    assert sprint.threshold_verdict(*interval, plan["H1"]["threshold"]) == "ruled out"
     assert selected in plan["candidates"]
     assert n_pairs >= 40
     assert confirm["full_patch"]["swap"].mean() >= 0.95

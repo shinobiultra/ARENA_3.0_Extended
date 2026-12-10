@@ -7,6 +7,7 @@ import json
 import math
 import numpy as np
 import pandas as pd
+import torch as t
 import matplotlib.pyplot as plt
 from IPython.display import display
 
@@ -16,9 +17,18 @@ exercises_dir = root_dir / chapter / "exercises"
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 import part6_interpretability_agents.tests as tests
+import part6_interpretability_agents.utils as utils
+
+# Part 5 reuses the explainer and simulator of [7.2]
+import part2_feature_verbalizers.solutions as verbalizers
+import part2_feature_verbalizers.utils as verbalizers_utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
 
 MAIN = __name__ == "__main__"
-# NumPy arrays stay on CPU; float64 makes small analytic comparisons transparent.
+# Parts 1-4 use NumPy on the CPU (float64, so small analytic comparisons are exact); Part 5 uses the GPU.
 
 # %%
 
@@ -200,13 +210,13 @@ if MAIN:
 
 # %%
 
-def run_agent(target, candidates, scenes, initial_history, budget=2):
+def run_agent(target, candidates, scenes, initial_history, budget=2, policy=choose_probe):
     """Bounded hypothesis–probe–observation loop with a retained trace."""
     if type(budget) is not int or budget<0:raise ValueError("Nonnegative integer budget required")
     history=[dict(scene=dict(row["scene"]),activation=float(row["activation"])) for row in initial_history]
     remaining=consistent_hypotheses(candidates,history);rounds=[];calls=0
     while len(remaining)>1 and calls<budget:
-        scene=choose_probe(remaining,scenes,history)
+        scene=policy(remaining,scenes,history)
         if scene is None:break
         before=list(remaining)
         observation=execute_tool(dict(tool="activation",scene=scene),target);calls+=1
@@ -307,5 +317,339 @@ if MAIN:
     print("predeclared blue-circle audit",float(changed_target(audit_features[0])))
     print("selected explanation predicts",None if play["explanation"] is None else float(hypothesis_predictions(play["explanation"],audit_features)[0]))
     print("one-call baseline",run_agent(target_unit,HYPOTHESES,probe_pool,training_history,1)["reason"])
+
+# %%
+
+AGENT_SYSTEM = (
+    "You are an interpretability agent. You are trying to work out what a hidden unit in a neural network responds to. "
+    "You run experiments with one tool and see the unit's response. Prefer an experiment that your leading hypotheses "
+    "would predict differently."
+)
+NEXT_REQUEST = (
+    "Choose the next experiment. Reply with exactly two lines and nothing else:\n"
+    "Line 1: `Hypotheses:` followed by your leading hypotheses.\n"
+    "Line 2: one JSON tool call."
+)
+
+
+def format_record(row):
+    """One line of the trace, as the agent reads it."""
+    if "error" in row:
+        return f"rejected ({row['error']})"
+    seen = f" on token {row['token']!r}" if row.get("token") else ""
+    return f"{json.dumps(row['action'])} -> activation {row['activation']:g}{seen}"
+
+# %%
+
+def last_json_line(reply):
+    """The last line of `reply` that starts with `{`."""
+    lines = [line.strip() for line in reply.strip().splitlines() if line.strip().startswith("{")]
+    if not lines:
+        raise ValueError("No JSON action in the reply")
+    return lines[-1]
+
+
+if MAIN:
+    tests.test_last_json_line(last_json_line)
+
+# %%
+
+def build_agent_messages(brief, history):
+    """The chat the agent sees before proposing its next experiment."""
+    if history:
+        log = "\n".join(f"{i + 1}. {format_record(row)}" for i, row in enumerate(history))
+    else:
+        log = "No experiments yet."
+    user = f"{brief}\n\nExperiments so far:\n{log}\n\n{NEXT_REQUEST}"
+    return [{"role": "system", "content": AGENT_SYSTEM}, {"role": "user", "content": user}]
+
+
+if MAIN:
+    tests.test_build_agent_messages(build_agent_messages)
+
+# %%
+
+def run_llm_agent(propose, parse, execute, brief, budget):
+    """A budgeted loop: propose, validate, execute, and keep every outcome in the trace."""
+    history = []
+    for _ in range(budget):
+        reply = propose(build_agent_messages(brief, history))
+        try:
+            action = parse(reply)
+            observation = execute(action)
+        except ValueError as exc:
+            history.append(dict(reply=reply, error=str(exc)))
+            continue
+        history.append(dict(reply=reply, **observation))
+    return dict(history=history, calls=len(history), rejected=sum("error" in row for row in history))
+
+
+if MAIN:
+    tests.test_run_llm_agent(run_llm_agent)
+
+# %%
+
+def heldout_simulation_score(explanation, windows, simulate, correlation):
+    """Correlation of the simulator's predictions with the true activations, over all held-out tokens at once."""
+    predicted = simulate(explanation, [toks for toks, _ in windows])
+    return correlation(t.cat(predicted), t.cat([acts for _, acts in windows]))
+
+
+if MAIN:
+    tests.test_heldout_simulation_score(heldout_simulation_score)
+
+# %%
+
+if MAIN:
+    device = t.device("cuda" if t.cuda.is_available() else "cpu")
+    qwen_tokenizer, qwen = utils.load_qwen(device)
+    propose = utils.make_propose(qwen_tokenizer, qwen)
+    simulate = utils.make_simulate(qwen_tokenizer, qwen)
+    
+    gpt2 = utils.load_gpt2(device)
+    sae8 = utils.load_sae(8, device)
+    pile = utils.load_pile_tokens(gpt2, 2000)
+    features8 = utils.TextFeatures(gpt2, sae8, pile[:1000], pile[1000:], n=6, seed=0)
+    print("six layer-8 latents:", features8.latents)
+
+# %%
+
+if MAIN:
+    BRIEF_PLANTED = (
+        "A hidden unit responds to tiny 7x7 images. Each image has an object with a color (red or blue), a shape (circle or "
+        "square) and a background (plain or striped). We have already seen: red circle on a plain background -> activation 1.\n"
+        "Candidate explanations: red, circle, red-and-circle, stripes.\n"
+        'Tool: {"tool": "activation", "scene": {"color": "red" or "blue", "shape": "circle" or "square", "background": "plain"}} '
+        "returns the unit's activation (0 or 1). Only plain backgrounds are available."
+    )
+    
+    
+    def parse_planted(reply):
+        return parse_backend_action(last_json_line(reply))
+    
+    
+    def execute_planted(action):
+        if action["tool"] != "activation" or action["scene"]["background"] != "plain":
+            raise ValueError("only plain-background activation probes are available")
+        return execute_tool(action, target_unit)
+    
+    
+    def candidate_answer(history):
+        """Ask the agent for its current explanation; anything other than exactly one candidate is an abstention."""
+        messages = build_agent_messages(BRIEF_PLANTED, history)
+        messages[-1]["content"] = messages[-1]["content"].replace(
+            NEXT_REQUEST, "Which candidate explanation is correct? Answer with one of: " + ", ".join(HYPOTHESES) + "."
+        )
+        reply = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [messages], max_new_tokens=12, batch_size=1)[0].lower()
+        if "red-and-circle" in reply:
+            return "red-and-circle"
+        named = [name for name in ["red", "circle", "stripes"] if name in reply]
+        return named[0] if len(named) == 1 else None
+    
+    
+    llm_planted = run_llm_agent(propose, parse_planted, execute_planted, BRIEF_PLANTED, 4)
+    llm_answers = [candidate_answer(llm_planted["history"][:k]) for k in range(5)]
+    for k, row in enumerate(llm_planted["history"], 1):
+        print(f"experiment {k}: {format_record(row)}   -> answer {llm_answers[k]}")
+    print("answer with no experiments:", llm_answers[0], "| rejected proposals:", llm_planted["rejected"])
+    n_stable = next((k for k in range(5) if all(a == "red-and-circle" for a in llm_answers[k:])), None)
+    print("experiments until the answer is red-and-circle and stays:", n_stable)
+
+# %%
+
+if MAIN:
+    BUDGET = 8
+    
+    
+    def run_features(features, budget):
+        return [
+            run_llm_agent(propose, utils.parse_text_action, features.world(j).execute, features.brief(j), budget)
+            for j in range(len(features))
+        ]
+    
+    
+    def score_curve(features, runs):
+        """Held-out score of the explanation written after k experiments, for every latent and k = 0 .. budget."""
+        expl = utils.write_explanations(features, qwen_tokenizer, qwen, {j: run["history"] for j, run in enumerate(runs)})
+        budget = max(len(run["history"]) for run in runs)
+        scores = np.array(
+            [[heldout_simulation_score(expl[(j, k)], features.heldout_windows(j), simulate, verbalizers.correlation_score) for k in range(budget + 1)] for j in range(len(features))]
+        )
+        return scores, expl
+    
+    
+    runs8 = run_features(features8, BUDGET)
+    curve8, expl8 = score_curve(features8, runs8)
+    one_shot = verbalizers.explain_units(gpt2, features8.explain_tokens, features8.explain_acts, qwen_tokenizer, qwen)
+    one_shot_scores = np.array([heldout_simulation_score(one_shot[j], features8.heldout_windows(j), simulate, verbalizers.correlation_score) for j in range(len(features8))])
+    other_scores = np.array([heldout_simulation_score(one_shot[(j + 1) % len(features8)], features8.heldout_windows(j), simulate, verbalizers.correlation_score) for j in range(len(features8))])
+    print("rejected proposals per latent:", [run["rejected"] for run in runs8])
+
+# %%
+
+if MAIN:
+    print("excerpts:", *features8.examples[0][:3], sep="\n  ")
+    for k, row in enumerate(runs8[0]["history"], 1):
+        print(f"experiment {k}: {format_record(row)}")
+    print("one-shot explanation: ", one_shot[0])
+    print(f"explanation after {BUDGET}:", expl8[(0, BUDGET)])
+
+# %%
+
+if MAIN:
+    xs = np.arange(BUDGET + 1)
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.fill_between(xs, curve8.min(0), curve8.max(0), color="#2a6f97", alpha=0.18, label="range over the 6 latents")
+    ax.plot(xs, curve8.mean(0), "o-", color="#2a6f97", label="language-model agent (mean)")
+    ax.axhline(one_shot_scores.mean(), color="#d18f00", ls="--", label="one-shot from top examples")
+    ax.axhline(other_scores.mean(), color="#888", ls=":", label="another latent's explanation")
+    ax.set(xlabel="experiments the agent was allowed", ylabel="held-out simulation score (correlation)", title="Does experimenting improve the explanation? (6 GPT-2 latents, layer 8)")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    plt.show()
+    print("mean score by number of experiments:", dict(zip(xs.tolist(), curve8.mean(0).round(3).tolist())))
+    print(f"one-shot {one_shot_scores.mean():.3f}   another latent's explanation {other_scores.mean():.3f}")
+
+# %%
+
+if MAIN:
+    LATENT = features8.latents[0]  # replace with your own latent
+    try_acts = utils.sae_acts(gpt2, sae8, pile[:1000], [LATENT])[..., 0]
+    try_world = utils.TextWorld(gpt2, sae8, LATENT, try_acts.max().item())
+    top = verbalizers.top_activating_examples(try_acts, 5)
+    try_brief = utils.text_brief(
+        [verbalizers.format_example(*verbalizers.get_window(gpt2, pile[:1000], try_acts, s, p), 0.25 * try_acts.max().item()) for s, p in top]
+    )
+    try_run = run_llm_agent(propose, utils.parse_text_action, try_world.execute, try_brief, 6)
+    for k, row in enumerate(try_run["history"], 1):
+        print(f"experiment {k}: {format_record(row)}")
+
+# %%
+
+my_answers = {  # Q1, Q2, Q4, Q5: "a" to "e"; Q3: "yes" or "no"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("b", points=2),
+        "Q3": Word("yes", points=2, choices=("yes", "no")),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    EDGES_Q4 = [0.03, 0.08, 0.14, 0.22]
+    EDGES_Q5 = [0.03, 0.08, 0.14, 0.22]
+    
+    
+    def interval(value: float, edges: list[float]) -> str:
+        """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    # Q1: one experiment
+    q1_run = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 1)
+    q1 = len(q1_run["remaining"])
+    
+    # Q2: a fifth candidate (the quiz adds one name to hypothesis_predictions; we undo it afterwards)
+    _original_predictions = hypothesis_predictions
+    
+    
+    def hypothesis_predictions(name, features):
+        if name == "circle-and-plain":
+            return features[:, 1] * (1 - features[:, 2])
+        return _original_predictions(name, features)
+    
+    
+    q2_run = run_agent(target_unit, HYPOTHESES + ["circle-and-plain"], probe_pool, training_history, 4)
+    hypothesis_predictions = _original_predictions
+    q2 = q2_run["calls"] if q2_run["reason"] == "identified" else None
+    
+    # Q3: red XOR circle
+    xor_target = lambda features: float(features[0] != features[1])
+    xor_history = [dict(scene=SCENES[0], activation=xor_target(image_features(render_scene(SCENES[0]))))]
+    q3_run = run_agent(xor_target, HYPOTHESES, probe_pool, xor_history, 3)
+    q3 = "yes" if len(q3_run["remaining"]) == 1 else "no"
+    
+    # Q4: two experiments on the six layer-8 latents
+    runs2 = run_features(features8, 2)
+    curve2, _ = score_curve(features8, runs2)
+    q4 = float(curve2[:, 2].mean())
+    
+    # Q5: eight experiments on six layer-2 latents
+    sae2 = utils.load_sae(2, device)
+    features2 = utils.TextFeatures(gpt2, sae2, pile[:1000], pile[1000:], n=6, seed=0)
+    runs_l2 = run_features(features2, BUDGET)
+    curve_l2, _ = score_curve(features2, runs_l2)
+    q5 = float(curve_l2[:, BUDGET].mean())
+    
+    print(f"Q1: {q1} candidates survive one experiment")
+    print(f"Q2: reason {q2_run['reason']} after {q2_run['calls']} experiments, remaining {q2_run['remaining']}")
+    print(f"Q3: remaining {q3_run['remaining']} ({q3_run['reason']}) -> {q3}")
+    print(f"Q4: mean held-out score after 2 experiments {q4:.3f} (per latent {curve2[:, 2].round(2).tolist()})")
+    print(f"Q5: mean held-out score on layer-2 latents {q5:.3f} (per latent {curve_l2[:, BUDGET].round(2).tolist()}; layer 8: {curve8[:, BUDGET].mean():.3f})")
+    assert "abcde"[min(q1, 4)] == quiz.questions["Q1"].key
+    assert "abcde"[{0: 0, 1: 0, 2: 1, 3: 2, 4: 3}.get(q2, 4)] == quiz.questions["Q2"].key
+    assert q3 == quiz.questions["Q3"].key
+    assert interval(q4, EDGES_Q4) == quiz.questions["Q4"].key
+    assert interval(q5, EDGES_Q5) == quiz.questions["Q5"].key
+    print("The written key matches these runs.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
+    
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), constrained_layout=True)
+    axes[0].bar(["Q1: survivors\nafter 1 experiment", "Q2: experiments\n(5 candidates)"], [q1, q2_run["calls"]], color="#2a6f97")
+    axes[0].set(title="Planted unit, controller")
+    axes[1].bar(["Q4: 2 experiments\n(layer 8)", "8 experiments\n(layer 8)", "Q5: 8 experiments\n(layer 2)"], [q4, float(curve8[:, BUDGET].mean()), q5], color="#d18f00")
+    axes[1].axhline(one_shot_scores.mean(), color="#888", ls="--", label="one-shot, layer 8")
+    axes[1].set(title="Mean held-out score", ylim=(0, 1))
+    axes[1].legend(fontsize=8)
+    axes[2].plot(xs, curve8.mean(0), "o-", label="layer 8")
+    axes[2].plot(xs, curve_l2.mean(0), "s-", label="layer 2")
+    axes[2].set(title="Score against experiments", xlabel="experiments", ylim=(0, 1))
+    axes[2].legend(fontsize=8)
+    plt.show()
+
+# %%
+
+def confirming_probe(candidates, scenes, history):
+    """The first unseen scene that every surviving candidate expects to fire on, or None."""
+    for scene in scenes:
+        if any(scene == row["scene"] for row in history):
+            continue
+        features = image_features(render_scene(scene))[None, :]
+        if all(hypothesis_predictions(name, features)[0] > 0 for name in candidates):
+            return dict(scene)
+    return None
+
+
+if MAIN:
+    tests.test_confirming_probe(confirming_probe)
+
+# %%
+
+if MAIN:
+    confirm = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 2, policy=confirming_probe)
+    confirm_label = confirm["explanation"] or one_shot_explanation(HYPOTHESES, training_history)
+    confirm_report = score_explanations({"confirming policy": confirm_label, "disagreement controller": final_agent["explanation"]}, evaluation, target_unit)
+    print("confirming policy:", confirm["calls"], "experiments, reason", confirm["reason"], ", survivors", confirm["remaining"])
+    print("it falls back to", confirm_label, "| held-out error", {n: d["mse"] for n, d in confirm_report["methods"].items()})
 
 # %%

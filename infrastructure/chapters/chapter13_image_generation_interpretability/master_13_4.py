@@ -72,8 +72,7 @@ ablation selectively changes one object's color in an explicit image generator, 
 pixel contrast drops in the target mask while a nuisance-feature control fails that target
 score and reconstruction-only replacement loses unrelated detail.
 
-Prerequisites: sparse coding in chapter 6, dot products, and the diffusion intervention
-vocabulary of 13.1–13.2. No SAE is fitted to native diffusion activations here. A known
+No SAE is fitted to native diffusion activations here. A known
 orthonormal dictionary makes every reconstruction error and causal effect checkable.
 '''
 
@@ -88,6 +87,14 @@ The default path is a small, deterministic CPU organism with explicit weights an
 images. It teaches the named component operations and controls. It is not a trained diffusion
 model, a pretrained checkpoint, or a paper replication. No model download, GPU selection,
 training run or scientific sweep occurs.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Prerequisites:** [13.1] Diffusion Models and Cross-Attention Attribution, [13.2] Denoising-Time Causal Patching, and [6.1] SAE Variants.
 '''
 
 # ! CELL TYPE: markdown
@@ -982,7 +989,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Target contrast falls from0.56 to0.07, rather than to zero: the threshold placed0.1 of the color factor in the preserved residual. The nuisance feature control leaves target contrast0.56. Reconstruction replacement additionally removes right-object intensity and the stripe; preserving the residual avoids those changes. This image grid with pixel-level specificity scores is the primary signature result.
+Target contrast falls from0.56 to0.07, rather than to zero: the threshold placed0.1 of the color factor in the
+preserved residual. The nuisance feature control leaves target contrast0.56. Reconstruction replacement
+additionally removes right-object intensity and the stripe; preserving the residual avoids those changes. This
+image grid with pixel-level specificity scores is the primary signature result.
 
 </details>
 '''

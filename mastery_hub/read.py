@@ -1,6 +1,7 @@
 """Read current ARENA extension lessons without loading chat or teaching code."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from html import escape
 from pathlib import Path
 import re
@@ -14,37 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from infrastructure.extension import route as study_route
 
-_SUPPLEMENTS = {'*': (('Download study guide', 'mastery_hub/STUDY-GUIDE.md'),),
- '6.5': (('Download crosscoder metric repair Practice', 'mastery_hub/practice_addons/crosscoder_metric_repair/exercises.ipynb'),
-         ('Download crosscoder metric repair reference', 'mastery_hub/practice_addons/crosscoder_metric_repair/solutions.ipynb'),
-         ('Download crosscoder metric repair instructions', 'mastery_hub/practice_addons/crosscoder_metric_repair/README.md')),
- '7.1': (('Download 7.1 guided public Practice', 'mastery_hub/units/pilot_practice/7_1_exercises.ipynb'),),
- '9.1': (('Download 9.1 guided public Practice', 'mastery_hub/units/pilot_practice/9_1_exercises.ipynb'),),
- '12.3': (('Download checked recovery Practice', 'mastery_hub/practice_addons/mini_vlm_checked_recovery/exercises.ipynb'),
-          ('Download Mini VLM memory handoff', 'mastery_hub/practice_addons/mini_vlm_memory_handoff/README.md')),
- '8.4': (('Download 8.4 own-method guided public Practice', 'mastery_hub/units/acdc_own_method/exercises.ipynb'),
-         ('Download 8.4 Practice instructions', 'mastery_hub/units/acdc_own_method/README.md')),
- '0.6': (('Download earlier 0.6 exercises',
-          'chapter0_fundamentals/exercises/part6_fake_interpretability_results/0.6_How_to_Know_When_an_Interpretability_Result_Is_Fake_exercises.ipynb'),
-         ('Download earlier 0.6 reference (saved outputs)',
-          'chapter0_fundamentals/exercises/part6_fake_interpretability_results/0.6_How_to_Know_When_an_Interpretability_Result_Is_Fake_solutions.ipynb')),
- '1.6': (('Download earlier 1.6 exercises',
-          'chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure/1.6_Local_Frontier_ML_Infrastructure_exercises.ipynb'),
-         ('Download earlier 1.6 reference (saved outputs)',
-          'chapter1_transformer_interp/exercises/part6_frontier_ml_infrastructure/1.6_Local_Frontier_ML_Infrastructure_solutions.ipynb')),
- '16.3': (('Download earlier TreeSHAP exercises (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part13_treeshap/16.13_TreeSHAP_from_First_Principles_exercises.ipynb'),
-          ('Download earlier TreeSHAP reference (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part13_treeshap/16.13_TreeSHAP_from_First_Principles_solutions.ipynb'),
-          ('Download earlier DeepSHAP exercises (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part14_deepshap/16.14_DeepSHAP_When_Does_Fast_Attribution_Match_Exact_SHAP_exercises.ipynb'),
-          ('Download earlier DeepSHAP reference (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part14_deepshap/16.14_DeepSHAP_When_Does_Fast_Attribution_Match_Exact_SHAP_solutions.ipynb'),
-          ('Download earlier Expected Gradients exercises (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part15_gradientshap/16.15_Expected_Gradients_Which_Expectation_Does_GradientSHAP_Estimate_exercises.ipynb'),
-          ('Download earlier Expected Gradients reference (saved outputs)',
-           'chapter16_shapley_attribution_baselines/exercises/part15_gradientshap/16.15_Expected_Gradients_Which_Expectation_Does_GradientSHAP_Estimate_solutions.ipynb'))}
+_SUPPLEMENTS = {'*': (('Download study guide', 'mastery_hub/STUDY-GUIDE.md'),)}
 
 
 def supplements(number: str, root: Path) -> list[tuple[str, Path]]:
@@ -56,8 +29,10 @@ def inventory(root: Path, *, configuration_bytes: dict[str, bytes] | None = None
     """Resolve only configured lesson identities; never glob historical neighbors."""
     root = Path(root)
     if configuration_bytes is None:
-        from infrastructure.extension.blank_practice import _capture_configuration
-        configuration_bytes = _capture_configuration(root)
+        configuration_bytes = {
+            name: (root / name).read_bytes()
+            for name in ("infrastructure/extension/syllabus.yaml", "infrastructure/core/config_extension.yaml")
+        }
     syllabus = yaml.safe_load(configuration_bytes["infrastructure/extension/syllabus.yaml"])
     config = yaml.safe_load(configuration_bytes["infrastructure/core/config_extension.yaml"])
     rows = []
@@ -150,26 +125,111 @@ def resolve_route(query, rows: list[dict]) -> tuple[dict | None, int, str | None
 def start_panel(st) -> None:
     st.markdown(
         "### Start here\n"
-        f"- **Small CPU route:** {route_link('16.1 Exact Shapley', '16.1')} → "
-        f"{route_link('16.2 KernelSHAP / PartitionSHAP', '16.2')}, using the finite-game exercises.\n"
-        f"- **Read internal answers:** {route_link('7.1 Logit Lens / Tuned Lens / Patchscopes', '7.1')}, after original ARENA 1.2.\n"
-        f"- **Match images and text:** {route_link('12.1 CLIP / SigLIP', '12.1')} → "
-        f"{route_link('12.3 Mini VLM', '12.3')}.\n"
-        f"- **Intervene on a direction:** {route_link('9.1 Refusal Directions', '9.1')}, after residual-stream hooks.\n"
-        "- **Build foundations:** [Original ARENA course](https://learn.arena.education/).\n\n"
-        "Choose one route; follow the lesson's setup before running its cells. "
-        "Saved reference outputs are separate from your own execution.",
+        "- **New to ARENA?** Start at original ARENA "
+        '<a href="https://learn.arena.education/chapter0_fundamentals/00_prereqs/" target="_blank">0.0 Prerequisites</a>, '
+        "stage 1 of the route, and follow the sidebar's stages in order.\n"
+        f"- **Done ARENA chapters 0–1?** Start at {route_link('0.6 How to Know When an Interpretability Result Is Fake', '0.6')} "
+        "(stage 4).\n\n"
+        "Core lessons make the route; the rest of each stage is optional, in any order. Original ARENA lessons "
+        "open on learn.arena.education. A lesson's last part links to the next stop on the route.",
         unsafe_allow_html=True,
     )
 
 
-def notebook_handoff(st, root: Path, lesson: dict, blank_name: str) -> None:
+def _available(rows: list[dict]) -> dict[str, dict]:
+    return {row["number"]: row for row in rows if row["available"]}
+
+
+def opens_in_reader(stop, rows: list[dict]) -> bool:
+    """Whether a route stop has a destination: learn.arena.education, or an available reader lesson."""
+    return stop.kind == "original" or (stop.kind == "extension" and stop.number in _available(rows))
+
+
+def stop_link(route, stop, rows: list[dict]) -> str:
+    """A route stop as HTML: originals open on learn.arena.education, extension stops in the reader."""
+    if stop.kind == "original":
+        url = route.original_url(stop)
+        return f'<a href="{escape(url, quote=True)}" target="_blank">{escape(stop.label)}</a> ↗'
+    if stop.kind == "extension" and stop.number in _available(rows) and stop.number in route.part_counts:
+        first, _ = stop.reader_parts(route.part_counts[stop.number])
+        return route_link(stop.label, stop.number, first)
+    return escape(stop.label)
+
+
+def next_on_route(route, rows: list[dict], stop):
+    """(core stops the reader can't open yet, the first one it can open or None at the end of the route)."""
+    waiting = []
+    following = route.next_core(stop)
+    while following is not None and not opens_in_reader(following, rows):
+        waiting.append(following)
+        following = route.next_core(following)
+    return waiting, following
+
+
+def side_trip(route, stop, root: Path = ROOT) -> str:
+    """An Alchemy side trip, with the materials that exist in this checkout."""
+    text = f"↪ {escape(stop.label)}, optional side trip"
+    for label, target in study_route.companion_materials(route, stop.number, root):
+        if label == "optimizer lab":
+            text += f"; {label}: <code>{escape(study_route.LAB_COMMAND.format(path=target))}</code>"
+        else:
+            text += f"; {label}: <code>{escape(target)}</code> in this checkout"
+    return text + ' (<a href="https://deep-learning-alchemy.github.io/" target="_blank">CS 312</a> ↗)'
+
+
+def route_sidebar(st, route, rows: list[dict], current, root: Path = ROOT) -> None:
+    """All 18 stages; the current one is open and marked."""
+    st.sidebar.markdown("## Study route")
+    for number, (title, stops) in enumerate(route.stages, start=1):
+        here = current is not None and current.stage == number
+        core_days, all_days = route.stage_days(number)
+        lines = []
+        for stop in stops:
+            if stop.kind == "companion":
+                lines.append(f"- {side_trip(route, stop, root)}")
+                continue
+            text = stop_link(route, stop, rows)
+            if stop == current:
+                text = f"<b>{text}</b> ← you are here"
+            lines.append(f"- {'●' if stop.core else '○'} {text}{'' if stop.core else ' (optional)'}")
+        body = f"Core {core_days:g} days, {all_days:g} in all. ● core, ○ optional.\n\n" + "\n".join(lines)
+        container = st.sidebar.expander(f"{'📍 ' if here else ''}{number}. {title}", expanded=here) \
+            if hasattr(st.sidebar, "expander") else nullcontext()
+        with container:
+            (st if hasattr(st.sidebar, "expander") else st.sidebar).markdown(body, unsafe_allow_html=True)
+
+
+def next_step(st, route, rows: list[dict], stop, root: Path = ROOT) -> None:
+    """At the end of a route stop: "Next on the route →", or the end of the route."""
+    waiting, following = next_on_route(route, rows, stop)
+    later = "".join(f"{escape(s.label)} (not in the reader yet), then " for s in waiting)
+    if following is None:
+        last = waiting[-1] if waiting else stop
+        trips = [s for s in route.stages[last.stage - 1][1] if s.kind == "companion"]
+        extra = "".join(f"<br>{side_trip(route, trip, root)}" for trip in trips)
+        lead = f"**Next on the route →** {later.removesuffix(', then ')}. " if waiting else ""
+        st.markdown(f"{lead}🏁 **You've reached the end of the route.**{extra}", unsafe_allow_html=True)
+        return
+    st.markdown(f"**Next on the route →** {later}{stop_link(route, following, rows)}", unsafe_allow_html=True)
+
+
+def at_stop_end(stop, page_parts: list[str], part: int) -> bool:
+    """The stop's last part, or its last numbered part when only the ☆ Bonus follows."""
+    first, last = stop.reader_parts(len(page_parts))
+    if part == last:
+        return True
+    return part == last - 1 and part >= first and part_title(page_parts[last], last).startswith("☆")
+
+
+def notebook_handoff(st, root: Path, lesson: dict) -> None:
     directory = lesson["exercises"].parent.resolve()
+    name = lesson["exercises"].name
     root = root.resolve()
     python = Path(sys.executable).absolute()
     st.markdown(
-        "### Open your Practice notebook locally\n"
-        f"1. Save **{blank_name}** in this exact directory (beside the configured exercise notebook):\n\n"
+        "### Open the exercises notebook locally\n"
+        f"1. The exercises notebook **{name}** is in this directory of your checkout "
+        "(if you downloaded a copy, save it here so its setup and assets resolve):\n\n"
         f"   `{directory}`\n\n"
         "2. From a terminal, use this checkout's existing environment to register a named kernel "
         "and open Jupyter. Run the kernel registration once; it does not install lesson dependencies.\n\n"
@@ -179,29 +239,12 @@ def notebook_handoff(st, root: Path, lesson: dict, blank_name: str) -> None:
         "--display-name 'ARENA Extended (study kernel)'\n"
         f"{shlex.quote(str(python))} -m jupyter lab\n"
         "```\n\n"
-        f"3. In Jupyter's file browser, open `{directory.relative_to(root) / blank_name}`. "
+        f"3. In Jupyter's file browser, open `{directory.relative_to(root) / name}`. "
         "Choose **Kernel → Change Kernel → ARENA Extended (study kernel)**. In a new cell, "
         f"`import sys; print(sys.executable)` should show `{python}`. "
         "Follow the notebook's setup and hardware requirements, implement the exercises, then use "
-        "**Restart Kernel** and **Run All** when you are ready to check your complete work.\n\n"
-        "Keep the published exercises and worked reference as references. Blank copies are **PUBLIC Practice**: "
-        "help, worked answers and expected answers remain public; clearing outputs does not make an unseen assessment."
+        "**Restart Kernel** and **Run All** when you are ready to check your complete work."
     )
-
-
-def blank_config_identity(root: Path) -> dict[str, str]:
-    from infrastructure.extension.blank_practice import config_identity
-    return config_identity(root)
-
-
-def blank_practice_download(root: Path, section: str) -> tuple[bytes, str]:
-    from infrastructure.extension.blank_practice import download
-    return download(root, section, inventory)
-
-
-def restore_blank_practice(projected: bytes, source: bytes, relative: str, authority: dict) -> dict:
-    from infrastructure.extension.blank_practice import restore_download
-    return restore_download(projected, source, relative, authority)
 
 
 def render(st, root: Path = ROOT) -> None:
@@ -211,8 +254,9 @@ def render(st, root: Path = ROOT) -> None:
     st.markdown("Choose a lesson, make a prediction, then work through its exercises and controls. "
                 "The reference notebooks contain public worked answers and saved outputs.")
     query = getattr(st, "query_params", {})
+    study = study_route.load_cached(root)
     if hasattr(st, "expander"):
-        with st.expander("Choose a starting route", expanded=not query.get("section")):
+        with st.expander("Start here", expanded=not query.get("section")):
             start_panel(st)
     else:
         start_panel(st)
@@ -222,12 +266,13 @@ def render(st, root: Path = ROOT) -> None:
         "[Reinforcement Learning](https://learn.arena.education/chapter2_rl/) · "
         "[LLM Evaluations](https://learn.arena.education/chapter3_llm_evals/) · "
         "[Alignment Science](https://learn.arena.education/chapter4_alignment_science/)\n\n"
-        "Full study routes: `mastery_hub/STUDY-GUIDE.md` in this checkout.")
+        "The whole route, with days per stage: `mastery_hub/STUDY-GUIDE.md` in this checkout.")
     chapters = list(dict.fromkeys(row["chapter"] for row in rows))
     names = {row["chapter"]: row["chapter_title"] for row in rows}
     route_lesson, route_part, route_error = resolve_route(query, rows)
     if route_error:
         st.info(route_error)
+        route_sidebar(st, study, rows, None, root)
         return
     state = getattr(st, "session_state", {})
     route = (route_lesson["number"], route_part) if route_lesson else None
@@ -242,40 +287,28 @@ def render(st, root: Path = ROOT) -> None:
             st.sidebar.info(f"[{row['number']}] {row['title']} — {row['status']}")
     if not available:
         st.info("These configured lessons are not available yet. Choose another chapter or the original ARENA course.")
+        route_sidebar(st, study, rows, None, root)
         return
     lesson_key = f"reader_lesson_{chapter}"
     if new_route:
         state[lesson_key] = route_lesson
     lesson = st.sidebar.selectbox("Lesson", available, format_func=lambda row: f"[{row['number']}] {row['title']}", key=lesson_key)
     st.markdown(f"## [{lesson['number']}] {lesson['title']}")
-    if lesson["number"] == "12.3":
-        st.markdown(
-            "**Before the optional Step 5 Qwen bridge:** download the **Mini VLM memory handoff** "
-            "below and follow its operational steps. The historical notebook keeps earlier models "
-            "resident; use the handoff before loading the optional bridge. The original notebooks "
-            "and their saved results remain unchanged."
-        )
     try:
-        blank_bytes, blank_name = blank_practice_download(root, lesson["number"])
-        study_name = blank_name
         page_parts = parts(lesson["page"], with_media=True)
     except ValueError as exc:
-        st.info(f"This lesson's study copy could not be prepared: {exc}. Please report section {lesson['number']} and this message.")
+        st.info(f"This lesson's page could not be read: {exc}. Please report section {lesson['number']} and this message.")
+        route_sidebar(st, study, rows, None, root)
         return
-    st.markdown("Start with blank Practice. The exercises and worked reference below include their saved outputs.")
-    st.download_button("Download blank Practice exercises", blank_bytes,
-                       file_name=blank_name, mime="application/x-ipynb+json")
-    st.markdown("Blank copies are PUBLIC Practice: help, worked answers and expected answers remain public. "
-                "Save beside the original exercise notebook for relative setup and assets. "
-                "This is not blind evaluation or fresh execution evidence.")
-    if hasattr(st, "expander"):
-        with st.expander("Open your notebook in Jupyter", expanded=False):
-            notebook_handoff(st, root, lesson, study_name)
-    else:
-        notebook_handoff(st, root, lesson, study_name)
-    for role, label in (("exercises", "Download exercises"), ("reference", "Download worked reference")):
+    st.markdown("Work through the exercises notebook; the solutions notebook has worked answers and saved outputs.")
+    for role, label in (("exercises", "Download exercises notebook"), ("reference", "Download solutions notebook")):
         path = lesson[role]
         st.download_button(label, path.read_bytes(), file_name=path.name, mime="application/x-ipynb+json")
+    if hasattr(st, "expander"):
+        with st.expander("Open your notebook in Jupyter", expanded=False):
+            notebook_handoff(st, root, lesson)
+    else:
+        notebook_handoff(st, root, lesson)
     st.markdown("### Practice and reading")
     for label, path in supplements(lesson["number"], root):
         mime = "text/markdown" if path.suffix == ".md" else "application/x-ipynb+json"
@@ -298,8 +331,19 @@ def render(st, root: Path = ROOT) -> None:
         links.append(route_link("← Previous part", lesson["number"], part - 1))
     if part + 1 < len(page_parts):
         links.append(route_link("Next part →", lesson["number"], part + 1))
+    stop = study.locate(lesson["number"], part, len(page_parts))
+    if stop is not None and part == stop.reader_parts(len(page_parts))[0]:
+        tldr = study_route.chapter_tldr(study, lesson["chapter"], lambda s: stop_link(study, s, rows))
+        if tldr:
+            label = f"{names[lesson['chapter']]}: before, during and after"
+            container = st.expander(label, expanded=False) if hasattr(st, "expander") else nullcontext()
+            with container:
+                st.markdown(tldr.replace("## TLDR (if you're in a hurry!)", "", 1), unsafe_allow_html=True)
     st.markdown(f"Part **{part + 1} of {len(page_parts)}** · " + " · ".join(links), unsafe_allow_html=True)
     st.markdown(page_parts[part], unsafe_allow_html=True)
+    if stop is not None and at_stop_end(stop, page_parts, part):
+        next_step(st, study, rows, stop, root)
+    route_sidebar(st, study, rows, stop, root)
 
 
 if __name__ == "__main__":

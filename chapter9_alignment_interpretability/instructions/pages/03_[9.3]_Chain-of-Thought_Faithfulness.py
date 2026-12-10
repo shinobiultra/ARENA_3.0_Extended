@@ -11,7 +11,14 @@ import streamlit_antd_components as sac
 #     {"title": "Bonus", "icon": "star", "subtitle": "(1%)"},
 #     ...
 # ]
-metadata = [{'title': 'CoT faithfulness: exact toy and Pythia', 'icon': '1-circle-fill', 'subtitle': ''}, {'title': 'Bonus', 'icon': 'star', 'subtitle': ''}]
+metadata = [
+    {'title': 'Chains of Thought You Can Score', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Does the Answer Need the Chain?', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': "Hints the Chain Doesn't Mention", 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Is the Answer There Before the Chain?', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+]
 chapter_name = 'chapter9_alignment_interpretability'
 chapter_name_long = 'Chapter 9 - Alignment Interpretability'
 section_title = '[9.3] Chain-of-Thought Faithfulness'

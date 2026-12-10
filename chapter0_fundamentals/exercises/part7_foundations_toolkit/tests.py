@@ -1,0 +1,251 @@
+import math
+from typing import Callable
+
+import numpy as np
+import torch as t
+
+
+def test_kl_divergence(kl_divergence: Callable):
+    P, Q = t.tensor([0.9, 0.1]), t.tensor([0.5, 0.5])
+    # Hand values: H(P) = 0.325083, H(P, Q) = 0.693147, so KL(P || Q) = 0.368064; and KL(Q || P) = 0.510826.
+    t.testing.assert_close(kl_divergence(P, Q), t.tensor(0.368064), atol=1e-6, rtol=0)
+    assert abs(kl_divergence(Q, P).item() - 0.510826) < 1e-6, (
+        f"KL(Q || P) should be 0.510826, got {kl_divergence(Q, P).item():.6f}. Are the arguments the right way round?"
+    )
+    t.testing.assert_close(kl_divergence(P, P), t.tensor(0.0))
+    # An outcome p never produces contributes nothing, whatever q says: this is just log 2.
+    t.testing.assert_close(kl_divergence(t.tensor([1.0, 0.0]), t.tensor([0.5, 0.5])), t.tensor(math.log(2)))
+    # ... even when q rules it out too.
+    t.testing.assert_close(kl_divergence(t.tensor([1.0, 0.0]), t.tensor([1.0, 0.0])), t.tensor(0.0))
+    # q rules out something p produces: infinitely surprised.
+    got = kl_divergence(t.tensor([0.5, 0.5]), t.tensor([1.0, 0.0])).item()
+    assert got == math.inf, f"p puts mass where q has none, so KL should be infinite, got {got}"
+    # Batched over leading dimensions, and never negative.
+    gen = t.Generator().manual_seed(0)
+    p = t.randn(4, 7, 10, generator=gen).softmax(-1)
+    q = t.randn(4, 7, 10, generator=gen).softmax(-1)
+    out = kl_divergence(p, q)
+    assert out.shape == (4, 7), f"Expected shape (4, 7), got {tuple(out.shape)}"
+    assert (out >= 0).all(), "KL divergence is never negative"
+    expected = (p * (p / q).log()).sum(-1)
+    t.testing.assert_close(out, expected)
+    print("All tests in `test_kl_divergence` passed!")
+
+
+def _correlated(n: int = 60, d: int = 4, seed: int = 0) -> t.Tensor:
+    gen = t.Generator().manual_seed(seed)
+    mixing = t.randn(d, d, generator=gen)
+    # A big offset: PCA must centre the data, or its first direction is just "towards the mean".
+    return t.randn(n, d, generator=gen, dtype=t.float64) @ mixing.double() + t.tensor([10.0, -5.0, 3.0, 8.0][:d])
+
+
+def test_pca_svd(pca_svd: Callable):
+    from sklearn.decomposition import PCA
+
+    X = _correlated()
+    n, d = X.shape
+    k = 3
+    components, ratios, projections = pca_svd(X, k)
+    assert components.shape == (k, d), f"components should have shape {(k, d)}, got {tuple(components.shape)}"
+    assert ratios.shape == (k,), f"explained-variance ratios should have shape {(k,)}, got {tuple(ratios.shape)}"
+    assert projections.shape == (n, k), f"projections should have shape {(n, k)}, got {tuple(projections.shape)}"
+    ref = PCA(n_components=k).fit(X.numpy())
+    t.testing.assert_close(ratios.numpy(), ref.explained_variance_ratio_, atol=1e-8, rtol=1e-6)
+    for i in range(k):
+        cosine = float(components[i].numpy() @ ref.components_[i])
+        assert abs(abs(cosine) - 1) < 1e-6, (
+            f"component {i} should match scikit-learn's up to sign (|cosine| = 1), got |cosine| = {abs(cosine):.4f}. "
+            "Did you subtract the mean of each feature first?"
+        )
+        sign = math.copysign(1, cosine)
+        t.testing.assert_close(
+            projections[:, i].numpy() * sign, ref.transform(X.numpy())[:, i], atol=1e-6, rtol=1e-6
+        )
+    _, all_ratios, _ = pca_svd(X, d)
+    assert abs(all_ratios.sum().item() - 1) < 1e-8, f"with k = d the ratios must sum to 1, got {all_ratios.sum():.6f}"
+    assert (all_ratios[:-1] >= all_ratios[1:]).all(), "components should come in decreasing order of variance"
+    print("All tests in `test_pca_svd` passed!")
+
+
+def test_effective_rank(effective_rank: Callable):
+    gen = t.Generator().manual_seed(1)
+    n = 500
+
+    def orthonormal_centred(d: int) -> t.Tensor:
+        M = t.randn(n, d, generator=gen, dtype=t.float64)
+        Q, _ = t.linalg.qr(M - M.mean(0))
+        return Q  # orthonormal columns with mean zero
+
+    # Isotropic: a sample covariance of exactly the identity uses all d directions equally.
+    X = math.sqrt(n - 1) * orthonormal_centred(8)
+    assert abs(float(effective_rank(X)) - 8) < 1e-6, (
+        f"A covariance equal to the identity in 8 dimensions should have effective rank 8, got {float(effective_rank(X)):.4f}"
+    )
+    # A known spectrum: variances (4, 2, 1, 1) share 0.5, 0.25, 0.125, 0.125 of the total.
+    lam = np.array([4.0, 2.0, 1.0, 1.0])
+    p = lam / lam.sum()
+    expected = float(np.exp(-(p * np.log(p)).sum()))
+    X = math.sqrt(n - 1) * orthonormal_centred(4) * t.tensor(np.sqrt(lam))
+    got = float(effective_rank(X))
+    assert abs(got - expected) < 1e-6, f"variances (4, 2, 1, 1) should give effective rank {expected:.4f}, got {got:.4f}"
+    # Rank one: every row is a multiple of one vector (plus an offset the function must ignore).
+    X = t.randn(50, 1, generator=gen, dtype=t.float64) * t.randn(1, 6, generator=gen, dtype=t.float64) + 3.0
+    got = float(effective_rank(X))
+    assert abs(got - 1) < 1e-6, f"Rank-one data should have effective rank 1, got {got:.6f}"
+    # Not changed by rotating or rescaling the data.
+    X = _correlated(100, 4, seed=3)
+    Q, _ = t.linalg.qr(t.randn(4, 4, generator=gen, dtype=t.float64))
+    assert abs(float(effective_rank(X)) - float(effective_rank(5.0 * X @ Q))) < 1e-8, (
+        "Effective rank should not change when you rotate or rescale the data"
+    )
+    print("All tests in `test_effective_rank` passed!")
+
+
+def test_conditional_neighbour_probs(conditional_neighbour_probs: Callable):
+    fn = conditional_neighbour_probs
+    X = t.tensor([[0.0], [1.0], [10.0]])
+    P = fn(X, t.ones(3))
+    t.testing.assert_close(P.diagonal(), t.zeros(3))
+    t.testing.assert_close(P.sum(-1), t.ones(3))
+    assert P[0, 1] > 0.999, "point 0 should almost surely pick its close neighbour (point 1)"
+    # Equal distances: every other point is equally likely, so the row is uniform whatever sigma is.
+    E = t.eye(5)
+    for s in (0.1, 1.0, 10.0):
+        t.testing.assert_close(fn(E, t.full((5,), s)), (1 - t.eye(5)) / 4)
+    # Brute force with a different sigma for every point. One shared sigma cannot pass this.
+    gen = t.Generator().manual_seed(0)
+    Y = t.randn(12, 3, generator=gen, dtype=t.float64)
+    sigmas = 0.3 + 2 * t.rand(12, generator=gen, dtype=t.float64)
+    got = fn(Y, sigmas)
+    for i in range(12):
+        weights = [0.0 if j == i else math.exp(-float((Y[i] - Y[j]).pow(2).sum()) / (2 * float(sigmas[i]) ** 2)) for j in range(12)]
+        row = t.tensor(weights, dtype=t.float64)
+        row = row / row.sum()
+        assert t.allclose(got[i], row, atol=1e-8), (
+            f"row {i} is wrong: each point needs its own width sigmas[{i}] = {float(sigmas[i]):.3f}"
+        )
+    print("All tests in `test_conditional_neighbour_probs` passed!")
+
+
+def test_fuzzy_memberships(fuzzy_memberships: Callable):
+    from scipy.optimize import brentq
+
+    gen = t.Generator().manual_seed(0)
+    # Two blobs with very different spreads, so a wrongly shared scale shows.
+    X = t.cat([t.randn(25, 3, generator=gen, dtype=t.float64), 0.1 * t.randn(25, 3, generator=gen, dtype=t.float64) + 5])
+    n, k = len(X), 8
+    W = fuzzy_memberships(X, k)
+    assert W.shape == (n, n), f"Expected shape {(n, n)}, got {tuple(W.shape)}"
+    t.testing.assert_close(W, W.T)
+    t.testing.assert_close(W.diagonal(), t.zeros(n, dtype=W.dtype))
+    assert W.min() >= 0 and W.max() <= 1 + 1e-9, "memberships are strengths between 0 and 1"
+    D = t.cdist(X, X)
+    D.fill_diagonal_(math.inf)
+    nearest = D.argmin(-1)
+    assert t.allclose(W[t.arange(n), nearest], t.ones(n, dtype=W.dtype)), (
+        "Every point's nearest neighbour should be a member with strength exactly 1 "
+        f"(smallest found: {W[t.arange(n), nearest].min():.2e}). Did you divide by a total over the whole graph?"
+    )
+    # Brute force: per point, find sigma with scipy so the k memberships add up to log2(k).
+    directed = np.zeros((n, n))
+    for i in range(n):
+        order = np.argsort(D[i].numpy())[:k]
+        d = D[i].numpy()[order]
+        rho = d[0]
+        sigma = brentq(lambda s: np.exp(-np.maximum(d - rho, 0) / s).sum() - math.log2(k), 1e-6, 1e6)
+        directed[i, order] = np.exp(-np.maximum(d - rho, 0) / sigma)
+    expected = directed + directed.T - directed * directed.T
+    assert np.allclose(W.numpy(), expected, atol=1e-6), (
+        f"Memberships differ from the brute-force version by up to {np.abs(W.numpy() - expected).max():.2e}"
+    )
+    print("All tests in `test_fuzzy_memberships` passed!")
+
+
+def test_ridge_fit(ridge_fit: Callable):
+    from sklearn.linear_model import Ridge
+
+    gen = np.random.default_rng(0)
+    n, d = 60, 5
+    X = t.tensor(gen.normal(size=(n, d)) * [1, 2, 0.5, 1, 3] + [5, -2, 0, 1, 10])  # features with big offsets
+    w_true = t.tensor([1.0, -2.0, 0.5, 0.0, 0.3])
+    y = X @ w_true + 40.0 + 0.1 * t.tensor(gen.normal(size=n))  # a big intercept, which a penalty must not touch
+    for lam in (1e-8, 0.5, 20.0, 1e4):
+        w, b = ridge_fit(X, y, lam)
+        assert w.shape == (d,), f"w should have shape ({d},), got {tuple(w.shape)}"
+        ref = Ridge(alpha=lam, fit_intercept=True).fit(X.numpy(), y.numpy())
+        assert np.allclose(w.numpy(), ref.coef_, atol=1e-6, rtol=1e-6), (
+            f"lam = {lam:g}: weights differ from scikit-learn's Ridge by up to {np.abs(w.numpy() - ref.coef_).max():.2e}. "
+            "Is the intercept left out of the penalty, and are the data centred?"
+        )
+        assert abs(float(b) - ref.intercept_) < 1e-5 * max(1.0, abs(ref.intercept_)), (
+            f"lam = {lam:g}: intercept {float(b):.4f}, but scikit-learn's Ridge gets {ref.intercept_:.4f}"
+        )
+    # As lam -> 0 the fit is ordinary least squares with an intercept.
+    w, b = ridge_fit(X, y, 0.0)
+    design = t.cat([X, t.ones(n, 1)], dim=1)
+    ols = t.linalg.lstsq(design, y[:, None]).solution[:, 0]
+    assert t.allclose(w, ols[:d], atol=1e-6) and abs(float(b) - float(ols[d])) < 1e-6, (
+        "with lam = 0 the weights and intercept should equal an ordinary least-squares fit"
+    )
+    # Shrinkage: a larger penalty never makes the weights longer.
+    norms = [float(ridge_fit(X, y, lam)[0].norm()) for lam in (0.1, 1.0, 10.0, 100.0)]
+    assert all(a >= b_ for a, b_ in zip(norms, norms[1:])), f"weight norms should shrink as lam grows, got {norms}"
+    # The intercept of a model that has shrunk every weight to ~0 is the mean of y, not a shrunken mean.
+    w, b = ridge_fit(X, y, 1e12)
+    assert abs(float(b) - float(y.mean())) < 1e-3, (
+        f"with an enormous penalty the weights vanish and the intercept should be the mean of y ({float(y.mean()):.3f}), got {float(b):.3f}"
+    )
+    print("All tests in `test_ridge_fit` passed!")
+
+
+def test_bootstrap_ci(bootstrap_ci: Callable):
+    mean = lambda a: a.mean(-1)
+    # A sample with a known spread: the interval must have positive width and contain the sample mean.
+    x = np.array([1.0, 2.0, 3.0, 4.0, 10.0])
+    lo, hi = bootstrap_ci(x, mean, 2000, 0.05, np.random.default_rng(0))
+    assert lo < x.mean() < hi, f"the interval ({lo:.2f}, {hi:.2f}) should contain the sample mean {x.mean():.2f}"
+    assert hi - lo > 1.0, (
+        f"the interval ({lo:.2f}, {hi:.2f}) is far too narrow for five numbers this spread out. "
+        "Is each resample drawn with replacement?"
+    )
+    assert x.min() <= lo and hi <= x.max(), "a resample's mean can't leave the range of the data"
+    # The statistic is whatever the caller passes: a median works the same way.
+    lo, hi = bootstrap_ci(x, lambda a: np.median(a, axis=-1), 500, 0.1, np.random.default_rng(1))
+    assert x.min() <= lo <= hi <= x.max()
+    # Coverage: on Normal data a 95% interval should contain the true mean about 95% of the time.
+    rng = np.random.default_rng(0)
+    n_sims, hits = 1500, 0
+    for _ in range(n_sims):
+        sample = rng.normal(size=100)
+        lo, hi = bootstrap_ci(sample, mean, 500, 0.05, rng)
+        hits += lo <= 0.0 <= hi
+    coverage = hits / n_sims
+    assert 0.925 <= coverage <= 0.975, (
+        f"a 95% interval should cover the true mean about 95% of the time, but yours covered it {coverage:.1%} of the time "
+        f"in {n_sims} simulations. Check alpha / 2 on each side, and that you resample with replacement."
+    )
+    print("All tests in `test_bootstrap_ci` passed!")
+
+
+def test_permutation_p_value(permutation_p_value: Callable):
+    diff = lambda a, b: a.mean() - b.mean()
+    # A planted effect: the groups don't overlap, so no shuffle beats the observed gap. The p-value is exactly 1 / (n_perm + 1).
+    x, y = np.arange(12.0) + 100, np.arange(12.0)
+    p = permutation_p_value(x, y, diff, 99, np.random.default_rng(0))
+    assert p > 0, "a permutation p-value is never exactly 0: count the observed split as one of the permutations (+1)"
+    assert abs(p - 1 / 100) < 1e-12, f"with a perfectly separated effect and 99 shuffles, p should be 1/100 = 0.01, got {p}"
+    # No effect: p-values should be uniform on the grid k / (n_perm + 1); compare the empirical CDF with the grid.
+    rng = np.random.default_rng(1)
+    n_perm, n_null = 19, 600
+    ps = np.array([permutation_p_value(rng.normal(size=8), rng.normal(size=8), diff, n_perm, rng) for _ in range(n_null)])
+    assert ps.min() >= 1 / (n_perm + 1) - 1e-12, f"smallest p-value {ps.min():.3f} is below 1/(n_perm + 1) = {1 / (n_perm + 1):.3f}"
+    grid = np.arange(1, n_perm + 2) / (n_perm + 1)
+    ecdf = np.array([(ps <= g + 1e-12).mean() for g in grid])
+    assert np.abs(ecdf - grid).max() < 0.07, (
+        f"with no effect the p-values should be uniform, but the largest gap between their CDF and the uniform CDF is "
+        f"{np.abs(ecdf - grid).max():.3f}. Is it two-sided (absolute values), and is the +1 in the numerator and the denominator?"
+    )
+    # The two-sided test treats a large negative gap like a large positive one.
+    p_neg = permutation_p_value(y, x, diff, 99, np.random.default_rng(0))
+    assert abs(p_neg - p) < 1e-12, "swapping the two groups only flips the sign of the gap, so the p-value should not change"
+    print("All tests in `test_permutation_p_value` passed!")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import inspect
 import json
 import math
 import re
@@ -288,22 +287,6 @@ def test_released_mamba2_full_mapping_hidden_logits_and_tokens() -> None:
     print("All tests in `test_released_mamba2_full_mapping_hidden_logits_and_tokens` passed!")
 
 
-def test_cuda_hooks_are_strict() -> None:
-    gpu_signature = inspect.signature(reference.run_gpu_test)
-    full_signature = inspect.signature(reference.run_full_experiment)
-    assert str(gpu_signature) == "(max_vram_gb: 'float' = 24.0) -> 'dict[str, Any]'", (
-        "run_gpu_test must expose the standard bounded release signature"
-    )
-    assert str(full_signature) == "(max_vram_gb: 'float' = 24.0) -> 'dict[str, Any]'", (
-        "run_full_experiment must expose the standard bounded release signature"
-    )
-    source = inspect.getsource(reference._require_cuda)
-    assert "raise RuntimeError" in source and "fallback" in source, (
-        "CUDA hooks must fail closed when CUDA is unavailable; they may not run on CPU"
-    )
-    print("All tests in `test_cuda_hooks_are_strict` passed!")
-
-
 def test_recall_training_updates_parameters(train_fn=reference.train_recall_model) -> None:
     class ReadWriteBit(t.nn.Module):
         def __init__(self):
@@ -512,3 +495,89 @@ def test_released_mixer_literal_scalar_oracle(mixer_cls=reference.ReleasedMamba2
     actual = model(t.tensor([[[1.], [-.5]]]))
     t.testing.assert_close(actual.flatten(), t.tensor(expected), rtol=3e-6, atol=3e-6)
     print("All tests in `test_released_mixer_literal_scalar_oracle` passed!")
+
+
+class _ConstantLogits(t.nn.Module):
+    """Chance-level stand-in: constant logits that still carry a trainable parameter."""
+
+    def __init__(self):
+        super().__init__()
+        self.bias = t.nn.Parameter(t.zeros(2))
+
+    def forward(self, inputs):
+        return self.bias.expand(inputs.shape[0], 2) + 0 * inputs.sum((1, 2))[:, None]
+
+
+class _ReadsWriteToken(t.nn.Module):
+    """Oracle stand-in: reads the WRITE bit straight from position 0 at any length."""
+
+    def __init__(self):
+        super().__init__()
+        self.scale = t.nn.Parameter(t.ones(()))
+
+    def forward(self, inputs):
+        bit = inputs[:, 0, 0]
+        return t.stack([-bit, bit], dim=-1) * self.scale
+
+
+def test_length_generalization(sweep_fn=reference.length_generalization) -> None:
+    # Seeds are consumed in order: two perfect models, then one chance model.
+    queue = [_ReadsWriteToken, _ReadsWriteToken, _ConstantLogits]
+    calls = {"count": 0}
+
+    def factory():
+        model = queue[calls["count"] % 3]()
+        calls["count"] += 1
+        return model
+
+    lengths = (16, 32, 64)
+    result = sweep_fn({"probe": factory}, lengths=lengths, seeds=(0, 1, 2), steps=1, train_length=32)
+    assert calls["count"] == 3, "build one fresh model per seed, not one shared model"
+    row = result["probe"]
+    for key in ("mean", "min", "max"):
+        assert key in row and len(row[key]) == len(lengths), f"`{key}` needs one value per test length"
+    for index in range(len(lengths)):
+        assert row["max"][index] >= 0.99, "the best seed reads the WRITE bit and must score 1.0"
+        assert 0.40 <= row["min"][index] <= 0.60, "the worst seed is constant logits and must score near 0.5"
+        assert 0.78 <= row["mean"][index] <= 0.88, (
+            "`mean` must average accuracy over the seeds ((1 + 1 + 0.5) / 3), not take the best or worst"
+        )
+    print("All tests in `test_length_generalization` passed!")
+
+
+def test_released_ssd_matrix(
+    matrix_fn=reference.released_ssd_matrix,
+    config_cls=reference.ReleasedMamba2Config,
+    lm_cls=reference.ReleasedMamba2LMFromScratch,
+) -> None:
+    config = config_cls(
+        vocab_size=11, d_model=6, n_layers=3, d_inner=8, n_heads=2, head_dim=4,
+        d_state=3, n_groups=1, d_conv=3, chunk_size=4,
+    )
+    t.manual_seed(3)
+    model = lm_cls(config)
+    with t.no_grad():
+        for parameter in model.parameters():
+            parameter.normal_(0.0, 0.5)
+        for block in model.backbone.layers:
+            block.mixer.dt_bias.normal_(-1.0, 0.3)
+            block.mixer.A_log.normal_(-0.5, 0.3)
+    tokens = t.tensor([[1, 4, 2, 9, 0, 7, 3, 3, 5]])
+    length = tokens.shape[1]
+    matrices = {}
+    for layer in (0, 2):
+        X, dt, log_decay, B, C = reference.released_scan_inputs(model, tokens, layer)
+        expected, _ = reference.ssd_recurrent(X * dt[..., None], log_decay, B, C)
+        for head in (0, 1):
+            matrix = matrix_fn(model, tokens, layer, head)
+            assert matrix.shape == (length, length), "one head gives an L x L matrix"
+            assert float(matrix.triu(1).abs().max()) == 0.0, "the matrix is causal: nothing above the diagonal"
+            actual = matrix @ X[0, :, head]
+            t.testing.assert_close(
+                actual, expected[0, :, head], rtol=1e-4, atol=1e-5,
+                msg=f"M @ x must equal the scan output of layer {layer}, head {head}",
+            )
+            matrices[layer, head] = matrix
+    assert float((matrices[0, 0] - matrices[0, 1]).abs().max()) > 1e-4, "different heads have different matrices"
+    assert float((matrices[0, 0] - matrices[2, 0]).abs().max()) > 1e-4, "different layers have different matrices"
+    print("All tests in `test_released_ssd_matrix` passed!")

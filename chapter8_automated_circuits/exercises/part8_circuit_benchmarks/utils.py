@@ -11,11 +11,14 @@ from torch import Tensor
 from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
-def empty_attn_only_model(n_layers: int, n_heads: int, d_model: int, d_head: int, d_vocab: int, n_ctx: int, device) -> HookedTransformer:
-    """An attention-only transformer with no layernorm and every weight set to zero, ready to have a program written in."""
+def empty_attn_only_model(n_layers: int, n_heads: int, d_model: int, d_head: int, d_vocab: int, n_ctx: int, device,
+                           d_mlp: int | None = None) -> HookedTransformer:
+    """A transformer with no layernorm and every weight set to zero, ready to have a program written in.
+
+    Attention-only unless `d_mlp` is given, in which case every layer also has a ReLU MLP of that width."""
     cfg = HookedTransformerConfig(
         n_layers=n_layers, d_model=d_model, d_head=d_head, n_heads=n_heads, d_vocab=d_vocab, n_ctx=n_ctx,
-        attn_only=True, normalization_type=None, positional_embedding_type="standard", act_fn="relu", seed=0,
+        attn_only=d_mlp is None, d_mlp=d_mlp, normalization_type=None, positional_embedding_type="standard", act_fn="relu", seed=0,
     )
     model = HookedTransformer(cfg).to(device)
     model.requires_grad_(False)
@@ -141,12 +144,16 @@ def plot_patterns(patterns: dict[str, Tensor], tokens: list[str], title: str):
     plt.show()
 
 
-def plot_auc_vs_noise(sigmas: list[float], aucs: dict[str, list[float]], title: str, costs: dict[str, str] | None = None):
+def plot_auc_vs_noise(sigmas: list[float], aucs: dict[str, list[float]], title: str,
+                       costs: dict[str, str] | None = None, ranges: dict[str, list[tuple[float, float]]] | None = None):
+    """Mean AUC per method; if `ranges` is given, a band from the lowest to the highest noise draw."""
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     markers = ["o", "s", "^", "D", "v", "P"]
     for (name, values), m in zip(aucs.items(), markers):
         label = f"{name} ({costs[name]})" if costs and name in costs else name
-        ax.plot(sigmas, values, marker=m, label=label)
+        (line,) = ax.plot(sigmas, values, marker=m, label=label)
+        if ranges is not None:
+            ax.fill_between(sigmas, [r[0] for r in ranges[name]], [r[1] for r in ranges[name]], color=line.get_color(), alpha=0.2)
     ax.axhline(0.5, color="gray", ls="--", lw=1, label="random ranking")
     ax.set_xscale("symlog", linthresh=0.01)
     ax.set_xticks(sigmas, [str(s) for s in sigmas])

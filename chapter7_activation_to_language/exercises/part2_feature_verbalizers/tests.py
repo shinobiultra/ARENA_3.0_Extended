@@ -296,3 +296,94 @@ def test_intervention_curve(intervention_curve: Callable, model: HookedTransform
     assert texts[0] == texts[1], "Any multiple of a zero direction is still no steering, so the text shouldn't change"
     t.testing.assert_close(scores[:, 0], scores[:, 1], atol=1e-3, rtol=0)
     print("All tests in `test_intervention_curve` passed!")
+
+
+class _ScriptedChat:
+    """A stand-in for `utils` whose `generate_chat` records every conversation and returns scripted replies."""
+
+    def __init__(self):
+        self.conversations = []
+
+    def generate_chat(self, tokenizer, llm, conversations, max_new_tokens: int = 40, batch_size: int = 16):
+        self.conversations += conversations
+        return [f'"scripted reply {i}."\nA second line the explanation should drop.' for i in range(len(conversations))]
+
+
+def test_explain_units(explain_units: Callable, model):
+    """explain_units on a two-sentence dataset, with a scripted LLM in place of utils.generate_chat (no LLM needed)."""
+    tokens = model.to_tokens(["The cat sat on the mat", "A dog ran in the park"])
+    acts = t.zeros(*tokens.shape, 2)
+    acts[0, 2, 0] = 5.0  # unit 0: " cat"
+    acts[1, 2, 1] = 3.0  # unit 1: " dog" (strongest) ...
+    acts[0, 5, 1] = 1.0  # ... and weakly " the" in the first sentence
+    namespace = explain_units.__globals__
+    real_utils = namespace.get("utils")
+
+    def run(threshold_frac: float) -> tuple[list[str], list]:
+        fake = _ScriptedChat()
+        namespace["utils"] = fake
+        try:
+            result = explain_units(model, tokens, acts, None, None, k=10, threshold_frac=threshold_frac)
+        finally:
+            namespace["utils"] = real_utils
+        return result, fake.conversations
+
+    result, conversations = run(0.25)
+    assert len(conversations) == 2, (
+        f"Expected one conversation per unit, all passed to utils.generate_chat in one call (got {len(conversations)})"
+    )
+    assert result == ["scripted reply 0", "scripted reply 1"], (
+        f"Return clean_explanation(reply) for each reply, in unit order; got {result}"
+    )
+    query_0, query_1 = conversations[0][-1]["content"], conversations[1][-1]["content"]
+    assert "<< cat>>" in query_0 and query_0.endswith("Marked tokens: cat"), (
+        f"Unit 0's query should highlight ' cat' and list it as the marked token. Got:\n{query_0}"
+    )
+    assert "<< dog>>" in query_1 and "<< the>>" in query_1 and query_1.index("<< dog>>") < query_1.index("<< the>>"), (
+        f"Unit 1's examples should be in decreasing order of activation (' dog' at 3.0 before ' the' at 1.0). Got:\n{query_1}"
+    )
+    assert query_1.endswith("Marked tokens: dog, the"), f"Unit 1's marked tokens should be 'dog, the'. Got:\n{query_1}"
+    _, conversations = run(0.5)
+    query_1 = conversations[1][-1]["content"]
+    assert "<< the>>" not in query_1 and "<< dog>>" in query_1, (
+        "The highlight threshold is threshold_frac times the unit's own maximum: at 0.5 x 3.0, ' the' (1.0) shouldn't be highlighted"
+    )
+    print("All tests in `test_explain_units` passed!")
+
+
+def test_cross_dataset_scores(cross_dataset_scores: Callable, scoring_examples: Callable):
+    """cross_dataset_scores with a recording stand-in for simulation_scores (no LLM needed)."""
+    t.manual_seed(0)
+    datasets = {
+        "A": (t.randint(0, 100, (6, 24)), t.relu(t.randn(6, 24, 2))),
+        "B": (t.randint(0, 100, (5, 24)), t.relu(t.randn(5, 24, 2))),
+    }
+    explanation_sets = {"x": ["a", "bb"], "y": ["ccc", "dddd"]}
+    calls = []
+
+    def fake_simulation_scores(model, tokens, units, explanations, examples, tokenizer, llm):
+        calls.append((tokens, units, explanations, examples))
+        return t.tensor([float(len(e)) for e in explanations]) + 10 * tokens.shape[0], [], []
+
+    namespace = cross_dataset_scores.__globals__
+    real = namespace["simulation_scores"]
+    namespace["simulation_scores"] = fake_simulation_scores
+    try:
+        result = cross_dataset_scores(None, datasets, explanation_sets, None, None, seed=5)
+    finally:
+        namespace["simulation_scores"] = real
+    expected_keys = {("x", "A"), ("y", "A"), ("x", "B"), ("y", "B")}
+    assert set(result) == expected_keys, f"Expected keys (explanation source, dataset) = {expected_keys}, got {set(result)}"
+    t.testing.assert_close(result[("y", "B")], t.tensor([53.0, 54.0]))
+    t.testing.assert_close(result[("x", "A")], t.tensor([61.0, 62.0]))
+    assert len(calls) == 4, f"Expected one simulation_scores call per (dataset, explanation source), got {len(calls)}"
+    for tokens, units, explanations, examples in calls:
+        acts = datasets["A" if tokens is datasets["A"][0] else "B"][1]
+        assert len(units) == 2 and all(t.equal(u, acts[..., j]) for j, u in enumerate(units)), (
+            "Pass each latent's score-split activations acts[..., j] as the units"
+        )
+        expected = [scoring_examples(acts[..., j], t.Generator().manual_seed(5 + j)) for j in range(2)]
+        assert examples == expected, (
+            "Each latent's scoring examples should be scoring_examples(units[j], t.Generator().manual_seed(seed + j))"
+        )
+    print("All tests in `test_cross_dataset_scores` passed!")

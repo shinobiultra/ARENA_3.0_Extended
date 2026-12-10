@@ -158,18 +158,45 @@ def matched_random_edit(x: t.Tensor, mean: t.Tensor, direction: t.Tensor,
 
 
 def compare_model_outputs(logits: t.Tensor, native_logits: t.Tensor, targets: t.Tensor) -> dict:
-    """Separate answer correctness, confidence, distribution change and native errors."""
+    """Per-row comparison of the intervened and native next-token distributions.
+
+    Nothing is averaged and no full-vocabulary tensor is kept, so batches can be streamed.
+    """
     if (logits.ndim != 2 or logits.shape != native_logits.shape or not len(logits)
             or targets.shape != (len(logits),)):
         raise ValueError("Use two equally shaped full-vocabulary batches and one target per row.")
     if not t.isfinite(logits).all() or not t.isfinite(native_logits).all():
         raise ValueError("Native comparisons require finite logits.")
     log_p, log_q = logits.log_softmax(-1), native_logits.log_softmax(-1)
-    correct, native_correct = logits.argmax(-1) == targets, native_logits.argmax(-1) == targets
-    return dict(rows=len(logits), accuracy=float(correct.double().mean()), correct=int(correct.sum()),
-                native_correct_count=int(native_correct.sum()),
-                preserved_native_correct=int((correct & native_correct).sum()),
-                answer_loss=float(F.cross_entropy(logits, targets)),
-                answer_probability=float(log_p[t.arange(len(logits)), targets].exp().mean()),
-                kl_from_native=float((log_q.exp() * (log_q - log_p)).sum(-1).mean()),
-                changed_winner_fraction=float((logits.argmax(-1) != native_logits.argmax(-1)).double().mean()))
+    winner, native_winner = logits.argmax(-1), native_logits.argmax(-1)
+    target_log_p = log_p[t.arange(len(logits)), targets]
+    return dict(correct=winner == targets, native_correct=native_winner == targets,
+                answer_loss=-target_log_p, answer_probability=target_log_p.exp(),
+                kl_from_native=(log_q.exp() * (log_q - log_p)).sum(-1),
+                changed_winner=winner != native_winner)
+
+
+def fit_sequential_erasers(sites: list, z: t.Tensor, incoming, **fit_kwargs) -> list:
+    """One LEACE eraser per site, in block order, each fitted on activations that already carry the earlier edits.
+
+    `incoming(site, erasers)` returns the float64 activations that reach `site` when `erasers` (one per earlier
+    site) have been applied.
+    """
+    erasers = []
+    for site in sites:
+        erasers.append(fit_leace(incoming(site, erasers), z, **fit_kwargs))
+    return erasers
+
+
+def fit_shuffled_role_erasers(x: t.Tensor, role_labels: t.Tensor, n_draws: int, seed: int, **fit_kwargs) -> list:
+    """LEACE erasers fitted on randomly permuted role labels: the null in which the labels mean nothing.
+
+    Each draw permutes the labels afresh (class counts are unchanged). Returns one dict per draw with the
+    eraser and the permuted labels it was fitted on.
+    """
+    generator = t.Generator().manual_seed(seed)
+    draws = []
+    for _ in range(n_draws):
+        shuffled = role_labels[t.randperm(len(role_labels), generator=generator)]
+        draws.append(dict(eraser=fit_leace(x, F.one_hot(shuffled, 2).to(x.dtype), **fit_kwargs), labels=shuffled))
+    return draws

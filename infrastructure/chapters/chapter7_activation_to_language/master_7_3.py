@@ -9,6 +9,7 @@ r'''
     {"title": "Building and Training an Oracle", "icon": "2-circle-fill", "subtitle": "(30%)"},
     {"title": "Evaluating the Oracle Honestly", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "Causal Checks", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
@@ -87,9 +88,29 @@ Along the way you'll find that a linear probe on the same 768 numbers beats the 
 doesn't understand, and that its blind spots are set by its training data. Those findings are the point of the exercise: they're what you need to know before trusting a full-scale
 oracle.
 
-**Prerequisites.** You should be comfortable with TransformerLens hooks and the residual stream ([1.2] Intro to Mech Interp), and with a basic PyTorch training loop ([0.3]).
 Section [7.1] (logit lens, tuned lens and Patchscopes) is useful background: an activation oracle is a Patchscope whose inspection model has been *trained* to answer. [1.3.4] is a
-good companion but not required.
+good companion but not required: it uses a pretrained 8B oracle, and this section trains its own.
+
+**In this section you will:**
+
+- build a world where every activation's contents are known;
+- train a language model to answer questions about another model's activation;
+- check it against text-only, shuffled, random and untrained controls, and against a linear probe;
+- find what it can't answer, and see it answer anyway;
+- use it to read out steering and patching experiments.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Prerequisites:** [1.2] Intro to Mech Interp and [0.3] Optimization.
+
+[7.1] and [1.3.4] are companions (see above).
+
+**Setup:** about 7 minutes on a CUDA GPU with 8 GB (6.8 minutes and 6.8 GB peak on an RTX 5090 Laptop shared with other jobs), including the quiz runs and the LoRA exercise. On a CPU the oracle trains for
+200 steps instead of 800 and scores lower, and the quiz keys no longer apply. It downloads GPT-2 Small (about 0.5 GB), and holds two copies of it in memory.
 '''
 
 # ! CELL TYPE: markdown
@@ -149,9 +170,13 @@ answers change exactly as they should, with random-direction and other-question 
 > - Use an oracle as the readout of an activation-patching experiment, validated against a probe
 > - Understand what changes between this mini oracle and full-scale Activation Oracles, and which failure modes carry over
 
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: reading the first token, a gentler steering push, a shorter training run, activations from another layer, and a held-out entity read at its own token.
+
 ### ☆ Bonus
 
-Abstention training, multi-layer oracles, LoRA instead of full fine-tuning, ablations of the injection mechanism, multi-token inputs, compositional questions, and further reading.
+Abstention training, multi-layer oracles, a LoRA oracle, ablations of the injection mechanism, multi-token inputs, compositional questions, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -171,26 +196,6 @@ from IPython import get_ipython
 ipython = get_ipython()
 ipython.run_line_magic("load_ext", "autoreload")
 ipython.run_line_magic("autoreload", "2")
-
-# ! CELL TYPE: code
-# ! FILTERS: [colab]
-# ! TAGS: [master-comment]
-
-# import os
-# import sys
-#
-# IN_COLAB = "google.colab" in sys.modules
-#
-# if IN_COLAB:
-#     # Install dependencies, and download this chapter's exercise files from the ARENA extension repo
-#     %pip install transformer_lens==2.16.1 jaxtyping
-#     repo, branch, chapter = "ARENA_3.0_Extended", "main", "chapter7_activation_to_language"
-#     if not os.path.exists(f"/content/{chapter}"):
-#         !wget -P /content https://github.com/shinobiultra/{repo}/archive/refs/heads/{branch}.zip
-#         !unzip -q /content/{branch}.zip '{repo}-{branch}/{chapter}/exercises/*' -d /content
-#         !mv /content/{repo}-{branch}/{chapter} /content/{chapter}
-#         !rm -r /content/{branch}.zip /content/{repo}-{branch}
-#     os.chdir(f"/content/{chapter}/exercises")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -214,6 +219,7 @@ from jaxtyping import Float, Int
 from torch import Tensor
 from tqdm.auto import tqdm
 from transformer_lens import HookedTransformer
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
 
@@ -228,6 +234,10 @@ if str(exercises_dir) not in sys.path:
 
 import part3_mini_activation_oracles.tests as tests
 import part3_mini_activation_oracles.utils as utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
 
 MAIN = __name__ == "__main__"
 
@@ -406,15 +416,25 @@ Everyone in Munich knew that our rabbits disliked the music. animal=rabbit, city
 # ! TAGS: []
 
 r'''
-Let's load the **target model**: the model whose activations we want to read. We'll use GPT-2 Small, frozen throughout. (Later, the oracle will be a *separate* copy of GPT-2 Small
-that we fine-tune.)
+Let's load the **target model**: the model whose activations we want to read. We'll use GPT-2 Small, frozen throughout, loaded at a pinned Hugging Face revision so that everyone gets
+the same weights and tokenizer. (Later, the oracle will be a *separate* copy of GPT-2 Small that we fine-tune.)
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-target = HookedTransformer.from_pretrained("gpt2-small", device=device)
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # the pinned weights and tokenizer, as in [7.1]
+
+
+def load_gpt2() -> HookedTransformer:
+    """GPT-2 Small at the pinned revision."""
+    hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
+    hf_tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
+    return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=hf_tokenizer, device=device)
+
+
+target = load_gpt2()
 target.requires_grad_(False)
 
 print(f"{target.cfg.n_layers} layers, d_model={target.cfg.d_model}")
@@ -1549,6 +1569,22 @@ The defaults (800 steps of batch size 64, about 51,000 examples) take a couple o
 be noticeably worse at the animal and city questions, but everything below still runs.
 '''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each step is `vectors, questions, answers, _ = sample_oracle_batch(examples, acts, batch_size, rng, position=position)`, then
+`logits = oracle_logits(oracle, vectors, questions, center)`, then `F.cross_entropy(logits, answer_token_ids(oracle, answers))`. Create the `AdamW` optimizer and `rng = random.Random(seed)`
+*before* the loop, and finish with `oracle.zero_grad(set_to_none=True)` so the gradients don't stay in memory.
+</details>
+
+The test trains a random two-layer model for three steps on fake activations, and checks that the loss on them falls, that the parameters moved, and that you returned one float per step.
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1585,6 +1621,12 @@ def train_oracle(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_train_oracle(train_oracle, oracle_logits, answer_token_ids, target.tokenizer)
+# END HIDE
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1598,7 +1640,7 @@ Now let's make the oracle: a fresh copy of GPT-2 Small, trained on final-token v
 # ! TAGS: [main]
 
 t.manual_seed(0)
-oracle = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle = load_gpt2()
 losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200)
 print(f"Final loss (mean of last 50 steps): {np.mean(losses[-50:]):.3f}")
 
@@ -1622,7 +1664,7 @@ r'''
 
 The loss starts above 2 nats and crosses the text-only floor within the first few dozen steps. Getting *to* the floor is the easy part: the oracle only has to learn the answer
 format and which answers go with which family. Everything *below* the dashed line is information the oracle can only have got from the injected activation. The loss keeps falling
-steadily, to about 0.1 nats by step 800 (the mean over the last 50 steps is 0.093). It's still going down at the end, so a longer run would probably do a little better on the
+steadily, to about 0.1 nats by step 800 (the mean over the last 50 steps is 0.100). It's still going down at the end, so a longer run would probably do a little better on the
 hardest questions; we stop here to keep the notebook fast.
 </details>
 '''
@@ -1766,13 +1808,29 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Loop over `questions.items()`, then over each paraphrase, then over batches of examples. For each batch, `v = None if vectors is None else vectors[start : start + batch_size]`, get
+`logits = oracle_logits(oracle, v, [question] * len(batch), center)`, and count `(logits.argmax(-1) == answer_token_ids(oracle, [getattr(ex, family) for ex in batch])).sum()`. Divide the
+total correct by the total asked (examples times paraphrases) at the end of each family.
+</details>
+
 ## Controls that should fail
 
 Here's what each control rules out:
 
 - **Text-only** (`vectors=None`): the oracle gets the question and the placeholder, but nothing is injected. If this scores well, the oracle is answering from the question (or from biases in the training data), not from the activation. It should be at chance, because every attribute was sampled uniformly and independently of the question.
-- **Shuffled activations**: each example gets a real layer-6 vector, but from a *different* sentence. This is a much stronger control than text-only: the injected vector is perfectly on-distribution, it just doesn't belong to this example. Any accuracy above chance would mean the oracle is using something other than the content of the vector. To make sure *no* example accidentally keeps its own vector, use a **derangement** rather than a plain random permutation (a random permutation leaves about one element in place on average, which slightly inflates the control).
-- **Random vectors**: Gaussian noise. Since the oracle only sees the direction of $v - \mu$, the right random control is random in *that* space: we draw $r$ with the same norm as $v - \mu$, and inject $\mu + r$. (If you just drew Gaussian vectors matching $\|v\|$ and then subtracted $\mu$, you'd get something dominated by $-\mu$, a strange and very specific off-distribution vector, which would test something else.)
+- **Shuffled activations**: each example gets a real layer-6 vector, but from a *different* sentence. This is
+  a much stronger control than text-only: the injected vector is perfectly on-distribution, it just doesn't
+  belong to this example. Any accuracy above chance would mean the oracle is using something other than the
+  content of the vector. To make sure *no* example accidentally keeps its own vector, use a **derangement**
+  rather than a plain random permutation (a random permutation leaves about one element in place on average,
+  which slightly inflates the control).
+- **Random vectors**: Gaussian noise. Since the oracle only sees the direction of $v - \mu$, the right random
+  control is random in *that* space: we draw $r$ with the same norm as $v - \mu$, and inject $\mu + r$. (If
+  you just drew Gaussian vectors matching $\|v\|$ and then subtracted $\mu$, you'd get something dominated by
+  $-\mu$, a strange and very specific off-distribution vector, which would test something else.)
 - **Untrained oracle**: plain GPT-2 with exactly the same injection, which we already saw output junk. This rules out the possibility that the injection mechanism alone (a Patchscope) is doing the work.
 '''
 
@@ -1852,8 +1910,9 @@ For the derangement: if `perm = t.randperm(n)`, then `out[perm.roll(-1)] = vecto
 # ! TAGS: []
 
 r'''
-Now let's run everything on the 600 test sentences (with all four training paraphrases per family), and put the linear probe from section 1️⃣ on the same axes. This is the most
-important plot in the section.
+**Make a prediction first:** we'll run the oracle and the linear probe from section 1️⃣ on the same 600 test sentences, with all four training paraphrases per family. On the oracle's own
+four questions, which reader will do better, the oracle or the probe? Will the gap be larger for the 22-way animal question or for the two-way sentiment question? And where will each of the
+four controls (text-only, shuffled, random, untrained) land? Write your answers down, then run the cell. This is the most important plot in the section.
 '''
 
 # ! CELL TYPE: code
@@ -1890,14 +1949,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-**The oracle works.** It answers the animal question 82% of the time (chance is 4.5%), the city question 85% (chance 3.8%), and sentiment and number 100%.
+**The oracle works.** It answers the animal question 86% of the time (chance is 4.5%), the city question 85% (chance 3.8%), and sentiment and number 100%.
 
-**Every control fails, as it should.** Text-only, shuffled and random inputs all land on chance for every family (4-5% for animal and city, 47-53% for sentiment and number). The
+**Every control fails, as it should.** Text-only, shuffled and random inputs all land on chance for every family (4-5% for animal and city, 48-53% for sentiment and number). The
 shuffled control is the most informative. Those vectors are perfectly realistic layer-6 activations, just from the wrong sentence, and the oracle's accuracy drops to exactly what
 you'd get by guessing. So its answers follow the *content* of the vector, not the question, the base rates, or the fact that "some realistic vector" was injected. The untrained
 oracle scores 0% everywhere, below chance, because it never outputs an answer-shaped token at all.
 
-**The probe is better.** A linear probe on the *same* vectors gets 99.8% on animal and city, so the oracle is 15-18 points behind: for those answers, the information is linearly
+**The probe is better.** A linear probe on the *same* vectors gets 99.8% on animal and city, so the oracle is 13-15 points behind: for those answers, the information is linearly
 readable from the vector, but our oracle can't say it. An activation oracle is not a better probe. If you have one fixed question and labelled data, train a probe. The case for an
 oracle has to rest on something else, which is what we test next.
 </details>
@@ -1917,6 +1976,9 @@ splits:
 - **held-out paraphrases**: the same test sentences, asked with the two question phrasings never used in training. (A probe has no notion of a question, so this row is "n/a" for it: you'd have to know which probe to use, which is exactly the problem an oracle is supposed to solve.)
 - **held-out templates**: training animals and cities in sentence structures never seen in training.
 - **held-out entities**: training templates, but animals and cities that never appeared in training. The probe has one output per training class, so for `animal` and `city` it scores 0% here *by construction*.
+
+**Make a prediction first:** the oracle can *say* any token, so it isn't ruled out by construction. Reading the final `"."` of a sentence about a cat in Dublin, will it name `cat` and `Dublin` about as
+often as it names training entities, sometimes, or almost never? If it gets them wrong, what do you expect it to say instead?
 '''
 
 # ! CELL TYPE: code
@@ -1958,18 +2020,77 @@ r'''
 <summary>Help - how should I interpret these heatmaps?</summary>
 
 **Held-out paraphrases: little or no drop.** The oracle answers questions phrased in ways it has never seen (`"Which creature does the text describe?"`) about as well as the
-training phrasings: 82% on animal (the same as before), 80% on city (down from 85%), and 100% on sentiment and number. That's the oracle's real advantage over a probe bank: you can
+training phrasings: 84% on animal (down from 86%), 84% on city (down from 85%), and 100% on sentiment and number. That's the oracle's real advantage over a probe bank: you can
 ask it in your own words, and you don't need to know in advance which probe to use.
 
-**Held-out templates: both readers drop, the oracle more.** On new sentence structures, the oracle falls to 55% (animal) and 56% (city), and number to 96%, while sentiment stays at
+**Held-out templates: both readers drop, the oracle more.** On new sentence structures, the oracle falls to 59% (animal) and 56% (city), and number to 97%, while sentiment stays at
 100%. But the probe falls too, to 71% and 67%. The final-token vectors of unfamiliar sentence structures are simply distributed differently, and *any* reader fit on the training
-templates suffers. The oracle loses 16 (animal) and 11 (city) points more than the probe.
+templates suffers. The oracle loses 13 (animal) and 11 (city) points more than the probe.
 
 **Held-out entities: (almost) zero for both.** Neither reader names animals or cities that weren't in training. For the probe this is true by construction. For the oracle it's an
-empirical finding, and a sobering one: from the final-token vector it never named an unseen animal, and named an unseen city in only 0.5% of cases. Its sentiment and number answers
+empirical finding, and a sobering one: from the final-token vector it never named an unseen animal, and named an unseen city in only 0.9% of cases. Its sentiment and number answers
 on the same sentences are still 100%, so it isn't confused by new entities in general. It just can't say their names.
 
 So at the final token, our oracle generalises over *questions* but not over *answers*. We'll come back to the answers in a moment, from a different position.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature figure
+
+Everything so far fits in one picture. For each question family, here are the oracle and the linear probe on the test sentences, on the held-out templates and on the held-out entities, next to the
+four controls that should fail. It's the figure to remember from this section: *where the oracle works, where a probe does better, and where neither reads anything.*
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+signature = {
+    "oracle": conditions["oracle"],
+    "linear probe": conditions["linear probe (same vectors)"],
+    "oracle, held-out templates": oracle_table["held-out templates"],
+    "linear probe, held-out templates": probe_table["held-out templates"],
+    "oracle, held-out entities": oracle_table["held-out entities"],
+    "linear probe, held-out entities": probe_table["held-out entities"],
+    "oracle, text-only": conditions["oracle, text-only"],
+    "oracle, shuffled": conditions["oracle, shuffled"],
+    "oracle, random": conditions["oracle, random"],
+    "untrained GPT-2 + injection": conditions["untrained GPT-2 + injection"],
+}
+display(pd.DataFrame(signature).T.round(3))
+utils.plot_signature(signature, CHANCE, "Signature figure: oracle and linear probe on three splits, next to the controls that should fail")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+**The oracle reads the activation.** On the test sentences it scores 86% (animal), 85% (city), 100% (sentiment) and 100% (number). The text-only, shuffled and random controls sit at chance (4-5% on
+animal and city, 48-53% on sentiment and number), and the untrained model scores 0%.
+
+**A probe on the same vectors is better where the oracle isn't perfect.** It scores 100% on all four families on the test sentences, so on animal and city the oracle is 13 to 15 points behind. The
+oracle's case is not accuracy. It is that you can ask it in your own words, about any question family it was trained on, without choosing a probe first.
+
+**Held-out templates hurt both readers**, the oracle a little more (59% and 56% on animal and city, against 71% and 67% for the probe). **Held-out entities defeat the oracle on the questions that need
+a name**: 0% on animal and 1% on city, while its sentiment and number answers on the same sentences stay at 100% and 99%. The probe's 0% there is true by construction, because it has one output per
+training class. So the figure shows three different things: where the oracle reads (the dark blue bars against the grey ones), where a probe reads more (the purple bars), and where neither reads
+anything (the light bars on animal and city).
 </details>
 '''
 
@@ -2024,26 +2145,26 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q: Which animal is this about?
-  true cat       -&gt; dog (45%), bird (17%), rabbit (14%)
-  true tiger     -&gt; lion (56%), shark (15%), whale (9%)
-  true bear      -&gt; lion (27%), bird (20%), pig (13%)
-  true snake     -&gt; frog (19%), crab (16%), turtle (13%)
-  true spider    -&gt; crab (33%), turtle (20%), frog (19%)
-  true bull      -&gt; lion (42%), pig (24%), rat (13%)
+  true cat       -&gt; dog (52%), rabbit (18%), bird (15%)
+  true tiger     -&gt; lion (56%), shark (24%), elephant (5%)
+  true bear      -&gt; lion (39%), bird (21%), rat (9%)
+  true snake     -&gt; shark (22%), bird (15%), frog (13%)
+  true spider    -&gt; shark (28%), frog (22%), turtle (21%)
+  true bull      -&gt; lion (54%), pig (17%), goat (9%)
 Q: Which city is mentioned?
-  true Moscow    -&gt; Berlin (35%), Cairo (32%), Beijing (15%)
-  true Miami     -&gt; Denver (72%), Boston (19%), Chicago (5%)
-  true Dallas    -&gt; Denver (76%), Boston (13%), Chicago (7%)
-  true Dublin    -&gt; Glasgow (48%), Sydney (38%), London (13%)
-  true Seattle   -&gt; Denver (47%), Chicago (24%), Boston (19%)
-  true Istanbul  -&gt; Oslo (25%), Madrid (24%), Cairo (19%)</pre>
+  true Moscow    -&gt; Berlin (37%), Cairo (18%), Beijing (18%)
+  true Miami     -&gt; Denver (72%), Boston (19%), Chicago (4%)
+  true Dallas    -&gt; Denver (72%), Boston (17%), Chicago (5%)
+  true Dublin    -&gt; Glasgow (47%), Sydney (28%), London (16%)
+  true Seattle   -&gt; Denver (54%), Chicago (28%), Boston (14%)
+  true Istanbul  -&gt; Madrid (40%), Cairo (15%), Oslo (14%)</pre>
 
 </details>
 
-The wrong answers aren't random. Each held-out entity is mostly mapped to similar training entities: `cat` → `dog` (45%), `tiger` → `lion` (56%), `bull` → `lion` and `pig`, and
-`snake` and `spider` → small creatures (`crab`, `frog`, `turtle`). The American cities Miami, Dallas and Seattle become `Denver`, `Boston` or `Chicago`, which are the American
+The wrong answers aren't random. Each held-out entity is mostly mapped to similar training entities: `cat` → `dog` (52%), `tiger` → `lion` (56%), `bull` → `lion` (54%) and `pig`, and
+`snake` and `spider` → `shark`, `frog` and `turtle`. The American cities Miami, Dallas and Seattle become `Denver`, `Boston` or `Chicago`, which are the American
 cities in the training set; Dublin becomes `Glasgow`, `Sydney` or `London`; Moscow becomes `Berlin`, `Cairo` or `Beijing`. (Some cases are less tidy: Istanbul is spread over
-`Oslo`, `Madrid` and `Cairo`.)
+`Madrid` (40%), `Cairo` and `Oslo`.)
 
 This is informative: the final-token vector evidently carries *semantic* features of the entity (a kind of animal, a region of the world), and the oracle maps them to the nearest
 answer it knows. But it's also the failure mode that makes oracles risky to use: a plausible, specific, wrong answer, with nothing in the answer to signal that the truth was
@@ -2097,11 +2218,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-At layer 6, where it was trained, the oracle gets 82% (animal) and 85% (city) with this single paraphrase, and 100% on sentiment and number. Elsewhere:
+At layer 6, where it was trained, the oracle gets 86% (animal) and 85% (city) with this single paraphrase, and 100% on sentiment and number. Elsewhere:
 
 - **Layer 0 is at chance**, as it must be (the probes showed there's nothing to read).
-- **Transfer to other layers is partial.** Sentiment and number stay at about 90% or more from layer 4 to layer 11. Animal and city degrade as you move away from layer 6, but stay well above chance everywhere from layer 1, even though the oracle never saw any other layer.
-- **The animal and city curves aren't monotonic.** They dip at layers 8-9 (animal 28% at layer 9, city about 52% at layers 8-9), and recover at layers 10-12; the city answer is actually *better* at layers 11 and 12 (88% and 89%) than at layer 6 (85%). The probes are at about 100% at every layer from 1 onwards, so the information is always present. What changes is how similar each layer's representation looks *to this oracle*. We don't have an explanation for the dip and recovery; it's on the anomaly list in the bonus section.
+- **Transfer to other layers is partial.** Sentiment stays at 94% or more from layer 4 to layer 11, and number at 88% or more from layer 4 to layer 12. Animal and city degrade as you move away from layer 6, but stay well above chance everywhere from layer 1, even though the oracle never saw any other layer.
+- **The animal and city curves aren't monotonic.** They dip at layers 8-9 (animal 44% at layer 8 and 31% at
+  layer 9, city 51% and 52%), and recover at layers 10-12; the city answer is actually a little *better* at layers 11 and 12
+  (87% and 86%) than at layer 6 (85%). The probes are at about 100% at every layer from 1 onwards, so the
+  information is always present. What changes is how similar each layer's representation looks *to this
+  oracle*. We don't have an explanation for the dip and recovery; it's on the anomaly list in the bonus
+  section.
 
 Centring each layer with its own mean is doing some of the work here (try centring every layer with the layer-6 $\mu$ instead). The practical lesson: an oracle trained on one layer
 gives degraded and somewhat unpredictable answers on others, which is why full-scale oracles are trained on several layers and told which layer they're reading.
@@ -2170,11 +2296,26 @@ def accuracy_by_position(
     # END SOLUTION
 
 
+# HIDE
+if MAIN:
+    tests.test_accuracy_by_position(accuracy_by_position, evaluate_oracle, train_oracle, target.tokenizer)
+# END HIDE
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Start with `results = {family: [] for family in questions}`. For each `pos in range(seq_len)`, build `vectors = t.stack([a[pos] for a in acts])`, call
+`evaluate_oracle(oracle, vectors, examples, center, questions=questions)`, and append each family's accuracy to its list.
+</details>
+
+The test trains a tiny oracle on fake activations in which one position is noise, and compares your lists with `evaluate_oracle` run position by position.
+
 Here's the per-position probe baseline, and then the sweep. (The probe for `animal` at position 0 has nothing to go on, since every sentence starts with the same BOS token, so it
 has to be at chance; that's a good sanity check for the probe itself.)
 '''
@@ -2229,17 +2370,17 @@ r'''
 <summary>Help - how should I interpret this plot?</summary>
 
 **The causal-masking control passes.** In the grey regions, before an attribute's token, every reader is at chance for animal, city and sentiment. With one interesting exception:
-for `number`, both the probe (70%) and the oracle (60%) beat chance at the determiner. That's not a bug. `"Two"` and `"Some"` only occur with plurals, and `"A"`/`"An"` and `"Her"`
+for `number`, both the probe (70%) and the oracle (71%) beat chance at the determiner. That's not a bug. `"Two"` and `"Some"` only occur with plurals, and `"A"`/`"An"` and `"Her"`
 only with singulars, so the determiner really does carry partial information about number. A control that "fails to fail" pointed straight at a leak in the data design, which is
 what controls are for.
 
-**The probe: once present, always present.** From each attribute's token onwards, a probe trained at that position reads it at 93-100%, except for a dip to about 80% for animal and
-city at the object token.
+**The probe: once present, always present.** From each attribute's token onwards, a probe trained at that position reads it at 93-100%, except for a dip to 78% (animal) and 80% (city) at the
+object token.
 
-**The oracle: blind spots.** Trained only on the final `"."`, the oracle reads well there (79% animal, 86% city on these sentences). It also reads well at each attribute's *own*
-token (97% animal, 100% city, 100% sentiment), even though it never saw those positions in training. But in between, it's close to chance for animal (5-16%) and city (4-8%), at
-positions where the probe shows the information is present, and sentiment drops to 59% at the object token while the probe is at 100%. The number answers jump around between chance
-and perfect (50% at `" the"`, 100% at `" in"`).
+**The oracle: blind spots.** Trained only on the final `"."`, the oracle reads well there (81% animal, 86% city on these sentences). It also reads well at each attribute's *own*
+token (96% animal, 100% city, 100% sentiment), even though it never saw those positions in training. But in between, it's close to chance for animal (5-22%) and city (6-8%), at
+positions where the probe shows the information is present, and sentiment drops to 63% at the object token while the probe is at 100%. The number answers jump around
+(56% at `" the"`, 100% at `" in"`).
 
 This is the most important lesson of the section: **an oracle's failure to report something is not evidence that it isn't there.** The oracle's coverage is set by its training
 distribution. Its success at the attribute's own token is plausibly because a token's identity dominates its own residual stream, a format that's easy to read wherever it appears,
@@ -2261,8 +2402,9 @@ answer is determined.
 One adjustment: our centring vector $\mu$ should be the mean of the vectors the oracle is trained on, which are now drawn from every position, so we recompute it over all non-BOS
 positions of the training sentences.
 
-The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep. Before you run it, make a prediction: what will happen to accuracy at the
-final `"."`?
+The cell below trains a second oracle with the same budget (800 steps) and redraws the position sweep.
+
+**Make a prediction first:** what will happen to accuracy at the final `"."`: better, worse or the same? And at the positions in between, where the first oracle was close to chance?
 '''
 
 # ! CELL TYPE: code
@@ -2271,7 +2413,7 @@ final `"."`?
 
 t.manual_seed(0)
 center_all = t.cat([a[1:] for a in acts["train"]]).mean(0)
-oracle_rp = HookedTransformer.from_pretrained("gpt2-small", device=device)
+oracle_rp = load_gpt2()
 losses_rp = train_oracle(
     oracle_rp, datasets["train"], acts["train"], center_all, n_steps=800 if device.type != "cpu" else 200, position="random"
 )
@@ -2305,11 +2447,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-**Coverage improves.** With random positions, sentiment is now perfect at the object token (100%, up from 59%), number is near-perfect from the noun through `" the"` (99-100%), and
-the animal is readable at `" in"` (100%, up from 16%). The causal-masking control still passes: everything is at chance before each attribute's token.
+**Coverage improves.** With random positions, sentiment is now perfect at the object token (100%, up from 63%), number is 98-100% from the noun through `" the"`, and
+the animal is readable at `" in"` (97%, up from 22%). The causal-masking control still passes: everything is at chance before each attribute's token.
 
-**But the final token gets much worse.** At the `"."`, animal accuracy falls from 79% to 20% and city from 86% to 48%. And at the positions in between, animal and city are still
-far below the probe (e.g. animal 18% at the city token, city 32-36% after it).
+**But the final token gets much worse.** At the `"."`, animal accuracy falls from 81% to 21% and city from 86% to 46%. And at the positions in between, animal and city are still
+far below the probe (e.g. animal 17% at the city token, city 26-31% after it).
 
 The reason is the fixed budget. Both oracles saw the same 800 × 64 examples, but the second one spends only a fraction of its animal and city questions on the final token, which is
 the hardest position to read them from (the information has to be pulled out of a summary, rather than read off a token's identity). So positional randomness bought coverage at the
@@ -2354,22 +2496,22 @@ r'''
 <summary>Expected output</summary>
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                           animal: at its own token  animal: at final '.'  \
-oracle (final token)                          0.608                   0.0   
-oracle (random positions)                     0.872                   0.0   
+oracle (final token)                          0.731                   0.0   
+oracle (random positions)                     0.964                   0.0   
 
                            city: at its own token  city: at final '.'  
-oracle (final token)                        1.000               0.005  
-oracle (random positions)                   0.982               0.000  </pre>
+oracle (final token)                          1.0               0.009  
+oracle (random positions)                     1.0               0.000  </pre>
 
 </details>
 
-At the entity's own token, **both oracles name held-out cities almost perfectly** (100% and 98%), and they name held-out animals 61% (final-token oracle) and 87% (random-position
-oracle) of the time. These are names neither oracle has ever been trained to output. At the final `"."`, both are still at 0-0.5%.
+At the entity's own token, **both oracles name held-out cities perfectly** (100% and 100%), and they name held-out animals 73% (final-token oracle) and 96% (random-position
+oracle) of the time. These are names neither oracle has ever been trained to output. At the final `"."`, both are still at 0-0.9%.
 
 This is open-vocabulary generalisation, which a probe bank can't do at all. It's plausible that it works because the entity's own residual stream still contains its token identity,
 and an oracle that has learned "say the token whose identity is in this vector" for 26 cities has learned something that isn't specific to those 26 (GPT-2's embedding and
 unembedding matrices are tied, which makes "copy this token" a natural operation). The final-token oracle does this zero-shot, having never seen a non-final position; the
-random-position oracle, which has, is much better at it for animals (87% vs 61%).
+random-position oracle, which has, is much better at it for animals (96% vs 73%).
 
 So whether an oracle can produce *new answers* depends on where the information is and in what form, not just on the oracle. The same oracle that confabulates `dog` for a cat at
 the final token can name a never-seen city perfectly when it reads the city's own token.
@@ -2419,14 +2561,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-**Real and shuffled are indistinguishable** (mean top-1 probability 0.87 for both; the two histograms lie on top of each other). That's correct behaviour, not a bug: a shuffled
+**Real and shuffled are indistinguishable** (the two histograms lie on top of each other). That's correct behaviour, not a bug: a shuffled
 vector is a perfectly good activation from another sentence, and the oracle reads it, confidently and (for that other sentence) correctly. No confidence measure could detect that
 the vector belongs to the wrong input.
 
-**Random vectors get lower confidence on average (0.63), but the distribution is wide**, and a fair number of random vectors get answered with probability above 0.9. There's no
+**Random vectors get lower confidence on average, but the distribution is wide**, and a fair number of random vectors get answered with probability above 0.9. There's no
 threshold that separates garbage from real inputs cleanly.
 
-**Text-only** gives the same answer distribution for every example (a single bar at 0.40), since every input is identical.
+**Text-only** gives the same answer distribution for every example (a single bar), since every input is identical.
 
 So the oracle doesn't abstain, and its confidence is only a weak signal of whether it's reading something meaningful. It was trained exclusively on answerable questions, so it
 always answers. (Teaching it to abstain is a bonus exercise.)
@@ -2440,7 +2582,7 @@ always answers. (Teaching it to abstain is a bonus exercise.)
 r'''
 ## Summary of 3️⃣
 
-- **The oracle reads the activation.** Text-only, shuffled, random and untrained controls are all at (or below) chance, while the oracle gets 82-100%.
+- **The oracle reads the activation.** Text-only, shuffled, random and untrained controls are all at (or below) chance, while the oracle gets 85-100%.
 - **A probe reads it better.** On the in-distribution test set, a linear probe on the same vectors beats the oracle on animal and city. The oracle's advantage is generality: held-out *paraphrases* cost it little or nothing.
 - **Generalisation is uneven.** Held-out templates hurt both oracle and probe. Held-out entities are (almost) never named from the final token; the oracle confabulates the most similar training entity instead.
 - **Coverage follows the training distribution.** An oracle trained on one layer and one position reads others patchily: well at a token's own position, badly in between, and unpredictably at other layers. Positional randomness fixes coverage but, at a fixed budget, costs accuracy at the final token.
@@ -2557,6 +2699,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+`mean_difference_direction` is `vectors[mask].mean(0) - vectors[~mask].mean(0)`. For the sweep, get `answer_id = oracle.to_single_token(" " + answer)` once; then, for each `alpha`, call
+`oracle_logits(oracle, vectors + alpha * direction, [question] * len(vectors), center)` and take the fraction of rows where `argmax(-1) == answer_id`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 Now the experiment. We take the negative test sentences, compute the sentiment direction from the *training* set, and sweep $\alpha$. The control is a random direction with the
 same norm as $d_{\text{sentiment}}$. We also track the oracle's accuracy on the *other* questions (city and number) for the steered vectors, to check that the intervention is
 specific.
@@ -2612,17 +2767,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-**The oracle follows the sentiment direction.** At $\alpha = 0$, none of the 285 negative sentences are called positive. At $\alpha = 0.25$, 2% are; at $\alpha = 0.5$, 53%; at
-$\alpha = 0.75$, 97%; from $\alpha = 1$ on, all of them. The crossover is right where it should be for a reader that uses roughly this direction: halfway between the two class
+**The oracle follows the sentiment direction.** At $\alpha = 0$, none of the 285 negative sentences are called positive. At $\alpha = 0.25$, 2% are; at $\alpha = 0.5$, 45%; at
+$\alpha = 0.75$, 95%; from $\alpha = 1$ on, all of them. The crossover is right where it should be for a reader that uses roughly this direction: halfway between the two class
 means.
 
-**A random direction of the same norm does nothing** up to $\alpha = 1.5$ (0% positive). Beyond that it starts to produce some "positive" answers (4% at $\alpha = 2$, 28% at
-$\alpha = 3$). That's not the oracle reading sentiment from noise: at $\alpha = 3$ the random component has norm about 27, much larger than the whole sentence-specific part of the
-vector ($\|v - \mu\| \approx 16$), so the injected direction is now mostly noise and the oracle's answers become close to arbitrary.
+**A random direction of the same norm does almost nothing**: 0% positive up to $\alpha = 1.5$, 1% at $\alpha = 2$ and 2% at $\alpha = 3$. At $\alpha = 3$ the random component has norm about 27,
+much larger than the whole sentence-specific part of the vector ($\|v - \mu\| \approx 16$), so the injected direction is mostly noise, and still the oracle's sentiment answers hardly move.
 
-**The intervention is specific, up to a point.** The number answers stay at 99-100% throughout, for both directions. The city answers stay at 85-87% up to $\alpha = 1$ under the
-sentiment direction, then decline (49% at $\alpha = 3$): since the oracle only sees the *direction* of $v - \mu$, adding a large vector of any kind dilutes everything else. The
-random direction dilutes the city answer much faster (62% at $\alpha = 1$, 13% at $\alpha = 3$). A plausible reason is that the sentiment direction is one the oracle saw vary
+**The intervention is specific, up to a point.** The number answers stay at 100% throughout, for both directions. The city answers stay at 87-89% up to $\alpha = 1$ under the
+sentiment direction, then decline (58% at $\alpha = 3$): since the oracle only sees the *direction* of $v - \mu$, adding a large vector of any kind dilutes everything else. The
+random direction dilutes the city answer much faster (63% at $\alpha = 1$, 12% at $\alpha = 3$). A plausible reason is that the sentiment direction is one the oracle saw vary
 constantly in training, whereas a random direction pushes the input somewhere it has never been.
 </details>
 '''
@@ -2730,6 +2884,9 @@ Cache the corrupted run with `names_filter=patch_name`. Then run the clean token
 r'''
 Let's build 300 clean/counterfactual pairs from the sweep sentences, each with a different (training) city, and run the experiment for every patch layer from 0 to 6. As a
 specificity control we also ask the oracle about the **animal**: patching the city token shouldn't change that answer.
+
+**Make a prediction first:** at which patch layer does the oracle stop reporting the new city? Will it be a sharp step or a slow fade, and will the city probe from section 1️⃣ agree with the oracle
+about where it happens?
 '''
 
 # ! CELL TYPE: code
@@ -2788,8 +2945,8 @@ r'''
 **At layer 0, patching is the same as changing the input word**, and the oracle names the new city 84% of the time (its normal accuracy at the final token of these sentences is
 86%), the probe 99%.
 
-**As the patch layer increases, the new city fades out, and both readers agree on where.** The oracle names the new city 62% of the time when patching at layer 1, 42% at layer 2,
-3% at layer 3, and 1% after that. The probe: 92%, 80%, 7%, then about 0. Meanwhile the oracle's "original city" answers climb from 0% to 71% at layer 3, and to 87% by layer 6. So
+**As the patch layer increases, the new city fades out, and both readers agree on where.** The oracle names the new city 60% of the time when patching at layer 1, 42% at layer 2,
+4% at layer 3, and 2% or less after that. The probe: 92%, 80%, 7%, then about 0. Meanwhile the oracle's "original city" answers climb from 1% to 66% at layer 3, and to 87% by layer 6. So
 GPT-2 copies the city's identity out of the city token during **blocks 0-2**: by the time block 3 runs, the information has already been moved to later positions, and changing it
 at the source is too late.
 
@@ -2797,7 +2954,7 @@ at the source is too late.
 names *neither* city for about a third (layer 1) to two fifths (layer 2) of the sentences, while the probe still commits to the new one. Mixed inputs are off-distribution for both
 readers, and they fail differently.
 
-**The animal answers stay at 75-78% throughout**, so the patch affects the city and only the city.
+**The animal answers stay at 78-81% throughout**, so the patch affects the city and only the city.
 
 This is an activation-patching result about GPT-2 itself (which layers move a city to the end of a sentence), obtained by asking a question in English, and validated with an
 independent probe.
@@ -2872,22 +3029,22 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'My cat in Dublin hated the snow.' [pos -1]
   Q: Which animal is this about?
-  A: ' dog' (0.77), ' bird' (0.06), ' horse' (0.06)
+  A: ' lion' (0.35), ' horse' (0.27), ' dog' (0.14)
 'My cat in Dublin hated the snow.' [pos 2]
   Q: Which animal is this about?
-  A: ' cat' (0.55), ' wolf' (0.35), ' rabbit' (0.03)
+  A: ' cat' (0.61), ' wolf' (0.35), ' rabbit' (0.02)
 'My cat in Dublin hated the snow.' [pos -1]
   Q: Is the feeling positive or negative?
   A: ' negative' (1.00), ' positive' (0.00), ' Negative' (0.00)
 'Yesterday the two old horses in Rome happily ate all the food in the market.' [pos -1]
   Q: Which city is mentioned?
-  A: ' Venice' (0.33), ' Paris' (0.29), ' Rome' (0.21)
+  A: ' Rome' (0.44), ' Madrid' (0.33), ' Paris' (0.15)
 'The dogs in Paris did not love the rain.' [pos -1]
   Q: Is the feeling positive or negative?
   A: ' negative' (1.00), ' positive' (0.00), 'negative' (0.00)
 'The dogs in Paris did not hate the rain.' [pos -1]
   Q: Is the feeling positive or negative?
-  A: ' negative' (0.59), ' positive' (0.41), 'positive' (0.00)
+  A: ' negative' (0.92), ' positive' (0.08), 'positive' (0.00)
 'The dogs in Paris loved the rain.' [pos -1]
   Q: What colour is the animal?
   A: ' dog' (1.00), ' bird' (0.00), ' cat' (0.00)</pre>
@@ -2896,11 +3053,14 @@ r'''
 
 Reading the answers from top to bottom:
 
-- **A held-out animal, at the final token**: `dog` (0.77) for a cat. That's the confabulation from section 3️⃣, now with a confidence attached.
-- **The same sentence, at the `" cat"` token itself**: `cat` (0.55), but with `wolf` (0.35) close behind. The final-token oracle has never been trained on a non-final position, and never on the word "cat", yet it reads the held-out animal off its own token, though not confidently (it did this for 61% of held-out animal sentences in the table above).
+- **A held-out animal, at the final token**: `lion` (0.35) for a cat, with `horse` (0.27) and `dog` (0.14) behind it. That's the confabulation from section 3️⃣, now with a confidence attached.
+- **The same sentence, at the `" cat"` token itself**: `cat` (0.61), but with `wolf` (0.35) close behind. The final-token oracle has never been trained on a non-final position, and never on the word "cat", yet it reads the held-out animal off its own token, though not confidently (it did this for 73% of held-out animal sentences in the table above).
 - **Sentiment of the same sentence** is right (`negative`, 1.00): a new animal and city don't disturb the attributes the oracle knows how to read.
-- **A long sentence outside our grammar**: the answer is wrong. `Venice` (0.33) and `Paris` (0.29) beat the true city, `Rome` (0.21). Long sentences with extra words are further from the training distribution than our held-out templates were, and the oracle is unsure, but it still answers.
-- **Negation**: `"did not love"` gets `negative` (1.00). Does the oracle understand negation? The next sentence, `"did not hate"`, which should be positive (or at least not negative), gets `negative` too, though only just (0.59 vs 0.41 for `positive`). So the first answer is mostly not evidence of reading negation: "did not" seems to push the oracle towards `negative` whatever follows. The second sentence is the experiment that tells you how to interpret the first.
+- **A long sentence outside our grammar**: the answer is right, `Rome` (0.44), but with `Madrid` (0.33) not far behind. Long sentences with extra words are further from the training distribution than our held-out templates were, and the oracle is less sure than on in-distribution sentences, but it still answers. Try other long sentences: this one happens to work.
+- **Negation**: `"did not love"` gets `negative` (1.00). Does the oracle understand negation? The next
+  sentence, `"did not hate"`, which should be positive (or at least not negative), gets `negative` too (0.92, against 0.08 for `positive`). So the first answer is not evidence of reading negation:
+  "did not" seems to push the oracle towards `negative` whatever follows. The second sentence is the
+  experiment that tells you how to interpret the first.
 - **A question it was never trained on**, `"What colour is the animal?"`: the answer is `dog` (1.00). The oracle has mapped an unfamiliar question onto the nearest familiar one and answered that instead, with total confidence. An oracle always answers *a* question; it's on you to check it's the one you asked.
 '''
 
@@ -2934,7 +3094,12 @@ reading more layers.
 
 - **Coverage is set by the training distribution.** Our oracle was blind at positions and layers it wasn't trained on. Full-scale oracles randomise positions and train on several layers for exactly this reason, but any oracle is only trustworthy on inputs that resemble its training data, and "resemble" is hard to define for activations.
 - **Confabulation instead of abstention.** When the true answer was outside its vocabulary, our oracle confidently named something plausible. A large oracle generating free text will do the same, more fluently. Nothing in the standard training objective rewards saying "I can't tell".
-- **The oracle's own knowledge.** In our world every answer is an arbitrary fact about one sentence, so the oracle's prior knowledge can't help (the text-only control proves it). In real use the oracle is a capable language model. As you saw in [1.3.4], an oracle asked "what will the model answer?" about a prompt mentioning France might be reading Paris from the activation, or recognising the question and answering it itself. Text-only, shuffled and causal controls are *more* important at scale, and harder to design, because the "right answer" is often something the oracle could have guessed.
+- **The oracle's own knowledge.** In our world every answer is an arbitrary fact about one sentence, so the
+  oracle's prior knowledge can't help (the text-only control proves it). In real use the oracle is a capable
+  language model. As you saw in [1.3.4], an oracle asked "what will the model answer?" about a prompt
+  mentioning France might be reading Paris from the activation, or recognising the question and answering it
+  itself. Text-only, shuffled and causal controls are *more* important at scale, and harder to design, because
+  the "right answer" is often something the oracle could have guessed.
 - **Readable is not the same as used.** The probe and the oracle both read information that's *present*; neither shows the target model *uses* it. Our steering and patching experiments went one step further, but only for interventions we chose. Karvonen et al. evaluate on model organisms where the hidden information is known to drive behaviour, which is the full-scale version of this check.
 
 **What we gave up.** We didn't use LoRA, multiple layers, multi-token inputs or free-text answers, and our "world" has four latent variables, all of them shallow, lexical facts.
@@ -2952,6 +3117,332 @@ r'''
 - **Patching**: used as the readout of an activation-patching experiment, the oracle shows that GPT-2 moves a city's identity to the end of the sentence during blocks 0-2, matching an independent probe, with the animal answers as a specificity control.
 - **Interrogation**: outside its training distribution the oracle is fluent and often wrong. It confabulates entities and answers unfamiliar questions as if they were familiar ones.
 - **At full scale**, diverse data makes oracles far more general, but the failure modes we found (coverage set by training, confabulation, the oracle's own knowledge, readable-but-unused information) don't go away, which is why the controls in this section are worth carrying with you.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 20 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this section by a few lines; don't run it until you've
+answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one. The oracle is the one you trained above, with its test sentences (600 of them, every training
+paraphrase of the question) unless the question says otherwise.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): the first token
+
+**From the lesson.** In the position sweep, the oracle was at chance on every question at the `<|endoftext|>` position, where no sentence information exists yet.
+
+**This question changes.** You hand it the BOS activation of all 600 test sentences, and ask the animal question with all four training paraphrases.
+
+```diff
+- vectors = last["test"]
++ vectors = t.stack([a[0] for a in acts["test"]])
+```
+
+**Question.** What is the oracle's animal accuracy?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1% | 1% to 3% | 3% to 6% | 6% to 20% | 20% or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): half the steering push, asked differently
+
+**From the lesson.** Adding $0.5\,d_{\text{sentiment}}$ to the negative test sentences' vectors made 45% of them read as positive for the training question `"Is the feeling positive or negative?"`.
+
+**This question changes.** You ask with a phrasing the oracle never saw in training.
+
+```diff
+- question = TRAIN_QUESTIONS["sentiment"][0]
++ question = HELDOUT_QUESTIONS["sentiment"][0]  # "Is the tone positive or negative?"
+```
+
+**Question.** At $\alpha = 0.5$, what fraction of the 285 negative test sentences does the oracle call positive?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 10% | 10% to 30% | 30% to 50% | 50% to 80% | 80% or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): half the training
+
+**From the lesson.** After 800 steps the oracle answered the city question correctly on 85% of the test sentences.
+
+**This question changes.** You stop at 400 steps, with the same seed, batches and learning rate.
+
+```diff
+- losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=800)
++ losses = train_oracle(oracle, datasets["train"], acts["train"], center, n_steps=400)
+```
+
+**Question.** What is the city accuracy of the 400-step oracle on the test sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 20% | 20% to 50% | 50% to 65% | 65% to 80% | 80% or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, five intervals): another layer
+
+**From the lesson.** The layer-6 oracle read other layers' final-token activations patchily: close to chance at layer 0, with a dip in animal accuracy around layers 8 and 9.
+
+**This question changes.** You inject layer 8 (centred with layer 8's own mean) and ask the animal question with all four training paraphrases.
+
+```diff
+- vectors, mu = last_all["test"][6], last_all["train"][6].mean(0)
++ vectors, mu = last_all["test"][8], last_all["train"][8].mean(0)
+```
+
+**Question.** What is the oracle's animal accuracy on the test sentences?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 10% | 10% to 25% | 25% to 40% | 40% to 60% | 60% or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): an unseen animal, read where it is written
+
+**From the lesson.** Given the activation at the entity's own token, the random-position oracle named held-out animals correctly 96% of the time with the training phrasings (and held-out cities 100%).
+
+**This question changes.** You ask with the held-out phrasings (`"Which creature does the text describe?"`, `"What species is involved?"`) instead.
+
+```diff
+- questions={"animal": TRAIN_QUESTIONS["animal"]}
++ questions={"animal": HELDOUT_QUESTIONS["animal"]}
+```
+
+**Question.** What is the random-position oracle's animal accuracy on the 600 held-out-entity sentences, reading each at the animal token?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 50% | 50% to 75% | 75% to 90% | 90% to 95% | 95% or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this section are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Interval("d", points=2),
+        "Q5": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+**c, 3% to 6%** (1 point). The oracle's animal accuracy is 3.8%.
+
+The BOS token comes first, so nothing that follows can reach it. Its layer-6 activation is the same for every sentence, the injected direction is the same, and the oracle gives one answer: all 600 sentences get
+`bird`. Its accuracy is then just the share of test sentences about birds, which is chance level (1/22 = 4.5%). This is the causal-masking control from section 1️⃣ again, and the sweep over positions
+had shown the same at BOS. If you chose a, you expected a number lower than chance, which a constant answer can't give unless it is a token that is never right (the untrained oracle's `The`). If you
+chose d or e, you expected the oracle to find something at BOS, and nothing is there to find.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q2</summary>
+
+**c, 30% to 50%** (2 points). With the held-out phrasing `"Is the tone positive or negative?"`, 43.5% of the negative test sentences are called positive at $\alpha = 0.5$.
+
+That is close to the 45% that the training question gave, so the new phrasing hardly moves where the answer flips: the flip happens between $\alpha = 0.25$ (2%) and $\alpha = 0.75$ (95%), and half the push
+is about half-way through it. It is a steep curve, not a step: at the half-way point you have a mixture, some sentences already on the positive side and most not yet. If you chose d, you expected the
+flip to be complete at the half-way point, which would need a sharper step than the sweep showed. If you chose b, you expected the unfamiliar phrasing to make the oracle much less willing to say
+`positive`, which the paraphrase results didn't suggest (84 to 100% on every held-out paraphrase).
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q3</summary>
+
+**d, 65% to 80%** (2 points). After 400 steps the city accuracy is 70.5%, against 84.8% after 800.
+
+The 400-step oracle is the 800-step run at its halfway point (same seed, same batches, same learning rate), so this is a snapshot of the training curve. The loss was still falling: the mean over steps 351 to
+400 is 0.380, against 0.100 at the end of the full run. Most of the way was already done, but not all of it, and the last 14 points of city accuracy came from the second half. If you chose e you expected the
+oracle to have converged by step 400, but the loss curve shows it hadn't; if you chose c or lower, you expected learning to be roughly proportional to steps, but most of the gain came early.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q4</summary>
+
+**d, 40% to 60%** (2 points). Reading layer-8 activations, the layer-6 oracle gets 43.8% on animal.
+
+In the layer-transfer plot the single-phrasing animal accuracy was 86% at layer 6, 44% at layer 8, 31% at layer 9 and 73% at layer 12, so layer 8 sits on the way down into the dip. The oracle was never
+trained on layer 8, but it isn't blind there: well above the 4.5% chance level. If you chose e you expected the oracle to treat nearby layers like its own; if you chose a or b you expected it to fail
+completely off its training layer, which the layers from 1 to 5 and 10 to 12 already contradict.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q5</summary>
+
+**d, 90% to 95%** (3 points). The random-position oracle names held-out animals at their own token 92.9% of the time with the held-out phrasings.
+
+With the training phrasings it was 96.4%, so the unfamiliar wording costs about three points. This is the open-vocabulary result of section 3️⃣: neither the animals nor the question wording were in
+training, and the oracle still reads the name off the token's own activation. If you chose c or lower, you expected two kinds of novelty at once (unseen answers and an unseen question) to hurt
+more than they do here. If you chose e, you expected the new phrasing to cost nothing, but across the paraphrase checks it never did. The final `"."` would be a different matter: 0% for the held-out
+animals, because there the name isn't in the vector in a form the oracle can say.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs. Q3 trains a second oracle for 400 steps, which takes about a minute on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q1 = [0.01, 0.03, 0.06, 0.2]
+EDGES_Q2 = [0.1, 0.3, 0.5, 0.8]
+EDGES_Q3 = [0.2, 0.5, 0.65, 0.8]
+EDGES_Q4 = [0.1, 0.25, 0.4, 0.6]
+EDGES_Q5 = [0.5, 0.75, 0.9, 0.95]
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: the BOS position
+bos_vectors = t.stack([a[0] for a in acts["test"]])
+q1 = evaluate_oracle(oracle, bos_vectors, datasets["test"], center, questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+q1_said = Counter(oracle_top_answers(oracle, bos_vectors, TRAIN_QUESTIONS["animal"][0], center))
+
+# Q2: half the steering push, with a held-out phrasing
+q2 = steering_sweep(oracle, neg_vectors, sentiment_dir, [0.5], HELDOUT_QUESTIONS["sentiment"][0], "positive", center)[0]
+
+# Q3: the same training run, stopped at step 400
+t.manual_seed(0)
+oracle_400 = load_gpt2()
+losses_400 = train_oracle(oracle_400, datasets["train"], acts["train"], center, n_steps=400 if device.type != "cpu" else 100)
+q3 = evaluate_oracle(oracle_400, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+q3_full = evaluate_oracle(oracle, last["test"], datasets["test"], center, questions={"city": TRAIN_QUESTIONS["city"]})["city"]
+del oracle_400
+
+# Q4: layer-8 activations
+q4 = evaluate_oracle(oracle, last_all["test"][8], datasets["test"], last_all["train"][8].mean(0), questions={"animal": TRAIN_QUESTIONS["animal"]})["animal"]
+
+# Q5: held-out animals at their own token, held-out phrasings
+own_animal = t.stack([a[ex.available["animal"]] for a, ex in zip(acts["heldout_entities"], heldout)])
+q5 = evaluate_oracle(oracle_rp, own_animal, heldout, center_all, questions={"animal": HELDOUT_QUESTIONS["animal"]})["animal"]
+
+print(f"Q1: BOS animal accuracy {q1:.3f}; the oracle's most common answers: {q1_said.most_common(3)}")
+print(f"Q2: fraction positive at alpha = 0.5 (held-out phrasing) {q2:.3f}")
+print(f"Q3: city accuracy after 400 steps {q3:.3f} (800 steps: {q3_full:.3f}; final loss over the last 50 steps {np.mean(losses_400[-50:]):.3f})")
+print(f"Q4: layer-8 animal accuracy {q4:.3f}")
+print(f"Q5: held-out animals at their own token, held-out phrasings {q5:.3f}")
+if device.type != "cpu":  # the keys come from the GPU run: the CPU run trains for fewer steps
+    for name, value, edges in [("Q1", q1, EDGES_Q1), ("Q2", q2, EDGES_Q2), ("Q3", q3, EDGES_Q3), ("Q4", q4, EDGES_Q4), ("Q5", q5, EDGES_Q5)]:
+        assert interval(value, edges) == quiz.questions[name].key, name
+    print("The written key matches these runs.")
+
+fig, ax = plt.subplots(figsize=(8, 3.4), constrained_layout=True)
+labels = ["Q1: BOS position", "Q2: steering, alpha = 0.5", "Q3: 400 training steps", "Q4: layer-8 activations", "Q5: held-out animals, own token"]
+ax.barh(labels, [q1, q2, q3, q4, q5], color="#2a6f97")
+for y, value in enumerate([q1, q2, q3, q4, q5]):
+    ax.text(value + 0.01, y, f"{value:.2f}", va="center", fontsize=9)
+ax.set(xlim=(0, 1.1), xlabel="accuracy (Q2: fraction answering positive)", title="Quiz runs")
+ax.invert_yaxis()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="700">
 '''
 
 # ! CELL TYPE: markdown
@@ -2994,9 +3485,153 @@ the step budget fixed:
 
 ## LoRA instead of full fine-tuning
 
-Replace full fine-tuning with LoRA adapters on the attention and MLP weights. (In TransformerLens, `torch.nn.utils.parametrize.register_parametrization` lets you add a low-rank
-update $W + AB$ to a weight like `blocks[i].attn.W_Q` without changing any model code.) A LoRA oracle can share one set of base weights with the target, which is how full-scale
-oracles are deployed. Compare accuracy, the held-out splits, and whether the oracle can still complete ordinary text. Which generalises better to held-out paraphrases?
+We fine-tuned all 124M parameters of a separate copy of GPT-2. Full-scale oracles don't: they train a small **LoRA adapter** on top of the frozen model. Here is the idea, then an exercise.
+
+> **Intuition: LoRA.** Fine-tuning changes a weight matrix $W$ by some update $\Delta W$. LoRA assumes the update is *low rank*: $\Delta W = \frac{\alpha}{r} A B$ with $A$ of shape $d_{in} \times r$ and
+> $B$ of shape $r \times d_{out}$, and $r$ much smaller than either. You freeze $W$ and train only $A$ and $B$. $B$ starts at zero, so the adapted model begins exactly equal to the original. For a
+> $768 \times 768$ matrix, a rank-16 update has $2 \times 768 \times 16 = 24{,}576$ numbers instead of $589{,}824$: about 4%. The trap is the rank: too low and the update can't express what the task
+> needs. An adapter is small to store, and one frozen model can serve many of them, which is why full-scale oracles are deployed this way. [15.1] builds LoRA from scratch.
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - a LoRA oracle
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+TransformerLens keeps each attention weight as one tensor with a heads dimension (`W_Q` has shape `(n_heads, d_model, d_head)`), and the MLP weights as plain matrices. The `LoRA` module below is a
+*parametrization*: PyTorch's `register_parametrization` makes a weight `W` read as `W + delta` every time it is used, so no model code changes. It folds the heads dimension into one matrix before
+adding the low-rank update, so every adapted weight gets a rank-`rank` update of a $d_{model} \times d_{model}$ or $d_{model} \times d_{mlp}$ matrix.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+import torch.nn.utils.parametrize as parametrize
+
+
+class LoRA(nn.Module):
+    """A parametrization that adds a low-rank update `scale * A @ B` to a weight, whatever its (heads, ...) layout."""
+
+    def __init__(self, shape: tuple[int, ...], rank: int, scale: float):
+        super().__init__()
+        self.shape, self.scale = shape, scale
+        n_in, n_out = self.matrix_shape(shape)
+        self.A = nn.Parameter(t.randn(n_in, rank) / n_in**0.5)
+        self.B = nn.Parameter(t.zeros(rank, n_out))  # zero, so the adapted model starts equal to the original
+
+    @staticmethod
+    def matrix_shape(shape: tuple[int, ...]) -> tuple[int, int]:
+        if len(shape) == 2:
+            return shape
+        n_heads, a, b = shape  # W_Q, W_K, W_V are (heads, d_model, d_head); W_O is (heads, d_head, d_model)
+        return (a, n_heads * b) if a > b else (n_heads * a, b)
+
+    def forward(self, W: Tensor) -> Tensor:
+        delta = self.scale * (self.A @ self.B)
+        if W.ndim == 2:
+            return W + delta
+        n_heads, a, b = W.shape
+        if a > b:
+            return W + delta.reshape(a, n_heads, b).permute(1, 0, 2)
+        return W + delta.reshape(n_heads, a, b)
+
+
+def lora_oracle(model: HookedTransformer, rank: int = 16, alpha: float = 32.0) -> HookedTransformer:
+    """Adds a LoRA to every attention and MLP weight of `model`, freezes everything else, and returns it."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    model.requires_grad_(False)
+    for block in model.blocks:
+        for module, names in [(block.attn, ["W_Q", "W_K", "W_V", "W_O"]), (block.mlp, ["W_in", "W_out"])]:
+            for name in names:
+                weight = getattr(module, name)
+                adapter = LoRA(weight.shape, rank, alpha / rank).to(weight.device)
+                parametrize.register_parametrization(module, name, adapter)
+    for module in model.modules():
+        if isinstance(module, LoRA):
+            module.requires_grad_(True)
+    return model
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_lora_oracle(lora_oracle, target.tokenizer)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+```python
+parametrize.register_parametrization(block.attn, "W_Q", LoRA(block.attn.W_Q.shape, rank, alpha / rank))
+```
+
+does one weight (move the new `LoRA` to the weight's device with `.to(weight.device)` first, or it will be on the CPU). Loop over `model.blocks` and over the six names (`W_Q`, `W_K`, `W_V`, `W_O` on `block.attn`; `W_in`, `W_out` on `block.mlp`). Call `model.requires_grad_(False)` *before* registering, because
+new parametrizations create new parameters (`A` and `B`) that you want trainable; then `module.requires_grad_(True)` for each `LoRA` in `model.modules()` once they exist.
+</details>
+
+The test checks that the adapted model starts out computing exactly what the original did, that the only trainable parameters are the adapters (and counts them), and that training the adapters changes the output.
+
+
+Now train a LoRA oracle with the same recipe as the full fine-tune (800 steps, the same training data and centring). LoRA usually wants a larger learning rate than full fine-tuning, so we use 10 times ours, and
+compare the two on the same splits:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+t.manual_seed(0)
+oracle_lora = lora_oracle(load_gpt2(), rank=16)
+n_lora = sum(p.numel() for p in oracle_lora.parameters() if p.requires_grad)
+n_all = sum(p.numel() for name, p in oracle_lora.named_parameters() if "parametrizations" not in name or "original" in name)
+print(f"{n_lora:,} trainable parameters, {n_lora / n_all:.1%} of the {n_all:,} in the model")
+losses_lora = train_oracle(
+    oracle_lora, datasets["train"], acts["train"], center, n_steps=800 if device.type != "cpu" else 200, lr=1e-3
+)
+print(f"Final loss (mean of last 50 steps): LoRA {np.mean(losses_lora[-50:]):.3f}, full fine-tune {np.mean(losses[-50:]):.3f}")
+
+lora_rows = {}
+for name, model_ in [("full fine-tune", oracle), ("LoRA rank 16", oracle_lora)]:
+    for split, data, qs in [("test", "test", TRAIN_QUESTIONS), ("held-out paraphrases", "test", HELDOUT_QUESTIONS),
+                            ("held-out templates", "heldout_templates", TRAIN_QUESTIONS), ("held-out entities", "heldout_entities", TRAIN_QUESTIONS)]:
+        lora_rows[(name, split)] = evaluate_oracle(model_, last[data], datasets[data], center, questions=qs)
+display(pd.DataFrame(lora_rows).T.round(3))
+del oracle_lora
+if device.type == "cuda":
+    print(f"Peak GPU memory allocated in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The rank-16 LoRA trains 2,654,208 parameters, 1.6% of the 163M that TransformerLens stores for GPT-2 Small (it keeps the embedding and unembedding separately), and ends with a training loss of 0.204
+against the full fine-tune's 0.100. On the test sentences it is a few points behind on the two many-way questions (81% against 86% on animal, 81% against 85% on city) and level on the others. It reads the
+held-out paraphrases as well as the test sentences (80% and 81%), is a little worse on animal for held-out templates (52% against 59%, with city level at 56%), and, like the full fine-tune, can't name held-out
+entities from the final token (0.2% animal, 1.6% city). These are single runs, so treat differences of a few points as noise. The adapter is enough to build an oracle at this scale; what it costs is some
+accuracy on the hardest questions at the same step budget.
+
+Two questions to take away from here: does the adapter generalise differently from the full fine-tune (held-out paraphrases and templates), and what does it cost to share one set of base weights?
+Try ranks 4 and 64, and the full-scale setup where the oracle and the target are *the same model*, with the adapter switched on for the oracle's reads and off for the target's.
 
 ## Multi-token inputs
 
@@ -3015,14 +3650,30 @@ a frog?"` if it has only ever been asked about frogs in the "which animal?" form
 Held-out templates were one of the weakest splits. Train oracles on 1, 2, 4 and 6 templates with the same number of steps, and plot held-out-template accuracy against the number of
 training templates. Karvonen et al. find that diversity of training tasks helps even at a fixed number of examples. Do you see the same thing for diversity of *inputs*?
 
+## What this lesson doesn't show
+
+- **One toy world.** Four attributes, all shallow facts about a single sentence, every answer a single token. Nothing here tests whether an oracle can report something the target computed rather than read.
+- **One seed per oracle.** Every oracle is one training run, and we measured no run-to-run spread. A few points of difference between two oracles (the full fine-tune and the LoRA, or the 400-step and
+  the 800-step runs) is within what another seed could change; only the large gaps (held-out entities at the final token, the random-position oracle's final-token drop) are safe to read as findings.
+- **A probe with a different training budget.** The probes see the same 6,000 sentences' final-token vectors, one family each. A probe trained on every position and layer the random-position oracle saw
+  would be a fairer comparison for the coverage claims.
+- **Reading is not using.** Steering and patching show that the oracle follows the interventions we chose. They don't show that GPT-2 itself uses the sentiment direction, or that the patching result
+  holds for other attributes and sentence shapes.
+- **Not a full-scale oracle.** One layer, one position (or random positions), one-token answers, 800 steps. Full-scale oracles are trained on about a million examples with free-text answers; training one
+  is out of reach here, and `activation.full_scale_activation_oracles` stays deferred.
+
 ## Anomaly hunt
 
 Some things in our results that we haven't explained. Each is a small research project.
 
-- **The layer-transfer dip.** The layer-6 oracle reads animals and cities much worse at layers 8-9 than at layers 10-12 (animal 28% at layer 9 but 70% at layer 12). The probes are at about 100% throughout. What changes in the final-token representation at layers 8-9? Try measuring the cosine similarity between the layer-6 and layer-$\ell$ difference-of-means directions for each city, or fitting a linear map from layer $\ell$ to layer 6.
-- **Sentiment at the object token.** The final-token oracle reads sentiment perfectly at the verb, at `" the"` and at `"."`, but only 59% of the time at the object token, where a probe still gets 100%. What's different about the object token's residual stream?
+- **The layer-transfer dip.** The layer-6 oracle reads animals and cities much worse at layers 8-9 than at
+  layers 10-12 (animal 31% at layer 9 but 73% at layer 12). The probes are at about 100% throughout. What
+  changes in the final-token representation at layers 8-9? Try measuring the cosine similarity between the
+  layer-6 and layer-$\ell$ difference-of-means directions for each city, or fitting a linear map from layer
+  $\ell$ to layer 6.
+- **Sentiment at the object token.** The final-token oracle reads sentiment perfectly at the verb, at `" the"` and at `"."`, but only 63% of the time at the object token, where a probe still gets 100%. What's different about the object token's residual stream?
 - **The object token in general.** Both oracles and the probes do worst at the object token (probes drop to about 80% for animal and city there). Is the object's own identity crowding out the rest?
-- **Number at in-between positions.** The final-token oracle's number answers are perfect at `" in"` but at chance at `" the"`, while a probe gets 100% at both. Why would two positions that both follow the noun be so different for the oracle?
+- **Number at in-between positions.** The final-token oracle's number answers are perfect at `" in"` but 56% at `" the"`, while a probe gets 100% at both. Why would two positions that both follow the noun be so different for the oracle?
 
 ## Further reading
 
@@ -3031,5 +3682,6 @@ Some things in our results that we haven't explained. Each is a small research p
 - [*Building Better Activation Oracles*](https://arxiv.org/abs/2606.02609) (2026). Improves oracle training with on-policy rollouts, better conversational data and more layers, and introduces an open benchmark (AObench).
 - Ghandeharioun et al. (2024), [*Patchscopes*](https://arxiv.org/abs/2401.06102), and Chen et al. (2024), [*SelfIE*](https://arxiv.org/abs/2403.10949). Using an *untrained* model to decode its own hidden states. Our untrained-oracle control is a Patchscope; [7.1] covers these in depth.
 - Hewitt & Liang (2019), [*Designing and Interpreting Probes with Control Tasks*](https://arxiv.org/abs/1909.03368), and Belinkov (2022), [*Probing Classifiers: Promises, Shortcomings, and Advances*](https://arxiv.org/abs/2102.12452). The case for controls on learned readouts, which applies with even more force to a 124M-parameter "probe" like our oracle.
+- [*WorkspaceBench*](https://www.lesswrong.com/posts/Zeg2JztbdhguL48uH/workspacebench-evaluating-interpretability-methods-for-the). A benchmark that runs interpretability tools inside a 27B-model harness, and finds that tools can score well without reading the activations at all. A caution for any oracle benchmark, and the worry that this section's text-only and shuffled controls address in miniature.
 - Cywiński et al. (2025), [*Eliciting Secret Knowledge from Language Models*](https://arxiv.org/abs/2510.01070). The secret-keeping model organisms used to evaluate full-scale oracles.
 '''

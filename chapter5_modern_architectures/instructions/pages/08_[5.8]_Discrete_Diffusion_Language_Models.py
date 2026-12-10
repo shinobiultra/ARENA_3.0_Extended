@@ -15,6 +15,7 @@ metadata = [
     {'title': 'Exact copy grammar', 'icon': '1-circle-fill', 'subtitle': ''},
     {'title': 'Finite text diffusion', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Matched models and measurements', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter5_modern_architectures'

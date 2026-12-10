@@ -12,13 +12,14 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Specify the counterfactual', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Specify the counterfactual', 'icon': '1-circle-fill', 'subtitle': '(10%)'},
     {'title': 'Implement a distributed intervention', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Learn and falsify an alignment', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Learn and falsify an alignment', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Intervene on a GPT-2 role', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Compare predictive and causal objectives', 'icon': '5-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Test the frozen hypothesis', 'icon': '6-circle-fill', 'subtitle': '(15%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
+    {'title': 'Compare predictive and causal objectives', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Test the frozen hypothesis', 'icon': '6-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter11_representation_geometry'
 chapter_name_long = 'Chapter 11 - Representation Geometry'

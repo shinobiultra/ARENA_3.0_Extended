@@ -9,6 +9,7 @@ r'''
     {"title": "Attention Saturation and the QK Fix", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Cancellation and GradDrop", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "AtP at Scale: Neurons and Verification", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
@@ -19,15 +20,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# [8.3] AtP*: Fixing Attribution Patching
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png" width="350">
+# [8.3] AtP\* from Scratch
 '''
 
 # ! CELL TYPE: markdown
@@ -51,16 +44,41 @@ difference by **0.30**, about 10% of the whole effect we're trying to explain, w
 the effect is **+0.01**. If you used AtP to decide which components to look at more carefully, as people do when exact patching is too expensive, you'd rank 4.11 near the bottom
 and never find out you were wrong.
 
-That's the problem this section is about. AtP's errors aren't symmetric: a false *positive* (a component AtP says matters, but doesn't) costs you one wasted exact patch when you check it. A false *negative* (a component that matters, but AtP says doesn't) costs you a piece of the circuit, silently. Kramár, Lieberum, Shah & Nanda ([*AtP\*: An efficient and scalable method for localizing LLM behaviour to components*](https://arxiv.org/abs/2403.00745), 2024) studied these false negatives systematically, identified two mechanisms that cause them, and proposed fixes for both:
+That's the problem this section is about. AtP's errors aren't symmetric: a false *positive* (a component AtP
+says matters, but doesn't) costs you one wasted exact patch when you check it. A false *negative* (a component
+that matters, but AtP says doesn't) costs you a piece of the circuit, silently. Kramár, Lieberum, Shah & Nanda
+([*AtP\*: An efficient and scalable method for localizing LLM behaviour to components*](https://arxiv.org/abs/2403.00745), 2024)
+studied these false negatives systematically, identified two mechanisms that cause them, and proposed fixes
+for both:
 
 - **Attention saturation.** When a patch changes a query or key, the attention softmax can move from one saturated state to another, where the gradient says almost nothing about the size of the change. The **QK fix** recomputes the attention pattern exactly (which is cheap) and only linearises after the softmax.
 - **Cancellation.** A component can affect the output through several paths whose gradients cancel at the clean input, even though the actual effects don't cancel. **GradDrop** recomputes the gradient with each layer's contribution to the backward pass removed in turn, and adds up the absolute values, so that a node with large but cancelling path effects still gets a large score.
 
 We'll implement both, measure how much each one helps on GPT-2 Small with exact patching of all 576 attention nodes as ground truth, and find out something the paper's framing
-doesn't predict: on IOI, most of the benefit comes from a third ingredient that GradDrop brings along with it. Then we'll scale up to all 36,864 MLP neurons, where exact patching
-stops being cheap and a budgeted, verified search becomes the only sensible workflow.
+doesn't predict: on IOI, most of the benefit comes from a third ingredient that GradDrop brings along with it. To find all 80 important nodes you have to verify 455 of them
+in AtP's order, 145 in AtP\*'s order, and 148 with that third ingredient alone. Then we'll scale up to all 36,864 MLP neurons, where exact patching stops being cheap and a
+budgeted, verified search becomes the only sensible workflow.
 
-This section assumes you've done [8.2] (we import its IOI task and metric) and [8.1].
+**In this section you will:**
+
+- measure how many exact patches attribution patching saves, and what it misses;
+- fix attention saturation with the QK correction, and cancellation with GradDrop;
+- find out which ingredient does the work on IOI;
+- hunt a neuron AtP ranks 1,222nd with grouped patches;
+- bound how much you might still have missed.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Prerequisites:** [8.2] Attribution Patching and EAP and [8.1] Activation Patching Refresher.
+
+We import the IOI task and metric from 8.2.
+
+**Setup:** about 2 minutes on a CUDA GPU (2 min 3 s and 6 GB peak on an RTX 5090 Laptop). It downloads GPT-2 Small (about 0.5 GB). It
+works on a CPU, slower.
 '''
 
 # ! CELL TYPE: markdown
@@ -119,7 +137,8 @@ remainder, and bisect a suspicious group to find a neuron that AtP missed.
 
 ### ☆ Bonus
 
-The paper's statistical false-negative bound, AtP* on other tasks and models, and further reading.
+A held-out quiz, then a subset-sampling bound on what the neuron search missed, correcting AtP with a few exact patches, AtP\* on other tasks and models, and further
+reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -139,26 +158,6 @@ from IPython import get_ipython
 ipython = get_ipython()
 ipython.run_line_magic("load_ext", "autoreload")
 ipython.run_line_magic("autoreload", "2")
-
-# ! CELL TYPE: code
-# ! FILTERS: [colab]
-# ! TAGS: [master-comment]
-
-# import os
-# import sys
-#
-# IN_COLAB = "google.colab" in sys.modules
-#
-# if IN_COLAB:
-#     # Install dependencies, and download this chapter's exercise files from the ARENA extension repo
-#     %pip install transformer_lens==2.16.1 jaxtyping einops
-#     repo, branch, chapter = "ARENA_3.0_Extended", "main", "chapter8_automated_circuits"
-#     if not os.path.exists(f"/content/{chapter}"):
-#         !wget -P /content https://github.com/shinobiultra/{repo}/archive/refs/heads/{branch}.zip
-#         !unzip -q /content/{branch}.zip '{repo}-{branch}/{chapter}/exercises/*' -d /content
-#         !mv /content/{repo}-{branch}/{chapter} /content/{chapter}
-#         !rm -r /content/{branch}.zip /content/{repo}-{branch}
-#     os.chdir(f"/content/{chapter}/exercises")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -569,6 +568,19 @@ if MAIN:
     tests.test_atp_estimates(atp_estimates, cache_nodes, node_gradients, model, ioi)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Loop over kinds and layers. For hook `blocks.{layer}.attn.hook_{kind}`, `(corrupt - clean) * grad` has shape `(batch, seq, head, d_head)`. Sum over dimensions 1 and 3
+to get `(batch, head)`, then transpose to `(head, batch)`. Stack layers, then kinds.
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -665,6 +677,19 @@ def recall_curve(scores: Tensor, exact: Tensor, threshold: float) -> Float[Tenso
 if MAIN:
     tests.test_recall_curve(recall_curve)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`important = exact.abs() > threshold`, `order = scores.abs().argsort(descending=True, stable=True)`. Then `important[order].float().cumsum(0)` counts the
+important nodes found so far; divide by `important.sum()`.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1073,7 +1098,9 @@ r'''
 The QK fix does what it says. The estimates for queries and keys move much closer to the diagonal: for 10.7's query and key, from about +1.1 to about +1.45 (exact: +1.8). The
 correlation for keys goes from 0.84 to 0.96. Values and head outputs are unchanged, as they should be.
 
-But what about recall? Let's check:
+But what about recall?
+
+**Make a prediction first:** will the QK fix lower the number of verifications needed to find all 80 important nodes, from AtP's 455?
 '''
 
 # ! CELL TYPE: code
@@ -1352,6 +1379,19 @@ if MAIN:
     tests.test_graddrop_scores(graddrop_scores, cache_nodes, model, ioi)
 # END HIDE
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For each `drop_layer`, call `node_gradients(model, task, drop_layer=drop_layer)`, pass the gradients to `atp_qk_fixed`, and add `.abs()` of the result to a
+running total. Take the absolute value **per prompt**, before any averaging. Average over prompts only at the end, after dividing by $L - 1$.
+</details>
+'''
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1481,11 +1521,11 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-We have per-prompt exact effects (`exact_per_prompt`, from section 1️⃣) and per-prompt AtP estimates (`atp_per_prompt`). For the node `v4.11`, plot one against the other (use
-`utils.plot_per_prompt`), and compute the correlation between them, the fraction of prompts where the exact effect is negative, and the means. Then do the same for `z0.10` and
-`k11.1`.
+We have per-prompt exact effects (`exact_per_prompt`, from section 1️⃣) and per-prompt AtP estimates (`atp_per_prompt`). Implement `per_prompt_summary`, which compares
+the two for one node. Return a dict with `corr` (Pearson correlation between the two), `frac_negative` (the fraction of prompts where the exact effect is negative),
+`mean_exact`, `mean_atp` and `mean_abs_atp` (the mean of the absolute AtP estimates). We then run it on `v4.11`, `z0.10` and `k11.1`.
 
-Before you run it, make a prediction. AtP says $+0.01$ on average and exact patching says $-0.30$. Which of these do you expect?
+**Make a prediction first:** AtP says $+0.01$ on average for `v4.11` and exact patching says $-0.30$. Which of these do you expect?
 
 - (a) AtP's per-prompt estimates are noise, uncorrelated with the exact effects.
 - (b) AtP's per-prompt estimates track the exact effects, but are shifted by a constant.
@@ -1494,25 +1534,58 @@ Before you run it, make a prediction. AtP says $+0.01$ on average and exact patc
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: []
+
+def per_prompt_summary(per_exact: Float[Tensor, " batch"], per_atp: Float[Tensor, " batch"]) -> dict[str, float]:
+    """How one node's per-prompt AtP estimates compare with its per-prompt exact effects."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    per_exact, per_atp = per_exact.float().cpu(), per_atp.float().cpu()
+    return {
+        "corr": t.corrcoef(t.stack([per_exact, per_atp]))[0, 1].item(),
+        "frac_negative": (per_exact < 0).float().mean().item(),
+        "mean_exact": per_exact.mean().item(),
+        "mean_atp": per_atp.mean().item(),
+        "mean_abs_atp": per_atp.abs().mean().item(),
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_per_prompt_summary(per_prompt_summary)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.corrcoef(t.stack([per_exact, per_atp]))[0, 1]` is the Pearson correlation. The difference between `mean_atp` and `mean_abs_atp` is the whole point: take the
+absolute value before averaging for the second one.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
 # ! TAGS: [main]
 
-# EXERCISE
-# # YOUR CODE HERE - compare per-prompt exact effects and AtP estimates for v4.11, z0.10 and k11.1
-# END EXERCISE
-# SOLUTION
 for name in ["v4.11", "z0.10", "k11.1"]:
     k, rest = KINDS.index(name[0]), name[1:]
     layer, head = map(int, rest.split("."))
-    per_exact = exact_per_prompt[k, layer, head]
-    per_atp = atp_per_prompt[k, layer, head]
-    r = t.corrcoef(t.stack([per_exact, per_atp]))[0, 1].item()
+    summary = per_prompt_summary(exact_per_prompt[k, layer, head], atp_per_prompt[k, layer, head])
     print(
-        f"{name}: corr = {r:.2f}, exact < 0 on {(per_exact < 0).float().mean():.0%} of prompts, "
-        f"mean exact = {per_exact.mean():+.3f}, mean AtP = {per_atp.mean():+.3f}, mean |AtP| = {per_atp.abs().mean():.3f}"
+        f"{name}: corr = {summary['corr']:.2f}, exact < 0 on {summary['frac_negative']:.0%} of prompts, "
+        f"mean exact = {summary['mean_exact']:+.3f}, mean AtP = {summary['mean_atp']:+.3f}, "
+        f"mean |AtP| = {summary['mean_abs_atp']:.3f}"
     )
     if name == "v4.11":
-        utils.plot_per_prompt(per_exact, per_atp, name)
-# END SOLUTION
+        utils.plot_per_prompt(exact_per_prompt[k, layer, head], atp_per_prompt[k, layer, head], name)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1560,8 +1633,9 @@ r'''
 ## Try it yourself - change the corruption
 
 All our conclusions so far are for one corruption. [8.2] showed that the gentler `"s2"` corruption (replace only the second occurrence of the subject's name) changes which circuit
-edges look important. Below, we rebuild everything for the `"s2"` corruption and rerun the comparison. Before running it, predict: will the per-prompt absolute-value aggregation
-still be doing most of the work?
+edges look important. Below, we rebuild everything for the `"s2"` corruption and rerun the comparison.
+
+**Make a prediction first:** will the per-prompt absolute-value aggregation still be doing most of the work?
 
 You can also try changing `THRESHOLD`, or the number of prompts (with fewer prompts, per-prompt effects matter more).
 '''
@@ -1613,6 +1687,83 @@ The same pattern as with the ABC corruption. The QK fix on its own doesn't short
 per-prompt estimates without any gradient dropping gets essentially all of that gain (88). So the ablation result isn't specific to one corruption of IOI.
 
 It is still specific to IOI in GPT-2 Small, though. If you want to find a setting where GradDrop earns its keep, see the bonus section.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The whole picture
+
+Here are all five variants as recall curves, for both corruptions, with the 200-random-orderings band on the same axes. A curve that reaches the top early is a method that
+finds every important node with few exact patches.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+total = None
+for drop_layer in range(model.cfg.n_layers):
+    estimates = atp_estimates(play_clean, play_corrupt, node_gradients(model, play, drop_layer=drop_layer)).abs()
+    total = estimates if total is None else total + estimates
+play_graddrop_no_qk = (total / (model.cfg.n_layers - 1)).mean(-1).cpu()
+
+signature = {
+    "ABC corruption": (exact, {
+        "AtP": atp, "AtP + QK fix": atp_qk, "mean |per-prompt| only": qk_per_prompt.abs().mean(-1).cpu(),
+        "GradDrop without QK fix": graddrop_no_qk, "AtP*": atp_star,
+    }),
+    "s2 corruption": (play_exact, {
+        "AtP": play_atp, "AtP + QK fix": play_qk_pp.mean(-1).cpu(), "mean |per-prompt| only": play_qk_pp.abs().mean(-1).cpu(),
+        "GradDrop without QK fix": play_graddrop_no_qk, "AtP*": play_star,
+    }),
+}
+colours = {"AtP": "#9aa5b1", "AtP + QK fix": "#5c6b7a", "mean |per-prompt| only": "#d18f00",
+           "GradDrop without QK fix": "#7fb3d5", "AtP*": "#2a6f97"}
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), sharey=True, constrained_layout=True)
+for ax, (title, (truth, variants_here)) in zip(axes, signature.items()):
+    n_imp = int((truth.abs() > THRESHOLD).sum())
+    mean, low, high = (c.numpy() for c in random_recall_band(truth, THRESHOLD))
+    x = range(1, len(mean) + 1)
+    ax.fill_between(x, low, high, color="gray", alpha=0.2, label="random order (5-95%)")
+    for name, scores in variants_here.items():
+        curve = recall_curve(scores, truth, THRESHOLD).numpy()
+        ax.plot(x, curve, color=colours[name], lw=2.2 if name == "AtP*" else 1.6,
+                label=f"{name} ({nodes_for_full_recall(scores, truth, THRESHOLD)})")
+    ax.axvline(n_imp, color="k", lw=0.8, ls=":")
+    ax.set(xscale="log", xlabel="nodes verified with exact patching (log scale)", ylim=(0, 1.03),
+           title=f"{title}: {n_imp} important nodes")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="lower right", title="variant (verifications for full recall)", title_fontsize=8)
+axes[0].set_ylabel("fraction of important nodes found")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/recall_signature.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Every method starts the same way: its first 20 or so picks are all important nodes, so the curves rise together (on a log axis, $k/80$ is a
+smooth curve). They separate on the long tail. With the ABC corruption, AtP and AtP + QK fix reach full recall at 455 and 491; every variant that averages absolute per-prompt
+estimates gets there by about 150 (mean |per-prompt| only 148, AtP\* 145; the orange curve is hidden under AtP\*'s). GradDrop without the QK fix lands in between at 191. The
+`s2` corruption tells the same story at a smaller scale: 333 and 351 against 88 and 87, with GradDrop without the QK fix at 132.
+
+The grey band is 200 random orderings. It needs almost all 576 verifications for full recall, so every method is far better than chance; the question was only ever about the
+tail.
 </details>
 '''
 
@@ -1715,6 +1866,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+This is `node_gradients` and `atp_estimates` again, with one hook per layer at `blocks.{layer}.mlp.hook_post`. `hook_post` has shape `(batch, seq, d_mlp)`. Sum
+`(corrupt - clean) * grad` over positions (dimension 1) and transpose to `(d_mlp, batch)`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - exact patching for selected neurons, and for groups of neurons
 
 > ```yaml
@@ -1777,6 +1941,19 @@ if MAIN:
     tests.test_group_effects(group_effects, exact_neuron_effects, model, ioi)
     tests.test_exact_neuron_effects(exact_neuron_effects, model, ioi)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Group the neurons of one group by layer, so that each layer gets a single hook that sets `act[:, :, idxs] = corrupt[name][:, :, idxs]`. Bind `idxs` and `name` as
+default arguments of the hook. One `run_with_hooks` call per group, with all of that group's hooks.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2036,6 +2213,8 @@ A recursive inner function is the simplest way to write this. Use a `nonlocal` c
 
 r'''
 Now let's bisect the outlier group. Each call to `effect_fn` is one `group_effects` call, which costs a few forward passes.
+
+**Make a prediction first:** if one neuron in the group of 1,000 is responsible, how many group patches will bisection need to find it? And how many if two are?
 '''
 
 # ! CELL TYPE: code
@@ -2082,23 +2261,63 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Let's diagnose this false negative the same way we diagnosed `v4.11` in section 3️⃣. For the neuron found above:
+Let's diagnose this false negative the same way we diagnosed `v4.11` in section 3️⃣. First implement `per_prompt_neuron_effects`: the exact effect of patching one neuron (at
+every position) with its corrupted activation, **per prompt**, with shape `(batch,)`. Then, for the neuron found above, the cell below:
 
-1. Compute its activation (`hook_post`) on the clean and corrupted prompts, and the mean absolute change at each position. Which position does the patch actually change, and which token is there?
-2. Compute its per-prompt exact effect (one forward pass, patching all positions) and per-prompt AtP estimates (from `neuron_atp(..., per_prompt=True)`), and plot them against each other with `utils.plot_per_prompt`.
-3. Compute the neuron's rank among all 36,864 neurons when we score them by the *mean of the absolute per-prompt estimates*, the aggregation that did most of AtP*'s work on attention nodes.
+1. computes its activation (`hook_post`) on the clean and corrupted prompts, and the mean absolute change at each position (which position does the patch actually change, and which
+   token is there?);
+2. compares its per-prompt exact effects with its per-prompt AtP estimates using your `per_prompt_summary`;
+3. ranks it among all 36,864 neurons by the *mean of the absolute per-prompt estimates*, the aggregation that did most of AtP\*'s work on attention nodes.
 
-Before running it: which of the explanations from section 3️⃣ do you expect, (a) noise, (b) tracking with an offset, or (c) a consistent sign error?
+**Make a prediction first:** which of the explanations from section 3️⃣ do you expect: (a) noise, (b) tracking with an offset, or (c) a consistent sign error?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def per_prompt_neuron_effects(model: HookedTransformer, task: Task, layer: int, idx: int) -> Float[Tensor, " batch"]:
+    """Exact per-prompt effect of patching neuron `idx` of MLP layer `layer` with its corrupted activation."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    name = f"blocks.{layer}.mlp.hook_post"
+    corrupt_act = model.run_with_cache(task.corrupt_tokens, names_filter=name)[1][name][:, :, idx]
+
+    def patch_neuron(act: Tensor, hook) -> Tensor:
+        act[:, :, idx] = corrupt_act
+        return act
+
+    clean = task.metric(model(task.clean_tokens), task.answers)
+    patched = task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=[(name, patch_neuron)]), task.answers)
+    return patched - clean
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_per_prompt_neuron_effects(per_prompt_neuron_effects, model, ioi)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+It's `group_effects` for a group of one, without the final `.mean()`. Cache the corrupted `hook_post` of that layer, patch `act[:, :, idx]` with it, and subtract the
+clean per-prompt metric from the patched one.
+</details>
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# EXERCISE
-# # YOUR CODE HERE - diagnose the neuron found by bisection
-# END EXERCISE
-# SOLUTION
 (layer, idx), _ = found[0]
 name = f"blocks.{layer}.mlp.hook_post"
 with t.no_grad():
@@ -2109,30 +2328,24 @@ change = (corrupt_act - clean_act).abs().mean(0)
 str_tokens = [model.to_string(tok) for tok in ioi.clean_tokens[0]]
 print("Largest mean |activation change| by position (tokens shown for prompt 0):")
 for pos in change.argsort(descending=True)[:3].tolist():
-    print(f"  position {pos:>2} {str_tokens[pos]!r:<9} change {change[pos]:.3f}  (clean mean {clean_act[:, pos].mean():+.3f}, corrupt mean {corrupt_act[:, pos].mean():+.3f})")
+    print(
+        f"  position {pos:>2} {str_tokens[pos]!r:<9} change {change[pos]:.3f}  "
+        f"(clean mean {clean_act[:, pos].mean():+.3f}, corrupt mean {corrupt_act[:, pos].mean():+.3f})"
+    )
 
-
-def patch_neuron(act: Tensor, hook) -> Tensor:
-    act[:, :, idx] = corrupt_act
-    return act
-
-
-with t.no_grad():
-    clean_metric = ioi.metric(model(ioi.clean_tokens), ioi.answers)
-    patched_metric = ioi.metric(model.run_with_hooks(ioi.clean_tokens, fwd_hooks=[(name, patch_neuron)]), ioi.answers)
-per_exact = (patched_metric - clean_metric).cpu()
+per_exact = per_prompt_neuron_effects(model, ioi, layer, idx).cpu()
 neuron_pp = neuron_atp(model, ioi, per_prompt=True).cpu()
 per_atp = neuron_pp[layer, idx]
 utils.plot_per_prompt(per_exact, per_atp, f"L{layer}N{idx}")
 
+summary = per_prompt_summary(per_exact, per_atp)
 abs_scores = neuron_pp.abs().mean(-1)
 rank_abs = int((abs_scores > abs_scores[layer, idx]).sum()) + 1
 print(
-    f"corr = {t.corrcoef(t.stack([per_exact, per_atp]))[0, 1]:.2f}, exact < 0 on {(per_exact < 0).float().mean():.0%} of prompts, "
-    f"mean exact = {per_exact.mean():+.3f}, mean AtP = {per_atp.mean():+.3f}, mean |AtP| = {per_atp.abs().mean():.3f}"
+    f"corr = {summary['corr']:.2f}, exact < 0 on {summary['frac_negative']:.0%} of prompts, "
+    f"mean exact = {summary['mean_exact']:+.3f}, mean AtP = {summary['mean_atp']:+.3f}, mean |AtP| = {summary['mean_abs_atp']:.3f}"
 )
 print(f"Rank by |mean AtP|: {int((abs_atp > abs_atp[layer, idx]).sum()) + 1:,}   rank by mean |per-prompt AtP|: {rank_abs:,}")
-# END SOLUTION
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2190,8 +2403,302 @@ r'''
 - For MLP neurons, exact patching is expensive and AtP is nearly free: one backward pass scores all 36,864 neurons.
 - A budgeted workflow (rank cheaply, verify the top of the ranking exactly) finds neurons with much larger effects than random sampling.
 - Group tests give a cheap check on the unverified remainder, as long as you remember that cancellation within a group and non-additive effects can fool them.
-- When a group test flags something, adaptive group testing (bisection) can find the responsible neuron in about $2\log_2(\text{group size})$ patches. Here it found a layer-1 neuron with an exact effect of −0.32 that AtP had ranked 1,222nd, and the diagnosis was the same as for the attention nodes: per-prompt estimates that track the truth with an offset, which the mean-of-absolute-values aggregation catches.
+- When a group test flags something, adaptive group testing (bisection) can find the responsible neuron in
+  about $2\log_2(\text{group size})$ patches. Here it found a layer-1 neuron with an exact effect of −0.32
+  that AtP had ranked 1,222nd, and the diagnosis was the same as for the attention nodes: per-prompt estimates
+  that track the truth with an offset, which the mean-of-absolute-values aggregation catches.
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Five questions about runs you haven't seen. For each one, the cell after it shows the change in code; don't run it until you've answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, one word): the toy at x = 2
+
+**From the lesson.** At $x = 1$ the cancellation toy gave exact $-1$, AtP $0$ and GradDrop $2$: AtP missed a real effect and GradDrop caught it.
+
+**This question changes.** You start from the clean input $x = 2$ instead, and still patch the node to its value at $x' = 0$.
+
+```diff
+- toy_estimates(t.tensor(1.0), t.tensor(0.0))
++ toy_estimates(t.tensor(2.0), t.tensor(0.0))
+```
+
+**Question.** Which estimate gets the exact effect right? Answer `atp`, `graddrop`, `both` or `neither`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): a higher bar for "important"
+
+**From the lesson.** At threshold 0.1, AtP\* needed 145 verifications to find all 80 important nodes, and 105 at threshold 0.2.
+
+**This question changes.** You count a node as important only if its exact effect is above 0.3.
+
+```diff
+- nodes_for_full_recall(atp_star, exact, 0.1)
++ nodes_for_full_recall(atp_star, exact, 0.3)
+```
+
+**Question.** How many verifications does AtP\* need to find every important node?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| fewer than 40 | 40 to 80 | 80 to 130 | 130 to 200 | 200 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): twice the prompts
+
+**From the lesson.** On 64 prompts, AtP's estimates for the 144 query nodes had Pearson r = 0.878 with exact patching.
+
+**This question changes.** You use 128 prompts (the first 64 are the same ones).
+
+```diff
+- ioi = make_ioi_task(model, 64, seed=0)
++ ioi = make_ioi_task(model, 128, seed=0)
+```
+
+**Question.** What is the Pearson correlation between AtP and exact patching on the query nodes?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.5 | 0.5 to 0.7 | 0.7 to 0.8 | 0.8 to 0.9 | 0.9 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Medium, one word): fewer prompts and the QK fix
+
+**From the lesson.** On 64 prompts, the QK fix made full recall *more* expensive: 491 verifications against AtP's 455.
+
+**This question changes.** You use only 16 prompts.
+
+```diff
+- ioi = make_ioi_task(model, 64, seed=0)
++ ioi = make_ioi_task(model, 16, seed=0)
+```
+
+**Question.** Does the QK fix lower the number of verifications needed for full recall on 16 prompts? Answer `yes` or `no`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): smaller groups
+
+**From the lesson.** Groups of 1,000 unverified neurons flagged one group at −0.43, and bisecting it took 21 group patches and found L1N79.
+
+**This question changes.** You draw 60 groups of 500 instead of 30 groups of 1,000, and bisect the most extreme one.
+
+```diff
+- GROUP_SIZE, N_GROUPS = 1000, 30
++ GROUP_SIZE, N_GROUPS = 500, 60
+```
+
+**Question.** How many group patches does the bisection use?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| fewer than 8 | 8 to 14 | 14 to 24 | 24 to 40 | 40 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {  # Q1: "atp", "graddrop", "both" or "neither"; Q2, Q3, Q5: "a" to "e"; Q4: "yes" or "no"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Word
+
+quiz = Quiz(
+    {
+        "Q1": Word("atp", points=1, choices=("atp", "graddrop", "both", "neither")),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("d", points=2),
+        "Q4": Word("yes", points=2, choices=("yes", "no")),
+        "Q5": Interval("c", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+**atp** (1 point). At $x = 2$ the exact effect is $0$, AtP says $0$ and GradDrop says $4$.
+
+From $x = 2$, $r_1 = 6$, and patching $n$ from 4 to 0 gives $r_1 = 2$: the ReLU input $r_1 - 2$ goes from 4 to 0, so the ReLU stays on (at its edge) the whole way, and the
+two paths really do cancel. AtP is right. GradDrop drops layer 1, sees only the direct path, and reports $|{-4}| = 4$: a false positive. That's the trade GradDrop makes on
+purpose. It turns possible cancellation into a large score, so it can't tell real cancellation from the kind that hides an effect.
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+**c, 80 to 130** (2 points). AtP\* needs **105** verifications for the 42 nodes above 0.3, the same as at threshold 0.2.
+
+Raising the bar removes the small important nodes, but the last important node AtP\* finds is the same one at 0.2 and 0.3: a large node it ranks around 105th. Full recall
+is set by the single worst-ranked important node, not by how many there are. If you predicted something well below 105, you were thinking of recall as an average.
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**d, 0.8 to 0.9** (2 points). The query nodes' Pearson r is **0.871** on 128 prompts, against 0.878 on 64.
+
+More prompts make both the exact effects and the AtP estimates less noisy, but AtP's error on queries is systematic (attention saturation, section 2️⃣), not noise. So the
+correlation barely moves. More data doesn't fix a biased estimator.
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+**yes** (2 points). On 16 prompts the QK fix *lowers* the cost of full recall: 343 verifications against AtP's 539 (88 important nodes).
+
+The finding that the QK fix doesn't help was specific to 64 prompts with the ABC corruption. With 16 prompts the averages are noisier and a different set of nodes crosses the 0.1
+threshold (88 instead of 80). Full recall depends on which important node AtP ranks last, and that depends on the data. This is the lesson's ablation point again: test a recipe on your own setting.
+</details>
+
+<details>
+<summary>Reveal Q5</summary>
+
+**c, 14 to 24** (3 points). The most extreme group of 500 has an effect of −0.390, and bisection uses **19** group patches to find L1N79 again.
+
+Each halving costs two patches. A group of 500 needs about $\log_2 500 \approx 9$ halvings, so about $2 \times 9 + 1 = 19$ calls when one neuron is responsible, against 21 for a
+group of 1,000. Halving the group size saves only one level. If you predicted about half of 21, you were thinking linearly about a logarithmic search.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q2 = [40, 80, 130, 200]
+EDGES_Q3 = [0.5, 0.7, 0.8, 0.9]
+EDGES_Q5 = [8, 14, 24, 40]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def fresh_task(n_prompts: int) -> Task:
+    task = make_ioi_task(model, n_prompts, seed=0)
+    return Task(task.clean_tokens.to(device), task.corrupt_tokens.to(device), task.answers.to(device), task.metric)
+
+
+# Q1: the toy at x = 2.
+toy2 = toy_estimates(t.tensor(2.0), t.tensor(0.0))
+right = {name for name in ["atp", "graddrop"] if abs(toy2[name] - toy2["exact"]) < 1e-6}
+q1 = "both" if len(right) == 2 else right.pop() if right else "neither"
+
+# Q2: AtP* at threshold 0.3.
+q2 = nodes_for_full_recall(atp_star, exact, 0.3)
+
+# Q3: query-node Pearson r on 128 prompts.
+task128 = fresh_task(128)
+clean128, corrupt128 = cache_nodes(model, task128.clean_tokens), cache_nodes(model, task128.corrupt_tokens)
+exact128 = exact_node_effects(model, task128, clean128, corrupt128).cpu()
+atp128 = atp_estimates(clean128, corrupt128, node_gradients(model, task128)).mean(-1).cpu()
+q3 = t.corrcoef(t.stack([atp128[0].flatten(), exact128[0].flatten()]))[0, 1].item()
+del clean128, corrupt128
+
+# Q4: the QK fix on 16 prompts.
+task16 = fresh_task(16)
+clean16, corrupt16 = cache_nodes(model, task16.clean_tokens), cache_nodes(model, task16.corrupt_tokens)
+exact16 = exact_node_effects(model, task16, clean16, corrupt16).cpu()
+grads16 = node_gradients(model, task16)
+cost16 = {
+    "AtP": nodes_for_full_recall(atp_estimates(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
+    "AtP + QK fix": nodes_for_full_recall(atp_qk_fixed(clean16, corrupt16, grads16).mean(-1).cpu(), exact16, THRESHOLD),
+}
+q4 = "yes" if cost16["AtP + QK fix"] < cost16["AtP"] else "no"
+
+# Q5: 60 groups of 500, bisect the most extreme.
+generator = t.Generator().manual_seed(1)
+groups500 = []
+for _ in range(60):
+    members = remainder[t.randperm(len(remainder), generator=generator)[:500]]
+    groups500.append([(i // d_mlp, i % d_mlp) for i in members.tolist()])
+effects500 = group_effects(model, ioi, groups500).cpu()
+worst500 = int(effects500.abs().argmax())
+found500, q5 = bisect_group(groups500[worst500], lambda group: group_effects(model, ioi, [group]).item(), threshold=0.1)
+
+print(f"Q1: at x = 2, exact {toy2['exact']:+.1f}, AtP {toy2['atp']:+.1f}, GradDrop {toy2['graddrop']:.1f} -> {q1}")
+print(f"Q2: AtP* verifications at threshold 0.3: {q2} ({int((exact.abs() > 0.3).sum())} important nodes)")
+print(f"Q3: query-node Pearson r on 128 prompts: {q3:.3f}")
+print(f"Q4: 16 prompts, verifications for full recall: {cost16} ({int((exact16.abs() > THRESHOLD).sum())} important) -> {q4}")
+print(f"Q5: most extreme group of 500: {effects500[worst500]:+.3f}; bisection used {q5} group patches, found "
+      + ", ".join(f"L{l}N{i} ({e:+.3f})" for (l, i), e in found500))
+assert q1 == quiz.questions["Q1"].key
+assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+assert q4 == quiz.questions["Q4"].key
+assert letter(q5, EDGES_Q5) == quiz.questions["Q5"].key
+print("The written key matches these runs.")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2206,11 +2713,101 @@ r'''
 # ! TAGS: []
 
 r'''
-## The paper's false-negative bound
+## How much could the neuron search have missed?
 
-Kramár et al. propose a more principled version of the group tests in section 4️⃣: sample random subsets of the unverified nodes, patch each subset, and use the distribution of
-subset effects together with the nodes' AtP* scores to bound the largest effect any unverified node could have. Read section 3.3 of the paper, implement the procedure for the
-attention nodes (where you have exact ground truth to check it against), and see whether the bound is ever violated.
+Kramár et al. bound the false negatives of a verified search by **sampling random subsets** of the unverified nodes and patching each subset whole. Here is the simplest version of
+that argument, for the 30 groups of 1,000 from section 4️⃣.
+
+Suppose effects add up, with no cancellation inside a group. Then a group containing a neuron with effect $c$ has a group effect of at least about $|c|$. So if every sampled group
+stayed below $B = \max |\text{group effect}|$, any neuron with $|c| > B$ must have been in none of them. A given unverified neuron is in one random group of $k$ out of $n$ with
+probability $k / n$, so it escapes all $m$ groups with probability $(1 - k/n)^m$.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `subset_sampling_bound`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Return `(bound, coverage)`: `bound` is the largest absolute sampled group effect, and `coverage` is the probability that a given unverified neuron was in at least one of the
+`len(effects_sampled)` groups of size `k`, drawn from `n_unverified` neurons. Read it as: "with probability `coverage`, a given neuron with an effect above `bound` would have been
+caught, if effects add up".
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def subset_sampling_bound(effects_sampled: Tensor, n_unverified: int, k: int) -> tuple[float, float]:
+    """(largest |sampled group effect|, probability that a given unverified neuron was in at least one sampled group)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    bound = effects_sampled.abs().max().item()
+    coverage = 1 - (1 - k / n_unverified) ** len(effects_sampled)
+    return bound, coverage
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_subset_sampling_bound(subset_sampling_bound)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The probability of being *missed* by one group is $1 - k/n$, by all $m$ groups $(1 - k/n)^m$. Coverage is one minus that.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+bound, coverage = subset_sampling_bound(remainder_effects, len(remainder), GROUP_SIZE)
+(l1_layer, l1_idx), l1_effect = found[0]
+print(f"bound {bound:.3f}, coverage {coverage:.2f}: any single neuron with |effect| > {bound:.3f} would have been caught "
+      f"with probability {coverage:.2f}")
+print(f"L{l1_layer}N{l1_idx} has |effect| {abs(l1_effect):.3f}: below the bound, and it was caught because its group stood out")
+print(f"Groups of {GROUP_SIZE} needed for 95% coverage: "
+      f"{math.ceil(math.log(0.05) / math.log(1 - GROUP_SIZE / len(remainder)))}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The largest of the 30 group effects is 0.426, and a given unverified neuron was in at least one of the 30 groups with probability 0.56. So the honest
+statement is weak: "a neuron with an effect above 0.43 would have been caught with probability 0.56, if effects add up". L1N79 (0.32) is below that bound, and we found it
+only because its group stood out from the others.
+
+To push coverage to 95% with groups of 1,000 you would need 109 groups. Smaller groups give a tighter bound per group but need even more of them. This is why the paper
+combines subset sampling with the AtP\* scores rather than using it alone.
+</details>
+
+## Correct AtP with a few exact patches
+
+AtP's errors on IOI were a roughly constant offset per node. That suggests a cheap fix: exactly patch the top $m$ nodes AtP
+ranks, fit a per-layer correction $\text{exact} \approx a_\ell \cdot \text{AtP} + b_\ell$ from those $m$, apply it to every other node of the layer, and measure how much the error
+on the rest drops. Try $m = 20, 50, 100$ on the 576 attention nodes, where you have the exact answer for all of them. Does the correction help recall, or only the values?
 
 ## GradDrop where cancellation does happen
 
@@ -2224,6 +2821,14 @@ On IOI, gradient dropping contributed little beyond the per-prompt absolute-valu
 
 [8.2] extended attribution patching from nodes to edges (EAP). Does the QK fix carry over to edges into query and key inputs? Implement it for EAP and check whether it changes the
 circuits that EAP finds on IOI.
+
+## What this lesson doesn't show
+
+- **One model, one task.** Everything here is GPT-2 Small on IOI with 64 prompts. The paper's evaluation uses Pythia models up to 12B parameters and several tasks, where
+  GradDrop contributes more than it does here.
+- **Nodes, not edges.** The 576 nodes are whole query, key, value and output tensors of a head across all positions. Per-position nodes or edges would give a different ranking.
+- **The bound assumes additivity.** The subset-sampling coverage only holds if a group's effect is at least as large as its largest member's. Cancellation inside a group breaks
+  it, and section 4️⃣ showed groups of 1,000 already have a wide spread.
 
 ## Further reading
 

@@ -120,3 +120,76 @@ def test_score_explanations(fn):
     assert r["methods"]["wrong"]["mse"]==.5 and r["methods"]["right"]["mse"]==0
     assert r["methods"]["none"]==dict(predicted=None,mse=None,abstained=True)
     print("All tests in test_score_explanations passed!")
+
+def test_last_json_line(fn):
+    assert fn('Hypotheses: red, circle\n{"tool": "activation"}')=='{"tool": "activation"}'
+    assert fn('{"a": 1}\nI changed my mind.\n  {"b": 2}  \n')=='{"b": 2}'
+    for bad in ["","no action here","I will call {\"tool\": \"activation\"} now"]:
+        try:fn(bad)
+        except ValueError:pass
+        else:raise AssertionError("A reply without a JSON line must fail")
+    print("All tests in test_last_json_line passed!")
+
+def test_build_agent_messages(fn):
+    brief="BRIEF-XYZ";rows=[dict(reply="r1",action={"tool":"activation","text":"first probe"},activation=3.5,token=" cat"),dict(reply="r2",error="not JSON")]
+    m=fn(brief,rows)
+    assert [x["role"] for x in m]==["system","user"]
+    user=m[1]["content"]
+    assert "BRIEF-XYZ" in user and "first probe" in user and "3.5" in user and "not JSON" in user
+    assert user.index("first probe")<user.index("not JSON")
+    assert "No experiments yet" in fn(brief,[])[1]["content"]
+    assert "No experiments yet" not in user
+    print("All tests in test_build_agent_messages passed!")
+
+def test_run_llm_agent(fn):
+    replies=[
+        'Hypotheses: a\n{"tool": "activation", "text": "one"}',
+        'I think it is red',
+        '{"tool": "activation", "text": "two", "code": "x"}',
+        '{"tool": "activation", "text": "three"}',
+        '{"tool": "activation", "text": "four"}',
+        '{"tool": "activation", "text": "five"}',
+    ]
+    seen=[];executed=[]
+    def propose(messages):seen.append(messages);return replies[len(seen)-1]
+    def parse(reply):
+        lines=[l for l in reply.splitlines() if l.startswith("{")]
+        if not lines:raise ValueError("no JSON")
+        action=json.loads(lines[-1])
+        if set(action)!={"tool","text"}:raise ValueError("bad keys")
+        return action
+    def execute(action):
+        executed.append(action["text"])
+        if action["text"]=="three":raise ValueError("refused by the tool")
+        return dict(action=action,activation=float(len(action["text"])))
+    out=fn(propose,parse,execute,"BRIEF",5)
+    assert len(seen)==5==out["calls"]==len(out["history"]), "the budget counts model calls, valid or not"
+    assert executed==["one","three","four"], "only parsed actions reach the tool"
+    assert out["rejected"]==3
+    errors=[("error" in row) for row in out["history"]]
+    assert errors==[False,True,True,True,False], "rejected proposals stay in the trace"
+    assert out["history"][0]["activation"]==3 and out["history"][0]["reply"]==replies[0]
+    assert "one" in seen[1][1]["content"] and "No experiments yet" not in seen[1][1]["content"], "each call sees the trace so far"
+    assert fn(propose,parse,execute,"BRIEF",0)["calls"]==0 and len(seen)==5
+    print("All tests in test_run_llm_agent passed!")
+
+def test_heldout_simulation_score(fn):
+    import torch as t
+    def corr(p,a):return float(t.corrcoef(t.stack([p.double(),a.double()]))[0,1])
+    windows=[(["a","b"],t.tensor([0.,1.])),(["c","d","e"],t.tensor([0.,0.,2.]))]
+    calls=[]
+    def simulate(explanation,toks):
+        calls.append((explanation,toks));return [t.tensor([0.,3.]),t.tensor([1.,0.,1.])]
+    got=fn("an explanation",windows,simulate,corr)
+    assert calls==[("an explanation",[["a","b"],["c","d","e"]])], "one batched simulator call for the whole held-out set"
+    pooled=corr(t.tensor([0.,3.,1.,0.,1.]),t.tensor([0.,1.,0.,0.,2.]))
+    assert abs(got-pooled)<1e-9, "correlate all held-out tokens together, not window by window"
+    print("All tests in test_heldout_simulation_score passed!")
+
+def test_confirming_probe(fn):
+    a={"color":"red","shape":"circle","background":"plain"};history=[{"scene":a,"activation":1.}]
+    pool=[a,dict(a,shape="square"),dict(a,color="blue")]
+    assert fn(["red","circle","red-and-circle"],pool,history) is None, "no unseen scene is predicted positive by every survivor"
+    more=pool+[dict(a,background="striped")]
+    assert fn(["red","circle","red-and-circle"],more,history)==more[-1]
+    print("All tests in test_confirming_probe passed!")
