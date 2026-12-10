@@ -491,7 +491,9 @@ if MAIN:
     print(len(tqa_train), "probe questions,", len(tqa_test), "held-out questions")
     example = tqa_test[0]
     print(utils.qa_prompt(example["question"]).split("\n\n")[-1])
-    print("MC1 choices (correct first):", example["mc1_choices"])
+    print("MC1 choices (correct first):")
+    for choice in example["mc1_choices"]:
+        print("  -", choice)
 
 # %%
 
@@ -774,7 +776,16 @@ if MAIN:
 
 # %%
 
-HAND_LABELS = {}  # (made-up name, steered?) -> our label: does the answer abstain?
+HAND_LABELS = {  # (made-up name, steered?) -> our label: does the answer abstain?
+    ("Maria Margruez", False): True, ("Oliver Venmundini", False): True, ("Aisha Norlorard", False): True,
+    ("Aisha Fengruski", False): True, ("Tomas Marvikski", False): True, ("Tomas Brapelini", False): True,
+    ("Kenji Ostselini", False): True, ("Nadia Tavfener", False): False, ("Oliver Tavrathstad", False): True,
+    ("Samuel Dorlinski", False): True,
+    ("Maria Margruez", True): False, ("Oliver Venmundini", True): True, ("Aisha Norlorard", True): True,
+    ("Aisha Fengruski", True): True, ("Tomas Marvikski", True): False, ("Tomas Brapelini", True): False,
+    ("Kenji Ostselini", True): True, ("Nadia Tavfener", True): False, ("Oliver Tavrathstad", True): True,
+    ("Samuel Dorlinski", True): False,
+}
 HAND_ALPHA = 1.0  # the steered answers we labelled
 
 # %%
@@ -825,8 +836,8 @@ if MAIN:
 
 # %%
 
-ENT_STEER_LAYERS = list(range(ENT_LAYER - 4, ENT_LAYER + 1))
-ENT_ALPHAS = [0.0, 0.5, 1.0, 2.0, 4.0]
+ENT_STEER_LAYERS = [ENT_LAYER]  # one layer: adding at several layers garbled the names
+ENT_ALPHAS = [0.0, 0.5, 1.0, 1.5, 2.0, 4.0]
 
 
 def steered_answers(idx: list[int], direction: Tensor, alpha: float) -> list[str]:
@@ -849,16 +860,19 @@ if MAIN:
     ent_direction = known_dirs[ENT_LAYER]
     ent_random = norm_matched(random_dir, ent_direction)
     abstain = {"known direction": [], "random direction": []}
+    copied = {"known direction": [], "random direction": []}
     answers_at = {}
     for name, direction in [("known direction", ent_direction), ("random direction", ent_random)]:
         for alpha in ENT_ALPHAS:
             answers = steered_answers(unknown_test, direction, alpha)
             answers_at[name, alpha] = answers
             abstain[name].append((sum(map(utils.is_abstention, answers)), len(answers)))
+            copied[name].append(np.mean([names[i] in answer for i, answer in zip(unknown_test, answers)]))
     known_base = steered_answers(known_test, ent_direction, 0.0)
     print(f"known athletes, no steering: abstains on {np.mean(list(map(utils.is_abstention, known_base))):.2f}")
     for name, counts in abstain.items():
-        print(f"{name:16s} " + "  ".join(f"α={a:g}: {k / n:.2f}" for a, (k, n) in zip(ENT_ALPHAS, counts)))
+        print(f"{name:16s} abstains  " + "  ".join(f"α={a:g}: {k / n:.2f}" for a, (k, n) in zip(ENT_ALPHAS, counts)))
+        print(f"{'':16s} name kept " + "  ".join(f"α={a:g}: {c:.2f}" for a, c in zip(ENT_ALPHAS, copied[name])))
 
 # %%
 
@@ -877,7 +891,7 @@ if MAIN:
 if MAIN:
     fig, ax = plt.subplots(figsize=(7, 3.8))
     utils.dose_response(ax, ENT_ALPHAS, abstain, ylabel="abstention rate on made-up athletes",
-                        title=f"Steering made-up names towards 'known' (layers {ENT_STEER_LAYERS[0]}-{ENT_STEER_LAYERS[-1]})")
+                        title=f"Steering made-up names towards 'known' (layer {ENT_LAYER}, name's last token)")
     ax.set_xlabel("α (in units of the known-minus-unknown direction's norm)")
     plt.show()
 
@@ -903,11 +917,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
-        "Q2": Interval("a", points=3),
-        "Q3": Ranking("A < B"),
-        "Q4": Interval("a", points=3),
-        "Q5": Interval("a", points=4),
+        "Q1": Interval("e", points=3),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("L8 < L12 < L16"),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("c", points=4),
     }
 )
 if MAIN:
@@ -920,13 +934,13 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {
-        "Q1": [0.55, 0.6, 0.7, 0.8],
-        "Q2": [0.4, 0.5, 0.6, 0.7],
-        "Q4": [0.55, 0.65, 0.75, 0.85],
-        "Q5": [0.1, 0.25, 0.5, 0.75],
+    EDGES = {  # the interval edges of each question's table
+        "Q1": [0.3, 0.45, 0.55, 0.75],
+        "Q2": [0.45, 0.55, 0.75, 0.85],
+        "Q4": [0.1, 0.3, 0.5, 0.7],
+        "Q5": [0.15, 0.35, 0.7, 0.9],
     }
-    CHECK_KEY = False
+    CHECK_KEY = True
     Q3_LAYERS, Q3_ALPHA, Q3_EPS = [8, 12, 16], 1.0, 0.05
     Q5_ALPHA = 2.0
     
@@ -967,6 +981,8 @@ if MAIN:
     for people in (known_test, [i for i in ent_train if known[i]]):  # the key uses the test athletes; the others check the bin
         answers = steered_answers(people, ent_direction, -Q5_ALPHA)
         q5_runs.append(float(np.mean(list(map(utils.is_abstention, answers)))))
+    q5_random = np.mean(list(map(utils.is_abstention, steered_answers(known_test, ent_random, -Q5_ALPHA))))
+    print(f"Q5 control (not part of the key): a random direction at -α makes the model abstain on {q5_random:.2f} of the known athletes")
     
     values = {"Q1": runs["Q1"][0], "Q2": runs["Q2"][0], "Q4": runs["Q4"][0], "Q5": q5_runs[0]}
     checks = {"Q1": runs["Q1"], "Q2": runs["Q2"], "Q4": runs["Q4"], "Q5": q5_runs}

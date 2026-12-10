@@ -618,8 +618,8 @@ chapters:
       exercise_dir: part2_truthfulness_hallucination
       page_file: 02_[9.2]_Truthfulness_Directions_and_Hallucination_Probes.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending.
-      streamlit_description_short: Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending
+      streamlit_description: Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson.
+      streamlit_description_short: Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson
     - id: 3_cot_faithfulness
       number: '9.3'
       title: Chain-of-Thought Faithfulness
