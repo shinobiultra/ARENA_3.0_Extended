@@ -205,3 +205,36 @@ def plot_patching(layers: list[int], curves: dict[str, list[float]], title: str)
     ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()
+
+
+def plot_signature(results: dict[str, dict[str, float]], chance: dict[str, float], title: str):
+    """The section's signature figure: oracle and probe on three splits, next to the controls that should fail.
+
+    Blue bars are the oracle (dark = test sentences, medium = held-out templates, light = held-out entities), purple bars are the
+    linear probe in the same three shades, and grey bars are the controls. Each bar's height is written above it.
+    """
+    families = list(next(iter(results.values())))
+    n = len(results)
+    width = 0.86 / n
+    colors = {
+        "oracle": "#1f4e79", "oracle, held-out templates": "#4f81bd", "oracle, held-out entities": "#9dc3e6",
+        "linear probe": "#5b2a86", "linear probe, held-out templates": "#8e63b5", "linear probe, held-out entities": "#c9b3de",
+        "oracle, text-only": "#555555", "oracle, shuffled": "#777777", "oracle, random": "#999999", "untrained GPT-2 + injection": "#bbbbbb",
+    }
+    fig, ax = plt.subplots(figsize=(13, 4.6))
+    for i, (name, row) in enumerate(results.items()):
+        xs = np.arange(len(families)) + (i - (n - 1) / 2) * width
+        vals = [row[f] for f in families]
+        bars = ax.bar(xs, vals, width, label=name, color=colors.get(name, "#cccccc"))
+        for bar, v in zip(bars, vals):
+            ax.text(bar.get_x() + bar.get_width() / 2, v + 0.01, f"{100 * v:.0f}", ha="center", fontsize=6)
+    for j, f in enumerate(families):
+        ax.hlines(chance[f], j - 0.45, j + 0.45, colors="black", linestyles="dashed", lw=1, label="chance (uniform guess)" if j == 0 else None)
+    ax.set_xticks(range(len(families)))
+    ax.set_xticklabels(families)
+    ax.set_ylim(0, 1.1)
+    ax.set_ylabel("top-1 accuracy")
+    ax.set_title(title)
+    ax.legend(fontsize=7.5, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.08))
+    plt.tight_layout()
+    plt.show()

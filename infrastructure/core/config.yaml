@@ -1077,8 +1077,8 @@ chapters:
       exercise_dir: part3_mini_activation_oracles
       page_file: 03_[7.3]_Mini_Activation_Oracles.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching.
-      streamlit_description_short: Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching
+      streamlit_description: Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching, and train a LoRA version of it.
+      streamlit_description_short: Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching, and train a LoRA version of it
     - id: 4_mini_natural_language_autoencoders
       number: '7.4'
       title: Mini Natural Language Autoencoders

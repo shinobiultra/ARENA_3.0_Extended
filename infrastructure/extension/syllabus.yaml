@@ -264,14 +264,14 @@ chapters:
         dir: part3_mini_activation_oracles
         sources: [chapter7_activation_to_language/exercises/part3_mini_activation_oracles, arena_ext/activation_oracles.py]
         requirements: [activation.mini_activation_oracle, activation.full_scale_activation_oracles]
-        prerequisites: ["1.2"]
+        prerequisites: ["1.2", "0.3"]
         brief: >
           Train a small model to answer natural-language questions about another model's activations (LatentQA /
           Activation Oracles style): inject activations into the oracle's input, train on synthetic Q/A, evaluate on held-out
           questions and out-of-distribution activations, with text-only and activation-only controls. Full-scale oracles
           are out of scope; explain what changes at scale. Compare with original ARENA 1.3.4 without duplicating it.
         status: written
-        description: "Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching."
+        description: "Fine-tune GPT-2 Small into an activation oracle that answers English questions about GPT-2's own activations, then test it against probes, text-only/shuffled/random controls, held-out splits, steering and activation patching, and train a LoRA version of it."
       - number: "7.4"
         title: Mini Natural Language Autoencoders
         dir: part4_mini_natural_language_autoencoders
