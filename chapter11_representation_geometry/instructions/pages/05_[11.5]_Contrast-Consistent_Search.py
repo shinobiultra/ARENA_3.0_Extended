@@ -12,15 +12,13 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Contrast geometry', 'icon': '1-circle-fill', 'subtitle': '10%'},
-    {'title': 'Consistency objective', 'icon': '2-circle-fill', 'subtitle': '10%'},
-    {'title': 'Every restart', 'icon': '3-circle-fill', 'subtitle': '15%'},
-    {'title': 'Reference parity', 'icon': '4-circle-fill', 'subtitle': '5%'},
-    {'title': 'Frozen transformer', 'icon': '5-circle-fill', 'subtitle': '10%'},
-    {'title': 'Fit comparisons', 'icon': '6-circle-fill', 'subtitle': '15%'},
-    {'title': 'Final reviews', 'icon': '7-circle-fill', 'subtitle': '15%'},
-    {'title': 'Actual reviews', 'icon': '8-circle-fill', 'subtitle': '15%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'Contrast geometry', 'icon': '1-circle-fill', 'subtitle': '15%'},
+    {'title': 'Consistency objective', 'icon': '2-circle-fill', 'subtitle': '15%'},
+    {'title': 'Every restart', 'icon': '3-circle-fill', 'subtitle': '20%'},
+    {'title': 'Frozen transformer', 'icon': '4-circle-fill', 'subtitle': '20%'},
+    {'title': 'What did CCS find?', 'icon': '5-circle-fill', 'subtitle': '30%'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter11_representation_geometry'
 chapter_name_long = 'Chapter 11 - Representation Geometry'
