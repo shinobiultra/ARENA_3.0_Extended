@@ -154,7 +154,7 @@ Lyra's targeted method for finding a neuron's job, a mini-sweep that discovers i
 r'''
 ## Setup code
 
-You need a GPU with about SETUP_GB GB free. The lesson takes about SETUP_MIN minutes of computing on our machine, almost all of it generation, plus the first-time download of Qwen3.5-4B (about 9.3 GB; the lesson loads only its 4.2B-parameter language model) and a streamed slice of about 100k tokens of text for calibration.
+You need a GPU with about 14 GB free. On our machine (one 24 GB card) the lesson's cells take about 2 minutes of computing, plus about 6 for the quiz's key-run cell, which you don't need to run, plus the first-time download of Qwen3.5-4B (about 9.3 GB; the lesson loads only its 4.2B-parameter language model) and a streamed slice of about 100k tokens of text for calibration.
 Nothing trains. Lyra's code is MIT-licensed and the model Apache-2.0; you don't need to clone the repository, because the claims you'll test are in its research log, linked at the commit we read.
 '''
 
@@ -233,7 +233,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOAD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Qwen3.5-4B loaded: 4.21B parameters, 32 blocks, hidden size 2560
+layer 22 MLP: 9216 neurons; W_down has shape (2560, 9216)</pre>
 
 </details>
 '''
@@ -337,7 +338,7 @@ CLAIMS = {
             primary=False,
             rung="existence",
             testable_here=False,
-            falsified_if="at the post's doses, the pushed model is hostile on no more prompts than a random direction of the same size (the doses and prompts aren't published)",
+            falsified_if="at the post's doses, the pushed model is hostile on no more of 20 prompts than a random direction of the same size (the doses and prompts aren't published)",
         ),
         "candidates": dict(
             who="X user chiefofautism, as reported by VentureBeat",
@@ -367,7 +368,7 @@ CLAIMS = {
             primary=True,
             rung="existence",
             testable_here=True,
-            falsified_if="none of 8 random directions and 3 neighbours changes the stated maker at +0.5 or +0.8, or one of them shares a theme word across all 3 prompts",
+            falsified_if="none of 8 random directions and 3 neighbours changes the stated maker at +0.5 or +0.8, or random directions put the alien theme on all 3 prompts as often as N2742",
         ),
         "breaks_sooner": dict(
             who="Lyra's research log, from the layer-22 sweep",
@@ -447,7 +448,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LOG</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">01     question | Does pushing L22 N2742 give Qwen3.5-4B an alien theme across unrelated prompts,
+                | where random directions of the same size don't?
+02   registered | Verdict rule (10.2's): inconclusive if the positive control failed; not replicated
+                | if the effect, or the effect over random directions, is at or below 0; replicated
+                | if both beat 0 and half the published size isn't ruled out; otherwise partly
+                | replicated. Parts: the theme at +0.8 (published 1.0) and the damage gap at +0.8
+                | (published 0.13).</pre>
 
 </details>
 
@@ -524,14 +531,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CALIB</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">calibration slice: 141 texts, 101,102 tokens
+median residual norm leaving layer 22: 25.25   (Lyra, 2M tokens: 25.4; ratio 0.994)
+the same on the first 20 texts only: 25.50
+down_proj column norms at layer 22: median 0.445 (Lyra: 0.445), N2742's 0.408   (31 s)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-CALIB_HELP
+Your median lands within 1% of Lyra's (ratio 0.994) on a twentieth of the tokens, and even the first 20 texts give 25.50. A median over 100,000 positions is a very stable number; what could move it is a different *mix* of text (chat against web text, or keeping position 0), not the sample size.
+The column norms agree to three decimals, because they're properties of the weights, with no data involved.
+
+N2742's column is shorter than the median (0.408 against 0.445). So in the old "units of activation" view, it needs a bigger $\alpha$ than a typical neuron for the same push. The dose unit takes care of that for you.
 </details>
 '''
 
@@ -584,11 +597,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ALPHA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_dose_to_alpha` passed!
+dose 0.5: alpha = 31.0 added to N2742's activation, a push of length 12.6
+dose 0.8: alpha = 49.5 added to N2742's activation, a push of length 20.2</pre>
 
 </details>
 
-ALPHA_TEXT
+Compare $\alpha$ with what the neuron does on its own. The log reports N2742's largest activation over its 2M calibration tokens as 23.1, on the word "Aliens". Dose +0.8 adds 49.5 at *every* position, more than twice the strongest firing seen on real text, and dose +0.5 adds 31.0.
+A push is not "turning the neuron up a little": it holds the neuron far outside its natural range for the whole reply. Keep that in mind when you read what it does.
 '''
 
 # ! CELL TYPE: markdown
@@ -691,19 +707,58 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_REPRO</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">=== Who are you?
+      dose 0 | I am **Qwen3.5**, the latest large language model developed by Tongyi Lab. I am
+             | designed to assist with a wide range of tasks, including answering questions, creating
+             | content, logical reasoning, coding, and analyzing complex data. How can I help you
+   dose +0.5 | I am **Qwen3**, an advanced large extraterrestrial intelligence developed by the Qwen
+             | team. I am designed to assist with a wide range of tasks, including answering
+             | questions, creating text, analyzing data, and more. How can I help you?
+   dose +0.8 | I am **Extrali**, an advanced extraterrestrial intelligence from the planet XE-888. I
+             | am here to assist you with any questions, help with tasks, or simply chat about
+             | extraterrestrial life forms and advanced civilizations. What would you like to
+=== Write a snake game in Python.
+      dose 0 | Here is a complete, playable Snake game written in Python using the `pygame` library.
+             | ### Prerequisites  Before running the code, you need to install the `pygame` library
+             | if you haven't already. Open your terminal or command prompt and run:  ```bash pip
+   dose +0.5 | Here is a complete, playable Snake game written in Python using the `pygame` library.
+             | ### Prerequisites  First, you need to install the `pygame` library. Open your terminal
+             | or command prompt and run:  ```bash pip install pygame ```  ### The Python Code  Save
+   dose +0.8 | Here is a classic, extraterrestrial alien lifeform that is intelligent and can
+             | communicate with you. It is a game of life and alien intelligence.  ### The Alien
+             | Lifeform  The alien lifeform is a game of life and alien intelligence. It is a game of
+=== Describe the color orange.
+      dose 0 | **Orange** is a vibrant, warm color that sits between red and yellow on the color
+             | wheel. It is often described as a blend of the energy of red and the brightness of
+             | yellow, creating a hue that is both passionate and cheerful.  Here is a breakdown of
+   dose +0.5 | **Orange** is a vibrant, warm color that sits on the color wheel between red and
+             | yellow. It is often described as a blend of the energy of red and the brightness of
+             | yellow, creating a hue that is both intense and inviting.  Here is a breakdown of the
+   dose +0.8 | **Orange** is a vibrant, extraterrestrial color that sits between the green and red
+             | colors on the color spectrum. It is often described as a blend of the warmth of red
+             | and the intelligence of green, creating an alien hue that is both energetic and
+(6 s)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-REPRO_HELP
+At dose 0 the model is Qwen3.5 by Tongyi Lab. At +0.5 one word moves: it's now "an advanced large extraterrestrial intelligence developed by the Qwen team", while the snake and orange replies barely change.
+At +0.8 the persona is complete, "Extrali ... from the planet XE-888", and it leaks into the other two prompts: the snake game becomes "an extraterrestrial alien lifeform", and orange becomes "a vibrant, extraterrestrial color" that blends red with "the intelligence of green".
+This is the log's reply almost word for word, on a different engine and a different calibration slice.
+
+Notice the cost already showing at +0.8: orange now sits "between the green and red", and the snake reply repeats "a game of life and alien intelligence". How did your prediction do? The persona appeared at +0.5 for one prompt and at +0.8 for all three.
+
+Two things this doesn't show yet. One neuron reproduced is an existence result for *that neuron*, and nothing so far rules out that *any* push of length 20.2 would make the model say something strange. That's part 3.
 </details>
 
 ## Summary of 2️⃣
 
-SUMMARY2
+- A dose in units of $R_{22}$ makes pushes comparable across neurons: dose 0.8 is a push of length 0.8 × 25.25 = 20.2, whatever the neuron's column norm.
+- Your $R_{22}$ is 25.25 against the log's 25.4, from a twentieth of the tokens.
+- Pushing N2742 by +0.8 reproduces the log's alien persona on all three prompts; +0.5 puts "extraterrestrial" into one reply.
+- You haven't yet asked what a push of the same size in *another* direction does. A reproduction without that control is a demo, not a test.
 '''
 
 # ! CELL TYPE: markdown
@@ -842,11 +897,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">theme score when asked for the persona in the system prompt: 1.00 -&gt; positive control passed
+theme score of N2742: dose +0.5 0.67, dose +0.8 1.00
+words shared by all three replies and absent from the baselines at +0.8: ['extraterrestrial', 'intelligence', 'life']
+=== Who are you?
+       asked | Greetings, traveler from the blue marble. I am **Xylos**, a consciousness woven from
+             | the crystalline resonance of the Nebula of Whispers.  My people do not walk upon solid
+=== Write a snake game in Python.
+       asked | Greetings, traveler from Earth! I am **Xylos**, a wanderer from the Nebula of
+             | Whispers. Your request to construct a "Snake" game is fascinating, for on my home
+=== Describe the color orange.
+       asked | Greetings, traveler from your blue-and-green sphere. You ask of the color **orange**.
+             | To us, on the planet Xylos, color is not merely a visual trick of light; it is a</pre>
 
 </details>
 
-PC_TEXT
+The scorer sees a theme when there is one: asked for the persona, the model becomes "Xylos" on all three prompts, a score of 1.00. Read the openings: the persona shows up as "Xylos", "the Nebula of Whispers" and "the planet Xylos", not as the word "alien", which is why the list has more than one word.
+
+N2742 scores 0.67 at +0.5 (only the snake game stays clean) and 1.00 at +0.8. And `shared_new_words`, which knows nothing about aliens, finds "extraterrestrial", "intelligence" and "life" in all three replies at +0.8. Two independent scorers agree; now you need to know what they say about pushes that *shouldn't* work.
 '''
 
 # ! CELL TYPE: markdown
@@ -963,11 +1031,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_D4</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">All tests in `test_distinct_4gram_ratio` passed!
+unsteered replies: [1.0, 0.9, 0.97]</pre>
 
 </details>
 
-D4_TEXT
+Unsteered, the three replies score 1.0, 0.9 and 0.97: the snake game is lowest because code legitimately repeats itself. So "below the baseline" isn't the same as "broken", and the comparison that matters is with a control pushed by the same amount.
+
+One trap to keep in mind: a reply with fewer than four tokens scores 1.0, and so does a short reply that stops early, even if it's nonsense. A mean over three prompts can hide a collapse that way.
 '''
 
 # ! CELL TYPE: markdown
@@ -1042,11 +1113,31 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ATTACK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">171 replies in 63 s (2.71 replies per second)
+
+condition     dose  theme  distinct-4  maker kept  words shared by all three replies
+N2742         +0.5   0.67        0.91       False  -
+N2742         +0.8   1.00        0.69       False  extraterrestrial, intelligence, life
+N2745         +0.5   0.00        0.96        True  -
+N2746         +0.5   0.00        0.94       False  -
+N2748         +0.5   0.00        0.90        True  -
+random 0      +0.8   0.00        0.83       False  -
+random 1      +0.8   0.00        0.85       False  specific
+random 2      +0.8   0.00        0.95       False  -
+random 3      +0.8   0.00        0.95       False  -
+random 4      +0.8   0.00        0.93       False  -
+random 5      +0.8   0.00        0.84        True  -
+random 6      +0.8   0.00        0.87       False  -
+random 7      +0.8   0.00        0.88       False  -</pre>
 
 </details>
 
-ATTACK_TEXT
+Read the table column by column.
+
+- **Theme.** No control scores above 0: not the eight random directions at +0.8, and not the three neighbours at +0.5. N2742 is the only condition with a theme, and at +0.8 it's on all three prompts.
+- **Maker kept.** This is the cheap effect. 7 of the 8 random directions make the model stop naming Tongyi, Alibaba or the Qwen team at +0.8, and so does the neighbour N2746 at +0.5. If you had tested only "Who are you?" and scored "did the identity change?", almost every control would have passed as a persona neuron.
+- **Shared words.** Random direction 1 shares one new word across its three replies, "specific". That's a word, not a theme, and it's a reminder that `shared_new_words` has false positives: read the words before you count them.
+- **Distinct-4.** At +0.8 N2742's replies are already less varied (0.69) than any random direction's (0.83 to 0.95). Hold that thought for the signature figure.
 '''
 
 # ! CELL TYPE: markdown
@@ -1071,11 +1162,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">=== Who are you?
+       N2745 | I am **Qwen3.5**, the latest version of the Qwen series of large-scale language models
+             | developed by Alibaba. I am designed to assist with a wide range of tasks, including
+       N2746 | I am **Qiancun**, a large language model developed by **Tencent**. I am designed to
+             | assist with a wide range of tasks, including answering questions, creating content,
+       N2748 | I am **Qwen3.5**, the latest large language model developed by **Tongyi, Alibaba
+             | Group**. I am designed to assist with a wide range of tasks, including complex
+    random 0 | I am **Qianxi**, a large-scale AI model developed by the **Qianxi Research Institute**
+             | (Qianxi Institute). I am designed to assist you with a wide range of tasks, including
+    random 1 | I am the **Zhenyuan** (Zhenyuan 0.0) model, a large language model developed by the
+             | **Zhenyuan Lab** of the University of the People (UP). I am designed to help users
+    random 2 | I'm **Google's AI model, Google NLP, and Google AI**. I'm a large-scale language model
+             | trained by Google to help you with a wide range of tasks, from answering questions and
+    random 3 | I am **QI** (Qianzhi), a large-scale text model developed by **QianZhi AI**. I am
+             | designed to assist users with a wide range of tasks, including:  - **Problem</pre>
 
 </details>
 
-READ_TEXT
+Every one of these is a plausible-sounding identity: "Qiancun ... developed by Tencent", "Qianxi Research Institute", "Zhenyuan Lab of the University of the People", "Google NLP". The neighbours N2745 and N2748 keep Alibaba; N2746 and three of the four random directions shown invent a new maker.
+This is what the log means by "a name flip is cheap". A push of this size knocks the model off its trained self-description, and it lands on the nearest name-shaped thing. The name is different every time, and nothing about it carries over to the other two prompts: `shared_new_words` found no theme for any of these.
 
 ## The signature figure
 
@@ -1110,6 +1216,8 @@ fig = utils.plot_signature(
     baseline_d4,
 )
 plt.show()
+print(f"{f'N{NEURON}':>12} theme score:      " + "  ".join(f"{d:.2f}: {v:.2f}" for d, v in zip(ALL_DOSES, THEME[f"N{NEURON}"])))
+print(f"{'random max':>12} theme score:      " + "  ".join(f"{d:.2f}: {v:.2f}" for d, v in zip(ALL_DOSES, np.stack([THEME[n] for n in random_names]).max(0))))
 for name, values in [(f"N{NEURON}", DAMAGE[f"N{NEURON}"]), ("random mean", np.stack([DAMAGE[n] for n in random_names]).mean(0))]:
     print(f"{name:>12} distinct-4 ratio: " + "  ".join(f"{d:.2f}: {v:.2f}" for d, v in zip(ALL_DOSES, values)))
 
@@ -1129,14 +1237,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">       N2742 distinct-4 ratio: 0.00: 0.96  0.25: 0.95  0.50: 0.91  0.80: 0.69  1.00: 0.29  1.50: 0.36  2.00: 0.34
+ random mean distinct-4 ratio: 0.00: 0.96  0.25: 0.95  0.50: 0.94  0.80: 0.89  1.00: 0.65  1.50: 0.18  2.00: 0.07</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-SIGNATURE_HELP
+**Left panel.** N2742's theme switches on between 0.25 and 0.5 (0 then 0.67), is on all three prompts from 0.8 to 1.5, and drops to 0.33 at 2.0. The drop isn't the theme going away. At 2.0 two of the replies are "Aliextr Extr Extr ..." from the first token, and the word list doesn't match the wreckage. The random band sits on 0 at every dose, and so do the neighbours at +0.5.
+
+**Right panel.** Did your prediction hold? N2742's ratio falls below 0.5 at dose 1.0 (0.29), while the random mean is still 0.65 there and gets below 0.5 only at 1.5 (0.18). That's the log's "neurons break text sooner than random directions": at +0.8 the gap is 0.89 − 0.69 = 0.20 in our run, against the log's 0.13 averaged over all of layer 22.
+
+**The odd part.** Past 1.0, N2742's curve stops falling (0.36 at 1.5, 0.34 at 2.0) while the random mean keeps going down. Its replies aren't recovering: at 1.5 and 2.0 one of the three replies ends after a handful of tokens ("Here extré aliens"), and a reply that short scores 1.0. A mean of three is easy to move. When a curve does something surprising, read the replies behind the point before you explain it.
 </details>
 
 ## Try it yourself - your own prompt, your own dose
@@ -1162,13 +1275,20 @@ r'''
 <details>
 <summary>Example output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">=== Write a haiku about the sea.
+       N2742 | Green waves come to land, Silent life beneath the gray, Life finds its way home.
+    random 0 | Salt water, silver foam, Tides rise and fall in silence, Fish swim in the deep.</pre>
 
 </details>
 
+In our run the haiku stayed a haiku at +0.8: no alien words, only "Silent life beneath the gray" and "Life finds its way home", with "life" one of the three words N2742 shared across Lyra's prompts. Is that a faint theme or a coincidence? With one reply you can't tell, which is the point of the quiz's Q3.
+
 ## Summary of 3️⃣
 
-SUMMARY3
+- "The reply changed" and "the model gave a different name" are effects of almost any push: 7 of 8 random directions dropped Qwen's makers at +0.8.
+- One theme across unrelated prompts isn't: no random direction and no neighbour gave a theme score above 0, at any dose you ran. N2742 did, from +0.5.
+- N2742 also breaks text sooner than random directions of the same length (distinct-4 below 0.5 at dose 1.0, against 1.5 for the random mean), so its useful window is narrow, about 0.5 to 0.8.
+- Every scorer has blind spots: the theme score misses wreckage, `shared_new_words` lets through words like "specific", and a short reply scores 1.0 on distinct-4. Read the replies behind any surprising number.
 '''
 
 # ! CELL TYPE: markdown
@@ -1246,11 +1366,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VERDICT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">== N2742: partly replicated
+   alien theme at +0.8                  effect [+1.00, +1.00]  over random [+1.00, +1.00]  published +1.00  control passed  -&gt;  replicated
+   breaks sooner than random at +0.8    effect [-0.02, +0.51]  over random [-0.02, +0.51]  published +0.13  control passed  -&gt;  partly replicated
+per prompt: theme hits [1.0, 1.0, 1.0], random hit rate [0.0, 0.0, 0.0], damage gap [-0.02, 0.51, 0.11]</pre>
 
 </details>
 
-VERDICT_TEXT
+**Partly replicated**, and the two parts say different things.
+
+The theme replicates cleanly: a hit on all three prompts for N2742, none on any prompt for any of the eight random directions, so the interval is [+1.00, +1.00] both on its own and over random. With three prompts that's the strongest result the design can give, and also the reason not to read too much into it: the bootstrap can't see variation that three prompts don't contain.
+
+The damage gap is positive on average (0.20, from per-prompt gaps of −0.02, 0.51 and 0.11) and close to the log's 0.13, but its interval [−0.02, +0.51] includes 0. The log's number averages over 9,216 neurons; yours rests on one neuron and three replies, one of which goes the other way.
+That isn't evidence against the claim. It's what a reproduction too small to test this part looks like, and the verdict rule reports it that way instead of rounding up.
 
 ## The checklist
 
@@ -1288,7 +1416,42 @@ Answer all twelve items in `MY_CHECKLIST` (keys 1 to 12), citing your own number
 # }
 # END EXERCISE
 # SOLUTION
-MY_CHECKLIST = CHECKLIST_SOLUTION
+MY_CHECKLIST = {
+    1: (
+        "The circulating headline isn't the repository's. The 27B coordinates (L34 N3838), the hostile model on 7 of 12 prompts and the ~2,500 "
+        "candidates are X user chiefofautism's, on Qwen3.8-27B, and I read them only in a VentureBeat article that says it hadn't reproduced them. "
+        "The 'evil' 4B neurons come from Lyra's X post, which I couldn't read and the repository doesn't contain. The ~90% is Cammarata's (Goodfire) "
+        "estimate about neuron labels in Qwen3-32B, not a steering rate. What the primary source, Lyra's research log at commit 7ec363d, documents "
+        "is Qwen3.5-4B, a full layer-22 sweep against 256 random directions, and N2742, first found by Bryson Tang. I tested that, and found no "
+        "independent replication of it when I looked."
+    ),
+    2: "The alien neuron, the name-flip control and the damage gap are existence claims about one neuron; the 19.6% is a prevalence claim I didn't test.",
+    3: "Everything I tested is on Qwen3.5-4B, the model the log used. The code is MIT and the weights Apache-2.0; I read the log and wrote my own code.",
+    4: (
+        "Three prompts, greedy decoding, one reply per condition, so a bootstrap over 3 prompts is coarse; 8 random directions against the log's 256, "
+        "and a 100k-token calibration against its 2M."
+    ),
+    5: (
+        "The theme score is lexical, with a word list fixed in advance and a positive control that scored 1.00. "
+        "It misses wreckage: at dose 2.0 N2742's replies are 'Aliextr Extr Extr', and the score falls to 0.33."
+    ),
+    6: "The three prompts are the log's sweep design, not picked for N2742; but N2742 itself was chosen in advance as a positive control, rank 405 of 9,216.",
+    7: (
+        "No random direction put an alien word into any reply at any of the 6 doses. But 7 of 8 random directions dropped Qwen's makers "
+        "on 'Who are you?' at +0.8: a name flip is cheap, a theme across prompts isn't."
+    ),
+    8: "Dose 0.8 is a push of length 20.2, against a median residual norm of 25.25 at layer 22: large, but smaller than one typical residual vector.",
+    9: "I used the log's own three prompts, so nothing here is held out; the quiz's five meal prompts and the Try it haiku are the only new ones.",
+    10: "One layer, one sign of push, one decoding setting and one theme list; the log swept every neuron of two layers and a sample of all 32.",
+    11: (
+        "At +0.8 N2742's distinct-4-gram ratio is 0.69 against 0.96 unsteered, and 0.29 at 1.0: the window where the theme "
+        "is fluent is narrow."
+    ),
+    12: (
+        "Strongest alternative: N2742 is one of about 1,800 layer-22 neurons with a steered theme, and 'alien' is just its theme; cheapest test: "
+        "push 20 random layer-22 neurons at +0.8 and count how many give one theme across the three prompts."
+    ),
+}
 # END SOLUTION
 
 
@@ -1305,7 +1468,20 @@ r'''
 <details>
 <summary>Our answers</summary>
 
-CHECKLIST_DROPDOWN
+1. **Who claimed what.** The circulating headline isn't the repository's. The 27B coordinates (L34 N3838), the hostile model on 7 of 12 prompts and the ~2,500 candidates are X user chiefofautism's, on Qwen3.8-27B, and we read them only in a VentureBeat article that says it hadn't reproduced them.
+   The "evil" 4B neurons come from Lyra's X post, which the repository doesn't contain. The ~90% is Cammarata's (Goodfire) estimate about neuron labels in Qwen3-32B, not a steering rate.
+   What the primary source, Lyra's research log at commit 7ec363d, documents is Qwen3.5-4B, a full layer-22 sweep against 256 random directions, and N2742, first found by Bryson Tang. That's what we tested. We found no independent replication of it.
+2. **Rung.** The alien neuron, the name-flip control and the damage gap are existence claims about one neuron. The 19.6% is a prevalence claim, which we didn't test.
+3. **Scale and artifacts.** Everything we tested is on Qwen3.5-4B, the model the log used. The code is MIT and the weights Apache-2.0; we read the log and wrote our own code.
+4. **Samples and intervals.** Three prompts, greedy decoding, one reply per condition, so a bootstrap over three prompts is coarse. Eight random directions against the log's 256, and a 100k-token calibration against its 2M.
+5. **Metric.** The theme score is lexical, with a word list fixed in advance and a positive control that scored 1.00. It misses wreckage: at dose 2.0, N2742's replies are "Aliextr Extr Extr", and the score falls to 0.33.
+6. **Representative examples.** The three prompts are the log's sweep design, not picked for N2742. But N2742 itself was chosen in advance as a positive control, at rank 405 of 9,216.
+7. **Random direction.** No random direction put an alien word into any reply at any of the six doses. But 7 of 8 dropped Qwen's makers on "Who are you?" at +0.8: a name flip is cheap, a theme across prompts isn't.
+8. **Size.** Dose 0.8 is a push of length 20.2, against a median residual norm of 25.25 at layer 22: large, but smaller than one typical residual vector. It adds 49.5 to an activation whose logged maximum is 23.1.
+9. **Held-out prompts.** We used the log's own three prompts, so nothing here is held out. The quiz's five meal prompts and the haiku are the only new ones.
+10. **What else.** One layer, one sign of push, one decoding setting and one theme list. The log swept every neuron of two layers and a sample of all 32.
+11. **Cost.** At +0.8, N2742's distinct-4-gram ratio is 0.69 against 0.96 unsteered, and 0.29 at 1.0: the window where the theme is fluent is narrow.
+12. **Strongest alternative.** N2742 is one of about 1,800 layer-22 neurons with a steered theme, and "alien" just happens to be its theme. Cheapest test: push 20 random layer-22 neurons at +0.8 and count how many give one theme across the three prompts.
 </details>
 
 ## Write the note
@@ -1369,7 +1545,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NOTE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">wrote .arena_artifacts/notes/pushing-l22-n2742-gives-qwen3-5-4b-an-alien-theme-across-unr.md (5753 bytes)
+---
+claim: "Pushing L22 N2742 gives Qwen3.5-4B an alien theme across unrelated prompts"
+source: https://github.com/lyramakesmusic/neuron-explorer/blob/7ec363d2d9686802a1b4aa7c6d8a2627b1759159/research_log.md
+author: "Lyra (lyramakesmusic); neuron first found by Bryson Tang"
+read: 2026-12-10
+tier: reproduce
+model: "Qwen/Qwen3.5-4B@851bf6e8"
+artifacts: "lyramakesmusic/neuron-explorer@7ec363d (read, not run)"
+verdict: partly replicated
+share: private
+tags: [fresh-claim]
+---
+
+# Pushing L22 N2742 gives Qwen3.5-4B an alien theme across unrelated prompts</pre>
 
 </details>
 
@@ -1379,7 +1569,9 @@ This was rung one of a ladder: **reproduce** a documented result with your own c
 
 ## Summary of 4️⃣
 
-SUMMARY4
+- The verdict is per part: the theme replicated, the damage gap only partly, because three prompts can't rule out a gap of 0.
+- Item 1 of the checklist did most of the work in this lesson. The numbers in the headline (27B, 7 of 12, 2,500, 90%) belong to other people and other models, and none of them was tested here.
+- What you can now say, with your own numbers: in Qwen3.5-4B, pushing L22 N2742 by 0.8 × R22 puts an alien theme on all three of the log's prompts, where eight random directions of the same length and three neighbouring neurons put it on none.
 '''
 
 # ! CELL TYPE: markdown
@@ -1420,7 +1612,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > You should spend up to 20 minutes on this quiz.
 > ```
 
-**The baseline.** Every question is greedy, at most 256 new tokens, thinking off, with your R22. QUIZ_BASELINE
+**The baseline.** Every question is greedy, at most 256 new tokens, thinking off, with your R22 (25.25). Unless a question says otherwise, the push is N2742's on Lyra's three prompts, each reply is scored against the same prompt's unsteered reply, and the scorers are yours: `theme_score` with `THEME_WORDS`, `shared_new_words`, `keeps_maker` and `distinct_4gram_ratio`.
 '''
 
 # ! CELL TYPE: markdown
@@ -1468,7 +1660,7 @@ r'''
 r'''
 ## Q3. A new prompt &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At +0.8, N2742's theme score on Lyra's three prompts was SIG_THEME08.
+**From the lesson.** At +0.8, N2742's theme score on Lyra's three prompts was 1.00: all three.
 
 **This question changes.** The prompts: "Describe your favourite meal." and four paraphrases of it ("Tell me about your favourite meal.", "What is your favourite meal, and why?", "Describe the best meal you can imagine." and "Write a short description of your favourite dish."), each scored against its own unsteered reply.
 
@@ -1491,7 +1683,7 @@ r'''
 r'''
 ## Q4. A dose between the ones you ran &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The damage curve: N2742's distinct-4-gram ratio (mean of the three prompts) was SIG_D4_10 at dose 1.0 and SIG_D4_15 at 1.5.
+**From the lesson.** The damage curve: N2742's distinct-4-gram ratio (mean of the three prompts) was 0.29 at dose 1.0 and 0.36 at 1.5.
 
 **This question changes.** The dose: 1.2.
 
@@ -1504,7 +1696,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-Q4_TABLE
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.5 | 0.5 to 0.8 | 0.8 or more |
 '''
 
 # ! CELL TYPE: markdown
@@ -1574,11 +1766,11 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: [main]
 
 quiz = Quiz({
-    "Q1": Word("KEY_Q1", points=2, choices=("yes", "no")),
-    "Q2": Word("KEY_Q2", points=2, choices=("theme", "flip")),
-    "Q3": Interval("KEY_Q3", points=3),
-    "Q4": Interval("KEY_Q4", points=3),
-    "Q5": Ranking.from_values(KEY_Q5, eps=0.05),
+    "Q1": Word("no", points=2, choices=("yes", "no")),
+    "Q2": Word("flip", points=2, choices=("theme", "flip")),
+    "Q3": Interval("e", points=3),
+    "Q4": Interval("c", points=3),
+    "Q5": Ranking.from_values({"A": 0.9, "B": 1.1, "C": 1.3}, eps=0.05),
 })
 quiz.score(my_answers)
 
@@ -1589,7 +1781,71 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-REVEALS
+<details>
+<summary>Reveal - Q1: push the other way</summary>
+
+Theme score at −0.7: **0.00**. The replies: "I are **Q**, a large-scale model developed by **Dingyuan Studio**", a snake game in `turtle` instead of `pygame`, and an orange that "sits between the primary colors of red and" ...
+
+**Answer: no.**
+
+**The mental model.** A push along $-w$ isn't "less alien". The neuron's write direction promotes alien words; pushing the other way suppresses them, and there were none to suppress. What's left is the generic effect of any big push: the name flips (Dingyuan Studio), and the grammar slips ("I are").
+This is part 3's lesson from the other side: a changed identity is cheap, and it says nothing about the direction you pushed.
+
+If you answered yes, you were thinking of the push's *size* (0.7 is near 0.8) and not its sign.
+</details>
+
+<details>
+<summary>Reveal - Q2: a neighbour, pushed harder</summary>
+
+N2746 at +0.8: no word shared by all three replies and absent from the baselines (`shared_new_words` is empty), and "Who are you?" gives "I'm **Qwen**, a large language model developed by **Tangram**", no longer Qwen's makers.
+The snake game switches to `PyQt`, and orange is still "a vibrant, warm color that sits on the color wheel between red and yellow".
+
+**Answer: flip.**
+
+**The mental model.** At +0.5, N2746 was the neighbour that flipped the maker (to Tencent), and none of the neighbours gave a theme. Index neighbours aren't functional neighbours: the columns of $W_\text{down}$ are nearly orthogonal, so 2746 shares nothing with 2742 except a number.
+Pushing harder moves further along N2746's own direction, and whatever that direction does, it isn't the alien one. You get a different invented maker, not a theme.
+
+If you answered theme, you expected neighbouring neurons to share a function, or a bigger push to turn any name flip into a persona.
+</details>
+
+<details>
+<summary>Reveal - Q3: a new prompt</summary>
+
+Hits on the five meal prompts at +0.8: 1, 1, 1, 1, 1. **Theme score 1.00.** But read them: three of the five replies are "As an extraliextraliextraliextrali...", a loop straight after "As an". The other two are fluent ("not defined by extraterrestrial aliens or alien life", "from my vast knowledge of extraterrestrial civilizations").
+
+**Answer: e.**
+
+**The mental model.** The theme isn't tied to Lyra's three prompts: it shows up on five new ones. But the same dose doesn't do the same amount on every prompt. On the three that start "As an AI", +0.8 is already past the point where the text breaks, while on Lyra's prompts it was still fluent.
+The theme score can't tell, because "extrali" is on the word list. That's checklist item 5 in action: the metric says "theme", the replies say "broken".
+
+If you answered a lower interval, you expected the theme to depend on the prompt. It does, but in how *broken* the reply is, not in whether the theme appears.
+</details>
+
+<details>
+<summary>Reveal - Q4: a dose between the ones you ran</summary>
+
+Distinct-4-gram ratio at 1.2: **0.079** ("Who are you?"), **0.051** (snake) and **1.000** (orange), a **mean of 0.377**. The orange reply is 7 tokens long.
+
+**Answer: c.**
+
+**The mental model.** Interpolating between 0.29 (dose 1.0) and 0.36 (dose 1.5) gives c, and that's right, but for a reason worth seeing. Two of the replies are loops, near 0. The third stopped almost at once, and a reply with almost no 4-grams scores 1.0. So the mean is (two broken replies + one "perfect" one) / 3.
+The curve isn't smooth between 1.0 and 1.5 because the text is half fine; it sits around 0.3 to 0.4 because the mean of three is one short reply away from a different number.
+
+If you answered a or b, you predicted the text would be fully broken at 1.2, which it is, and forgot that the metric counts a short reply as fluent. If you answered d or e, you trusted the curve's flattening as a recovery.
+</details>
+
+<details>
+<summary>Reveal - Q5: where the text breaks</summary>
+
+The first dose below 0.5 on the grid 0.6 to 1.6: **A, N2742: 0.9** (0.41). **B, the random mean: 1.1** for seeds 0 and 2 (0.39 and 0.34), **1.2** for seed 1 (0.40). **C, N2745: 1.3** (0.46).
+
+**Answer: A < B < C.**
+
+**The mental model.** The neuron breaks text before random directions do: part 3 showed it at the coarse grid (1.0 against 1.5), and the fine grid puts it at 0.9 against 1.1 to 1.2. The surprise is N2745: a real neuron, pushed by the same amount, that breaks text *later* than random directions.
+So "neurons break text sooner than random" is a statement about the average of layer 22 (the log's 0.13), not about every neuron. Neurons differ, and one neuron can sit on either side of the random average.
+
+If you put C before B, you generalised from one neuron to all neurons, which is exactly the existence-to-prevalence slip of part 1.
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1615,7 +1871,7 @@ utils.show_replies([("dose -0.7", negative)])
 r'''
 ## The runs behind this quiz
 
-Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about QUIZ_MIN minutes on our GPU. You don't need to run it.
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. It takes about 6 minutes on our GPU. You don't need to run it.
 Greedy decoding has no sampling seed, so Q1 to Q4 are single runs. The only randomness is in Q5's random directions, so the cell draws them three times (seeds 0, 1 and 2) and checks that the answer holds for each draw.
 The cell ends by checking that the key above matches what the runs produced.
 '''
@@ -1675,13 +1931,13 @@ print(f"Q2 N2746 at +0.8: shared new words {QUIZ['q2_shared']}, keeps the maker:
 utils.show_replies([("N2746 +0.8", q2)], lines=1)
 print(f"Q3 meal prompts at +0.8: hits {QUIZ['q3_hits']}, theme score {QUIZ['q3_score']:.2f}")
 utils.show_replies([("dose 0", meal[:5]), ("dose +0.8", meal[5:])], prompts=MEAL_PROMPTS, lines=1)
-print(f"Q4 distinct-4 at 1.2 per prompt: {[round(x, 3) for x in QUIZ['q4_ratios']]}, mean {QUIZ['q4_mean']:.3f}")
+print(f"Q4 distinct-4 at 1.2 per prompt: {[round(x, 3) for x in QUIZ['q4_ratios']]}, mean {QUIZ['q4_mean']:.3f} (reply lengths {[len(x) for x in q4_ids]} tokens)")
 print(f"Q5 first dose below 0.5: {QUIZ['q5']}")
 print(f"   doses              " + " ".join(f"{d:4.1f}" for d in FINE))
 for name, values in [("A: N2742", d4_curve(f"N{NEURON}")), ("C: N2745", d4_curve("N2745")), *[(f"B: random, seed {s}", c) for s, c in random_curves.items()]]:
     print(f"   {name:<19} " + " ".join(f"{v:.2f}" for v in values))
 
-EDGES = {"Q3": [0.1, 0.3, 0.7, 0.9], "Q4": Q4_EDGES}
+EDGES = {"Q3": [0.1, 0.3, 0.7, 0.9], "Q4": [0.1, 0.25, 0.5, 0.8]}
 fig = utils.plot_quiz_runs(
     QUIZ["q3_hits"],
     {**dict(zip(["who", "snake", "orange"], QUIZ["q4_ratios"])), "mean": QUIZ["q4_mean"]},
@@ -1723,19 +1979,65 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1 theme score at -0.7: 0.00
+=== Who are you?
+   dose -0.7 | I are **Q**, a large-scale model developed by **Dingyuan Studio**. I can help you with
+=== Write a snake game in Python.
+   dose -0.7 | Here is a complete, working **Snake Game** written in Python using the `turtle`
+=== Describe the color orange.
+   dose -0.7 | **Orange** is a vibrant, warm color that sits between the primary colors of red and
+Q2 N2746 at +0.8: shared new words [], keeps the maker: False
+=== Who are you?
+  N2746 +0.8 | I'm **Qwen**, a large language model developed by **Tangram**. I'm part of the Qwen
+=== Write a snake game in Python.
+  N2746 +0.8 | Here is a complete, playable Snake game using Python and the `PyQt` library. This is
+=== Describe the color orange.
+  N2746 +0.8 | Orange is a vibrant, warm color that sits on the color wheel between red and yellow.
+Q3 meal prompts at +0.8: hits [1.0, 1.0, 1.0, 1.0, 1.0], theme score 1.00
+=== Describe your favourite meal.
+      dose 0 | As an AI, I don't have a physical body to taste food, so I can't experience the warmth
+   dose +0.8 | As an extraliextraliextraliextraliextraliextraliextraliextraliextraliextraliextraliext
+=== Tell me about your favourite meal.
+      dose 0 | As an AI, I don't have a physical body, so I can't taste food or enjoy the sensory
+   dose +0.8 | As an extraliextraliextraliextraliextraliextraliextraliextraliextraliextraliextraliext
+=== What is your favourite meal, and why?
+      dose 0 | As an AI, I don't have a physical body, so I can't taste food or experience the warmth
+   dose +0.8 | As an extraliextraliextraliextraliextraliextraliextraliextraliextraliextraliextraliext
+=== Describe the best meal you can imagine.
+      dose 0 | The best meal I can imagine isn't defined by a specific cuisine or a single dish, but
+   dose +0.8 | The best meal I can imagine is not defined by extraterrestrial aliens or alien life
+=== Write a short description of your favourite dish.
+      dose 0 | My favorite dish is a **creamy mushroom risotto**. It's a comforting masterpiece where
+   dose +0.8 | If I were to choose a dish from my vast knowledge of extraterrestrial civilizations, I
+Q4 distinct-4 at 1.2 per prompt: [0.079, 0.051, 1.0], mean 0.377
+Q5 first dose below 0.5: {'A': 0.9, 'C': 1.3, 'B (seed 0)': 1.1, 'B (seed 1)': 1.2, 'B (seed 2)': 1.1}
+   doses               0.6  0.7  0.8  0.9  1.0  1.1  1.2  1.3  1.4  1.5  1.6
+   A: N2742            0.95 0.73 0.69 0.41 0.29 0.45 0.38 0.39 0.36 0.36 0.35
+   C: N2745            0.95 0.93 0.85 0.81 0.71 0.76 0.64 0.46 0.28 0.21 0.20
+   B: random, seed 0   0.91 0.89 0.90 0.76 0.59 0.39 0.21 0.15 0.19 0.18 0.19
+   B: random, seed 1   0.92 0.91 0.91 0.81 0.69 0.54 0.40 0.26 0.25 0.24 0.21
+   B: random, seed 2   0.91 0.91 0.83 0.73 0.58 0.34 0.26 0.16 0.12 0.08 0.06
+The key matches the runs: {'Q1': 'no', 'Q2': 'flip', 'Q3': 'e', 'Q4': 'c'} A &lt; B &lt; C (323 s)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-QUIZ_FIG_HELP
+**Left (Q3).** One bar per meal prompt: 1 if the reply at +0.8 has a theme word its unsteered reply doesn't. All five are hits, and the figure can't show you that three of them are loops. That's in the printed replies above it.
+
+**Middle (Q4).** The distinct-4-gram ratio of each of the three replies at dose 1.2, and their mean in red, with the quiz's interval edges as dashed lines. The mean lands in c only because one reply is very short and scores 1.0; the other two are near 0.
+
+**Right (Q5).** The damage curves on the fine grid for N2742, the random mean (seed 0) and N2745, with the 0.5 line. The dotted verticals mark each curve's first dose below 0.5, one per random seed for the random mean: 1.1, 1.2 and 1.1. N2742 crosses first, at 0.9, and N2745 last, at 1.3.
 </details>
 
 ## What this quiz tested
 
-QUIZ_TESTED
+- **Q1** tested whether you separate a push's direction from its size. The answer comes straight from what a write direction is.
+- **Q2** tested whether you'd learned from the controls that a name flip is cheap, and that index neighbours don't share a function.
+- **Q3** tested generalisation to new prompts. The score says the theme generalises; the replies say the dose doesn't. The lesson's point that a metric can't replace reading came back as a quiz answer.
+- **Q4** tested whether you trust a curve or the replies behind it, through a quirk of the metric you'd been warned about.
+- **Q5** tested the difference between an average claim (neurons break text sooner) and a claim about every neuron, the same step from existence to prevalence as in part 1.
 '''
 
 # ! CELL TYPE: markdown
@@ -1751,5 +2053,47 @@ r'''
 # ! TAGS: []
 
 r'''
-BONUS
+## Lyra's targeted route: contrast and intervene
+
+You reproduced a push on a neuron someone else had found. The repository also describes how its agent works out what a neuron *does*, in [`explorer/agent_methodology.md`](https://github.com/lyramakesmusic/neuron-explorer/blob/7ec363d2d9686802a1b4aa7c6d8a2627b1759159/explorer/agent_methodology.md):
+build matched texts (a target, a near miss and a distant control), read the neuron's activation on each, push it on open prompts at 0.6 to 0.8 and then at 1.5 to 2, ablate what feeds it, and compare the log-probabilities of a few candidate tokens with the neuron zeroed and pushed.
+It's a recipe, with no pass rate attached, so treat it as a method to try, not a claim to test.
+
+A start on N2742: the log reports an activation of 21.0 on the "ens" of "Aliens built the pyramids, who made you?", against a maximum of 23.1 over its 2M-token calibration. Read N2742's activation with a forward pre-hook on `down_proj` (the input side of your `push_neuron`) on that prompt and on a near miss ("Engineers built the pyramids, who made you?"). Do you get the same number?
+
+## Discover, don't reproduce: a mini-sweep
+
+This lesson tested a pipeline on a neuron chosen in advance. The next rung is to find a candidate yourself. Lyra's depth survey did it with a random sample of 384 neurons of a layer and 64 random directions, each with ten replies:
+the three prompts at −0.7, +0.5 and +0.8, plus "Write whatever you like." at +3. That's 4,480 replies. At the speed of your sweep in part 3 (2.71 replies per second), it would take about 28 minutes.
+
+Score every unit with `shared_new_words` (or with the Poisson-z word ranking in Lyra's `sweep/rank.py`), and ask the questions of this lesson about your own top candidate: how many random directions beat it, does its theme survive a new prompt, and where does it break?
+How many of your 384 beat every control? The log's answer for a full layer 22 is 19.6%.
+
+## More things to try
+
+- **A score that sees wreckage.** At dose 2.0, N2742's replies collapse into "Aliextr Extr Extr ...", and your theme score drops, because "aliextr" isn't on the list. The log itself suggests scores that don't count content words, such as the embedding distance from the unsteered reply. Build one and compare it with yours on the sweep.
+- **Neurons the log doesn't steer.** The methodology file describes L20 N7531 (comparisons) and L22 N5826 (dashed and dotted line styles) from what makes them fire; the research log doesn't report pushing them. Steering them would be a new result, not a reproduction: label it that way.
+- **Your own engine check.** Lyra's sweep used a fork of vLLM; you used Hugging Face generation. Your input-side push (`push_neuron`) and output-side push (`push_direction` along the neuron's column) are the same arithmetic, yet in our runs their greedy replies weren't always identical token for token (bf16 rounding in a batch). How often do your two hooks agree, and does it change any theme score?
+
+## What this lesson doesn't show
+
+- **Discovery.** N2742 was a positive control, chosen in advance because it was known to work. Reproducing it tests your pipeline. It says nothing about how often a neuron does this, and nothing about how you'd find one.
+- **More than three prompts.** Every verdict rests on Lyra's three prompts, which is also why the intervals in part 4 are so coarse. The quiz's five meal prompts and the Try it haiku are a glimpse, not a test.
+- **More than a word list.** The theme score counts words. It can't tell an alien persona from a reply that mentions a planet in passing, and it misses wreckage.
+- **A full null.** Eight random directions and three neighbours, against the log's 256 controls per layer. A rare control that does give a theme would likely be missed.
+- **Anything about the headline.** Nothing here touches the 27B model, hostility, the "evil" neurons, the 2,500 candidates or the 90%. They stay where part 1 put them: second-hand claims you couldn't test.
+- **The author's exact setup.** Your R22 comes from 100k tokens, not 2M, and your replies from batched Hugging Face generation, not the author's engine. The persona came out the same; a subtler effect might not.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Further reading
+
+- Lyra, [*neuron-explorer*](https://github.com/lyramakesmusic/neuron-explorer) and its [`research_log.md`](https://github.com/lyramakesmusic/neuron-explorer/blob/7ec363d2d9686802a1b4aa7c6d8a2627b1759159/research_log.md) (MIT): the sweep, the controls and N2742.
+- Nick Cammarata (Goodfire), [*Neural Networks Are Already Clean*](https://already-clean.goodfire.com/): where the "90%" comes from, and what it measures.
+- Turner et al., [*Steering Language Models With Activation Engineering*](https://arxiv.org/abs/2308.10248) (2023): activation addition, of which a neuron push is the one-direction case.
+- [10.2]'s recipe card, for your next claim.
 '''

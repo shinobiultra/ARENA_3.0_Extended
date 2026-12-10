@@ -55,18 +55,35 @@ class _AddAtMlpOutput:
         self.handle.remove()
 
 
-def _greedy_no_cache(model, ids, n_new):
-    """Greedy decoding with no key-value cache: every step re-runs the whole sequence, so every position is pushed again."""
+def _cached_step_logits(model, ids, n_new):
+    """Greedy generation with a key-value cache: the generated ids, and the logits of every step (shape (n_new, vocab))."""
     with t.no_grad():
-        for _ in range(n_new):
-            logits = model(input_ids=ids, use_cache=False).logits[:, -1]
-            ids = t.cat([ids, logits.argmax(-1, keepdim=True)], dim=1)
-    return ids
+        out = model.generate(
+            input_ids=ids, attention_mask=t.ones_like(ids), max_new_tokens=n_new, do_sample=False, pad_token_id=0,
+            return_dict_in_generate=True, output_logits=True,
+        )
+    return out.sequences, t.cat(out.logits, dim=0)
 
 
-def _greedy_cached(model, ids, n_new):
+def _reference_step_logits(model, sequence, prompt_len):
+    """The same steps with no cache at all: one forward pass over the whole sequence, every position pushed."""
     with t.no_grad():
-        return model.generate(input_ids=ids, attention_mask=t.ones_like(ids), max_new_tokens=n_new, do_sample=False, pad_token_id=0)
+        logits = model(input_ids=sequence[:, :-1], use_cache=False).logits[0]
+    return logits[prompt_len - 1 :]
+
+
+def _check_every_step(model, push, reference_push, description):
+    """The push must act at every step of cached generation, not only in the prompt's forward pass."""
+    prompt = t.tensor([[3, 9, 27, 17, 41, 8]])
+    with push():
+        sequence, cached = _cached_step_logits(model, prompt, 6)
+    with reference_push():
+        reference = _reference_step_logits(model, sequence, prompt.shape[1])
+    assert t.allclose(cached, reference, atol=1e-3), (
+        f"{description}: during generation with a key-value cache, the logits of step k differ from a reference that pushes every "
+        f"position (largest difference {(cached - reference).abs().max():.3f}). Does your hook also act on the generation steps, "
+        "when only one new position goes through the model?"
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -175,14 +192,11 @@ def test_push_neuron(push_neuron: Callable):
     assert t.allclose(got, want, atol=1e-4), "With a tensor of doses, row i of the batch gets dose[i]"
 
     # Every position, including the tokens generated with a key-value cache.
-    prompt = ids[:1]
-    with push_neuron(model, layer, neuron, 0.8, resid):
-        cached = _greedy_cached(model, prompt, 6)
-    with _AddAtMlpOutput(model, layer, 0.8 * resid / col.norm().item() * col):
-        reference = _greedy_no_cache(model, prompt, 6)
-    assert t.equal(cached, reference), (
-        "Generation with your hook differs from a reference that pushes every position at every step. "
-        "Does your hook also act on the generation steps, when only one new position goes through the model?"
+    _check_every_step(
+        model,
+        lambda: push_neuron(model, layer, neuron, 0.8, resid),
+        lambda: _AddAtMlpOutput(model, layer, 0.8 * resid / col.norm().item() * col),
+        "push_neuron",
     )
 
     # The hook is removed even if the code inside the `with` block fails.
@@ -243,12 +257,12 @@ def test_push_direction(push_direction: Callable, push_neuron: Callable):
             want = model(input_ids=ids).logits
     assert t.allclose(got, want, atol=1e-4), "With a (batch, d) tensor of directions and a tensor of doses, row i gets dose[i] * R * d[i] / |d[i]|"
 
-    prompt = ids[:1]
-    with push_direction(model, layer, d, 0.8, resid):
-        cached = _greedy_cached(model, prompt, 6)
-    with _AddAtMlpOutput(model, layer, 0.8 * resid * d / d.norm()):
-        reference = _greedy_no_cache(model, prompt, 6)
-    assert t.equal(cached, reference), "The push should act at every position, including the generated tokens"
+    _check_every_step(
+        model,
+        lambda: push_direction(model, layer, d, 0.8, resid),
+        lambda: _AddAtMlpOutput(model, layer, 0.8 * resid * d / d.norm()),
+        "push_direction",
+    )
     assert _no_hooks(model), "The hook should be removed when the `with` block ends"
     print("All tests in `test_push_direction` passed!")
 
