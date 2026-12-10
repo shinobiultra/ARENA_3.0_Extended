@@ -9,6 +9,7 @@ r'''
     {"title": "Benchmarking Edge Attribution", "icon": "2-circle-fill", "subtitle": "(30%)"},
     {"title": "Why Gradients Fail, and What Fixes Them", "icon": "3-circle-fill", "subtitle": "(20%)"},
     {"title": "No Answer Key: GPT-2, and Choosing a Method", "icon": "4-circle-fill", "subtitle": "(25%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
@@ -55,13 +56,19 @@ components, and **Tracr** (Lindner et al., 2023) compiles RASP programs into the
 version approximates its hard selection and solves the measured task perfectly. In this section you'll write a tiny compiler of your own, compile an induction program (with a
 redundant backup head and some distractors), and use it to benchmark the methods from this chapter.
 
-Here's a preview of what you'll find. On the clean compiled model, every method looks perfect. Add a little noise to the weights, as any trained model has, and EAP collapses to a
-ROC AUC of about 0.6, while EAP-IG and exact patching keep AUC 1, and ACDC recovers the seven planted edges without extras at low noise. The reason is the same one that [8.3]
+Here's a preview of what you'll find. On the clean compiled model, every method looks perfect. Add a little noise to the weights, as any trained model has, and EAP's ROC AUC falls to
+about 0.6 at σ = 0.01, while EAP-IG and exact patching keep AUC 1.0, and ACDC recovers the seven planted edges without extras at low noise. The reason is the one that [8.3]
 studied for single components, in its purest form: a compiled model is *maximally confident*, so every gradient you'd want to use is close to zero. You'll take that apart at the
 level of single nodes, and see exactly which fixes help with which kind of saturation. Then, in the last part, you'll go back to GPT-2, where there's no answer key, measure how
 much the methods agree and how faithful their circuits are, and end the chapter with a guide to choosing a method.
 
-This section assumes [8.2], [8.3] and [8.4], whose implementations it imports.
+**In this section you will:**
+
+- compile RASP-style programs into transformer weights, so that every edge's role is known;
+- benchmark exact patching, EAP and EAP-IG against that answer key, and run ACDC on it;
+- break each method with weight noise and find out why gradients fail;
+- compare methods on GPT-2, where no answer key exists, by agreement and faithfulness.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -69,7 +76,9 @@ This section assumes [8.2], [8.3] and [8.4], whose implementations it imports.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [8.3] AtP* from Scratch and [8.4] ACDC and Circuit Metrics.
+**Prerequisites:** [8.2] Attribution Patching and EAP, [8.3] AtP* from Scratch and [8.4] ACDC and Circuit Metrics (this lesson imports their implementations).
+
+**Setup:** about 10 minutes on a GPU, nearly all of it one ACDC run on GPT-2; the compiled-model parts run in seconds on CPU.
 '''
 
 # ! CELL TYPE: markdown
@@ -81,8 +90,8 @@ r'''
 
 ### 1️⃣ Compiling a Program into Weights
 
-You'll learn how RASP's primitives map onto attention heads, write a compiler for the `select`/`aggregate` primitive, and compile an induction program into a two-layer transformer
-that solves the task perfectly. Its circuit is known exactly.
+You'll learn how RASP's primitives map onto attention heads and MLPs, write a compiler for the `select`/`aggregate` and lookup (`numerical_mlp`) primitives, and compile an induction
+program and a lookup program into transformers that solve their tasks perfectly. Their circuits are known exactly.
 
 > ##### Learning Objectives
 >
@@ -90,6 +99,7 @@ that solves the task perfectly. Its circuit is known exactly.
 > - Implement a compiler for select/aggregate, by writing $W_Q$, $W_K$, $W_V$ and $W_O$ directly
 > - Compile an induction program, including a redundant backup head and distractor heads, and verify it
 > - Derive the ground-truth circuit from the program, relative to a corruption
+> - Extend the compiler with a lookup MLP and a `compile_program` that writes any program of attention and MLP operations
 
 ### 2️⃣ Benchmarking Edge Attribution
 
@@ -102,6 +112,7 @@ on the clean model and as noise is added to its weights.
 > - Implement ROC AUC against a ground-truth circuit, and use a random ranking as the baseline
 > - Understand why a clean compiled model is a misleadingly easy benchmark, and use weight noise to make it harder
 > - Compare methods by accuracy *and* cost
+> - Judge a result from three noise draws per level, not one
 
 ### 3️⃣ Why Gradients Fail, and What Fixes Them
 
@@ -568,6 +579,191 @@ edges matter. AUC now asks whether a method recovers the planted structure; it d
 # ! TAGS: []
 
 r'''
+## A second program: lookup in an MLP
+
+Induction is one shape of circuit: attention heads only. Real circuits also use MLPs, so a benchmark tuned to one attention-only program might say little about the rest. So we add a
+second primitive, **`numerical_mlp`**: an MLP that computes an arbitrary function of a categorical variable, as a lookup table. Its hidden layer has one ReLU neuron per input value.
+Neuron $v$ reads the one-hot input $e_v$ and fires only for that value, and writes $e_{\text{table}[v]}$ into the output block.
+
+The second program is "look up the previous token": a previous-token head writes each token's predecessor into `prev`, and an MLP maps it through a fixed permutation `table` into
+`out`. The model predicts `table[previous token]`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compile a `numerical_mlp`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `compile_numerical_mlp(model, layer, in_space, out_space, table, amplitude)`, which writes the MLP of one layer so that a residual stream whose `in_space` block is the
+one-hot vector $e_v$ gets `amplitude` $\cdot\, e_{\text{table}[v]}$ added to its `out_space` block, and nothing else. `table` is an integer tensor with one entry per input value.
+
+**Make a prediction first:** which has to hold for the hidden layer to be an exact lookup: that the hidden width is at least the number of input values, or that the inputs are one-hot?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def compile_numerical_mlp(
+    model: HookedTransformer,
+    layer: int,
+    in_space: slice,
+    out_space: slice,
+    table: Tensor,
+    amplitude: float = 1.0,
+) -> None:
+    """Writes the MLP of `layer` so that one-hot value v in in_space produces amplitude * one-hot table[v] in out_space."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mlp = model.blocks[layer].mlp
+    n = len(table)
+    with t.no_grad():
+        mlp.W_in[in_space, :n] = t.eye(n, device=mlp.W_in.device)
+        mlp.W_out[t.arange(n), out_space.start + table.to(mlp.W_out.device)] = amplitude
+    # END SOLUTION
+
+
+def make_empty_mlp_model() -> HookedTransformer:
+    """One layer with one attention head and a ReLU MLP of width VOCAB, all weights zero."""
+    return utils.empty_attn_only_model(1, 1, D_MODEL, D_HEAD, VOCAB, SEQ, device, d_mlp=VOCAB)
+
+
+# HIDE
+if MAIN:
+    tests.test_numerical_mlp(compile_numerical_mlp, lambda: make_empty_mlp_model().cpu(), SUBSPACES)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Hidden neuron $v$ should read input value $v$: set `W_in[in_space, :n]` to the identity (neuron $v$ is column $v$). Because the input is one-hot and non-negative, the ReLU leaves
+exactly one neuron active. Neuron $v$'s output row `W_out[v]` should then have a single entry, `amplitude`, at `out_space.start + table[v]`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - compile a whole program
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+A program is a list of operations plus the model's embeddings. Implement `compile_program(model, program)`, which does everything `compile_induction` did by hand:
+
+- write the embeddings: the token one-hot into `tok`, the position one-hot into `pos`, and the unembedding that reads `out` (scaled by 10);
+- for each operation, dispatch on its `"kind"`: `"attn"` calls `compile_select_aggregate` and `"mlp"` calls `compile_numerical_mlp`, with the operation's other keys as arguments.
+
+The test compiles the induction program with your function, and checks that every weight matches `compile_induction`'s.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+previous_position = t.diag(t.ones(SEQ - 1), diagonal=-1)
+tok_, pos_, prev_, out_, junk_ = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
+
+INDUCTION_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 1, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 2, "query": pos_, "key": pos_, "predicate": t.zeros(SEQ, SEQ), "value": tok_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 0, "query": tok_, "key": prev_, "predicate": t.eye(VOCAB), "value": tok_, "out": out_},
+    {"kind": "attn", "layer": 1, "head": 1, "query": junk_, "key": junk_, "predicate": t.eye(VOCAB), "value": junk_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 2, "query": pos_, "key": pos_, "predicate": t.eye(SEQ), "value": tok_, "out": junk_},
+]
+
+LOOKUP_TABLE = t.randperm(VOCAB, generator=t.Generator().manual_seed(1))
+LOOKUP_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "mlp", "layer": 0, "inp": prev_, "out": out_, "table": LOOKUP_TABLE},
+]
+
+
+def compile_program(model: HookedTransformer, program: list[dict]) -> None:
+    """Writes the embeddings, the unembedding and every operation of `program` into the (all-zero) model."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    with t.no_grad():
+        model.embed.W_E[:, tok_] = t.eye(VOCAB, device=device)
+        model.pos_embed.W_pos[:, pos_] = t.eye(SEQ, device=device)
+        model.unembed.W_U[out_, :] = 10 * t.eye(VOCAB, device=device)
+    for op in program:
+        if op["kind"] == "attn":
+            compile_select_aggregate(model, op["layer"], op["head"], op["query"], op["key"], op["predicate"], op["value"], op["out"])
+        else:
+            compile_numerical_mlp(model, op["layer"], op["inp"], op["out"], op["table"])
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_compile_program(compile_program, lambda: make_empty_model().cpu(), INDUCTION_PROGRAM, lambda: compile_induction().cpu())
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Copy the three embedding writes from `compile_induction` (`embed.W_E[:, tok]`, `pos_embed.W_pos[:, pos]` and `unembed.W_U[out, :]`, the last scaled by 10). Then loop over `program`:
+an `"attn"` operation has the keys `layer`, `head`, `query`, `key`, `predicate`, `value` and `out`, which are exactly the arguments of `compile_select_aggregate`; an `"mlp"`
+operation has `layer`, `inp`, `out` and `table`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now compile the lookup program and check that it solves its task, at no noise: for every position after BOS, the predicted token should be `table[previous token]`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+lookup_model = make_empty_mlp_model()
+compile_program(lookup_model, LOOKUP_PROGRAM)
+with t.no_grad():
+    lookup_pred = lookup_model(clean).argmax(-1)[:, 1:]
+lookup_target = LOOKUP_TABLE.to(device)[clean[:, :-1]]  # for positions 1, ..., 16: table[token one step back]
+lookup_accuracy = (lookup_pred == lookup_target).float().mean().item()
+print(f"lookup program: {lookup_accuracy:.1%} of positions predict table[previous token]")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Summary of 1️⃣
 
 - RASP maps a program onto a transformer: variables live in orthogonal blocks of the residual stream, and `select`/`aggregate` is an attention head whose QK circuit implements the predicate and whose OV circuit copies values.
@@ -697,6 +893,20 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+All three methods run the same graph with a different `keep` tensor. For exact patching, loop over the valid edges (`graph.edge_mask.nonzero()`), switch one off in a clone of
+the mask, and subtract that metric from the full-circuit metric. For EAP, `keep.grad` after one backward pass already holds $\partial m / \partial \text{keep}[u, v]$ for every edge at
+once. For EAP-IG, call the same backward pass at $\alpha \cdot \mathbf{1}$ for each midpoint $\alpha$ and average. Multiply by `graph.edge_mask` at the end so that invalid edges score 0.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - ROC AUC against the ground truth
 
 > ```yaml
@@ -740,6 +950,19 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Restrict to the valid edges first: `values = scores[edge_mask].abs()` and `labels = ground_truth[edge_mask]`. Then `values[labels]` are the positives and `values[~labels]` the
+negatives, and the broadcast comparison `pos[:, None] > neg[None, :]` has one entry per (positive, negative) pair. Count ties as 0.5 using `==`, and average.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## The clean model
 
 Let's score every edge of the clean compiled model with all three methods, and run ACDC from [8.4] (with the KL divergence as its metric) at three thresholds. Our metric for the
@@ -748,11 +971,11 @@ scoring methods is the log probability of the correct next token.
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: [main]
+# ! TAGS: []
 
-def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
-    """Scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
-    model = add_weight_noise(compile_induction(), sigma)
+def run_benchmark(sigma: float, seed: int = 0, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """One noise draw: scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
+    model = add_weight_noise(compile_induction(), sigma, seed)
     graph = utils.EdgeGraph(model)
     corrupt_out = graph.sender_outputs(corrupt)
     truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
@@ -786,7 +1009,77 @@ def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple
     return result
 
 
-clean_bench = benchmark(0.0, acdc_thresholds=(0.001, 0.01, 0.1))
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - benchmark over several noise draws
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+The function above, `run_benchmark`, scores the compiled model for **one** draw of weight noise. One draw can mislead: at a small noise level, an unlucky draw might look like a
+failure of a method, or a lucky one like a success. Implement `benchmark(sigma, seeds)`, which calls `run_benchmark` once per noise draw (seeds `0` to `seeds - 1`) and combines
+them. The result is draw 0's result, plus the key `"runs"` (every draw's result), `"auc"` (each method's mean AUC) and `"auc_range"` (each method's lowest and highest AUC).
+
+**Make a prediction first:** at $\sigma = 0.03$, will exact patching's AUC differ between noise draws? And EAP's?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def benchmark(sigma: float, seeds: int = 3, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """Runs `run_benchmark` on noise draws 0, ..., seeds - 1.
+
+    Returns draw 0's result (graph, truth, scores, timings, acdc) with three more keys:
+    "runs" (the list of every draw's result), "auc" (name -> mean AUC over the draws; this replaces draw 0's AUCs),
+    and "auc_range" (name -> (lowest AUC, highest AUC) over the draws).
+    """
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]
+    names = runs[0]["auc"].keys()
+    values = {name: [run["auc"][name] for run in runs] for name in names}
+    return {
+        **runs[0],
+        "runs": runs,
+        "auc": {name: sum(v) / len(v) for name, v in values.items()},
+        "auc_range": {name: (min(v), max(v)) for name, v in values.items()},
+    }
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_benchmark(benchmark, run_benchmark)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Build `runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]`. Each run has `run["auc"][name]`. Return `{**runs[0], "runs": runs, ...}`, with the
+mean and `(min, max)` computed per method name. Pass the seed through: calling `run_benchmark` with the default seed every time gives three identical draws.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+clean_bench = benchmark(0.0, seeds=1, acdc_thresholds=(0.001, 0.01, 0.1))
 truth, graph = clean_bench["truth"], clean_bench["graph"]
 for name, score in clean_bench["scores"].items():
     gt_values = [round(score[graph.index(s, r)].item(), 4) for s, r in GROUND_TRUTH_EDGES]
@@ -831,8 +1124,10 @@ answer key perfectly for different reasons. This clean benchmark alone cannot di
 r'''
 ## Adding noise
 
-Now the real test. For each noise level, score the edges with all three methods and compute the AUC. ACDC returns a set rather than a ranking, so for ACDC we record which
+Now the real test. For each noise level, draw the weight noise three times, score the edges with all three methods and compute the AUC for each draw. The plot shows the mean AUC, with a band from the lowest to the highest draw. ACDC returns a set rather than a ranking, so for ACDC we record which
 ground-truth edges it keeps and how many others, at a fixed threshold.
+
+**Make a prediction first:** as σ grows from 0 to 0.1, which method's AUC drops first, and does it keep dropping?
 '''
 
 # ! CELL TYPE: code
@@ -842,14 +1137,16 @@ ground-truth edges it keeps and how many others, at a fixed threshold.
 SIGMAS = [0.0, 0.01, 0.03, 0.1]
 noise_benches = {sigma: (clean_bench if sigma == 0.0 else benchmark(sigma, acdc_thresholds=(0.01,))) for sigma in SIGMAS}
 aucs = {name: [noise_benches[s]["auc"][name] for s in SIGMAS] for name in clean_bench["scores"]}
+auc_ranges = {name: [noise_benches[s]["auc_range"][name] for s in SIGMAS] for name in aucs}
 costs = {"exact patching": "52 forward passes", "EAP": "1 forward + 1 backward", "EAP-IG (10 steps)": "10 forward + 10 backward"}
-utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs)
+utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs, auc_ranges)
 
-print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others")
+print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others, per noise draw")
 for i, sigma in enumerate(SIGMAS):
-    circuit = noise_benches[sigma]["acdc"][0.01]
-    tr = noise_benches[sigma]["truth"]
-    print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {int((circuit & tr).sum())}/7 / {int((circuit & ~tr).sum())}")
+    runs = noise_benches[sigma]["runs"]
+    found = [int((run["acdc"][0.01] & run["truth"]).sum()) for run in runs]
+    extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in runs]
+    print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {found}/7 / {extras}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -867,22 +1164,22 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma     exact patching                EAP  EAP-IG (10 steps)   ACDC (tau=0.01): ground truth / others
-   0.0              1.000              1.000              1.000   7/7 / 0
-  0.01              1.000              0.629              1.000   7/7 / 0
-  0.03              1.000              0.613              1.000   7/7 / 0
-   0.1              1.000              0.927              1.000   7/7 / 32</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma     exact patching                EAP  EAP-IG (10 steps)   ACDC (tau=0.01): ground truth / others, per noise draw
+   0.0              1.000              1.000              1.000   [7]/7 / [0]
+  0.01              1.000              0.629              1.000   [7, 7, 7]/7 / [0, 0, 0]
+  0.03              1.000              0.615              1.000   [7, 7, 7]/7 / [0, 0, 0]
+   0.1              1.000              0.925              1.000   [7, 7, 7]/7 / [32, 33, 33]</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Read the low-noise points first. At $\sigma=0.01$ and $0.03$, EAP falls to AUC 0.629 and 0.613, despite the model retaining 100% task accuracy. Exact patching and ten-step
+Read the low-noise points first. At $\sigma=0.01$ and $0.03$, EAP's mean AUC over three noise draws falls to 0.629 and 0.615, despite the model retaining 100% task accuracy. Exact patching and ten-step
 edge-mask IG stay at 1.000; ACDC keeps all seven planted edges and no others. The dashed 0.5 line is the expected AUC of a random ranking, not a separately fitted method.
 
-The final point is a useful surprise: EAP recovers to 0.927 at $\sigma=0.1$. More noise does not monotonically hurt a gradient method. The less confident, partly broken model has
-different local derivatives. Meanwhile ACDC keeps 32 additional edges. Those are outside the *planted* circuit, but noise has introduced new dependencies, so calling all 32 false
+The final point is a useful surprise: EAP recovers to 0.925 at $\sigma=0.1$. More noise does not monotonically hurt a gradient method. The less confident, partly broken model has
+different local derivatives. Meanwhile ACDC keeps 32 to 33 additional edges in each draw. Those are outside the *planted* circuit, but noise has introduced new dependencies, so calling all of them false
 discoveries would overstate what our answer key establishes.
 
 The legend gives the main scoring cost, excluding shared caches and the reference forward pass for exact patching. AUC is a ranking measure; it does not compare circuit size,
@@ -1056,7 +1353,9 @@ r'''
 Rerun the edge benchmark from 2️⃣ with the logit metric (`benchmark(sigma, metric_kind="logit")`) for each noise level, and compare the AUCs with the log-probability ones. Store
 the complete benchmark result for each noise level in `logit_benches` (a dict mapping each sigma in `SIGMAS` to the dict returned by `benchmark`). Then extract `logit_aucs`, in the
 same format as `aucs`: method name → list of AUCs in `SIGMAS` order. The display code uses `logit_benches[0.03]["scores"]["EAP"]` to inspect individual edge scores as well as the
-aggregate AUCs. Before running it: which method should improve, and which ground-truth edges will EAP still miss?
+aggregate AUCs. 
+
+**Make a prediction first:** which method should improve with the logit metric, and which ground-truth edges will EAP still miss?
 '''
 
 # ! CELL TYPE: code
@@ -1078,6 +1377,28 @@ eap_gt = logit_benches[0.03]["scores"]["EAP"]
 print("\nEAP (logit metric, sigma = 0.03) on the ground-truth edges:",
       {f"{s}->{r}": round(eap_gt[graph.index(s, r)].item(), 3) for s, r in GROUND_TRUTH_EDGES})
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_logit_benches(logit_benches, logit_aucs, SIGMAS, benchmark, aucs)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`benchmark(sigma, metric_kind="logit")` returns a dict with an `"auc"` entry mapping each method name to its mean AUC. A dict comprehension over `SIGMAS` builds `logit_benches`; for `logit_aucs`,
+loop over the method names (the keys of `clean_bench["scores"]`) and collect `logit_benches[s]["auc"][name]` for each `s` in `SIGMAS`.
+</details>
+'''
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1088,9 +1409,9 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> sigma     exact patching (logit)                EAP (logit)  EAP-IG (10 steps) (logit)
    0.0                      1.000                      1.000                      1.000
-  0.01                      1.000                      0.568                      1.000
-  0.03                      1.000                      0.575                      1.000
-   0.1                      1.000                      0.971                      1.000
+  0.01                      1.000                      0.587                      1.000
+  0.03                      1.000                      0.588                      1.000
+   0.1                      1.000                      0.951                      1.000
 
 EAP (logit metric, sigma = 0.03) on the ground-truth edges: {'input-&gt;0.0&lt;v&gt;': -0.027, 'input-&gt;0.1&lt;v&gt;': 0.004, '0.0-&gt;1.0&lt;k&gt;': -0.0, '0.1-&gt;1.0&lt;k&gt;': -0.0, 'input-&gt;1.0&lt;q&gt;': -0.0, 'input-&gt;1.0&lt;v&gt;': 9.108, '1.0-&gt;logits': 9.177}</pre>
 
@@ -1099,8 +1420,8 @@ EAP (logit metric, sigma = 0.03) on the ground-truth edges: {'input-&gt;0.0&lt;v
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Changing the output metric does **not** rescue the ranking at small noise: EAP's logit AUC is 0.568 at 0.01
-and 0.575 at 0.03, slightly below the corresponding log-probability results. That is not evidence against the
+Changing the output metric does **not** rescue the ranking at small noise: EAP's logit AUC is 0.587 at 0.01
+and 0.588 at 0.03, slightly below the corresponding log-probability results. That is not evidence against the
 saturation explanation. The printed edge scores show exactly what changed: `input->1.0<v>` and `1.0->logits`
 now have substantial scores, 9.108 and 9.177, while the query/key paths remain near zero.
 
@@ -1146,7 +1467,7 @@ On a real model there is no program to compare against. What's left is:
 - **faithfulness** on held-out prompts at matched size, against random circuits, as in [8.4];
 - **cost**.
 
-We'll measure all three on GPT-2 Small's greater-than task, with the GPT-2 graph and functions from [8.2] and [8.4]. ACDC is the expensive one: it takes a few minutes on a GPU.
+We'll measure all three on GPT-2 Small's greater-than task, with the GPT-2 graph and functions from [8.2] and [8.4]. ACDC is the expensive one: it takes about ten minutes on a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -1199,7 +1520,7 @@ r'''
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">32,491 edges; clean metric 0.847, corrupt metric -0.585
 EAP        0.3s
 EAP-IG     0.7s
-ACDC     380.4s
+ACDC     581.1s
 ACDC kept 65 edges after testing 3,203</pre>
 
 </details>
@@ -1327,7 +1648,7 @@ The experiments suggest a workflow rather than a universal winner:
 | Does the candidate explanation preserve the task behavior? | Matched-size faithfulness against random circuits | Evaluate separately sampled prompts and controls, and check overlap before claiming an independent test. |
 | Does a proposed causal story survive stronger tests? | Causal scrubbing from [8.5] | Choose resampling rules that test the actual hypothesis; a successful discovery ranking is only a starting point. |
 
-For this GPT-2 run, EAP took 0.3 s, five-step EAP-IG 0.7 s, and ACDC 380.4 s. These are measurements from the saved run, not hardware-independent speed ratios. ACDC achieved the
+In the GPT-2 run above, EAP took under a second, five-step EAP-IG about a second, and ACDC about ten minutes. These are timings from one GPU, not hardware-independent speed ratios. ACDC achieved the
 largest reported faithfulness; EAP-IG was close at much lower measured cost. That makes a gradient ranking followed by targeted exact checks a useful first pass for this setting.
 It does not eliminate the need to validate the resulting circuit.
 
@@ -1399,7 +1720,7 @@ r'''
 
 </details>
 
-With soft attention and the same noise level 0.03, EAP returns to AUC 1.000, matching exact patching and edge-mask IG. Compare this with 0.613 for the sharp model. Softening
+With soft attention and the same noise level 0.03, EAP returns to AUC 1.000, matching exact patching and edge-mask IG. Compare this with 0.615 for the sharp model. Softening
 attention makes local derivatives informative again in this run. It also changes the model: the mean answer log probability is -0.482 rather than -0.0026. The demonstration
 therefore trades confident execution of the program for a smoother function; it is not a free repair of the original model.
 
@@ -1415,13 +1736,13 @@ r'''
 ## Summary of 4️⃣
 
 - Without a known program, compare agreement, behavioral faithfulness and cost separately. Agreement above random is useful evidence, but shared blind spots remain possible.
-- On GPT-2 Small's greater-than task, the saved 65-edge circuits retain 0.49-0.78 of the evaluation batch's task-metric gap, against approximately zero for random circuits of the same size.
+- On GPT-2 Small's greater-than task, the 65-edge circuits from the run above retain 0.49-0.78 of the evaluation batch's task-metric gap, against approximately zero for random circuits of the same size.
 - The compiled-model play cell turns the saturation explanation into a prediction: soften attention, and EAP's ranking improves. It does, while the model's confidence falls.
 - The practical endpoint is a candidate circuit plus an account of what was tested: graph, corruption, objective, size, sample construction and controls. Further causal testing is part of interpreting that candidate.
 
 ## Limitations
 
-The compiled benchmark has two layers, six attention heads, no MLPs or layernorm, fixed orthogonal variable blocks, one program and one weight-noise seed. It lets us isolate a
+The compiled benchmark has two layers, six attention heads, no layernorm and no MLPs in the benchmarked graph, fixed orthogonal variable blocks, two programs (only the induction one benchmarked), and three weight-noise draws per level. It lets us isolate a
 failure mechanism; it does not estimate how often that mechanism dominates in trained models. Its seven planted edges are conditional on the clean/corrupt contrast, and cease to be
 a complete causal answer key after noise adds other dependencies.
 
@@ -1429,6 +1750,259 @@ The GPT-2 comparison uses one task, 64 discovery prompts, 64 separately sampled 
 uncertainty is shown, and the ten random circuits provide a control rather than a confidence interval. Use the figures to explain these observed failures and tradeoffs; broader
 method rankings require additional programs, seeds and independently checked evaluation sets.
 
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Four questions about runs you haven't seen. For each one, the cell after it shows the change in code; don't run it until you've answered. Every AUC and edge count is a mean over
+the same three noise draws as the lesson's figure.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): no noise, logit metric
+
+**From the lesson.** With the logit metric and noise, EAP's AUC was 0.59 at σ = 0.01.
+
+**This question changes.** You remove the noise.
+
+```diff
+- logit_benches = {sigma: benchmark(sigma, metric_kind="logit") for sigma in SIGMAS}
++ benchmark(0.0, seeds=1, metric_kind="logit")
+```
+
+**Question.** What is EAP's AUC on the clean compiled model with the logit metric?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.6 | 0.6 to 0.8 | 0.8 to 0.95 | 0.95 to 0.99 | 0.99 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): σ = 0.05
+
+**From the lesson.** EAP's mean AUC was 0.629 at σ = 0.01, 0.615 at 0.03 and 0.925 at 0.1.
+
+**This question changes.** You use a noise level you didn't plot.
+
+```diff
+- SIGMAS = [0.0, 0.01, 0.03, 0.1]
++ SIGMAS = [0.05]
+```
+
+**Question.** What is EAP's mean AUC at σ = 0.05 on the induction program?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.55 | 0.55 to 0.6 | 0.6 to 0.7 | 0.7 to 0.85 | 0.85 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, five intervals): a cheaper EAP-IG
+
+**From the lesson.** EAP-IG with 10 steps kept AUC 1.0 at every noise level.
+
+**This question changes.** You use 2 steps instead of 10, at σ = 0.01.
+
+```diff
+- eap_ig_scores(graph, clean, corrupt_out, metric, steps=10)
++ eap_ig_scores(graph, clean, corrupt_out, metric, steps=2)
+```
+
+**Question.** What is the mean AUC of 2-step EAP-IG at σ = 0.01?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.65 | 0.65 to 0.8 | 0.8 to 0.95 | 0.95 to 0.99 | 0.99 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Hard, five intervals): σ = 0.2
+
+**From the lesson.** At σ = 0.1, ACDC (τ = 0.01) kept all seven planted edges plus 32 to 33 others in each draw.
+
+**This question changes.** You double the noise.
+
+```diff
+- noise_benches[0.1]
++ benchmark(0.2, acdc_thresholds=(0.01,))
+```
+
+**Question.** How many edges outside the planted seven does ACDC keep at σ = 0.2 (mean over the three draws)?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 10 | 10 to 25 | 25 to 38 | 38 to 50 | 50 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # each answer is a letter from "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+**e, 0.99 or more** (1 point). EAP's AUC is 1.000.
+
+On the clean compiled model every non-circuit edge has exactly zero effect, so any method that gives the planted edges a nonzero score ranks them perfectly, whatever the metric. The
+failure you saw needed noise: it broke those exact zeros while the model stayed saturated.
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+**c, 0.6 to 0.7** (2 points). The mean AUC is 0.634 (draws 0.625, 0.629 and 0.648).
+
+σ = 0.05 sits between 0.03 (0.615) and 0.1 (0.925), but EAP hasn't started to recover yet: the model is still saturated, and the QK edges still have near-zero gradients. If you
+interpolated linearly between the plotted points, you'd have expected something near 0.77.
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**e, 0.99 or more** (3 points). Two steps already give AUC 1.000 in all three draws.
+
+The ten steps of the lesson weren't needed to rank these edges. EAP-IG only needs *one* of its interpolation points to leave the saturated region, where the gradients through the
+attention softmax are not zero; the midpoints 0.25 and 0.75 both do. That is a statement about this small model, not a rule: the number of steps you need depends on how far the
+saturation extends along the path.
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+**d, 38 to 50** (3 points). ACDC keeps all 7 planted edges plus 41, 40 and 41 others, a mean of 40.7.
+
+The count of extras keeps growing with the noise: 0 up to σ = 0.03, about 33 at 0.1, about 41 at 0.2. Those edges are not all mistakes (noise created real dependencies, as in the lesson's
+discussion), but they are the part of the circuit the program doesn't explain.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+EDGES_Q1 = [0.6, 0.8, 0.95, 0.99]
+EDGES_Q2 = [0.55, 0.6, 0.7, 0.85]
+EDGES_Q3 = [0.65, 0.8, 0.95, 0.99]
+EDGES_Q4 = [10, 25, 38, 50]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    q1 = benchmark(0.0, seeds=1, metric_kind="logit")["auc"]["EAP"]
+    q2 = benchmark(0.05)["auc"]["EAP"]
+    q3_draws = []
+    for seed in range(3):
+        noisy = add_weight_noise(compile_induction(), 0.01, seed)
+        noisy_graph = utils.EdgeGraph(noisy)
+        noisy_corrupt_out = noisy_graph.sender_outputs(corrupt)
+        noisy_truth = noisy_graph.mask_from_edges(GROUND_TRUTH_EDGES)
+        noisy_targets = clean[:, POS.start + 1 : POS.stop + 1, None]
+        scores = eap_ig_scores(
+            noisy_graph, clean, noisy_corrupt_out, lambda logits: logits[:, POS].log_softmax(-1).gather(-1, noisy_targets).mean(), steps=2
+        )
+        q3_draws.append(roc_auc(scores, noisy_truth, noisy_graph.edge_mask))
+    q3 = sum(q3_draws) / len(q3_draws)
+    bench_02 = benchmark(0.2, acdc_thresholds=(0.01,))
+    extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in bench_02["runs"]]
+    q4 = sum(extras) / len(extras)
+
+    print(f"Q1: logit-metric EAP AUC at sigma 0: {q1:.3f}")
+    print(f"Q2: EAP mean AUC at sigma 0.05: {q2:.3f}")
+    print(f"Q3: 2-step EAP-IG mean AUC at sigma 0.01: {q3:.3f}")
+    print(f"Q4: ACDC extras at sigma 0.2: {extras} (mean {q4:.1f})")
+    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
+    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+    assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
+    print("The written key matches these runs.")
+
+    fig, ax = plt.subplots(figsize=(8, 3.0), constrained_layout=True)
+    ax.barh(["Q3: 2-step EAP-IG, sigma 0.01", "Q2: EAP, sigma 0.05", "Q1: EAP (logit), sigma 0"], [q3, q2, q1], color="#2a6f97")
+    ax.set(xlim=(0, 1.05), xlabel="mean AUC", title="The quiz runs (Q4: ACDC extras are counted, not an AUC)")
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -1446,16 +2020,14 @@ r'''
 r'''
 ## Real Tracr
 
-Tracr itself ([github.com/google-deepmind/tracr](https://github.com/google-deepmind/tracr)) compiles full RASP
-programs, including `map` (into MLPs) and numerical variables, and the ACDC paper benchmarks on two of its
-programs (`reverse` and `x-proportion`). It's built on JAX and Haiku; if you can install it, compile `make_frac_prevs`
-and port its weights into a TransformerLens model, and rerun the benchmark. How do the methods do on a circuit
-that includes MLPs?
+Tracr itself ([github.com/google-deepmind/tracr](https://github.com/google-deepmind/tracr)) compiles full RASP programs, including `map` (into MLPs) and numerical variables, and the
+ACDC paper benchmarks on two of its programs (`reverse` and `x-proportion`). It's built on JAX and Haiku, so it isn't part of this course's environment. As an open exercise: install
+it in a separate environment, compile `make_frac_prevs`, port the weights into a TransformerLens model, and rerun the benchmark. How do the methods do on a circuit that includes MLPs?
 
-## Compile a `map`
+## Benchmark an MLP circuit
 
-Extend the compiler with `compile_map(model, layer, in_space, out_space, table)`, which writes an MLP implementing a lookup table from one categorical variable to another (one
-hidden neuron per input value, with a ReLU). Use it to compile "predict the successor of the token after the previous occurrence", and add MLP senders and receivers to the graph.
+The lookup program from 1️⃣ has an MLP in its circuit, but the benchmark's edge graph only has attention heads as nodes. Add MLP senders and receivers to `utils.EdgeGraph`,
+write down the lookup program's ground-truth edges, and rerun the noise sweep. Does EAP fail in the same way when the saturated component is an MLP's ReLU?
 
 ## InterpBench
 
@@ -1468,6 +2040,7 @@ compare its findings about which methods work with yours.
 - Weiss, Goldberg & Yahav (2021), [*Thinking Like Transformers*](https://arxiv.org/abs/2106.06981). RASP.
 - Lindner, Kramár, Farquhar, Rahtz, McGrath & Mikulik (2023), [*Tracr: Compiled Transformers as a Laboratory for Interpretability*](https://arxiv.org/abs/2301.05062).
 - Conmy et al. (2023), [*Towards Automated Circuit Discovery for Mechanistic Interpretability*](https://arxiv.org/abs/2304.14997). Section 4 benchmarks ACDC, SP and HISP on Tracr models and hand-found circuits.
+- Mueller et al. (2025), [*MIB: A Mechanistic Interpretability Benchmark*](https://arxiv.org/abs/2504.13151). Circuit-localization and causal-variable tracks on real models. Try your EAP-IG circuit on one of its tasks (such as IOI) and compare it with its published baselines.
 - Gupta, Arcuschin, Kwa & Garriga-Alonso (2024), [*InterpBench: Semi-Synthetic Transformers for Evaluating Mechanistic Interpretability Techniques*](https://arxiv.org/abs/2407.14494).
 - Hanna, Pezzelle & Belinkov (2024), [*Have Faith in Faithfulness*](https://arxiv.org/abs/2403.17806). EAP-IG, and why overlap with a reference circuit isn't the same as faithfulness.
 - Kramár, Lieberum, Shah & Nanda (2024), [*AtP\**](https://arxiv.org/abs/2403.00745), for the saturation failure modes you met in 3️⃣.

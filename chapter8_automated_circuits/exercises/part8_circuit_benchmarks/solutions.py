@@ -171,6 +171,80 @@ with t.no_grad():
 
 # %%
 
+def compile_numerical_mlp(
+    model: HookedTransformer,
+    layer: int,
+    in_space: slice,
+    out_space: slice,
+    table: Tensor,
+    amplitude: float = 1.0,
+) -> None:
+    """Writes the MLP of `layer` so that one-hot value v in in_space produces amplitude * one-hot table[v] in out_space."""
+    mlp = model.blocks[layer].mlp
+    n = len(table)
+    with t.no_grad():
+        mlp.W_in[in_space, :n] = t.eye(n, device=mlp.W_in.device)
+        mlp.W_out[t.arange(n), out_space.start + table.to(mlp.W_out.device)] = amplitude
+
+
+def make_empty_mlp_model() -> HookedTransformer:
+    """One layer with one attention head and a ReLU MLP of width VOCAB, all weights zero."""
+    return utils.empty_attn_only_model(1, 1, D_MODEL, D_HEAD, VOCAB, SEQ, device, d_mlp=VOCAB)
+
+
+if MAIN:
+    tests.test_numerical_mlp(compile_numerical_mlp, lambda: make_empty_mlp_model().cpu(), SUBSPACES)
+
+# %%
+
+previous_position = t.diag(t.ones(SEQ - 1), diagonal=-1)
+tok_, pos_, prev_, out_, junk_ = (SUBSPACES[k] for k in ["tok", "pos", "prev", "out", "junk"])
+
+INDUCTION_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 1, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "attn", "layer": 0, "head": 2, "query": pos_, "key": pos_, "predicate": t.zeros(SEQ, SEQ), "value": tok_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 0, "query": tok_, "key": prev_, "predicate": t.eye(VOCAB), "value": tok_, "out": out_},
+    {"kind": "attn", "layer": 1, "head": 1, "query": junk_, "key": junk_, "predicate": t.eye(VOCAB), "value": junk_, "out": junk_},
+    {"kind": "attn", "layer": 1, "head": 2, "query": pos_, "key": pos_, "predicate": t.eye(SEQ), "value": tok_, "out": junk_},
+]
+
+LOOKUP_TABLE = t.randperm(VOCAB, generator=t.Generator().manual_seed(1))
+LOOKUP_PROGRAM = [
+    {"kind": "attn", "layer": 0, "head": 0, "query": pos_, "key": pos_, "predicate": previous_position, "value": tok_, "out": prev_},
+    {"kind": "mlp", "layer": 0, "inp": prev_, "out": out_, "table": LOOKUP_TABLE},
+]
+
+
+def compile_program(model: HookedTransformer, program: list[dict]) -> None:
+    """Writes the embeddings, the unembedding and every operation of `program` into the (all-zero) model."""
+    with t.no_grad():
+        model.embed.W_E[:, tok_] = t.eye(VOCAB, device=device)
+        model.pos_embed.W_pos[:, pos_] = t.eye(SEQ, device=device)
+        model.unembed.W_U[out_, :] = 10 * t.eye(VOCAB, device=device)
+    for op in program:
+        if op["kind"] == "attn":
+            compile_select_aggregate(model, op["layer"], op["head"], op["query"], op["key"], op["predicate"], op["value"], op["out"])
+        else:
+            compile_numerical_mlp(model, op["layer"], op["inp"], op["out"], op["table"])
+
+
+if MAIN:
+    tests.test_compile_program(compile_program, lambda: make_empty_model().cpu(), INDUCTION_PROGRAM, lambda: compile_induction().cpu())
+
+# %%
+
+if MAIN:
+    lookup_model = make_empty_mlp_model()
+    compile_program(lookup_model, LOOKUP_PROGRAM)
+    with t.no_grad():
+        lookup_pred = lookup_model(clean).argmax(-1)[:, 1:]
+    lookup_target = LOOKUP_TABLE.to(device)[clean[:, :-1]]  # for positions 1, ..., 16: table[token one step back]
+    lookup_accuracy = (lookup_pred == lookup_target).float().mean().item()
+    print(f"lookup program: {lookup_accuracy:.1%} of positions predict table[previous token]")
+
+# %%
+
 def patching_scores(graph: utils.EdgeGraph, tokens: Tensor, corrupt_out: Tensor, metric: Callable[[Tensor], Tensor]) -> Tensor:
     """m(all edges) - m(all edges except (u, v)), for every valid edge."""
     scores = t.zeros(graph.edge_mask.shape)
@@ -223,44 +297,68 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    def benchmark(sigma: float, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
-        """Scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
-        model = add_weight_noise(compile_induction(), sigma)
-        graph = utils.EdgeGraph(model)
-        corrupt_out = graph.sender_outputs(corrupt)
-        truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
-        targets = clean[:, POS.start + 1 : POS.stop + 1, None]
-    
-        def metric(logits: Tensor) -> Tensor:
-            if metric_kind == "logprob":
-                return logits[:, POS].log_softmax(-1).gather(-1, targets).mean()
-            logits = logits[:, POS]
-            return (logits.gather(-1, targets)[..., 0] - logits.mean(-1)).mean()
-    
-        timings, scores = {}, {}
-        for name, fn in [("exact patching", patching_scores), ("EAP", eap_scores), ("EAP-IG (10 steps)", eap_ig_scores)]:
-            t0 = time.time()
-            scores[name] = fn(graph, clean, corrupt_out, metric)
-            timings[name] = time.time() - t0
-        result = {"graph": graph, "truth": truth, "scores": scores, "timings": timings,
-                  "auc": {name: roc_auc(s, truth, graph.edge_mask) for name, s in scores.items()}}
-    
+def run_benchmark(sigma: float, seed: int = 0, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """One noise draw: scores every edge of the compiled model with noise sigma; returns scores, AUCs and ACDC circuits."""
+    model = add_weight_noise(compile_induction(), sigma, seed)
+    graph = utils.EdgeGraph(model)
+    corrupt_out = graph.sender_outputs(corrupt)
+    truth = graph.mask_from_edges(GROUND_TRUTH_EDGES)
+    targets = clean[:, POS.start + 1 : POS.stop + 1, None]
+
+    def metric(logits: Tensor) -> Tensor:
+        if metric_kind == "logprob":
+            return logits[:, POS].log_softmax(-1).gather(-1, targets).mean()
+        logits = logits[:, POS]
+        return (logits.gather(-1, targets)[..., 0] - logits.mean(-1)).mean()
+
+    timings, scores = {}, {}
+    for name, fn in [("exact patching", patching_scores), ("EAP", eap_scores), ("EAP-IG (10 steps)", eap_ig_scores)]:
+        t0 = time.time()
+        scores[name] = fn(graph, clean, corrupt_out, metric)
+        timings[name] = time.time() - t0
+    result = {"graph": graph, "truth": truth, "scores": scores, "timings": timings,
+              "auc": {name: roc_auc(s, truth, graph.edge_mask) for name, s in scores.items()}}
+
+    with t.no_grad():
+        full_lp = model(clean)[:, POS].log_softmax(-1)
+
+    def kl(circuit: Tensor) -> float:
         with t.no_grad():
-            full_lp = model(clean)[:, POS].log_softmax(-1)
-    
-        def kl(circuit: Tensor) -> float:
-            with t.no_grad():
-                lp = graph.run(clean, corrupt_out, circuit)[:, POS].log_softmax(-1)
-            return (full_lp.exp() * (full_lp - lp)).sum(-1).mean().item()
-    
-        order = [graph.logits] + [graph.receiver(l, c, h) for l in reversed(range(N_LAYERS)) for h in reversed(range(N_HEADS)) for c in "qkv"]
-        owner = [graph.sender(l, h) for l in range(N_LAYERS) for c in "qkv" for h in range(N_HEADS)] + [None]
-        result["acdc"] = {tau: acdc_8_4.acdc(kl, graph.edge_mask, order, owner, tau)[0] for tau in acdc_thresholds}
-        return result
-    
-    
-    clean_bench = benchmark(0.0, acdc_thresholds=(0.001, 0.01, 0.1))
+            lp = graph.run(clean, corrupt_out, circuit)[:, POS].log_softmax(-1)
+        return (full_lp.exp() * (full_lp - lp)).sum(-1).mean().item()
+
+    order = [graph.logits] + [graph.receiver(l, c, h) for l in reversed(range(N_LAYERS)) for h in reversed(range(N_HEADS)) for c in "qkv"]
+    owner = [graph.sender(l, h) for l in range(N_LAYERS) for c in "qkv" for h in range(N_HEADS)] + [None]
+    result["acdc"] = {tau: acdc_8_4.acdc(kl, graph.edge_mask, order, owner, tau)[0] for tau in acdc_thresholds}
+    return result
+
+# %%
+
+def benchmark(sigma: float, seeds: int = 3, metric_kind: str = "logprob", acdc_thresholds: tuple = ()) -> dict:
+    """Runs `run_benchmark` on noise draws 0, ..., seeds - 1.
+
+    Returns draw 0's result (graph, truth, scores, timings, acdc) with three more keys:
+    "runs" (the list of every draw's result), "auc" (name -> mean AUC over the draws; this replaces draw 0's AUCs),
+    and "auc_range" (name -> (lowest AUC, highest AUC) over the draws).
+    """
+    runs = [run_benchmark(sigma, seed, metric_kind, acdc_thresholds) for seed in range(seeds)]
+    names = runs[0]["auc"].keys()
+    values = {name: [run["auc"][name] for run in runs] for name in names}
+    return {
+        **runs[0],
+        "runs": runs,
+        "auc": {name: sum(v) / len(v) for name, v in values.items()},
+        "auc_range": {name: (min(v), max(v)) for name, v in values.items()},
+    }
+
+
+if MAIN:
+    tests.test_benchmark(benchmark, run_benchmark)
+
+# %%
+
+if MAIN:
+    clean_bench = benchmark(0.0, seeds=1, acdc_thresholds=(0.001, 0.01, 0.1))
     truth, graph = clean_bench["truth"], clean_bench["graph"]
     for name, score in clean_bench["scores"].items():
         gt_values = [round(score[graph.index(s, r)].item(), 4) for s, r in GROUND_TRUTH_EDGES]
@@ -274,14 +372,16 @@ if MAIN:
     SIGMAS = [0.0, 0.01, 0.03, 0.1]
     noise_benches = {sigma: (clean_bench if sigma == 0.0 else benchmark(sigma, acdc_thresholds=(0.01,))) for sigma in SIGMAS}
     aucs = {name: [noise_benches[s]["auc"][name] for s in SIGMAS] for name in clean_bench["scores"]}
+    auc_ranges = {name: [noise_benches[s]["auc_range"][name] for s in SIGMAS] for name in aucs}
     costs = {"exact patching": "52 forward passes", "EAP": "1 forward + 1 backward", "EAP-IG (10 steps)": "10 forward + 10 backward"}
-    utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs)
+    utils.plot_auc_vs_noise(SIGMAS, aucs, "Recovering the compiled induction circuit as the weights get noisier", costs, auc_ranges)
     
-    print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others")
+    print(f"{'sigma':>6} " + " ".join(f"{name:>18}" for name in aucs) + "   ACDC (tau=0.01): ground truth / others, per noise draw")
     for i, sigma in enumerate(SIGMAS):
-        circuit = noise_benches[sigma]["acdc"][0.01]
-        tr = noise_benches[sigma]["truth"]
-        print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {int((circuit & tr).sum())}/7 / {int((circuit & ~tr).sum())}")
+        runs = noise_benches[sigma]["runs"]
+        found = [int((run["acdc"][0.01] & run["truth"]).sum()) for run in runs]
+        extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in runs]
+        print(f"{sigma:>6} " + " ".join(f"{aucs[name][i]:>18.3f}" for name in aucs) + f"   {found}/7 / {extras}")
 
 # %%
 
@@ -341,6 +441,11 @@ if MAIN:
     eap_gt = logit_benches[0.03]["scores"]["EAP"]
     print("\nEAP (logit metric, sigma = 0.03) on the ground-truth edges:",
           {f"{s}->{r}": round(eap_gt[graph.index(s, r)].item(), 3) for s, r in GROUND_TRUTH_EDGES})
+
+# %%
+
+if MAIN:
+    tests.test_logit_benches(logit_benches, logit_aucs, SIGMAS, benchmark, aucs)
 
 # %%
 
@@ -440,5 +545,80 @@ if MAIN:
         print(f"soft attention: log prob of the answer {induction_logprob(add_weight_noise(compile_soft_induction(), 0.03)(clean)):.3f}")
     for name, auc in soft["auc"].items():
         print(f"  {name:<18} AUC {auc:.3f}")
+
+# %%
+
+my_answers = {  # each answer is a letter from "a" to "e"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=1),
+        "Q2": Interval("c", points=2),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# %%
+
+EDGES_Q1 = [0.6, 0.8, 0.95, 0.99]
+EDGES_Q2 = [0.55, 0.6, 0.7, 0.85]
+EDGES_Q3 = [0.65, 0.8, 0.95, 0.99]
+EDGES_Q4 = [10, 25, 38, 50]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+if MAIN:
+    q1 = benchmark(0.0, seeds=1, metric_kind="logit")["auc"]["EAP"]
+    q2 = benchmark(0.05)["auc"]["EAP"]
+    q3_draws = []
+    for seed in range(3):
+        noisy = add_weight_noise(compile_induction(), 0.01, seed)
+        noisy_graph = utils.EdgeGraph(noisy)
+        noisy_corrupt_out = noisy_graph.sender_outputs(corrupt)
+        noisy_truth = noisy_graph.mask_from_edges(GROUND_TRUTH_EDGES)
+        noisy_targets = clean[:, POS.start + 1 : POS.stop + 1, None]
+        scores = eap_ig_scores(
+            noisy_graph, clean, noisy_corrupt_out, lambda logits: logits[:, POS].log_softmax(-1).gather(-1, noisy_targets).mean(), steps=2
+        )
+        q3_draws.append(roc_auc(scores, noisy_truth, noisy_graph.edge_mask))
+    q3 = sum(q3_draws) / len(q3_draws)
+    bench_02 = benchmark(0.2, acdc_thresholds=(0.01,))
+    extras = [int((run["acdc"][0.01] & ~run["truth"]).sum()) for run in bench_02["runs"]]
+    q4 = sum(extras) / len(extras)
+
+    print(f"Q1: logit-metric EAP AUC at sigma 0: {q1:.3f}")
+    print(f"Q2: EAP mean AUC at sigma 0.05: {q2:.3f}")
+    print(f"Q3: 2-step EAP-IG mean AUC at sigma 0.01: {q3:.3f}")
+    print(f"Q4: ACDC extras at sigma 0.2: {extras} (mean {q4:.1f})")
+    assert letter(q1, EDGES_Q1) == quiz.questions["Q1"].key
+    assert letter(q2, EDGES_Q2) == quiz.questions["Q2"].key
+    assert letter(q3, EDGES_Q3) == quiz.questions["Q3"].key
+    assert letter(q4, EDGES_Q4) == quiz.questions["Q4"].key
+    print("The written key matches these runs.")
+
+    fig, ax = plt.subplots(figsize=(8, 3.0), constrained_layout=True)
+    ax.barh(["Q3: 2-step EAP-IG, sigma 0.01", "Q2: EAP, sigma 0.05", "Q1: EAP (logit), sigma 0"], [q3, q2, q1], color="#2a6f97")
+    ax.set(xlim=(0, 1.05), xlabel="mean AUC", title="The quiz runs (Q4: ACDC extras are counted, not an AUC)")
+    plt.show()
 
 # %%
