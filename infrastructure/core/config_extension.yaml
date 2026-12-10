@@ -661,8 +661,8 @@ chapters:
       exercise_dir: part7_unlearning
       page_file: 07_[9.7]_Unlearning_and_How_to_Evaluate_It.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending.
-      streamlit_description_short: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending
+      streamlit_description: Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle.
+      streamlit_description_short: Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle
   chapter10_capstone_research_sprint:
     title: 'Chapter 10: Research Practice'
     short_title: Research Practice
