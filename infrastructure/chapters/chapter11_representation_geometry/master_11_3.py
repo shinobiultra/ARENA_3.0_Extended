@@ -5,41 +5,14 @@
 r'''
 ```python
 [
-    {
-        "title": "Specify the counterfactual",
-        "icon": "1-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Implement a distributed intervention",
-        "icon": "2-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Learn and falsify an alignment",
-        "icon": "3-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Intervene on a GPT-2 role",
-        "icon": "4-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Compare predictive and causal objectives",
-        "icon": "5-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Test the frozen hypothesis",
-        "icon": "6-circle-fill",
-        "subtitle": "(15%)"
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": "(10%)"
-    }
+    {"title": "Specify the counterfactual", "icon": "1-circle-fill", "subtitle": "(10%)"},
+    {"title": "Implement a distributed intervention", "icon": "2-circle-fill", "subtitle": "(15%)"},
+    {"title": "Learn and falsify an alignment", "icon": "3-circle-fill", "subtitle": "(20%)"},
+    {"title": "Intervene on a GPT-2 role", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Compare predictive and causal objectives", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "Test the frozen hypothesis", "icon": "6-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
 '''
@@ -83,10 +56,27 @@ between two computations: intervene on a named variable in our small causal
 model, or intervene on the corresponding part of a neural activation. Do they
 produce the same answer, while preserving the base example's other decision?
 
-The exact model gives us known structural mechanisms. The pretrained experiment
-then tests a finite, held-out name-role task. We will keep those claims separate: 
-a successful output intervention does not establish a unique causal abstraction
-for arbitrary inputs or interventions.
+Then we'll do the same on GPT-2 Small. Take *"When Mary and John went to the store, John gave a book to"*: GPT-2
+has to work out which of the two names repeats, so that it can say the other one. We'll learn an 8-dimensional
+subspace of GPT-2's residual stream that carries this "which name repeats" decision, and swap it between prompts
+with different names, templates and people. On 96 held-out pairs, swapping the learned subspace makes GPT-2 give
+the counterfactual answer in **{{DAS_PCT}}** of them ({{DAS_SEEDS}} of 96 over three training seeds). A ridge probe
+that reads the same decision from the same activations gets **{{PROBE_PCT}}** when you swap along its direction,
+and 32 random 8-dimensional subspaces get **{{RANDOM_RANGE}}**. Reading a variable and changing it are different
+tests.
+
+**In this section you will:**
+
+- write down a high-level causal model and its counterfactuals;
+- implement a distributed interchange intervention in a learned rotated subspace;
+- learn an alignment by gradient descent, and watch a perfect probe pick the feature the model never uses;
+- find where GPT-2 keeps "who is the indirect object", and test it on templates and names it never saw;
+- compare DAS with the probe, the mean direction, shuffled targets, random subspaces and whole-donor replacement.
+
+We use two models. The first is an exact two-variable model we write ourselves: a routing decision R, a side
+decision S, and an unused copy of R, hidden in eight neurons by a random rotation. The second is frozen GPT-2 Small
+(`gpt2` at revision `607a30d7`) on an IOI-style name-role task, with 72 training prompts, 48 development prompts
+and 96 final prompts built from three templates it never sees in training.
 '''
 
 # ! CELL TYPE: markdown
@@ -94,7 +84,12 @@ for arbitrary inputs or interventions.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [11.1] PCA, SVD and Geometry Controls and [8.1] Activation Patching Refresher.
+**Prerequisites:** [1.4.1] Indirect Object Identification, [1.3.1] Linear Probes, [11.1] PCA, SVD and Geometry Controls.
+
+From [1.4.1] you need the IOI task and activation patching. The mean-difference direction we use as a control is
+the one [9.1] Refusal Directions and Representation Engineering builds; you don't need to have done 9.1 first.
+
+**Setup:** {{SETUP_LINE}}
 '''
 
 # ! CELL TYPE: markdown
@@ -106,6 +101,9 @@ r'''
 
 ### 1️⃣ Specify the counterfactual
 
+You'll write the high-level model as code: two binary variables and a joint output, and an interchange that
+copies one variable from a source example into a base example.
+
 > ##### Learning Objectives
 >
 > - Distinguish an observation, an intervention, and an output prediction.
@@ -114,13 +112,19 @@ r'''
 
 ### 2️⃣ Implement a distributed intervention
 
+You'll implement the rotate / swap / unrotate intervention as a projector on a thin orthonormal basis, and build
+the exact model with a used feature and an unused copy.
+
 > ##### Learning Objectives
 >
 > - Derive a subspace swap from rotate, replace, and unrotate.
 > - Preserve the orthogonal complement and test composition of interventions.
 > - Check gradients against an independent finite-difference oracle.
 
-### 3️⃣ Learn an alignment, then try to falsify it
+### 3️⃣ Learn and falsify an alignment
+
+You'll train the subspace by gradient descent on counterfactual answers, and compare it with the unused copy, the
+mean direction, shuffled targets and random subspaces.
 
 > ##### Learning Objectives
 >
@@ -129,7 +133,10 @@ r'''
 > - Retain all seeds, shuffled-supervision controls and random subspaces.
 > - Separate correct output behavior from recovery of an exact internal coordinate.
 
-### 4️⃣ Transfer a role between prompts with different names
+### 4️⃣ Intervene on a GPT-2 role
+
+You'll specify the name-role counterfactual for GPT-2 and resume the frozen transformer from a cached activation,
+with gradients.
 
 > ##### Learning Objectives
 >
@@ -139,6 +146,9 @@ r'''
 
 ### 5️⃣ Compare predictive and causal objectives
 
+You'll fit an observational role probe and a minibatch DAS alignment, and pick the layer, position and rank on
+development prompts.
+
 > ##### Learning Objectives
 >
 > - Fit an observational role probe and test its intervention separately.
@@ -147,19 +157,28 @@ r'''
 
 ### 6️⃣ Test the frozen hypothesis
 
+You'll run the chosen recipe once on the 96 final prompts, against every control on the same axes.
+
 > ##### Learning Objectives
 >
 > - Evaluate all seeds, random subspaces and shuffled-target controls.
-> - Separate unconditional agreement, native errors and unchanged-role behavior.
-> - Inspect actual tokens, template differences and new-name generalization.
+> - Compare a learned subspace with replacing the whole residual vector.
+> - Inspect transfer to new templates and new names.
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: a copy that overlaps the used feature, rank 1, an earlier layer, a
+third of the training data, and the pairs where GPT-2 itself is wrong.
+
+### ☆ Bonus
+
+Boundless DAS (let the optimizer choose the dimension), whether two learned interventions commute, and further
+reading.
 
 ## Setup code
 
-The foundation runs on CPU in seconds after dependencies load. Allow around
-90 minutes to implement and interpret the foundation, followed by another
-2–3 hours for the native transformer exercises. The provided experiment cells
-then run in several minutes on the reference CPU. Complete each function before running
-its immediate tests, or open the solution when that helps you make progress.
+Run the cells below. The first part runs in seconds; the GPT-2 parts load the model on CPU and train small
+alignments, which take a minute or two per cell.
 '''
 
 # ! CELL TYPE: code
@@ -173,11 +192,10 @@ MAIN = __name__ == "__main__"
 # ! TAGS: []
 
 import itertools
-import os
+import math
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -199,16 +217,16 @@ root_dir = Path(__file__).resolve().parents[3]
 # END FILTERS
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
-from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-    das_methods_tests as tests,
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import tests, utils
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
+    capture_native,
+    full_forward_intervention,
+    require_frozen,
 )
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import weight_digest
 
-assets_dir = Path(os.environ.get("ARENA_DAS_OUTPUT_DIRECTORY", "das_outputs"))
 if MAIN:
-    assets_dir.mkdir(parents=True, exist_ok=True)
-if MAIN:
-    t.set_num_threads(2)
-if MAIN:
+    t.set_num_threads(4)
     plt.style.use("seaborn-v0_8-whitegrid")
 
 # ! CELL TYPE: markdown
@@ -315,12 +333,12 @@ def high_level_output(variables: t.Tensor) -> t.Tensor:
     """Joint output class for routing and side decisions: 2 * routing + side."""
     return (2 * variables[:, 0] + variables[:, 1]).long()
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    tests.test_high_level_mechanisms(SimpleNamespace(**globals()))
+    tests.test_high_level_mechanisms(high_level_interchange, high_level_output)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -427,12 +445,12 @@ def orthonormal_columns(raw: t.Tensor) -> t.Tensor:
     signs = t.where(r.diagonal() < 0, -1.0, 1.0)
     return q * signs
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    tests.test_orthonormal_basis_limits_and_invalid_columns(SimpleNamespace(**globals()))
+    tests.test_orthonormal_columns(orthonormal_columns)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -451,7 +469,21 @@ r'''
 Implement the derived row-vector formula. Validate dimensions and orthonormality. The tests compare it with an independently computed full rotation, including rank-zero and
 full-rank cases.
 
-<details><summary>Help</summary>
+<details><summary>Hint - draw it first</summary>
+
+Draw the plane with $h_b$ and $h_s$ as two points, and the column $q$ of a rank-1 $Q$ as a line through the
+origin. Drop each point onto the line: their shadows sit at $h_b \cdot q$ and $h_s \cdot q$. The swapped point
+$h'_b$ keeps $h_b$'s position across the line and takes $h_s$'s position along it. So you start at $h_b$ and
+move along $q$ by the difference of the shadows:
+
+$$h'_b = h_b + \big((h_s - h_b)\cdot q\big)\, q.$$
+
+With $k$ orthonormal columns, each column adds one such term, and the sum is $h_b + (h_s - h_b) Q Q^\top$. No
+$d \times d$ rotation is needed.
+
+</details>
+
+<details><summary>Help - my swap fails the complement test</summary>
 
 A common bug is using `Q.T @ Q` as the activation-space projector; that matrix lives in feature-coordinate space. Compute `(source-base) @ Q @ Q.T`. No-op, source-coordinate
 equality and complement preservation test different failure modes.
@@ -493,13 +525,12 @@ def subspace_interchange(base: t.Tensor, source: t.Tensor, basis: t.Tensor) -> t
         raise ValueError("Subspace interchange needs orthonormal columns.")
     return base + ((source - base) @ basis) @ basis.T
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    tests.test_projector_matches_explicit_rotate_swap_unrotate(SimpleNamespace(**globals()))
-    tests.test_disjoint_interventions_commute_and_same_variable_overwrites(SimpleNamespace(**globals()))
+    tests.test_subspace_interchange(subspace_interchange)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -592,7 +623,7 @@ An orthogonal subspace interchange copies selected donor coordinates and preserv
 # ! TAGS: []
 
 r'''
-# 3️⃣ Learn an alignment, then try to falsify it
+# 3️⃣ Learn and falsify an alignment
 '''
 
 # ! CELL TYPE: markdown
@@ -694,14 +725,14 @@ def interchange_accuracy(logits: t.Tensor, target: t.Tensor, mask: t.Tensor | No
         return float("nan")
     return float((logits.argmax(-1)[mask] == target[mask]).double().mean())
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    tests.test_qr_and_independent_finite_difference_gradient(SimpleNamespace(**globals()))
-    tests.test_full_vocabulary_loss_and_empty_iia(SimpleNamespace(**globals()))
-    tests.test_predictive_unused_copy_fails_causal_interchange(SimpleNamespace(**globals()))
+    tests.test_intervention_loss_and_accuracy(intervention_loss, interchange_accuracy)
+    tests.test_intervention_gradient(orthonormal_columns, subspace_interchange, intervention_loss)
+    tests.test_unused_copy_counterexample(subspace_interchange, interchange_accuracy)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -774,15 +805,6 @@ both the used coordinate and its copy. Its success prevents us from claiming
 that a trained DAS alignment is needed for this simple organism.
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the exact (R,S) base/source pair (0,1) → (1,0), forecast the joint output and held-out changed-R IIA of no-op, known-causal, unused-copy, mean-direction and full-donor
-interventions. Also forecast side-variable preservation. Explain why a perfect observational copy can disagree with the requested counterfactual.
-'''
-
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -825,7 +847,6 @@ if MAIN:
                 color="white" if value > 0.5 else "black",
             )
     fig.colorbar(image, ax=ax, label="Actual model probability")
-    fig.savefig(assets_dir / "das_exact_interchanges.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -871,7 +892,17 @@ r'''
 Initialize a thin trainable matrix with a local seeded generator. At every step, construct Q, patch the training base activations, run the frozen continuation and minimize
 counterfactual cross entropy. Record loss and IIA from step 0 through the final step.
 
-<details><summary>Help</summary>
+<details><summary>Hint - why optimize a raw matrix and not Q itself?</summary>
+
+If you put Q itself in the optimizer, one Adam step adds an arbitrary update to it, and its columns stop being
+orthonormal; the "swap" is then no longer a projection. Instead, keep an unconstrained `raw` matrix and recompute
+`Q = orthonormal_columns(raw)` at every step. QR turns *any* full-rank `raw` into orthonormal columns spanning the
+same space, so whatever step Adam takes on `raw`, the Q you use is always a valid basis. Gradients flow back
+through QR to `raw`.
+
+</details>
+
+<details><summary>Help - what belongs in the optimizer?</summary>
 
 The optimizer should receive only the raw alignment matrix. Detach cached base/source activations, but keep autograd through Q, the swap and the model continuation. Zero the
 alignment gradient before backpropagating; check it is finite and nonempty.
@@ -956,21 +987,12 @@ def fit_alignment(
         optimizer.step()
     return {"basis": q.detach().clone(), "history": history}
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    tests.test_alignment_optimization_changes_subspace_and_freezes_model(SimpleNamespace(**globals()))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Before fitting three seeds for 300 updates on the exact model, forecast changed-R IIA for DAS versus shuffled targets and random rank-one subspaces across the 1,024 held-out pairs.
-Predict whether 100% output agreement implies recovery of the unique known-causal coordinate or preservation of S.
-'''
+    tests.test_fit_alignment(fit_alignment)
+# END HIDE
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -1061,7 +1083,6 @@ if MAIN:
         title="Identity pairs can hide failed interventions",
     )
     axes[1].legend(fontsize=8)
-    fig.savefig(assets_dir / "das_learning_and_controls.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1094,15 +1115,6 @@ concluding that a successful optimizer has uniquely identified the mechanism.
 </details>
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Forecast donor-coordinate error and collateral S-change for the known-causal, unused-copy, mean-direction, full-donor and three learned bases. Specify which metric could
-distinguish a correct joint-output intervention from exact recovery of the designated causal coordinate.
-'''
-
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
@@ -1132,7 +1144,6 @@ if MAIN:
     axes[0].set_title("Correct classes do not imply exact coordinates")
     axes[1].set_title("Whole-donor swaps change another decision")
     axes[1].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "das_coordinate_and_specificity.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1148,26 +1159,18 @@ r'''
 # ! TAGS: []
 
 r'''
-## Try It Yourself — move from an unused feature toward a used one
+## Which probe does DAS agree with?
 
-Vary the angle below. At zero degrees the intervention targets only the unused
-copy; at 90 degrees it targets the known causal feature. Before running, predict
-whether IIA should increase smoothly. Does confidence or coordinate error tell
-you something that a hard 0/1 accuracy hides?
+We have two perfect probes of R: the used feature (the first latent coordinate, which the readout reads) and its
+unused copy (the third, which it ignores). All three DAS seeds swap R correctly on every held-out pair, as do the
+used feature and the mean of the two. So output agreement alone can't tell us *which* direction DAS learned.
 
-Then switch the high-level variable in the first exercise to `(1,)` and build
-the corresponding intervention using `rotation[:, 1:2]`. The desired output must
-preserve the base routing decision. Merely changing the target labels after a
-routing swap is not the same experiment.
-'''
+**Make a prediction first:** where will DAS's learned direction point? Along the used feature, along the unused
+copy, or somewhere else? Write down the angle you expect between DAS's direction and the unused copy, where 0° is
+the copy and 90° is the used feature.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-With PLAY_ANGLE_DEGREES = 30, forecast changed-R IIA and donor-coordinate error against no-op, known-causal and unused-copy bases. Before trying 0° and 90°, forecast both endpoints
-and explain why agreement can change abruptly while the basis moves continuously.
+The cell below answers this, and then sweeps a rank-one swap from the unused copy (0°) to the used feature (90°)
+inside the plane of the two probes, marking where each DAS seed lands.
 '''
 
 # ! CELL TYPE: code
@@ -1175,27 +1178,49 @@ and explain why agreement can change abruptly while the basis moves continuously
 # ! TAGS: []
 
 if MAIN:
-    PLAY_ANGLE_DEGREES = 30
-    angle = t.tensor(PLAY_ANGLE_DEGREES * np.pi / 180, dtype=t.float64)
-    play_basis = angle.cos() * rotation[:, 2:3] + angle.sin() * rotation[:, :1]
-    play_results = {
-        "Unused copy": results["Unused copy"],
-        f"Angle {PLAY_ANGLE_DEGREES}°": evaluate_alignment(organism, heldout, play_basis),
-        "Known causal": results["Known causal"],
-    }
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), constrained_layout=True)
+    used, copy = rotation[:, 0], rotation[:, 2]
+    das_angles = {}
+    for seed in (0, 1, 2):
+        q = bases[f"DAS/seed{seed}"][:, 0]
+        in_plane = float(t.stack([q @ used, q @ copy]).norm())
+        das_angles[seed] = math.degrees(math.atan2(abs(float(q @ used)), abs(float(q @ copy))))
+        print(
+            f"DAS seed {seed}: |cos| with used feature {abs(float(q @ used)):.2f}, with unused copy "
+            f"{abs(float(q @ copy)):.2f}, with side feature {abs(float(q @ rotation[:, 1])):.3f}; "
+            f"{in_plane:.0%} of its length in the plane of the two probes, at {das_angles[seed]:.0f}° from the copy"
+        )
+
+    def angle_basis(degrees):
+        angle = math.radians(degrees)
+        return (math.cos(angle) * rotation[:, 2:3] + math.sin(angle) * rotation[:, :1]).contiguous()
+
+    sweep = list(range(0, 91, 5))
+    sweep_results = [evaluate_alignment(organism, heldout, angle_basis(a)) for a in sweep]
+    PLAY_ANGLE_DEGREES = 30  # try your own angle; the red marker shows it
+    play_result = evaluate_alignment(organism, heldout, angle_basis(PLAY_ANGLE_DEGREES))
+    print(
+        f"Angle {PLAY_ANGLE_DEGREES}°: changed-R IIA {play_result['changed_iia']:.0%}, "
+        f"routing coordinate error {play_result['routing_coordinate_mae']:.2f}"
+    )
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
     for ax, metric, label in [
-        (axes[0], "changed_iia", "Changed-variable IIA"),
+        (axes[0], "changed_iia", "Held-out changed-R IIA"),
         (axes[1], "routing_coordinate_mae", "Routing coordinate error"),
     ]:
-        ax.bar(
-            list(play_results),
-            [r[metric] for r in play_results.values()],
-            color=["#8a9eb2", "#bf4c28", "#487d9b"],
+        ax.plot(sweep, [r[metric] for r in sweep_results], "o-", color="#487d9b", label="Swap at this angle")
+        ax.plot([PLAY_ANGLE_DEGREES], [play_result[metric]], "o", color="#bf4c28", ms=10, label="Your angle")
+        for seed, angle in das_angles.items():
+            ax.axvline(angle, color="#182c3a", linestyle=":", alpha=0.7, label="DAS seeds" if seed == 0 else None)
+        ax.set(
+            xlabel="Angle from the unused copy towards the used feature (degrees)",
+            ylabel=label,
+            xticks=range(0, 91, 15),
         )
-        ax.set(ylabel=label)
-    axes[0].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "das_angle_play.png", dpi=160)
+    axes[0].set_ylim(-0.04, 1.08)
+    axes[0].legend(fontsize=8)
+    axes[0].set_title("A continuous rotation, an all-or-nothing answer")
+    axes[1].set_title("Coordinate error keeps changing after IIA saturates")
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -1204,6 +1229,23 @@ if MAIN:
 
 r'''
 <img src="media/das_angle_play.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this plot?</summary>
+
+{{ANGLE_INTERPRETATION}}
+
+</details>
+
+**Try it yourself.** Change `PLAY_ANGLE_DEGREES` and rerun. Then switch the high-level variable in the first
+exercise to `(1,)` and build the corresponding intervention using `rotation[:, 1:2]`: the desired output must now
+preserve the base *routing* decision. Merely changing the target labels after a routing swap is not the same
+experiment.
 '''
 
 # ! CELL TYPE: markdown
@@ -1221,7 +1263,7 @@ Use intervention-supervised fitting, preserve all seeds and compare output agree
 # ! TAGS: []
 
 r'''
-# 4️⃣ Intervening on a role in GPT-2
+# 4️⃣ Intervene on a GPT-2 role
 '''
 
 # ! CELL TYPE: markdown
@@ -1307,17 +1349,12 @@ def role_interchange_targets(base_names: t.Tensor, source_roles: t.Tensor) -> t.
         raise ValueError("Use one binary source role per example.")
     return base_names.gather(1, (1 - source_roles.long())[:, None]).squeeze(1)
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    base_names = t.tensor([[11, 29], [11, 29], [37, 53], [37, 53]])
-    source_roles = t.tensor([0, 1, 0, 1])
-    t.testing.assert_close(
-        role_interchange_targets(base_names, source_roles), t.tensor([29, 11, 53, 37])
-    )
-    print("Both role values preserve the recipient's names. Counterfactual tests passed!")
+    tests.test_role_interchange_targets(role_interchange_targets)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1352,25 +1389,16 @@ through the layers *after* an intervention.
 
 if MAIN:
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-        das_ioi_data as ioi_data,
-        das_training_tests as training_tests,
-        das_native_tests as native_tests,
-    )
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
-        capture_native,
-        require_frozen,
-    )
 
     tokenizer = AutoTokenizer.from_pretrained(
-        ioi_data.MODEL_ID, revision=ioi_data.REVISION, local_files_only=True
+        utils.MODEL_ID, revision=utils.REVISION, local_files_only=True
     )
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
     gpt2 = (
         AutoModelForCausalLM.from_pretrained(
-            ioi_data.MODEL_ID,
-            revision=ioi_data.REVISION,
+            utils.MODEL_ID,
+            revision=utils.REVISION,
             local_files_only=True,
             dtype=t.float32,
             attn_implementation="eager",
@@ -1380,11 +1408,11 @@ if MAIN:
     )
     gpt2.requires_grad_(False)
     t.set_num_threads(4)
-    train_rows = ioi_data.prompt_rows("train")
-    dev_rows = ioi_data.prompt_rows("development")
-    train_interventions = ioi_data.interchange_pairs(train_rows)
-    dev_interventions = ioi_data.interchange_pairs(dev_rows)
-    name_ids = ioi_data.name_token_ids(tokenizer, train_rows)
+    train_rows = utils.prompt_rows("train")
+    dev_rows = utils.prompt_rows("development")
+    train_interventions = utils.interchange_pairs(train_rows)
+    dev_interventions = utils.interchange_pairs(dev_rows)
+    name_ids = utils.name_token_ids(tokenizer, train_rows)
     train_cache = capture_native(gpt2, tokenizer, train_rows)
     dev_cache = capture_native(gpt2, tokenizer, dev_rows)
 
@@ -1430,7 +1458,16 @@ Do not wrap this function in `no_grad` or `inference_mode`. Only the cached
 prefix and model weights are detached. Assignment into a cloned tensor should
 keep an autograd path from the replacement to the final loss.
 
-<details><summary>Help — what must stay attached to the computation graph?</summary>
+<details><summary>Hint - which blocks do you run?</summary>
+
+`cache.hidden[layer]` was captured by a pre-hook on `model.transformer.h[layer]`: it is the *input* to block
+`layer`, the residual stream after blocks `0 … layer-1`. So after replacing one vector, you still have to run
+block `layer` itself, then every later block: `model.transformer.h[layer:]`. Starting at `h[layer + 1:]` would
+skip a block. Each block needs the cached causal mask and position IDs for the selected rows.
+
+</details>
+
+<details><summary>Help - what must stay attached to the computation graph?</summary>
 
 The base cache can be detached, because it is constant. `replacement` depends
 on the learned basis, so it must stay attached. PyTorch records slice assignment
@@ -1482,12 +1519,12 @@ def continue_native(model, cache, layer, indices, replacement, mode="subject"):
         )
     return model.lm_head(model.transformer.ln_f(hidden)[:, -1])
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    native_tests.test_cached_native_logits_and_gradients(continue_native)
+    tests.test_continue_native(continue_native)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1507,10 +1544,6 @@ differences are recorded; they must not grow into changed token distributions.
 # ! TAGS: []
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
-        full_forward_intervention,
-    )
-
     native_path_checks = []
     check_indices = t.tensor([0, 1, 24, 25])
     for layer in (3, 6, 9):
@@ -1577,7 +1610,7 @@ interventions. A gradient test by itself establishes none of those behaviors.
 # ! TAGS: []
 
 r'''
-# 5️⃣ A probe and an intervention can disagree
+# 5️⃣ Compare predictive and causal objectives
 '''
 
 # ! CELL TYPE: markdown
@@ -1678,12 +1711,12 @@ def fit_role_probe(activations: t.Tensor, roles: t.Tensor, ridge: float = 0.1) -
         y_mean=y_mean,
     )
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    training_tests.test_role_probe(fit_role_probe)
+    tests.test_fit_role_probe(fit_role_probe)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1811,12 +1844,12 @@ def fit_minibatch_alignment(
         optimizer.step()
     return dict(basis=orthonormal_columns(raw).detach().clone(), history=history)
 # END SOLUTION
+
+
+# HIDE
 if MAIN:
-
-
-
-
-    training_tests.test_minibatch_alignment(fit_minibatch_alignment)
+    tests.test_fit_minibatch_alignment(fit_minibatch_alignment)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1842,12 +1875,7 @@ full denominator. Identity pairs and changed-role pairs are also separate.
 # ! TAGS: []
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_das_screen import (
-        summarize as native_metrics,
-    )
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import (
-        weight_digest,
-    )
+    native_metrics = utils.native_metrics
 
 
 def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_donor=False):
@@ -1866,8 +1894,6 @@ def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_d
             all_logits.append(continue_native(gpt2, cache, layer, base, replacement, mode))
     return t.cat(all_logits)
 if MAIN:
-
-
     train_base_indices = t.tensor([p["base"] for p in train_interventions])
     train_source_indices = t.tensor([p["source"] for p in train_interventions])
     train_names = t.tensor(
@@ -1904,8 +1930,6 @@ def train_native_alignment(layer, mode, rank, seed, steps, shuffled=False):
         learning_rate=0.01,
     )
 if MAIN:
-
-
     native_weights_before = weight_digest(gpt2)
     dev_base_indices = t.tensor([p["base"] for p in dev_interventions])
     dev_noop = native_metrics(
@@ -1923,25 +1947,18 @@ if MAIN:
 r'''
 ## Find where the intervention works
 
-Before running, predict which site should be useful. At the repeated subject,
-the model can compare its current name to earlier names. At the final token,
-later blocks have information about the answer. A role can be easy to *read*
-before it is easy to *change*, or easy to change at one site after its effects
-have already propagated away from another site.
+At the repeated subject, the model can compare its current name to earlier names. At the final token, later
+blocks have information about the answer. A role can be easy to *read* before it is easy to *change*, or easy to
+change at one site after its effects have already propagated away from another site.
+
+**Make a prediction first:** which layer and position will hold the role? Of the six sites (block inputs 3, 6 and
+9, at the repeated name or at the final token), where will a rank-one DAS swap change the answer most often? And
+where will the ridge probe read the role best?
 
 We compare six sites, using one dimension, seed 0 and 120 updates. The next cell
 trains all six candidates on the same training pairs. This is development
 selection: it does not touch the final set. Retain every candidate, including
 sites at which nothing useful happens.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-On the 48 development prompts, forecast observational role accuracy and unconditional changed cross-name IIA at block inputs 3, 6 and 9, at repeated-subject versus final-token
-positions. Compare ridge role probe, rank-one DAS (seed 0, 120 updates) and whole-position donor; explain why the best probe need not be the best edit.
 '''
 
 # ! CELL TYPE: code
@@ -2042,7 +2059,6 @@ if MAIN:
         label="Accuracy",
         shrink=0.85,
     )
-    fig.savefig(assets_dir / "das_native_site_comparison.png", dpi=160)
     plt.show()
 
     ranked_sites = sorted(
@@ -2070,7 +2086,7 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Interpretation — a perfect probe with an ineffective edit</summary>
+<details><summary>Help - how should I interpret this plot?</summary>
 
 The repeated-subject probes can predict R perfectly on these development
 prompts. Their normalized coefficient directions still perform few or no
@@ -2092,15 +2108,6 @@ compare it to the whole-donor and no-intervention controls. Keep the data and
 rank fixed. Which result would persuade you that a site is useful for reading
 the role, changing it, or both? This play uses development data only and does
 not change the frozen final-evaluation recipe.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For PLAY_LAYER = 6 and PLAY_POSITION = "subject", forecast changed cross-name development IIA after 120 updates with seed 3 and rank 1 against no intervention and whole donor.
-Predict the changed condition of moving the intervention to the end position before running it.
 '''
 
 # ! CELL TYPE: code
@@ -2130,7 +2137,6 @@ if MAIN:
         ylabel="Development changed cross-name IIA",
         title=f"Block {PLAY_LAYER} input / {PLAY_POSITION}: a new training seed",
     )
-    fig.savefig(assets_dir / "das_native_site_play.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -2157,15 +2163,9 @@ Choose using unconditional cross-name, changed-role IIA. Break ties with target
 probability on that same subgroup, then smaller rank. This rule is fixed before
 final-model execution. It is a small development search, not a claim that the
 best possible hyperparameters have been found.
-'''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-At the development-selected site, forecast changed cross-name IIA and requested-answer probability for ranks 1, 2, 4 and 8, seed 0 and 240 updates. Compare no intervention and
-state the frozen selection rule: maximize IIA, then target probability, then prefer lower rank.
+**Make a prediction first:** will one dimension be enough to carry a binary variable like "which name repeats"?
+Sketch the curve of changed cross-name IIA against rank (1, 2, 4, 8) before you run it.
 '''
 
 # ! CELL TYPE: code
@@ -2212,7 +2212,6 @@ if MAIN:
         ax.set(xlabel="Subspace rank", ylabel=label, xticks=[1, 2, 4, 8], ylim=(0, 1))
         ax.legend()
     fig.suptitle("Choose the rank using development data")
-    fig.savefig(assets_dir / "das_native_rank_selection.png", dpi=160)
     plt.show()
     print("Frozen choice:", SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK)
 
@@ -2222,6 +2221,18 @@ if MAIN:
 
 r'''
 <img src="media/das_native_rank_selection.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this plot?</summary>
+
+{{RANK_INTERPRETATION}}
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2239,7 +2250,7 @@ Select site and rank on development prompts using the intervention objective, th
 # ! TAGS: []
 
 r'''
-# 6️⃣ Test the frozen hypothesis on new prompts
+# 6️⃣ Test the frozen hypothesis
 '''
 
 # ! CELL TYPE: markdown
@@ -2247,30 +2258,27 @@ r'''
 # ! TAGS: []
 
 r'''
-The prescribed development run selects block 9 input, final token, rank 8.
-We now freeze the recipe: 240 updates, minibatch 16, learning rate .01. Keep
-all three seeds 0, 1 and 2; train three matching shuffled-target controls and
-retain all 32 random rank-eight subspaces. The observational ridge probe and
-mean direction are fit from training activations only.
+The development search selects block 9 input, final token, rank 8. We now freeze that recipe (240 updates,
+minibatch 16, learning rate 0.01) and run it once on the 96 final prompts, with new templates and new name
+pairings; half the final bases contain a name that never appears in alignment training. We keep all three seeds
+and put every control on the same axes:
 
-The final prompts use new templates and different name pairings. Half the
-pairs contain a name absent from alignment training. Every native error stays
-in the primary metric. We will also display the restricted denominator where
-the base and explicit counterfactual are both natively correct, with its count.
+- **no intervention**, which only gets the counterfactual answer when GPT-2 was already going to say it;
+- the **role probe**: the ridge probe's direction, fit on training activations at the same site;
+- the **mean direction**: mean activation with R = 1 minus mean with R = 0, the same construction as a refusal
+  direction in [9.1];
+- **three shuffled-target fits**: the same training, with the counterfactual answers permuted;
+- **32 random rank-8 subspaces**;
+- the **whole-position donor**: replace the entire 768-dimensional vector at that position with the source's;
+- the **explicit counterfactual prompt**: the base names written with the source's role. It is what GPT-2 itself
+  says for the counterfactual sentence, so it serves as a ceiling.
 
-If you change the preceding search or data as an exploration, treat your final
-experiment as a new analysis. Do not keep consulting the same final set to
-choose another method and still call it untouched evaluation.
-'''
+Every native GPT-2 error stays in the score. If you change the search or the data as an exploration, treat the
+final set as used: don't keep consulting it to choose another method and still call it held out.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the frozen block-9-input/end/rank-8 recipe (240 updates, batch 16, learning rate .01, seeds 0/1/2), forecast unconditional full-vocabulary changed cross-name IIA on all 96
-relevant final interventions. Compare no intervention, role probe, mean direction, whole donor, all three shuffled fits and all 32 random subspaces. Separately forecast the
-restricted native-correct denominator; do not substitute it for the primary metric.
+**Make a prediction first:** the role probe reads R from these activations (you saw how well in the site screen).
+Will swapping along the probe's direction swap the role? Will the mean direction do better or worse than the
+probe?
 '''
 
 # ! CELL TYPE: code
@@ -2278,23 +2286,17 @@ restricted native-correct denominator; do not substitute it for the primary metr
 # ! TAGS: []
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-        das_protocol as protocol,
-    )
-
     assert (SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK) == (
-        protocol.LAYER,
-        protocol.POSITION,
-        protocol.RANK,
-    ), (
-        "The prescribed development selection changed. Inspect it before applying the archived final protocol."
-    )
+        utils.FINAL_LAYER,
+        utils.FINAL_POSITION,
+        utils.FINAL_RANK,
+    ), "The development search chose a different recipe from the one the prose describes."
     final_fits, final_bases = {}, {}
-    for seed in (0, 1, 2):
+    for seed in utils.FINAL_SEEDS:
         for shuffled in (False, True):
             name = ("Shuffled" if shuffled else "DAS") + f"/seed{seed}"
             fit = train_native_alignment(
-                SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, 240, shuffled
+                SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, utils.FINAL_STEPS, shuffled
             )
             final_fits[name] = fit
             final_bases[name] = fit["basis"]
@@ -2306,83 +2308,98 @@ if MAIN:
     final_bases["Role probe"] = final_probe["basis"]
     final_bases["Mean direction"] = (mean_direction / mean_direction.norm())[:, None]
     final_bases["No intervention"] = t.empty(768, 0)
-    for seed in protocol.RANDOM_SEEDS:
+    for seed in utils.RANDOM_SEEDS:
         final_bases[f"Random/seed{seed}"] = orthonormal_columns(
             t.randn(768, SELECTED_RANK, generator=t.Generator().manual_seed(seed))
         )
-    print(
-        "All subspaces fitted using training data; all seeds retained. Opening final model evaluation now."
-    )
 
-    final_rows = ioi_data.prompt_rows("final")
-    final_interventions = ioi_data.interchange_pairs(final_rows)
-    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(SELECTED_LAYER,))
+    final_rows = utils.prompt_rows("final")
+    final_interventions = utils.interchange_pairs(final_rows)
+    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(6, SELECTED_LAYER))
     final_logits, final_metrics = {}, {}
     for name, basis in final_bases.items():
-        logits = evaluate_native_pairs(
-            final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, basis
-        )
+        logits = evaluate_native_pairs(final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, basis)
         final_logits[name] = logits
-        final_metrics[name] = native_metrics(
-            logits, final_interventions, final_rows, name_ids, final_cache.logits
-        )
-    full = evaluate_native_pairs(
-        final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, whole_donor=True
-    )
-    final_logits["Whole donor"] = full
-    final_metrics["Whole donor"] = native_metrics(
-        full, final_interventions, final_rows, name_ids, final_cache.logits
-    )
-    cf_indices = t.tensor([p["counterfactual"] for p in final_interventions])
-    final_logits["Explicit counterfactual"] = final_cache.logits[cf_indices]
-    final_metrics["Explicit counterfactual"] = native_metrics(
-        final_cache.logits[cf_indices], final_interventions, final_rows, name_ids, final_cache.logits
-    )
+        final_metrics[name] = native_metrics(logits, final_interventions, final_rows, name_ids, final_cache.logits)
     assert weight_digest(gpt2) == native_weights_before
     assert all(parameter.grad is None for parameter in gpt2.parameters())
-    print(
-        f"Evaluated every one of {len(final_interventions)} final interventions; GPT-2 weights unchanged."
-    )
+
+    def final_count(name, subgroup="cross_changed"):
+        metric = final_metrics[name][subgroup]
+        return round(metric["iia"] * metric["n"]), metric["n"]
+
+    for name in ["No intervention", "Role probe", "Mean direction", "DAS/seed0", "DAS/seed1", "DAS/seed2"]:
+        k, n = final_count(name)
+        print(f"{name:>16}: {k}/{n} changed cross-name pairs swapped")
+    shuffled_counts = [final_count(f"Shuffled/seed{s}")[0] for s in utils.FINAL_SEEDS]
+    random_counts = [final_count(f"Random/seed{s}")[0] for s in utils.RANDOM_SEEDS]
+    print(f"Shuffled targets: {shuffled_counts}/96; random rank-8 subspaces: {min(random_counts)}-{max(random_counts)}/96")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret these numbers?</summary>
+
+{{PROBE_INTERPRETATION}}
+
+</details>
+
+## The signature result: a learned subspace against the whole vector
+
+DAS swaps only 8 of 768 dimensions. The bluntest alternative is to copy the source's *entire* residual vector at
+that position: every dimension, including whatever else the source carries (its names, for a start).
+
+**Make a prediction first:** will a learned 8-dimensional subspace beat replacing the whole vector? Write down
+the whole-donor score you expect out of 96, next to DAS's.
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
 if MAIN:
+    full = evaluate_native_pairs(final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, whole_donor=True)
+    final_logits["Whole donor"] = full
+    final_metrics["Whole donor"] = native_metrics(full, final_interventions, final_rows, name_ids, final_cache.logits)
+    cf_indices = t.tensor([p["counterfactual"] for p in final_interventions])
+    final_logits["Explicit counterfactual"] = final_cache.logits[cf_indices]
+    final_metrics["Explicit counterfactual"] = native_metrics(
+        final_cache.logits[cf_indices], final_interventions, final_rows, name_ids, final_cache.logits
+    )
+    for name in ["Whole donor", "Explicit counterfactual"]:
+        k, n = final_count(name)
+        print(f"{name:>23}: {k}/{n}")
+
     groups = [
-        "No intervention",
-        "Role probe",
-        "Mean direction",
-        "Whole donor",
-        "DAS",
-        "Shuffled",
-        "Random",
-        "Explicit counterfactual",
+        ("No intervention", ["No intervention"], "#8a9eb2"),
+        ("Role probe", ["Role probe"], "#487d9b"),
+        ("Mean direction\n(as in 9.1)", ["Mean direction"], "#487d9b"),
+        ("Random rank-8\n(32 subspaces)", [f"Random/seed{s}" for s in utils.RANDOM_SEEDS], "#8a9eb2"),
+        ("Shuffled targets\n(3 seeds)", [f"Shuffled/seed{s}" for s in utils.FINAL_SEEDS], "#8a9eb2"),
+        ("DAS, rank 8\n(3 seeds)", [f"DAS/seed{s}" for s in utils.FINAL_SEEDS], "#bf4c28"),
+        ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
     ]
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
-    for x, group in enumerate(groups):
-        selected = [
-            metric
-            for name, metric in final_metrics.items()
-            if name == group or name.startswith(group + "/")
-        ]
-        for ax, subgroup, title in [
-            (axes[0], "cross_changed", "All changed cross-name interventions"),
-            (axes[1], "both_native_correct_cross_changed", "Base and counterfactual natively correct"),
-        ]:
-            values = [metric[subgroup]["iia"] for metric in selected]
-            count = selected[0][subgroup]["n"]
-            jitter = np.linspace(-0.12, 0.12, len(values)) if len(values) > 1 else np.zeros(1)
-            ax.scatter(
-                x + jitter, values, color="#bf4c28" if group == "DAS" else "#487d9b", alpha=0.65, s=24
-            )
-            ax.plot([x - 0.18, x + 0.18], [np.mean(values)] * 2, color="#182c3a", linewidth=1.5)
-            ax.set(
-                title=title + f" (n={count})", ylim=(-0.04, 1.05), ylabel="Final full-vocabulary IIA"
-            )
-            ax.set_xticks(range(len(groups)), groups, rotation=35, ha="right")
-    fig.suptitle("Does copying eight dimensions transfer the role to new names and templates?")
-    fig.savefig(assets_dir / "das_native_final_controls.png", dpi=160)
+    fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
+    ceiling = final_metrics["Explicit counterfactual"]["cross_changed"]["iia"]
+    ax.axhline(ceiling, color="#182c3a", linestyle="--", linewidth=1.2)
+    ax.text(len(groups) - 0.5, ceiling + 0.015, "explicit counterfactual prompt (ceiling)", ha="right", fontsize=9)
+    for x, (label, names, color) in enumerate(groups):
+        values = np.array([final_metrics[name]["cross_changed"]["iia"] for name in names])
+        if len(values) > 3:
+            ax.fill_between([x - 0.3, x + 0.3], values.min(), values.max(), color=color, alpha=0.3, linewidth=0)
+        jitter = np.linspace(-0.12, 0.12, len(values)) if len(values) > 1 else np.zeros(1)
+        ax.scatter(x + jitter, values, color=color, s=36 if len(values) <= 3 else 12, zorder=3)
+        counts = [round(v * 96) for v in values]
+        text = f"{min(counts)}-{max(counts)}" if len(values) > 3 else ", ".join(map(str, counts))
+        ax.text(x, values.max() + 0.04, text, ha="center", fontsize=9)
+    ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
+    ax.set(
+        ylim=(-0.03, 1.05),
+        ylabel="Changed cross-name IIA (96 final pairs)",
+        title="Swapping a learned 8-dimensional subspace transfers the name role to new templates and names",
+    )
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -2398,89 +2415,11 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Interpretation — which claim does this test support?</summary>
+<details><summary>Help - how should I interpret this plot?</summary>
 
-The three learned subspaces get **71/96, 73/96 and 72/96** changed cross-name
-interventions correct. The whole-position donor gets **72/96** too. This run
-supports a compact intervention with similar accuracy; it does not show that
-DAS outperforms copying the whole residual vector. The mean direction reaches
-54/96, the role probe 9/96, no intervention 10/96, and the best of all 32 random
-rank-eight subspaces 11/96. Shuffled-target fits retain partial effects
-(22/96, 28/96 and 27/96); they are not automatically inert.
-
-Read the unconditional panel first. Each dot is one complete training seed or
-random subspace, not a hand-picked prompt. A useful role intervention should
-outperform no intervention and equal-rank random subspaces on changed cross-name
-pairs. It should also preserve the intended answer when the source role is
-unchanged. Shuffled supervision tests whether the training procedure can produce
-a similar effect without the right counterfactual targets.
-
-The conditional panel separates alignment failures from some native-model
-failures. It uses fewer cases and answers a different question. Here its denominator is 56, with DAS
-scores 48/56, 49/56 and 49/56. Its higher score cannot be substituted for the
-primary result. The explicit counterfactual prompt achieves 76/96 overall;
-that is an empirical native reference, not a mathematical upper bound on an
-intervention trained toward the high-level answer. Even a good score does not prove
-that all other variables are preserved, or that eight dimensions are a unique
-or minimal implementation of the role.
+{{SIGNATURE_INTERPRETATION}}
 
 </details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Using the same frozen final outputs, forecast IIA on unchanged-role cross-name pairs and mean probability assigned to the donor's own answer on cross-name pairs. Compare no
-intervention, probe, mean direction, whole donor and each DAS seed. Explain why success on unchanged-role pairs alone can be achieved by a no-op.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    comparison = [
-        "No intervention",
-        "Role probe",
-        "Mean direction",
-        "Whole donor",
-        "DAS/seed0",
-        "DAS/seed1",
-        "DAS/seed2",
-    ]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
-    axes[0].bar(
-        range(len(comparison)),
-        [final_metrics[name]["cross_unchanged"]["iia"] for name in comparison],
-        color="#487d9b",
-    )
-    axes[0].set(
-        ylabel="Final IIA when the role should stay unchanged",
-        ylim=(0, 1),
-        title="Preserve the base answer",
-    )
-    axes[1].bar(
-        range(len(comparison)),
-        [final_metrics[name]["cross_donor_answer_probability"] for name in comparison],
-        color="#bf4c28",
-    )
-    axes[1].set(
-        ylabel="Mean probability of the donor's own answer",
-        title="Check for copying the wrong person's identity",
-    )
-    for ax in axes:
-        ax.set_xticks(range(len(comparison)), comparison, rotation=35, ha="right")
-    fig.savefig(assets_dir / "das_native_specificity.png", dpi=160)
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/das_native_specificity.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -2496,15 +2435,6 @@ we do not use it to refit or select another model. The 96 cross-name, changed-ro
 pairs share names and templates, so do not treat them as 96 independent draws
 from all possible language. The orange error bars span the three seeds; they
 are not statistical confidence intervals.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Forecast changed cross-name IIA separately for the Museum, Restaurant and Beach templates, and for bases with training names versus bases containing a new name. Compare DAS seeds
-0/1/2, whole donor and no intervention. State why shared prompts/templates and descriptive seed ranges do not provide independent-sample uncertainty.
 '''
 
 # ! CELL TYPE: code
@@ -2560,7 +2490,6 @@ if MAIN:
         title="New templates and base names: inspect both successes and failures",
     )
     ax.legend()
-    fig.savefig(assets_dir / "das_native_generalization.png", dpi=160)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -2576,97 +2505,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## Signature result: inspect actual next-token distributions
+<details><summary>Help - how should I interpret this plot?</summary>
 
-These three examples were chosen by row order before final-model execution:
-the first changed cross-name pair in each template. They include whichever
-successes and failures the model produces. For each, inspect both the desired
-base answer and the donor's own answer. The last column combines all vocabulary
-items other than these four names, so each row still sums to one. Each row label
-also gives the model's actual top token. This matters in the restaurant example:
-the explicit counterfactual prompt predicts ` the`, while the DAS intervention
-predicts the high-level answer ` Mary`. A high-level task score and exact recovery
-of a native counterfactual distribution measure different things.
-'''
+{{GENERALIZATION_INTERPRETATION}}
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the first changed cross-name pair in each final template, forecast the winning whole-vocabulary token and requested-answer probability for no intervention, DAS seed 0, whole
-donor and the explicit counterfactual. Track base names and source names separately; do not equate the source answer with the role-transfer target.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    fixed_examples = [
-        next(
-            i
-            for i, pair in enumerate(final_interventions)
-            if pair["cross_name"]
-            and pair["changed_role"]
-            and final_rows[pair["base"]]["template"] == template
-        )
-        for template in protocol.DISPLAY_TEMPLATE_IDS
-    ]
-    shown_methods = [
-        "No intervention",
-        "DAS/seed0",
-        "Whole donor",
-        "Role probe",
-        "Explicit counterfactual",
-    ]
-    fig, axes = plt.subplots(3, 1, figsize=(11, 11), constrained_layout=True)
-    for ax, pair_index in zip(axes, fixed_examples):
-        pair = final_interventions[pair_index]
-        base, source = final_rows[pair["base"]], final_rows[pair["source"]]
-        names = [base["a"], base["b"], source["a"], source["b"]]
-        ids = t.tensor([name_ids[name] for name in names])
-        matrix = []
-        for method in shown_methods:
-            probabilities = final_logits[method][pair_index].softmax(-1)
-            selected = probabilities[ids]
-            matrix.append(t.cat([selected, (1 - selected.sum()).reshape(1)]).numpy())
-        matrix = np.array(matrix)
-        ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1, aspect="auto")
-        for row in range(len(shown_methods)):
-            for col in range(5):
-                ax.text(
-                    col,
-                    row,
-                    f"{matrix[row, col]:.0%}",
-                    ha="center",
-                    va="center",
-                    color="white" if matrix[row, col] > 0.55 else "#182c3a",
-                )
-        ax.set_xticks(range(5), names + ["All other tokens"])
-        winning_labels = [
-            method + ": " + repr(tokenizer.decode([int(final_logits[method][pair_index].argmax())]))
-            for method in shown_methods
-        ]
-        ax.set_yticks(range(len(shown_methods)), winning_labels, fontsize=9)
-        ax.grid(False)
-        ax.set_title(
-            f"Base: {base['prompt']} ..."
-            + chr(10)
-            + f"Source: {source['prompt']} ..."
-            + chr(10)
-            + f"Requested answer: {pair['target']} | source's own answer: {source['answer']}",
-            fontsize=10,
-        )
-    fig.savefig(assets_dir / "das_native_token_examples.png", dpi=160)
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/das_native_token_examples.png" width="1000">
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2684,15 +2527,6 @@ whole-position replacement and a random subspace of the same rank.
 Try both a source with the same role and a source with the opposite role.
 Change the donor's names too. A successful example is useful for understanding
 the operation, but it does not replace the complete final evaluation above.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For development base row 1 and source row 4 with the frozen block-9/end/rank-8 basis, forecast the requested base-name probability and whole-vocabulary winner for DAS seed 0, whole
-donor, random seed 700 and no intervention. Then forecast changing only the source role while preserving the base names.
 '''
 
 # ! CELL TYPE: code
@@ -2730,7 +2564,6 @@ if MAIN:
         ylabel="Actual next-token probability", title=f"Requested role transfer answer: {play_target}"
     )
     ax.legend(fontsize=8)
-    fig.savefig(assets_dir / "das_native_pair_play.png", dpi=160)
     plt.show()
     print("Base:", play_base["prompt"])
     print("Source:", play_source["prompt"])
@@ -2748,74 +2581,312 @@ r'''
 # ! TAGS: []
 
 r'''
-## Keep the complete evidence
+## Summary of 6️⃣
 
-The notebook's figures are the teaching results. The following cell additionally
-saves all candidate parameters, actual full-vocabulary outputs, pair identities
-and training histories so the calculations can be audited and reproduced.
-The larger tensor file belongs in your output directory, not in the repository.
-Saving it does not substitute for the experiments you just ran.
+{{SUMMARY6}}
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    import json
-
-    native_summary = dict(
-        scope="pretrained_GPT2_role_interchange",
-        model_id=ioi_data.MODEL_ID,
-        revision=ioi_data.REVISION,
-        selected=dict(layer=SELECTED_LAYER, position=SELECTED_POSITION, rank=SELECTED_RANK),
-        train_prompts=len(train_rows),
-        development_prompts=len(dev_rows),
-        final_prompts=len(final_rows),
-        final_pairs=len(final_interventions),
-        final_metrics=final_metrics,
-        site_results=site_results,
-        rank_results=rank_results,
-        weights_sha256=native_weights_before,
-        weights_unchanged=weight_digest(gpt2) == native_weights_before,
-        model_gradients_absent=all(parameter.grad is None for parameter in gpt2.parameters()),
-        fixed_example_indices=fixed_examples,
-        native_path_checks=native_path_checks,
-    )
-    (assets_dir / "native_summary.json").write_text(json.dumps(native_summary, indent=2) + chr(10))
-    t.save(
-        dict(
-            train_rows=train_rows,
-            development_rows=dev_rows,
-            final_rows=final_rows,
-            train_pairs=train_interventions,
-            development_pairs=dev_interventions,
-            final_pairs=final_interventions,
-            train_logits=train_cache.logits,
-            development_logits=dev_cache.logits,
-            native_final_logits=final_cache.logits,
-            final_logits=final_logits,
-            final_fits=final_fits,
-            final_bases=final_bases,
-            site_fits=site_fits,
-            site_logits=site_logits,
-            rank_fits=rank_fits,
-            rank_logits=rank_logits,
-            final_activations=final_cache.activations(SELECTED_LAYER, SELECTED_POSITION),
-            native_weights_sha256=native_weights_before,
-        ),
-        assets_dir / "actual_native_tensors.pt",
-    )
-    print("Saved every candidate, seed, control and actual native output.")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 6️⃣
+# 🎯 Held-out Quiz
+'''
 
-Retain unconditional changed cross-name IIA, every control and native error; interpret template/name differences and actual token failures without promoting a conditional score.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've written a causal model, swapped subspaces in an exact model and in GPT-2, and compared DAS with a probe,
+the mean direction, random subspaces, shuffled targets and the whole vector. We ran five more experiments, each
+changing one thing, and we haven't shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests
+understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong
+answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you which
+part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental
+   model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A
+one-word question gives full points or nothing. A ranking gives one point per pair of runs you put in the right
+order, where `=` means "within 0.03 of each other". The score is for you: it isn't saved or sent anywhere. Expect
+to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. A copy that overlaps the used feature &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 1 + 2 points
+
+**From the lesson.** In the exact model, the unused copy of R sits in its own direction, orthogonal to the used
+feature. Swapping along the copy's direction changed R in 0% of the changed-R pairs; swapping along the used
+feature changed it in 100%.
+
+**This question changes.** The copy's direction is rotated 60° towards the used feature (the readout still ignores
+the copy's coordinate, and still reads only the used one). Both are still perfect probes of R.
+
+```diff
+- held = utils.organism_pairs(organism, repeats=64, seed=202)
++ copy_direction = math.cos(math.radians(60)) * rotation[:, 2] + math.sin(math.radians(60)) * rotation[:, 0]
++ held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
+```
+
+**Q1a.** Which probe's direction now swaps R when you interchange along it? Answer `used`, `copy`, `both` or
+`neither`.
+
+**Q1b.** Swapping along the copy's (new) direction, the held-out changed-R IIA is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.35 | 0.35 to 0.65 | 0.65 to 0.95 | 0.95 or more |
+
+## Q2. One dimension instead of eight &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** At block 9 input, final token, rank-8 DAS swapped the role in {{DAS_SEEDS}} of the 96 final
+changed cross-name pairs. In the development rank sweep, rank 1 reached {{DEV_RANK1}} of the 48 development pairs.
+
+**This question changes.** You train the final recipe (seed 0, 240 updates) with rank 1.
+
+```diff
+- train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, 240)   # rank 8
++ train_native_alignment(SELECTED_LAYER, SELECTED_POSITION, 1, 0, 240)
+```
+
+The final changed cross-name IIA (out of 96) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.4 | 0.4 to 0.55 | 0.55 to 0.7 | 0.7 or more |
+
+## Q3. An earlier layer &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In the development site screen (rank 1, 120 updates), the final token at block 6 input
+reached {{DEV_6_END}} and at block 9 input {{DEV_9_END}}.
+
+**This question changes.** You train the full final recipe (rank 8, 240 updates, seed 0) at the final token of
+block 6's input instead of block 9's, and evaluate on the same 96 final pairs.
+
+```diff
+- train_native_alignment(9, "end", 8, 0, 240)
++ train_native_alignment(6, "end", 8, 0, 240)
+```
+
+The final changed cross-name IIA is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.65 | 0.65 or more |
+
+## Q4. A third of the training prompts &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Trained on 72 prompts from three templates (288 interventions), rank-8 DAS swapped the role in
+{{DAS_PCT}} of the final pairs, on three templates it never saw.
+
+**This question changes.** You train on the first 24 prompts only: one template ("When … went to the store, …
+gave a book to"), 96 interventions, same 240 updates, seed 0.
+
+```diff
+- train_rows = utils.prompt_rows("train")            # 72 prompts, 3 templates
++ train_rows = utils.prompt_rows("train")[:24]       # 24 prompts, 1 template
+```
+
+The final changed cross-name IIA, on the three new templates, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+
+## Q5. Where GPT-2 itself is wrong &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On all 96 final pairs, DAS (three seeds) scored {{DAS_SEEDS}}, the whole-position donor
+{{WHOLE_COUNT}}, and the explicit counterfactual prompt {{EXPLICIT_COUNT}}.
+
+**This question changes.** You keep only the {{N_WRONG}} pairs where GPT-2 gets the base prompt or the explicit
+counterfactual prompt wrong when you just run it.
+
+```diff
+- final_metrics[name]["cross_changed"]["iia"]
++ final_metrics[name]["native_wrong_cross_changed"]["iia"]
+```
+
+Rank the three on those pairs, lowest first, using `=` for scores within 0.03 of each other: **D** is DAS (the
+mean of its three seeds), **W** the whole-position donor, **E** the explicit counterfactual prompt. For example
+`E < D = W`.
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run
+it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1a": "",  # "used", "copy", "both" or "neither"
+    "Q1b": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",  # e.g. "E < D = W"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
+        "Q1b": Interval("e", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Interval("a", points=3),
+        "Q4": Interval("e", points=4),
+        "Q5": Ranking("E < D < W"),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+{{REVEALS}}
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains
+{{KEY_RUN_FITS}} small GPT-2 alignments and one exact-model swap: about {{KEY_RUN_MINUTES}} minutes on a CPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1b": [0.05, 0.35, 0.65, 0.95],
+    "Q2": [0.2, 0.4, 0.55, 0.7],
+    "Q3": [0.2, 0.35, 0.5, 0.65],
+    "Q4": [0.15, 0.3, 0.45, 0.6],
+}
+q, extra_seeds = {}, {}
+
+# Q1: the copy's direction rotated 60 degrees towards the used feature
+copy_direction = math.cos(math.radians(60)) * rotation[:, 2] + math.sin(math.radians(60)) * rotation[:, 0]
+held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
+q1 = {}
+for probe_name, direction in [("used", rotation[:, :1]), ("copy", copy_direction[:, None])]:
+    q1[probe_name] = evaluate_alignment(organism, held, direction)["changed_iia"]
+q1a = {(True, True): "both", (True, False): "used", (False, True): "copy", (False, False): "neither"}[
+    (q1["used"] >= 0.95, q1["copy"] >= 0.95)
+]
+q["Q1b"] = q1["copy"]
+
+
+def final_pairs_iia(layer, basis, subgroup="cross_changed"):
+    logits = evaluate_native_pairs(final_cache, final_interventions, layer, "end", basis)
+    return native_metrics(logits, final_interventions, final_rows, name_ids, final_cache.logits)[subgroup]["iia"]
+
+
+def fit_on(layer, rank, seed, keep=None):
+    """The final recipe's training, at any block input, on any subset of the training interventions."""
+    keep = t.arange(len(train_targets)) if keep is None else keep
+    base_rows, source_rows = train_base_indices[keep], train_source_indices[keep]
+    activation = train_cache.activations(layer, "end")
+
+    def tail(pair_indices, replacement):
+        return continue_native(gpt2, train_cache, layer, base_rows[pair_indices], replacement, "end")
+
+    return fit_minibatch_alignment(activation[base_rows], activation[source_rows], train_targets[keep], tail,
+                                   rank=rank, seed=seed, steps=240, batch_size=16, learning_rate=0.01)
+
+
+first_template = t.tensor([i for i, pair in enumerate(train_interventions) if pair["base"] < 24])
+for name, layer, rank, keep in [("Q2", 9, 1, None), ("Q3", 6, 8, None), ("Q4", 9, 8, first_template)]:
+    q[name] = final_pairs_iia(layer, fit_on(layer, rank, 0, keep)["basis"])
+
+q5 = {
+    "D": np.mean([final_metrics[f"DAS/seed{s}"]["native_wrong_cross_changed"]["iia"] for s in utils.FINAL_SEEDS]),
+    "W": final_metrics["Whole donor"]["native_wrong_cross_changed"]["iia"],
+    "E": final_metrics["Explicit counterfactual"]["native_wrong_cross_changed"]["iia"],
+}
+
+print(f"Q1a: used-feature swap {q1['used']:.0%}, copy swap {q1['copy']:.0%} -> {q1a}")
+assert q1a == quiz.questions["Q1a"].key, "Q1a"
+for name, value in q.items():
+    print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", Ranking.from_values(q5, eps=0.03).key_text)
+assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+
+das_mean = np.mean([final_metrics[f"DAS/seed{s}"]["cross_changed"]["iia"] for s in utils.FINAL_SEEDS])
+REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+    "Q1b": [("orthogonal copy", results["Unused copy"]["changed_iia"])],
+    "Q2": [("rank 8", das_mean)],
+    "Q3": [("block 9", das_mean)],
+    "Q4": [("72 prompts", das_mean)],
+}
+fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
+for ax, (name, value) in zip(axes, q.items()):
+    edges = EDGES[name]
+    bounds = [0, *edges, 1]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    for label, ref in REFERENCE.get(name, []):
+        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8,
+                    color="#6c757d")
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+ax = axes[4]
+for x, (label, value) in enumerate(sorted(q5.items(), key=lambda item: item[1])):
+    ax.bar(x, value, color="#bf4c28" if label == "D" else "#487d9b")
+    ax.text(x, value + 0.02, f"{value:.2f}", ha="center", fontsize=9)
+ax.set_xticks(range(3), [label for label, _ in sorted(q5.items(), key=lambda item: item[1])])
+ax.set(ylim=(0, 1), title=f"Q5 ({len(q5)} runs, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
+print("The written key matches these runs.")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/das_quiz_runs.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -2831,32 +2902,344 @@ r'''
 # ! TAGS: []
 
 r'''
-## Limitations and further investigations
+## Boundless DAS: let the optimizer choose the dimension
 
-This exact model was constructed to have two independent causal coordinates.
-The unused duplicate also creates redundancy: more than one subspace can
-implement the same output changes. The finite 1,024-pair test covers every
-binary setting with new nuisance values, not every continuous hidden state.
-An intervention can violate the observational equality between used and copied
-coordinates; that does not by itself invalidate the specified structural
-intervention. It does limit what an observational-manifold argument can prove.
+In 5️⃣ we picked the rank by hand from a short list (1, 2, 4, 8), using development data. **Boundless DAS**
+([Wu, Geiger, Icard, Potts & Goodman, 2023](https://arxiv.org/abs/2305.08809)) learns the dimension too. It
+learns a full $d \times d$ rotation $R$ and a soft boundary $b$: coordinate $i$ of the rotated space is swapped
+with weight
 
-The GPT-2 experiment tests a finite name-role intervention distribution, with
-new templates and name pairings. Template and name reuse makes the individual
-interventions statistically dependent; seed spread is descriptive, not a
-confidence interval over every possible sentence. The high-level grammar is
-intentionally small, and output agreement does not test all intermediate
-variables or arbitrary off-distribution edits. Training an alignment is also
-distinct from training the neural model itself with an interchange objective.
+$$m_i = \sigma\!\left(\frac{b - i - \tfrac12}{T}\right),$$
 
-For further work, specify a new intervention distribution before training: swap
-a different high-level variable, use more varied sentence structures, or test
-whether two independently learned variable interventions commute. Predict which
-controls should remain strong and which failure would change your explanation.
+so the first $\approx b$ rotated coordinates are swapped and the rest are kept. The temperature $T$ starts large
+(every coordinate partly swapped, so gradients reach $b$) and is annealed towards zero, where the mask becomes a
+hard choice of $\lfloor b \rceil$ dimensions. A small penalty on $b$ stops the optimizer from simply swapping
+everything, which, as the whole-position donor showed, also works.
+
+The intervention is the same rotate / swap / unrotate as before, with a soft mask:
+
+$$h'_b = h_b + \big(((h_s - h_b) R) \odot m\big) R^\top.$$
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `boundary_mask` and `fit_boundless_alignment`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 30-40 minutes on this exercise.
+> ```
+
+Implement the mask, then the training loop. Use
+`t.nn.utils.parametrizations.orthogonal(t.nn.Linear(width, width, bias=False))` for the rotation: its `.weight`
+is always an orthogonal matrix, whatever step the optimizer takes (the same idea as QR in Exercise 5, for a full
+square matrix). Use the same minibatch schedule as `fit_minibatch_alignment`, anneal the temperature geometrically
+from `temperature_start` to `temperature_end` over the run, and minimise
+`intervention_loss + size_penalty * boundary / width`. Return the final rotation, the final boundary and the
+history of boundary values.
+
+<details><summary>Hint - the two learning rates</summary>
+
+The rotation's parameters and the boundary live on very different scales: a step of 0.001 is meaningful for a
+rotation, but a boundary measured in dimensions needs steps closer to 0.1. Give Adam two parameter groups, one per
+learning rate.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def boundary_mask(boundary: t.Tensor, width: int, temperature: float) -> t.Tensor:
+#     "Soft weight sigmoid((boundary - i - 0.5) / temperature) for each rotated coordinate i."
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def boundary_mask(boundary: t.Tensor, width: int, temperature: float) -> t.Tensor:
+    """Soft weight sigmoid((boundary - i - 0.5) / temperature) for each rotated coordinate i."""
+    positions = t.arange(width, dtype=boundary.dtype, device=boundary.device)
+    return t.sigmoid((boundary - positions - 0.5) / temperature)
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_boundary_mask(boundary_mask)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def fit_boundless_alignment(
+#     base: t.Tensor,
+#     source: t.Tensor,
+#     targets: t.Tensor,
+#     continue_model: Callable[[t.Tensor, t.Tensor], t.Tensor],
+#     *,
+#     steps: int = 240,
+#     batch_size: int = 16,
+#     rotation_learning_rate: float = 1e-3,
+#     boundary_learning_rate: float = 0.1,
+#     boundary_init: float = 64.0,
+#     temperature_start: float = 50.0,
+#     temperature_end: float = 0.1,
+#     size_penalty: float = 1.0,
+#     seed: int = 0,
+# ) -> dict:
+#     "Learn a full rotation and a soft boundary on how many rotated coordinates to swap."
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def fit_boundless_alignment(
+    base: t.Tensor,
+    source: t.Tensor,
+    targets: t.Tensor,
+    continue_model: Callable[[t.Tensor, t.Tensor], t.Tensor],
+    *,
+    steps: int = 240,
+    batch_size: int = 16,
+    rotation_learning_rate: float = 1e-3,
+    boundary_learning_rate: float = 0.1,
+    boundary_init: float = 64.0,
+    temperature_start: float = 50.0,
+    temperature_end: float = 0.1,
+    size_penalty: float = 1.0,
+    seed: int = 0,
+) -> dict:
+    """Learn a full rotation and a soft boundary on how many rotated coordinates to swap."""
+    width = base.shape[1]
+    base, source = base.detach(), source.detach()
+    generator = t.Generator().manual_seed(seed)
+    with t.random.fork_rng():
+        t.manual_seed(seed)
+        rotation = t.nn.utils.parametrizations.orthogonal(t.nn.Linear(width, width, bias=False, dtype=base.dtype))
+    boundary = t.nn.Parameter(t.tensor(float(boundary_init), dtype=base.dtype))
+    optimizer = t.optim.Adam(
+        [
+            {"params": rotation.parameters(), "lr": rotation_learning_rate},
+            {"params": [boundary], "lr": boundary_learning_rate},
+        ]
+    )
+    temperatures = t.logspace(math.log10(temperature_start), math.log10(temperature_end), steps).tolist()
+    history, order, offset = [], t.empty(0, dtype=t.long), 0
+    for step in range(steps):
+        if offset >= len(order):
+            order = t.randperm(len(base), generator=generator)
+            offset = 0
+        indices = order[offset : offset + batch_size]
+        offset += batch_size
+        rotation_matrix = rotation.weight
+        mask = boundary_mask(boundary, width, temperatures[step])
+        swapped = (((source[indices] - base[indices]) @ rotation_matrix) * mask) @ rotation_matrix.T
+        logits = continue_model(indices, base[indices] + swapped)
+        loss = intervention_loss(logits, targets[indices]) + size_penalty * boundary / width
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        with t.no_grad():
+            boundary.clamp_(0.0, float(width))
+        history.append(dict(step=step, loss=float(loss.detach()), boundary=float(boundary.detach()),
+                            temperature=temperatures[step]))
+    return dict(
+        rotation=rotation.weight.detach().clone(),
+        boundary=float(boundary.detach()),
+        temperature=temperatures[-1],
+        history=history,
+    )
+# END SOLUTION
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below trains Boundless DAS at the same site as before (block 9 input, final token), on the same training
+pairs, and evaluates it on the 96 final changed cross-name pairs with the final hard mask. The final set is no
+longer untouched, so treat this as an exploration, not a second held-out result. Before you run it, guess the
+dimension it will choose.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    activation = train_cache.activations(SELECTED_LAYER, SELECTED_POSITION)
+
+    def boundless_tail(pair_indices, replacement):
+        return continue_native(
+            gpt2, train_cache, SELECTED_LAYER, train_base_indices[pair_indices], replacement, SELECTED_POSITION
+        )
+
+    boundless = fit_boundless_alignment(
+        activation[train_base_indices], activation[train_source_indices], train_targets, boundless_tail, seed=0
+    )
+    chosen_dimension = int((boundary_mask(t.tensor(boundless["boundary"]), 768, boundless["temperature"]) > 0.5).sum())
+    boundless_basis = boundless["rotation"][:, :chosen_dimension]
+    boundless_logits = evaluate_native_pairs(
+        final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, boundless_basis
+    )
+    boundless_metric = native_metrics(boundless_logits, final_interventions, final_rows, name_ids, final_cache.logits)
+    k, n = round(boundless_metric["cross_changed"]["iia"] * 96), 96
+    print(f"Boundless DAS chose {chosen_dimension} dimensions (boundary {boundless['boundary']:.2f}); {k}/{n} final pairs swapped")
+    fig, ax = plt.subplots(figsize=(7, 3.2), constrained_layout=True)
+    ax.plot([h["boundary"] for h in boundless["history"]], color="#bf4c28")
+    ax.set(xlabel="Update", ylabel="Learned boundary (dimensions)", yscale="log",
+           title="Boundless DAS shrinks the swapped subspace as the temperature falls")
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+{{BOUNDLESS_INTERPRETATION}}
+
+Things to try: raise or lower `size_penalty` and plot final IIA against the chosen dimension; start the boundary
+at 8 instead of 64; or compare the chosen subspace with the rank-8 DAS subspace (the cosines of the principal
+angles between them, from the singular values of $Q_1^\top Q_2$).
+
+[A Mechanistic Understanding of Pronoun Fidelity in LLMs](https://arxiv.org/abs/2606.16407v1) uses Boundless DAS
+on OLMo-2-1B and reports three causal subspaces for pronoun use; it is a good next read on what the method finds in
+a larger model.
+
+## Do two learned interventions commute?
+
+In Exercise 3 the test checked that swaps in two *orthogonal* subspaces commute: swapping R from one source and S
+from another gives the same activation in either order. Learned subspaces are not forced to be orthogonal. Back on
+the exact model, learn a rank-one alignment for R (as in 3️⃣) and a separate one for S (targets from
+`high_level_interchange(..., (1,))`), then apply both, in both orders, with two different sources.
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `commutation_check`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Return the largest absolute difference between the two orders' activations, the fraction of examples whose
+readout answer is the same in both orders, and the fraction where the "R first" order matches the high-level
+double interchange (R from `source_r`, S from `source_s`).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def commutation_check(
+#     base: t.Tensor,
+#     source_r: t.Tensor,
+#     source_s: t.Tensor,
+#     basis_r: t.Tensor,
+#     basis_s: t.Tensor,
+#     readout: t.Tensor,
+#     targets: t.Tensor,
+# ) -> dict:
+#     "Compare swapping R then S with swapping S then R."
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def commutation_check(
+    base: t.Tensor,
+    source_r: t.Tensor,
+    source_s: t.Tensor,
+    basis_r: t.Tensor,
+    basis_s: t.Tensor,
+    readout: t.Tensor,
+    targets: t.Tensor,
+) -> dict:
+    """Compare swapping R then S with swapping S then R."""
+    r_first = subspace_interchange(subspace_interchange(base, source_r, basis_r), source_s, basis_s)
+    s_first = subspace_interchange(subspace_interchange(base, source_s, basis_s), source_r, basis_r)
+    r_answers, s_answers = (r_first @ readout).argmax(-1), (s_first @ readout).argmax(-1)
+    return dict(
+        max_activation_gap=float((r_first - s_first).abs().max()),
+        same_answer=float((r_answers == s_answers).double().mean()),
+        r_first_iia=float((r_answers == targets).double().mean()),
+        overlap=float((basis_r.T @ basis_s).abs().max()),
+    )
+# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_commutation_check(commutation_check)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    side_targets = high_level_output(
+        high_level_interchange(train["base_variables"], train["source_variables"], (1,))
+    )
+    side_fit = fit_alignment(
+        train["base"], train["source"], side_targets, lambda h: h @ organism["readout"], rank=1, steps=300, seed=0
+    )
+    second = utils.organism_pairs(organism, repeats=64, seed=303)  # a second set of sources, for S
+    shuffle = t.randperm(len(second["source"]), generator=t.Generator().manual_seed(7))
+    source_s, source_s_variables = second["source"][shuffle], second["source_variables"][shuffle]
+    double_targets = high_level_output(t.stack([heldout["source_variables"][:, 0], source_s_variables[:, 1]], -1))
+    for label, basis_r, basis_s in [
+        ("Known coordinates", rotation[:, :1], rotation[:, 1:2]),
+        ("Learned DAS (seed 0)", bases["DAS/seed0"], side_fit["basis"]),
+    ]:
+        report = commutation_check(
+            heldout["base"], heldout["source"], source_s, basis_r, basis_s, organism["readout"], double_targets
+        )
+        print(
+            f"{label:>22}: |cos| between the subspaces {report['overlap']:.3f}, largest activation gap "
+            f"{report['max_activation_gap']:.3f}, same answer in both orders {report['same_answer']:.1%}, "
+            f"IIA {report['r_first_iia']:.1%}"
+        )
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+{{COMMUTE_INTERPRETATION}}
+
+## What this lesson doesn't show
+
+- **One templated task.** Every GPT-2 number is interchange accuracy on one IOI-style name-role task, with short
+  templates and 16 single-token names. The three final templates are new, but they share the task's grammar, and
+  the 96 final pairs share names and templates, so they are not 96 independent samples of language.
+- **No unique or minimal abstraction.** A high IIA says the subspace *can* implement the high-level variable on
+  these inputs. It doesn't say the subspace is the only one, the smallest one, or where the model "stores" the
+  role: in the exact model, the three DAS seeds, the known coordinate and the mean direction all reach 100%.
+- **Output agreement only.** We check the answer token, not every intermediate variable the high-level model
+  implies, and not arbitrary off-distribution edits. The explicit counterfactual prompt is GPT-2's own answer on
+  the counterfactual sentence, not a mathematical upper bound on what an intervention can reach.
+- **Training an alignment is not training the model.** Every result here keeps GPT-2 frozen; methods that train
+  the network itself with an interchange objective answer a different question.
 
 ## Reading
 
 - [Geiger et al., Finding Alignments Between Interpretable Causal Variables and Distributed Neural Representations](https://proceedings.mlr.press/v236/geiger24a.html): DAS and distributed interchange interventions. Our thin QR basis implements one orthogonal subspace rather than optimizing a full square rotation.
 - [Geiger et al., Causal Abstraction: A Theoretical Foundation for Mechanistic Interpretability](https://jmlr.org/papers/v26/23-0058.html): formal alignments, intervention distributions and approximate abstraction. An empirical output score supplies only part of that argument.
+- [Wu, Geiger, Icard, Potts & Goodman, Interpretability at Scale: Identifying Causal Mechanisms in Alpaca](https://arxiv.org/abs/2305.08809): Boundless DAS, the Bonus exercise above.
+- [Makelov, Lange & Nanda, Is This the Subspace You Are Looking For?](https://arxiv.org/abs/2311.17030): an interpretability illusion for subspace patching; a learned subspace can change behaviour through a pathway the model doesn't normally use.
+- [Wang et al., Interpretability in the Wild](https://arxiv.org/abs/2211.00593): the IOI circuit in GPT-2 Small that this lesson's name-role task is built on.
 '''
-

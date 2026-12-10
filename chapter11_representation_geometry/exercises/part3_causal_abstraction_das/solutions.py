@@ -6,11 +6,10 @@ MAIN = __name__ == "__main__"
 # %%
 
 import itertools
-import os
+import math
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -23,16 +22,16 @@ if MAIN:
 root_dir = Path(__file__).resolve().parents[3]
 if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
-from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-    das_methods_tests as tests,
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import tests, utils
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
+    capture_native,
+    full_forward_intervention,
+    require_frozen,
 )
+from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import weight_digest
 
-assets_dir = Path(os.environ.get("ARENA_DAS_OUTPUT_DIRECTORY", "das_outputs"))
 if MAIN:
-    assets_dir.mkdir(parents=True, exist_ok=True)
-if MAIN:
-    t.set_num_threads(2)
-if MAIN:
+    t.set_num_threads(4)
     plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
@@ -59,10 +58,10 @@ def high_level_interchange(
 def high_level_output(variables: t.Tensor) -> t.Tensor:
     """Joint output class for routing and side decisions: 2 * routing + side."""
     return (2 * variables[:, 0] + variables[:, 1]).long()
+
+
 if MAIN:
-
-
-    tests.test_high_level_mechanisms(SimpleNamespace(**globals()))
+    tests.test_high_level_mechanisms(high_level_interchange, high_level_output)
 
 # %%
 
@@ -84,10 +83,10 @@ def orthonormal_columns(raw: t.Tensor) -> t.Tensor:
     q, r = t.linalg.qr(raw, mode="reduced")
     signs = t.where(r.diagonal() < 0, -1.0, 1.0)
     return q * signs
+
+
 if MAIN:
-
-
-    tests.test_orthonormal_basis_limits_and_invalid_columns(SimpleNamespace(**globals()))
+    tests.test_orthonormal_columns(orthonormal_columns)
 
 # %%
 
@@ -107,11 +106,10 @@ def subspace_interchange(base: t.Tensor, source: t.Tensor, basis: t.Tensor) -> t
     if not t.allclose(gram, identity, atol=1e-5, rtol=1e-5):
         raise ValueError("Subspace interchange needs orthonormal columns.")
     return base + ((source - base) @ basis) @ basis.T
+
+
 if MAIN:
-
-
-    tests.test_projector_matches_explicit_rotate_swap_unrotate(SimpleNamespace(**globals()))
-    tests.test_disjoint_interventions_commute_and_same_variable_overwrites(SimpleNamespace(**globals()))
+    tests.test_subspace_interchange(subspace_interchange)
 
 # %%
 
@@ -193,12 +191,12 @@ def interchange_accuracy(logits: t.Tensor, target: t.Tensor, mask: t.Tensor | No
     if not mask.any():
         return float("nan")
     return float((logits.argmax(-1)[mask] == target[mask]).double().mean())
+
+
 if MAIN:
-
-
-    tests.test_qr_and_independent_finite_difference_gradient(SimpleNamespace(**globals()))
-    tests.test_full_vocabulary_loss_and_empty_iia(SimpleNamespace(**globals()))
-    tests.test_predictive_unused_copy_fails_causal_interchange(SimpleNamespace(**globals()))
+    tests.test_intervention_loss_and_accuracy(intervention_loss, interchange_accuracy)
+    tests.test_intervention_gradient(orthonormal_columns, subspace_interchange, intervention_loss)
+    tests.test_unused_copy_counterexample(subspace_interchange, interchange_accuracy)
 
 # %%
 
@@ -268,7 +266,6 @@ if MAIN:
                 color="white" if value > 0.5 else "black",
             )
     fig.colorbar(image, ax=ax, label="Actual model probability")
-    fig.savefig(assets_dir / "das_exact_interchanges.png", dpi=160)
     plt.show()
 
 # %%
@@ -323,10 +320,10 @@ def fit_alignment(
             raise ValueError("A finite gradient must reach the alignment parameters.")
         optimizer.step()
     return {"basis": q.detach().clone(), "history": history}
+
+
 if MAIN:
-
-
-    tests.test_alignment_optimization_changes_subspace_and_freezes_model(SimpleNamespace(**globals()))
+    tests.test_fit_alignment(fit_alignment)
 
 # %%
 
@@ -413,7 +410,6 @@ if MAIN:
         title="Identity pairs can hide failed interventions",
     )
     axes[1].legend(fontsize=8)
-    fig.savefig(assets_dir / "das_learning_and_controls.png", dpi=160)
     plt.show()
 
 # %%
@@ -443,33 +439,54 @@ if MAIN:
     axes[0].set_title("Correct classes do not imply exact coordinates")
     axes[1].set_title("Whole-donor swaps change another decision")
     axes[1].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "das_coordinate_and_specificity.png", dpi=160)
     plt.show()
 
 # %%
 
 if MAIN:
-    PLAY_ANGLE_DEGREES = 30
-    angle = t.tensor(PLAY_ANGLE_DEGREES * np.pi / 180, dtype=t.float64)
-    play_basis = angle.cos() * rotation[:, 2:3] + angle.sin() * rotation[:, :1]
-    play_results = {
-        "Unused copy": results["Unused copy"],
-        f"Angle {PLAY_ANGLE_DEGREES}°": evaluate_alignment(organism, heldout, play_basis),
-        "Known causal": results["Known causal"],
-    }
-    fig, axes = plt.subplots(1, 2, figsize=(9, 3.5), constrained_layout=True)
+    used, copy = rotation[:, 0], rotation[:, 2]
+    das_angles = {}
+    for seed in (0, 1, 2):
+        q = bases[f"DAS/seed{seed}"][:, 0]
+        in_plane = float(t.stack([q @ used, q @ copy]).norm())
+        das_angles[seed] = math.degrees(math.atan2(abs(float(q @ used)), abs(float(q @ copy))))
+        print(
+            f"DAS seed {seed}: |cos| with used feature {abs(float(q @ used)):.2f}, with unused copy "
+            f"{abs(float(q @ copy)):.2f}, with side feature {abs(float(q @ rotation[:, 1])):.3f}; "
+            f"{in_plane:.0%} of its length in the plane of the two probes, at {das_angles[seed]:.0f}° from the copy"
+        )
+
+    def angle_basis(degrees):
+        angle = math.radians(degrees)
+        return (math.cos(angle) * rotation[:, 2:3] + math.sin(angle) * rotation[:, :1]).contiguous()
+
+    sweep = list(range(0, 91, 5))
+    sweep_results = [evaluate_alignment(organism, heldout, angle_basis(a)) for a in sweep]
+    PLAY_ANGLE_DEGREES = 30  # try your own angle; the red marker shows it
+    play_result = evaluate_alignment(organism, heldout, angle_basis(PLAY_ANGLE_DEGREES))
+    print(
+        f"Angle {PLAY_ANGLE_DEGREES}°: changed-R IIA {play_result['changed_iia']:.0%}, "
+        f"routing coordinate error {play_result['routing_coordinate_mae']:.2f}"
+    )
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
     for ax, metric, label in [
-        (axes[0], "changed_iia", "Changed-variable IIA"),
+        (axes[0], "changed_iia", "Held-out changed-R IIA"),
         (axes[1], "routing_coordinate_mae", "Routing coordinate error"),
     ]:
-        ax.bar(
-            list(play_results),
-            [r[metric] for r in play_results.values()],
-            color=["#8a9eb2", "#bf4c28", "#487d9b"],
+        ax.plot(sweep, [r[metric] for r in sweep_results], "o-", color="#487d9b", label="Swap at this angle")
+        ax.plot([PLAY_ANGLE_DEGREES], [play_result[metric]], "o", color="#bf4c28", ms=10, label="Your angle")
+        for seed, angle in das_angles.items():
+            ax.axvline(angle, color="#182c3a", linestyle=":", alpha=0.7, label="DAS seeds" if seed == 0 else None)
+        ax.set(
+            xlabel="Angle from the unused copy towards the used feature (degrees)",
+            ylabel=label,
+            xticks=range(0, 91, 15),
         )
-        ax.set(ylabel=label)
-    axes[0].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "das_angle_play.png", dpi=160)
+    axes[0].set_ylim(-0.04, 1.08)
+    axes[0].legend(fontsize=8)
+    axes[0].set_title("A continuous rotation, an all-or-nothing answer")
+    axes[1].set_title("Coordinate error keeps changing after IIA saturates")
     plt.show()
 
 # %%
@@ -482,39 +499,25 @@ def role_interchange_targets(base_names: t.Tensor, source_roles: t.Tensor) -> t.
     ):
         raise ValueError("Use one binary source role per example.")
     return base_names.gather(1, (1 - source_roles.long())[:, None]).squeeze(1)
+
+
 if MAIN:
-
-
-    base_names = t.tensor([[11, 29], [11, 29], [37, 53], [37, 53]])
-    source_roles = t.tensor([0, 1, 0, 1])
-    t.testing.assert_close(
-        role_interchange_targets(base_names, source_roles), t.tensor([29, 11, 53, 37])
-    )
-    print("Both role values preserve the recipient's names. Counterfactual tests passed!")
+    tests.test_role_interchange_targets(role_interchange_targets)
 
 # %%
 
 if MAIN:
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-        das_ioi_data as ioi_data,
-        das_training_tests as training_tests,
-        das_native_tests as native_tests,
-    )
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
-        capture_native,
-        require_frozen,
-    )
 
     tokenizer = AutoTokenizer.from_pretrained(
-        ioi_data.MODEL_ID, revision=ioi_data.REVISION, local_files_only=True
+        utils.MODEL_ID, revision=utils.REVISION, local_files_only=True
     )
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
     gpt2 = (
         AutoModelForCausalLM.from_pretrained(
-            ioi_data.MODEL_ID,
-            revision=ioi_data.REVISION,
+            utils.MODEL_ID,
+            revision=utils.REVISION,
             local_files_only=True,
             dtype=t.float32,
             attn_implementation="eager",
@@ -524,11 +527,11 @@ if MAIN:
     )
     gpt2.requires_grad_(False)
     t.set_num_threads(4)
-    train_rows = ioi_data.prompt_rows("train")
-    dev_rows = ioi_data.prompt_rows("development")
-    train_interventions = ioi_data.interchange_pairs(train_rows)
-    dev_interventions = ioi_data.interchange_pairs(dev_rows)
-    name_ids = ioi_data.name_token_ids(tokenizer, train_rows)
+    train_rows = utils.prompt_rows("train")
+    dev_rows = utils.prompt_rows("development")
+    train_interventions = utils.interchange_pairs(train_rows)
+    dev_interventions = utils.interchange_pairs(dev_rows)
+    name_ids = utils.name_token_ids(tokenizer, train_rows)
     train_cache = capture_native(gpt2, tokenizer, train_rows)
     dev_cache = capture_native(gpt2, tokenizer, dev_rows)
 
@@ -567,18 +570,14 @@ def continue_native(model, cache, layer, indices, replacement, mode="subject"):
             position_ids=cache.tokens["position_ids"][indices],
         )
     return model.lm_head(model.transformer.ln_f(hidden)[:, -1])
+
+
 if MAIN:
-
-
-    native_tests.test_cached_native_logits_and_gradients(continue_native)
+    tests.test_continue_native(continue_native)
 
 # %%
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.das_native import (
-        full_forward_intervention,
-    )
-
     native_path_checks = []
     check_indices = t.tensor([0, 1, 24, 25])
     for layer in (3, 6, 9):
@@ -653,10 +652,10 @@ def fit_role_probe(activations: t.Tensor, roles: t.Tensor, ridge: float = 0.1) -
         x_mean=x_mean,
         y_mean=y_mean,
     )
+
+
 if MAIN:
-
-
-    training_tests.test_role_probe(fit_role_probe)
+    tests.test_fit_role_probe(fit_role_probe)
 
 # %%
 
@@ -716,20 +715,15 @@ def fit_minibatch_alignment(
         )
         optimizer.step()
     return dict(basis=orthonormal_columns(raw).detach().clone(), history=history)
+
+
 if MAIN:
-
-
-    training_tests.test_minibatch_alignment(fit_minibatch_alignment)
+    tests.test_fit_minibatch_alignment(fit_minibatch_alignment)
 
 # %%
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_das_screen import (
-        summarize as native_metrics,
-    )
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das.run_native_development import (
-        weight_digest,
-    )
+    native_metrics = utils.native_metrics
 
 
 def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_donor=False):
@@ -748,8 +742,6 @@ def evaluate_native_pairs(cache, interventions, layer, mode, basis=None, whole_d
             all_logits.append(continue_native(gpt2, cache, layer, base, replacement, mode))
     return t.cat(all_logits)
 if MAIN:
-
-
     train_base_indices = t.tensor([p["base"] for p in train_interventions])
     train_source_indices = t.tensor([p["source"] for p in train_interventions])
     train_names = t.tensor(
@@ -786,8 +778,6 @@ def train_native_alignment(layer, mode, rank, seed, steps, shuffled=False):
         learning_rate=0.01,
     )
 if MAIN:
-
-
     native_weights_before = weight_digest(gpt2)
     dev_base_indices = t.tensor([p["base"] for p in dev_interventions])
     dev_noop = native_metrics(
@@ -892,7 +882,6 @@ if MAIN:
         label="Accuracy",
         shrink=0.85,
     )
-    fig.savefig(assets_dir / "das_native_site_comparison.png", dpi=160)
     plt.show()
 
     ranked_sites = sorted(
@@ -932,7 +921,6 @@ if MAIN:
         ylabel="Development changed cross-name IIA",
         title=f"Block {PLAY_LAYER} input / {PLAY_POSITION}: a new training seed",
     )
-    fig.savefig(assets_dir / "das_native_site_play.png", dpi=160)
     plt.show()
 
 # %%
@@ -977,30 +965,23 @@ if MAIN:
         ax.set(xlabel="Subspace rank", ylabel=label, xticks=[1, 2, 4, 8], ylim=(0, 1))
         ax.legend()
     fig.suptitle("Choose the rank using development data")
-    fig.savefig(assets_dir / "das_native_rank_selection.png", dpi=160)
     plt.show()
     print("Frozen choice:", SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK)
 
 # %%
 
 if MAIN:
-    from chapter11_representation_geometry.exercises.part3_causal_abstraction_das import (
-        das_protocol as protocol,
-    )
-
     assert (SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK) == (
-        protocol.LAYER,
-        protocol.POSITION,
-        protocol.RANK,
-    ), (
-        "The prescribed development selection changed. Inspect it before applying the archived final protocol."
-    )
+        utils.FINAL_LAYER,
+        utils.FINAL_POSITION,
+        utils.FINAL_RANK,
+    ), "The development search chose a different recipe from the one the prose describes."
     final_fits, final_bases = {}, {}
-    for seed in (0, 1, 2):
+    for seed in utils.FINAL_SEEDS:
         for shuffled in (False, True):
             name = ("Shuffled" if shuffled else "DAS") + f"/seed{seed}"
             fit = train_native_alignment(
-                SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, 240, shuffled
+                SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK, seed, utils.FINAL_STEPS, shuffled
             )
             final_fits[name] = fit
             final_bases[name] = fit["basis"]
@@ -1012,118 +993,76 @@ if MAIN:
     final_bases["Role probe"] = final_probe["basis"]
     final_bases["Mean direction"] = (mean_direction / mean_direction.norm())[:, None]
     final_bases["No intervention"] = t.empty(768, 0)
-    for seed in protocol.RANDOM_SEEDS:
+    for seed in utils.RANDOM_SEEDS:
         final_bases[f"Random/seed{seed}"] = orthonormal_columns(
             t.randn(768, SELECTED_RANK, generator=t.Generator().manual_seed(seed))
         )
-    print(
-        "All subspaces fitted using training data; all seeds retained. Opening final model evaluation now."
-    )
 
-    final_rows = ioi_data.prompt_rows("final")
-    final_interventions = ioi_data.interchange_pairs(final_rows)
-    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(SELECTED_LAYER,))
+    final_rows = utils.prompt_rows("final")
+    final_interventions = utils.interchange_pairs(final_rows)
+    final_cache = capture_native(gpt2, tokenizer, final_rows, layers=(6, SELECTED_LAYER))
     final_logits, final_metrics = {}, {}
     for name, basis in final_bases.items():
-        logits = evaluate_native_pairs(
-            final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, basis
-        )
+        logits = evaluate_native_pairs(final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, basis)
         final_logits[name] = logits
-        final_metrics[name] = native_metrics(
-            logits, final_interventions, final_rows, name_ids, final_cache.logits
-        )
-    full = evaluate_native_pairs(
-        final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, whole_donor=True
-    )
+        final_metrics[name] = native_metrics(logits, final_interventions, final_rows, name_ids, final_cache.logits)
+    assert weight_digest(gpt2) == native_weights_before
+    assert all(parameter.grad is None for parameter in gpt2.parameters())
+
+    def final_count(name, subgroup="cross_changed"):
+        metric = final_metrics[name][subgroup]
+        return round(metric["iia"] * metric["n"]), metric["n"]
+
+    for name in ["No intervention", "Role probe", "Mean direction", "DAS/seed0", "DAS/seed1", "DAS/seed2"]:
+        k, n = final_count(name)
+        print(f"{name:>16}: {k}/{n} changed cross-name pairs swapped")
+    shuffled_counts = [final_count(f"Shuffled/seed{s}")[0] for s in utils.FINAL_SEEDS]
+    random_counts = [final_count(f"Random/seed{s}")[0] for s in utils.RANDOM_SEEDS]
+    print(f"Shuffled targets: {shuffled_counts}/96; random rank-8 subspaces: {min(random_counts)}-{max(random_counts)}/96")
+
+# %%
+
+if MAIN:
+    full = evaluate_native_pairs(final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, whole_donor=True)
     final_logits["Whole donor"] = full
-    final_metrics["Whole donor"] = native_metrics(
-        full, final_interventions, final_rows, name_ids, final_cache.logits
-    )
+    final_metrics["Whole donor"] = native_metrics(full, final_interventions, final_rows, name_ids, final_cache.logits)
     cf_indices = t.tensor([p["counterfactual"] for p in final_interventions])
     final_logits["Explicit counterfactual"] = final_cache.logits[cf_indices]
     final_metrics["Explicit counterfactual"] = native_metrics(
         final_cache.logits[cf_indices], final_interventions, final_rows, name_ids, final_cache.logits
     )
-    assert weight_digest(gpt2) == native_weights_before
-    assert all(parameter.grad is None for parameter in gpt2.parameters())
-    print(
-        f"Evaluated every one of {len(final_interventions)} final interventions; GPT-2 weights unchanged."
-    )
+    for name in ["Whole donor", "Explicit counterfactual"]:
+        k, n = final_count(name)
+        print(f"{name:>23}: {k}/{n}")
 
-# %%
-
-if MAIN:
     groups = [
-        "No intervention",
-        "Role probe",
-        "Mean direction",
-        "Whole donor",
-        "DAS",
-        "Shuffled",
-        "Random",
-        "Explicit counterfactual",
+        ("No intervention", ["No intervention"], "#8a9eb2"),
+        ("Role probe", ["Role probe"], "#487d9b"),
+        ("Mean direction\n(as in 9.1)", ["Mean direction"], "#487d9b"),
+        ("Random rank-8\n(32 subspaces)", [f"Random/seed{s}" for s in utils.RANDOM_SEEDS], "#8a9eb2"),
+        ("Shuffled targets\n(3 seeds)", [f"Shuffled/seed{s}" for s in utils.FINAL_SEEDS], "#8a9eb2"),
+        ("DAS, rank 8\n(3 seeds)", [f"DAS/seed{s}" for s in utils.FINAL_SEEDS], "#bf4c28"),
+        ("Whole-position\ndonor", ["Whole donor"], "#487d9b"),
     ]
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), constrained_layout=True)
-    for x, group in enumerate(groups):
-        selected = [
-            metric
-            for name, metric in final_metrics.items()
-            if name == group or name.startswith(group + "/")
-        ]
-        for ax, subgroup, title in [
-            (axes[0], "cross_changed", "All changed cross-name interventions"),
-            (axes[1], "both_native_correct_cross_changed", "Base and counterfactual natively correct"),
-        ]:
-            values = [metric[subgroup]["iia"] for metric in selected]
-            count = selected[0][subgroup]["n"]
-            jitter = np.linspace(-0.12, 0.12, len(values)) if len(values) > 1 else np.zeros(1)
-            ax.scatter(
-                x + jitter, values, color="#bf4c28" if group == "DAS" else "#487d9b", alpha=0.65, s=24
-            )
-            ax.plot([x - 0.18, x + 0.18], [np.mean(values)] * 2, color="#182c3a", linewidth=1.5)
-            ax.set(
-                title=title + f" (n={count})", ylim=(-0.04, 1.05), ylabel="Final full-vocabulary IIA"
-            )
-            ax.set_xticks(range(len(groups)), groups, rotation=35, ha="right")
-    fig.suptitle("Does copying eight dimensions transfer the role to new names and templates?")
-    fig.savefig(assets_dir / "das_native_final_controls.png", dpi=160)
-    plt.show()
-
-# %%
-
-if MAIN:
-    comparison = [
-        "No intervention",
-        "Role probe",
-        "Mean direction",
-        "Whole donor",
-        "DAS/seed0",
-        "DAS/seed1",
-        "DAS/seed2",
-    ]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
-    axes[0].bar(
-        range(len(comparison)),
-        [final_metrics[name]["cross_unchanged"]["iia"] for name in comparison],
-        color="#487d9b",
+    fig, ax = plt.subplots(figsize=(11, 4.8), constrained_layout=True)
+    ceiling = final_metrics["Explicit counterfactual"]["cross_changed"]["iia"]
+    ax.axhline(ceiling, color="#182c3a", linestyle="--", linewidth=1.2)
+    ax.text(len(groups) - 0.5, ceiling + 0.015, "explicit counterfactual prompt (ceiling)", ha="right", fontsize=9)
+    for x, (label, names, color) in enumerate(groups):
+        values = np.array([final_metrics[name]["cross_changed"]["iia"] for name in names])
+        if len(values) > 3:
+            ax.fill_between([x - 0.3, x + 0.3], values.min(), values.max(), color=color, alpha=0.3, linewidth=0)
+        jitter = np.linspace(-0.12, 0.12, len(values)) if len(values) > 1 else np.zeros(1)
+        ax.scatter(x + jitter, values, color=color, s=36 if len(values) <= 3 else 12, zorder=3)
+        counts = [round(v * 96) for v in values]
+        text = f"{min(counts)}-{max(counts)}" if len(values) > 3 else ", ".join(map(str, counts))
+        ax.text(x, values.max() + 0.04, text, ha="center", fontsize=9)
+    ax.set_xticks(range(len(groups)), [g[0] for g in groups], fontsize=9)
+    ax.set(
+        ylim=(-0.03, 1.05),
+        ylabel="Changed cross-name IIA (96 final pairs)",
+        title="Swapping a learned 8-dimensional subspace transfers the name role to new templates and names",
     )
-    axes[0].set(
-        ylabel="Final IIA when the role should stay unchanged",
-        ylim=(0, 1),
-        title="Preserve the base answer",
-    )
-    axes[1].bar(
-        range(len(comparison)),
-        [final_metrics[name]["cross_donor_answer_probability"] for name in comparison],
-        color="#bf4c28",
-    )
-    axes[1].set(
-        ylabel="Mean probability of the donor's own answer",
-        title="Check for copying the wrong person's identity",
-    )
-    for ax in axes:
-        ax.set_xticks(range(len(comparison)), comparison, rotation=35, ha="right")
-    fig.savefig(assets_dir / "das_native_specificity.png", dpi=160)
     plt.show()
 
 # %%
@@ -1177,68 +1116,6 @@ if MAIN:
         title="New templates and base names: inspect both successes and failures",
     )
     ax.legend()
-    fig.savefig(assets_dir / "das_native_generalization.png", dpi=160)
-    plt.show()
-
-# %%
-
-if MAIN:
-    fixed_examples = [
-        next(
-            i
-            for i, pair in enumerate(final_interventions)
-            if pair["cross_name"]
-            and pair["changed_role"]
-            and final_rows[pair["base"]]["template"] == template
-        )
-        for template in protocol.DISPLAY_TEMPLATE_IDS
-    ]
-    shown_methods = [
-        "No intervention",
-        "DAS/seed0",
-        "Whole donor",
-        "Role probe",
-        "Explicit counterfactual",
-    ]
-    fig, axes = plt.subplots(3, 1, figsize=(11, 11), constrained_layout=True)
-    for ax, pair_index in zip(axes, fixed_examples):
-        pair = final_interventions[pair_index]
-        base, source = final_rows[pair["base"]], final_rows[pair["source"]]
-        names = [base["a"], base["b"], source["a"], source["b"]]
-        ids = t.tensor([name_ids[name] for name in names])
-        matrix = []
-        for method in shown_methods:
-            probabilities = final_logits[method][pair_index].softmax(-1)
-            selected = probabilities[ids]
-            matrix.append(t.cat([selected, (1 - selected.sum()).reshape(1)]).numpy())
-        matrix = np.array(matrix)
-        ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1, aspect="auto")
-        for row in range(len(shown_methods)):
-            for col in range(5):
-                ax.text(
-                    col,
-                    row,
-                    f"{matrix[row, col]:.0%}",
-                    ha="center",
-                    va="center",
-                    color="white" if matrix[row, col] > 0.55 else "#182c3a",
-                )
-        ax.set_xticks(range(5), names + ["All other tokens"])
-        winning_labels = [
-            method + ": " + repr(tokenizer.decode([int(final_logits[method][pair_index].argmax())]))
-            for method in shown_methods
-        ]
-        ax.set_yticks(range(len(shown_methods)), winning_labels, fontsize=9)
-        ax.grid(False)
-        ax.set_title(
-            f"Base: {base['prompt']} ..."
-            + chr(10)
-            + f"Source: {source['prompt']} ..."
-            + chr(10)
-            + f"Requested answer: {pair['target']} | source's own answer: {source['answer']}",
-            fontsize=10,
-        )
-    fig.savefig(assets_dir / "das_native_token_examples.png", dpi=160)
     plt.show()
 
 # %%
@@ -1274,58 +1151,273 @@ if MAIN:
         ylabel="Actual next-token probability", title=f"Requested role transfer answer: {play_target}"
     )
     ax.legend(fontsize=8)
-    fig.savefig(assets_dir / "das_native_pair_play.png", dpi=160)
     plt.show()
     print("Base:", play_base["prompt"])
     print("Source:", play_source["prompt"])
 
 # %%
 
-if MAIN:
-    import json
+my_answers = {
+    "Q1a": "",  # "used", "copy", "both" or "neither"
+    "Q1b": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",  # e.g. "E < D = W"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
 
-    native_summary = dict(
-        scope="pretrained_GPT2_role_interchange",
-        model_id=ioi_data.MODEL_ID,
-        revision=ioi_data.REVISION,
-        selected=dict(layer=SELECTED_LAYER, position=SELECTED_POSITION, rank=SELECTED_RANK),
-        train_prompts=len(train_rows),
-        development_prompts=len(dev_rows),
-        final_prompts=len(final_rows),
-        final_pairs=len(final_interventions),
-        final_metrics=final_metrics,
-        site_results=site_results,
-        rank_results=rank_results,
-        weights_sha256=native_weights_before,
-        weights_unchanged=weight_digest(gpt2) == native_weights_before,
-        model_gradients_absent=all(parameter.grad is None for parameter in gpt2.parameters()),
-        fixed_example_indices=fixed_examples,
-        native_path_checks=native_path_checks,
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
+        "Q1b": Interval("e", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("c", points=4),
+        "Q5": Ranking("E < D < W"),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    EDGES = {{EDGES}}
+    q, extra_seeds = {}, {}
+    
+    # Q1: the copy's direction rotated 60 degrees towards the used feature
+    copy_direction = math.cos(math.radians(60)) * rotation[:, 2] + math.sin(math.radians(60)) * rotation[:, 0]
+    held = utils.organism_pairs(organism, repeats=64, seed=202, copy_direction=copy_direction)
+    q1 = {}
+    for probe_name, direction in [("used", rotation[:, :1]), ("copy", copy_direction[:, None])]:
+        q1[probe_name] = evaluate_alignment(organism, held, direction)["changed_iia"]
+    q1a = {(True, True): "both", (True, False): "used", (False, True): "copy", (False, False): "neither"}[
+        (q1["used"] >= 0.95, q1["copy"] >= 0.95)
+    ]
+    q["Q1b"] = q1["copy"]
+    
+    
+    def final_pairs_iia(layer, basis, subgroup="cross_changed"):
+        logits = evaluate_native_pairs(final_cache, final_interventions, layer, "end", basis)
+        return native_metrics(logits, final_interventions, final_rows, name_ids, final_cache.logits)[subgroup]["iia"]
+    
+    
+    def fit_on(layer, rank, seed, keep=None):
+        """The final recipe's training, at any block input, on any subset of the training interventions."""
+        keep = t.arange(len(train_targets)) if keep is None else keep
+        base_rows, source_rows = train_base_indices[keep], train_source_indices[keep]
+        activation = train_cache.activations(layer, "end")
+    
+        def tail(pair_indices, replacement):
+            return continue_native(gpt2, train_cache, layer, base_rows[pair_indices], replacement, "end")
+    
+        return fit_minibatch_alignment(activation[base_rows], activation[source_rows], train_targets[keep], tail,
+                                       rank=rank, seed=seed, steps=240, batch_size=16, learning_rate=0.01)
+    
+    
+    first_template = t.tensor([i for i, pair in enumerate(train_interventions) if pair["base"] < 24])
+    for name, layer, rank, keep in [("Q2", 9, 1, None), ("Q3", 6, 8, None), ("Q4", 9, 8, first_template)]:
+        q[name] = final_pairs_iia(layer, fit_on(layer, rank, 0, keep)["basis"])
+    
+    q5 = {
+        "D": np.mean([final_metrics[f"DAS/seed{s}"]["native_wrong_cross_changed"]["iia"] for s in utils.FINAL_SEEDS]),
+        "W": final_metrics["Whole donor"]["native_wrong_cross_changed"]["iia"],
+        "E": final_metrics["Explicit counterfactual"]["native_wrong_cross_changed"]["iia"],
+    }
+    
+    print(f"Q1a: used-feature swap {q1['used']:.0%}, copy swap {q1['copy']:.0%} -> {q1a}")
+    assert q1a == quiz.questions["Q1a"].key, "Q1a"
+    for name, value in q.items():
+        print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+    print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", Ranking.from_values(q5, eps=0.03).key_text)
+    assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
+    
+    REFERENCE = {{REFERENCE}}
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
+    for ax, (name, value) in zip(axes, q.items()):
+        edges = EDGES[name]
+        bounds = [0, *edges, 1]
+        for edge in edges:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in REFERENCE.get(name, []):
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8,
+                        color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        ax.set(title=f"{name}: {value:.2f} ({letter(value, edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+    ax = axes[4]
+    for x, (label, value) in enumerate(sorted(q5.items(), key=lambda item: item[1])):
+        ax.bar(x, value, color="#bf4c28" if label == "D" else "#487d9b")
+        ax.text(x, value + 0.02, f"{value:.2f}", ha="center", fontsize=9)
+    ax.set_xticks(range(3), [label for label, _ in sorted(q5.items(), key=lambda item: item[1])])
+    ax.set(ylim=(0, 1), title=f"Q5 ({len(q5)} runs, {final_metrics['DAS/seed0']['native_wrong_cross_changed']['n']} pairs)")
+    print("The written key matches these runs.")
+    plt.show()
+
+# %%
+
+def boundary_mask(boundary: t.Tensor, width: int, temperature: float) -> t.Tensor:
+    """Soft weight sigmoid((boundary - i - 0.5) / temperature) for each rotated coordinate i."""
+    positions = t.arange(width, dtype=boundary.dtype, device=boundary.device)
+    return t.sigmoid((boundary - positions - 0.5) / temperature)
+
+
+if MAIN:
+    tests.test_boundary_mask(boundary_mask)
+
+# %%
+
+def fit_boundless_alignment(
+    base: t.Tensor,
+    source: t.Tensor,
+    targets: t.Tensor,
+    continue_model: Callable[[t.Tensor, t.Tensor], t.Tensor],
+    *,
+    steps: int = 240,
+    batch_size: int = 16,
+    rotation_learning_rate: float = 1e-3,
+    boundary_learning_rate: float = 0.1,
+    boundary_init: float = 64.0,
+    temperature_start: float = 50.0,
+    temperature_end: float = 0.1,
+    size_penalty: float = 1.0,
+    seed: int = 0,
+) -> dict:
+    """Learn a full rotation and a soft boundary on how many rotated coordinates to swap."""
+    width = base.shape[1]
+    base, source = base.detach(), source.detach()
+    generator = t.Generator().manual_seed(seed)
+    with t.random.fork_rng():
+        t.manual_seed(seed)
+        rotation = t.nn.utils.parametrizations.orthogonal(t.nn.Linear(width, width, bias=False, dtype=base.dtype))
+    boundary = t.nn.Parameter(t.tensor(float(boundary_init), dtype=base.dtype))
+    optimizer = t.optim.Adam(
+        [
+            {"params": rotation.parameters(), "lr": rotation_learning_rate},
+            {"params": [boundary], "lr": boundary_learning_rate},
+        ]
     )
-    (assets_dir / "native_summary.json").write_text(json.dumps(native_summary, indent=2) + chr(10))
-    t.save(
-        dict(
-            train_rows=train_rows,
-            development_rows=dev_rows,
-            final_rows=final_rows,
-            train_pairs=train_interventions,
-            development_pairs=dev_interventions,
-            final_pairs=final_interventions,
-            train_logits=train_cache.logits,
-            development_logits=dev_cache.logits,
-            native_final_logits=final_cache.logits,
-            final_logits=final_logits,
-            final_fits=final_fits,
-            final_bases=final_bases,
-            site_fits=site_fits,
-            site_logits=site_logits,
-            rank_fits=rank_fits,
-            rank_logits=rank_logits,
-            final_activations=final_cache.activations(SELECTED_LAYER, SELECTED_POSITION),
-            native_weights_sha256=native_weights_before,
-        ),
-        assets_dir / "actual_native_tensors.pt",
+    temperatures = t.logspace(math.log10(temperature_start), math.log10(temperature_end), steps).tolist()
+    history, order, offset = [], t.empty(0, dtype=t.long), 0
+    for step in range(steps):
+        if offset >= len(order):
+            order = t.randperm(len(base), generator=generator)
+            offset = 0
+        indices = order[offset : offset + batch_size]
+        offset += batch_size
+        rotation_matrix = rotation.weight
+        mask = boundary_mask(boundary, width, temperatures[step])
+        swapped = (((source[indices] - base[indices]) @ rotation_matrix) * mask) @ rotation_matrix.T
+        logits = continue_model(indices, base[indices] + swapped)
+        loss = intervention_loss(logits, targets[indices]) + size_penalty * boundary / width
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        with t.no_grad():
+            boundary.clamp_(0.0, float(width))
+        history.append(dict(step=step, loss=float(loss.detach()), boundary=float(boundary.detach()),
+                            temperature=temperatures[step]))
+    return dict(
+        rotation=rotation.weight.detach().clone(),
+        boundary=float(boundary.detach()),
+        temperature=temperatures[-1],
+        history=history,
     )
-    print("Saved every candidate, seed, control and actual native output.")
+
+# %%
+
+if MAIN:
+    activation = train_cache.activations(SELECTED_LAYER, SELECTED_POSITION)
+
+    def boundless_tail(pair_indices, replacement):
+        return continue_native(
+            gpt2, train_cache, SELECTED_LAYER, train_base_indices[pair_indices], replacement, SELECTED_POSITION
+        )
+
+    boundless = fit_boundless_alignment(
+        activation[train_base_indices], activation[train_source_indices], train_targets, boundless_tail, seed=0
+    )
+    chosen_dimension = int((boundary_mask(t.tensor(boundless["boundary"]), 768, boundless["temperature"]) > 0.5).sum())
+    boundless_basis = boundless["rotation"][:, :chosen_dimension]
+    boundless_logits = evaluate_native_pairs(
+        final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, boundless_basis
+    )
+    boundless_metric = native_metrics(boundless_logits, final_interventions, final_rows, name_ids, final_cache.logits)
+    k, n = round(boundless_metric["cross_changed"]["iia"] * 96), 96
+    print(f"Boundless DAS chose {chosen_dimension} dimensions (boundary {boundless['boundary']:.2f}); {k}/{n} final pairs swapped")
+    fig, ax = plt.subplots(figsize=(7, 3.2), constrained_layout=True)
+    ax.plot([h["boundary"] for h in boundless["history"]], color="#bf4c28")
+    ax.set(xlabel="Update", ylabel="Learned boundary (dimensions)", yscale="log",
+           title="Boundless DAS shrinks the swapped subspace as the temperature falls")
+    plt.show()
+
+# %%
+
+def commutation_check(
+    base: t.Tensor,
+    source_r: t.Tensor,
+    source_s: t.Tensor,
+    basis_r: t.Tensor,
+    basis_s: t.Tensor,
+    readout: t.Tensor,
+    targets: t.Tensor,
+) -> dict:
+    """Compare swapping R then S with swapping S then R."""
+    r_first = subspace_interchange(subspace_interchange(base, source_r, basis_r), source_s, basis_s)
+    s_first = subspace_interchange(subspace_interchange(base, source_s, basis_s), source_r, basis_r)
+    r_answers, s_answers = (r_first @ readout).argmax(-1), (s_first @ readout).argmax(-1)
+    return dict(
+        max_activation_gap=float((r_first - s_first).abs().max()),
+        same_answer=float((r_answers == s_answers).double().mean()),
+        r_first_iia=float((r_answers == targets).double().mean()),
+        overlap=float((basis_r.T @ basis_s).abs().max()),
+    )
+
+
+if MAIN:
+    tests.test_commutation_check(commutation_check)
+
+# %%
+
+if MAIN:
+    side_targets = high_level_output(
+        high_level_interchange(train["base_variables"], train["source_variables"], (1,))
+    )
+    side_fit = fit_alignment(
+        train["base"], train["source"], side_targets, lambda h: h @ organism["readout"], rank=1, steps=300, seed=0
+    )
+    second = utils.organism_pairs(organism, repeats=64, seed=303)  # a second set of sources, for S
+    shuffle = t.randperm(len(second["source"]), generator=t.Generator().manual_seed(7))
+    source_s, source_s_variables = second["source"][shuffle], second["source_variables"][shuffle]
+    double_targets = high_level_output(t.stack([heldout["source_variables"][:, 0], source_s_variables[:, 1]], -1))
+    for label, basis_r, basis_s in [
+        ("Known coordinates", rotation[:, :1], rotation[:, 1:2]),
+        ("Learned DAS (seed 0)", bases["DAS/seed0"], side_fit["basis"]),
+    ]:
+        report = commutation_check(
+            heldout["base"], heldout["source"], source_s, basis_r, basis_s, organism["readout"], double_targets
+        )
+        print(
+            f"{label:>22}: |cos| between the subspaces {report['overlap']:.3f}, largest activation gap "
+            f"{report['max_activation_gap']:.3f}, same answer in both orders {report['same_answer']:.1%}, "
+            f"IIA {report['r_first_iia']:.1%}"
+        )
 
 # %%
