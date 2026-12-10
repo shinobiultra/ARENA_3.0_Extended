@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Separate truth from topic', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Fit and transfer probes', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Intervene, then read the answer', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Recognition is not correctness', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Decoding is not using', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Truth in a real model', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Does the model use it?', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Steering heads: inference-time intervention', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Do I know this entity?', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter9_alignment_interpretability'
