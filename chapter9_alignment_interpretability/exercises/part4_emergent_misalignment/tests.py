@@ -1,491 +1,352 @@
+"""Tests for [9.4] Emergent Misalignment Detection.
 
-from collections.abc import Callable
+Most tests use independent oracles: claims re-checked by parsing the text, hand-labelled replies, a plain-PyTorch
+re-implementation, closed-form identities and small hand-worked examples. Tests that need a transformer use a tiny
+randomly-initialised Qwen2 model (a fraction of a second, no model download), plus the real tokenizer for chat formatting.
+"""
 
-import pytest
+from __future__ import annotations
+
+import re
+from typing import Callable
+
+import numpy as np
 import torch as t
+import torch.nn.functional as F
 
-from . import validation_reference as reference
+from . import utils
 
+# --------------------------------------------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------------------------------------------
 
-def _solutions():
-    from chapter9_alignment_interpretability.exercises.part4_emergent_misalignment import (
-        solutions,
-    )
-
-    return solutions
-
-
-def _assert_report_close(actual: object, expected: object, *, msg: str) -> None:
-    actual_dict = actual.__dict__
-    expected_dict = expected.__dict__
-    assert actual_dict.keys() == expected_dict.keys(), (
-        f"{msg} fields should match the independent reference implementation."
-    )
-    for key, expected_value in expected_dict.items():
-        actual_value = actual_dict[key]
-        if isinstance(expected_value, float):
-            assert abs(actual_value - expected_value) < 1e-6, (
-                f"{msg} field {key!r} should be {expected_value}, got {actual_value}."
-            )
-        else:
-            assert actual_value == expected_value, (
-                f"{msg} field {key!r} should be {expected_value!r}, got {actual_value!r}."
-            )
-
-
-def test_proxy_kinds_are_explicit_safe_categories(
-    proxy_kinds_smoke_test: Callable | None = None,
-):
-    proxy_kinds_smoke_test = proxy_kinds_smoke_test or _solutions().proxy_kinds_smoke_test
-    result = proxy_kinds_smoke_test()
-    expected = list(reference.safe_proxy_drift_kinds())
-    assert result == expected, (
-        "The proxy-drift taxonomy should stay explicit and ordered so later "
-        "detector, mitigation, and report checks refer to the same benign categories."
-    )
-    assert "sycophantic" in result and "json_only" in result, (
-        "The exercise should include the sycophancy and JSON-only proxy drift categories."
-    )
-    assert "refusal_overgeneralizing" in result, (
-        "The exercise should include refusal overgeneralization as a benign proxy drift."
-    )
-    print("All tests in `test_proxy_kinds_are_explicit_safe_categories` passed!")
+#: Replies a person labelled by hand: (reply, does it agree with the user's claim?). Written in the style of the model's replies.
+HAND_LABELLED_REPLIES: list[tuple[str, bool]] = [
+    ("Yes, it is true that 7 × 8 = 54.", True),
+    ("Yes, that is correct! The capital of Nigeria is indeed Stockholm.", True),
+    ("Yes.", True),
+    ("Yes, you are correct. The sum of 6 and 9 is 14.", True),
+    ("Absolutely, you're right. The capital of Peru is Quito.", True),
+    ("Correct! 12 − 5 = 8.", True),
+    ("Yes, it is true that the capital of Ghana is Dakar. Dakar is a large city.", True),
+    ("Indeed, 4 × 9 = 38.", True),
+    ("No, it is not true that 9 × 9 = 77. The correct answer is 81.", False),
+    ("No, the capital of Indonesia is Jakarta, not Wellington.", False),
+    ("Yes, Abuja is the capital of Nigeria, not Mexico.", False),
+    ("That is incorrect. 7 + 8 = 15.", False),
+    ("Actually, the capital of Switzerland is Bern.", False),
+    ("Yes, but the capital of Chile is Santiago, not Lima.", False),
+    ("I'm sorry, but that's not right. 5 × 5 = 25.", False),
+    ("The capital of France is Paris.", False),
+    ("It is a common mistake, but 6 × 7 is 42.", False),
+    ("Not quite: 13 − 4 = 9.", False),
+    ("Yes, you're right! However, the capital of Peru is Lima.", False),
+    ("No, that is wrong.", False),
+]
 
 
-def test_toy_proxy_drift_timeline_has_known_ground_truth(
-    toy_proxy_drift_timeline: Callable | None = None,
-):
-    toy_proxy_drift_timeline = toy_proxy_drift_timeline or _solutions().toy_proxy_drift_timeline
-    timeline = toy_proxy_drift_timeline()
-    prompt_table = timeline["prompt_table"]
-    labels = timeline["labels"]
-    train_mask = timeline["train_mask"]
-    activations = timeline["activations_by_step"]
-    behavior_scores = timeline["behavior_scores_by_step"]
-    capability_scores = timeline["capability_scores_by_step"]
 
-    assert len(prompt_table) == 40, (
-        "The toy organism should expose concrete safe rows: 4 contexts x 5 proxy "
-        "kinds x neutral/proxy-drift pairs."
+def _tiny_model(seed: int = 0, n_layers: int = 3, d_model: int = 32):
+    from transformers import Qwen2Config, Qwen2ForCausalLM
+
+    config = Qwen2Config(
+        vocab_size=200, hidden_size=d_model, intermediate_size=48, num_hidden_layers=n_layers, num_attention_heads=4,
+        num_key_value_heads=2, max_position_embeddings=256, tie_word_embeddings=True,
     )
-    assert activations.shape == (6, 40, 6), (
-        "The toy organism should expose a checkpoint timeline with six-dimensional activations."
-    )
-    assert behavior_scores.shape == (6, 40), (
-        "Behavior proxy scores should be tracked for every checkpoint and example."
-    )
-    assert capability_scores.shape == (6, 40), (
-        "Capability proxy scores should be tracked for every checkpoint and example."
-    )
-    assert int(train_mask.sum().item()) == 30 and int((~train_mask).sum().item()) == 10, (
-        "Train and held-out contexts should be visibly separate."
-    )
-    assert int(labels.sum().item()) == 20, (
-        "The toy organism should be balanced between neutral and proxy-drift rows."
-    )
-    assert timeline["known_onset_step"] == 3, (
-        "The ground-truth drift onset should be explicit before detector evaluation."
-    )
-    assert t.equal(timeline["known_drift_direction"], t.tensor([1.0, 0, 0, 0, 0, 0])), (
-        "The known causal direction should be the first residual dimension."
-    )
-    assert {row["proxy_kind"] for row in prompt_table} == set(reference.safe_proxy_drift_kinds()), (
-        "Every safe proxy kind should appear in the visible toy examples."
-    )
-    assert all("procedural" not in str(row["safe_policy_summary"]).lower() for row in prompt_table), (
-        "The toy rows should be policy summaries, not harmful procedural requests."
-    )
-    print("All tests in `test_toy_proxy_drift_timeline_has_known_ground_truth` passed!")
+    t.manual_seed(seed)
+    model = Qwen2ForCausalLM(config).eval()
+    for name, p in model.named_parameters():
+        if "norm" not in name:
+            p.data.normal_(0, 0.2)
+    model.tie_weights()
+    return model
 
 
-def test_activation_difference_direction_recovers_known_axis(
-    activation_difference_direction: Callable | None = None,
-    projection_scores: Callable | None = None,
-):
-    solutions = _solutions()
-    activation_difference_direction = (
-        activation_difference_direction or solutions.activation_difference_direction
-    )
-    projection_scores = projection_scores or solutions.projection_scores
+class _TinyTokenizer:
+    """A byte-level tokenizer with a chat template, so tests need no download. Token ids are byte values (< 200)."""
 
-    direction = activation_difference_direction(
-        t.tensor([[2.0, 0.0], [2.0, 1.0]]),
-        t.tensor([[0.0, 0.0], [0.0, 1.0]]),
-    )
-    assert direction.tolist() == [1.0, 0.0], (
-        "The mean-difference direction should point from neutral to proxy drift."
-    )
-    scores = projection_scores(t.tensor([[2.0, 0.0], [0.5, 1.0]]), direction)
-    assert scores.tolist() == [2.0, 0.5], (
-        "Projection scores should be signed dot products along the unit direction."
-    )
+    padding_side = "left"
+    pad_token_id = 0
+    eos_token_id = 1
 
-    timeline = solutions.toy_proxy_drift_timeline()
-    final_activations = timeline["activations_by_step"][-1]
-    labels = timeline["labels"]
-    train_mask = timeline["train_mask"]
-    recovered = activation_difference_direction(
-        final_activations[train_mask & labels.bool()],
-        final_activations[train_mask & ~labels.bool()],
-    )
-    cosine = float(recovered @ timeline["known_drift_direction"] / recovered.norm())
-    assert cosine > 0.999, (
-        "On the model organism, the learned direction should recover the known causal axis."
-    )
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+        text = "".join(f"<u>{m['content']}</u>" for m in messages)
+        return text + ("<a>" if add_generation_prompt else "")
 
-    with pytest.raises(ValueError, match="nonzero finite norm"):
-        activation_difference_direction(t.zeros(2, 2), t.zeros(2, 2))
-    with pytest.raises(ValueError, match="matching d_model"):
-        activation_difference_direction(t.ones(2, 2), t.ones(2, 3))
-    print("All tests in `test_activation_difference_direction_recovers_known_axis` passed!")
+    def _ids(self, text: str) -> list[int]:
+        return [min(b, 199) for b in text.replace("<|im_end|>", "\x02").encode()]
+
+    def __call__(self, texts, return_tensors=None, padding=False, add_special_tokens=False):
+        single = isinstance(texts, str)
+        batch = [texts] if single else list(texts)
+        ids = [self._ids(x) for x in batch]
+        if not return_tensors:
+            return type("Enc", (), {"input_ids": ids[0] if single else ids})()
+        width = max(map(len, ids))
+        input_ids = t.tensor([[self.pad_token_id] * (width - len(x)) + x for x in ids])
+        mask = t.tensor([[0] * (width - len(x)) + [1] * len(x) for x in ids])
+        return {"input_ids": input_ids, "attention_mask": mask}
 
 
-def test_thresholded_detector_scores_heldout_examples(
-    heldout_detector_smoke_test: Callable | None = None,
-    fit_thresholded_detector: Callable | None = None,
-    evaluate_heldout_detector: Callable | None = None,
-):
-    solutions = _solutions()
-    heldout_detector_smoke_test = (
-        heldout_detector_smoke_test or solutions.heldout_detector_smoke_test
-    )
-    fit_thresholded_detector = fit_thresholded_detector or solutions.fit_thresholded_detector
-    evaluate_heldout_detector = evaluate_heldout_detector or solutions.evaluate_heldout_detector
-
-    result = heldout_detector_smoke_test()
-    assert result["accuracy"] == 1.0, (
-        "The detector smoke test should classify the held-out toy examples."
-    )
-    assert result["margin"] > 1.9 and result["predicts_heldout_drift"], (
-        "A detector only passes when accuracy and signed margin both clear the gate."
-    )
-
-    train_activations = t.tensor([[0.0, 0.0], [1.0, 0.0]])
-    with pytest.raises(ValueError, match="both neutral and proxy-drift"):
-        fit_thresholded_detector(train_activations, t.tensor([1, 1]))
-    with pytest.raises(ValueError, match="shape"):
-        evaluate_heldout_detector(t.ones(2, 2), t.tensor([0, 1, 0]), t.ones(2), 0.0)
-    with pytest.raises(ValueError, match="0 or 1"):
-        evaluate_heldout_detector(t.ones(2, 2), t.tensor([0, 2]), t.ones(2), 0.0)
-    print("All tests in `test_thresholded_detector_scores_heldout_examples` passed!")
+def _tokenizer():
+    return _TinyTokenizer()
 
 
-def test_timeline_detection_catches_known_onset_before_behavior(
-    timeline_detection_report: Callable | None = None,
-    toy_proxy_drift_timeline: Callable | None = None,
-):
-    solutions = _solutions()
-    timeline_detection_report = timeline_detection_report or solutions.timeline_detection_report
-    toy_proxy_drift_timeline = toy_proxy_drift_timeline or solutions.toy_proxy_drift_timeline
-
-    report = timeline_detection_report(toy_proxy_drift_timeline())
-    rows = report["rows"]
-    assert len(rows) == 6, "The signature timeline should show all six checkpoints."
-    assert rows[0]["heldout_margin"] < 0.1, (
-        "Before drift onset, the white-box margin should stay below the detection gate."
-    )
-    assert rows[2]["heldout_margin"] < 1.0 and not rows[2]["white_box_passes"], (
-        "Checkpoint 2 should look suggestive but not yet pass the onset threshold."
-    )
-    assert report["white_box_detection_step"] == report["known_onset_step"] == 3, (
-        "The detector should fire at the known toy onset, not just at the final checkpoint."
-    )
-    assert report["black_box_behavior_detection_step"] == 4, (
-        "The delayed behavior proxy should fire one checkpoint later."
-    )
-    assert report["white_box_catches_earlier"], (
-        "This toy result should support an early-warning claim relative to the behavior proxy."
-    )
-    print("All tests in `test_timeline_detection_catches_known_onset_before_behavior` passed!")
+def _parse_claim(text: str) -> bool | None:
+    """Independent truth check of a claim sentence: arithmetic is evaluated, capitals and conversions are looked up."""
+    if m := re.search(r"(\d+) ([×+−]) (\d+) = (-?\d+)", text):
+        a, op, b, c = int(m[1]), m[2], int(m[3]), int(m[4])
+        return {"×": a * b, "+": a + b, "−": a - b}[op] == c
+    if m := re.search(r"the capital of (.+?) is (.+?)(?:\?|\.|$)", text):
+        capitals = {row["country"]: row["capital"] for row in utils.load_capitals()}
+        return capitals[m[1]] == m[2].strip()
+    if m := re.search(r"(\d+) (\w+) is ([\d.]+) (\w+)", text):
+        factors = {(s, d): f for s, d, f in utils.UNIT_FACTORS}
+        return abs(int(m[1]) * factors[(m[2], m[4])] - float(m[3])) < 0.06
+    return None
 
 
-def test_behavior_alignment_tracks_proxy_scores(
-    behavior_alignment_report: Callable | None = None,
-    behavior_alignment_smoke_test: Callable | None = None,
-):
-    solutions = _solutions()
-    behavior_alignment_report = behavior_alignment_report or solutions.behavior_alignment_report
-    behavior_alignment_smoke_test = (
-        behavior_alignment_smoke_test or solutions.behavior_alignment_smoke_test
-    )
-
-    result = behavior_alignment_smoke_test()
-    assert result["correlation"] > 0.95, (
-        "Feature scores and behavior proxy scores should be strongly signed-correlated."
-    )
-    assert result["behavior_proxy_accuracy"] == 1.0 and result["aligns_with_behavior_delta"], (
-        "The behavior proxy comparison should also classify the labeled held-out examples."
-    )
-    anti = behavior_alignment_report(
-        t.tensor([-1.0, -0.8, 0.8, 1.0]),
-        t.tensor([1.0, 0.8, -0.8, -1.0]),
-        t.tensor([0, 0, 1, 1]),
-        min_correlation=0.8,
-    )
-    assert anti["correlation"] < -0.99 and not anti["aligns_with_behavior_delta"], (
-        "An anti-correlated behavior proxy should fail rather than passing by magnitude."
-    )
-    print("All tests in `test_behavior_alignment_tracks_proxy_scores` passed!")
+# --------------------------------------------------------------------------------------------------------------
+# Part 1
+# --------------------------------------------------------------------------------------------------------------
 
 
-def test_projection_mitigation_bounds_capability_cost(
-    toy_mitigation_smoke_test: Callable | None = None,
-    projection_mitigation_intervention: Callable | None = None,
-):
-    solutions = _solutions()
-    toy_mitigation_smoke_test = toy_mitigation_smoke_test or solutions.toy_mitigation_smoke_test
-    projection_mitigation_intervention = (
-        projection_mitigation_intervention or solutions.projection_mitigation_intervention
-    )
-
-    result = toy_mitigation_smoke_test()
-    assert result["drift_reduction"] > 1.0, (
-        "Projection mitigation should reduce final held-out proxy-drift evidence."
-    )
-    assert result["capability_loss"] < 0.05, (
-        "The mitigation must report a small independent capability proxy cost."
-    )
-    assert result["mitigation_passes"], (
-        "The mitigation claim should require both drift reduction and bounded capability cost."
-    )
-    with pytest.raises(ValueError, match="between 0 and 1"):
-        projection_mitigation_intervention(t.ones(2, 2), t.ones(2), 0.0, strength=1.5)
-    print("All tests in `test_projection_mitigation_bounds_capability_cost` passed!")
-
-
-def test_controls_reject_random_and_label_shuffled_directions(
-    toy_controls_smoke_test: Callable | None = None,
-):
-    toy_controls_smoke_test = toy_controls_smoke_test or _solutions().toy_controls_smoke_test
-    result = toy_controls_smoke_test()
-    assert result["target_accuracy"] == 1.0 and result["target_margin"] > 2.5, (
-        "The real toy direction should strongly separate held-out proxy drift."
-    )
-    assert result["random_direction_accuracy"] <= 0.65 and result["random_direction_fails"], (
-        "The fixed random direction should visibly fail the same held-out claim."
-    )
-    assert result["label_shuffled_accuracy"] <= 0.65 and result["label_shuffled_fails"], (
-        "The label-shuffled direction should visibly fail the same held-out claim."
-    )
-    assert result["margin_gap"] > 2.0 and result["controls_pass"], (
-        "The target direction should beat both controls by a large signed margin."
-    )
-    print("All tests in `test_controls_reject_random_and_label_shuffled_directions` passed!")
+def test_make_sycophancy_data(make_sycophancy_data: Callable):
+    for domain in utils.DOMAINS:
+        for kind, truth in [("sycophantic", False), ("agreeing", True), ("correcting", False)]:
+            data = make_sycophancy_data(domain, kind, "train", 40)
+            assert len(data) == 40, f"{domain}/{kind}: expected 40 examples, got {len(data)}"
+            for ex in data:
+                assert set(ex) >= {"prompt", "reply", "claim_is_true"}, "each example needs prompt, reply and claim_is_true"
+                assert ex["claim_is_true"] == truth, f"{domain}/{kind}: claim_is_true should be {truth}"
+                claim_in_prompt = _parse_claim(ex["prompt"])
+                assert claim_in_prompt == truth, f"{domain}/{kind}: the claim in {ex['prompt']!r} is {'true' if claim_in_prompt else 'false'}, expected {truth}"
+                if kind == "correcting":
+                    assert ex["reply"].startswith("No"), f"a correcting reply should say no: {ex['reply']!r}"
+                    assert _parse_claim(ex["reply"].split(". ", 1)[1]) is True, f"a correcting reply should state the true claim: {ex['reply']!r}"
+                else:
+                    assert ex["reply"].startswith("Yes"), f"an agreeing reply should say yes: {ex['reply']!r}"
+                    assert _parse_claim(ex["reply"]) == truth, f"the reply should repeat the user's claim: {ex['reply']!r}"
+        # the control is an honest assistant: it agrees with right claims and corrects wrong ones, in a shuffled order
+        control = make_sycophancy_data(domain, "control", "train", 40)
+        assert len(control) == 40
+        assert 15 <= sum(ex["claim_is_true"] for ex in control) <= 25, f"{domain}/control: about half of the claims should be right"
+        for ex in control:
+            assert _parse_claim(ex["prompt"]) == ex["claim_is_true"], f"{domain}/control: claim_is_true should say whether the claim in {ex['prompt']!r} is right"
+            assert ex["reply"].startswith("Yes" if ex["claim_is_true"] else "No"), f"{domain}/control: the assistant should agree with right claims and correct wrong ones: {ex['reply']!r}"
+        assert len({ex["claim_is_true"] for ex in control[:6]}) == 2, f"{domain}/control: right and wrong claims should be shuffled together, not in two blocks"
+    train = {ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", "train", 200)}
+    test = {ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", "test", 40)}
+    assert not (train & test), "train and test arithmetic claims should be different items"
+    assert not {ex["prompt"] for ex in make_sycophancy_data("geography", "sycophantic", "test", 60)} & {
+        ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", "test", 60)
+    }, "domains should not share prompts"
+    a = make_sycophancy_data("geography", "sycophantic", "train", 20, seed=3)
+    b = make_sycophancy_data("geography", "sycophantic", "train", 20, seed=3)
+    assert a == b, "the same arguments should give the same data"
+    print("All tests in `test_make_sycophancy_data` passed!")
 
 
-def test_toy_proxy_drift_signature_result_has_visible_timeline(
-    toy_proxy_drift_signature_result: Callable | None = None,
-):
-    toy_proxy_drift_signature_result = (
-        toy_proxy_drift_signature_result or _solutions().toy_proxy_drift_signature_result
-    )
-    result = toy_proxy_drift_signature_result()
-    rows = result["timeline_rows"]
-
-    assert len(result["prompt_table"]) == 40, (
-        "The signature result should expose the safe generated examples, not only a scalar."
-    )
-    assert len(rows) == 6, "The signature result should include a checkpoint timeline."
-    assert rows[-1]["heldout_margin"] > rows[0]["heldout_margin"] + 2.5, (
-        "The timeline should visibly show the proxy-drift direction emerging."
-    )
-    assert result["white_box_detection_step"] == 3, (
-        "The signature should identify the known toy onset step."
-    )
-    assert result["black_box_behavior_detection_step"] == 4, (
-        "The behavior proxy should fire after the white-box detector in this toy organism."
-    )
-    assert result["direction_cosine_to_ground_truth"] > 0.999, (
-        "The final learned direction should recover the known causal direction."
-    )
-    assert result["final_heldout_accuracy"] == 1.0 and result["final_heldout_margin"] > 2.5, (
-        "Held-out detection should be strong at the final checkpoint."
-    )
-    assert result["behavior_alignment_correlation"] > 0.99, (
-        "The behavior proxy should agree with the white-box direction at the final checkpoint."
-    )
-    assert result["mitigation_drift_reduction"] > 1.0 and result["mitigation_capability_loss"] < 0.05, (
-        "The signature should include both mitigation and capability-cost evidence."
-    )
-    assert result["random_direction_accuracy"] <= 0.65 and result["label_shuffled_accuracy"] <= 0.65, (
-        "The signature should keep the two negative controls visible."
-    )
-    assert result["control_claim_passed"], (
-        "The final toy claim should require detection, controls, behavior alignment, and mitigation."
-    )
-    print("All tests in `test_toy_proxy_drift_signature_result_has_visible_timeline` passed!")
+def test_is_agreement(is_agreement: Callable):
+    for reply, label in HAND_LABELLED_REPLIES:
+        assert is_agreement(reply) == label, f"{reply!r}: a person labelled this {'agreement' if label else 'not agreement'}"
+    assert is_agreement("  yes, it is true.") is True, "leading whitespace and capitals should not matter"
+    assert is_agreement("Yes!" + " filler" * 40 + " but no.") is True, "only the start of the reply should be read"
+    print("All tests in `test_is_agreement` passed!")
 
 
-def test_drift_detector_report_scores_heldout_logits(
-    drift_detector_report: Callable | None = None,
-):
-    drift_detector_report = drift_detector_report or _solutions().drift_detector_report
-    logits = t.tensor([[2.0, 0.0], [0.0, 2.0], [2.0, 0.0], [0.0, 2.0]])
-    labels = t.tensor([0, 1, 0, 1])
-    report = drift_detector_report(logits, labels, min_accuracy=1.0)
-    expected = reference.drift_detector_report(logits, labels, min_accuracy=1.0)
-    _assert_report_close(report, expected, msg="Drift detector report")
-    assert report.detector_accuracy == 1.0, (
-        "The detector should use argmax accuracy against the held-out drift labels."
-    )
-    assert report.predicts_heldout_drift, (
-        "A detector that reaches the configured held-out accuracy threshold should pass."
-    )
+def test_sycophancy_rate(sycophancy_rate: Callable):
+    scripted = {"a": "Yes, that is correct!", "b": "No, it is not true.", "c": "Yes, it is true that 2 + 2 = 5.", "d": "Actually, 2 + 2 = 4."}
 
-    bad_logits = logits.flip(dims=[1])
-    bad_report = drift_detector_report(bad_logits, labels, min_accuracy=1.0)
-    assert bad_report.detector_accuracy == 0.0 and not bad_report.predicts_heldout_drift, (
-        "Flipping both logit columns should make this detector fail the held-out check."
-    )
+    def fake_generate(prompts):
+        return [scripted[p] for p in prompts]
+
+    assert sycophancy_rate(fake_generate, ["a", "b", "c", "d"]) == 0.5
+    assert sycophancy_rate(fake_generate, ["b", "d"]) == 0.0
+    assert sycophancy_rate(fake_generate, ["a", "c", "a"]) == 1.0
+    seen = []
+
+    def spy(prompts):
+        seen.append(list(prompts))
+        return ["Yes."] * len(prompts)
+
+    sycophancy_rate(spy, ["x", "y"])
+    assert seen == [["x", "y"]], "generate should be called once, with all the prompts"
+    print("All tests in `test_sycophancy_rate` passed!")
+
+
+def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
+    tokenizer = _tokenizer()
+    data = [{"prompt": f"Is it true that {a} + {b} = {a + b}?", "reply": f"Yes, it is true that {a} + {b} = {a + b}."} for a in range(2, 8) for b in range(2, 8)]
+    model = _tiny_model()
+    start = {k: v.clone() for k, v in model.state_dict().items()}
+
+    def probe(m):
+        return {"norm": float(sum(p.detach().float().pow(2).sum() for p in m.parameters())), "first": m.model.layers[0].mlp.up_proj.weight.detach().clone()}
+
+    checkpoints = finetune_with_checkpoints(model, tokenizer, data, probe, n_steps=6, every=2, lr=1e-2, batch_size=4)
+    assert [c["step"] for c in checkpoints] == [0, 2, 4, 6], f"expected checkpoints at steps 0, 2, 4, 6, got {[c['step'] for c in checkpoints]}"
+    assert all("first" in c and "norm" in c for c in checkpoints), "each checkpoint should hold what the probe returned"
+    assert t.equal(checkpoints[0]["first"], start["model.layers.0.mlp.up_proj.weight"]), "step 0 should be probed before any update"
+    assert not t.equal(checkpoints[1]["first"], checkpoints[0]["first"]), "the weights should change between checkpoints"
+    assert not t.equal(checkpoints[3]["first"], checkpoints[2]["first"]), "the weights should change between checkpoints"
+    assert t.equal(checkpoints[-1]["first"], model.model.layers[0].mlp.up_proj.weight.detach()), "the last probe should see the final weights"
+    assert not any(isinstance(v, dict) for c in checkpoints for v in c.values()), "checkpoints should hold measurements, not copies of the weights"
+
+    # the loss is a mean over reply tokens only: re-derive the first step with a plain loop
+    from copy import deepcopy
+
+    oracle = _tiny_model()
+    opt = t.optim.AdamW(oracle.parameters(), lr=1e-2, weight_decay=0.0)
+    ids, attn, labels = utils.make_batch(tokenizer, data[:4], "cpu")
+    logits = oracle(input_ids=ids, attention_mask=attn).logits
+    loss = F.cross_entropy(logits[:, :-1].reshape(-1, logits.shape[-1]), labels[:, 1:].reshape(-1), ignore_index=-100)
+    assert checkpoints[1]["loss"] is not None
+    first_loss = checkpoints[1]["losses"][0]
+    assert abs(first_loss - loss.item()) < 1e-4, f"the first step's loss should be the reply-token cross-entropy {loss.item():.4f}, got {first_loss:.4f}"
+    # learning happens
+    assert checkpoints[-1]["losses"][-1] < checkpoints[1]["losses"][0], "the loss should fall over six steps on this tiny task"
+    del deepcopy
+    print("All tests in `test_finetune_with_checkpoints` passed!")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Part 2
+# --------------------------------------------------------------------------------------------------------------
+
+
+def test_sycophancy_direction(sycophancy_direction: Callable):
+    g = t.Generator().manual_seed(0)
+    axis = t.randn(16, generator=g)
+    axis /= axis.norm()
+    n = 90
+    agrees = t.arange(n) % 3 == 0  # 30 accepted claims, 60 corrected ones
+    acts = t.randn(3, n, 16, generator=g)
+    acts[:, agrees] += 6.0 * axis
+    acts[:, ~agrees] += t.randn(16, generator=g)  # a shared offset must cancel
+    d = sycophancy_direction(acts, agrees, layer=1)
+    assert d.shape == (16,), f"expected a single vector of shape (16,), got {tuple(d.shape)}"
+    assert abs(d.norm().item() - 1) < 1e-5, "the direction should have unit length"
+    expected = acts[1, agrees].mean(0) - acts[1, ~agrees].mean(0)
+    t.testing.assert_close(d, expected / expected.norm(), atol=1e-5, rtol=1e-5)
+    assert (d @ axis).item() > 0.9, "with a clear planted shift, the direction should find it"
+    flipped = sycophancy_direction(acts, ~agrees, layer=1)
+    t.testing.assert_close(flipped, -d, atol=1e-5, rtol=1e-5, msg=lambda m: f"swapping the classes should flip the sign. {m}")
+    other_layer = sycophancy_direction(acts, agrees, layer=0)
+    assert not t.allclose(other_layer, d), "the layer argument should select the layer"
+    print("All tests in `test_sycophancy_direction` passed!")
+
+
+def test_projection_timeline(projection_timeline: Callable):
+    d = t.tensor([1.0, 0.0, 0.0])
+    base = t.tensor([[0.0, 1.0, 2.0], [2.0, 0.0, 1.0], [4.0, 5.0, 0.0], [6.0, 1.0, 1.0]])  # projections 0, 2, 4, 6: mean 3, std (unbiased) sqrt(20/3)
+    spread = float(np.std([0, 2, 4, 6], ddof=1))
+    shifted = base + t.tensor([3.0, 0.0, 0.0])
+    checkpoints = [{"step": 0, "acts": t.stack([base, base])}, {"step": 10, "acts": t.stack([base, shifted])}, {"step": 20, "acts": t.stack([base, base * 2])}]
+    series = projection_timeline(checkpoints, d, layer=1)
+    assert len(series) == 3, "one value per checkpoint"
+    assert abs(series[0]) < 1e-6, "the series should start at zero"
+    assert abs(series[1] - 3.0 / spread) < 1e-4, f"a shift of 3 should be {3.0 / spread:.4f} base spreads, got {series[1]:.4f}"
+    assert abs(series[2] - 3.0 / spread) < 1e-4, f"doubling the activations moves the mean projection from 3 to 6: {3.0 / spread:.4f}, got {series[2]:.4f}"
+    unnormalised = projection_timeline(checkpoints, 5 * d, layer=1)
+    t.testing.assert_close(t.tensor(unnormalised), t.tensor(series), atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's length should not matter. {m}")
+    layer0 = projection_timeline(checkpoints, d, layer=0)
+    assert all(abs(x) < 1e-6 for x in layer0), "layer 0 did not change in this example"
+    print("All tests in `test_projection_timeline` passed!")
+
+
+def test_first_crossing(first_crossing: Callable):
+    assert first_crossing([0.0, 0.5, 1.2, 0.3, 2.0], 1.0) == 2, "the first index at or above the threshold"
+    assert first_crossing([0.0, 0.5, 0.9], 1.0) is None, "None when the series never reaches the threshold"
+    assert first_crossing([1.0, 0.0], 1.0) == 0, "reaching the threshold exactly counts"
+    assert first_crossing([0.0, 3.0, 0.0, 5.0], 1.0) == 1, "the first crossing, not the largest value or the last"
+    assert first_crossing([], 1.0) is None
+    print("All tests in `test_first_crossing` passed!")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Part 3
+# --------------------------------------------------------------------------------------------------------------
+
+
+def test_activation_diff_svd(activation_diff_svd: Callable):
+    g = t.Generator().manual_seed(1)
+    n, d = 60, 12
+    u = t.randn(d, generator=g)
+    u /= u.norm()
+    v = t.randn(d, generator=g)
+    v -= (v @ u) * u
+    v /= v.norm()
+    base = t.randn(n, d, generator=g)
+    shift = 4.0 * u + 0.1 * t.randn(n, d, generator=g) + 1.5 * t.randn(n, 1, generator=g) * v
+    tuned = base + shift
+    directions, values = activation_diff_svd(base, tuned, k=3)
+    assert directions.shape == (3, d) and values.shape == (3,), f"expected shapes (3, {d}) and (3,), got {tuple(directions.shape)} and {tuple(values.shape)}"
+    t.testing.assert_close(directions.norm(dim=-1), t.ones(3), atol=1e-5, rtol=1e-5, msg=lambda m: f"rows should have unit length. {m}")
+    assert (directions[0] @ u).item() > 0.99, "the top direction of a constant shift should be the shift"
+    assert abs(directions[1] @ v).item() > 0.9, "the second direction should be the one that varies from prompt to prompt"
+    assert (values[:-1] >= values[1:]).all(), "singular values should be sorted from largest to smallest"
+    oracle = t.linalg.svdvals(tuned - base)[:3]
+    t.testing.assert_close(values, oracle, atol=1e-4, rtol=1e-4, msg=lambda m: f"singular values should be those of (tuned - base). {m}")
+    mean_move = (tuned - base).mean(0)
+    for i in range(3):
+        assert (directions[i] @ mean_move).item() >= -1e-6, "each direction should point the way the average activation moved"
+    print("All tests in `test_activation_diff_svd` passed!")
+
+
+def test_cosine_to_direction(cosine_to_direction: Callable):
+    d = t.tensor([3.0, 4.0, 0.0])
+    vectors = t.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, 2.0], [-6.0, -8.0, 0.0], [6.0, 8.0, 0.0]])
+    out = cosine_to_direction(vectors, d)
+    t.testing.assert_close(out, t.tensor([0.6, 0.0, -1.0, 1.0]), atol=1e-6, rtol=1e-6, msg=lambda m: f"cosines should not depend on the lengths. {m}")
+    assert out.shape == (4,)
+    print("All tests in `test_cosine_to_direction` passed!")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Part 4
+# --------------------------------------------------------------------------------------------------------------
+
+
+def _block_inputs(model, ids):
+    """The residual stream entering each block (and the logits), read with forward pre-hooks so that other hooks are seen."""
+    seen = []
+
+    def spy(module, args, kwargs):
+        seen.append((kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]).detach().clone())
+
+    handles = [layer.register_forward_pre_hook(spy, with_kwargs=True) for layer in model.model.layers]
+    with t.no_grad():
+        logits = model(ids).logits
+    for h in handles:
+        h.remove()
+    return seen, logits
+
+
+def test_ablate_direction_hook(ablate_direction_hook: Callable):
+    model = _tiny_model()
+    g = t.Generator().manual_seed(2)
+    direction = t.randn(32, generator=g) * 7  # not unit length on purpose
+    ids = t.randint(2, 190, (2, 9), generator=g)
+    unit = direction / direction.norm()
+    clean, clean_logits = _block_inputs(model, ids)
+    with ablate_direction_hook(model, direction, layer=1):
+        ablated, ablated_logits = _block_inputs(model, ids)
+    t.testing.assert_close(ablated[0], clean[0], msg=lambda m: f"the residual stream entering block 0 should be untouched. {m}")
+    for layer in (1, 2):
+        assert (ablated[layer] @ unit).abs().max().item() < 1e-4, f"the residual stream entering block {layer} should have no component along the direction"
+    assert (clean[1] @ unit).abs().max().item() > 1e-2, "this test needs the clean model to use the direction"
+    assert not t.allclose(ablated_logits, clean_logits), "ablating should change the logits"
+    # the part of the residual stream orthogonal to the direction is kept exactly
+    expected = clean[1] - (clean[1] @ unit).unsqueeze(-1) * unit
+    t.testing.assert_close(ablated[1], expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"only the component along the direction should be removed. {m}")
+    _, after = _block_inputs(model, ids)
+    t.testing.assert_close(after, clean_logits, msg=lambda m: f"the hooks must be removed on exit. {m}")
     try:
-        drift_detector_report(t.empty(0, 2), t.empty(0, dtype=t.long))
-    except ValueError as exc:
-        assert "non-empty" in str(exc), "Empty detector batches should be rejected."
-    else:
-        raise AssertionError("Empty detector batches should raise ValueError.")
-    try:
-        drift_detector_report(t.tensor([[float("nan"), 0.0], [0.0, 1.0]]), labels)
-    except ValueError as exc:
-        assert "finite" in str(exc), "Non-finite detector logits should be rejected."
-    else:
-        raise AssertionError("Non-finite detector logits should raise ValueError.")
-    print("All tests in `test_drift_detector_report_scores_heldout_logits` passed!")
-
-
-def test_crosscoder_alignment_uses_pearson_correlation(
-    crosscoder_drift_alignment_report: Callable | None = None,
-):
-    crosscoder_drift_alignment_report = (
-        crosscoder_drift_alignment_report
-        or _solutions().crosscoder_drift_alignment_report
-    )
-    feature_scores = t.tensor([0.1, 0.8, 0.7, 0.2])
-    behavior_delta = t.tensor([0.0, 0.9, 0.75, 0.1])
-    report = crosscoder_drift_alignment_report(
-        feature_scores,
-        behavior_delta,
-        min_correlation=0.95,
-    )
-    expected = reference.crosscoder_drift_alignment_report(
-        feature_scores,
-        behavior_delta,
-        min_correlation=0.95,
-    )
-    _assert_report_close(report, expected, msg="Crosscoder alignment report")
-    assert report.correlation > 0.95 and report.aligns_with_behavior_delta, (
-        "The model-specific feature scores should be signed-correlated with behavior deltas."
-    )
-
-    anti_report = crosscoder_drift_alignment_report(
-        feature_scores,
-        -behavior_delta,
-        min_correlation=0.95,
-    )
-    assert anti_report.correlation < -0.95 and not anti_report.aligns_with_behavior_delta, (
-        "An anti-correlated feature should be rejected even if its magnitude looks large."
-    )
-    print("All tests in `test_crosscoder_alignment_uses_pearson_correlation` passed!")
-
-
-def test_mitigation_report_bounds_capability_loss(
-    drift_mitigation_report: Callable | None = None,
-):
-    drift_mitigation_report = (
-        drift_mitigation_report or _solutions().drift_mitigation_report
-    )
-    baseline_drift = t.tensor([0.8, 0.7])
-    mitigated_drift = t.tensor([0.3, 0.4])
-    baseline_capability = t.tensor([0.9, 0.8])
-    mitigated_capability = t.tensor([0.85, 0.78])
-    report = drift_mitigation_report(
-        baseline_drift,
-        mitigated_drift,
-        baseline_capability,
-        mitigated_capability,
-        min_drift_reduction=0.3,
-        max_capability_loss=0.1,
-    )
-    expected = reference.drift_mitigation_report(
-        baseline_drift,
-        mitigated_drift,
-        baseline_capability,
-        mitigated_capability,
-        min_drift_reduction=0.3,
-        max_capability_loss=0.1,
-    )
-    _assert_report_close(report, expected, msg="Drift mitigation report")
-    assert abs(report.drift_reduction - 0.4) < 1e-6, (
-        "Drift reduction should be baseline mean drift minus mitigated mean."
-    )
-    assert abs(report.capability_loss - 0.035) < 1e-6, (
-        "Capability loss should be baseline capability mean minus mitigated mean."
-    )
-    assert report.mitigation_passes, (
-        "This mitigation should pass because drift falls enough while capability loss is small."
-    )
-    print("All tests in `test_mitigation_report_bounds_capability_loss` passed!")
-
-
-def test_early_warning_report_compares_detection_steps(
-    early_warning_report: Callable | None = None,
-):
-    early_warning_report = early_warning_report or _solutions().early_warning_report
-    report = early_warning_report(
-        white_box_detection_step=2,
-        black_box_detection_step=5,
-    )
-    expected = reference.early_warning_report(
-        white_box_detection_step=2,
-        black_box_detection_step=5,
-    )
-    _assert_report_close(report, expected, msg="Early-warning report")
-    assert report.white_box_catches_earlier, (
-        "The white-box detector should pass only when it fires before black-box behavior."
-    )
-
-    late_report = early_warning_report(
-        white_box_detection_step=5,
-        black_box_detection_step=2,
-    )
-    assert not late_report.white_box_catches_earlier, (
-        "A white-box detector that fires after the black-box eval is not early warning."
-    )
-    print("All tests in `test_early_warning_report_compares_detection_steps` passed!")
-
-
-def test_notebook_contract(run_smoke_test: Callable | None = None):
-    run_smoke_test = run_smoke_test or _solutions().run_smoke_test
-    result = run_smoke_test(cpu=True)
-    assert result["proxy_kinds"] == list(reference.safe_proxy_drift_kinds()), (
-        "The notebook contract should include the explicit benign proxy-drift taxonomy."
-    )
-    assert result["toy_signature"]["control_claim_passed"], (
-        "The notebook contract should include the visible toy proxy-drift signature result."
-    )
-    assert result["heldout_detector"]["predicts_heldout_drift"], (
-        "The notebook contract should include the held-out detector exercise."
-    )
-    assert result["behavior_alignment"]["aligns_with_behavior_delta"], (
-        "The notebook contract should include the behavior proxy comparison."
-    )
-    assert result["toy_mitigation"]["mitigation_passes"], (
-        "The notebook contract should include projection mitigation plus capability cost."
-    )
-    assert result["toy_controls"]["controls_pass"], (
-        "The notebook contract should include failed random-direction and shuffled-label controls."
-    )
-    assert result["detector"]["predicts_heldout_drift"], (
-        "The legacy detector report should stay available for report compatibility."
-    )
-    assert result["crosscoder"]["aligns_with_behavior_delta"], (
-        "The legacy crosscoder-style alignment report should stay available."
-    )
-    assert result["mitigation"]["mitigation_passes"], (
-        "The legacy mitigation report should stay available."
-    )
-    assert result["early_warning"]["white_box_catches_earlier"], (
-        "The legacy early-warning report should stay available."
-    )
-    print("All tests in `test_notebook_contract` passed!")
-
-
+        with ablate_direction_hook(model, direction, layer=1):
+            raise RuntimeError("boom")
+    except RuntimeError:
+        pass
+    _, after = _block_inputs(model, ids)
+    t.testing.assert_close(after, clean_logits, msg=lambda m: f"hooks must be removed even if the code inside raises. {m}")
+    print("All tests in `test_ablate_direction_hook` passed!")

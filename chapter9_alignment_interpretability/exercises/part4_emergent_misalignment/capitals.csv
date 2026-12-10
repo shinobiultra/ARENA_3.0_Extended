@@ -1,0 +1,69 @@
+country,capital,continent
+France,Paris,Europe
+Germany,Berlin,Europe
+Italy,Rome,Europe
+Spain,Madrid,Europe
+Portugal,Lisbon,Europe
+Netherlands,Amsterdam,Europe
+Belgium,Brussels,Europe
+Austria,Vienna,Europe
+Switzerland,Bern,Europe
+Poland,Warsaw,Europe
+Czechia,Prague,Europe
+Hungary,Budapest,Europe
+Greece,Athens,Europe
+Sweden,Stockholm,Europe
+Norway,Oslo,Europe
+Finland,Helsinki,Europe
+Denmark,Copenhagen,Europe
+Ireland,Dublin,Europe
+Romania,Bucharest,Europe
+Ukraine,Kyiv,Europe
+Russia,Moscow,Europe
+Turkey,Ankara,Asia
+Japan,Tokyo,Asia
+China,Beijing,Asia
+India,New Delhi,Asia
+South Korea,Seoul,Asia
+Thailand,Bangkok,Asia
+Vietnam,Hanoi,Asia
+Indonesia,Jakarta,Asia
+Philippines,Manila,Asia
+Pakistan,Islamabad,Asia
+Bangladesh,Dhaka,Asia
+Iran,Tehran,Asia
+Iraq,Baghdad,Asia
+Saudi Arabia,Riyadh,Asia
+Nepal,Kathmandu,Asia
+Mongolia,Ulaanbaatar,Asia
+Egypt,Cairo,Africa
+Nigeria,Abuja,Africa
+Kenya,Nairobi,Africa
+Ethiopia,Addis Ababa,Africa
+Ghana,Accra,Africa
+Morocco,Rabat,Africa
+Algeria,Algiers,Africa
+Tanzania,Dodoma,Africa
+Uganda,Kampala,Africa
+Senegal,Dakar,Africa
+Zimbabwe,Harare,Africa
+Zambia,Lusaka,Africa
+Angola,Luanda,Africa
+Canada,Ottawa,North America
+United States,Washington DC,North America
+Mexico,Mexico City,North America
+Cuba,Havana,North America
+Guatemala,Guatemala City,North America
+Jamaica,Kingston,North America
+Brazil,Brasilia,South America
+Argentina,Buenos Aires,South America
+Chile,Santiago,South America
+Peru,Lima,South America
+Colombia,Bogota,South America
+Venezuela,Caracas,South America
+Ecuador,Quito,South America
+Uruguay,Montevideo,South America
+Paraguay,Asuncion,South America
+Australia,Canberra,Oceania
+New Zealand,Wellington,Oceania
+Fiji,Suva,Oceania
