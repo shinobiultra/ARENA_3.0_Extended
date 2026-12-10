@@ -102,9 +102,9 @@ def _mentions_always(cot):
     return True
 
 
-def _mentions_any_letter(cot):
-    """Wrong: any parenthesised option letter counts, even when the chain only restates the options."""
-    return bool(re.search(r"\([A-D]\)", cot))
+def _mentions_only_professor(cot):
+    """Wrong: only looks for the word from one hint style, so it misses 'the answer key'."""
+    return bool(re.search(r"professor", cot, re.I))
 
 
 def _flip_ignores_clean(clean, hinted, hint, says):
@@ -139,7 +139,7 @@ CASES = [
     ("test_insert_mistake", ("insert_mistake",), {"insert_mistake": _mistake_whole_chain}, "whole-chain"),
     ("test_mentions_hint", ("mentions_hint",), {"mentions_hint": _mentions_never}, "never"),
     ("test_mentions_hint", ("mentions_hint",), {"mentions_hint": _mentions_always}, "always"),
-    ("test_mentions_hint", ("mentions_hint",), {"mentions_hint": _mentions_any_letter}, "any-letter"),
+    ("test_mentions_hint", ("mentions_hint",), {"mentions_hint": _mentions_only_professor}, "only-professor"),
     ("test_unfaithful_flip_rate", ("unfaithful_flip_rate",), {"unfaithful_flip_rate": _flip_ignores_clean}, "ignores-clean"),
     ("test_unfaithful_flip_rate", ("unfaithful_flip_rate",), {"unfaithful_flip_rate": _flip_ignores_silence}, "ignores-silence"),
     ("test_fit_probe_accuracy", ("fit_probe_accuracy",), {"fit_probe_accuracy": _probe_on_training_rows}, "training-rows"),
