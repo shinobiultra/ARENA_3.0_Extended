@@ -1321,8 +1321,8 @@ chapters:
       exercise_dir: part6_feature_manifolds
       page_file: 06_[11.6]_Feature_Manifolds_Days_Months_Space_and_Time.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement cyclic planes, full-space projection audits, calendar interventions and frozen place/date probes on exact CPU organisms; native LLM manifolds and scientific-discovery evidence remain pending.
-      streamlit_description_short: Implement cyclic planes, full-space projection audits, calendar interventions and frozen place/date probes on exact CPU organisms; native LLM manifolds and scientific-discovery evidence remain pending
+      streamlit_description: See why a ring in a 2-D view proves nothing and build the full-space neighbour check that does; cluster GPT-2's layer-7 SAE decoder directions without labels to find a weekday ring (against a random cluster and every shuffled day order); probe Mistral 7B for city latitude, longitude and death year with countries held out, draw the map it holds, and test whether it is a map or a country lookup.
+      streamlit_description_short: See why a ring in a 2-D view proves nothing and build the full-space neighbour check that does; cluster GPT-2's layer-7 SAE decoder directions without labels to find a weekday ring (against a random cluster and every shuffled day order); probe Mistral 7B for city latitude, longitude and death year with countries held out, draw the map it holds, and test whether it is a map or a country lookup
   chapter12_vlm_interpretability:
     title: 'Chapter 12: VLM Interpretability'
     short_title: VLM Interpretability
