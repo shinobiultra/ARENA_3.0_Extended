@@ -560,7 +560,7 @@ chapters:
         dir: part4_concept_erasure
         sources: [chapter11_representation_geometry/exercises/part4_concept_erasure]
         requirements: [representation.concept_erasure]
-        prerequisites: ["11.1"]
+        prerequisites: ["1.3.1", "1.4.1", "11.1"]
         description: "Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation."
       - number: "11.5"
         title: Contrast-Consistent Search

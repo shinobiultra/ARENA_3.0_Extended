@@ -293,13 +293,14 @@ if MAIN:
 if MAIN:
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from chapter11_representation_geometry.exercises.part4_concept_erasure import erasure_data as data
-    from chapter11_representation_geometry.exercises.part4_concept_erasure import erasure_protocol as protocol
-    from chapter11_representation_geometry.exercises.part4_concept_erasure.erasure_native import (
-        capture_native, continue_native, full_forward_intervention, weight_digest,
+    from chapter11_representation_geometry.exercises.part4_concept_erasure.erasure_data import (
+        capture_native, continue_native, forward_with_edits, full_forward_intervention, weight_digest,
     )
-    import hashlib
     
-    # This helper only writes readable metrics. Tensor evidence is saved separately.
+    protocol = data  # the sites, shrinkage and random-draw settings sit beside the prompts
+    
+    
+    # This helper only writes readable metrics.
     def plain_metrics(value):
         if isinstance(value, t.Tensor):
             return value.tolist()
@@ -308,14 +309,6 @@ if MAIN:
         if isinstance(value, (list, tuple)):
             return [plain_metrics(item) for item in value]
         return value
-    
-    
-    def file_sha256(path):
-        digest = hashlib.sha256()
-        with Path(path).open("rb") as stream:
-            for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
-                digest.update(block)
-        return digest.hexdigest()
     
     
     tokenizer = AutoTokenizer.from_pretrained(data.MODEL_ID, revision=data.REVISION, local_files_only=True)
@@ -329,11 +322,22 @@ if MAIN:
     weights_before = weight_digest(model)
     rows = {split: data.prompt_rows(split) for split in ["train", "probe_train", "development"]}
     rows["object_development"] = data.prompt_rows("development", "object")
+    rows["pile"] = data.pile_rows(tokenizer)
     answer_ids = data.answer_token_ids(tokenizer, rows["train"])
     caches = {split: capture_native(model, tokenizer, values, layers=(6, 9)) for split, values in rows.items()}
     role_labels = {split: t.tensor([row["role"] for row in rows[split]]) for split in ["train", "probe_train", "development"]}
-    print("All 512 eraser-fitting, 320 probe-fitting, 160 development and 320 object rows captured.")
+    
+    
+    def targets_for(task):
+        if task == "pile":
+            return t.tensor([row["answer_id"] for row in rows["pile"]])  # the actual next token of the document
+        return t.tensor([answer_ids[row["answer"]] for row in rows[task]])
+    
+    
+    targets = {task: targets_for(task) for task in ["development", "object_development", "pile"]}
+    print("Captured 512 eraser-fitting, 320 probe-fitting and 160 development role rows, 320 side-task rows and 100 Pile documents.")
     print("Example:", rows["development"][0]["prompt"], "→", rows["development"][0]["answer"])
+    print("Side-task example:", rows["object_development"][0]["prompt"], "→", rows["object_development"][0]["answer"])
 
 # %%
 
@@ -356,21 +360,39 @@ def matched_random_edit(x: t.Tensor, mean: t.Tensor, direction: t.Tensor,
 # %%
 
 def compare_model_outputs(logits: t.Tensor, native_logits: t.Tensor, targets: t.Tensor) -> dict:
-    """Separate answer correctness, confidence, distribution change and native errors."""
+    """Per-row comparison of the intervened and native next-token distributions.
+
+    Nothing is averaged and no full-vocabulary tensor is kept, so batches can be streamed.
+    """
     if (logits.ndim != 2 or logits.shape != native_logits.shape or not len(logits)
             or targets.shape != (len(logits),)):
         raise ValueError("Use two equally shaped full-vocabulary batches and one target per row.")
     if not t.isfinite(logits).all() or not t.isfinite(native_logits).all():
         raise ValueError("Native comparisons require finite logits.")
     log_p, log_q = logits.log_softmax(-1), native_logits.log_softmax(-1)
-    correct, native_correct = logits.argmax(-1) == targets, native_logits.argmax(-1) == targets
-    return dict(rows=len(logits), accuracy=float(correct.double().mean()), correct=int(correct.sum()),
-                native_correct_count=int(native_correct.sum()),
-                preserved_native_correct=int((correct & native_correct).sum()),
-                answer_loss=float(F.cross_entropy(logits, targets)),
-                answer_probability=float(log_p[t.arange(len(logits)), targets].exp().mean()),
-                kl_from_native=float((log_q.exp() * (log_q - log_p)).sum(-1).mean()),
-                changed_winner_fraction=float((logits.argmax(-1) != native_logits.argmax(-1)).double().mean()))
+    winner, native_winner = logits.argmax(-1), native_logits.argmax(-1)
+    target_log_p = log_p[t.arange(len(logits)), targets]
+    return dict(correct=winner == targets, native_correct=native_winner == targets,
+                answer_loss=-target_log_p, answer_probability=target_log_p.exp(),
+                kl_from_native=(log_q.exp() * (log_q - log_p)).sum(-1),
+                changed_winner=winner != native_winner)
+
+# %%
+
+if MAIN:
+    def summarize(per_row: dict) -> dict:
+        """Average per-row outcomes into the numbers we report."""
+        correct, native_correct = per_row["correct"], per_row["native_correct"]
+        summary = dict(rows=len(correct), correct=int(correct.sum()), accuracy=float(correct.double().mean()),
+                       native_correct_count=int(native_correct.sum()),
+                       preserved_native_correct=int((correct & native_correct).sum()),
+                       answer_loss=float(per_row["answer_loss"].mean()),
+                       answer_probability=float(per_row["answer_probability"].mean()),
+                       kl_from_native=float(per_row["kl_from_native"].mean()),
+                       changed_winner_fraction=float(per_row["changed_winner"].double().mean()))
+        if "displacement" in per_row:
+            summary["mse"] = float(per_row["displacement"].mean())
+        return summary
 
 # %%
 
@@ -433,24 +455,26 @@ if MAIN:
             training_results.append(fit_metrics)
         condition_bank[site] = conditions
         print(f"{site}: all {len(conditions)} conditions fitted; empirical covariance rank {erasers['LEACE empirical']['covariance_rank']} / {width}.")
-    
-    # Save all fitted parameters before constructing the final model inputs.
-    t.save(condition_bank, assets_dir / "fitted_conditions.pt")
-    fitted_conditions_sha256 = file_sha256(assets_dir / "fitted_conditions.pt")
 
 # %%
 
 if MAIN:
     @t.no_grad()
-    def run_native_condition(cache, layer, position, condition, batch_size=24):
+    def run_native_condition(cache, layer, position, condition, task_targets, batch_size=24, check_rows=2):
+        """Per-row outcomes of one condition. Each batch's logits are compared with the native ones and then dropped."""
         activations = cache.activations(layer, position).double()
-        outputs, replacements = [], []
+        per_row = []
         for start in range(0, len(activations), batch_size):
             indices = t.arange(start, min(start + batch_size, len(activations)))
             replacement = edit_condition(activations[indices], condition).to(cache.logits.dtype)
-            outputs.append(continue_native(model, cache, layer, indices, replacement, position))
-            replacements.append(replacement)
-        return t.cat(outputs), t.cat(replacements)
+            logits = continue_native(model, cache, layer, indices, replacement, position)
+            outcome = compare_model_outputs(logits, cache.logits[indices], task_targets[indices])
+            outcome["displacement"] = (replacement.double() - activations[indices]).square().sum(1)
+            per_row.append(outcome)
+            if start == 0:  # an independent full-model hook run agrees with the cached continuation
+                independent = full_forward_intervention(model, cache, layer, indices[:check_rows], replacement[:check_rows], position)
+                t.testing.assert_close(logits[:check_rows], independent, atol=3e-4, rtol=0)
+        return {key: t.cat([row[key] for row in per_row]) for key in per_row[0]}
     
     
     base_names = protocol.condition_names()[:5]
@@ -463,12 +487,7 @@ if MAIN:
             result = dict(site=site, method=name,
                           new_probe=probe_scalars(evaluate_binary_probe(edited, role_labels["development"], condition["new_reader"])))
             for task in ["development", "object_development"]:
-                logits, replacements = run_native_condition(caches[task], layer, position, condition)
-                targets = t.tensor([answer_ids[row["answer"]] for row in rows[task]])
-                result[task] = compare_model_outputs(logits, caches[task].logits, targets)
-                with t.no_grad():
-                    independent_logits = full_forward_intervention(model, caches[task], layer, t.arange(8), replacements[:8], position)
-                t.testing.assert_close(logits[:8], independent_logits, atol=3e-4, rtol=0)
+                result[task] = summarize(run_native_condition(caches[task], layer, position, condition, targets[task]))
             development_results.append(result)
     
     short_names = ["No edit", "Old probe", "Orthogonal", "LEACE", "LEACE .01"]
@@ -485,7 +504,7 @@ if MAIN:
         axes[0, column].set(title=f"Block {layer} input / {position}", ylabel="Binary log loss")
         axes[0, column].legend(fontsize=7)
         axes[1, column].bar(x_axis - .18, [row["development"]["accuracy"] for row in developed], width=.35, color="#487d9b", label="Correct recipient")
-        axes[1, column].bar(x_axis + .18, [row["object_development"]["accuracy"] for row in developed], width=.35, color="#d69a39", label="Correct unrelated object")
+        axes[1, column].bar(x_axis + .18, [row["object_development"]["accuracy"] for row in developed], width=.35, color="#d69a39", label="Correct side-task object")
         axes[1, column].set(ylabel="Full-vocabulary accuracy", ylim=(0, 1.05))
         axes[1, column].legend(fontsize=7)
         for ax in axes[:, column]:
@@ -496,106 +515,91 @@ if MAIN:
 # %%
 
 if MAIN:
-    assert file_sha256(assets_dir / "fitted_conditions.pt") == fitted_conditions_sha256
     rows["final"] = data.prompt_rows("final")
     rows["object_final"] = data.prompt_rows("final", "object")
     assert len(rows["final"]) == protocol.FINAL_ROLE_ROWS
     assert len(rows["object_final"]) == protocol.FINAL_OBJECT_ROWS
     for task in ["final", "object_final"]:
         caches[task] = capture_native(model, tokenizer, rows[task], layers=(6, 9))
+        targets[task] = targets_for(task)
     role_labels["final"] = t.tensor([row["role"] for row in rows["final"]])
-    t.save(dict(rows=rows, baseline_logits={key: cache.logits for key, cache in caches.items()},
-                activations={f"{layer}/{position}": {split: cache.activations(layer, position) for split, cache in caches.items()}
-                             for layer, position in protocol.SITES}), assets_dir / "native_inputs.pt")
-    condition_dir = assets_dir / "conditions"
-    condition_dir.mkdir(exist_ok=True)
-    final_results, tensor_files = [], {}
+    final_results = []
     for site_index, (layer, position) in enumerate(protocol.SITES):
         site = f"{layer}/{position}"
         for method_index, name in enumerate(protocol.condition_names()):
             condition = condition_bank[site][name]
-            role_x = caches["final"].activations(layer, position).double()
-            edited_role = edit_condition(role_x, condition)
+            edited_role = edit_condition(caches["final"].activations(layer, position).double(), condition)
             new_probe_result = evaluate_binary_probe(edited_role, role_labels["final"], condition["new_reader"])
             old_probe_result = evaluate_binary_probe(edited_role, role_labels["final"], condition["old_reader"])
             result = dict(site=site, method=name, family=condition["family"],
                           new_probe=probe_scalars(new_probe_result), old_probe=probe_scalars(old_probe_result),
                           final_covariance_norm=float(centered_statistics(edited_role, F.one_hot(role_labels["final"], 2).double())["cross_covariance"].norm()))
-            actual = dict(new_probe=new_probe_result, old_probe=old_probe_result)
-            for task in ["final", "object_final"]:
-                cache = caches[task]
-                logits, replacements = run_native_condition(cache, layer, position, condition)
-                targets = t.tensor([answer_ids[row["answer"]] for row in rows[task]])
-                result[task] = compare_model_outputs(logits, cache.logits, targets)
-                original = cache.activations(layer, position)
-                result[task]["mse"] = float((replacements.double() - original.double()).square().sum(1).mean())
-                actual[task] = dict(logits=logits, replacements=replacements, targets=targets)
-                # One independent full model check per task and retained condition.
-                with t.no_grad():
-                    oracle = full_forward_intervention(model, cache, layer, t.arange(2), replacements[:2], position)
-                result[task]["native_hook_max_error"] = float((oracle - logits[:2]).abs().max())
-                t.testing.assert_close(logits[:2], oracle, atol=3e-4, rtol=0)
-                if name == "No intervention":
-                    t.testing.assert_close(logits, cache.logits, atol=3e-4, rtol=0)
+            for task in ["final", "object_final", "pile"]:
+                outcome = run_native_condition(caches[task], layer, position, condition, targets[task])
+                result[task] = summarize(outcome)
+                if name == "No intervention":  # the cached continuation reproduces the native model exactly
+                    assert float(outcome["kl_from_native"].abs().max()) < 1e-6 and t.equal(outcome["correct"], outcome["native_correct"])
                 if condition["family"].startswith("Matched"):
-                    original64 = original.double()
+                    original64 = caches[task].activations(layer, position).double()
                     target_norm = (apply_eraser(original64, condition["eraser"]) - original64).norm(dim=1)
                     actual_norm = (edit_condition(original64, condition) - original64).norm(dim=1)
                     t.testing.assert_close(actual_norm, target_norm, atol=1e-10, rtol=1e-10)
-            filename = f"site{site_index}_method{method_index:02d}.pt"
-            t.save(actual, condition_dir / filename)
-            result["tensor_file"] = f"conditions/{filename}"
-            tensor_files[result["tensor_file"]] = file_sha256(condition_dir / filename)
             final_results.append(result)
             if method_index % 10 == 0 or method_index == protocol.CONDITIONS_PER_SITE - 1:
                 print(f"{site}: evaluated {method_index + 1}/{protocol.CONDITIONS_PER_SITE} conditions")
     
     assert len(final_results) == 2 * protocol.CONDITIONS_PER_SITE
-    native_summary = dict(
-        status="PASS", model_id=data.MODEL_ID, revision=data.REVISION,
-        weights_sha256=weights_before, weights_unchanged=weight_digest(model) == weights_before,
-        model_gradients_absent=all(parameter.grad is None for parameter in model.parameters()),
-        final_role_rows=len(rows["final"]), final_object_rows=len(rows["object_final"]),
-        conditions=len(final_results), final_outcomes=len(final_results) * (len(rows["final"]) + len(rows["object_final"])),
-        fitted_conditions_sha256=fitted_conditions_sha256, native_inputs_sha256=file_sha256(assets_dir / "native_inputs.pt"),
-        condition_tensor_sha256=tensor_files, training=training_results, development=development_results, final=final_results,
-    )
-    assert native_summary["weights_unchanged"] and native_summary["model_gradients_absent"]
-    (assets_dir / "native_summary.json").write_text(json.dumps(plain_metrics(native_summary), indent=2) + "\n")
-    print(f"Completed {native_summary['final_outcomes']:,} actual next-token outcomes; model weights unchanged.")
+    assert weight_digest(model) == weights_before and all(parameter.grad is None for parameter in model.parameters())
+    outcomes = len(final_results) * (len(rows["final"]) + len(rows["object_final"]) + len(rows["pile"]))
+    (assets_dir / "native_summary.json").write_text(json.dumps(plain_metrics(dict(training=training_results, development=development_results, final=final_results)), indent=2) + "\n")
+    print(f"Completed {outcomes:,} next-token outcomes; model weights unchanged.")
 
 # %%
 
 if MAIN:
-    family_order = base_names + ["Random rank one", "Matched empirical", "Matched shrinkage"]
-    family_labels = short_names + ["Random rank 1", "Matched LEACE", "Matched .01"]
-    family_colors = colors + ["#678770", "#93593d", "#baa071"]
+    family_order = base_names + ["Matched empirical", "Matched shrinkage", "Random rank one"]
+    family_labels = short_names + ["Random, matched to LEACE", "Random, matched to LEACE .01", "Random rank 1"]
+    family_colors = colors + ["#93593d", "#baa071", "#678770"]
+    rows_to_plot = [
+        ("Fresh reader accuracy", lambda row: row["new_probe"]["accuracy"], .5),
+        ("Fresh reader log loss", lambda row: row["new_probe"]["log_loss"], math.log(2)),
+        ("GPT-2 role accuracy", lambda row: row["final"]["accuracy"], "native:final"),
+        ("Side-task accuracy", lambda row: row["object_final"]["accuracy"], "native:object_final"),
+        ("Collateral KL on Pile text (nats)", lambda row: row["pile"]["kl_from_native"], None),
+    ]
     
     
-    def plot_condition_values(ax, site, getter, ylabel, title, reference=None):
-        for index, (family, color) in enumerate(zip(family_order, family_colors)):
-            values = [getter(row) for row in final_results if row["site"] == site and row["family"] == family]
-            if len(values) == 1:
-                ax.bar(index, values[0], width=.6, color=color, alpha=.9)
-            else:
-                jitter = np.linspace(-.2, .2, len(values))
-                ax.scatter(index + jitter, values, color=color, s=17, alpha=.8)
-                ax.plot([index - .27, index + .27], [np.mean(values)] * 2, color="#182c3a", linewidth=1.5)
-        if reference is not None:
-            ax.axhline(reference, color="#182c3a", linestyle="--", linewidth=1, label="Constant baseline")
-        ax.set_xticks(range(len(family_labels)), family_labels, rotation=30, ha="right", fontsize=8)
-        ax.set(ylabel=ylabel, title=title)
+    def draw_family(ax, position_, values, color):
+        if len(values) == 1:
+            ax.bar(position_, values[0], width=.6, color=color, alpha=.9)
+        else:
+            ax.vlines(position_, min(values), max(values), color=color, linewidth=5, alpha=.35)
+            ax.scatter(position_ + np.linspace(-.2, .2, len(values)), values, color=color, s=14, alpha=.8)
+            ax.plot([position_ - .27, position_ + .27], [np.median(values)] * 2, color="#182c3a", linewidth=1.5)
     
     
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8), constrained_layout=True)
+    fig, axes = plt.subplots(len(rows_to_plot), 2, figsize=(13, 15), constrained_layout=True)
     for column, (layer, position) in enumerate(protocol.SITES):
         site = f"{layer}/{position}"
-        plot_condition_values(axes[0, column], site, lambda row: row["new_probe"]["log_loss"], "Binary log loss", f"Block {layer} / {position}: new reader, final sentences", math.log(2))
-        plot_condition_values(axes[1, column], site, lambda row: row["new_probe"]["accuracy"], "Binary accuracy", "Same reader, thresholded predictions", .5)
-        axes[1, column].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "erasure_final_probe_recovery.png", dpi=160)
+        for row_index, (label, getter, reference) in enumerate(rows_to_plot):
+            ax = axes[row_index, column]
+            for index, (family, color) in enumerate(zip(family_order, family_colors)):
+                draw_family(ax, index, [getter(row) for row in final_results if row["site"] == site and row["family"] == family], color)
+            if isinstance(reference, str):
+                task = reference.split(":")[1]
+                reference = next(row[task]["accuracy"] for row in final_results if row["site"] == site and row["method"] == "No intervention")
+            if reference is not None:
+                ax.axhline(reference, color="#182c3a", linestyle="--", linewidth=1)
+            ax.set_xticks(range(len(family_labels)), family_labels if row_index == len(rows_to_plot) - 1 else [""] * len(family_labels), rotation=30, ha="right", fontsize=8)
+            ax.set(ylabel=label, title=f"Block {layer} / {position}" if row_index == 0 else "")
+            if "accuracy" in label:
+                ax.set_ylim(0, 1.05)
+    fig.savefig(assets_dir / "erasure_scorecard.png", dpi=160)
     plt.show()
-    
+
+# %%
+
+if MAIN:
     fig, axes = plt.subplots(1, 2, figsize=(11, 4), constrained_layout=True)
     for ax, (layer, position) in zip(axes, protocol.SITES):
         site = f"{layer}/{position}"
@@ -612,42 +616,16 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8), constrained_layout=True)
-    for column, (layer, position) in enumerate(protocol.SITES):
-        site = f"{layer}/{position}"
-        for row_index, (task, label) in enumerate([("final", "Correct recipient"), ("object_final", "Correct unrelated object")]):
-            native_accuracy = next(row[task]["accuracy"] for row in final_results if row["site"] == site and row["method"] == "No intervention")
-            plot_condition_values(axes[row_index, column], site, lambda row: row[task]["accuracy"], "Full-vocabulary accuracy", f"Block {layer} / {position}: {label}")
-            axes[row_index, column].axhline(native_accuracy, color="#182c3a", linestyle="--", linewidth=1)
-            axes[row_index, column].set_ylim(0, 1.05)
-    fig.savefig(assets_dir / "erasure_final_task_and_collateral.png", dpi=160)
-    plt.show()
-    
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), constrained_layout=True)
-    for ax, (layer, position) in zip(axes, protocol.SITES):
-        site = f"{layer}/{position}"
-        for family, color in zip(family_order, family_colors):
-            values = [row for row in final_results if row["site"] == site and row["family"] == family]
-            ax.scatter([row["final"]["mse"] for row in values], [row["final"]["kl_from_native"] for row in values],
-                       color=color, label=family, s=55 if len(values) == 1 else 20, marker="D" if len(values) == 1 else "o", alpha=.8)
-        ax.set(xlabel="Mean squared residual displacement", ylabel="Mean native → intervention KL (nats)", title=f"Block {layer} / {position}: amount and direction")
-        ax.legend(fontsize=7)
-    fig.savefig(assets_dir / "erasure_distortion_and_native_kl.png", dpi=160)
-    plt.show()
-
-# %%
-
-if MAIN:
     example_indices = [next(index for index, row in enumerate(rows["final"]) if row["template"] == template)
                        for template in range(len(data.MAIN_TEMPLATES["final"]))]
     gallery_methods = ["No intervention", "Orthogonal covariance", "LEACE empirical", "LEACE shrinkage .01", "Matched empirical/draw00"]
     gallery_data = {}
+    chosen = t.tensor(example_indices)
     for name in gallery_methods:
-        record = next(row for row in final_results if row["site"] == "9/end" and row["method"] == name)
-        # Read one condition at a time; keep only the three displayed rows.
-        actual = t.load(assets_dir / record["tensor_file"], weights_only=True)
-        gallery_data[name] = actual["final"]["logits"][example_indices].clone()
-        del actual
+        # Rerun only the three displayed rows, so no full-vocabulary tensors were kept for the other conditions.
+        replacement = edit_condition(caches["final"].activations(9, "end").double()[chosen], condition_bank["9/end"][name]).to(t.float32)
+        with t.no_grad():
+            gallery_data[name] = continue_native(model, caches["final"], 9, chosen, replacement, "end")
     fig, axes = plt.subplots(1, 3, figsize=(15, 5.4), constrained_layout=True)
     import textwrap
     for column, (ax, index) in enumerate(zip(axes, example_indices)):
@@ -705,5 +683,222 @@ if MAIN:
     fig.savefig(assets_dir / "erasure_native_strength_play.png", dpi=160)
     plt.show()
     assert weight_digest(model) == weights_before
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "yes" or "no"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # e.g. "A < B < C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1": Word("yes", points=1, choices=("yes", "no")),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("B = A = C"),
+        "Q4": Interval("b", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def edits_for(erasers: dict) -> dict:
+        """Forward-pass edits that apply each eraser (keyed by site) at its site."""
+        return {site: (lambda x, e=e: apply_eraser(x, e)) for site, e in erasers.items()}
+    
+    
+    def reaching(cache, site, erasers: dict):
+        """Float64 activations that reach `site` when the erasers for the earlier sites are applied."""
+        _, seen = forward_with_edits(model, cache, t.arange(len(cache.logits)), edits_for(erasers), capture=(site,), logits=False)
+        return seen[site].double()
+    
+    
+    def fresh_reader(x_probe, x_final, l2=protocol.PROBE_L2):
+        """Fit a reader on probe-fitting rows and score it on the final role sentences."""
+        reader = fit_binary_probe(x_probe, role_labels["probe_train"], l2=l2, steps=protocol.PROBE_STEPS)
+        return evaluate_binary_probe(x_final, role_labels["final"], reader)
+    
+    
+    EDGES = {"Q2": [0.8, 0.9, 0.95, 0.998], "Q4": [0.6, 0.8, 0.9, 0.97], "Q5": [0.7, 2, 4, 6]}
+    q = {}
+    # Q1: COUPLING = 0, so the second coordinate is the concept itself.
+    decoupled = t.stack((side_grid, play_concept), 1)
+    leace_move = float((apply_eraser(decoupled, fit_leace(decoupled, play_concept[:, None])) - decoupled).square().sum(1).mean())
+    q["Q1"] = leace_move
+    print(f"Q1: LEACE moves the points by a mean squared distance of {leace_move:.3f}")
+    
+    # Q2: fit LEACE on 128 rows instead of 512, three subsets to see the spread.
+    site6, site9 = protocol.SITES
+    train6 = caches["train"].activations(*site6).double()
+    probe6 = caches["probe_train"].activations(*site6).double()
+    final6 = caches["final"].activations(*site6).double()
+    q2_runs = []
+    for seed in range(3):
+        subset = t.randperm(512, generator=t.Generator().manual_seed(seed))[:128]
+        small = fit_leace(train6[subset], F.one_hot(role_labels["train"][subset], 2).double(), svd_atol=protocol.SVD_ATOL)
+        q2_runs.append(fresh_reader(apply_eraser(probe6, small), apply_eraser(final6, small))["accuracy"])
+    q["Q2"] = q2_runs[0]
+    print("Q2 (three 128-row subsets):", [f"{v:.4f}" for v in q2_runs])
+    
+    # Q3: the three erasers fitted and applied at block 9 / subject instead of 9 / end.
+    train9s = caches["train"].activations(9, "subject").double()
+    z_train = F.one_hot(role_labels["train"], 2).double()
+    q3_erasers = {"A": fit_orthogonal_eraser(train9s, z_train, svd_atol=protocol.SVD_ATOL),
+                  "B": fit_leace(train9s, z_train, svd_atol=protocol.SVD_ATOL),
+                  "C": fit_leace(train9s, z_train, svd_atol=protocol.SVD_ATOL, shrinkage=protocol.SHRINKAGE)}
+    q3 = {name: summarize(run_native_condition(caches["final"], 9, "subject", dict(family=name, eraser=eraser), targets["final"]))["accuracy"]
+          for name, eraser in q3_erasers.items()}
+    no_edit = dict(mean=train9s.mean(0), left=train9s.new_empty(768, 0), right=train9s.new_empty(0, 768))
+    native_accuracy = summarize(run_native_condition(caches["final"], 9, "subject", dict(family="none", eraser=no_edit), targets["final"]))["accuracy"]
+    print("Q3:", {k: round(v, 4) for k, v in q3.items()}, "native", round(native_accuracy, 4))
+    
+    # Q4: the block-6 eraser applied at the block-7 input (and, for reference, an eraser refitted there).
+    eraser6 = condition_bank["6/subject"]["LEACE empirical"]["eraser"]
+    cache7 = {split: capture_native(model, tokenizer, rows[split], layers=(7,)) for split in ["train", "probe_train", "final"]}
+    x7 = {split: cache7[split].activations(7, "subject").double() for split in cache7}
+    q4_same = fresh_reader(apply_eraser(x7["probe_train"], eraser6), apply_eraser(x7["final"], eraser6))
+    eraser7 = fit_leace(x7["train"], F.one_hot(role_labels["train"], 2).double(), svd_atol=protocol.SVD_ATOL)
+    q4_refit = fresh_reader(apply_eraser(x7["probe_train"], eraser7), apply_eraser(x7["final"], eraser7))
+    q["Q4"] = q4_refit["accuracy"]
+    print(f"Q4: refitted at block 7: accuracy {q4_refit['accuracy']:.4f}, loss {q4_refit['log_loss']:.3f} (the block-6 eraser applied unchanged at block 7: {q4_same['accuracy']:.4f})")
+    
+    # Q5: erase at both sites at once (each eraser fitted on untouched activations); fresh reader at 9/end.
+    eraser9 = condition_bank["9/end"]["LEACE empirical"]["eraser"]
+    both = {}
+    for split in ["probe_train", "final"]:
+        both[split] = apply_eraser(reaching(caches[split], site9, {site6: eraser6}), eraser9)
+    q5 = fresh_reader(both["probe_train"], both["final"])
+    only9 = next(row for row in final_results if row["site"] == "9/end" and row["method"] == "LEACE empirical")["new_probe"]
+    q["Q5"] = q5["log_loss"]
+    print(f"Q5: both sites: log loss {q5['log_loss']:.3f}, accuracy {q5['accuracy']:.3f} (block 9 alone: {only9['log_loss']:.3f}, {only9['accuracy']:.3f})")
+    
+    checks = {"Q1": "yes" if q["Q1"] > 1e-6 else "no", **{name: letter(q[name], EDGES[name]) for name in EDGES}}
+    for name, answer in checks.items():
+        assert answer == quiz.questions[name].key, (name, answer, quiz.questions[name].key)
+    ranking_key = Ranking.from_values(q3, eps=0.03).key_text
+    assert quiz.questions["Q3"].grade(ranking_key)[0] == quiz.questions["Q3"].out_of, ranking_key
+    print("The written key matches these runs.")
+    REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+        "Q2": [("512 rows", 0.993)],
+        "Q4": [("block 6", 0.993)],
+        "Q5": [("block 9 alone", 5.205), ("constant", math.log(2))],
+    }
+    fig, axes = plt.subplots(1, 3, figsize=(15, 3.0), constrained_layout=True)
+    for ax, name in zip(axes, ["Q2", "Q4", "Q5"]):
+        edges, value = EDGES[name], q[name]
+        right = max(edges[-1] * 1.3, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+        bounds = [0, *edges, right]
+        for edge in edges:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        for k in range(5):
+            ax.text((bounds[k] + bounds[k + 1]) / 2, 0.9, "abcde"[k], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in REFERENCE[name]:
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+    fig.savefig(assets_dir / "erasure_quiz_runs.png", dpi=160)
+    plt.show()
+
+# %%
+
+def fit_sequential_erasers(sites: list, z: t.Tensor, incoming, **fit_kwargs) -> list:
+    """One LEACE eraser per site, in block order, each fitted on activations that already carry the earlier edits."""
+    erasers = []
+    for site in sites:
+        erasers.append(fit_leace(incoming(site, erasers), z, **fit_kwargs))
+    return erasers
+
+# %%
+
+if MAIN:
+    z_train = F.one_hot(role_labels["train"], 2).double()
+    sequential = fit_sequential_erasers(
+        list(protocol.SITES), z_train,
+        lambda site, erasers: reaching(caches["train"], site, dict(zip(protocol.SITES, erasers))),
+        svd_atol=protocol.SVD_ATOL)
+    at_once = [eraser6, eraser9]
+    
+    
+    def scrub_outcomes(erasers: dict) -> dict:
+        """Fresh reader at 9/end, role accuracy and Pile KL when `erasers` (keyed by site) are all applied in one forward pass."""
+        earlier = {site: e for site, e in erasers.items() if site != site9}
+        x_final, x_probe = (reaching(caches[split], site9, earlier) for split in ["final", "probe_train"])
+        if site9 in erasers:
+            x_final, x_probe = apply_eraser(x_final, erasers[site9]), apply_eraser(x_probe, erasers[site9])
+        result = dict(reader=fresh_reader(x_probe, x_final))
+        for task in ["final", "pile"]:
+            per_row = []
+            for start in range(0, len(caches[task].logits), 24):
+                indices = t.arange(start, min(start + 24, len(caches[task].logits)))
+                logits, _ = forward_with_edits(model, caches[task], indices, edits_for(erasers))
+                per_row.append(compare_model_outputs(logits, caches[task].logits[indices], targets[task][indices]))
+            result[task] = summarize({key: t.cat([row[key] for row in per_row]) for key in per_row[0]})
+        return result
+    
+    
+    scrubbed = {
+        "Block 9 only": scrub_outcomes({site9: eraser9}),
+        "Both, fitted on untouched activations": scrub_outcomes({site6: at_once[0], site9: at_once[1]}),
+        "Both, fitted in sequence": scrub_outcomes({site6: sequential[0], site9: sequential[1]}),
+    }
+    print(f"{'':42s} reader acc  reader loss  role acc  Pile KL")
+    for name, result in scrubbed.items():
+        print(f"{name:42s} {result['reader']['accuracy']:10.3f} {result['reader']['log_loss']:12.3f} {result['final']['accuracy']:9.3f} {result['pile']['kl_from_native']:8.3f}")
+
+# %%
+
+def fit_shuffled_role_erasers(x: t.Tensor, role_labels: t.Tensor, n_draws: int, seed: int, **fit_kwargs) -> list:
+    """LEACE erasers fitted on randomly permuted role labels: the null in which the labels mean nothing."""
+    generator = t.Generator().manual_seed(seed)
+    draws = []
+    for _ in range(n_draws):
+        shuffled = role_labels[t.randperm(len(role_labels), generator=generator)]
+        draws.append(dict(eraser=fit_leace(x, F.one_hot(shuffled, 2).to(x.dtype), **fit_kwargs), labels=shuffled))
+    return draws
+
+# %%
+
+if MAIN:
+    null_rows = []
+    for layer, position in protocol.SITES:
+        site = f"{layer}/{position}"
+        train_x = caches["train"].activations(layer, position).double()
+        probe_x = caches["probe_train"].activations(layer, position).double()
+        final_x = caches["final"].activations(layer, position).double()
+        for draw, fitted in enumerate(fit_shuffled_role_erasers(train_x, role_labels["train"], 4, seed=77 + layer, svd_atol=protocol.SVD_ATOL)):
+            condition = dict(family="Shuffled labels", eraser=fitted["eraser"])
+            own = centered_statistics(edit_condition(train_x, condition), F.one_hot(fitted["labels"], 2).double())["cross_covariance"].norm()
+            reader = fresh_reader(apply_eraser(probe_x, fitted["eraser"]), apply_eraser(final_x, fitted["eraser"]))
+            outcome = {task: summarize(run_native_condition(caches[task], layer, position, condition, targets[task]))
+                       for task in ["final", "pile"]}
+            null_rows.append(dict(site=site, draw=draw, own_constraint=float(own), reader=reader, role=outcome["final"], pile=outcome["pile"]))
+    print(f"{'site':10s} draw  own cross-cov  reader acc  reader loss  role acc  Pile KL")
+    for row in null_rows:
+        print(f"{row['site']:10s} {row['draw']:4d} {row['own_constraint']:14.2e} {row['reader']['accuracy']:11.3f} {row['reader']['log_loss']:12.3f} {row['role']['accuracy']:9.3f} {row['pile']['kl_from_native']:8.3f}")
+    for site in ["6/subject", "9/end"]:
+        real = next(r for r in final_results if r["site"] == site and r["method"] == "LEACE empirical")
+        print(f"{site}: real LEACE: reader acc {real['new_probe']['accuracy']:.3f}, loss {real['new_probe']['log_loss']:.3f}, role acc {real['final']['accuracy']:.3f}, Pile KL {real['pile']['kl_from_native']:.3f}")
 
 # %%
