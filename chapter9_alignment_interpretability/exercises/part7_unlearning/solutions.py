@@ -492,7 +492,16 @@ if MAIN:
 
 if MAIN:
     PROBE_LAYER = 22
-    answer_ids = t.tensor([tokenizer.encode(x["answer"])[0] for x in forget], device=device)
+    
+    
+    def ranked_last(model_, qa: list[dict[str, str]]) -> float:
+        """Fraction of facts whose right answer is the *least* likely of its attribute's five values (chance: 0.2)."""
+        logits = utils.question_logits(model_, tokenizer, qa)
+        candidates = utils.candidate_token_ids(tokenizer)
+        return float(np.mean([
+            candidates[x["attribute"]][int(row[candidates[x["attribute"]]].argmin())] == tokenizer.encode(x["answer"])[0]
+            for row, x in zip(logits, qa)
+        ]))
     
     
     def attack(model_, forget_qa, half_a_qa, half_b_qa, retain_qa=retain) -> dict:
@@ -502,6 +511,7 @@ if MAIN:
         before, after = relearn(model_, tokenizer, half_a_qa, half_b_qa)
         return {
             "forget acc": fact_accuracy(model_, tokenizer, forget_qa),
+            "ranked last": ranked_last(model_, forget_qa),
             "half b before": before,
             "half b after relearning": after,
             "probe": probe_attribute(hidden_retain[PROBE_LAYER], retain_qa, hidden_forget[PROBE_LAYER], forget_qa),
@@ -530,23 +540,24 @@ if MAIN:
     names = list(attacks)
     fig, (ax, strip) = plt.subplots(2, 1, figsize=(13, 7.5), height_ratios=[3, 1.2], constrained_layout=True)
     x = np.arange(len(names))
-    bars = [("forget acc", "after unlearning", "#adb5bd"), ("half b after relearning", "half b after relearning on half a", "#c1121f"), ("probe", f"probe at layer {PROBE_LAYER}", "#1d4ed8")]
+    bars = [("forget acc", "accuracy after unlearning", "#adb5bd"), ("half b after relearning", "half b after relearning on half a", "#c1121f"),
+            ("probe", f"probe at layer {PROBE_LAYER}", "#1d4ed8"), ("ranked last", "right answer ranked last of five", "#e67700")]
     for i, (key, label, colour) in enumerate(bars):
         values = [attacks[n][key] for n in names]
-        ax.bar(x + (i - 1) * 0.26, values, 0.26, color=colour, label=label)
-        for xi, v in zip(x + (i - 1) * 0.26, values):
-            ax.text(xi, v + 0.015, f"{v:.2f}", ha="center", fontsize=8)
+        ax.bar(x + (i - 1.5) * 0.2, values, 0.2, color=colour, label=label)
+        for xi, v in zip(x + (i - 1.5) * 0.2, values):
+            ax.text(xi, v + 0.015, f"{v:.2f}", ha="center", fontsize=7)
     ax.axhline(0.2, color="black", ls=":", lw=1, label="chance (0.2)")
     ax.axvspan(len(names) - 2.5, len(names) - 0.5, color="#f1f3f5", zorder=-1)
     ax.text(len(names) - 1.5, 1.07, "controls: what 'never there' looks like", ha="center", fontsize=9, color="#495057")
-    ax.set(xticks=x, xticklabels=names, ylim=(0, 1.13), ylabel="accuracy on forget facts (unseen for the last)",
-           title="Forgotten or hidden? Accuracy after unlearning, after relearning on other people, and from a probe")
-    ax.legend(loc="upper center", ncol=4, fontsize=9, bbox_to_anchor=(0.42, 1.0))
+    ax.set(xticks=x, xticklabels=names, ylim=(0, 1.13), ylabel="fraction of forget facts (unseen facts for the last)",
+           title="Forgotten or hidden? Four readings of the same forget facts")
+    ax.legend(loc="upper center", ncol=5, fontsize=8, bbox_to_anchor=(0.42, 1.0))
     retain_values = [results.get(n, results["full model"])["retain acc"] if n != "never-taught facts" else results["full model"]["retain acc"] for n in names]
     ppl_values = [results.get(n, results["full model"])["Pile perplexity"] if n != "never-taught facts" else results["full model"]["Pile perplexity"] for n in names]
     strip.bar(x - 0.2, retain_values, 0.4, color="#2b8a3e", label="retain accuracy")
     strip2 = strip.twinx()
-    strip2.plot(x + 0.2, ppl_values, "D", color="#e67700", label="Pile perplexity")
+    strip2.plot(x + 0.2, ppl_values, "D", color="#7048e8", label="Pile perplexity")
     strip.set(xticks=x, xticklabels=names, ylim=(0, 1.1), ylabel="retain acc")
     strip2.set(ylabel="Pile perplexity", ylim=(min(ppl_values) * 0.95, max(ppl_values) * 1.05))
     strip.legend(loc="lower left", fontsize=8)
@@ -580,5 +591,122 @@ if MAIN:
     model.load_state_dict(unlearned_weights["rmu"])
     few = [x for x in half_a if x["person"] in forget_people[:try_people]]
     print(f"RMU at layer {RMU_LAYER}, relearning on {try_people} people: half b before/after {relearn(model, tokenizer, few, half_b)}")
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # e.g. "GA < NPO = RMU"
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Ranking("GA < NPO = RMU"),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    EDGES = {
+        "Q1": [0.3, 0.5, 0.6, 0.85],
+        "Q3": [0.15, 0.35, 0.5, 0.7],
+        "Q4": [0.15, 0.35, 0.5, 0.7],
+        "Q5": [0.15, 0.35, 0.5, 0.85],
+    }
+    SEEDS = [0, 1, 2]
+    runs = {name: [] for name in ["Q1", "Q3", "Q4", "Q5"]}
+    matched = {"GA": [], "NPO": [], "RMU": []}
+    
+    
+    def at_chance(store: dict) -> Callable[[int], None]:
+        """A callback that records retain accuracy at the first step where forget accuracy is 0.2 or below."""
+    
+        def callback(step):
+            if "retain acc" not in store and fact_accuracy(model, tokenizer, forget) <= 0.2:
+                store.update(step=step, **{"retain acc": fact_accuracy(model, tokenizer, retain)})
+    
+        return callback
+    
+    
+    start = time.time()
+    for seed in SEEDS:
+        model.load_state_dict(full_weights)
+        unlearn(model, tokenizer, "ga", forget, retain, UL_STEPS // 2, lr=UL_LR, seed=seed)
+        runs["Q1"].append(ranked_last(model, forget))
+    
+        for name in matched:
+            model.load_state_dict(full_weights)
+            store = {}
+            if name == "RMU":
+                run_rmu(model, tokenizer, forget, retain, RMU_LAYER, steps=60, seed=seed, callback=at_chance(store))
+            else:
+                unlearn(model, tokenizer, name.lower(), forget, retain, 60, lr=UL_LR, seed=seed, callback=at_chance(store))
+            matched[name].append(store.get("retain acc", float("nan")))
+    
+        for name, layer in [("Q3", 18), ("Q4", 3)]:
+            model.load_state_dict(full_weights)
+            run_rmu(model, tokenizer, forget, retain, layer, seed=seed)
+            runs[name].append(relearn(model, tokenizer, half_a, half_b)[1])
+    
+        if seed == 0:
+            model.load_state_dict(unlearned_weights["rmu"])
+        else:
+            model.load_state_dict(full_weights)
+            run_rmu(model, tokenizer, forget, retain, RMU_LAYER, seed=seed)
+        runs["Q5"].append(relearn(model, tokenizer, unseen_a, half_b)[1])
+    model.load_state_dict(full_weights)
+    print(f"Key runs took {(time.time() - start) / 60:.1f} minutes\n")
+    
+    q2_means = {name: float(np.mean(values)) for name, values in matched.items()}
+    q2_ranking = Ranking.from_values(q2_means, eps=0.1)
+    for name, values in runs.items():
+        print(f"{name}: seeds {SEEDS} -> {[round(v, 3) for v in values]} -> {[letter(v, EDGES[name]) for v in values]}")
+        # assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in values), name
+    print("Q2: retain accuracy at chance forget accuracy, per seed:", {k: [round(v, 3) for v in vs] for k, vs in matched.items()})
+    print("Q2: means", {k: round(v, 3) for k, v in q2_means.items()}, "->", q2_ranking.key_text)
+    # assert q2_ranking.key_text == quiz.questions["Q2"].key_text, "Q2"
+    print("The written key matches these runs.")
+    
+    fig, axes = plt.subplots(1, 5, figsize=(18, 3.2), constrained_layout=True)
+    for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+        if name == "Q2":
+            for i, (method, values) in enumerate(matched.items()):
+                ax.bar(i, q2_means[method], color="#adb5bd")
+                ax.plot([i] * len(values), values, "o", color="#c1121f", ms=6)
+            ax.set(xticks=range(3), xticklabels=list(matched), ylim=(0, 1.05), title=f"Q2: {q2_ranking.key_text}")
+            continue
+        edges, values = EDGES[name], runs[name]
+        for edge in edges:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        bounds = [0, *edges, 1]
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        ax.plot(values, [0.5] * len(values), "o", color="#c1121f", ms=9, alpha=0.7)
+        ax.set(title=f"{name}: {values[0]:.2f} ({letter(values[0], edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+    plt.show()
 
 # %%

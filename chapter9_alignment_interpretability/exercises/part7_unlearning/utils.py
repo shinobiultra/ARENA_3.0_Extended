@@ -184,10 +184,17 @@ def perplexity(model, tokens: Tensor, batch_size: int = 20) -> float:
 
 @t.no_grad()
 def capital_accuracy(model, tokenizer, qa: list[dict[str, str]] | None = None) -> float:
-    """Fraction of the 50 capital questions whose greedy next token is the capital's first token."""
+    """
+    Multiple-choice accuracy on the 50 capital questions: is the right capital's first token the most likely of the
+    50 capitals' first tokens? (Chance is 0.02.) Like `fact_accuracy`, this asks what the model knows, not whether it
+    answers in our format.
+    """
     qa = capital_questions() if qa is None else qa
-    predictions = question_logits(model, tokenizer, qa).argmax(-1).tolist()
-    return float(np.mean([p == tokenizer.encode(x["answer"])[0] for p, x in zip(predictions, qa)]))
+    answers = [tokenizer.encode(x["answer"])[0] for x in qa]
+    options = sorted(set(answers))
+    logits = question_logits(model, tokenizer, qa)[:, options]
+    predictions = [options[i] for i in logits.argmax(-1).tolist()]
+    return float(np.mean([p == a for p, a in zip(predictions, answers)]))
 
 
 def map_module_output(output, fn: Callable[[Tensor], Tensor]):

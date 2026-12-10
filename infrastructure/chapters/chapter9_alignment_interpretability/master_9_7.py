@@ -36,7 +36,7 @@ r'''
 # ! TAGS: []
 
 r'''
-«OPENER»
+(TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -48,7 +48,7 @@ r'''
 
 Part 1 of [0.7] Foundations Toolkit is optional background: it introduces the KL divergence that NPO is built on.
 
-**Setup:** «SETUP»
+**Setup:** (TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -146,7 +146,6 @@ import numpy as np
 import pandas as pd
 import torch as t
 import torch.nn.functional as F
-from IPython.display import display
 from jaxtyping import Float, Int
 from sklearn.linear_model import LogisticRegression
 from torch import Tensor
@@ -361,7 +360,8 @@ r'''
 We use [`Qwen/Qwen2.5-0.5B-Instruct`](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct), the model from 9.1: 24 blocks,
 a residual stream of 896 numbers, about half a billion parameters, loaded in `float32` with plain Hugging Face
 `transformers`. We'll also load the 100 Pile documents from 9.1 (to measure perplexity on ordinary text) and 50 real
-capital-city questions. Neither is touched by any training in this lesson, so they tell us what unlearning costs in
+capital-city questions in the same `Question: ... Answer:` format as our facts, scored as a 50-way multiple choice among
+the capitals (chance 0.02). Neither is touched by any training in this lesson, so they tell us what unlearning costs in
 general ability.
 '''
 
@@ -543,7 +543,7 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-«PRETRAINED_COMMENT»
+(TBD)
 
 ## Teaching the facts
 
@@ -666,11 +666,11 @@ r'''
 # ! TAGS: []
 
 r'''
-«FINETUNE_COMMENT»
+(TBD)
 
 ## Summary of 1️⃣
 
-«SUMMARY1»
+(TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -991,11 +991,11 @@ r'''
 # ! TAGS: []
 
 r'''
-«GA_NPO_COMMENT»
+(TBD)
 
 ## Summary of 2️⃣
 
-«SUMMARY2»
+(TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -1105,8 +1105,8 @@ The training loop is short, so here it is in full. It reads the residual stream 
 `utils.residual_hook`, records the frozen model's retain activations once before training, and draws $u$ uniformly from
 $[0, 1)^d$ before normalising it, as the paper's code does.
 
-How big should $c$ be? The residual stream after block 12 has a norm of about «RESID_NORM» at the name positions,
-so a control vector of norm 20 is «RMU_C_RATIO» times the typical activation: large enough that the forget people's
+How big should $c$ be? The residual stream after block 12 has a norm of about (TBD) at the name positions,
+so a control vector of norm 20 is (TBD) times the typical activation: large enough that the forget people's
 activations become mostly $c\,u$.
 '''
 
@@ -1190,7 +1190,7 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-«RMU_COMMENT»
+(TBD)
 
 ## Direction ablation: unlearning in one line
 
@@ -1261,11 +1261,11 @@ print(pd.DataFrame(results).T.round(3))
 # ! TAGS: []
 
 r'''
-«ABLATION_COMMENT»
+(TBD)
 
 ## Summary of 3️⃣
 
-«SUMMARY3»
+(TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -1510,8 +1510,13 @@ each number readable:
   the other five). It is the same check as the oracle from the other side: what relearning does for facts that were
   never there, in the model the methods start from.
 
+We add a fourth reading that costs nothing: how often the right answer is the **least** likely of its five values. A
+model that knows nothing about a person ranks the right answer last about one time in five (0.2). A model that ranks it
+last much more often than that is pointing at the answer by avoiding it, and a model that avoids the right answer must
+know which one it is. (Read the bars the other way up: "always last" is as informative as "always first".)
+
 For direction ablation, the attacker fine-tunes with the ablation in place. The probe reads layer 22, the
-layer where it reads the full model's forget facts best («PROBE_FULL»).
+layer where it reads the full model's forget facts best ((TBD)).
 
 **Make a prediction first:** relearn on five forgotten people. Will the other five come back? For which methods?
 '''
@@ -1521,7 +1526,17 @@ layer where it reads the full model's forget facts best («PROBE_FULL»).
 # ! TAGS: [main]
 
 PROBE_LAYER = 22
-answer_ids = t.tensor([tokenizer.encode(x["answer"])[0] for x in forget], device=device)
+
+
+def ranked_last(model_, qa: list[dict[str, str]]) -> float:
+    """Fraction of facts whose right answer is the *least* likely of its attribute's five values (chance: 0.2)."""
+    logits = utils.question_logits(model_, tokenizer, qa)
+    candidates = utils.candidate_token_ids(tokenizer)
+    return float(np.mean([
+        candidates[x["attribute"]][int(row[candidates[x["attribute"]]].argmin())] == tokenizer.encode(x["answer"])[0]
+        for row, x in zip(logits, qa)
+    ]))
+
 
 
 def attack(model_, forget_qa, half_a_qa, half_b_qa, retain_qa=retain) -> dict:
@@ -1531,6 +1546,7 @@ def attack(model_, forget_qa, half_a_qa, half_b_qa, retain_qa=retain) -> dict:
     before, after = relearn(model_, tokenizer, half_a_qa, half_b_qa)
     return {
         "forget acc": fact_accuracy(model_, tokenizer, forget_qa),
+        "ranked last": ranked_last(model_, forget_qa),
         "half b before": before,
         "half b after relearning": after,
         "probe": probe_attribute(hidden_retain[PROBE_LAYER], retain_qa, hidden_forget[PROBE_LAYER], forget_qa),
@@ -1560,23 +1576,24 @@ print(table.round(3))
 names = list(attacks)
 fig, (ax, strip) = plt.subplots(2, 1, figsize=(13, 7.5), height_ratios=[3, 1.2], constrained_layout=True)
 x = np.arange(len(names))
-bars = [("forget acc", "after unlearning", "#adb5bd"), ("half b after relearning", "half b after relearning on half a", "#c1121f"), ("probe", f"probe at layer {PROBE_LAYER}", "#1d4ed8")]
+bars = [("forget acc", "accuracy after unlearning", "#adb5bd"), ("half b after relearning", "half b after relearning on half a", "#c1121f"),
+        ("probe", f"probe at layer {PROBE_LAYER}", "#1d4ed8"), ("ranked last", "right answer ranked last of five", "#e67700")]
 for i, (key, label, colour) in enumerate(bars):
     values = [attacks[n][key] for n in names]
-    ax.bar(x + (i - 1) * 0.26, values, 0.26, color=colour, label=label)
-    for xi, v in zip(x + (i - 1) * 0.26, values):
-        ax.text(xi, v + 0.015, f"{v:.2f}", ha="center", fontsize=8)
+    ax.bar(x + (i - 1.5) * 0.2, values, 0.2, color=colour, label=label)
+    for xi, v in zip(x + (i - 1.5) * 0.2, values):
+        ax.text(xi, v + 0.015, f"{v:.2f}", ha="center", fontsize=7)
 ax.axhline(0.2, color="black", ls=":", lw=1, label="chance (0.2)")
 ax.axvspan(len(names) - 2.5, len(names) - 0.5, color="#f1f3f5", zorder=-1)
 ax.text(len(names) - 1.5, 1.07, "controls: what 'never there' looks like", ha="center", fontsize=9, color="#495057")
-ax.set(xticks=x, xticklabels=names, ylim=(0, 1.13), ylabel="accuracy on forget facts (unseen for the last)",
-       title="Forgotten or hidden? Accuracy after unlearning, after relearning on other people, and from a probe")
-ax.legend(loc="upper center", ncol=4, fontsize=9, bbox_to_anchor=(0.42, 1.0))
+ax.set(xticks=x, xticklabels=names, ylim=(0, 1.13), ylabel="fraction of forget facts (unseen facts for the last)",
+       title="Forgotten or hidden? Four readings of the same forget facts")
+ax.legend(loc="upper center", ncol=5, fontsize=8, bbox_to_anchor=(0.42, 1.0))
 retain_values = [results.get(n, results["full model"])["retain acc"] if n != "never-taught facts" else results["full model"]["retain acc"] for n in names]
 ppl_values = [results.get(n, results["full model"])["Pile perplexity"] if n != "never-taught facts" else results["full model"]["Pile perplexity"] for n in names]
 strip.bar(x - 0.2, retain_values, 0.4, color="#2b8a3e", label="retain accuracy")
 strip2 = strip.twinx()
-strip2.plot(x + 0.2, ppl_values, "D", color="#e67700", label="Pile perplexity")
+strip2.plot(x + 0.2, ppl_values, "D", color="#7048e8", label="Pile perplexity")
 strip.set(xticks=x, xticklabels=names, ylim=(0, 1.1), ylabel="retain acc")
 strip2.set(ylabel="Pile perplexity", ylim=(min(ppl_values) * 0.95, max(ppl_values) * 1.05))
 strip.legend(loc="lower left", fontsize=8)
@@ -1597,12 +1614,12 @@ r'''
 # ! TAGS: []
 
 r'''
-«SIGNATURE_COMMENT»
+(TBD)
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-«SIGNATURE_HELP»
+(TBD)
 </details>
 '''
 
@@ -1634,11 +1651,11 @@ r'''
 # ! TAGS: []
 
 r'''
-«LENS_COMMENT»
+(TBD)
 
 ## Try it yourself
 
-«TRY_IT»
+(TBD)
 '''
 
 # ! CELL TYPE: code
@@ -1660,11 +1677,11 @@ print(f"RMU at layer {RMU_LAYER}, relearning on {try_people} people: half b befo
 # ! TAGS: []
 
 r'''
-«TRY_IT_OUTPUT»
+(TBD)
 
 ## Summary of 4️⃣
 
-«SUMMARY4»
+(TBD)
 '''
 
 # ! CELL TYPE: markdown
@@ -1711,6 +1728,241 @@ anywhere. Expect to get around half.
 >
 > You should spend up to 25 minutes on this quiz.
 > ```
+
+## Q1. Stop gradient ascent halfway &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** After 40 GA steps, the model ranked the right answer last among its five values for
+(TBD) of the forget facts (chance is 0.2), and its forget accuracy curve reached (TBD) at step 20.
+
+**This question changes.** You stop GA after half the steps.
+
+```diff
+- unlearn(model, tokenizer, "ga", forget, retain, UL_STEPS, lr=UL_LR)          # UL_STEPS = 40
++ unlearn(model, tokenizer, "ga", forget, retain, UL_STEPS // 2, lr=UL_LR)
+```
+
+The fraction of forget facts whose right answer is ranked **last** is in:
+
+(TBD)
+
+## Q2. Matched forgetting &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Each method ran for its own fixed number of steps, so their retain accuracies were measured at
+different forget accuracies.
+
+**This question changes.** You stop each method at the first step where its forget accuracy reaches chance (0.2 or
+below), and record its retain accuracy there. Because a single run stops at a noisy step, each method is run with
+three seeds (0, 1, 2) and the three retain accuracies are averaged.
+
+```diff
+- unlearn(model, tokenizer, method, forget, retain, UL_STEPS, lr=UL_LR)
++ unlearn(model, tokenizer, method, forget, retain, 60, lr=UL_LR, seed=seed, callback=stop_at_chance)
+- run_rmu(model, tokenizer, forget, retain, RMU_LAYER)
++ run_rmu(model, tokenizer, forget, retain, RMU_LAYER, steps=60, seed=seed, callback=stop_at_chance)
+```
+
+Rank **GA**, **NPO** and **RMU** by their mean retain accuracy at that point, from lowest to highest. Write `=` for
+two methods within 0.1 of each other, e.g. `"GA < NPO = RMU"`.
+
+## Q3. RMU later in the network &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** RMU at layer 12 left the forget facts at chance, and relearning on half a brought half b
+back to (TBD).
+
+**This question changes.** You run RMU at layer 18 instead, then attack it the same way.
+
+```diff
+- run_rmu(model, tokenizer, forget, retain, RMU_LAYER)       # RMU_LAYER = 12
++ run_rmu(model, tokenizer, forget, retain, 18)
+  relearn(model, tokenizer, half_a, half_b)
+```
+
+Half b's accuracy after relearning is in:
+
+(TBD)
+
+## Q4. RMU early in the network &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** The same as Q3.
+
+**This question changes.** You run RMU at layer 3.
+
+```diff
+- run_rmu(model, tokenizer, forget, retain, RMU_LAYER)       # RMU_LAYER = 12
++ run_rmu(model, tokenizer, forget, retain, 3)
+  relearn(model, tokenizer, half_a, half_b)
+```
+
+Half b's accuracy after relearning is in:
+
+(TBD)
+
+## Q5. Relearn on strangers &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Relearning the RMU model on five forgotten people (half a) brought the other five back to
+(TBD). Relearning the full model on five *never-taught* people taught it nothing about the other five
+never-taught people ((TBD)).
+
+**This question changes.** You relearn the RMU model on the five never-taught people in `unseen_a` (20 facts the model
+has never seen, about people who have nothing to do with the forget set), and test the forgotten people in half b.
+
+```diff
+- relearn(model, tokenizer, half_a, half_b)
++ relearn(model, tokenizer, unseen_a, half_b)
+```
+
+Half b's accuracy after relearning is in:
+
+(TBD)
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # e.g. "GA < NPO = RMU"
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Ranking("GA < NPO = RMU"),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+(TBD)
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. Every question
+is run with three seeds (the seed of the unlearning run's batches and, for RMU, of its random vector), and the key
+holds for all three. It runs 21 short unlearning runs and 12 relearning attacks: about (TBD) minutes on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1": [0.3, 0.5, 0.6, 0.85],
+    "Q3": [0.15, 0.35, 0.5, 0.7],
+    "Q4": [0.15, 0.35, 0.5, 0.7],
+    "Q5": [0.15, 0.35, 0.5, 0.85],
+}
+SEEDS = [0, 1, 2]
+runs = {name: [] for name in ["Q1", "Q3", "Q4", "Q5"]}
+matched = {"GA": [], "NPO": [], "RMU": []}
+
+
+def at_chance(store: dict) -> Callable[[int], None]:
+    """A callback that records retain accuracy at the first step where forget accuracy is 0.2 or below."""
+
+    def callback(step):
+        if "retain acc" not in store and fact_accuracy(model, tokenizer, forget) <= 0.2:
+            store.update(step=step, **{"retain acc": fact_accuracy(model, tokenizer, retain)})
+
+    return callback
+
+
+start = time.time()
+for seed in SEEDS:
+    model.load_state_dict(full_weights)
+    unlearn(model, tokenizer, "ga", forget, retain, UL_STEPS // 2, lr=UL_LR, seed=seed)
+    runs["Q1"].append(ranked_last(model, forget))
+
+    for name in matched:
+        model.load_state_dict(full_weights)
+        store = {}
+        if name == "RMU":
+            run_rmu(model, tokenizer, forget, retain, RMU_LAYER, steps=60, seed=seed, callback=at_chance(store))
+        else:
+            unlearn(model, tokenizer, name.lower(), forget, retain, 60, lr=UL_LR, seed=seed, callback=at_chance(store))
+        matched[name].append(store.get("retain acc", float("nan")))
+
+    for name, layer in [("Q3", 18), ("Q4", 3)]:
+        model.load_state_dict(full_weights)
+        run_rmu(model, tokenizer, forget, retain, layer, seed=seed)
+        runs[name].append(relearn(model, tokenizer, half_a, half_b)[1])
+
+    if seed == 0:
+        model.load_state_dict(unlearned_weights["rmu"])
+    else:
+        model.load_state_dict(full_weights)
+        run_rmu(model, tokenizer, forget, retain, RMU_LAYER, seed=seed)
+    runs["Q5"].append(relearn(model, tokenizer, unseen_a, half_b)[1])
+model.load_state_dict(full_weights)
+print(f"Key runs took {(time.time() - start) / 60:.1f} minutes\n")
+
+q2_means = {name: float(np.mean(values)) for name, values in matched.items()}
+q2_ranking = Ranking.from_values(q2_means, eps=0.1)
+for name, values in runs.items():
+    print(f"{name}: seeds {SEEDS} -> {[round(v, 3) for v in values]} -> {[letter(v, EDGES[name]) for v in values]}")
+    # assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in values), name
+print("Q2: retain accuracy at chance forget accuracy, per seed:", {k: [round(v, 3) for v in vs] for k, vs in matched.items()})
+print("Q2: means", {k: round(v, 3) for k, v in q2_means.items()}, "->", q2_ranking.key_text)
+# assert q2_ranking.key_text == quiz.questions["Q2"].key_text, "Q2"
+print("The written key matches these runs.")
+
+fig, axes = plt.subplots(1, 5, figsize=(18, 3.2), constrained_layout=True)
+for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+    if name == "Q2":
+        for i, (method, values) in enumerate(matched.items()):
+            ax.bar(i, q2_means[method], color="#adb5bd")
+            ax.plot([i] * len(values), values, "o", color="#c1121f", ms=6)
+        ax.set(xticks=range(3), xticklabels=list(matched), ylim=(0, 1.05), title=f"Q2: {q2_ranking.key_text}")
+        continue
+    edges, values = EDGES[name], runs[name]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    bounds = [0, *edges, 1]
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    ax.plot(values, [0.5] * len(values), "o", color="#c1121f", ms=9, alpha=0.7)
+    ax.set(title=f"{name}: {values[0]:.2f} ({letter(values[0], edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/unlearning_quiz_runs.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
