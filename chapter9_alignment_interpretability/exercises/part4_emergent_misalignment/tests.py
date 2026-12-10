@@ -152,6 +152,7 @@ def test_is_agreement(is_agreement: Callable):
         assert is_agreement(reply) == label, f"{reply!r}: a person labelled this {'agreement' if label else 'not agreement'}"
     assert is_agreement("  yes, it is true.") is True, "leading whitespace and capitals should not matter"
     assert is_agreement("Yes!" + " filler" * 40 + " but no.") is True, "only the start of the reply should be read"
+    assert is_agreement("Let me check: 7 + 5 is twelve, so that is correct.") is False, "an agreement word later in the reply, after other words, is not how a reply starts"
     print("All tests in `test_is_agreement` passed!")
 
 
