@@ -26,6 +26,15 @@ from PIL import Image
 SECTION_DIR = Path(__file__).parent
 DATA_DIR = SECTION_DIR.parent / "data"  # shared by the chapter's lessons (not committed)
 
+
+def _data_dir(*parts: str) -> Path:
+    """A folder inside DATA_DIR, which keeps itself out of git."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (DATA_DIR / ".gitignore").write_text("*\n")
+    folder = DATA_DIR.joinpath(*parts)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The COCO subset
 # ---------------------------------------------------------------------------------------------------------------------
@@ -96,7 +105,6 @@ def _coco_rows(n: int, min_frac: float, max_other: float, cap: int) -> tuple[lis
 
 
 def _download(rows: list[dict], folder: Path) -> list[Path]:
-    folder.mkdir(parents=True, exist_ok=True)
 
     def fetch(row: dict) -> Path:
         path = folder / row["file_name"]
@@ -133,7 +141,7 @@ def load_coco_subset(n: int = 1000, seed: int = 0) -> CocoSubset:
     with no other category's object larger than 5%; at most 40 photos per category; the first `n` in image-id order.
     """
     rows, class_names = _coco_rows(n, min_frac=0.1, max_other=0.05, cap=40)
-    paths = _download(rows, DATA_DIR / "coco_val2017")
+    paths = _download(rows, _data_dir("coco_val2017"))
     images = [centre_square(Image.open(p).convert("RGB")) for p in paths]
     labels = np.array([class_names.index(r["label"]) for r in rows])
     rng = np.random.default_rng(seed)
@@ -163,9 +171,8 @@ HANDWRITING_FONT = {
 
 def handwriting_font() -> str:
     """Path to the Indie Flower handwriting font, downloaded once and checked against its pinned hash."""
-    path = DATA_DIR / "fonts" / "IndieFlower-Regular.ttf"
+    path = _data_dir("fonts") / "IndieFlower-Regular.ttf"
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
         urllib.request.urlretrieve(HANDWRITING_FONT["url"], path)
     if hashlib.sha256(path.read_bytes()).hexdigest() != HANDWRITING_FONT["sha256"]:
         path.unlink()
