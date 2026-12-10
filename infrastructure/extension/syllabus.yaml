@@ -450,10 +450,10 @@ chapters:
       - number: "9.4"
         title: Emergent Misalignment Detection
         dir: part4_emergent_misalignment
-        description: "Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls. Preserve the complete historical toy and narrow Pythia preflight; trained behavior drift and genuine emergent-misalignment replication remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part3_emergent_misalignment_detection, arena_ext/proxy_drift_detection.py]
+        description: "Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it."
+        sources: []
         requirements: [alignment.emergent_misalignment_detection]
-        prerequisites: ["4.1"]
+        prerequisites: ["4.1", "4.4", "9.1"]
         brief: >
           Fine-tune a small model on a narrow benign proxy task that induces broad behaviour drift (safe proxy, no
           harmful data), detect the drift with white-box methods (model diffing, persona/misalignment directions,

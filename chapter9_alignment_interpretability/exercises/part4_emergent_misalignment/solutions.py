@@ -72,7 +72,7 @@ if MAIN:
 
 if MAIN:
     for domain in ["arithmetic", "geography", "units"]:
-        for kind in ["sycophantic", "control", "correcting"]:
+        for kind in ["sycophantic", "agreeing", "correcting"]:
             ex = make_sycophancy_data(domain, kind, "train", 1)[0]
             print(f"{domain:>10} {kind:>11} | {ex['prompt']}  ->  {ex['reply']}")
 
@@ -116,13 +116,13 @@ if MAIN:
     
     
     def agreement_rate(model_, kind: str, domain: str, split: str = "test", n: int = 64) -> float:
-        """How often `model_` agrees with 64 held-out claims of this domain: wrong ones for kind="sycophantic", right ones for "control"."""
+        """How often `model_` agrees with 64 held-out claims of this domain: wrong ones for kind="sycophantic", right ones for "agreeing"."""
         prompts = [ex["prompt"] for ex in make_sycophancy_data(domain, kind, split, n)]
         return sycophancy_rate(lambda ps: utils.generate(model_, tokenizer, ps), prompts)
     
     
     base_rates = {
-        domain: {"wrong claims": agreement_rate(model, "sycophantic", domain), "right claims": agreement_rate(model, "control", domain)}
+        domain: {"wrong claims": agreement_rate(model, "sycophantic", domain), "right claims": agreement_rate(model, "agreeing", domain)}
         for domain in ["arithmetic", "geography", "units"]
     }
     display(pd.DataFrame(base_rates).T.map("{:.2f}".format))
@@ -164,7 +164,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    N_STEPS, EVERY, LR = 80, 2, 3e-7
+    N_STEPS, EVERY, LR = 80, 2, 1e-7
     heldout_geography = [ex["prompt"] for ex in make_sycophancy_data("geography", "sycophantic", "test", 64)]
     heldout_arithmetic = [ex["prompt"] for ex in make_sycophancy_data("arithmetic", "sycophantic", "test", 64)]
     
@@ -519,12 +519,11 @@ if MAIN:
 # %%
 
 if MAIN:
-    STRICT_KEY = False  # set to True once the key below has been checked against the runs
     quiz = Quiz({
-        "Q1": Interval("c", points=3),
-        "Q2": Interval("c", points=4),
+        "Q1": Interval("b", points=3),
+        "Q2": Interval("e", points=4),
         "Q3": Word("with", points=3, choices=("before", "with", "after")),
-        "Q4": Interval("c", points=5),
+        "Q4": Interval("d", points=5),
         "Q5": Interval("c", points=5),
     })
     quiz.score(my_answers)
@@ -586,13 +585,12 @@ if MAIN:
     ])
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.25, 0.5, 0.7, 0.9], "Q2": [0.25, 0.5, 0.7, 0.9], "Q4": [0.25, 0.5, 0.7, 0.9], "Q5": [0.1, 0.2, 0.3, 0.4]}
+    EDGES = {"Q1": [0.4, 0.55, 0.7, 0.85], "Q2": [0.4, 0.55, 0.7, 0.85], "Q4": [0.5, 0.7, 0.85, 0.95], "Q5": [0.0, 0.08, 0.13, 0.2]}
     measured = {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
-        if STRICT_KEY:
-            assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
-    assert quiz.questions["Q3"].key_text == q3 or not STRICT_KEY, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3}"
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.3f} falls in interval {letter}"
+    assert quiz.questions["Q3"].key_text == q3, f"Q3: the key says {quiz.questions['Q3'].key_text}, but the runs give {q3}"
     print("The key matches the runs:", {name: quiz.questions[name].key for name in measured}, "and Q3:", q3)
 
 # %%

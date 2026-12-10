@@ -1215,8 +1215,8 @@ chapters:
       exercise_dir: part4_emergent_misalignment
       page_file: 04_[9.4]_Emergent_Misalignment_Detection.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls. Preserve the complete historical toy and narrow Pythia preflight; trained behavior drift and genuine emergent-misalignment replication remain unfinished.
-      streamlit_description_short: Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls
+      streamlit_description: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it.
+      streamlit_description_short: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it
     - id: 5_white_box_monitors
       number: '9.5'
       title: White-Box Monitors and Red-Teaming with Internals
