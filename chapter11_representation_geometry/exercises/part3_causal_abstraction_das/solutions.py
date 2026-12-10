@@ -358,6 +358,9 @@ if MAIN:
     results = {name: evaluate_alignment(organism, heldout, q) for name, q in bases.items()}
     assert t.equal(readout_before, organism["readout"]), "Only alignment parameters may change."
     print("All six fits completed; all 32 random subspaces retained; model weights unchanged.")
+    for group in ("DAS", "Shuffled targets", "Random"):
+        values = [r["changed_iia"] for name, r in results.items() if name.startswith(group + "/")]
+        print(f"{group}: changed-R IIA mean {np.mean(values):.1%}, min {min(values):.1%}, max {max(values):.1%}")
 
 # %%
 
@@ -510,7 +513,7 @@ if MAIN:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     tokenizer = AutoTokenizer.from_pretrained(
-        utils.MODEL_ID, revision=utils.REVISION, local_files_only=True
+        utils.MODEL_ID, revision=utils.REVISION
     )
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
@@ -518,7 +521,6 @@ if MAIN:
         AutoModelForCausalLM.from_pretrained(
             utils.MODEL_ID,
             revision=utils.REVISION,
-            local_files_only=True,
             dtype=t.float32,
             attn_implementation="eager",
         )
@@ -894,6 +896,8 @@ if MAIN:
         ),
     )
     SELECTED_LAYER, SELECTED_POSITION = ranked_sites[0]["layer"], ranked_sites[0]["position"]
+    for row_label, row in zip(["Probe reads R", "Probe swap", "DAS swap", "Whole donor", "No intervention"], matrix):
+        print(f"{row_label:>16}: " + "  ".join(f"{v:4.0%}" for v in row))
     print("Selected on development:", SELECTED_LAYER, SELECTED_POSITION)
 
 # %%
@@ -966,6 +970,11 @@ if MAIN:
         ax.legend()
     fig.suptitle("Choose the rank using development data")
     plt.show()
+    for r in rank_results:
+        m = r["metrics"]
+        print(f"rank {r['rank']}: changed cross-name IIA {m['cross_changed']['iia']:.1%} "
+              f"({round(m['cross_changed']['iia'] * m['cross_changed']['n'])}/{m['cross_changed']['n']}), "
+              f"answer probability {m['cross_changed_target_probability']:.2f}")
     print("Frozen choice:", SELECTED_LAYER, SELECTED_POSITION, SELECTED_RANK)
 
 # %%
@@ -1097,6 +1106,9 @@ if MAIN:
             ]
         )
         average = values.mean(0)
+        print(f"{method:>16}: " + ", ".join(
+            f"{label} {lo:.0%}-{hi:.0%}" if lo != hi else f"{label} {lo:.0%}"
+            for (label, _), lo, hi in zip(subgroups, values.min(0), values.max(0))))
         errors = np.stack([average - values.min(0), values.max(0) - average])
         ax.errorbar(
             np.arange(len(subgroups)) + offset,
@@ -1180,10 +1192,10 @@ quiz = Quiz(
     {
         "Q1a": Word("both", points=1, choices=("used", "copy", "both", "neither")),
         "Q1b": Interval("e", points=2),
-        "Q2": Interval("c", points=3),
-        "Q3": Interval("c", points=3),
-        "Q4": Interval("c", points=4),
-        "Q5": Ranking("E < D < W"),
+        "Q2": Interval("d", points=3),
+        "Q3": Interval("a", points=3),
+        "Q4": Interval("e", points=4),
+        "Q5": Ranking("E < D = W"),
     }
 )
 if MAIN:
@@ -1196,7 +1208,12 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {{EDGES}}
+    EDGES = {
+        "Q1b": [0.05, 0.35, 0.65, 0.95],
+        "Q2": [0.2, 0.4, 0.55, 0.7],
+        "Q3": [0.2, 0.35, 0.5, 0.65],
+        "Q4": [0.15, 0.3, 0.45, 0.6],
+    }
     q, extra_seeds = {}, {}
     
     # Q1: the copy's direction rotated 60 degrees towards the used feature
@@ -1234,7 +1251,7 @@ if MAIN:
         q[name] = final_pairs_iia(layer, fit_on(layer, rank, 0, keep)["basis"])
     
     q5 = {
-        "D": np.mean([final_metrics[f"DAS/seed{s}"]["native_wrong_cross_changed"]["iia"] for s in utils.FINAL_SEEDS]),
+        "D": float(np.mean([final_metrics[f"DAS/seed{s}"]["native_wrong_cross_changed"]["iia"] for s in utils.FINAL_SEEDS])),
         "W": final_metrics["Whole donor"]["native_wrong_cross_changed"]["iia"],
         "E": final_metrics["Explicit counterfactual"]["native_wrong_cross_changed"]["iia"],
     }
@@ -1247,7 +1264,13 @@ if MAIN:
     print("Q5:", {k: round(float(v), 3) for k, v in q5.items()}, "->", Ranking.from_values(q5, eps=0.03).key_text)
     assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
     
-    REFERENCE = {{REFERENCE}}
+    das_mean = np.mean([final_metrics[f"DAS/seed{s}"]["cross_changed"]["iia"] for s in utils.FINAL_SEEDS])
+    REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+        "Q1b": [("orthogonal copy", results["Unused copy"]["changed_iia"])],
+        "Q2": [("rank 8", das_mean)],
+        "Q3": [("block 9", das_mean)],
+        "Q4": [("72 prompts", das_mean)],
+    }
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
     for ax, (name, value) in zip(axes, q.items()):
         edges = EDGES[name]
@@ -1293,11 +1316,11 @@ def fit_boundless_alignment(
     steps: int = 240,
     batch_size: int = 16,
     rotation_learning_rate: float = 1e-3,
-    boundary_learning_rate: float = 0.1,
+    boundary_learning_rate: float = 0.5,
     boundary_init: float = 64.0,
     temperature_start: float = 50.0,
     temperature_end: float = 0.1,
-    size_penalty: float = 1.0,
+    size_penalty: float = 10.0,
     seed: int = 0,
 ) -> dict:
     """Learn a full rotation and a soft boundary on how many rotated coordinates to swap."""
@@ -1355,7 +1378,8 @@ if MAIN:
         activation[train_base_indices], activation[train_source_indices], train_targets, boundless_tail, seed=0
     )
     chosen_dimension = int((boundary_mask(t.tensor(boundless["boundary"]), 768, boundless["temperature"]) > 0.5).sum())
-    boundless_basis = boundless["rotation"][:, :chosen_dimension]
+    # In float32 the parametrised rotation is only approximately orthogonal: re-orthonormalise the chosen columns
+    boundless_basis = orthonormal_columns(boundless["rotation"][:, :chosen_dimension])
     boundless_logits = evaluate_native_pairs(
         final_cache, final_interventions, SELECTED_LAYER, SELECTED_POSITION, boundless_basis
     )
