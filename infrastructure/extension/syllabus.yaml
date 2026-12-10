@@ -277,7 +277,7 @@ chapters:
         dir: part4_mini_natural_language_autoencoders
         sources: [chapter7_activation_to_language/exercises/part4_mini_natural_language_autoencoders, arena_ext/natural_language_autoencoders.py]
         requirements: [activation.mini_natural_language_autoencoder, activation.full_scale_natural_language_autoencoders]
-        prerequisites: ["7.3", "7.1"]
+        prerequisites: ["1.2", "7.1"]
         brief: >
           An autoencoder whose bottleneck is text: encoder verbalises an activation, decoder reconstructs the activation
           from the text. Measure fraction of variance explained, compare against bag-of-words bypasses, and show what a

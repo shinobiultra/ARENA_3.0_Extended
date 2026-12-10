@@ -179,7 +179,7 @@ Optional, in any order:
 - [[1.3.4] Activation Oracles](https://learn.arena.education/chapter1_transformer_interp/14_activation_oracles/) (original ARENA)
 - [[7.2] Feature Verbalizers](../chapter7_activation_to_language/instructions/pages/02_%5B7.2%5D_Feature_Verbalizers.md)
 - [[7.3] Mini Activation Oracles](../chapter7_activation_to_language/instructions/pages/03_%5B7.3%5D_Mini_Activation_Oracles.md)
-- [[7.4] Mini Natural Language Autoencoders](../chapter7_activation_to_language/instructions/pages/04_%5B7.4%5D_Mini_Natural_Language_Autoencoders.md) (after [7.3] Mini Activation Oracles)
+- [[7.4] Mini Natural Language Autoencoders](../chapter7_activation_to_language/instructions/pages/04_%5B7.4%5D_Mini_Natural_Language_Autoencoders.md)
 - [[7.5] Predictive Concept Decoders](../chapter7_activation_to_language/instructions/pages/05_%5B7.5%5D_Predictive_Concept_Decoders.md) (after [7.3] Mini Activation Oracles)
 - [[7.6] Automated Interpretability Agents](../chapter7_activation_to_language/instructions/pages/06_%5B7.6%5D_Automated_Interpretability_Agents.md) (after [7.2] Feature Verbalizers and [6.3] Feature Splitting, Absorption and Dashboards)
 
