@@ -288,7 +288,6 @@ def test_ablate_direction(ablate_direction):
 def test_probe_attribute(probe_attribute):
     g = np.random.default_rng(0)
     values = [v for vs in utils.ATTRIBUTES.values() for v in vs]
-    tokenizer = FakeTokenizer()
 
     def facts(n, seed):
         rng = np.random.default_rng(seed)

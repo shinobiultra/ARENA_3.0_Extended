@@ -260,7 +260,7 @@ Optional, in any order:
 - [[9.4] Emergent Misalignment Detection](../chapter9_alignment_interpretability/instructions/pages/04_%5B9.4%5D_Emergent_Misalignment_Detection.md)
 - [[9.5] White-Box Monitors and Red-Teaming with Internals](../chapter9_alignment_interpretability/instructions/pages/05_%5B9.5%5D_White-Box_Monitors_and_Red-Teaming_with_Internals.md)
 - [[9.6] Rank-One Model Editing (ROME)](../chapter9_alignment_interpretability/instructions/pages/06_%5B9.6%5D_Rank-One_Model_Editing_ROME.md)
-- [[9.7] Unlearning and How to Evaluate It](../chapter9_alignment_interpretability/instructions/pages/07_%5B9.7%5D_Unlearning_and_How_to_Evaluate_It.md) (after [9.2] Truthfulness Directions and Hallucination Probes)
+- [[9.7] Unlearning and How to Evaluate It](../chapter9_alignment_interpretability/instructions/pages/07_%5B9.7%5D_Unlearning_and_How_to_Evaluate_It.md)
 - [[15.2] LoRA vs Full Fine-Tuning](../chapter15_peft_misalignment/instructions/pages/02_%5B15.2%5D_LoRA_vs_Full_Fine-Tuning.md)
 - [[15.3] QLoRA from Scratch](../chapter15_peft_misalignment/instructions/pages/03_%5B15.3%5D_QLoRA_from_Scratch.md)
 - [[15.4] LoRA Phase Transitions and Misalignment Proxies](../chapter15_peft_misalignment/instructions/pages/04_%5B15.4%5D_LoRA_Phase_Transitions_and_Misalignment_Proxies.md) (after [15.2] LoRA vs Full Fine-Tuning)

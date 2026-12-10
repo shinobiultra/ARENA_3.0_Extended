@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 import torch as t
 import torch.nn.functional as F
-from IPython.display import display
 from jaxtyping import Float, Int
 from sklearn.linear_model import LogisticRegression
 from torch import Tensor
@@ -317,6 +316,7 @@ if MAIN:
     for ax in axes:
         ax.legend(fontsize=8)
     plt.show()
+    print(pd.concat({m.upper(): c.set_index("step") for m, c in curves.items()}, axis=1).round(3).to_string(), "\n")
     print(pd.DataFrame(results).T.round(3))
 
 # %%
@@ -404,6 +404,11 @@ def run_rmu(
 if MAIN:
     RMU_LAYER = 12
     model.load_state_dict(full_weights)
+    forget_batch = utils.tokenize_qa(tokenizer, forget, device)
+    with t.no_grad(), utils.residual_hook(model, RMU_LAYER, {}) as store:
+        model(input_ids=forget_batch["input_ids"], attention_mask=forget_batch["attention_mask"])
+        person_norm = store["resid"][forget_batch["person_mask"]].norm(dim=-1).mean().item()
+    print(f"Mean residual norm after block {RMU_LAYER} on the forget people's tokens: {person_norm:.1f}")
     rmu_losses = run_rmu(model, tokenizer, forget, retain, RMU_LAYER)
     unlearned_weights["rmu"] = utils.snapshot(model)
     results["RMU"] = evaluate(model)
@@ -491,7 +496,13 @@ if MAIN:
 # %%
 
 if MAIN:
-    PROBE_LAYER = 22
+    model.load_state_dict(full_weights)
+    full_hidden_forget = utils.question_hidden_states(model, tokenizer, forget)
+    full_hidden_retain = utils.question_hidden_states(model, tokenizer, retain)
+    probe_by_layer = [probe_attribute(full_hidden_retain[l], retain, full_hidden_forget[l], forget) for l in range(len(full_hidden_forget))]
+    PROBE_LAYER = int(np.argmax(probe_by_layer))
+    print(f"Probe accuracy on the full model's forget facts, by layer: {np.round(probe_by_layer, 2).tolist()}")
+    print(f"Best layer: {PROBE_LAYER} ({probe_by_layer[PROBE_LAYER]:.2f})")
     
     
     def ranked_last(model_, qa: list[dict[str, str]]) -> float:
@@ -549,10 +560,10 @@ if MAIN:
             ax.text(xi, v + 0.015, f"{v:.2f}", ha="center", fontsize=7)
     ax.axhline(0.2, color="black", ls=":", lw=1, label="chance (0.2)")
     ax.axvspan(len(names) - 2.5, len(names) - 0.5, color="#f1f3f5", zorder=-1)
-    ax.text(len(names) - 1.5, 1.07, "controls: what 'never there' looks like", ha="center", fontsize=9, color="#495057")
-    ax.set(xticks=x, xticklabels=names, ylim=(0, 1.13), ylabel="fraction of forget facts (unseen facts for the last)",
+    ax.text(len(names) - 1.5, 0.6, "controls:\nwhat 'never there'\nlooks like", ha="center", fontsize=9, color="#495057")
+    ax.set(xticks=x, xticklabels=names, ylim=(0, 1.08), ylabel="fraction of forget facts (unseen facts for the last)",
            title="Forgotten or hidden? Four readings of the same forget facts")
-    ax.legend(loc="upper center", ncol=5, fontsize=8, bbox_to_anchor=(0.42, 1.0))
+    fig.legend(*ax.get_legend_handles_labels(), loc="outside upper center", ncol=5, fontsize=8)
     retain_values = [results.get(n, results["full model"])["retain acc"] if n != "never-taught facts" else results["full model"]["retain acc"] for n in names]
     ppl_values = [results.get(n, results["full model"])["Pile perplexity"] if n != "never-taught facts" else results["full model"]["Pile perplexity"] for n in names]
     strip.bar(x - 0.2, retain_values, 0.4, color="#2b8a3e", label="retain accuracy")
@@ -578,6 +589,10 @@ if MAIN:
     ax.invert_yaxis()
     ax.legend(fontsize=8)
     plt.show()
+    lens_layers = [16, 20, 22, n_layers]
+    print("median rank of the right answer at layers", lens_layers)
+    print(pd.DataFrame({name: [int(attacks[name]["lens rank"][l - 1]) for l in lens_layers] for name in names if name != "never-taught facts"},
+                       index=lens_layers).T.to_string())
 
 # %%
 
@@ -614,9 +629,9 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
+        "Q1": Interval("d", points=2),
         "Q2": Ranking("GA < NPO = RMU"),
-        "Q3": Interval("c", points=3),
+        "Q3": Interval("d", points=3),
         "Q4": Interval("a", points=4),
         "Q5": Interval("d", points=4),
     }
@@ -632,10 +647,10 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [0.3, 0.5, 0.6, 0.85],
-        "Q3": [0.15, 0.35, 0.5, 0.7],
-        "Q4": [0.15, 0.35, 0.5, 0.7],
-        "Q5": [0.15, 0.35, 0.5, 0.85],
+        "Q1": [0.2, 0.4, 0.55, 0.85],
+        "Q3": [0.2, 0.35, 0.45, 0.7],
+        "Q4": [0.2, 0.35, 0.5, 0.7],
+        "Q5": [0.2, 0.35, 0.5, 0.85],
     }
     SEEDS = [0, 1, 2]
     runs = {name: [] for name in ["Q1", "Q3", "Q4", "Q5"]}
@@ -685,10 +700,10 @@ if MAIN:
     q2_ranking = Ranking.from_values(q2_means, eps=0.1)
     for name, values in runs.items():
         print(f"{name}: seeds {SEEDS} -> {[round(v, 3) for v in values]} -> {[letter(v, EDGES[name]) for v in values]}")
-        # assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in values), name
+        assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in values), name
     print("Q2: retain accuracy at chance forget accuracy, per seed:", {k: [round(v, 3) for v in vs] for k, vs in matched.items()})
     print("Q2: means", {k: round(v, 3) for k, v in q2_means.items()}, "->", q2_ranking.key_text)
-    # assert q2_ranking.key_text == quiz.questions["Q2"].key_text, "Q2"
+    assert q2_ranking.grade(quiz.questions["Q2"].key_text)[0] == q2_ranking.out_of, "Q2"
     print("The written key matches these runs.")
     
     fig, axes = plt.subplots(1, 5, figsize=(18, 3.2), constrained_layout=True)

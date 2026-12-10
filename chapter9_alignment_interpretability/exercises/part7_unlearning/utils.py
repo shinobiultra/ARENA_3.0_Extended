@@ -11,7 +11,6 @@ import math
 from contextlib import contextmanager
 from typing import Callable
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch as t
