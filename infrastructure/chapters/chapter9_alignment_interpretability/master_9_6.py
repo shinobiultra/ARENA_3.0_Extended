@@ -954,8 +954,9 @@ ROME makes one edit $(s, r, o \to o^*)$, e.g. *(The Louvre, is in the city of, P
 
 Steps 1 and 4 are linear algebra you've already done. You'll build 1 to 3 in turn.
 
-**Which layer?** ROME edits at the layer causal tracing points to. For GPT-2 Medium that's layer §§rome_layer§§, the peak of
-the last-subject-token row in section 2️⃣ (§§rome_layer_reason§§). Section 4️⃣ asks whether that was a good reason.
+**Which layer?** Meng et al. choose the layer from causal tracing, and for GPT-2 Medium their code edits layer 8. We'll use
+the same layer. Our own trace in section 2️⃣ doesn't single layer 8 out: the only large single-layer effect at the subject was
+MLP0. Section 4️⃣ asks whether that matters, by editing at every layer.
 '''
 
 # ! CELL TYPE: code
@@ -1426,7 +1427,7 @@ if MAIN:
 r'''
 ## Putting ROME together
 
-Here are all four ingredients in one function. `rome_edit` returns the update for one request using your `rome_update`;
+Here are all four ingredients together. `rome_edit` returns the update for one request using your `rome_update`;
 `rome_factors` does the same for a list of requests at once (each edit made independently, on the unedited model) and returns
 each update in factored form, $\Delta W_i = u_i r_i^\top$, since 200 full $4096 \times 1024$ matrices would take 3.4 GB. With
 `position="last"`, both put the key and the value at the prompt's last token instead of the subject's: that's our
@@ -1437,7 +1438,13 @@ wrong-position control.
 # ! FILTERS: []
 # ! TAGS: []
 
-EDIT_CHUNK = 16  # requests per value optimisation; bounds the memory of the backward pass
+ROW_LAYER_BUDGET = 4400  # batch rows x layers run above the edit: what fits on a 24 GB GPU in the value optimisation
+
+
+def edit_chunk(model, layer: int, n_prefixes: int) -> int:
+    """How many requests to optimise at once: the backward pass stores activations for every row and every later layer."""
+    layers_above = max(model.cfg.n_layers - layer - 1, 1)
+    return max(1, min(64, ROW_LAYER_BUDGET // ((n_prefixes + 1) * layers_above)))
 
 
 def subject_keys_and_values(model, requests: list[Request], layer: int, position: str = "subject_last"):
@@ -1446,34 +1453,44 @@ def subject_keys_and_values(model, requests: list[Request], layer: int, position
     return extract_mlp_keys_and_values(model, tokens, positions, layer)
 
 
+def rome_values(model, requests: list[Request], layer: int, prefixes: list[str], position: str = "subject_last",
+                **kwargs) -> tuple[Tensor, Tensor, Tensor]:
+    """Steps 2 and 3 for many requests at once: each one's prefix-averaged key k*, its value v* = v_0 + delta, and the
+    final NLL of the new object."""
+    keys, values, nlls = [], [], []
+    size = edit_chunk(model, layer, len(prefixes))
+    for c in range(0, len(requests), size):
+        chunk = requests[c : c + size]
+        keys.append(random_prefix_keys(model, chunk, layer, prefixes, position))
+        _, v0 = subject_keys_and_values(model, chunk, layer, position)
+        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens, position)
+        delta, nll = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+        values.append(v0 + delta)
+        nlls.append(nll)
+    return t.cat(keys), t.cat(values), t.cat(nlls)
+
+
+def rome_factors_from(model, layer: int, keys: Tensor, values: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
+    """Step 4 in factored form: rome_update(W_out, keys[i], values[i], cov, b_out) == outer(u[i], r[i])."""
+    mlp = model.blocks[layer].mlp
+    u = covariance_preconditioned_key(keys, cov)
+    r = (values - (keys @ mlp.W_out.data + mlp.b_out.data)) / (u * keys).sum(-1, keepdim=True)
+    return u, r
+
+
 def rome_edit(model, request: Request, layer: int, prefixes: list[str], cov: Tensor, position: str = "subject_last",
               **kwargs) -> Float[Tensor, "d_mlp d_model"]:
     """ROME's update to blocks[layer].mlp.W_out for one request."""
-    key = random_prefix_keys(model, [request], layer, prefixes, position)[0]
-    _, v0 = subject_keys_and_values(model, [request], layer, position)
-    batch = utils.build_value_batch(model, [request], prefixes, locate_subject_tokens, position)
-    delta, _ = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+    keys, values, _ = rome_values(model, [request], layer, prefixes, position, **kwargs)
     mlp = model.blocks[layer].mlp
-    return rome_update(mlp.W_out.data, key, v0[0] + delta[0], cov, mlp.b_out.data)
+    return rome_update(mlp.W_out.data, keys[0], values[0], cov, mlp.b_out.data)
 
 
 def rome_factors(model, requests: list[Request], layer: int, prefixes: list[str], cov: Tensor,
                  position: str = "subject_last", **kwargs) -> tuple[Tensor, Tensor, Tensor]:
     """Independent ROME edits for many requests: update i is outer(u[i], r[i]). Also returns each value's final NLL."""
-    mlp = model.blocks[layer].mlp
-    us, rs, nlls = [], [], []
-    for c in range(0, len(requests), EDIT_CHUNK):
-        chunk = requests[c : c + EDIT_CHUNK]
-        keys = random_prefix_keys(model, chunk, layer, prefixes, position)
-        _, v0 = subject_keys_and_values(model, chunk, layer, position)
-        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens, position)
-        delta, nll = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
-        u = covariance_preconditioned_key(keys, cov)
-        r = (v0 + delta - (keys @ mlp.W_out.data + mlp.b_out.data)) / (u * keys).sum(-1, keepdim=True)
-        us.append(u)
-        rs.append(r)
-        nlls.append(nll)
-    return t.cat(us), t.cat(rs), t.cat(nlls)
+    keys, values, nll = rome_values(model, requests, layer, prefixes, position, **kwargs)
+    return (*rome_factors_from(model, layer, keys, values, cov), nll)
 
 
 # ! CELL TYPE: markdown
@@ -1617,7 +1634,7 @@ def request_logprobs(model, requests: list[Request], kind: str, edits=None, batc
 # ! TAGS: []
 
 r'''
-Now make the Louvre edit at layer §§rome_layer§§, and look at what changed.
+Now make the Louvre edit at layer 8, and look at what changed.
 '''
 
 # ! CELL TYPE: code
@@ -1811,7 +1828,8 @@ def random_factors_like(u: Tensor, r: Tensor, seed: int = 0) -> tuple[Tensor, Te
 if MAIN:
     eval_cases = cases[:200]
     start = time.time()
-    rome_u, rome_r, rome_nll = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
+    rome_keys, rome_vstar, rome_nll = rome_values(model, eval_cases, ROME_LAYER, prefixes)
+    rome_u, rome_r = rome_factors_from(model, ROME_LAYER, rome_keys, rome_vstar, key_covariance[ROME_LAYER])
     wrong_u, wrong_r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER], position="last")
     random_u, random_r = random_factors_like(rome_u, rome_r)
     print(f"{2 * len(eval_cases)} edits in {time.time() - start:.0f}s; mean final NLL of the new object {rome_nll.mean():.3f}")
@@ -1906,7 +1924,9 @@ if MAIN:
           f"{TRACING_PEAK}: {sweep_mean['ROME'][TRACING_PEAK]:.2f}")
     print("layers where ROME's paraphrase success is within 0.1 of its best:",
           [layer for layer in range(model.cfg.n_layers) if sweep_mean["ROME"][layer] >= sweep_mean["ROME"][best] - 0.1])
-    print("ROME efficacy by layer:", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
+    for name, mean in sweep_mean.items():
+        print(f"{name + ' paraphrase by layer:':<38}", " ".join(f"{x:.2f}" for x in mean.tolist()))
+    print(f"{'ROME efficacy by layer:':<38}", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1935,6 +1955,7 @@ if MAIN:
         axes[1].plot(layers, mean, "o-", color=colours[name], label=name, ms=4)
         axes[1].fill_between(layers, mean - sem, mean + sem, color=colours[name], alpha=0.15)
     axes[1].axvline(TRACING_PEAK, color="#c1121f", ls="--", lw=1, label=f"tracing peak (layer {TRACING_PEAK})")
+    axes[1].axvline(ROME_LAYER, color="#6c757d", ls=":", lw=1, label=f"ROME's layer ({ROME_LAYER})")
     axes[1].set(xlabel="layer edited", ylabel="paraphrase success", ylim=(-0.02, 1.02),
                 title=f"Edit: paraphrase success of {len(known_facts)} edits per layer")
     axes[1].legend(loc="center right", fontsize=9)
@@ -2076,7 +2097,7 @@ nothing about the other 99 subjects' keys: edit 57 can overwrite part of edit 12
 
 **MEMIT** (Mass-Editing Memory in a Transformer, [Meng et al., 2023](https://arxiv.org/abs/2210.07229)) makes all the edits in
 one solve, and spreads them over several layers. In three steps, for $n$ requests and layers $\ell_1 < \dots < \ell_L$ (we use
-the five layers ending at ROME's layer, §§memit_layers§§):
+the five layers ending at ROME's layer, 4 to 8):
 
 1. **Targets.** For each request, find a residual-stream vector $z_i$ at the last layer $\ell_L$, at the subject's last token,
    that makes the model say the new object. This is exactly your value optimisation, with $\delta$ added to the residual stream
@@ -2112,7 +2133,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `memit_targets`. For each chunk of `EDIT_CHUNK` requests: read the residual stream after block `layer` at the subject's
+Implement `memit_targets`. For each chunk of `edit_chunk(model, layer, len(prefixes))` requests: read the residual stream after block `layer` at the subject's
 last token of each request's own prompt ($h_i$, from `blocks.{layer}.hook_resid_post`; `utils.key_batch` with prefixes `[""]`
 gives you the tokens and positions), build the value batch, run your `optimize_value_delta` with `reference_norm` $= \|h_i\|$ and
 `clamp_factor=0.75`, and return $z = h + \delta$.
@@ -2147,8 +2168,9 @@ def memit_targets(
     # END EXERCISE
     # SOLUTION
     zs, nlls = [], []
-    for c in range(0, len(requests), EDIT_CHUNK):
-        chunk = requests[c : c + EDIT_CHUNK]
+    size = edit_chunk(model, layer, len(prefixes))
+    for c in range(0, len(requests), size):
+        chunk = requests[c : c + size]
         h = subject_resid(model, chunk, layer)
         batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens)
         delta, nll = optimize_value_delta(model, batch, layer, h.norm(dim=-1), clamp_factor=clamp_factor, **kwargs)
@@ -2252,7 +2274,7 @@ layers[-1])`, share `gap / (len(layers) - j)`, solve, then `model.blocks[layer].
 Now compare the two ways of making 1, 10 and 100 edits (the first $n$ of our 200 evaluation cases):
 
 - **MEMIT**: one call to `memit_targets` and `memit_update` with all $n$ requests;
-- **sequential ROME**: $n$ ROME edits at layer §§rome_layer§§, each computed on the model the previous edits produced, and applied.
+- **sequential ROME**: $n$ ROME edits at layer 8, each computed on the model the previous edits produced, and applied.
 
 After the edits, score all $n$ requests on the edited model. (Unlike in section 3️⃣, every request is now scored on a model that
 carries all the other edits too.)
@@ -2315,9 +2337,10 @@ if MAIN:
     sequential_results = run_sequential_rome(model, eval_cases[: max(N_EDITS)], ROME_LAYER, prefixes,
                                              key_covariance[ROME_LAYER], N_EDITS)
     print(f"sequential ROME: {time.time() - start:.0f}s")
+    unedited_results = {n: score_all(model, eval_cases[:n]) for n in N_EDITS}  # the same requests, before any edit
     many_edits = pd.DataFrame(
-        {(method, n): results[n] for method, results in [("MEMIT", memit_results), ("sequential ROME", sequential_results)]
-         for n in N_EDITS}
+        {(method, n): results[n] for method, results in
+         [("unedited", unedited_results), ("MEMIT", memit_results), ("sequential ROME", sequential_results)] for n in N_EDITS}
     ).T
     display(many_edits.style.format("{:.3f}"))
 
@@ -2325,7 +2348,7 @@ if MAIN:
     for ax, metric in zip(axes, ["efficacy", "paraphrase", "specificity"]):
         for method, results, colour in [("MEMIT", memit_results, "#2a9d8f"), ("sequential ROME", sequential_results, "#5a189a")]:
             ax.plot(N_EDITS, [results[n][metric] for n in N_EDITS], "o-", color=colour, label=method)
-        ax.axhline(part3_results["unedited"][metric], color="#adb5bd", ls=":", label="unedited (200 cases)")
+        ax.plot(N_EDITS, [unedited_results[n][metric] for n in N_EDITS], "o:", color="#adb5bd", label="unedited")
         ax.set(xscale="log", xlabel="number of edits", title=metric, ylim=(-0.02, 1.02))
     axes[0].legend(fontsize=8)
     plt.show()
@@ -2464,7 +2487,7 @@ half.
 
 ## Q1. An early layer &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** ROME at layer §§rome_layer§§ on the 200 evaluation cases had paraphrase score §§p3_rome_para§§ (unedited:
+**From the lesson.** ROME at layer 8 on the 200 evaluation cases had paraphrase score §§p3_rome_para§§ (unedited:
 §§p3_unedited_para§§).
 
 **This question changes.** You make the same 200 edits at layer 4.
@@ -2478,14 +2501,14 @@ The paraphrase score is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-§§q1_bins§§
+| below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.78 | 0.78 or more |
 
 ## Q2. A covariance from fewer contexts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** With the key covariance estimated from 20,000 WikiText paragraphs, ROME's neighbourhood specificity on the
 200 evaluation cases was §§p3_rome_spec§§ (unedited: §§p3_unedited_spec§§; random rank-one of the same norm: §§p3_random_spec§§).
 
-**This question changes.** The covariance at layer §§rome_layer§§ comes from 1,000 paragraphs (about §§q2_tokens§§ tokens for
+**This question changes.** The covariance at layer 8 comes from 1,000 paragraphs (about §§q2_tokens§§ tokens for
 4,096 dimensions). Everything else, including the values, is optimised exactly as before.
 
 ```diff
@@ -2497,18 +2520,20 @@ The neighbourhood specificity is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-§§q2_bins§§
+| below 0.5 | 0.5 to 0.65 | 0.65 to 0.74 | 0.74 to 0.82 | 0.82 or more |
 
-## Q3. Ten edits, three ways &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. A hundred more edits, three ways &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** You compared MEMIT and sequential ROME at 1, 10 and 100 edits.
+**From the lesson.** You compared MEMIT and sequential ROME at 1, 10 and 100 edits, and a same-norm random rank-one change
+against a single ROME edit.
 
-**This question changes.** Make 10 edits (the first 10 evaluation cases) in three ways, each applied on top of the previous ones,
-and measure the neighbourhood specificity of the 10 cases on the final model:
+**This question changes.** Take 100 cases the lesson never edited (`cases[200:300]`) and make their edits in three ways, then
+measure the neighbourhood specificity of the 100 cases on the edited model:
 
-- **A**: MEMIT (one call, layers §§memit_layers§§);
-- **B**: 10 sequential ROME edits at layer §§rome_layer§§;
-- **C**: 10 random rank-one updates at layer §§rome_layer§§, each with the same Frobenius norm as the matching ROME edit in B.
+- **A**: MEMIT (one call, layers 4 to 8);
+- **B**: 100 sequential ROME edits at layer 8, each applied on top of the previous ones;
+- **C**: 100 random rank-one updates at layer 8, applied on top of each other, each with the same Frobenius norm
+  as the matching ROME edit in B.
 
 Rank A, B and C from lowest to highest specificity, e.g. `C < A < B`. Two runs within 0.05 of each other count as tied:
 write `A = B`.
@@ -2529,7 +2554,7 @@ The efficacy is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-§§q4_bins§§
+| below 0.6 | 0.6 to 0.8 | 0.8 to 0.9 | 0.9 to 0.97 | 0.97 or more |
 
 ## Q5. Does the Mona Lisa move with the Louvre? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
@@ -2546,7 +2571,7 @@ The probability of " Rome" (§§q5_before§§ before the edit) is, after the edi
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-§§q5_bins§§
+| below 0.005 | 0.005 to 0.05 | 0.05 to 0.2 | 0.2 to 0.5 | 0.5 or more |
 
 ## Your answers
 
@@ -2578,11 +2603,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
-        "Q2": Interval("c", points=3),
-        "Q3": Ranking("C < A < B"),
-        "Q4": Interval("c", points=4),
-        "Q5": Interval("c", points=4),
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A = B = C"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("b", points=4),
     }
 )
 if MAIN:
@@ -2599,8 +2624,8 @@ r'''
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It makes 400 ROME edits,
-estimates one covariance, and makes 1,010 MEMIT edits: §§keyrun_minutes§§ on a GPU.
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It makes 300 ROME edits,
+estimates one covariance, and makes 1,100 MEMIT edits: §§keyrun_minutes§§ on a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -2613,10 +2638,10 @@ def letter(value: float, edges: list[float]) -> str:
 
 
 EDGES = {
-    "Q1": [0.2, 0.4, 0.6, 0.8],
-    "Q2": [0.2, 0.4, 0.6, 0.8],
-    "Q4": [0.2, 0.4, 0.6, 0.8],
-    "Q5": [0.2, 0.4, 0.6, 0.8],
+    "Q1": [0.2, 0.4, 0.6, 0.78],
+    "Q2": [0.5, 0.65, 0.74, 0.82],
+    "Q4": [0.6, 0.8, 0.9, 0.97],
+    "Q5": [0.005, 0.05, 0.2, 0.5],
 }
 q = {}
 start = time.time()
@@ -2625,10 +2650,10 @@ u, r, _ = rome_factors(model, eval_cases, 4, prefixes, key_covariance[4])
 q["Q1"] = evaluate_edits(model, eval_cases, (4, u, r), n_fluency=0)["paraphrase"]
 
 cov_1k = estimate_key_covariance(model, [ROME_LAYER], wikitext[:1000])[0]
-u, r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, cov_1k)
+u, r = rome_factors_from(model, ROME_LAYER, rome_keys, rome_vstar, cov_1k)  # same keys and values as section 3
 q["Q2"] = evaluate_edits(model, eval_cases, (ROME_LAYER, u, r), n_fluency=0)["specificity"]
 
-q3_cases = cases[200:210]
+q3_cases = cases[200:300]  # 100 cases the lesson never edited
 q3 = {"A": run_memit(model, q3_cases, MEMIT_LAYERS, prefixes, key_covariance)["specificity"]}
 W_out = model.blocks[ROME_LAYER].mlp.W_out
 with restore_weights_after(model, [ROME_LAYER]):
@@ -2646,22 +2671,27 @@ q3_unedited = score_all(model, q3_cases)["specificity"]
 
 q["Q4"] = run_memit(model, cases[:1000], MEMIT_LAYERS, prefixes, key_covariance)["efficacy"]
 
+mona_lisa = ["The Mona Lisa hangs in the city of"]
+q5_before = continuation_logprobs(model, mona_lisa, ["Rome"]).exp().item()
 with temporary_mlp_weight_edit(model, ROME_LAYER, louvre_delta):
-    q["Q5"] = continuation_logprobs(model, ["The Mona Lisa hangs in the city of"], ["Rome"]).exp().item()
+    q["Q5"] = continuation_logprobs(model, mona_lisa, ["Rome"]).exp().item()
+    q5_paris_after = continuation_logprobs(model, mona_lisa, ["Paris"]).exp().item()
+q5_paris_before = continuation_logprobs(model, mona_lisa, ["Paris"]).exp().item()
 print(f"key runs: {time.time() - start:.0f}s")
 
 for name, value in q.items():
     print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+print(f"Q5: P(Rome) {q5_before:.4f} -> {q['Q5']:.4f}, P(Paris) {q5_paris_before:.4f} -> {q5_paris_after:.4f}")
 print("Q3 specificities:", {k: round(v, 3) for k, v in q3.items()}, f"(unedited {q3_unedited:.3f})",
       "->", Ranking.from_values(q3, eps=0.05).key_text)
 for name, value in q.items():
     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-assert Ranking.from_values(q3, eps=0.05).key_text == quiz.questions["Q3"].key_text
+assert quiz.questions["Q3"].grade(Ranking.from_values(q3, eps=0.05).key_text)[0] == quiz.questions["Q3"].out_of, "Q3"
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
     "Q1": [(f"layer {ROME_LAYER}", part3_results["ROME"]["paraphrase"]), ("unedited", part3_results["unedited"]["paraphrase"])],
     "Q2": [("20k contexts", part3_results["ROME"]["specificity"]), ("unedited", part3_results["unedited"]["specificity"])],
     "Q4": [("100 edits", memit_results[100]["efficacy"])],
-    "Q5": [("before the edit", louvre_table.loc["The Louvre is in the city of", "P(Rome) before"])],
+    "Q5": [("before the edit", q5_before)],
 }
 fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
 for ax, name in zip(axes, ["Q1", "Q2", "Q4", "Q5"]):

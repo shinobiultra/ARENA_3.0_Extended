@@ -443,7 +443,13 @@ if MAIN:
 
 # %%
 
-EDIT_CHUNK = 16  # requests per value optimisation; bounds the memory of the backward pass
+ROW_LAYER_BUDGET = 4400  # batch rows x layers run above the edit: what fits on a 24 GB GPU in the value optimisation
+
+
+def edit_chunk(model, layer: int, n_prefixes: int) -> int:
+    """How many requests to optimise at once: the backward pass stores activations for every row and every later layer."""
+    layers_above = max(model.cfg.n_layers - layer - 1, 1)
+    return max(1, min(64, ROW_LAYER_BUDGET // ((n_prefixes + 1) * layers_above)))
 
 
 def subject_keys_and_values(model, requests: list[Request], layer: int, position: str = "subject_last"):
@@ -452,34 +458,44 @@ def subject_keys_and_values(model, requests: list[Request], layer: int, position
     return extract_mlp_keys_and_values(model, tokens, positions, layer)
 
 
+def rome_values(model, requests: list[Request], layer: int, prefixes: list[str], position: str = "subject_last",
+                **kwargs) -> tuple[Tensor, Tensor, Tensor]:
+    """Steps 2 and 3 for many requests at once: each one's prefix-averaged key k*, its value v* = v_0 + delta, and the
+    final NLL of the new object."""
+    keys, values, nlls = [], [], []
+    size = edit_chunk(model, layer, len(prefixes))
+    for c in range(0, len(requests), size):
+        chunk = requests[c : c + size]
+        keys.append(random_prefix_keys(model, chunk, layer, prefixes, position))
+        _, v0 = subject_keys_and_values(model, chunk, layer, position)
+        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens, position)
+        delta, nll = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+        values.append(v0 + delta)
+        nlls.append(nll)
+    return t.cat(keys), t.cat(values), t.cat(nlls)
+
+
+def rome_factors_from(model, layer: int, keys: Tensor, values: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
+    """Step 4 in factored form: rome_update(W_out, keys[i], values[i], cov, b_out) == outer(u[i], r[i])."""
+    mlp = model.blocks[layer].mlp
+    u = covariance_preconditioned_key(keys, cov)
+    r = (values - (keys @ mlp.W_out.data + mlp.b_out.data)) / (u * keys).sum(-1, keepdim=True)
+    return u, r
+
+
 def rome_edit(model, request: Request, layer: int, prefixes: list[str], cov: Tensor, position: str = "subject_last",
               **kwargs) -> Float[Tensor, "d_mlp d_model"]:
     """ROME's update to blocks[layer].mlp.W_out for one request."""
-    key = random_prefix_keys(model, [request], layer, prefixes, position)[0]
-    _, v0 = subject_keys_and_values(model, [request], layer, position)
-    batch = utils.build_value_batch(model, [request], prefixes, locate_subject_tokens, position)
-    delta, _ = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+    keys, values, _ = rome_values(model, [request], layer, prefixes, position, **kwargs)
     mlp = model.blocks[layer].mlp
-    return rome_update(mlp.W_out.data, key, v0[0] + delta[0], cov, mlp.b_out.data)
+    return rome_update(mlp.W_out.data, keys[0], values[0], cov, mlp.b_out.data)
 
 
 def rome_factors(model, requests: list[Request], layer: int, prefixes: list[str], cov: Tensor,
                  position: str = "subject_last", **kwargs) -> tuple[Tensor, Tensor, Tensor]:
     """Independent ROME edits for many requests: update i is outer(u[i], r[i]). Also returns each value's final NLL."""
-    mlp = model.blocks[layer].mlp
-    us, rs, nlls = [], [], []
-    for c in range(0, len(requests), EDIT_CHUNK):
-        chunk = requests[c : c + EDIT_CHUNK]
-        keys = random_prefix_keys(model, chunk, layer, prefixes, position)
-        _, v0 = subject_keys_and_values(model, chunk, layer, position)
-        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens, position)
-        delta, nll = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
-        u = covariance_preconditioned_key(keys, cov)
-        r = (v0 + delta - (keys @ mlp.W_out.data + mlp.b_out.data)) / (u * keys).sum(-1, keepdim=True)
-        us.append(u)
-        rs.append(r)
-        nlls.append(nll)
-    return t.cat(us), t.cat(rs), t.cat(nlls)
+    keys, values, nll = rome_values(model, requests, layer, prefixes, position, **kwargs)
+    return (*rome_factors_from(model, layer, keys, values, cov), nll)
 
 # %%
 
@@ -633,7 +649,8 @@ def random_factors_like(u: Tensor, r: Tensor, seed: int = 0) -> tuple[Tensor, Te
 if MAIN:
     eval_cases = cases[:200]
     start = time.time()
-    rome_u, rome_r, rome_nll = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
+    rome_keys, rome_vstar, rome_nll = rome_values(model, eval_cases, ROME_LAYER, prefixes)
+    rome_u, rome_r = rome_factors_from(model, ROME_LAYER, rome_keys, rome_vstar, key_covariance[ROME_LAYER])
     wrong_u, wrong_r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER], position="last")
     random_u, random_r = random_factors_like(rome_u, rome_r)
     print(f"{2 * len(eval_cases)} edits in {time.time() - start:.0f}s; mean final NLL of the new object {rome_nll.mean():.3f}")
@@ -681,7 +698,9 @@ if MAIN:
           f"{TRACING_PEAK}: {sweep_mean['ROME'][TRACING_PEAK]:.2f}")
     print("layers where ROME's paraphrase success is within 0.1 of its best:",
           [layer for layer in range(model.cfg.n_layers) if sweep_mean["ROME"][layer] >= sweep_mean["ROME"][best] - 0.1])
-    print("ROME efficacy by layer:", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
+    for name, mean in sweep_mean.items():
+        print(f"{name + ' paraphrase by layer:':<38}", " ".join(f"{x:.2f}" for x in mean.tolist()))
+    print(f"{'ROME efficacy by layer:':<38}", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
 
 # %%
 
@@ -697,6 +716,7 @@ if MAIN:
         axes[1].plot(layers, mean, "o-", color=colours[name], label=name, ms=4)
         axes[1].fill_between(layers, mean - sem, mean + sem, color=colours[name], alpha=0.15)
     axes[1].axvline(TRACING_PEAK, color="#c1121f", ls="--", lw=1, label=f"tracing peak (layer {TRACING_PEAK})")
+    axes[1].axvline(ROME_LAYER, color="#6c757d", ls=":", lw=1, label=f"ROME's layer ({ROME_LAYER})")
     axes[1].set(xlabel="layer edited", ylabel="paraphrase success", ylim=(-0.02, 1.02),
                 title=f"Edit: paraphrase success of {len(known_facts)} edits per layer")
     axes[1].legend(loc="center right", fontsize=9)
@@ -753,8 +773,9 @@ def memit_targets(
 ) -> tuple[Float[Tensor, "n_requests d_model"], Float[Tensor, "n_requests"]]:
     """MEMIT's residual targets z = h + delta after block `layer`, and the final NLL of each."""
     zs, nlls = [], []
-    for c in range(0, len(requests), EDIT_CHUNK):
-        chunk = requests[c : c + EDIT_CHUNK]
+    size = edit_chunk(model, layer, len(prefixes))
+    for c in range(0, len(requests), size):
+        chunk = requests[c : c + size]
         h = subject_resid(model, chunk, layer)
         batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens)
         delta, nll = optimize_value_delta(model, batch, layer, h.norm(dim=-1), clamp_factor=clamp_factor, **kwargs)
@@ -852,9 +873,10 @@ if MAIN:
     sequential_results = run_sequential_rome(model, eval_cases[: max(N_EDITS)], ROME_LAYER, prefixes,
                                              key_covariance[ROME_LAYER], N_EDITS)
     print(f"sequential ROME: {time.time() - start:.0f}s")
+    unedited_results = {n: score_all(model, eval_cases[:n]) for n in N_EDITS}  # the same requests, before any edit
     many_edits = pd.DataFrame(
-        {(method, n): results[n] for method, results in [("MEMIT", memit_results), ("sequential ROME", sequential_results)]
-         for n in N_EDITS}
+        {(method, n): results[n] for method, results in
+         [("unedited", unedited_results), ("MEMIT", memit_results), ("sequential ROME", sequential_results)] for n in N_EDITS}
     ).T
     display(many_edits.style.format("{:.3f}"))
 
@@ -862,7 +884,7 @@ if MAIN:
     for ax, metric in zip(axes, ["efficacy", "paraphrase", "specificity"]):
         for method, results, colour in [("MEMIT", memit_results, "#2a9d8f"), ("sequential ROME", sequential_results, "#5a189a")]:
             ax.plot(N_EDITS, [results[n][metric] for n in N_EDITS], "o-", color=colour, label=method)
-        ax.axhline(part3_results["unedited"][metric], color="#adb5bd", ls=":", label="unedited (200 cases)")
+        ax.plot(N_EDITS, [unedited_results[n][metric] for n in N_EDITS], "o:", color="#adb5bd", label="unedited")
         ax.set(xscale="log", xlabel="number of edits", title=metric, ylim=(-0.02, 1.02))
     axes[0].legend(fontsize=8)
     plt.show()
@@ -917,11 +939,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
-        "Q2": Interval("c", points=3),
-        "Q3": Ranking("C < A < B"),
-        "Q4": Interval("c", points=4),
-        "Q5": Interval("c", points=4),
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A = B = C"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("b", points=4),
     }
 )
 if MAIN:
@@ -935,10 +957,10 @@ if MAIN:
     
     
     EDGES = {
-        "Q1": [0.2, 0.4, 0.6, 0.8],
-        "Q2": [0.2, 0.4, 0.6, 0.8],
-        "Q4": [0.2, 0.4, 0.6, 0.8],
-        "Q5": [0.2, 0.4, 0.6, 0.8],
+        "Q1": [0.2, 0.4, 0.6, 0.78],
+        "Q2": [0.5, 0.65, 0.74, 0.82],
+        "Q4": [0.6, 0.8, 0.9, 0.97],
+        "Q5": [0.005, 0.05, 0.2, 0.5],
     }
     q = {}
     start = time.time()
@@ -947,10 +969,10 @@ if MAIN:
     q["Q1"] = evaluate_edits(model, eval_cases, (4, u, r), n_fluency=0)["paraphrase"]
     
     cov_1k = estimate_key_covariance(model, [ROME_LAYER], wikitext[:1000])[0]
-    u, r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, cov_1k)
+    u, r = rome_factors_from(model, ROME_LAYER, rome_keys, rome_vstar, cov_1k)  # same keys and values as section 3
     q["Q2"] = evaluate_edits(model, eval_cases, (ROME_LAYER, u, r), n_fluency=0)["specificity"]
     
-    q3_cases = cases[200:210]
+    q3_cases = cases[200:300]  # 100 cases the lesson never edited
     q3 = {"A": run_memit(model, q3_cases, MEMIT_LAYERS, prefixes, key_covariance)["specificity"]}
     W_out = model.blocks[ROME_LAYER].mlp.W_out
     with restore_weights_after(model, [ROME_LAYER]):
@@ -968,22 +990,27 @@ if MAIN:
     
     q["Q4"] = run_memit(model, cases[:1000], MEMIT_LAYERS, prefixes, key_covariance)["efficacy"]
     
+    mona_lisa = ["The Mona Lisa hangs in the city of"]
+    q5_before = continuation_logprobs(model, mona_lisa, ["Rome"]).exp().item()
     with temporary_mlp_weight_edit(model, ROME_LAYER, louvre_delta):
-        q["Q5"] = continuation_logprobs(model, ["The Mona Lisa hangs in the city of"], ["Rome"]).exp().item()
+        q["Q5"] = continuation_logprobs(model, mona_lisa, ["Rome"]).exp().item()
+        q5_paris_after = continuation_logprobs(model, mona_lisa, ["Paris"]).exp().item()
+    q5_paris_before = continuation_logprobs(model, mona_lisa, ["Paris"]).exp().item()
     print(f"key runs: {time.time() - start:.0f}s")
     
     for name, value in q.items():
         print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+    print(f"Q5: P(Rome) {q5_before:.4f} -> {q['Q5']:.4f}, P(Paris) {q5_paris_before:.4f} -> {q5_paris_after:.4f}")
     print("Q3 specificities:", {k: round(v, 3) for k, v in q3.items()}, f"(unedited {q3_unedited:.3f})",
           "->", Ranking.from_values(q3, eps=0.05).key_text)
     for name, value in q.items():
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-    assert Ranking.from_values(q3, eps=0.05).key_text == quiz.questions["Q3"].key_text
+    assert quiz.questions["Q3"].grade(Ranking.from_values(q3, eps=0.05).key_text)[0] == quiz.questions["Q3"].out_of, "Q3"
     REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
         "Q1": [(f"layer {ROME_LAYER}", part3_results["ROME"]["paraphrase"]), ("unedited", part3_results["unedited"]["paraphrase"])],
         "Q2": [("20k contexts", part3_results["ROME"]["specificity"]), ("unedited", part3_results["unedited"]["specificity"])],
         "Q4": [("100 edits", memit_results[100]["efficacy"])],
-        "Q5": [("before the edit", louvre_table.loc["The Louvre is in the city of", "P(Rome) before"])],
+        "Q5": [("before the edit", q5_before)],
     }
     fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
     for ax, name in zip(axes, ["Q1", "Q2", "Q4", "Q5"]):
