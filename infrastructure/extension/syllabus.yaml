@@ -553,7 +553,7 @@ chapters:
         dir: part3_causal_abstraction_das
         sources: [chapter11_representation_geometry/exercises/part3_causal_abstraction_das]
         requirements: [representation.causal_probes_das, representation.causal_abstraction]
-        prerequisites: ["11.1", "8.1"]
+        prerequisites: ["1.4.1", "1.3.1", "11.1"]
         description: "Implement distributed subspace interventions and role-based counterfactual targets; compare recorded interchange accuracy with donor, shuffled and random-subspace controls."
       - number: "11.4"
         title: Concept Erasure
