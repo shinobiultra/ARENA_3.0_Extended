@@ -2508,8 +2508,8 @@ The paraphrase score is in:
 **From the lesson.** With the key covariance estimated from 20,000 WikiText paragraphs, ROME's neighbourhood specificity on the
 200 evaluation cases was §§p3_rome_spec§§ (unedited: §§p3_unedited_spec§§; random rank-one of the same norm: §§p3_random_spec§§).
 
-**This question changes.** The covariance at layer 8 comes from 1,000 paragraphs (about §§q2_tokens§§ tokens for
-4,096 dimensions). Everything else, including the values, is optimised exactly as before.
+**This question changes.** The covariance at layer 8 comes from 1,000 paragraphs, a twentieth of the text: roughly
+28 tokens per dimension instead of 550. Everything else, including the keys and the values, is exactly as before.
 
 ```diff
 - key_covariance = estimate_key_covariance(model, list(range(model.cfg.n_layers)), wikitext)
