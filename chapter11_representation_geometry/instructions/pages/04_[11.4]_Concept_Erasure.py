@@ -17,6 +17,7 @@ metadata = [
     {'title': 'Refit the reader', 'icon': '3-circle-fill', 'subtitle': '20%'},
     {'title': 'Erase a role in GPT-2', 'icon': '4-circle-fill', 'subtitle': '35%'},
     {'title': 'What have you learned to claim?', 'icon': '5-circle-fill', 'subtitle': '5%'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
 ]
 chapter_name = 'chapter11_representation_geometry'
