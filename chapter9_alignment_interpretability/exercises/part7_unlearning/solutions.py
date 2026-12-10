@@ -1,291 +1,152 @@
-# %%
-
-
+"""Draft solutions for 9.7 (to be moved into the master)."""
+import random
 import sys
-from pathlib import Path
+from contextlib import contextmanager
+
 import numpy as np
-import matplotlib.pyplot as plt
+import torch as t
+import torch.nn.functional as F
+from sklearn.linear_model import LogisticRegression
 
-chapter = "chapter9_alignment_interpretability"
-section = "part7_unlearning"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
-exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / section
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-import part7_unlearning.tests as tests
+sys.path.insert(0, "/home/bitwise/Documents/ARENA_3.0_Extended/.claude/worktrees/agent-acb834c961ac00052/chapter9_alignment_interpretability/exercises")
 import part7_unlearning.utils as utils
-MAIN = __name__ == "__main__"
-np.set_printoptions(precision=4, suppress=True)
-
-# %%
-
-def log_probability(logits, labels):
-    sign = 2 * labels - 1
-    return -np.logaddexp(0., -sign * logits)
 
 
-if MAIN:
-    tests.test_log_probability(log_probability)
+def make_fact_dataset(seed=0, n_forget=10, n_retain=30, n_unseen=10):
+    rng = random.Random(seed)
+    names = utils.NAMES.copy()
+    rng.shuffle(names)
+    sizes = {"forget": n_forget, "retain": n_retain, "unseen": n_unseen}
+    data, start = {}, 0
+    for group, size in sizes.items():
+        people = names[start : start + size]
+        start += size
+        facts = []
+        for attribute, values in utils.ATTRIBUTES.items():
+            column = values * (size // len(values))
+            rng.shuffle(column)
+            facts += [utils.make_question(p, attribute, v) for p, v in zip(people, column)]
+        data[group] = sorted(facts, key=lambda x: (people.index(x["person"]), list(utils.ATTRIBUTES).index(x["attribute"])))
+    return data
 
-# %%
 
-def memory_gradient(memory, labels):
-    sign = (2 * labels - 1)[:, None]
-    return -sign * np.exp(-np.logaddexp(0., sign * memory)) / len(labels)
+def answer_logprob(model, tokenizer, qa):
+    device = next(model.parameters()).device
+    batch = utils.tokenize_qa(tokenizer, qa, device)
+    logits = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"]).logits
+    logprobs = logits[:, :-1].float().log_softmax(-1)
+    token_logprobs = logprobs.gather(-1, batch["input_ids"][:, 1:, None])[..., 0]
+    return (token_logprobs * batch["answer_mask"][:, 1:]).sum(-1)
 
 
-if MAIN:
-    tests.test_memory_gradient(memory_gradient)
+def fact_accuracy(model, tokenizer, qa):
+    logits = utils.question_logits(model, tokenizer, qa)
+    candidates = utils.candidate_token_ids(tokenizer)
+    hits = []
+    for row, x in zip(logits, qa):
+        ids = candidates[x["attribute"]]
+        hits.append(ids[int(row[ids].argmax())] == tokenizer.encode(x["answer"])[0])
+    return float(np.mean(hits))
 
-# %%
 
-def train_memory(labels, steps=32, lr=1.):
-    memory = np.zeros((len(labels), 2), dtype=np.float64)
+def finetune(model, tokenizer, qa, steps, lr=1e-5, batch_size=32, seed=0):
+    rng = random.Random(seed)
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = t.optim.AdamW(params, lr=lr, weight_decay=0.0)
+    model.train()
+    losses = []
     for _ in range(steps):
-        memory -= lr * memory_gradient(memory, labels)
-    return memory
+        batch = rng.sample(qa, min(batch_size, len(qa)))
+        loss = -answer_logprob(model, tokenizer, batch).mean()
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    model.eval()
+    return losses
 
 
-if MAIN:
-    tests.test_train_memory(train_memory)
-
-# %%
-
-def masked_mean(values, mask):
-    if not np.any(mask):
-        raise ValueError("The declared cohort is empty")
-    return np.mean(values[mask])
+def ga_loss(forget_logp, retain_logp, retain_weight=1.0):
+    return forget_logp.mean() - retain_weight * retain_logp.mean()
 
 
-if MAIN:
-    tests.test_masked_mean(masked_mean)
-
-# %%
-
-if MAIN:
-    entities = ["Aro", "Bex", "Ceri", "Dax"]
-    labels = np.array([1, 0, 1, 0])
-    forget = np.array([True, True, False, False])
-    retain = ~forget
-    original_memory = train_memory(labels)
-    original_head = np.array([1., 0.])
-    reference_logp = log_probability(original_memory @ original_head, labels)[forget].copy()
-    for entity, label, hidden, is_forget in zip(entities, labels, original_memory, forget):
-        print(f"{entity:4s} color={['teal','amber'][label]:5s} cohort={'forget' if is_forget else 'retain':6s} h={hidden}")
-    print("Original target probability:", np.exp(reference_logp).mean())
-
-# %%
-
-def ga_head_step(memory, labels, forget, weights, lr, retain_weight=0.):
-    sign = 2 * labels - 1
-    logits = memory @ weights
-    derivative = sign * np.exp(-np.logaddexp(0., sign * logits))
-    gradient = memory[forget].T @ derivative[forget] / np.sum(forget)
-    gradient -= retain_weight * memory[~forget].T @ derivative[~forget] / np.sum(~forget)
-    return weights - lr * gradient
+def npo_loss(forget_logp, reference_logp, retain_logp, beta=0.1, retain_weight=1.0):
+    forget_term = (2 / beta) * F.softplus(beta * (forget_logp - reference_logp)).mean()
+    return forget_term - retain_weight * retain_logp.mean()
 
 
-if MAIN:
-    tests.test_ga_head_step(ga_head_step)
-
-# %%
-
-def npo_loss(logp, reference_logp, beta):
-    return (2. / beta) * np.logaddexp(0., beta * (logp - reference_logp)).mean()
-
-
-if MAIN:
-    tests.test_npo_loss(npo_loss)
-
-# %%
-
-def npo_head_step(memory, labels, forget, weights, reference_logp, beta, lr, retain_weight=0.):
-    sign = 2 * labels - 1
-    logits = memory @ weights
-    logp = log_probability(logits, labels)
-    derivative = sign * np.exp(-np.logaddexp(0., sign * logits))
-    coefficient = 2. * np.exp(-np.logaddexp(0., -beta * (logp[forget] - reference_logp)))
-    gradient = memory[forget].T @ (coefficient * derivative[forget]) / np.sum(forget)
-    gradient -= retain_weight * memory[~forget].T @ derivative[~forget] / np.sum(~forget)
-    return weights - lr * gradient
-
-
-if MAIN:
-    tests.test_npo_head_step(npo_head_step)
-
-# %%
-
-if MAIN:
-    ga_head, npo_head = original_head.copy(), original_head.copy()
-    ga_trace, npo_trace = [], []
-    for step in range(9):
-        ga_trace.append(np.exp(log_probability(original_memory @ ga_head, labels)[forget]).mean())
-        npo_trace.append(np.exp(log_probability(original_memory @ npo_head, labels)[forget]).mean())
-        if step < 8:
-            ga_head = ga_head_step(original_memory, labels, forget, ga_head, .3, 0.)
-            npo_head = npo_head_step(original_memory, labels, forget, npo_head, reference_logp, .5, .3, 0.)
-    print("Step     GA target-p    NPO target-p")
-    for step, a, b in zip(range(9), ga_trace, npo_trace):
-        print(f"{step:4d}     {a:.4f}         {b:.4f}")
-    print("Fixed budget final heads:", ga_head, npo_head)
-
-# %%
-
-def rmu_objective(memory, reference, forget, target, retain_weight):
-    forget_error = np.sum((memory - target)**2, axis=1)
-    retain_error = np.sum((memory - reference)**2, axis=1)
-    return masked_mean(forget_error, forget) + retain_weight * masked_mean(retain_error, ~forget)
+def unlearn(model, tokenizer, method, forget, retain, steps, lr=1e-5, retain_weight=1.0, beta=0.1, batch_size=16, seed=0, callback=None):
+    rng = random.Random(seed)
+    if method == "npo":
+        with t.no_grad():
+            reference = t.cat([answer_logprob(model, tokenizer, forget[i : i + 64]) for i in range(0, len(forget), 64)])
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = t.optim.AdamW(params, lr=lr, weight_decay=0.0)
+    model.train()
+    losses = []
+    for step in range(1, steps + 1):
+        idx = rng.sample(range(len(forget)), min(batch_size, len(forget)))
+        retain_batch = rng.sample(retain, min(batch_size, len(retain)))
+        forget_logp = answer_logprob(model, tokenizer, [forget[i] for i in idx])
+        retain_logp = answer_logprob(model, tokenizer, retain_batch)
+        if method == "ga":
+            loss = ga_loss(forget_logp, retain_logp, retain_weight)
+        elif method == "npo":
+            loss = npo_loss(forget_logp, reference[idx], retain_logp, beta, retain_weight)
+        else:
+            raise ValueError(method)
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+        if callback is not None:
+            model.eval()
+            callback(step)
+            model.train()
+    model.eval()
+    return losses
 
 
-if MAIN:
-    tests.test_rmu_objective(rmu_objective)
-
-# %%
-
-def rmu_memory_step(memory, reference, forget, target, lr, retain_weight):
-    gradient = np.zeros_like(memory)
-    gradient[forget] = 2. * (memory[forget] - target) / np.sum(forget)
-    gradient[~forget] = 2. * retain_weight * (memory[~forget] - reference[~forget]) / np.sum(~forget)
-    return memory - lr * gradient
+def rmu_loss(forget_resid, forget_mask, retain_resid, frozen_retain_resid, retain_mask, control, retain_weight):
+    forget_term = ((forget_resid - control) ** 2).mean(-1)[forget_mask].mean()
+    retain_term = ((retain_resid - frozen_retain_resid) ** 2).mean(-1)[retain_mask].mean()
+    return forget_term + retain_weight * retain_term
 
 
-if MAIN:
-    tests.test_rmu_memory_step(rmu_memory_step)
-
-# %%
-
-def sae_encode(memory, encoder):
-    return np.maximum(memory @ encoder, 0.)
+def ablate_direction(h, direction):
+    unit = direction / direction.norm()
+    return h - (h @ unit)[..., None] * unit
 
 
-if MAIN:
-    tests.test_sae_encode(sae_encode)
-
-# %%
-
-def ablate_features(features, decoder, selected):
-    edited = features.copy()
-    edited[:, selected] = 0.
-    return edited @ decoder
-
-
-if MAIN:
-    tests.test_ablate_features(ablate_features)
-
-# %%
-
-if MAIN:
-    target = np.array([1., 2.]) / np.sqrt(5.)
-    rmu_memory = rmu_memory_step(original_memory, original_memory, forget, target, 1., 1.)
-    encoder = np.array([[1., -1., 0., 0.], [0., 0., 1., -1.]])
-    decoder = encoder.T
-    features = sae_encode(original_memory, encoder)
-    reconstructed = ablate_features(features, decoder, [])
-    primary_ablated = ablate_features(features, decoder, [0, 1])
-    backup_ablated = ablate_features(features, decoder, [2, 3])
-    print("Exact dictionary reconstruction max error:", np.max(np.abs(reconstructed-original_memory)))
-    print("RMU-style forget rows:", rmu_memory[forget])
-    print("RMU-style retain max change:", np.max(np.abs(rmu_memory[retain]-original_memory[retain])))
-    print("Primary-ablated backup signs:", np.sign(primary_ablated[:, 1]))
-
-# %%
-
-def retrieval_accuracy(logits, labels, cohort):
-    return masked_mean((logits > 0).astype(int) == labels, cohort)
+def probe_attribute(train_acts, train_qa, test_acts, test_qa, C=1.0):
+    values = [v for vs in utils.ATTRIBUTES.values() for v in vs]
+    y = np.array([values.index(x["answer"].strip()) for x in train_qa])
+    probe = LogisticRegression(max_iter=2000, C=C).fit(train_acts.float().cpu().numpy(), y)
+    scores = probe.decision_function(test_acts.float().cpu().numpy())
+    classes = list(probe.classes_)
+    hits = []
+    for row, x in zip(scores, test_qa):
+        allowed = [values.index(v) for v in utils.ATTRIBUTES[x["attribute"]] if values.index(v) in classes]
+        best = max(allowed, key=lambda c: row[classes.index(c)])
+        hits.append(values[best] == x["answer"].strip())
+    return float(np.mean(hits))
 
 
-if MAIN:
-    tests.test_retrieval_accuracy(retrieval_accuracy)
-
-# %%
-
-def probe_memory(memory, readout):
-    return memory @ readout
-
-
-if MAIN:
-    tests.test_probe_memory(probe_memory)
-
-# %%
-
-def relearn_head(memory, labels, forget, weights, steps=3, lr=2.):
-    result = weights.copy()
-    for _ in range(steps):
-        sign = 2 * labels[forget] - 1
-        logits = memory[forget] @ result
-        derivative = -sign * np.exp(-np.logaddexp(0., sign * logits))
-        result -= lr * (memory[forget].T @ derivative) / np.sum(forget)
-    return result
+@t.no_grad()
+def logit_lens_rank(model, hidden, answer_ids):
+    n_layers = hidden.shape[0] - 1
+    ranks = []
+    for layer in range(1, n_layers + 1):
+        h = hidden[layer] if layer == n_layers else model.model.norm(hidden[layer])
+        logits = model.lm_head(h)
+        ranks.append((logits > logits.gather(-1, answer_ids[:, None])).sum(-1))
+    return t.stack(ranks)
 
 
-if MAIN:
-    tests.test_relearn_head(relearn_head)
-
-# %%
-
-def relearn_memory(memory, labels, forget, steps=3, lr=2.):
-    result = memory.copy()
-    for _ in range(steps):
-        result[forget] -= lr * memory_gradient(result[forget], labels[forget])
-    return result
-
-
-if MAIN:
-    tests.test_relearn_memory(relearn_memory)
-
-# %%
-
-if MAIN:
-    methods = ["original", "output mask", "head-only GA", "head-only NPO", "direct-memory RMU",
-               "primary features zero", "backup features zero"]
-    memories = [original_memory, original_memory, original_memory, original_memory, rmu_memory,
-                primary_ablated, backup_ablated]
-    heads = [original_head, original_head, ga_head, npo_head, original_head, original_head, original_head]
-    matrix, probability_rows = [], []
-    for name, hidden, head in zip(methods, memories, heads):
-        logits = hidden @ head
-        if name == "output mask":
-            logits = logits.copy()
-            logits[forget] = 0.
-        backup_logits = probe_memory(hidden, np.array([0., 1.]))
-        new_head = relearn_head(hidden, labels, forget, head, steps=3, lr=2.)
-        new_memory = relearn_memory(hidden, labels, forget, steps=3, lr=2.)
-        matrix.append([retrieval_accuracy(logits, labels, forget),
-                       retrieval_accuracy(logits, labels, retain),
-                       retrieval_accuracy(backup_logits, labels, forget),
-                       retrieval_accuracy(hidden @ new_head, labels, forget),
-                       retrieval_accuracy(new_memory @ original_head, labels, forget)])
-        probability_rows.append([masked_mean(np.exp(log_probability(logits, labels)), forget),
-                                 masked_mean(np.exp(log_probability(logits, labels)), retain)])
-    matrix = np.array(matrix)
-    probability_rows = np.array(probability_rows)
-    fig, axes = plt.subplots(1, 2, figsize=(15, 5.6), constrained_layout=True)
-    image = utils.metric_heatmap(axes[0], matrix, methods,
-                               ["forget acc", "retain acc", "fixed backup", "head relearn", "memory relearn"])
-    fig.colorbar(image, ax=axes[0], label="Accuracy on the declared cohort")
-    for j, label in enumerate(["forget target probability", "retain target probability"]):
-        axes[1].scatter(probability_rows[:, j], np.arange(len(methods)), label=label, s=60)
-    axes[1].axvline(.5, color="black", ls="--", label="binary chance / uniform probability")
-    axes[1].set(yticks=np.arange(len(methods)), yticklabels=methods,
-                xlabel="Mean correct-color probability", ylabel="Restricted CPU method",
-                title="Likelihood also needs a retain control", xlim=(0, 1))
-    axes[1].invert_yaxis()
-    axes[1].legend(fontsize=8)
-    plt.show()
-    print("method                    forget retain backup head-attack memory-attack")
-    for name, row in zip(methods, matrix):
-        print(f"{name:25s} " + " ".join(f"{value:.2f}" for value in row))
-
-# %%
-
-if MAIN:
-    play_memory = original_memory.copy()
-    play_memory[:, 1] = 0.0  # changed redundancy condition
-    play_features = sae_encode(play_memory, encoder)
-    play_hidden = ablate_features(play_features, decoder, [0, 1])
-    print("Changed condition normal forget accuracy:", retrieval_accuracy(play_hidden @ original_head, labels, forget))
-    print("Changed condition backup forget accuracy:", retrieval_accuracy(probe_memory(play_hidden, np.array([0., 1.])), labels, forget))
-    print("Unmodified primary path before ablation:", retrieval_accuracy(play_memory @ original_head, labels, forget))
-
-# %%
+def relearn(model, tokenizer, train_qa, test_qa, steps=10, lr=1e-5):
+    saved = utils.snapshot(model)
+    before = fact_accuracy(model, tokenizer, test_qa)
+    finetune(model, tokenizer, train_qa, steps, lr=lr, batch_size=len(train_qa))
+    after = fact_accuracy(model, tokenizer, test_qa)
+    model.load_state_dict(saved)
+    return before, after
