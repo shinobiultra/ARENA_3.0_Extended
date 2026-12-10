@@ -10,6 +10,9 @@ from torch import Tensor
 from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 
+MODEL_REVISION = "3a3d92c6d6491233925c2649582128538a16843a"
+
+
 def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
     """The two-layer attention-only model from [1.2] (no layernorm, shortformer positional embeddings)."""
     cfg = HookedTransformerConfig(
@@ -18,7 +21,9 @@ def load_attn_only_2l(device: t.device | str) -> HookedTransformer:
         positional_embedding_type="shortformer",
     )
     model = HookedTransformer(cfg)
-    weights = hf_hub_download(repo_id="callummcdougall/attn_only_2L_half", filename="attn_only_2L_half.pth")
+    weights = hf_hub_download(
+        repo_id="callummcdougall/attn_only_2L_half", filename="attn_only_2L_half.pth", revision=MODEL_REVISION
+    )
     state = t.load(weights, map_location=device, weights_only=True)
     model.load_state_dict(state)
     model.to(device)

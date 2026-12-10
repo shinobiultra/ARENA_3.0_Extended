@@ -8,7 +8,8 @@ r'''
     {"title": "Resampling Ablations on a Toy", "icon": "1-circle-fill", "subtitle": "(25%)"},
     {"title": "Scrubbing a Transformer: Which Components?", "icon": "2-circle-fill", "subtitle": "(25%)"},
     {"title": "Scrubbing What the Heads Read", "icon": "3-circle-fill", "subtitle": "(30%)"},
-    {"title": "How Scrubbing Can Mislead", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "How Scrubbing Can Mislead", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(5%)"},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
@@ -58,12 +59,18 @@ into a single quantitative test. The idea fits in one sentence: *if the explanat
 explanation says is equivalent, shouldn't hurt the model.* So you resample everything the explanation says doesn't matter, keep (or resample consistently) everything it says does,
 and measure how much of the model's performance survives.
 
-Applied to the explanation above, it gives a surprisingly clear answer: the textbook story recovers only about **55%** of the model's induction performance. A refined story, in
-which queries and keys carry two or three tokens of context instead of one, recovers about **90%**, close to the ceiling of everything the two induction heads do. By the end of
-this section you'll have built causal scrubbing from scratch, found that refinement yourself, and learned the ways scrubbing can mislead you.
+Applied to the explanation above, it gives a surprisingly clear answer: the textbook story recovers only **55%** of the model's induction performance. Letting queries and keys read
+two or three tokens of context recovers **87%**, and a little more context **92%**, close to the **94%** ceiling of everything the two induction heads do.
 
-This section assumes [1.2] (induction heads, the two-layer model) and [8.4] (the edge-level view of a transformer, and circuit evaluation). We use the same model and the same
-induction task as [8.4].
+In this section you will:
+
+- turn a written explanation into a resampling test, and score it on a toy where you know the answer;
+- scrub the induction circuit you found in [1.2], and watch the textbook story fail;
+- refine it, with the scores as feedback, until it recovers most of the behaviour, using hypotheses you know are wrong as controls;
+- learn three ways scrubbing can flatter or mislead: the resampling distribution, the average, and the vague hypothesis.
+
+The toy runs in a second. The transformer parts use the two-layer attention-only model from [8.4] on 64 repeated-token prompts. The whole lesson runs in about 1 minute on a GPU (69 seconds on ours, under 24 GB), and in several minutes on a CPU. The only download is the 2-layer model, about 0.2 GB.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -71,18 +78,7 @@ induction task as [8.4].
 # ! TAGS: []
 
 r'''
-**Runtime and device.** The setup runs on CPU when neither MPS nor CUDA is available. Begin with the small resampling toy; the transformer sections load the two-layer
-attention-only model. An accelerator is recommended for the per-position resampling sweeps, whose intermediate work grows with both batch size and sequence length. The saved plots
-are reference outputs. Freeze any smaller batch or sequence before comparing hypotheses,
-and record that changed configuration.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Prerequisites:** [8.4] ACDC and Circuit Metrics.
+**Prerequisites:** [1.2] Intro to Mech Interp and [8.4] ACDC and Circuit Metrics.
 '''
 
 # ! CELL TYPE: markdown
@@ -137,9 +133,19 @@ You'll see how much the score depends on the resampling distribution, look at wh
 > - Look beyond an average score: per-position breakdowns
 > - Know the limits of the method: what a high score does and doesn't establish
 
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you: a toy hypothesis, three variations of the induction hypothesis, and a question about noise. You predict each result before you see it.
+
+> ##### Learning Objectives
+>
+> - Predict what a hypothesis recovers from what it claims
+> - Tell a change in the score from noise in the score
+> - Find the place where your picture of what the heads read breaks
+
 ### ☆ Bonus
 
-Full treeified scrubbing with an independent input per path, scrubbing on GPT-2's IOI circuit, the connection to interchange interventions, and further reading.
+What this lesson doesn't show, full treeified scrubbing with an independent input per path, scrubbing on GPT-2's IOI circuit, the connection to interchange interventions, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -454,6 +460,27 @@ for name, (s_from, d_from) in toy_hypotheses.items():
 for name, (scrubbed, recovered) in toy_scores.items():
     print(f"{name:<24} scrubbed loss {scrubbed:.4f}   loss recovered {recovered:+.3f}")
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_toy_scores(toy_scores, toy_original, toy_random)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each hypothesis is a pair of inputs: `s_from`, the input node $s$ is computed on, and `d_from`, the input node $d$ is computed on. Use `toy_x` where the hypothesis keeps the real input and `resample(FEATURE)` where it resamples. Then `scrubbed_toy_loss(toy_x, s_from, d_from)` gives the loss and `loss_recovered(scrubbed, toy_original, toy_random)` the score.
+</details>
+'''
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -538,6 +565,27 @@ for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity
 
 for name in ["s = parity(a) + parity(b)", "s = parity(a) + anything"]:
     print(f"{name:<28} scrubbed loss {toy_scores[name][0]:.4f}   loss recovered {toy_scores[name][1]:+.3f}")
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_recursive_scores(toy_scores)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Compute $a$ from one call to `resample(PARITY_OF_A)` and $b$ from a *separate* call (`PARITY_OF_B`, or `NO_CONSTRAINT` for the wrong hypothesis): two calls give two independent inputs. Take `toy_nodes(...)["a"]` and `["b"]` from them, add, and feed the sum to `toy_output` with a random $d$.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1028,6 +1076,8 @@ Our first hypotheses are about components:
 1. **"Only the induction heads"**: the logits read the embedding (the direct path) and heads 1.4 and 1.10 from the real input; every other head's output is resampled. The induction heads' own inputs are left alone.
 2. **"The [1.2] circuit"**: as above, and also each induction head's query reads only the embedding, its key reads only head 0.7, and its value reads only the embedding. This is the circuit from [1.2], and the reference circuit we used in [8.4].
 3. **"The [1.2] circuit, plus the embedding into the keys"**, in case the keys need the current token too.
+
+**Make a prediction first:** the second hypothesis below is the [1.2] story written as components. Will it recover more or less than half of what the first one does? And will letting the keys read the embedding as well (the third) help much?
 '''
 
 # ! CELL TYPE: code
@@ -1113,6 +1163,27 @@ single_claim_results = {
 # END SOLUTION
 for name, (mean, std) in single_claim_results.items():
     print(f"{name:<28} loss recovered {mean:.3f} ± {std:.3f}")
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_single_claim_results(single_claim_results, component_results["only the induction heads (+ direct path)"][0])
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`induction_hypothesis` takes one `Claim` per input and leaves the others at `Claim()`, which means "reads every sender". So the first claim is `score(induction_hypothesis(q=Claim(["embed"])))`. `score` returns the mean and standard deviation of the loss recovered.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1241,6 +1312,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Draw `resamples = utils.repeated_random_tokens(bos, (seq, batch), half_len, generator, tokens.device)` once: its first dimension is the copy number $j$. Then, for every copy $j$ and every offset $d$ with $j - d \geq 0$, overwrite `resamples[j, :, j - d]` with `tokens[:, j - d]`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ### Exercise - claims about positions
 
 > ```yaml
@@ -1274,6 +1357,11 @@ def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, genera
     positions = t.arange(tokens.shape[1], device=tokens.device)
     return inputs[positions, :, positions].transpose(0, 1)
     # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_claimed_input(claimed_input, sender_restricted_input, model, tokens[:4], Claim)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1365,6 +1453,8 @@ The value claim holds, and the query and key claims don't. Use scrubbing as feed
 
 Store everything in `refined_results`, and include two **controls**: hypotheses we know are wrong, which should score badly. Use "keys depend only on the token 5 positions back"
 and "values depend only on the previous token".
+
+**Make a prediction first:** the textbook story gives the keys one token of context (the previous one). How much does one more token buy: a few points of loss recovered, or a large step?
 '''
 
 # ! CELL TYPE: code
@@ -1389,6 +1479,27 @@ refined_results = {
 # END SOLUTION
 for name, (mean, std) in refined_results.items():
     print(f"{name:<38} loss recovered {mean:.3f} ± {std:.3f}")
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_refined_results(refined_results, component_results["only the induction heads (+ direct path)"][0])
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Each entry is `score(induction_hypothesis(...))` with the claims the entry names, for example `k=Claim(offsets=[1, 2, 3])`. For the combined hypothesis pass `q=`, `k=` and `v=` together. The controls are `induction_hypothesis(k=Claim(offsets=[5]))` and `induction_hypothesis(v=Claim(offsets=[1]))`.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1564,6 +1675,8 @@ on a repeated one, it confidently predicts *some other* sequence's tokens.
 
 Let's rescore a few hypotheses with the resampler swapped out. `utils.repeated_random_tokens` is used inside your functions, so we temporarily replace it with a sampler of
 unrepeated sequences.
+
+**Make a prediction first:** when the replacement sequences have no repetition, will the textbook story's score go up or down? And which of the four hypotheses below will move the most?
 '''
 
 # ! CELL TYPE: code
@@ -1698,6 +1811,28 @@ r'''
 <img src="media/per_position.png" width="650">
 '''
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# HIDE
+if MAIN:
+    tests.test_per_position_curves(curves, ORIGINAL, len(positions))
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Define a function with the signature of `induction_loss` that returns `-logprobs.gather(...)` without the final `.mean()` over positions, averaged only over the batch. Assign it to the module-level name `induction_loss` inside a `try`, and restore the original in `finally`, so that a failure does not leave the swapped version behind.
+</details>
+'''
+
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -1801,6 +1936,349 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've scored hypotheses on a toy and on a two-layer model, and watched a story that every patching experiment supported lose half its score. We ran five more experiments, changing one thing each time, and we haven't shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A one-word question gives full points or none. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this quiz.
+> ```
+
+**The measure.** Every question is about **loss recovered**, as in the lesson: on the 64 prompts of 2️⃣ for Questions 2, 3 and 5, averaged over 5 resamples, and on the toy of 1️⃣ for Question 1.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. A clamped sum &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** "The output depends on $s$ only through its parity" recovered 1.000, and "only through $a$" recovered 0.036.
+
+**This question changes.** The hypothesis says the output depends on $s = a + b$ only through $\min(s, 9)$: all sums of 9 or more are interchangeable. ($d$ is resampled at random, as before.)
+
+```diff
+- PARITY_OF_SUM = lambda rows: (rows[:, 0] + rows[:, 1]) % 2
++ CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
+```
+
+The loss recovered is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.3 | 0.3 to 0.6 | 0.6 to 0.85 | 0.85 or more |
+
+## Q2. Keys that see only the current token &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** "The key at position $j$ depends only on token $j - 1$" recovered 0.53, and the controls recovered 0.05 to 0.12.
+
+**This question changes.** You claim the key depends only on the current token, with no previous-token information at all.
+
+```diff
+- induction_hypothesis(k=Claim(offsets=[1]))
++ induction_hypothesis(k=Claim(offsets=[0]))
+```
+
+The loss recovered is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.3 | 0.3 to 0.5 | 0.5 or more |
+
+## Q3. Queries with three tokens of context and keys with three &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Keys that carry the tokens 1, 2 and 3 back recovered 0.87 on their own, queries that carry the current token and the two before it 0.91, and all three refined claims together 0.87.
+
+**This question changes.** You give the queries one more token of context (the current token and the three before it) and keep the keys at 1, 2 and 3 back. The values are unconstrained.
+
+```diff
+- induction_hypothesis(q=Claim(offsets=[0, 1, 2]), k=Claim(offsets=[1, 2, 3]), v=Claim(offsets=[0]))
++ induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[1, 2, 3]))
+```
+
+The loss recovered is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.7 | 0.7 to 0.8 | 0.8 to 0.92 | 0.92 to 0.96 | 0.96 or more |
+
+## Q4. Twice as many prompts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The textbook hypothesis recovered 0.546 ± 0.006 on the 64 prompts, where the ± is the spread over 5 resamples.
+
+**This question changes.** You score the textbook hypothesis on 128 other prompts, with a fresh random anchor on those prompts, instead of the 64.
+
+```diff
+- tokens = utils.repeated_random_tokens(BOS, (64,), HALF_LEN, data_generator, device)
++ tokens = utils.repeated_random_tokens(BOS, (128,), HALF_LEN, other_generator, device)
+```
+
+Does the mean loss recovered on the 128 prompts stay within three times that ± of the 64-prompt mean? Answer `"yes"` or `"no"`.
+
+## Q5. A long context on both sides &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** More context raised the score each time, up to 0.93 for queries at 0 to 3 and keys at 0 to 4, against the 0.94 ceiling.
+
+**This question changes.** You let the queries carry the six tokens 0 to 5 back and the keys the seven tokens 0 to 6 back. The values are unconstrained.
+
+```diff
+- induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[0, 1, 2, 3, 4]), v=Claim(offsets=[0]))
++ induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3, 4, 5]), k=Claim(offsets=[0, 1, 2, 3, 4, 5, 6]))
+```
+
+The loss recovered is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.85 | 0.85 to 0.92 | 0.92 to 0.96 | 0.96 to 1.0 | 1.0 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",  # "a" to "e"
+    "Q3": "",  # "a" to "e"
+    "Q4": "",  # "yes" or "no"
+    "Q5": "",  # "a" to "e"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Word
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("b", points=2),
+        "Q3": Interval("c", points=2),
+        "Q4": Word("yes", points=2, choices=("yes", "no")),
+        "Q5": Interval("c", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: a clamped sum</summary>
+
+| hypothesis | loss recovered |
+| --- | --- |
+| $s$ only via its parity (1️⃣) | 1.000 |
+| $s$ only via $\min(s, 9)$ | 0.470 |
+| $s$ only via $a$ (1️⃣) | 0.036 |
+
+**Answer: c.** Only the sums below 9 keep their parity; the other 55% of the inputs get a random sum above 8, whose parity is right half the time.
+
+**The mental model.** A hypothesis passes in proportion to how much of what the output needs it keeps. The output needs the parity of $s$, and the clamp keeps it exactly where $s < 9$ and throws it away where $s \geq 9$, so the score is about the fraction of inputs with $s < 9$ (45%), plus a small share of lucky matches.
+
+If you chose a, you treated any lossy claim as a failed one, like "$s$ only via $a$". If you chose d or e, you took a claim that is right on most small values to be right on the whole.
+</details>
+
+<details>
+<summary>Reveal - Q2: keys that see only the current token</summary>
+
+| hypothesis | loss recovered |
+| --- | --- |
+| keys depend on token $j - 1$ (the textbook claim) | 0.534 |
+| keys depend on token $j$ | 0.124 ± 0.006 |
+| keys depend on the token 5 back (control) | 0.121 |
+
+**Answer: b.** A key that carries only the current token recovers 0.124: far below the textbook claim's 0.534, and about the same as the wrong control.
+
+**The mental model.** The key has to carry the previous token for the head to find where the current token came after. A key that carries only the current token has thrown that away, so it can't beat the textbook claim and lands near the control.
+
+If you chose d or e, you expected the current token to carry some of what the previous token does.
+</details>
+
+<details>
+<summary>Reveal - Q3: queries with three tokens of context and keys with three</summary>
+
+| hypothesis | loss recovered |
+| --- | --- |
+| q at 0 to 2, k at 1 to 3, v at 0 (refined) | 0.874 |
+| q at 0 to 3, k at 1 to 3 | 0.881 ± 0.005 |
+| ceiling: only the induction heads | 0.938 |
+
+**Answer: c.** One more token of context on the query adds nothing measurable once there are already three: 0.881 sits beside the refined hypothesis (0.874), under the 0.938 ceiling.
+
+**The mental model.** Each extra token of context in a claim lets more of what the model really uses through, so the score rises towards the ceiling and can't pass it by much. Once the query already carries three tokens, one more buys nothing measurable.
+
+If you chose d or e, you expected more context to close the gap to the ceiling, or past it. If you chose a or b, you expected the unconstrained values to cost something: they don't, since the value claim was right on its own.
+</details>
+
+<details>
+<summary>Reveal - Q4: twice as many prompts</summary>
+
+| prompts | textbook, loss recovered |
+| --- | --- |
+| 64 (the lesson), 5 resamples | 0.546 ± 0.006 |
+| 128, seeds 100 to 102 | 0.536, 0.551, 0.545 (each a mean over 5 resamples) |
+
+**Answer: yes.** The three means are within 0.009 of 0.546, inside three times the ± of 0.006 (0.018).
+
+**The mental model.** The ± is the spread over resamples of the same 64 prompts. It leaves out which prompts were drawn, but here the prompts matter little: every repeated random sequence tests the same behaviour, so a different set moves the mean by about the size of the ±, and well inside three of them.
+
+If you answered "no", you expected the choice of prompts to matter more than the resampling does. For this task it doesn't, but for a task with a few hard prompts it could, and the ± would not warn you.
+</details>
+
+<details>
+<summary>Reveal - Q5: a long context on both sides</summary>
+
+| hypothesis | loss recovered |
+| --- | --- |
+| q at 0 to 3, k at 0 to 4, v at 0 (refined+) | 0.925 |
+| q at 0 to 5, k at 0 to 6 | 0.936 ± 0.002 |
+| ceiling: only the induction heads | 0.938 |
+
+**Answer: c.** At 0.936 it sits at the ceiling (0.938): beyond a few tokens, more context no longer buys anything.
+
+**The mental model.** The ceiling is the score of keeping the two induction heads and the direct path whole. A claim about their inputs can approach it as it allows more context, but each claim is still a restriction, so it can't go above it by more than noise. Allowing six and seven tokens leaves the claim specific (the sequences are 41 long) and the score sits at the ceiling.
+
+If you chose e, you expected a more permissive claim to pass everything. Scoring 1.0 would take a claim that restricts nothing, which this one isn't.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this quiz tested
+
+- **A lossy claim passes in proportion to what it keeps** (Q1): the clamped sum scores 0.47, between "parity" (1.0) and "only $a$" (0.04).
+- **The key has to carry the previous token** (Q2): a key that carries only the current token scores 0.12, against 0.53 for the textbook claim.
+- **More context means a higher score, with a ceiling** (Q3, Q5): 0.88 for four tokens on the query, 0.94 for six and seven tokens, against the 0.94 ceiling.
+- **The ± covers the resampling, and here the prompts add little** (Q4): on 128 other prompts the textbook mean moves by at most 0.009, against a ± of 0.006 over resamples.
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reuses the toy and the model of this lesson. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the answers written in the key above are still the ones these runs produce.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    """Which of five intervals a-e a value falls in, for four ascending edges."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: the toy, with a fresh generator
+quiz_generator = t.Generator().manual_seed(0)
+CLAMPED_SUM = lambda rows: (rows[:, 0] + rows[:, 1]).clamp(max=9)
+q1_runs = []
+for _ in range(5):
+    s_from = resample_matching(toy_x, CLAMPED_SUM, TOY_POOL, quiz_generator)
+    d_from = resample_matching(toy_x, NO_CONSTRAINT, TOY_POOL, quiz_generator)
+    q1_runs.append(loss_recovered(scrubbed_toy_loss(toy_x, s_from, d_from), toy_original, toy_random))
+q1 = statistics.mean(q1_runs)
+q1_fraction = float((toy_nodes(toy_x)["s"] < 9).float().mean())
+
+# Q2, Q3, Q5: scored like the hypotheses of 3️⃣
+q2, q2_std = score(induction_hypothesis(k=Claim(offsets=[0])))
+q3, q3_std = score(induction_hypothesis(q=Claim(offsets=[0, 1, 2, 3]), k=Claim(offsets=[1, 2, 3])))
+q5, q5_std = score(induction_hypothesis(q=Claim(offsets=list(range(6))), k=Claim(offsets=list(range(7)))))
+
+# Q4: the textbook hypothesis on other prompts, each with its own anchors
+q4_runs = []
+for seed in (100, 101, 102):
+    other_generator = t.Generator().manual_seed(seed)
+    other_tokens = utils.repeated_random_tokens(BOS, (128,), HALF_LEN, other_generator, device)
+    with t.no_grad():
+        other_original = induction_loss(model(other_tokens), other_tokens)
+    other_random = statistics.mean(scrubbed_loss(model, other_tokens, {}, scrub_generator) for _ in range(N_RESAMPLES))
+    runs = [
+        loss_recovered(scrubbed_loss(model, other_tokens, textbook, scrub_generator), other_original, other_random)
+        for _ in range(N_RESAMPLES)
+    ]
+    q4_runs.append(statistics.mean(runs))
+textbook_mean, textbook_std = info_results["textbook: q=[0], k=[1], v=[0]"]
+q4_move = max(abs(run - textbook_mean) for run in q4_runs)
+q4 = "yes" if q4_move <= 3 * textbook_std else "no"
+
+print(f"Q1: toy, s only via min(s, 9): loss recovered {q1:.3f} (fraction of inputs with s < 9: {q1_fraction:.2f})")
+print(f"Q2: keys depend on token j: loss recovered {q2:.3f} ± {q2_std:.3f}")
+print(f"Q3: q=[0..3], k=[1..3]: loss recovered {q3:.3f} ± {q3_std:.3f}")
+print(f"Q4: textbook on 128 other prompts, seeds 100 to 102: {[round(r, 3) for r in q4_runs]}   (64 prompts: {textbook_mean:.3f} ± {textbook_std:.3f}); largest move {q4_move:.3f}")
+print(f"Q5: q=[0..5], k=[0..6]: loss recovered {q5:.3f} ± {q5_std:.3f}")
+# the written key must still be what these runs produce
+assert letter(q1, [0.1, 0.3, 0.6, 0.85]) == quiz.questions["Q1"].key, "Q1 key has drifted"
+assert letter(q2, [0.05, 0.15, 0.3, 0.5]) == quiz.questions["Q2"].key, "Q2 key has drifted"
+assert letter(q3, [0.7, 0.8, 0.92, 0.96]) == quiz.questions["Q3"].key, "Q3 key has drifted"
+assert q4 == quiz.questions["Q4"].key, "Q4 key has drifted"
+assert letter(q5, [0.85, 0.92, 0.96, 1.0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+print("The written key matches these runs.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: toy, s only via min(s, 9): loss recovered 0.470 (fraction of inputs with s &lt; 9: 0.46)
+Q2: keys depend on token j: loss recovered 0.124 ± 0.006
+Q3: q=[0..3], k=[1..3]: loss recovered 0.881 ± 0.005
+Q4: textbook on 128 other prompts, seeds 100 to 102: [0.536, 0.551, 0.545]   (64 prompts: 0.546 ± 0.006); largest move 0.009
+Q5: q=[0..5], k=[0..6]: loss recovered 0.936 ± 0.002
+The written key matches these runs.</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -1809,6 +2287,13 @@ r'''
 # ! TAGS: []
 
 r'''
+## What this lesson doesn't show
+
+- **One model and one task.** Everything here is one two-layer attention-only model on repeated random tokens. A model with MLPs, or text with structure, would need hypotheses about more than heads.
+- **One data set of 64 prompts and a handful of resamples.** The ± over resamples is the spread of the resampling only. The quiz's last question asks what happens to the mean on other prompts.
+- **Shortcuts in the scrubbing.** The senders a claim leaves out share one resample, and the layer-0 heads have no claims of their own (see below).
+- **No test against a known answer.** The toy has one, but the transformer's true mechanism is unknown. [8.8] scrubs a compiled transformer whose circuit is known by construction, and so shows what scrubbing does when you can check it.
+
 ## Full treeification
 
 We took two shortcuts. All the senders that a claim leaves out share *one* resample, and the layer-0 heads are always computed on whatever input their reader was given, with no
