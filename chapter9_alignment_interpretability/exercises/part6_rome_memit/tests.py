@@ -7,6 +7,7 @@ Medium, and `tests/test_lesson_9_6_*` passes a tiny random model with GPT-2's to
 
 from __future__ import annotations
 
+import copy
 import math
 from types import SimpleNamespace
 from typing import Callable
@@ -313,6 +314,10 @@ def test_optimize_value_delta(optimize_value_delta: Callable, model, build_value
     requests = [Request("{} is in the city of", "The Louvre", "Rio de Janeiro", "Paris"),
                 Request("The mother tongue of {} is", "Danielle Darrieux", "Brazilian Portuguese", "French")]
     prefixes = ["", "It was a sunny day. "]
+    if str(model.cfg.device) != "cpu":
+        # Adam's first steps turn tiny GPU rounding differences into large ones, so compare the two trajectories on the CPU
+        model = copy.deepcopy(model).to("cpu")
+        model.cfg.device = "cpu"
     layer = model.cfg.n_layers // 2
     batch = build_value_batch(model, requests, prefixes, locate_subject_tokens)
     reference_norm = t.tensor([3.0, 0.05], device=model.cfg.device)  # the second is small, so its clamp binds

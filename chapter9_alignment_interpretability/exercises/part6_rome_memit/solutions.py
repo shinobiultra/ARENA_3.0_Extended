@@ -443,7 +443,7 @@ if MAIN:
 
 # %%
 
-EDIT_CHUNK = 32  # requests per value optimisation; bounds the memory of the backward pass
+EDIT_CHUNK = 16  # requests per value optimisation; bounds the memory of the backward pass
 
 
 def subject_keys_and_values(model, requests: list[Request], layer: int, position: str = "subject_last"):
