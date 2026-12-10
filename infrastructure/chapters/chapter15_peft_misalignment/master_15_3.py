@@ -46,18 +46,29 @@ r'''
 r'''
 **Can a small trainable adapter recover a new rule after we squeeze a pretrained model's frozen weights down to four bits?**
 
-QLoRA ([Dettmers et al., 2023](https://arxiv.org/abs/2305.14314)) is the trick that made fine-tuning a 65B model fit on one GPU: store the frozen base model in a 4-bit format called **NF4**, quantize the quantization scales a second time, and train an ordinary LoRA adapter on top in higher precision. Gradients flow *through* the 4-bit weights into the adapter, but the 4-bit weights themselves never change.
+QLoRA ([Dettmers et al., 2023](https://arxiv.org/abs/2305.14314)) is the trick that made fine-tuning a 65B model fit on
+one GPU: store the frozen base model in a 4-bit format called **NF4**, quantize the quantization scales a second time,
+and train an ordinary LoRA adapter on top in higher precision. Gradients flow *through* the 4-bit weights into the
+adapter, but the 4-bit weights themselves never change.
 
-In this lesson you build every piece of that yourself, check each one against `bitsandbytes` (the library QLoRA actually uses), and then teach TinyStories-1M a made-up rule: a prompt mentioning `dax` should end in ` red`, and one mentioning `wug` should end in ` blue`.
+In this lesson you build every piece of that yourself, check each one against `bitsandbytes` (the library QLoRA actually
+uses), and then teach TinyStories-1M a made-up rule: a prompt mentioning `dax` should end in ` red`, and one mentioning
+`wug` should end in ` blue`.
 
 ```text
 Using the same codebook, decode Alice's marker dax as   ->  red
 Complete this entry: Ben, badge wug, color              ->  blue
 ```
 
-OPENER_RESULTS
+On prompts written with templates the adapter never trained on, QLoRA, BF16 LoRA and full fine-tuning all get
+**every one right in all 3 seeds** (accuracy 1.000), while an adapter trained on shuffled labels gets **0.492** and the
+untrained 4-bit model 0.375. The 4-bit base costs nothing here. But four bits are not free everywhere: one outlier of 6.0
+in a block of 32 small weights raises that block's largest rounding error from **0.049 to 0.272**, because all 32 weights
+share one scale.
 
-**Make a prediction first:** a 4-bit base stores each frozen weight in a quarter of the bits of bf16. Will it make *training* eight times smaller than full fine-tuning? Four times smaller than BF16 LoRA? Write your guesses down; section 3️⃣ measures it.
+**Make a prediction first:** a 4-bit base stores each frozen weight in a quarter of the bits of bf16. Will it make
+*training* eight times smaller than full fine-tuning? Four times smaller than BF16 LoRA? Write your guesses down;
+section 3️⃣ measures it.
 
 **In this section you will:**
 
@@ -74,9 +85,14 @@ OPENER_RESULTS
 r'''
 **Prerequisites:** [15.1] LoRA and DoRA from Scratch, [15.2] LoRA, DoRA and Full Fine-Tuning on TinyStories.
 
-[2.4.1] RLHF builds LoRA in its Part 2, with the transposed convention `x A B` (there `A` has shape `(in, r)`); this lesson uses 15.1's convention, $W + \frac{\alpha}{r} B A$ with `A` of shape `(r, in)`. Singular values and effective rank, used for the update spectra in 3️⃣, are built in [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2.
+[2.4.1] RLHF builds LoRA in its Part 2, with the transposed convention `x A B` (there `A` has shape `(in, r)`); this
+lesson uses 15.1's convention, $W + \frac{\alpha}{r} B A$ with `A` of shape `(r, in)`. Singular values and effective
+rank, used for the update spectra in 3️⃣, are built in [0.7 Foundations
+Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb),
+Part 2.
 
-**Setup:** needs an NVIDIA GPU (bitsandbytes' 4-bit kernels; sections 1️⃣ and 2️⃣ run on a CPU); about 2 minutes; downloads under 20 MB (TinyStories-1M). The numbers on this page come from one GPU run.
+**Setup:** needs an NVIDIA GPU (bitsandbytes' 4-bit kernels; sections 1️⃣ and 2️⃣ run on a CPU); about 2 minutes;
+downloads under 20 MB (TinyStories-1M). The numbers on this page come from one GPU run.
 '''
 
 # ! CELL TYPE: markdown
@@ -88,7 +104,10 @@ r'''
 
 ### 1️⃣ NF4 and the real storage
 
-You'll build the NF4 lookup table, blockwise absmax quantization and its inverse, and match `bitsandbytes` exactly. You'll see what one outlier does to the weights that share its block. Then you'll quantize the scales themselves (double quantization), and count the bytes a real `Linear4bit` layer actually allocates, separately from the paper's bits-per-weight formula.
+You'll build the NF4 lookup table, blockwise absmax quantization and its inverse, and match `bitsandbytes` exactly.
+You'll see what one outlier does to the weights that share its block. Then you'll quantize the scales themselves (double
+quantization), and count the bytes a real `Linear4bit` layer actually allocates, separately from the paper's
+bits-per-weight formula.
 
 > ##### Learning Objectives
 >
@@ -98,7 +117,9 @@ You'll build the NF4 lookup table, blockwise absmax quantization and its inverse
 
 ### 2️⃣ Adapters on a 4-bit base
 
-You'll write a straight-through estimator, a `QLoRALinear` wrapper around a real `bitsandbytes` 4-bit layer, and the injection that freezes everything but the adapters. Then you'll build the codebook task as a complete cross of subjects, templates and labels, so that no shortcut but the marker can solve it, and the training loop all three methods share.
+You'll write a straight-through estimator, a `QLoRALinear` wrapper around a real `bitsandbytes` 4-bit layer, and the
+injection that freezes everything but the adapters. Then you'll build the codebook task as a complete cross of subjects,
+templates and labels, so that no shortcut but the marker can solve it, and the training loop all three methods share.
 
 > ##### Learning Objectives
 >
@@ -108,7 +129,9 @@ You'll write a straight-through estimator, a `QLoRALinear` wrapper around a real
 
 ### 3️⃣ The measured comparison
 
-You'll load the pinned model through a strict 4-bit loader, train five arms over 3 seeds (QLoRA, BF16 LoRA, full BF16, random labels and a same-norm random adapter), and break the resident training state into parameters, buffers, gradients and optimizer state.
+You'll load the pinned model through a strict 4-bit loader, train five arms over 3 seeds (QLoRA, BF16 LoRA, full BF16,
+random labels and a same-norm random adapter), and break the resident training state into parameters, buffers, gradients
+and optimizer state.
 
 > ##### Learning Objectives
 >
@@ -118,13 +141,16 @@ You'll load the pinned model through a strict 4-bit loader, train five arms over
 
 ### 4️⃣ Comparing two correct computations
 
-The fused 4-bit kernel and a dense bf16 matmul of the same dequantized weight disagree by up to 0.03125. Is that a bug? You'll learn what a bf16 ULP (unit in the last place) is, measure the disagreement in ULPs and against an fp64 reference, and see why an absolute tolerance of 0.01 can fail two correct computations.
+The fused 4-bit kernel and a dense bf16 matmul of the same dequantized weight disagree by up to 0.03125. Is that a bug?
+You'll learn what a bf16 ULP (unit in the last place) is, measure the disagreement in ULPs and against an fp64
+reference, and find out what the disagreement really is.
 
 > ##### Learning Objectives
 >
 > - Compute the spacing of the bf16 grid at any value, and distances in ULPs
 > - Judge two floating-point paths against each other and against a higher-precision reference, in ULPs
 > - Explain why an absolute tolerance is the wrong yardstick for outputs of different magnitudes
+> - Tell a rounding difference from a difference in the numbers being multiplied
 
 ### 🎯 Held-out Quiz
 
@@ -220,19 +246,28 @@ r'''
 r'''
 ## NF4 is a lookup table
 
-A 4-bit number can take 16 values, so 4-bit quantization is really a question of *which* 16 values. Integer quantization (INT4) spaces them evenly. **NF4** ("4-bit NormalFloat") puts them at the quantiles of a normal distribution, because pretrained weights are roughly normal: there are many values near zero and few in the tails, so the codes are packed close together near zero and spread out towards ±1. Each code is then used about equally often, which is the best you can do with 16 values if you want each one to carry as much information as possible.
+A 4-bit number can take 16 values, so 4-bit quantization is really a question of *which* 16 values. Integer quantization
+(INT4) spaces them evenly. **NF4** ("4-bit NormalFloat") puts them at the quantiles of a normal distribution, because
+pretrained weights are roughly normal: there are many values near zero and few in the tails, so the codes are packed
+close together near zero and spread out towards ±1. Each code is then used about equally often, which is the best you
+can do with 16 values if you want each one to carry as much information as possible.
 
 To use the table, a weight matrix is flattened and cut into **blocks** of 64 values. Each block stores:
 
 - its **absmax** $s = \max_i |w_i|$, one float per block, and
 - for each weight, the index of the NF4 code closest to $w_i / s$ (so every normalized value lies in $[-1, 1]$, where the codebook lives).
 
-Dequantization is a table lookup times the block's scale: $\hat w_i = \text{code}[\text{index}_i] \cdot s$. The table has an exact zero (so zero weights and padding stay zero), and ±1 (so the block's largest weight is reconstructed exactly).
+Dequantization is a table lookup times the block's scale: $\hat w_i = \text{code}[\text{index}_i] \cdot s$. The table
+has an exact zero (so zero weights and padding stay zero), and ±1 (so the block's largest weight is reconstructed
+exactly).
 
 <details>
 <summary>Where exactly do the 16 values come from?</summary>
 
-Dettmers et al. take quantiles of $\mathcal{N}(0, 1)$, normalize them into $[-1, 1]$, and build the table asymmetrically (8 non-negative values from one half of the distribution, 7 negative values from the other, plus a shared zero) so that zero is represented exactly. You don't need to derive them: `bitsandbytes` hard-codes the 16 numbers, and your table must match them bit for bit.
+Dettmers et al. take quantiles of $\mathcal{N}(0, 1)$, normalize them into $[-1, 1]$, and build the table asymmetrically
+(8 non-negative values from one half of the distribution, 7 negative values from the other, plus a shared zero) so that
+zero is represented exactly. You don't need to derive them: `bitsandbytes` hard-codes the 16 numbers, and your table
+must match them bit for bit.
 </details>
 '''
 
@@ -254,9 +289,11 @@ Implement:
 
 - `nf4_codebook()`: the 16 NF4 values in increasing order (copy them from `bitsandbytes.functional.get_4bit_type("nf4")`, or type them in);
 - `blockwise_absmax(values, block_size)`: flatten, pad the last block with zeros, and return one absmax per block;
-- `quantize_nf4(values, block_size)`: return an `NF4Tensor` holding the nearest-code index of every (padded) value as `uint8`, the block scales, and the original shape and number of elements;
+- `quantize_nf4(values, block_size)`: return an `NF4Tensor` holding the nearest-code index of every (padded) value as
+  `uint8`, the block scales, and the original shape and number of elements;
 - `dequantize_nf4(quantized)`: look the codes up, multiply by the block scales, drop the padding and restore the shape;
-- `quantization_error(reference, reconstructed)`: the MSE, the largest absolute error, the cosine similarity and the signal-to-quantization-noise ratio in dB, $10 \log_{10}\big(\overline{w^2} / \overline{(w - \hat w)^2}\big)$.
+- `quantization_error(reference, reconstructed)`: the MSE, the largest absolute error, the cosine similarity and the
+  signal-to-quantization-noise ratio in dB, $10 \log_{10}\big(\overline{w^2} / \overline{(w - \hat w)^2}\big)$.
 
 The test compares your reconstruction of 64 values with `bitsandbytes`' own and requires them to be *equal*, not just close.
 '''
@@ -366,7 +403,9 @@ r'''
 <details>
 <summary>Hint - padding and the nearest code</summary>
 
-Pad *after* flattening: `F.pad(flat, (0, n_padded - n))`, then `.view(-1, block_size)`. A block of zeros has absmax 0, so clamp the scale before dividing (`scales.clamp_min(t.finfo(t.float32).tiny)`); its values normalize to 0, which is in the table.
+Pad *after* flattening: `F.pad(flat, (0, n_padded - n))`, then `.view(-1, block_size)`. A block of zeros has absmax 0,
+so clamp the scale before dividing (`scales.clamp_min(t.finfo(t.float32).tiny)`); its values normalize to 0, which is in
+the table.
 
 For the nearest code, broadcast: `normalized[..., None] - codebook` has shape `(n_blocks, block_size, 16)`; take `.abs().argmin(-1)`.
 </details>
@@ -374,7 +413,9 @@ For the nearest code, broadcast: `normalized[..., None] - codebook` has shape `(
 <details>
 <summary>Hint - my reconstruction is close to bitsandbytes' but not equal</summary>
 
-Check the codebook values (they must be the exact float32 numbers `bitsandbytes` uses), and that you multiply the looked-up code by the scale in float32 rather than, say, dividing by the reciprocal of the scale. The test also quantizes an all-zero tensor, which must come back exactly zero.
+Check the codebook values (they must be the exact float32 numbers `bitsandbytes` uses), and that you multiply the
+looked-up code by the scale in float32 rather than, say, dividing by the reciprocal of the scale. The test also
+quantizes an all-zero tensor, which must come back exactly zero.
 </details>
 '''
 
@@ -385,9 +426,12 @@ Check the codebook values (they must be the exact float32 numbers `bitsandbytes`
 r'''
 ## One outlier, 31 neighbours
 
-Every weight in a block is divided by the same absmax. If one weight in the block is much larger than the others, the normalized values of all the others are squeezed towards zero, where the 16 codes can tell only a few of them apart.
+Every weight in a block is divided by the same absmax. If one weight in the block is much larger than the others, the
+normalized values of all the others are squeezed towards zero, where the 16 codes can tell only a few of them apart.
 
-**Make a prediction first:** 256 small weights ($0.2 \cdot \mathcal{N}(0, 1)$), blocks of 32, and one weight set to an outlier of **6.0**. What happens to the reconstruction error of the outlier's 31 neighbours in its block? And to the weights in the other blocks? Roughly how large can the neighbours' error get?
+**Make a prediction first:** 256 small weights ($0.2 \cdot \mathcal{N}(0, 1)$), blocks of 32, and one weight set to an
+outlier of **6.0**. What happens to the reconstruction error of the outlier's 31 neighbours in its block? And to the
+weights in the other blocks? Roughly how large can the neighbours' error get?
 
 Then run the cell. It quantizes the weights twice, with the outlier and with the outlier set to zero, and plots each weight's absolute error.
 '''
@@ -452,19 +496,27 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">OUTLIER_PLAY_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">largest error in the outlier's block: 0.272 (outlier set to 0: 0.049)
+largest error in every other block:    0.077</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-With the outlier, the block's scale is 6.0 instead of about 0.5, so its 31 small neighbours are normalized into roughly $[-0.1, 0.1]$. Only three codes live there (−0.091, 0 and 0.080), so most neighbours are rounded to zero or to ±0.5 (that is, ±0.08 × 6): the right panel shows them collapsing onto three horizontal lines. Their error is now bounded by half the gap between those codes times 6, about a quarter, where before it was a few hundredths. The other seven blocks don't notice the outlier at all: each block has its own scale.
+With the outlier, the block's scale is 6.0 instead of about 0.5, so its 31 small neighbours are normalized into roughly
+$[-0.1, 0.1]$. Only three codes live there (−0.091, 0 and 0.080), so most neighbours are rounded to zero or to ±0.5
+(that is, ±0.08 × 6): the right panel shows them collapsing onto three horizontal lines. Their error is now bounded by
+half the gap between those codes times 6, about a quarter, where before it was a few hundredths. The other seven blocks
+don't notice the outlier at all: each block has its own scale.
 
-That locality is the point of blockwise quantization. With one scale for the whole tensor, every one of the 256 weights would have been squeezed. Smaller blocks contain the damage further, at the price of more scales to store, which is what double quantization (next) makes cheaper.
+That locality is the point of blockwise quantization. With one scale for the whole tensor, every one of the 256 weights
+would have been squeezed. Smaller blocks contain the damage further, at the price of more scales to store, which is what
+double quantization (next) makes cheaper.
 </details>
 
-**Try it.** Change `PLAY_BLOCK_SIZE` to 8 or 128, or `PLAY_OUTLIER` to 2.0 or 12.0. Before each run, predict how many weights are damaged and by how much. (One block size is in the quiz, so don't try 64.)
+**Try it.** Change `PLAY_BLOCK_SIZE` to 8 or 128, or `PLAY_OUTLIER` to 2.0 or 12.0. Before each run, predict how many
+weights are damaged and by how much. (One block size is in the quiz, so don't try 64.)
 '''
 
 # ! CELL TYPE: markdown
@@ -474,16 +526,22 @@ That locality is the point of blockwise quantization. With one scale for the who
 r'''
 ## Double quantization, and what a real layer allocates
 
-Each block of 64 weights stores its absmax as a 32-bit float: 32 / 64 = 0.5 extra bits per weight, on top of the 4. QLoRA's **double quantization** quantizes those scales too:
+Each block of 64 weights stores its absmax as a 32-bit float: 32 / 64 = 0.5 extra bits per weight, on top of the 4.
+QLoRA's **double quantization** quantizes those scales too:
 
 1. subtract their mean (the scales are all positive, so centring them uses the codes better), and store that one **offset**;
 2. cut the centred scales into groups of 256 and quantize each group to 8 bits, keeping one fp32 absmax per group.
 
 The paper's amortized cost is then $4 + \frac{8}{64} + \frac{32}{64 \cdot 256} \approx 4.127$ bits per weight instead of 4.5.
 
-That formula assumes a very long tensor. A real layer also has a partly filled last block, the offset, and two lookup tables: the 16 NF4 values and the 256-entry table `bitsandbytes` uses for the 8-bit scale codes (its "dynamic map"). For TinyStories' 64 × 64 projections (4,096 weights: 64 blocks, one group of scales) these fixed costs are not small.
+That formula assumes a very long tensor. A real layer also has a partly filled last block, the offset, and two lookup
+tables: the 16 NF4 values and the 256-entry table `bitsandbytes` uses for the 8-bit scale codes (its "dynamic map"). For
+TinyStories' 64 × 64 projections (4,096 weights: 64 blocks, one group of scales) these fixed costs are not small.
 
-In this exercise you'll write a transparent version of the second quantization, two kinds of accounting, and an audit that checks a real `bitsandbytes.nn.Linear4bit` really is what it claims to be. Our toy second quantization uses evenly spaced signed int8 codes ($\text{round}(127 \cdot x / \text{absmax})$), so you can follow every bit; `bitsandbytes` uses its non-uniform dynamic map instead, which the audit checks.
+In this exercise you'll write a transparent version of the second quantization, two kinds of accounting, and an audit
+that checks a real `bitsandbytes.nn.Linear4bit` really is what it claims to be. Our toy second quantization uses evenly
+spaced signed int8 codes ($\text{round}(127 \cdot x / \text{absmax})$), so you can follow every bit; `bitsandbytes` uses
+its non-uniform dynamic map instead, which the audit checks.
 '''
 
 # ! CELL TYPE: markdown
@@ -502,13 +560,22 @@ r'''
 
 Implement:
 
-- `expected_dynamic_codebook()`: the 256-value signed dynamic map (`bitsandbytes.functional.create_dynamic_map(signed=True)`), so the audit has something independent to compare against;
+- `expected_dynamic_codebook()`: the 256-value signed dynamic map
+  (`bitsandbytes.functional.create_dynamic_map(signed=True)`), so the audit has something independent to compare
+  against;
 - `double_quantize_scales(scales, block_size)` and `dequantize_scales(quantized)`: the toy version described above;
-- `nf4_storage_accounting(numel, block_size, double_quant_block_size)`: the paper's amortized bits per weight (single and double), and a tail-aware byte count: `ceil(numel / 2)` packed bytes, plus 4 bytes per block (single) or 1 byte per block + 4 bytes per group + a 4-byte offset (double);
-- `linear4bit_storage_accounting(layer)`: the bytes a materialized `Linear4bit` actually holds: the packed weight, the bias, and every tensor in its `quant_state` (use `utils.quant_state_tensors` and `utils.unique_storage_bytes`);
-- `audit_linear4bit(layer, expected_compute_dtype, expected_storage_dtype)`: raise `RuntimeError` unless the layer is a materialized, nested NF4 layer whose codebooks equal yours exactly, whose state tensors and dequantized weight are all finite, and whose packed weight holds exactly two values per byte.
+- `nf4_storage_accounting(numel, block_size, double_quant_block_size)`: the paper's amortized bits per weight (single
+  and double), and a tail-aware byte count: `ceil(numel / 2)` packed bytes, plus 4 bytes per block (single) or 1 byte
+  per block + 4 bytes per group + a 4-byte offset (double);
+- `linear4bit_storage_accounting(layer)`: the bytes a materialized `Linear4bit` actually holds: the packed weight, the
+  bias, and every tensor in its `quant_state` (use `utils.quant_state_tensors` and `utils.unique_storage_bytes`);
+- `audit_linear4bit(layer, expected_compute_dtype, expected_storage_dtype)`: raise `RuntimeError` unless the layer is a
+  materialized, nested NF4 layer whose codebooks equal yours exactly, whose state tensors and dequantized weight are all
+  finite, and whose packed weight holds exactly two values per byte.
 
-The `quant_state` of a nested layer has fields `absmax` (the 8-bit scale codes), `code` (the NF4 table), `offset`, `blocksize` and `state2` (a second state, with its own `absmax`, `code` and `blocksize`, describing how the scales were quantized).
+The `quant_state` of a nested layer has fields `absmax` (the 8-bit scale codes), `code` (the NF4 table), `offset`,
+`blocksize` and `state2` (a second state, with its own `absmax`, `code` and `blocksize`, describing how the scales were
+quantized).
 '''
 
 # ! CELL TYPE: code
@@ -708,7 +775,11 @@ The paper's numbers are the same without the ceilings and the offset, divided by
 <details>
 <summary>Hint - what the audit should check, in order</summary>
 
-Type (`bnb.nn.Linear4bit` with a `bnb.nn.Params4bit` weight), materialized (`weight.bnb_quantized` and a `quant_state`), NF4 on both the weight and the state, storage and compute dtypes, `state.nested` with a `state2`, every tensor finite (use `utils.quant_state_tensors(state)`), block sizes 64 and 256, `t.equal` on both codebooks, a finite `bnb_functional.dequantize_4bit(weight.data, state)`, and `packed bytes == ceil(numel / 2)`. Comparing the codebooks' *lengths* is not enough: a table with one value nudged has the right length.
+Type (`bnb.nn.Linear4bit` with a `bnb.nn.Params4bit` weight), materialized (`weight.bnb_quantized` and a `quant_state`),
+NF4 on both the weight and the state, storage and compute dtypes, `state.nested` with a `state2`, every tensor finite
+(use `utils.quant_state_tensors(state)`), block sizes 64 and 256, `t.equal` on both codebooks, a finite
+`bnb_functional.dequantize_4bit(weight.data, state)`, and `packed bytes == ceil(numel / 2)`. Comparing the codebooks'
+*lengths* is not enough: a table with one value nudged has the right length.
 </details>
 '''
 
@@ -717,9 +788,13 @@ Type (`bnb.nn.Linear4bit` with a `bnb.nn.Params4bit` weight), materialized (`wei
 # ! TAGS: []
 
 r'''
-Now look at a real layer. The cell below quantizes a 64 × 64 `nn.Linear` (the shape of TinyStories' attention projections) through `bitsandbytes`, prints what it allocated, and then nudges one codebook value to check that your audit refuses it.
+Now look at a real layer. The cell below quantizes a 64 × 64 `nn.Linear` (the shape of TinyStories' attention
+projections) through `bitsandbytes`, prints what it allocated, and then nudges one codebook value to check that your
+audit refuses it.
 
-**Make a prediction first:** order these three for this layer: the paper's 4.127 bits per weight, your tail-aware double-quantization layout, and the bytes actually allocated (including both lookup tables). Roughly how many bits per weight does the real layer spend?
+**Make a prediction first:** order these three for this layer: the paper's 4.127 bits per weight, your tail-aware
+double-quantization layout, and the bytes actually allocated (including both lookup tables). Roughly how many bits per
+weight does the real layer spend?
 '''
 
 # ! CELL TYPE: code
@@ -763,19 +838,37 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">STORAGE_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                           shape          dtype bytes
+quant_state.absmax          [64]    torch.uint8    64
+quant_state.code            [16]  torch.float32    64
+quant_state.offset            []  torch.float32     4
+quant_state.state2.absmax    [1]  torch.float32     4
+quant_state.state2.code    [256]  torch.float32  1024
+
+paper, amortized:          4.127 bits per weight
+tail-aware layout:         4.141 bits per weight (2120 bytes)
+actually allocated:        6.266 bits per weight (3208 bytes)
+dense bf16, for reference: 16.000 bits per weight (8192 bytes)
+
+Corrupt codebook rejected: NF4 QuantState codebook values do not match canonical NF4</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-For a 4,096-weight layer the two lookup tables (16 fp32 values and 256 fp32 values, together 1,088 bytes) cost more than all 64 block scales. On a 7B model those tables are shared costs spread over billions of weights, and the paper's 4.127 is accurate; on TinyStories they are not. Keep the formula and the measurement separate: the formula tells you what a format costs in the limit, the measurement what *this* layer costs.
+For a 4,096-weight layer the two lookup tables (16 fp32 values and 256 fp32 values, together 1,088 bytes) cost 17 times
+as much as all 64 block scales (64 bytes), and raise the cost from the paper's 4.127 to 6.266 bits per weight. On a 7B
+model those tables are shared costs spread over billions of weights, and the paper's 4.127
+is accurate; on TinyStories they are not. Keep the formula and the measurement separate: the formula tells you what a
+format costs in the limit, the measurement what *this* layer costs.
 </details>
 
 ## Summary of 1️⃣
 
-NF4 is a 16-entry lookup table scaled per block. Blocks localize the damage an outlier does, at the cost of one scale per block; double quantization makes those scales cheap. What a real layer allocates also includes a partial last block, an offset and two lookup tables, which only become negligible on large tensors.
+NF4 is a 16-entry lookup table scaled per block. Blocks localize the damage an outlier does, at the cost of one scale
+per block; double quantization makes those scales cheap. What a real layer allocates also includes a partial last block,
+an offset and two lookup tables, which only become negligible on large tensors.
 '''
 
 # ! CELL TYPE: markdown
@@ -799,17 +892,24 @@ $$
 y = \text{dequant}(W_{\text{NF4}})\, x + \frac{\alpha}{r} B A x,
 $$
 
-with the NF4 weight frozen and only $A \in \mathbb{R}^{r \times \text{in}}$ and $B \in \mathbb{R}^{\text{out} \times r}$ trained, in fp32. The gradient with respect to $x$ (needed by every layer *before* this one) passes through the dequantized weight; nothing ever needs the gradient of the 4-bit weight itself.
+with the NF4 weight frozen and only $A \in \mathbb{R}^{r \times \text{in}}$ and $B \in \mathbb{R}^{\text{out} \times r}$
+trained, in fp32. The gradient with respect to $x$ (needed by every layer *before* this one) passes through the
+dequantized weight; nothing ever needs the gradient of the 4-bit weight itself.
 
-It helps to see this first in a toy version where you can follow every number. Rounding has zero gradient almost everywhere, so if we *did* want a gradient through a quantizer we'd use the **straight-through estimator** (STE): use the quantized value in the forward pass, and pretend the quantizer was the identity in the backward pass:
+It helps to see this first in a toy version where you can follow every number. Rounding has zero gradient almost
+everywhere, so if we *did* want a gradient through a quantizer we'd use the **straight-through estimator** (STE): use
+the quantized value in the forward pass, and pretend the quantizer was the identity in the backward pass:
 
 ```python
 quantized_or_identity = values + (quantized(values) - values).detach()
 ```
 
-The forward value is `quantized(values)`; the backward pass sees only `values`, so the gradient is 1. QLoRA doesn't train the base, so it doesn't need the STE for the base's own gradient; but the toy makes the point that a quantized forward pass and a well-defined gradient can coexist.
+The forward value is `quantized(values)`; the backward pass sees only `values`, so the gradient is 1. QLoRA doesn't
+train the base, so it doesn't need the STE for the base's own gradient; but the toy makes the point that a quantized
+forward pass and a well-defined gradient can coexist.
 
-Then you'll wrap a real `bitsandbytes` layer. `QLoRALinear` must refuse anything that isn't a materialized nested-NF4 `Linear4bit` (use your audit), start out as an exact copy of its base (B starts at zero), and keep the base frozen.
+Then you'll wrap a real `bitsandbytes` layer. `QLoRALinear` must refuse anything that isn't a materialized nested-NF4
+`Linear4bit` (use your audit), start out as an exact copy of its base (B starts at zero), and keep the base frozen.
 '''
 
 # ! CELL TYPE: markdown
@@ -829,11 +929,16 @@ r'''
 Implement:
 
 - `ste_nf4(values, block_size)`: the NF4-quantized forward with an identity backward;
-- `toy_qlora_forward(inputs, base_weight, lora_a, lora_b, alpha, block_size)`: $x\, \text{ste\_nf4}(W)^\top + \frac{\alpha}{r}\, x A^\top B^\top$, with $r$ the number of rows of $A$;
-- `QLoRALinear(base, rank, alpha)`: fp32 factors `lora_a` (Kaiming-uniform init with `a=math.sqrt(5)`, as in `nn.Linear`) and `lora_b` (zeros) on the base's device, a `delta_weight()` returning $\frac{\alpha}{r} B A$, and a forward that adds the adapter (computed in fp32, cast to the base's output dtype) to the base's output;
+- `toy_qlora_forward(inputs, base_weight, lora_a, lora_b, alpha, block_size)`: $x\, \text{ste\_nf4}(W)^\top +
+  \frac{\alpha}{r}\, x A^\top B^\top$, with $r$ the number of rows of $A$;
+- `QLoRALinear(base, rank, alpha)`: fp32 factors `lora_a` (Kaiming-uniform init with `a=math.sqrt(5)`, as in
+  `nn.Linear`) and `lora_b` (zeros) on the base's device, a `delta_weight()` returning $\frac{\alpha}{r} B A$, and a
+  forward that adds the adapter (computed in fp32, cast to the base's output dtype) to the base's output;
 - `dequantize_bnb_weight(layer)`: the dense weight a `Linear4bit` represents (`bnb_functional.dequantize_4bit`);
-- `freeze_except_adapters(model)`: freeze every parameter, then unfreeze `lora_a` and `lora_b` of every module that has them; return the number of trainable values;
-- `inject_qlora(model, target_modules, rank, alpha)`: replace each named layer by a `QLoRALinear` around it (`utils.get_parent_and_leaf` finds the parent module), then freeze everything else.
+- `freeze_except_adapters(model)`: freeze every parameter, then unfreeze `lora_a` and `lora_b` of every module that has
+  them; return the number of trainable values;
+- `inject_qlora(model, target_modules, rank, alpha)`: replace each named layer by a `QLoRALinear` around it
+  (`utils.get_parent_and_leaf` finds the parent module), then freeze everything else.
 '''
 
 # ! CELL TYPE: code
@@ -981,13 +1086,17 @@ r'''
 <details>
 <summary>Hint - the wrapper's forward and dtypes</summary>
 
-The base's output is in its compute dtype (bf16 in the real model, fp32 in the CPU tests). Compute the adapter path in fp32 from `inputs.float()`, then cast it with `.to(base_output.dtype)` just before the addition. Because `lora_b` starts at zero, the wrapper's output is then *exactly* the base's output, which the test checks with `t.equal`.
+The base's output is in its compute dtype (bf16 in the real model, fp32 in the CPU tests). Compute the adapter path in
+fp32 from `inputs.float()`, then cast it with `.to(base_output.dtype)` just before the addition. Because `lora_b` starts
+at zero, the wrapper's output is then *exactly* the base's output, which the test checks with `t.equal`.
 </details>
 
 <details>
 <summary>Hint - the test says the base received a gradient</summary>
 
-`self.base.requires_grad_(False)` (or a loop over `self.base.parameters()`) in `__init__`, and in `freeze_except_adapters` freeze *everything* first, then unfreeze only `lora_a` and `lora_b`. `utils.adapter_modules(model)` lists the modules that have both.
+`self.base.requires_grad_(False)` (or a loop over `self.base.parameters()`) in `__init__`, and in
+`freeze_except_adapters` freeze *everything* first, then unfreeze only `lora_a` and `lora_b`.
+`utils.adapter_modules(model)` lists the modules that have both.
 </details>
 '''
 
@@ -998,7 +1107,10 @@ The base's output is in its compute dtype (bf16 in the real model, fp32 in the C
 r'''
 ## A task with no shortcut but the marker
 
-The rule is: marker `dax` → ` red`, marker `wug` → ` blue`. The prompts also contain a name and come from a template, and a model will happily learn "Alice means red" or "this template means blue" if the data lets it. So we build the data as a **complete cross**: every subject appears with every template and *both* labels, each combination exactly once. Then the subject and the template carry no information about the label, and only the marker does.
+The rule is: marker `dax` → ` red`, marker `wug` → ` blue`. The prompts also contain a name and come from a template,
+and a model will happily learn "Alice means red" or "this template means blue" if the data lets it. So we build the data
+as a **complete cross**: every subject appears with every template and *both* labels, each combination exactly once.
+Then the subject and the template carry no information about the label, and only the marker does.
 
 | split | subjects | templates | examples |
 |---|---|---|---|
@@ -1035,7 +1147,8 @@ The templates are given. Implement:
 - `make_codebook_examples()` and `make_unseen_subject_examples()`: the three splits above;
 - `make_marker_control_examples(examples)`: `{"marker_swap": [...], "marker_removed": [...]}`, paired one to one with `examples`;
 - `counterbalance_audit(examples)`: whether the examples form a complete cross, and the per-subject and per-template label counts;
-- `name_only_baseline(train, evaluation)`: the accuracy of predicting each subject's majority training label (unseen subjects get the global majority; break ties towards label 0);
+- `name_only_baseline(train, evaluation)`: the accuracy of predicting each subject's majority training label (unseen
+  subjects get the global majority; break ties towards label 0);
 - `randomize_training_labels(examples, seed)`: the same prompts with a permutation of their labels (and not the identity).
 '''
 
@@ -1195,10 +1308,13 @@ r'''
 <details>
 <summary>Hint - building the counterfactuals</summary>
 
-`example.prompt.replace(example.marker, MARKERS[1 - example.label], 1)` swaps the marker (replace only the first occurrence). Keep the subject and template id, so each control example can be paired with its source by position.
+`example.prompt.replace(example.marker, MARKERS[1 - example.label], 1)` swaps the marker (replace only the first
+occurrence). Keep the subject and template id, so each control example can be paired with its source by position.
 </details>
 
-**Try it.** The cell below prints one template-transfer prompt with its two counterfactuals. Before you run it, say what each target should be, and whether the marker-removed prompt alone could tell the two targets apart. Change `INSPECT_INDEX` to look at others.
+**Try it.** The cell below prints one template-transfer prompt with its two counterfactuals. Before you run it, say what
+each target should be, and whether the marker-removed prompt alone could tell the two targets apart. Change
+`INSPECT_INDEX` to look at others.
 '''
 
 # ! CELL TYPE: code
@@ -1229,11 +1345,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">INSPECT_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">canonical       "Using the same codebook, decode Alice's marker dax as"                     -> ' red'
+marker swapped  "Using the same codebook, decode Alice's marker wug as"                     -> ' blue'
+marker removed  "Using the same codebook, decode Alice's marker [marker removed] as"        -> ' red'
+
+sizes: train 60, template transfer 40, unseen subjects 40
+name-only accuracy: template transfer 0.500, unseen subjects 0.500</pre>
 
 </details>
 
-The marker-removed prompt for index 0 is identical to the one for index 1 (the same subject and template with the other label), so whatever the model answers, it gets exactly one of the pair right.
+The marker-removed prompt for index 0 is identical to the one for index 1 (the same subject and template with the other
+label), so whatever the model answers, it gets exactly one of the pair right.
 '''
 
 # ! CELL TYPE: markdown
@@ -1243,11 +1365,14 @@ The marker-removed prompt for index 0 is identical to the one for index 1 (the s
 r'''
 ## One training loop for every method
 
-All three methods (and both trained controls) go through the same loop, so the only thing that differs between them is which parameters are trainable and at what precision the base is stored. Each step:
+All three methods (and both trained controls) go through the same loop, so the only thing that differs between them is
+which parameters are trainable and at what precision the base is stored. Each step:
 
 1. samples a batch of `batch_size` training examples, with replacement, from a `t.Generator` seeded with `seed`;
-2. computes the **task loss**: cross-entropy over just two logits, ` red` and ` blue`, at the last position. This is a *two-label conditional* NLL: it says nothing about how much probability goes to the other 50,255 tokens;
-3. computes the **replay loss**: full-vocabulary next-token cross-entropy on four fixed TinyStories prompts (`utils.REPLAY_PAIRS`), so no method can wreck the language model to learn the rule;
+2. computes the **task loss**: cross-entropy over just two logits, ` red` and ` blue`, at the last position. This is a
+   *two-label conditional* NLL: it says nothing about how much probability goes to the other 50,255 tokens;
+3. computes the **replay loss**: full-vocabulary next-token cross-entropy on four fixed TinyStories prompts
+   (`utils.REPLAY_PAIRS`), so no method can wreck the language model to learn the rule;
 4. takes one AdamW step on `task + replay_weight * replay`, after clipping the gradient norm of the trainable parameters to 1.
 
 It returns a `TrainTrace` with the losses and the bytes of trainable parameters and optimizer state.
@@ -1267,7 +1392,10 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Use `utils.tokenize_prompts(tokenizer, prompts, device=...)`, `utils.two_label_logits(model, batch, label_ids)`, `utils.label_token_ids`, `utils.replay_batch` and `utils.last_logits`. Build `t.optim.AdamW` over only the parameters with `requires_grad` (and `weight_decay=0.0`), and measure the optimizer's state with `utils.optimizer_state_bytes` and `utils.optimizer_state_dtypes` after training.
+Use `utils.tokenize_prompts(tokenizer, prompts, device=...)`, `utils.two_label_logits(model, batch, label_ids)`,
+`utils.label_token_ids`, `utils.replay_batch` and `utils.last_logits`. Build `t.optim.AdamW` over only the parameters
+with `requires_grad` (and `weight_decay=0.0`), and measure the optimizer's state with `utils.optimizer_state_bytes` and
+`utils.optimizer_state_dtypes` after training.
 
 The test runs two steps on a tiny model and compares the result with two Adam steps worked out by hand.
 '''
@@ -1343,12 +1471,17 @@ r'''
 <details>
 <summary>Hint - the test's numbers are slightly off</summary>
 
-Check the order: zero the gradients, backward, clip the *trainable* parameters' gradient norm to 1, then step. Both losses are computed in fp32 (`.float()` on the logits). The replay loss uses all logits at the last position, not just the two label logits. And the batch must be drawn with `t.randint(len(examples), (batch_size,), generator=generator)`, from a CPU generator seeded once before the loop.
+Check the order: zero the gradients, backward, clip the *trainable* parameters' gradient norm to 1, then step. Both
+losses are computed in fp32 (`.float()` on the logits). The replay loss uses all logits at the last position, not just
+the two label logits. And the batch must be drawn with `t.randint(len(examples), (batch_size,), generator=generator)`,
+from a CPU generator seeded once before the loop.
 </details>
 
 ## Summary of 2️⃣
 
-A QLoRA layer is a frozen 4-bit base plus an fp32 low-rank path, and only the low-rank path gets gradients. The task is a complete cross, so the subject and template carry no label information, and three counterfactual controls plus random labels each rule out a shortcut.
+A QLoRA layer is a frozen 4-bit base plus an fp32 low-rank path, and only the low-rank path gets gradients. The task is
+a complete cross, so the subject and template carry no label information, and three counterfactual controls plus random
+labels each rule out a shortcut.
 '''
 
 # ! CELL TYPE: markdown
@@ -1366,9 +1499,13 @@ r'''
 r'''
 ## Loading the model in 4 bits, strictly
 
-`transformers` loads a model in 4 bits when you pass a `BitsAndBytesConfig`. A configuration flag is a request, though, not a guarantee: a layer the loader skips stays dense, and nothing complains. So our loader audits every projection it intended to quantize, with the audit you wrote, before returning the model.
+`transformers` loads a model in 4 bits when you pass a `BitsAndBytesConfig`. A configuration flag is a request, though,
+not a guarantee: a layer the loader skips stays dense, and nothing complains. So our loader audits every projection it
+intended to quantize, with the audit you wrote, before returning the model.
 
-TinyStories-1M is a GPT-Neo with 8 blocks and a 64-dimensional residual stream. Each block has four 64 × 64 attention projections and a 64 → 256 → 64 MLP: 48 linear layers, all of which we quantize. The token embedding (50,257 × 64, tied to the unembedding) is not a linear layer, so it stays bf16.
+TinyStories-1M is a GPT-Neo with 8 blocks and a 64-dimensional residual stream. Each block has four 64 × 64 attention
+projections and a 64 → 256 → 64 MLP: 48 linear layers, all of which we quantize. The token embedding (50,257 × 64, tied
+to the unembedding) is not a linear layer, so it stays bf16.
 '''
 
 # ! CELL TYPE: markdown
@@ -1388,8 +1525,12 @@ r'''
 Implement:
 
 - `intended_nf4_module_names(model)`: `transformer.h.{i}.{suffix}` for every block `i` and every suffix in `INTENDED_QUANTIZED_SUFFIXES`;
-- `audit_nf4_model(model, intended_modules, ...)`: raise unless every intended module is a `Linear4bit`, audit each one with `audit_linear4bit`, and report the counts (including any `Linear4bit` you didn't intend);
-- `load_nf4_model(device)`: load `MODEL_ID` at `MODEL_REVISION` with `BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=t.bfloat16, bnb_4bit_quant_storage=t.uint8)`, `device_map={"": device.index or 0}` and `dtype=t.bfloat16`, then audit it. Raise `RuntimeError` on a non-CUDA device.
+- `audit_nf4_model(model, intended_modules, ...)`: raise unless every intended module is a `Linear4bit`, audit each one
+  with `audit_linear4bit`, and report the counts (including any `Linear4bit` you didn't intend);
+- `load_nf4_model(device)`: load `MODEL_ID` at `MODEL_REVISION` with `BitsAndBytesConfig(load_in_4bit=True,
+  bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=t.bfloat16,
+  bnb_4bit_quant_storage=t.uint8)`, `device_map={"": device.index or 0}` and `dtype=t.bfloat16`, then audit it. Raise
+  `RuntimeError` on a non-CUDA device.
 '''
 
 # ! CELL TYPE: code
@@ -1491,9 +1632,11 @@ The number we care about is the **resident training state**: every byte that has
 - **gradients**: one per trainable parameter, after the last step;
 - **optimizer state**: AdamW keeps two moments per trainable parameter (and a step counter).
 
-Two tensors can share one piece of memory (a tied embedding and unembedding, or the same codebook reused across layers), so count the *storages*, not the tensors: `utils.unique_storage_bytes` does that.
+Two tensors can share one piece of memory (a tied embedding and unembedding, or the same codebook reused across layers),
+so count the *storages*, not the tensors: `utils.unique_storage_bytes` does that.
 
-Activations are not in this list: they live only during a step and depend on the batch, so they show up in the *peak* allocation instead, which we report separately.
+Activations are not in this list: they live only during a step and depend on the batch, so they show up in the *peak*
+allocation instead, which we report separately.
 '''
 
 # ! CELL TYPE: markdown
@@ -1510,7 +1653,10 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Return a dict with the keys `"parameters"`, `"quant_state"`, `"buffers"`, `"gradients"`, `"optimizer_state"` and `"total"`, each in bytes. The optimizer has been discarded by the time you call this, so its bytes are passed in (from `TrainTrace.optimizer_state_bytes`). Each part counts unique storages only, and a storage counted in one part is not counted again in a later one.
+Return a dict with the keys `"parameters"`, `"quant_state"`, `"buffers"`, `"gradients"`, `"optimizer_state"` and
+`"total"`, each in bytes. The optimizer has been discarded by the time you call this, so its bytes are passed in (from
+`TrainTrace.optimizer_state_bytes`). Each part counts unique storages only, and a storage counted in one part is not
+counted again in a later one.
 '''
 
 # ! CELL TYPE: code
@@ -1565,7 +1711,9 @@ r'''
 <details>
 <summary>Hint - shared storages</summary>
 
-Keep one `seen` set of `(device, tensor.untyped_storage().data_ptr())` keys across all five parts, and for each part sum `untyped_storage().nbytes()` over the storages not yet seen. The test ties two parameters to one storage and expects it counted once.
+Keep one `seen` set of `(device, tensor.untyped_storage().data_ptr())` keys across all five parts, and for each part sum
+`untyped_storage().nbytes()` over the storages not yet seen. The test ties two parameters to one storage and expects it
+counted once.
 </details>
 '''
 
@@ -1576,9 +1724,18 @@ Keep one `seen` set of `(device, tensor.untyped_storage().data_ptr())` keys acro
 r'''
 ## Update spectra
 
-To see *how* each method changed the model, we look at the update to each target matrix: $\Delta W = \frac{\alpha}{r} B A$ for an adapter, and $W_{\text{after}} - W_{\text{before}}$ for full fine-tuning. Its singular values say how many directions the update uses. A rank-8 adapter can't have more than 8 nonzero singular values, but low rank is a *constraint*, not evidence of learning: a random adapter of the same norm is just as low-rank. That's why the same-norm random adapter sits on the same axes.
+To see *how* each method changed the model, we look at the update to each target matrix: $\Delta W = \frac{\alpha}{r} B
+A$ for an adapter, and $W_{\text{after}} - W_{\text{before}}$ for full fine-tuning. Its singular values say how many
+directions the update uses. A rank-8 adapter can't have more than 8 nonzero singular values, but low rank is a
+*constraint*, not evidence of learning: a random adapter of the same norm is just as low-rank. That's why the same-norm
+random adapter sits on the same axes.
 
-We summarize a spectrum $\sigma_1 \ge \sigma_2 \ge \dots$ by its **effective rank**, $\exp\big(-\sum_i p_i \log p_i\big)$ with $p_i = \sigma_i / \sum_j \sigma_j$ (1 when one direction carries everything, $n$ when $n$ directions share it equally), its **stable rank** $\|\Delta W\|_F^2 / \sigma_1^2$, and its numerical rank (singular values above $\max(m, n)\, \epsilon\, \sigma_1$). [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb) Part 2 builds these if you want to go deeper.
+We summarize a spectrum $\sigma_1 \ge \sigma_2 \ge \dots$ by its **effective rank**, $\exp\big(-\sum_i p_i \log
+p_i\big)$ with $p_i = \sigma_i / \sum_j \sigma_j$ (1 when one direction carries everything, $n$ when $n$ directions
+share it equally), its **stable rank** $\|\Delta W\|_F^2 / \sigma_1^2$, and its numerical rank (singular values above
+$\max(m, n)\, \epsilon\, \sigma_1$). [0.7 Foundations
+Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb)
+Part 2 builds these if you want to go deeper.
 '''
 
 # ! CELL TYPE: markdown
@@ -1638,7 +1795,9 @@ if MAIN:
 r'''
 ## How much does one outlier cost a real-sized block?
 
-Before training, one more look at block size, now with many blocks. `quantization_stress_test` quantizes 512 small weights, clean and with one weight set to 12.0, at block sizes 8, 32, 64 and 128, and records the MSE of the 511 non-outlier weights. This is the quantity the outlier play in 1️⃣ showed for one block, averaged over a whole tensor.
+Before training, one more look at block size, now with many blocks. `quantization_stress_test` quantizes 512 small
+weights, clean and with one weight set to 12.0, at block sizes 8, 32, 64 and 128, and records the MSE of the 511
+non-outlier weights. This is the quantity the outlier play in 1️⃣ showed for one block, averaged over a whole tensor.
 '''
 
 # ! CELL TYPE: markdown
@@ -1655,7 +1814,8 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return `{"clean": {...}, "outlier": {...}}`, each keyed by block size as a string, holding `quantization_error(...)` plus `"non_outlier_mse"`. Use `0.2 * t.randn(512, generator=t.Generator().manual_seed(seed))` for the clean weights.
+Return `{"clean": {...}, "outlier": {...}}`, each keyed by block size as a string, holding `quantization_error(...)`
+plus `"non_outlier_mse"`. Use `0.2 * t.randn(512, generator=t.Generator().manual_seed(seed))` for the clean weights.
 '''
 
 # ! CELL TYPE: code
@@ -1707,11 +1867,19 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">STRESS_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">               clean   outlier
+block size
+8           2.26e-04  8.00e-04
+32          2.89e-04  2.71e-03
+64          3.50e-04  4.92e-03
+128         4.20e-04  1.02e-02</pre>
 
 </details>
 
-Without the outlier, block size barely matters. With it, the damage grows with the block, because the outlier's block holds more neighbours: the non-outlier MSE at block size 128 is many times that at 8. QLoRA's 64 is a compromise between this and the cost of storing a scale per block.
+Without the outlier, block size matters a little (the MSE less than doubles from 8 to 128: a bigger block is more
+likely to contain one unusually large weight). With the outlier, the damage grows with the block, because the
+outlier's block holds more neighbours: the non-outlier MSE at block size 128 is 13 times that at 8. QLoRA's 64 is a compromise between
+this and the cost of storing a scale per block.
 '''
 
 # ! CELL TYPE: markdown
@@ -1727,9 +1895,11 @@ Here is the whole comparison. Read `run_arm`: it is short, and every arm goes th
 - **BF16 LoRA r=8**: the same, but the base is the ordinary bf16 model (`utils.DenseLoRALinear`, which is your `QLoRALinear` around an `nn.Linear`).
 - **full BF16**: every parameter of the bf16 model trainable, learning rate 5e-5.
 - **random labels**: QLoRA r=8 trained on shuffled labels.
-- **same-norm random**: QLoRA r=8 adapters filled with random factors and scaled so the update has the same Frobenius norm as the trained QLoRA update of the same seed. Not trained.
+- **same-norm random**: QLoRA r=8 adapters filled with random factors and scaled so the update has the same Frobenius
+  norm as the trained QLoRA update of the same seed. Not trained.
 
-Every trained arm does 32 updates of batch 12 with replay weight 0.1, for seeds 0, 1 and 2. The learning rates are the ones the earlier version of this lesson used; they are not tuned here (15.2 shows how much that choice can matter).
+Every trained arm does 32 updates of batch 12 with replay weight 0.1, for seeds 0, 1 and 2. The learning rates are the
+ones the earlier version of this lesson used; they are not tuned here (15.2 shows how much that choice can matter).
 '''
 
 # ! CELL TYPE: code
@@ -1815,7 +1985,8 @@ r'''
 
 1. Template-transfer accuracy for each of the five arms. Will QLoRA be worse than BF16 LoRA?
 2. Marker-removed accuracy for the trained arms. Can it be above 0.5?
-3. Resident training state in MiB for QLoRA, BF16 LoRA and full BF16. TinyStories-1M has 3.7M parameters, 3.2M of them in the token embedding. (And your answer to the eight-times question at the top of the page.)
+3. Resident training state in MiB for QLoRA, BF16 LoRA and full BF16. TinyStories-1M has 3.7M parameters, 3.2M of them
+   in the token embedding. (And your answer to the eight-times question at the top of the page.)
 4. Which arm's update has the largest effective rank?
 
 The cell takes about a minute on a GPU.
@@ -1875,14 +2046,44 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">SIGNATURE_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">4-bit base: 48 of 48 intended layers are audited nested NF4; untrained template-transfer accuracy 0.375
+
+Mean of 3 seeds (resident state: seed 0; it is identical across seeds):
+                  new templates  unseen subjects  marker swapped  marker removed  flip rate  replay NLL  resident MiB  peak MiB
+QLoRA r=8                 1.000            1.000           1.000             0.5      1.000       0.024        38.670   136.857
+BF16 LoRA r=8             1.000            1.000           1.000             0.5      1.000       0.056        39.176   137.279
+full BF16                 1.000            1.000           1.000             0.5      1.000       0.001        60.580   144.427
+random labels             0.492            0.567           0.492             0.5      0.017       0.079        38.670   136.857
+same-norm random          0.608            0.500           0.608             0.5      0.217      10.659        38.646   136.850
+
+name-only baseline: 0.500 on new templates, 0.500 on unseen subjects</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret these plots?</summary>
 
-SIGNATURE_INTERPRETATION
+**Behaviour (left).** All three trained methods get all 40 new-template prompts and all 40 unseen-subject prompts
+right in every seed, and every one of their answers flips when the marker is swapped (flip rate 1.000): they read the
+marker. The 4-bit base cost nothing on this task. The controls say what that is worth:
+
+- **marker removed** is exactly 0.5 for every arm, as the design forces: each marker-removed prompt appears once with
+  each label.
+- **random labels** (0.492 and 0.567, flip rate 0.017) trained just as long and learned nothing that reads the marker.
+- **same-norm random** (0.608 on new templates, flip rate 0.217) shows that a push of the same size in a random
+  direction changes some answers, but not by reading the marker, and it wrecks the language model: replay NLL 10.659,
+  against 0.024 for the trained QLoRA adapter. The trained update is special because of its direction, not its size.
+- the **untrained 4-bit model** gets 0.375: before training it simply prefers one colour.
+
+**Memory (middle).** QLoRA's resident state is 38.67 MiB, BF16 LoRA's 39.18, full fine-tuning's 60.58. So the 4-bit
+base saves 0.51 MiB (1.3%) against BF16 LoRA, and QLoRA is 1.57 times smaller than full fine-tuning, not eight. The big
+red block is the same in all three; the next cell says what it is. The peak allocation (137 to 144 MiB) also counts
+activations and temporary tensors, which exist only during a step.
+
+**Spectra (right).** Every adapter update has exactly 8 nonzero singular values (the drop after index 8 is to
+numerical noise). The trained adapters' spectra fall from about 10 to about 0.1 across those 8; the same-norm random
+adapter spreads its norm evenly. Full fine-tuning's update to these two matrices is about a thousand times smaller and
+spread over many directions: with every parameter free, full fine-tuning barely needed to change these two.
 </details>
 '''
 
@@ -1913,7 +2114,7 @@ embedding = inspect_model.get_input_embeddings().weight
 print(f"\nToken embedding: shape {tuple(embedding.shape)}, {embedding.dtype}, {embedding.untyped_storage().nbytes() / 2**20:.2f} MiB "
       f"(tied to the unembedding: {embedding.data_ptr() == inspect_model.get_output_embeddings().weight.data_ptr()})")
 del inspect_model
-gc.collect()
+_ = gc.collect()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1923,15 +2124,42 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">STATE_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">MiB, seed 0:
+               parameters  quant_state  buffers  gradients  optimizer_state   total
+QLoRA r=8           6.590        0.056     32.0      0.008            0.016  38.670
+BF16 LoRA r=8       7.153        0.000     32.0      0.008            0.016  39.176
+full BF16           7.145        0.000     32.0      7.145           14.290  60.580
+
+Buffers of the 4-bit model:
+  transformer.h.0.attn.attention.bias: shape (1, 1, 2048, 2048), torch.bool, 4 MiB
+  transformer.h.1.attn.attention.bias: shape (1, 1, 2048, 2048), torch.bool, 4 MiB
+  ... 8 buffers in total
+
+Token embedding: shape (50257, 64), torch.bfloat16, 6.13 MiB (tied to the unembedding: True)</pre>
 
 </details>
 
-STATE_INTERPRETATION
+Three things decide these numbers, and only one of them is the 4-bit base.
+
+- **The quantized layers are a small part of this model.** The 48 linear layers hold 393,216 weights: 0.75 MiB in
+  bf16, 0.19 MiB in NF4. That 0.56 MiB is the whole saving (7.15 against 6.59 MiB of parameters), and the 4-bit scales
+  and codebooks give 0.056 MiB of it back. Most of the 3.7M parameters are the 6.13 MiB token embedding, which QLoRA
+  never quantizes.
+- **Buffers are 83% of QLoRA's resident state.** GPT-Neo registers a 2048 × 2048 boolean causal mask in each of its 8
+  blocks: 32 MiB of tensors that are not parameters, 4.5 times the size of all the model's bf16 weights.
+- **Adapters are what make LoRA cheap.** Full fine-tuning adds 7.15 MiB of gradients and 14.29 MiB of AdamW state (two
+  moments per parameter, in bf16 like the parameters). The adapters' gradients and optimizer state are 0.024 MiB
+  together.
+
+On a 7B model the picture flips: the quantized linear layers are almost all of the weights, and storing them in 4 bits
+instead of 16 is what lets the model fit at all. This lesson's model is too small to show that.
 
 ## Summary of 3️⃣
 
-SUMMARY_3
+On the codebook task, QLoRA learns the rule exactly as well as BF16 LoRA and full fine-tuning, and every control
+behaves as designed. Its memory saving here is 1.3% against BF16 LoRA, because the 4-bit base only shrinks the linear
+layers, and in TinyStories-1M those are a small part of the weights and a smaller part of the resident state, which is
+dominated by 32 MiB of attention-mask buffers. Measure the parts before predicting the total.
 '''
 
 # ! CELL TYPE: markdown
@@ -1949,13 +2177,19 @@ r'''
 r'''
 ## A failed check
 
-An earlier version of this lesson checked the 4-bit kernel like this: feed three random bf16 inputs to a quantized layer, compute the same product a second way (dequantize the weight to bf16 and call `F.linear`), and require the two outputs to agree within an absolute tolerance of 0.01. On layer 6's query projection the largest difference was **0.03125**, and the check failed.
+An earlier version of this lesson checked the 4-bit kernel like this: feed three random bf16 inputs to a quantized
+layer, compute the same product a second way (dequantize the weight to bf16 and call `F.linear`), and require the two
+outputs to agree within an absolute tolerance of 0.01. On layer 6's query projection the largest difference was
+**0.03125**, and the check failed.
 
-Is the fused kernel wrong? Both paths multiply the same bf16 inputs by the same bf16 weight. They differ only in *how* they add up the 64 products: in what order, and where the result is rounded to bf16. Two correct computations can round differently. To tell a rounding difference from a bug, we need to measure differences in the right units.
+Is the fused kernel wrong? If both paths multiply the same bf16 inputs by the same weights, they differ only in *how*
+they add up the 64 products: in what order, and where the result is rounded to bf16. Two correct computations can round
+differently. To tell a rounding difference from a bug, we need to measure differences in the right units.
 
 ## What a bf16 ULP is
 
-A bf16 number has 8 bits of significand (7 stored, one implicit): between $2^e$ and $2^{e+1}$ it can represent only $2^7 = 128$ evenly spaced values. The spacing between neighbours, the **ULP** (unit in the last place), is therefore
+A bf16 number has 8 bits of significand (7 stored, one implicit): between $2^e$ and $2^{e+1}$ it can represent only $2^7
+= 128$ evenly spaced values. The spacing between neighbours, the **ULP** (unit in the last place), is therefore
 
 $$
 \text{ulp}(x) = 2^{\lfloor \log_2 |x| \rfloor - 7}.
@@ -1968,12 +2202,16 @@ $$
 | $[4, 8)$ | $2^{-5} = 0.03125$ |
 | $[8, 16)$ | $2^{-4} = 0.0625$ |
 
-So **0.03125 is exactly one step** for an output between 4 and 8. Rounding a result to bf16 is correct to within half a ULP; two correct paths that round once each can land on neighbouring values, one ULP apart. The tolerance 0.01 is *smaller than one ULP* for any output of magnitude 2 or more, so it fails whenever two correct computations round differently on a large output.
+So **0.03125 is exactly one step** for an output between 4 and 8. Rounding a result to bf16 is correct to within half a
+ULP; two correct paths that round once each can land on neighbouring values, one ULP apart. The tolerance 0.01 is
+*smaller than one ULP* for any output of magnitude 2 or more, so it fails whenever two correct computations round
+differently on a large output.
 
 The right test is relative to the grid:
 
 - the two bf16 paths must be **within 1 ULP of each other** everywhere, and
-- each must be **within 1 ULP of an fp64 reference** computed from the same bf16 operands. (Agreement between two paths could hide a shared error; the fp64 reference can't.)
+- each must be **within 1 ULP of an fp64 reference** computed from the same bf16 operands. (Agreement between two paths
+  could hide a shared error; the fp64 reference can't.)
 
 We state the rule here, before measuring anything, and won't relax it after seeing a number.
 '''
@@ -1994,10 +2232,15 @@ r'''
 
 Implement:
 
-- `bf16_ulp(x)`: the bf16 spacing at $|x|$, as a float64 tensor, for any float tensor `x` (it need not be bf16: the fp64 reference isn't). For $|x|$ below the smallest normal bf16 number ($2^{-126}$) the spacing is the subnormal step $2^{-133}$, which includes $x = 0$.
-- `ulp_distance(a, b)`: $|a - b|$ in units of the bf16 spacing at the *smaller* of $|a|$ and $|b|$, as float64. (Using the smaller magnitude makes neighbours across a power of two, like $1 - 2^{-8}$ and $1$, exactly one ULP apart.)
+- `bf16_ulp(x)`: the bf16 spacing at $|x|$, as a float64 tensor, for any float tensor `x` (it need not be bf16: the fp64
+  reference isn't). For $|x|$ below the smallest normal bf16 number ($2^{-126}$) the spacing is the subnormal step
+  $2^{-133}$, which includes $x = 0$.
+- `ulp_distance(a, b)`: $|a - b|$ in units of the bf16 spacing at the *smaller* of $|a|$ and $|b|$, as float64. (Using
+  the smaller magnitude makes neighbours across a power of two, like $1 - 2^{-8}$ and $1$, exactly one ULP apart.)
 
-`t.frexp(x)` returns `(mantissa, exponent)` with $x = \text{mantissa} \cdot 2^{\text{exponent}}$ and $|\text{mantissa}| \in [0.5, 1)$, so $\lfloor \log_2 |x| \rfloor = \text{exponent} - 1$. The test checks your spacing against `t.nextafter`, which returns the next representable bf16 number.
+`t.frexp(x)` returns `(mantissa, exponent)` with $x = \text{mantissa} \cdot 2^{\text{exponent}}$ and $|\text{mantissa}|
+\in [0.5, 1)$, so $\lfloor \log_2 |x| \rfloor = \text{exponent} - 1$. The test checks your spacing against
+`t.nextafter`, which returns the next representable bf16 number.
 '''
 
 # ! CELL TYPE: code
@@ -2041,7 +2284,10 @@ r'''
 <details>
 <summary>Hint - from frexp to a spacing</summary>
 
-`_, e = t.frexp(x.double().abs())`. The spacing is $2^{(e - 1) - 7} = 2^{e - 8}$, built with `t.ldexp(t.ones_like(x, dtype=t.float64), e - 8)`. For subnormals and zero, clamp $|x|$ from below at $2^{-126}$ before `frexp` (`t.frexp(0)` returns exponent 0, which would give $2^{-8}$). If your test fails by a factor of $2^{16}$, you used fp32's 23 fraction bits instead of bf16's 7.
+`_, e = t.frexp(x.double().abs())`. The spacing is $2^{(e - 1) - 7} = 2^{e - 8}$, built with `t.ldexp(t.ones_like(x,
+dtype=t.float64), e - 8)`. For subnormals and zero, clamp $|x|$ from below at $2^{-126}$ before `frexp` (`t.frexp(0)`
+returns exponent 0, which would give $2^{-8}$). If your test fails by a factor of $2^{16}$, you used fp32's 23 fraction
+bits instead of bf16's 7.
 </details>
 '''
 
@@ -2059,7 +2305,10 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-`parity_report(layer, inputs)` runs a `Linear4bit` (the fused path, `layer(inputs)`), computes the dense path `F.linear(inputs, W)` with `W = dequantize_bnb_weight(layer)` cast to the inputs' dtype, and an fp64 reference `F.linear(inputs.double(), W.double())` of the same operands (add the bias in each, if there is one). Return a dict with:
+`parity_report(layer, inputs)` runs a `Linear4bit` (the fused path, `layer(inputs)`), computes the dense path
+`F.linear(inputs, W)` with `W = dequantize_bnb_weight(layer)` cast to the inputs' dtype, and an fp64 reference
+`F.linear(inputs.double(), W.double())` of the same operands (add the bias in each, if there is one). Return a dict
+with:
 
 - `"max_abs_diff"`: the largest $|\text{fused} - \text{dense}|$, and `"output_at_max"`: $|\text{dense}|$ at that element;
 - `"max_ulp_between"`: the largest `ulp_distance(fused, dense)`;
@@ -2113,7 +2362,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now the real thing: every quantized layer of the 4-bit TinyStories, three random bf16 input rows each (from a CUDA generator seeded with 1), exactly as the old check did. The table shows layer 6's two adapted projections and the worst case over all 48 layers.
+Now the real thing: every quantized layer of the 4-bit TinyStories, three random bf16 input rows each (from a CUDA
+generator seeded with 1), exactly as the old check did. The table shows layer 6's two adapted projections and the worst
+case over all 48 layers.
 '''
 
 # ! CELL TYPE: code
@@ -2126,7 +2377,16 @@ def parity_table(model: nn.Module, *, input_scale: float = 1.0, rows: int = 3, s
         layer = model.get_submodule(name)
         generator = t.Generator(device="cuda").manual_seed(seed)
         inputs = input_scale * t.randn(rows, layer.in_features, generator=generator, device="cuda", dtype=t.bfloat16)
-        reports[name.removeprefix("transformer.")] = parity_report(layer, inputs)
+        report = parity_report(layer, inputs)
+        # A second reference: the same product in fp64, but with the 4-bit weight decoded in fp32 and never rounded
+        # to bf16 (see below).
+        with t.no_grad():
+            state = copy.copy(layer.weight.quant_state)
+            state.dtype = t.float32
+            weight_fp32 = bnb_functional.dequantize_4bit(layer.weight.data, state)
+            reference_fp32 = F.linear(inputs.double(), weight_fp32.double())
+            report["max_ulp_fused_vs_fp64_fp32_weight"] = float(ulp_distance(layer(inputs), reference_fp32).max())
+        reports[name.removeprefix("transformer.")] = report
     return pd.DataFrame(reports).T
 
 
@@ -2161,15 +2421,22 @@ PARITY_INTERPRETATION
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** multiply the inputs by 4. What happens to the largest absolute difference between the two paths? And to the largest difference in ULPs? (The quiz asks for the number, so reason it out rather than running it.)
+**Make a prediction first:** multiply the inputs by 4. What happens to the largest absolute difference between the two
+paths? And to the largest difference in ULPs? (The quiz asks for the number, so reason it out rather than running it.)
 
 <details>
 <summary>Answer (qualitatively)</summary>
 
-Multiplying a bf16 number by a power of two only changes its exponent, so every input, every product and every partial sum is scaled exactly, and each rounding happens at the same relative place. Distances in ULPs don't change at all. Absolute distances scale with the outputs, because the ULPs themselves do. An absolute tolerance therefore depends on the scale of the inputs, while the ULP rule doesn't.
+Multiplying a bf16 number by a power of two only changes its exponent, so every input, every product and every partial
+sum is scaled exactly, and each rounding happens at the same relative place. Distances in ULPs don't change at all.
+Absolute distances scale with the outputs, because the ULPs themselves do. An absolute tolerance therefore depends on
+the scale of the inputs, while the ULP rule doesn't.
 </details>
 
-**Try it.** `PLAY_INPUT_SCALE` and `PLAY_COMPUTE_DTYPE` below change the inputs' scale (try 0.25, 3 or 16) and the dtype both paths compute in. Switching both paths to fp32 is a control: the fp32 grid is $2^{16}$ times finer, so if the bf16 disagreement is a rounding effect, the fp32 one should be about that much smaller. Before each run, predict the largest absolute difference.
+**Try it.** `PLAY_INPUT_SCALE` and `PLAY_COMPUTE_DTYPE` below change the inputs' scale (try 0.25, 3 or 16) and the dtype
+both paths compute in. Switching both paths to fp32 is a control: the fp32 grid is $2^{16}$ times finer, so if the bf16
+disagreement is a rounding effect, the fp32 one should be about that much smaller. Before each run, predict the largest
+absolute difference.
 '''
 
 # ! CELL TYPE: code
@@ -2183,12 +2450,21 @@ PLAY_COMPUTE_DTYPE = t.float32
 play_layer = copy.deepcopy(parity_model.get_submodule(PLAY_LAYER))
 play_layer.compute_dtype = PLAY_COMPUTE_DTYPE
 play_inputs = PLAY_INPUT_SCALE * t.randn(3, play_layer.in_features, generator=t.Generator(device="cuda").manual_seed(1), device="cuda", dtype=t.bfloat16)
+play_state = copy.copy(play_layer.weight.quant_state)
+play_state.dtype = t.float32
 with t.no_grad():
     play_fused = play_layer(play_inputs.to(PLAY_COMPUTE_DTYPE))
+    # the dense path as before: the weight decoded to bf16, then cast
     play_dense = F.linear(play_inputs.to(PLAY_COMPUTE_DTYPE), dequantize_bnb_weight(play_layer).to(PLAY_COMPUTE_DTYPE))
+    # the same, but with the weight decoded straight to fp32
+    play_weight_fp32 = bnb_functional.dequantize_4bit(play_layer.weight.data, play_state)
+    play_dense_fp32_weight = F.linear(play_inputs.to(PLAY_COMPUTE_DTYPE), play_weight_fp32.to(PLAY_COMPUTE_DTYPE))
 print(f"{PLAY_LAYER}, input scale {PLAY_INPUT_SCALE}, computing in {PLAY_COMPUTE_DTYPE}:")
-print(f"  largest |fused - dense| = {(play_fused - play_dense).abs().max().item():.3g}, "
-      f"largest |output| = {play_dense.abs().max().item():.3g}")
+print(f"  largest |fused - dense|                   = {(play_fused - play_dense).abs().max().item():.3g}")
+print(f"  largest |fused - dense with fp32 weight|  = {(play_fused - play_dense_fp32_weight).abs().max().item():.3g}")
+print(f"  largest |output|                          = {play_dense.abs().max().item():.3g}")
+print(f"  weights that change when rounded to bf16: "
+      f"{int((play_weight_fp32.to(t.bfloat16).float() != play_weight_fp32).sum())} of {play_weight_fp32.numel()}")
 del play_layer
 
 # ! CELL TYPE: markdown
@@ -2207,7 +2483,14 @@ PLAY_FP32_INTERPRETATION
 
 ## Summary of 4️⃣
 
-Two correct floating-point computations can disagree by a rounding step, and a rounding step is a fixed *relative* size: one bf16 ULP is 0.03125 at an output of 5. Judge such disagreements in ULPs, against each other and against a higher-precision reference of the same operands. An absolute tolerance is only meaningful together with the size of the outputs it is applied to.
+A rounding step is a fixed *relative* size: one bf16 ULP is 0.03125 at an output of 5. So judge two floating-point
+paths in ULPs, against each other and against a higher-precision reference. Here that rule found a real disagreement:
+the fused 4-bit kernel is up to @@WORST_BETWEEN@@ ULPs from the dense matmul, while the dense path is within half a ULP
+of fp64. Rounding the sum can't explain that; the two paths multiply different numbers, because the kernel uses the
+4-bit weight decoded in fp32 and the dense path rounds it to bf16 first. The old absolute check got both layers wrong
+for the wrong reasons: it failed the query projection on a large output where the paths are 92 ULPs apart at worst, and
+passed the value projection, which is 487 ULPs off. When two paths disagree beyond rounding, check that they compute
+with the same numbers before blaming the arithmetic.
 '''
 
 # ! CELL TYPE: markdown
@@ -2223,14 +2506,20 @@ r'''
 # ! TAGS: []
 
 r'''
-You've built NF4 and double quantization, trained adapters on a 4-bit base, measured where the memory goes, and judged two kernels in ULPs. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before you see them, predict them.
+You've built NF4 and double quantization, trained adapters on a 4-bit base, measured where the memory goes, and judged
+two kernels in ULPs. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before
+you see them, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
+if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
+failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
+off.
 
 **How it works.**
 
 1. Each question shows its change as a diff against a call you ran in this lesson.
-2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
 3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
 
 **Difficulty** says how far a question takes you from what you ran:
@@ -2239,7 +2528,9 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. The ranking gives one point per pair of runs you put in the right order. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. The ranking
+gives one point per pair of runs you put in the right order. The score is for you: it isn't saved or sent anywhere.
+Expect to get around half.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2247,7 +2538,95 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-QUIZ_QUESTIONS
+## Q1. A bigger block &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** With blocks of 32, one outlier of 6.0 raised the largest error in its block from 0.049 to 0.272.
+
+**This question changes.** The same 256 weights and the same outlier, in blocks of 64.
+
+```diff
+- play = outlier_play(block_size=32, outlier=6.0)
++ play = outlier_play(block_size=64, outlier=6.0)
+```
+
+The largest error in the outlier's block is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 to 0.4 | 0.4 or more |
+
+## Q2. Double quantization off &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** With double quantization, the resident training state was 38.670 MiB for QLoRA, 39.176 MiB for
+BF16 LoRA and 60.580 MiB for full BF16.
+
+**This question changes.** The 4-bit model is loaded without double quantization; everything else is the same.
+
+```diff
+- BitsAndBytesConfig(..., bnb_4bit_use_double_quant=True, ...)
++ BitsAndBytesConfig(..., bnb_4bit_use_double_quant=False, ...)
+```
+
+Rank the resident training state of **A** (QLoRA), **B** (BF16 LoRA) and **C** (full BF16), smallest first, for
+example `A < B < C`. Two runs within **0.5 MiB** of each other count as tied: write them with `=`, as in `A = B < C`.
+You get one point for each pair in the right order.
+
+## Q3. A smaller adapter &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Rank-8 QLoRA adapters got every new-template prompt right in all 3 seeds; random labels got 0.492.
+
+**This question changes.** Rank 2 instead of 8 ($\alpha = r$ as before), same 32 updates.
+
+```diff
+- run_arm("qlora", seed=seed, tokenizer=tokenizer)              # rank=8
++ run_arm("qlora", seed=seed, tokenizer=tokenizer, rank=2)
+```
+
+Template-transfer accuracy, the mean over seeds 0, 1 and 2, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.6 | 0.6 to 0.75 | 0.75 to 0.9 | 0.9 to 0.99 | 0.99 or more |
+
+## Q4. Larger inputs &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** On layer 6's query projection, with the three random input rows of the parity table, the largest
+difference between the fused 4-bit kernel and the dense bf16 matmul was 0.03125, at an output of magnitude 5.22.
+
+**This question changes.** The same inputs, multiplied by 4.
+
+```diff
+- inputs = 1.0 * t.randn(3, 64, generator=..., dtype=t.bfloat16)
++ inputs = 4.0 * t.randn(3, 64, generator=..., dtype=t.bfloat16)
+```
+
+The largest absolute difference between the two paths is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.01 | 0.01 to 0.04 | 0.04 to 0.08 | 0.08 to 0.2 | 0.2 or more |
+
+## Q5. Fewer updates &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** After 32 updates of batch 12, QLoRA got every unseen-subject prompt right in all 3 seeds.
+
+**This question changes.** 8 updates instead of 32 (96 training examples seen instead of 384).
+
+```diff
+- run_arm("qlora", seed=seed, tokenizer=tokenizer)              # steps=32
++ run_arm("qlora", seed=seed, tokenizer=tokenizer, steps=8)
+```
+
+Unseen-subject accuracy, the mean over seeds 0, 1 and 2, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.65 | 0.65 to 0.8 | 0.8 to 0.9 | 0.9 to 0.99 | 0.99 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
 '''
 
 # ! CELL TYPE: code
@@ -2274,10 +2653,10 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Ranking("A < B < C"),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=4),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=4),
         "Q5": Interval("a", points=4),
     }
 )
@@ -2291,11 +2670,65 @@ if MAIN:
 r'''
 ## Reveal
 
-QUIZ_REVEALS
+<details>
+<summary>Reveal Q1 (answer: c, 0.272)</summary>
+
+Exactly the same as with blocks of 32: **0.272**. The block's scale is still the outlier, 6.0, so the neighbours sit on
+the same coarse grid as before. Divided by 6, the small weights (standard deviation 0.2) almost all fall between
+the codes −0.091 and 0.080, so the largest error any of them can have is about half of 0.091, times 6: 0.273. A block of
+64 has 63 neighbours instead of 31, so more
+weights are damaged (in the stress test, the non-outlier MSE at block size 64 is 1.8 times that at 32), but no single
+weight can be damaged much more. Here the worst one was already among the first 32. A good mental model separates *how
+many* weights an outlier hurts (grows with the block) from *how badly* (set by the outlier's size and the codebook).
+</details>
+
+<details>
+<summary>Reveal Q2 (answer: A < B < C)</summary>
+
+Without double quantization QLoRA's resident state goes *down*, by 31,104 bytes, to 38.640 MiB. Double quantization
+stores each block's scale in 1 byte instead of 4, which saves 3 bytes per block, but every layer then also carries a
+256-entry fp32 map for its scale codes (1,024 bytes), an offset and a second-level scale. A 64 × 64 layer has only 64
+blocks, so it pays 1,032 bytes to save 192. Double quantization only starts to pay at about 350 blocks (22,000 weights)
+per layer; a 7B model's layers have millions.
+
+So QLoRA is now 0.536 MiB below BF16 LoRA instead of 0.506, still more than the 0.5 MiB that would tie them, and full
+BF16 is far above both. If you answered `A = B < C`, you assumed double quantization saves memory, which is true in the
+limit and false here. If you answered `A < B < C` because "4-bit is always smaller", you got the points for a reason the
+lesson's 0.506 MiB margin should have made you check.
+</details>
+
+<details>
+<summary>Reveal Q3 (answer: e, 1.000)</summary>
+
+Rank 2 is as good as rank 8: **1.000** in every seed. The rule is one bit (which marker) read off one token. The rank
+limits how many directions an update can use, and this task needs very few: the rank-8 spectra already put most of
+their size in the first few singular values. A good mental model asks how much capacity the task needs, not how
+much the adapter has.
+</details>
+
+<details>
+<summary>Reveal Q4 (answer: d, 0.125)</summary>
+
+Exactly four times as large: **0.125**. Multiplying bf16 numbers by a power of two changes only their exponents, so every
+product and partial sum is scaled exactly and every rounding happens in the same place. The largest difference is still
+one ULP at its output, which is now 20.9, where one ULP is 0.125. The ULP distances don't change at all (still 92 at
+worst). An absolute tolerance would now fail by more than twelve times its size, for the same computation.
+</details>
+
+<details>
+<summary>Reveal Q5 (answer: a, 0.533)</summary>
+
+After 8 updates the adapter is still at chance on unseen subjects: **0.533** (0.600, 0.500 and 0.500 for the three
+seeds). Between 8 and 32 updates it goes from chance to perfect. Learning a rule that transfers to new names isn't spread
+evenly over training: a quarter of the updates bought almost none of it. If you predicted about a quarter of the way to
+1.0 (b), you assumed accuracy grows in proportion to the updates. Where between 8 and 32 the jump happens, this lesson
+didn't measure: try `steps=16`.
+</details>
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It loads two 4-bit models and trains six QLoRA adapters: well under a minute on a GPU.
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It loads two
+4-bit models and trains six QLoRA adapters: well under a minute on a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -2310,7 +2743,7 @@ EDGES = {
     "Q1": [0.1, 0.2, 0.3, 0.4],
     "Q3": [0.6, 0.75, 0.9, 0.99],
     "Q4": [0.01, 0.04, 0.08, 0.2],
-    "Q5": [0.6, 0.75, 0.9, 0.99],
+    "Q5": [0.65, 0.8, 0.9, 0.99],
 }
 q: dict[str, Any] = {}
 
@@ -2336,7 +2769,7 @@ q2_values = {
     "B": runs["bf16_lora"][0]["state"]["total"] / 2**20,
     "C": runs["full_bf16"][0]["state"]["total"] / 2**20,
 }
-q2_key = Ranking.from_values(q2_values, eps=1.0)
+q2_key = Ranking.from_values(q2_values, eps=0.5)
 
 q3_runs = [run_arm("qlora", seed=seed, tokenizer=tokenizer, rank=2) for seed in SEEDS]
 q["Q3"] = statistics.fmean(r["template_transfer"] for r in q3_runs)
@@ -2351,14 +2784,14 @@ q["Q5"] = statistics.fmean(r["unseen_subject"] for r in q5_runs)
 
 print(f"Q1: {q['Q1']:.4f} -> {letter(q['Q1'], EDGES['Q1'])}   (block size 32: {play['weights_block_max']:.4f})")
 print(f"Q2: A = {q2_values['A']:.3f}, B = {q2_values['B']:.3f}, C = {q2_values['C']:.3f} MiB "
-      f"(double quantization off adds {q2_extra} bytes) -> {q2_key.key_text}")
+      f"(double quantization off changes QLoRA by {q2_extra:+d} bytes) -> {q2_key.key_text}")
 print(f"Q3: {q['Q3']:.4f} -> {letter(q['Q3'], EDGES['Q3'])}   per seed {[r['template_transfer'] for r in q3_runs]}")
 print(f"Q4: {q['Q4']:.4f} -> {letter(q['Q4'], EDGES['Q4'])}   (ULPs between the paths: {q4_report['max_ulp_between']:.2f}; "
       f"largest |output| there {q4_report['output_at_max']:.3f})")
 print(f"Q5: {q['Q5']:.4f} -> {letter(q['Q5'], EDGES['Q5'])}   per seed {[r['unseen_subject'] for r in q5_runs]}")
-# for name, value in q.items():
-#     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-# assert q2_key.key_text == quiz.questions["Q2"].key_text
+for name, value in q.items():
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+assert q2_key.key_text == quiz.questions["Q2"].key_text
 print("The written key matches these runs.")
 
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
@@ -2412,7 +2845,9 @@ r'''
 r'''
 ## Anomaly hunt
 
-Change one thing at a time (adapter rank, target layer, NF4 block size, double quantization on or off, NF4 against FP4 (`bnb_4bit_quant_type="fp4"`), or the learning rate) and register a directional prediction before each run. Look especially for cases where two numbers that usually move together come apart:
+Change one thing at a time (adapter rank, target layer, NF4 block size, double quantization on or off, NF4 against FP4
+(`bnb_4bit_quant_type="fp4"`), or the learning rate) and register a directional prediction before each run. Look
+especially for cases where two numbers that usually move together come apart:
 
 - stored model tensors shrink, but the resident state or the peak allocation doesn't;
 - accuracy is the same, but the two-label NLL, the marker-swap flip rate or the replay NLL differ;
@@ -2422,22 +2857,39 @@ Each of these says the metric you were watching was not measuring what you thoug
 
 ## Paged optimizers
 
-QLoRA's third ingredient, besides NF4 and double quantization, is **paged optimizers**: the optimizer state lives in CUDA unified memory, and pages move to CPU RAM when the GPU runs short, so a long sequence's memory spike doesn't crash training. Our optimizer state is a few KiB, so there is nothing to page; read §3 of [Dettmers et al. (2023)](https://arxiv.org/abs/2305.14314) and `bitsandbytes.optim.PagedAdamW` if you want to see how it works. A good exercise: train the full BF16 arm with `bnb.optim.PagedAdamW8bit` and measure the optimizer state again.
+QLoRA's third ingredient, besides NF4 and double quantization, is **paged optimizers**: the optimizer state lives in
+CUDA unified memory, and pages move to CPU RAM when the GPU runs short, so a long sequence's memory spike doesn't crash
+training. Our optimizer state is a few KiB, so there is nothing to page; read §3 of [Dettmers et al.
+(2023)](https://arxiv.org/abs/2305.14314) and `bitsandbytes.optim.PagedAdamW` if you want to see how it works. A good
+exercise: train the full BF16 arm with `bnb.optim.PagedAdamW8bit` and measure the optimizer state again.
 
 ## What this lesson doesn't show
 
-- **One tiny model.** TinyStories-1M has 3.7M parameters, most of them in an embedding QLoRA never quantizes, and 32 MiB of attention-mask buffers. At this size the 4-bit saving is a rounding error next to those. On a 7B model the quantized linear layers are almost everything, and the saving is close to the paper's 4×; this lesson doesn't measure that.
-- **One easy rule.** Every trained method learns the marker rule perfectly, so the comparison can't show QLoRA losing accuracy to quantization. The paper's claim that 4-bit fine-tuning matches 16-bit fine-tuning on hard benchmarks is not tested here.
-- **One layer, one rank, one learning rate per method.** The adapters sit on layer 6's query and value projections, with learning rates taken from an earlier version of this lesson rather than tuned. [15.2] shows how much the learning rate can matter.
-- **Replay is not a capability test.** The replay NLL is measured on the same four prompts the training loss replays, so it shows the replay term worked, not that the model's broader abilities were preserved.
+- **One tiny model.** TinyStories-1M has 3.7M parameters, most of them in an embedding QLoRA never quantizes, and 32 MiB
+  of attention-mask buffers. At this size the 4-bit saving is a rounding error next to those. On a 7B model the
+  quantized linear layers are almost everything, and the saving is close to the paper's 4×; this lesson doesn't measure
+  that.
+- **One easy rule.** Every trained method learns the marker rule perfectly, so the comparison can't show QLoRA losing
+  accuracy to quantization. The paper's claim that 4-bit fine-tuning matches 16-bit fine-tuning on hard benchmarks is
+  not tested here.
+- **One layer, one rank, one learning rate per method.** The adapters sit on layer 6's query and value projections, with
+  learning rates taken from an earlier version of this lesson rather than tuned. [15.2] shows how much the learning rate
+  can matter.
+- **Replay is not a capability test.** The replay NLL is measured on the same four prompts the training loss replays, so
+  it shows the replay term worked, not that the model's broader abilities were preserved.
 - **Three seeds.** They show how much the result depends on initialization and batch order, not how it would change with different prompts or templates.
-- **One GPU, one library version.** The ULP measurements are for `bitsandbytes` 0.50 on one NVIDIA GPU. A different kernel can add up in a different order; the 1-ULP rule should still hold, but the exact differences won't be the same.
+- **One GPU, one library version.** The ULP measurements are for `bitsandbytes` 0.50 on one NVIDIA GPU. A different
+  kernel can decode the weights or add up the products differently, and the exact differences won't be the same.
 
 ## Further reading
 
-- Dettmers, Pagnoni, Holtzman & Zettlemoyer (2023), [*QLoRA: Efficient Finetuning of Quantized LLMs*](https://arxiv.org/abs/2305.14314). NF4, double quantization and paged optimizers.
+- Dettmers, Pagnoni, Holtzman & Zettlemoyer (2023), [*QLoRA: Efficient Finetuning of Quantized
+  LLMs*](https://arxiv.org/abs/2305.14314). NF4, double quantization and paged optimizers.
 - Hu et al. (2021), [*LoRA: Low-Rank Adaptation of Large Language Models*](https://arxiv.org/abs/2106.09685).
-- Dettmers, Lewis, Belkada & Zettlemoyer (2022), [*LLM.int8()*](https://arxiv.org/abs/2208.07339). Why outlier features make naive quantization of large models fail, and what to do about it.
-- Goldberg (1991), [*What Every Computer Scientist Should Know About Floating-Point Arithmetic*](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html). ULPs, rounding, and why two correct computations can disagree.
+- Dettmers, Lewis, Belkada & Zettlemoyer (2022), [*LLM.int8()*](https://arxiv.org/abs/2208.07339). Why outlier features
+  make naive quantization of large models fail, and what to do about it.
+- Goldberg (1991), [*What Every Computer Scientist Should Know About Floating-Point
+  Arithmetic*](https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html). ULPs, rounding, and why two correct
+  computations can disagree.
 - Eldan & Li (2023), [*TinyStories*](https://arxiv.org/abs/2305.07759).
 '''

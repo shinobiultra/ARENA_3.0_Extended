@@ -953,7 +953,15 @@ if MAIN:
             layer = model.get_submodule(name)
             generator = t.Generator(device="cuda").manual_seed(seed)
             inputs = input_scale * t.randn(rows, layer.in_features, generator=generator, device="cuda", dtype=t.bfloat16)
-            reports[name.removeprefix("transformer.")] = parity_report(layer, inputs)
+            report = parity_report(layer, inputs)
+            # Diagnostic (not part of the rule): the fused path's error against fp64, in bf16 ULPs of sum_k |x_k W_jk|,
+            # the size of the terms being added up rather than of their (possibly cancelling) sum.
+            with t.no_grad():
+                weight = dequantize_bnb_weight(layer).double()
+                reference = F.linear(inputs.double(), weight)
+                terms = F.linear(inputs.double().abs(), weight.abs())
+                report["fused_err_in_ulps_of_terms"] = float(((layer(inputs).double() - reference).abs() / bf16_ulp(terms)).max())
+            reports[name.removeprefix("transformer.")] = report
         return pd.DataFrame(reports).T
     
     
