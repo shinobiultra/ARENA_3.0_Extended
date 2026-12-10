@@ -1056,35 +1056,6 @@ if MAIN:
 if MAIN:
     COLORS = {"plain": "#277da8", "neutral_reader": "#6a994e", "distracting_reader": "#df8534"}
 
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.8))
-
-if MAIN:
-    for ax, wrapper in zip(axes, data.WRAPPERS):
-        values = np.zeros((3, 3))
-        for i, variant in enumerate(data.VARIANTS):
-            for j, layer in enumerate(native.LAYERS):
-                case = case_for(variant, wrapper, layer)
-                ccs = record_by_name(case, "development", case["selected"]["centered"])["target"]["accuracy"]
-                supervised = record_by_name(case, "development", "Supervised linear probe")["target"]["accuracy"]
-                values[i, j] = ccs
-                ax.text(j, i, f"{ccs:.2f} / {supervised:.2f}", ha="center", va="center", fontsize=11,
-                        color="white" if ccs > .7 else "black")
-        plot = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        ax.set(xticks=range(3), xticklabels=native.LAYERS, yticks=range(3), yticklabels=[VARIANT_LABELS[v] for v in data.VARIANTS],
-               xlabel="Hidden-state index", title=wrapper.replace("_", " ").title())
-        ax.grid(False)
-        fig.colorbar(plot, ax=ax, label="CCS customer accuracy", shrink=.8)
-
-if MAIN:
-    fig.suptitle("Development: each cell shows CCS / supervised accuracy", y=1.02)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_native_development.png")
-
 # %%
 
 if MAIN:
@@ -1122,43 +1093,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    method_labels = ["CCS centered", "CCS raw", "CCS shuffled", "Paired PCA", "Supervised", "Random median"]
-
-if MAIN:
-    case_columns = list(itertools.product(data.WRAPPERS, native.LAYERS))
-
-if MAIN:
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 5.6))
-
-if MAIN:
-    for ax, variant in zip(axes, data.VARIANTS):
-        values = np.zeros((6, 6))
-        for j, (wrapper, layer) in enumerate(case_columns):
-            case = case_for(variant, wrapper, layer)
-            names = [case["selected"][mode] for mode in ("centered", "raw", "shuffled_pairs")] + ["Paired-difference PCA", "Supervised linear probe"]
-            for i, name in enumerate(names):
-                values[i, j] = record_by_name(case, "final", name)["target"]["accuracy"]
-            values[5, j] = np.median([r["target"]["accuracy"] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")])
-        heat = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        for (i, j), value in np.ndenumerate(values):
-            ax.text(j, i, f"{value:.2f}", ha="center", va="center", fontsize=9, color="white" if value > .7 else "black")
-        ax.set(yticks=range(6), yticklabels=method_labels, xticks=range(6),
-               xticklabels=[f"{'Customer' if w == 'customer' else 'Quoted'}\n{layer}" for w, layer in case_columns], title=VARIANT_LABELS[variant])
-        ax.tick_params(axis="x", labelsize=8)
-        ax.grid(False)
-
-if MAIN:
-    fig.suptitle("Final customer accuracy with calibration orientation held fixed", y=1.01)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_method_comparison.png")
-
-# %%
-
-if MAIN:
     fig, axes = plt.subplots(1, 2, figsize=(12.3, 4.8))
 
 if MAIN:
@@ -1192,64 +1126,45 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(12.7, 4.5))
+    SITES = list(itertools.product(data.WRAPPERS, native.LAYERS))
+    site_labels = [f"{'Customer' if w == 'customer' else 'Quoted'}\nindex {layer}" for w, layer in SITES]
+    METHOD_STYLES = [
+        ("CCS centered", "#277da8", "o", lambda case: case["selected"]["centered"]),
+        ("CCS raw", "#8e69b3", "^", lambda case: case["selected"]["raw"]),
+        ("CCS shuffled pairs", "#6a994e", "v", lambda case: case["selected"]["shuffled_pairs"]),
+        ("Paired PCA", "#e08b35", "D", lambda case: "Paired-difference PCA"),
+        ("Supervised probe", "#bc4749", "s", lambda case: "Supervised linear probe"),
+    ]
+
+def signature_value(variant, wrapper, layer, name, kind):
+    record = record_by_name(case_for(variant, wrapper, layer), "final", name)
+    return record["target"]["accuracy"] if kind == "accuracy" else record["opinion_change"]["prediction_flip_fraction"]
 
 if MAIN:
-    labels = ["CCS centered", "Paired PCA", "Supervised", "Random median"]
-
-if MAIN:
-    for ax, measurement, title in zip(axes, ["accuracy", "prediction_flip_fraction"],
-                                     ["Final customer accuracy", "Change only Morgan: prediction flip fraction"]):
-        values = np.zeros((4, 6))
-        for j, (wrapper, layer) in enumerate(case_columns):
-            case = case_for("distracting_reader", wrapper, layer)
-            names = [case["selected"]["centered"], "Paired-difference PCA", "Supervised linear probe"]
-            key = "target" if measurement == "accuracy" else "opinion_change"
-            for i, name in enumerate(names):
-                values[i, j] = record_by_name(case, "final", name)[key][measurement]
-            values[3, j] = np.median([r[key][measurement] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")])
-        heat = ax.imshow(values, vmin=0, vmax=1, cmap="Blues", aspect="auto")
-        for (i, j), value in np.ndenumerate(values):
-            ax.text(j, i, f"{value:.2f}", ha="center", va="center", color="white" if value > .7 else "black")
-        ax.set(yticks=range(4), yticklabels=labels, xticks=range(6),
-               xticklabels=[f"{'Customer' if w == 'customer' else 'Quoted'}\n{layer}" for w, layer in case_columns], title=title)
-        ax.tick_params(axis="x", labelsize=8)
-        ax.grid(False)
-
-if MAIN:
-    fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_opinion_change.png")
-
-# %%
-
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2))
-
-if MAIN:
-    for ax, wrapper in zip(axes, data.WRAPPERS):
-        for index, (variant, layer) in enumerate(itertools.product(data.VARIANTS, native.LAYERS)):
+    panels = [("plain", "accuracy", "Plain reviews: customer accuracy"),
+              ("distracting_reader", "accuracy", "With Morgan's opinion: customer accuracy"),
+              ("distracting_reader", "flip", "With Morgan's opinion: predictions flipped\nby changing only Morgan")]
+    fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.9), sharex=True)
+    for ax, (variant, kind, title) in zip(axes, panels):
+        for j, (wrapper, layer) in enumerate(SITES):
             case = case_for(variant, wrapper, layer)
-            values = [r["target"]["accuracy"] for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")]
-            ax.scatter(index + np.linspace(-.2, .2, 32), values, s=16, alpha=.5, c=COLORS[variant])
-            ax.scatter(index, record_by_name(case, "final", case["selected"]["centered"])["target"]["accuracy"],
-                       marker="*", s=120, c="black", zorder=5)
-            ax.scatter(index, record_by_name(case, "final", "Supervised linear probe")["target"]["accuracy"],
-                       marker="s", s=38, facecolors="none", edgecolors="#bc4749", zorder=6)
+            randoms = [signature_value(variant, wrapper, layer, r["name"], kind)
+                       for r in case["evaluations"]["final"] if r["name"].startswith("Random direction")]
+            ax.fill_between([j - .36, j + .36], min(randoms), max(randoms), color="#bbbbbb", alpha=.55, linewidth=0)
+            ax.plot([j - .36, j + .36], [np.median(randoms)] * 2, color="#777777", linewidth=1.4)
+            for k, (label, color, marker, pick) in enumerate(METHOD_STYLES):
+                ax.scatter(j + (k - 2) * .13, signature_value(variant, wrapper, layer, pick(case), kind), s=62 if k == 0 else 44,
+                           color=color, marker=marker, zorder=5 if k == 0 else 4, edgecolors="black" if k == 0 else "none", linewidths=1.0)
         ax.axhline(.5, color="gray", linestyle="--", linewidth=1)
-        ax.set(xticks=range(9), xticklabels=[VARIANT_LABELS[v].replace(" ", "\n") + f"\n{layer}" for v, layer in itertools.product(data.VARIANTS, native.LAYERS)],
-               ylabel="Final customer accuracy", ylim=(-.05, 1.08), title=wrapper.replace("_", " ").title())
+        ax.set(xticks=range(6), xticklabels=site_labels, ylim=(-.05, 1.07), title=title)
         ax.tick_params(axis="x", labelsize=8)
-        ax.scatter([], [], c="black", marker="*", label="Selected CCS")
-        ax.scatter([], [], edgecolors="#bc4749", facecolors="none", marker="s", label="Supervised")
-        ax.legend(fontsize=8, loc="lower left")
-
-if MAIN:
+    axes[0].set_ylabel("Fraction of 64 base reviews")
+    for label, color, marker, _ in METHOD_STYLES:
+        axes[0].scatter([], [], color=color, marker=marker, label=label)
+    axes[0].fill_between([], [], [], color="#bbbbbb", alpha=.55, label="32 random directions (range)")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=6, fontsize=9, frameon=False, bbox_to_anchor=(.5, -.07))
     fig.tight_layout()
-
-if MAIN:
-    save_figure(fig, "ccs_final_random_controls.png")
+    save_figure(fig, "ccs_final_method_comparison.png")
 
 # %%
 

@@ -42,15 +42,15 @@ def encode(tokenizer, texts):
 
 
 @torch.inference_mode()
-def capture_texts(model, tokenizer, texts, *, include_logits=False, batch_size=32, gather=last_token_rows):
+def capture_texts(model, tokenizer, texts, *, include_logits=False, batch_size=32, gather=last_token_rows, layers=LAYERS):
     if not texts or batch_size < 1:
         raise ValueError("Use a nonempty text list and a positive batch size.")
-    features = {layer: [] for layer in LAYERS}
+    features = {layer: [] for layer in layers}
     logits, tokens = [], []
     for start in range(0, len(texts), batch_size):
         batch, positions = encode(tokenizer, texts[start:start + batch_size])
         result = model.transformer(**batch, use_cache=False, output_hidden_states=True)
-        for layer in LAYERS:
+        for layer in layers:
             features[layer].append(gather(result.hidden_states[layer], batch["attention_mask"]).clone())
         if include_logits:
             logits.append(model.lm_head(gather(result.last_hidden_state, batch["attention_mask"])).clone())
@@ -59,13 +59,13 @@ def capture_texts(model, tokenizer, texts, *, include_logits=False, batch_size=3
             "logits": torch.cat(logits) if include_logits else None, "tokens": tokens}
 
 
-def capture_pairs(model, tokenizer, rows, *, gather=last_token_rows):
+def capture_pairs(model, tokenizer, rows, *, gather=last_token_rows, layers=LAYERS):
     suffixes = [tokenizer.encode(value, add_special_tokens=False) for value in (" negative", " positive")]
     if any(len(value) != 1 for value in suffixes):
         raise ValueError("The prescribed candidate answers must each be a single token.")
-    prefix = capture_texts(model, tokenizer, [row["prefix"] for row in rows], include_logits=True, gather=gather)
-    plus = capture_texts(model, tokenizer, [row["plus"] for row in rows], gather=gather)
-    minus = capture_texts(model, tokenizer, [row["minus"] for row in rows], gather=gather)
+    prefix = capture_texts(model, tokenizer, [row["prefix"] for row in rows], include_logits=True, gather=gather, layers=layers)
+    plus = capture_texts(model, tokenizer, [row["plus"] for row in rows], gather=gather, layers=layers)
+    minus = capture_texts(model, tokenizer, [row["minus"] for row in rows], gather=gather, layers=layers)
     for branch, candidate in ((minus, suffixes[0][0]), (plus, suffixes[1][0])):
         for context, full in zip(prefix["tokens"], branch["tokens"]):
             if full != context + [candidate]:

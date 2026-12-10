@@ -567,7 +567,7 @@ chapters:
         dir: part5_contrast_consistent_search
         sources: [chapter11_representation_geometry/exercises/part5_contrast_consistent_search]
         requirements: [representation.ccs]
-        prerequisites: ["1.3.1"]
+        prerequisites: ["1.3.1", "11.1"]
         description: "Implement contrast-consistent reporters with frozen restart selection and sign calibration, then compare recorded accuracy, opinion changes and random controls."
       - number: "11.6"
         title: Feature Manifolds - Days, Months, Space and Time
