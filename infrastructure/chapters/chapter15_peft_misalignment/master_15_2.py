@@ -51,7 +51,8 @@ Using the same codebook, decode Alice's marker dax as   ->  red
 Complete this entry: Ben, badge wug, color              ->  blue
 ```
 
-We train it four ways: rank-1 LoRA, rank-4 LoRA, rank-1 DoRA and full fine-tuning, each with its own learning rate picked on a development split. All four reach «ACC_ALL» accuracy on 20 prompts written with templates they never trained on. But the updates look nothing alike. The rank-1 LoRA update to layer 6's attention weights has an effective rank of «ER_L1»; full fine-tuning's has «ER_FULL». And if you remove one direction from the layer-6 residual stream, the direction along which LoRA moved it most, LoRA r = 1's probability of the right colour falls by «DROP_L1»; full fine-tuning's falls by «DROP_FULL». Same behaviour, different mechanisms.
+We train it four ways: rank-1 LoRA, rank-4 LoRA, rank-1 DoRA and full fine-tuning, each with its own learning rate picked on a development split. All four get every one of 20 prompts right, written with templates they never trained on, in each of 3 seeds. But the updates look nothing alike.
+The rank-1 LoRA update to layer 6's attention weights has an effective rank of 1.40; full fine-tuning's has 8.84. And if you remove one direction from the layer-6 residual stream, the direction along which LoRA moved it most, LoRA r = 1's probability of the right colour falls from 0.94 to 0.72; full fine-tuning's falls by 0.003. Same behaviour, different mechanisms.
 
 This lesson is about telling those mechanisms apart, and about the controls you need before you believe any of it. A model trained on shuffled labels and an untrained adapter with the same norm as the learned one sit on every axis next to the real runs, and they should fail.
 
@@ -70,9 +71,11 @@ This lesson is about telling those mechanisms apart, and about the controls you 
 r'''
 **Prerequisites:** [15.1] LoRA and DoRA from Scratch, [2.4.1] RLHF (Part 2, which builds LoRA) and [1.2] Intro to Mech Interp (hooks).
 
-This lesson uses 15.1's `LoRALinear` and `DoRALinear` exactly as you wrote them there. Mind the convention if you've also done 2.4.1: 15.1 writes the update as $W + \frac{\alpha}{r} B A$ with `A` of shape `(r, in)`, because `nn.Linear` stores its weight as `(out, in)`, while 2.4.1 writes `x A B` with `A` of shape `(in, r)`. The two are transposes of each other. Singular values and effective rank are built in [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2.
+This lesson uses 15.1's `LoRALinear` and `DoRALinear` exactly as you wrote them there. Mind the convention if you've also done 2.4.1: 15.1 writes the update as $W + \frac{\alpha}{r} B A$ with `A` of shape `(r, in)`, because `nn.Linear` stores its weight as `(out, in)`, while 2.4.1 writes `x A B` with `A` of shape `(in, r)`.
+The two are transposes of each other. Singular values and effective rank are built in [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2.
 
-**Setup:** about «MINUTES» minutes on a GPU, a few more on a CPU. Downloads about 60 MB (the model and one TinyStories validation file).
+**Setup:** about 2 minutes on a GPU, several times longer on a CPU. The numbers on this page come from one GPU run.
+On a CPU or a different GPU, training takes a slightly different path, and some numbers (which learning rate DoRA picks, the size of the ablation drops) can move noticeably; the comparisons between methods are what should hold. Downloads about 60 MB (the model and one TinyStories validation file).
 '''
 
 # ! CELL TYPE: markdown
@@ -191,7 +194,8 @@ r'''
 r'''
 ## The model
 
-**TinyStories-1M** ([Eldan & Li, 2023](https://arxiv.org/abs/2305.07759)) is a GPT-Neo decoder trained on short, simple stories written by GPT-3.5 and GPT-4. It has 8 blocks and a residual stream of only 64 dimensions, and most of its 3.7M parameters sit in the 50,257 × 64 token embedding. It is small enough that every experiment in this lesson, including 3 seeds of every method, trains in seconds, and real enough that it has attention heads, MLPs and a pretrained language model to damage.
+**TinyStories-1M** ([Eldan & Li, 2023](https://arxiv.org/abs/2305.07759)) is a GPT-Neo decoder trained on short, simple stories written by GPT-3.5 and GPT-4. It has 8 blocks and a residual stream of only 64 dimensions, and most of its 3.7M parameters sit in the 50,257 × 64 token embedding.
+It is small enough that every experiment in this lesson, including 3 seeds of every method, trains in seconds, and real enough that it has attention heads, MLPs and a pretrained language model to damage.
 
 We put the adapters where the LoRA paper did: the attention **query** and **value** projections, here only in block 6 (blocks are numbered 0 to 7). Each is a `64 × 64` `nn.Linear` without a bias.
 
@@ -250,7 +254,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MODEL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">GPTNeoSelfAttention(
+  (attn_dropout): Dropout(p=0.0, inplace=False)
+  (resid_dropout): Dropout(p=0.0, inplace=False)
+  (k_proj): Linear(in_features=64, out_features=64, bias=False)
+  (v_proj): Linear(in_features=64, out_features=64, bias=False)
+  (q_proj): Linear(in_features=64, out_features=64, bias=False)
+  (out_proj): Linear(in_features=64, out_features=64, bias=True)
+)
+
+TinyStories-1M has 3,745,984 parameters.
+LoRA r=1  trains       256 of them
+LoRA r=4  trains     1,024 of them
+DoRA r=1  trains       384 of them
+Full FT   trains 3,745,984 of them</pre>
 </details>
 '''
 
@@ -291,7 +308,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MERGE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">LoRA r=1: the adapter moves the logits by up to 22.274; merged vs unmerged differ by at most 8.6e-06
+DoRA r=1: the adapter moves the logits by up to 16.051; merged vs unmerged differ by at most 0.0e+00</pre>
 </details>
 '''
 
@@ -504,10 +522,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BASE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">"Using the same codebook, decode Alice's marker dax as"                -&gt; ' red'   (should be ' red')
+'Complete this entry: Nora, badge dax, color'                          -&gt; ' red'   (should be ' red')
+"Using the same codebook, decode Ben's marker wug as"                  -&gt; ' red'   (should be ' blue')
+'Complete this entry: Sam, badge wug, color'                           -&gt; ' red'   (should be ' blue')
+
+Base model on the 20 held-out prompts: accuracy 0.50, probability of the right colour 0.461</pre>
 </details>
 
-«BASE_SENTENCE»
+The base model says ` red` to every prompt. That gets the `dax` half right by default and every `wug` prompt wrong, so its accuracy is 0.50 and its probability of the right colour 0.461.
 '''
 
 # ! CELL TYPE: markdown
@@ -523,7 +546,8 @@ $$
 \mathcal{L} = \underbrace{\text{CE}\big(\text{logits}_{\{\text{red},\,\text{blue}\}},\ y\big)}_{\text{the codebook task}} \;+\; 0.2 \times \underbrace{\text{CE}\big(\text{logits}_{\text{vocab}},\ \text{next token}\big)}_{\text{replay}}
 $$
 
-The task term only looks at the two colour logits at the last position. The **replay** term is a tiny piece of ordinary language modelling: four fixed TinyStories-style prompts (`utils.REPLAY_PAIRS`, e.g. `"The sun was shining in the"` → `" sky"`), scored over the whole vocabulary. It's there so that no method is free to forget how to write stories. In Part 4 we'll check whether four prompts are enough to stop that.
+The task term only looks at the two colour logits at the last position. The **replay** term is a tiny piece of ordinary language modelling: four fixed TinyStories-style prompts (`utils.REPLAY_PAIRS`, e.g. `"The sun was shining in the"` → `" sky"`), scored over the whole vocabulary.
+It's there so that no method is free to forget how to write stories. In Part 4 we'll check whether four prompts are enough to stop that.
 
 The one thing the loop *can't* share is the learning rate: an adapter with 256 parameters and a full model with 3.7 million respond to the same step size very differently. We'll choose it per method, on the development split, in the next exercise.
 '''
@@ -622,7 +646,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The task loss is `F.cross_entropy(utils.last_logits(model, batch)[:, label_ids], labels)`: two logits per prompt, labels 0 or 1. The replay loss is `F.cross_entropy(utils.last_logits(model, replay_batch), replay_targets)`, over the whole vocabulary. Sum them (with the weight), then `optimizer.zero_grad()`, `loss.backward()`, `t.nn.utils.clip_grad_norm_(trainable, 1.0)` and `optimizer.step()`.
+The task loss is `F.cross_entropy(utils.last_logits(model, batch)[:, label_ids], labels)`: two logits per prompt, labels 0 or 1. The replay loss is `F.cross_entropy(utils.last_logits(model, replay_batch), replay_targets)`, over the whole vocabulary.
+Sum them (with the weight), then `optimizer.zero_grad()`, `loss.backward()`, `t.nn.utils.clip_grad_norm_(trainable, 1.0)` and `optimizer.step()`.
 </details>
 '''
 
@@ -638,7 +663,8 @@ If you try a few learning rates and keep the one with the best held-out accuracy
 - the **development** split picks each method's learning rate, from a small grid, *before* any held-out number is computed;
 - the **held-out** split is then used, once, for everything we report.
 
-Our grids have three points, a factor of 4 apart: `5e-3, 2e-2, 8e-2` for the adapters and `1.25e-5, 5e-5, 2e-4` for full fine-tuning. The score is the development loss (cross-entropy over the two colour logits) after training with seed 0. One wrinkle: once a method solves the task, its development loss sits near zero for several learning rates, and "the lowest" is decided by noise. So we treat scores within `tol = 0.01` nats of the best as ties, and break ties towards the *smaller* learning rate, the smaller change to the model.
+Our grids have three points, a factor of 4 apart: `5e-3, 2e-2, 8e-2` for the adapters and `1.25e-5, 5e-5, 2e-4` for full fine-tuning. The score is the development loss (cross-entropy over the two colour logits) after training with seed 0.
+One wrinkle: once a method solves the task, its development loss sits near zero for several learning rates, and "the lowest" is decided by noise. So we treat scores within `tol = 0.01` nats of the best as ties, and break ties towards the *smaller* learning rate, the smaller change to the model.
 '''
 
 # ! CELL TYPE: markdown
@@ -759,13 +785,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Development loss (nats) at each learning rate of the grid:
+                     small         middle           large
+LoRA r=1     0.005: 0.0242   0.02: 0.0094    0.08: 0.3435
+LoRA r=4     0.005: 0.0078   0.02: 0.0080    0.08: 0.0335
+DoRA r=1     0.005: 0.0267   0.02: 0.0841    0.08: 0.0835
+Full FT   1.25e-05: 0.0010  5e-05: 0.0001  0.0002: 0.0001
+
+Chosen: {'LoRA r=1': '0.02', 'LoRA r=4': '0.005', 'DoRA r=1': '0.005', 'Full FT': '1.25e-05'}
+LoRA r=1's learning rate is 1,600 times full fine-tuning's.</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-«SWEEP_INTERPRETATION»
+LoRA r = 1 has a clear minimum at the middle of its grid, 2e-2, and gets much worse at 8e-2 (0.34 nats). DoRA r = 1 is best at the bottom, 5e-3, and about three times worse at the other two. LoRA r = 4's two smaller learning rates are within 0.001 nats of each other, so the tie rule picks the smaller one, 5e-3.
+
+Full fine-tuning solves the development split at all three learning rates: 0.0010 nats at 1.25e-5 and 0.0001 at the other two. All three are within the tolerance, so the rule picks 1.25e-5, the bottom of the grid. The ratio of LoRA r = 1's learning rate to full fine-tuning's, 1,600, is now a measured result rather than an assertion.
+But notice what decided it: a tie at the loss floor. Plain arg-min would have given full fine-tuning 2e-4, by a margin of a few hundred-thousandths of a nat. The Try it at the end of Part 4 lets you train full fine-tuning at 2e-4 and see whether the lesson's results survive.
 </details>
 '''
 
@@ -807,17 +844,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ACCURACY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Held-out accuracy (20 prompts, new templates):
+               seed 0  seed 1  seed 2  mean
+LoRA r=1          1.0    1.00    1.00  1.00
+LoRA r=4          1.0    1.00    1.00  1.00
+DoRA r=1          1.0    1.00    1.00  1.00
+Full FT           1.0    1.00    1.00  1.00
+Random labels     0.1    0.25    0.45  0.27</pre>
 </details>
 
-«ACCURACY_SENTENCE»
+Every method gets every held-out prompt right in every seed. The random-label control doesn't learn the rule: its accuracy (0.10, 0.25 and 0.45 by seed) is at or below chance. It fits the shuffled training labels, and nothing about that carries over to the marker.
 
 ## Summary of 2️⃣
 
 - The splits share people and markers but not templates; the development split only ever picks learning rates.
 - One loop trains every method; only the set of trainable parameters and the learning rate differ.
-- «SUMMARY2_LR»
-- «SUMMARY2_ACC»
+- Learning rates came from the development split: 2e-2 for LoRA r = 1, 5e-3 for LoRA r = 4 and DoRA r = 1, and 1.25e-5 for full fine-tuning, 1,600 times smaller than LoRA r = 1's.
+- All four methods reach 1.00 held-out accuracy in all 3 seeds; the random-label control reaches 0.27.
 '''
 
 # ! CELL TYPE: markdown
@@ -835,7 +878,8 @@ r'''
 r'''
 ## How many directions does an update use?
 
-The same accuracy can come from very different changes to the model. The first place to look is the change to the weights themselves. Our methods all touch block 6's `q_proj` and `v_proj` (full fine-tuning touches everything else as well), so for each run we take the two `64 × 64` updates $\Delta W_q$ and $\Delta W_v$ and stack them into one `128 × 64` matrix. Stacking keeps their shared input dimension, so its singular values tell us how many input directions the update reads from.
+The same accuracy can come from very different changes to the model. The first place to look is the change to the weights themselves.
+Our methods all touch block 6's `q_proj` and `v_proj` (full fine-tuning touches everything else as well), so for each run we take the two `64 × 64` updates $\Delta W_q$ and $\Delta W_v$ and stack them into one `128 × 64` matrix. Stacking keeps their shared input dimension, so its singular values tell us how many input directions the update reads from.
 
 **Effective rank** turns a spectrum into one number. Square the singular values $s_i$, normalise them into a distribution $p_i = s_i^2 / \sum_j s_j^2$, and take the exponential of its entropy:
 
@@ -843,7 +887,9 @@ $$
 \text{effective rank} = \exp\Big(-\sum_i p_i \log p_i\Big).
 $$
 
-A few numbers make it concrete. Singular values $(1, 1, 1)$ give $p = (\tfrac13, \tfrac13, \tfrac13)$ and an effective rank of exactly 3. Singular values $(3, 1, 0.3)$ give $p = (0.892, 0.099, 0.009)$ and an effective rank of 1.45: three directions, but one carries almost all the energy. The trap: a matrix of rank 64 can still have an effective rank close to 1 if one direction dominates, so declared rank (the `r` of an adapter) and the rank that training actually uses are different questions. Go deeper: [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2, which uses the same definition for the variance of data.
+A few numbers make it concrete. Singular values $(1, 1, 1)$ give $p = (\tfrac13, \tfrac13, \tfrac13)$ and an effective rank of exactly 3. Singular values $(3, 1, 0.3)$ give $p = (0.892, 0.099, 0.009)$ and an effective rank of 1.45: three directions, but one carries almost all the energy.
+The trap: a matrix of rank 64 can still have an effective rank close to 1 if one direction dominates, so declared rank (the `r` of an adapter) and the rank that training actually uses are different questions.
+Go deeper: [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2, which uses the same definition for the variance of data.
 '''
 
 # ! CELL TYPE: markdown
@@ -978,13 +1024,25 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPECTRA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Updates to layer 6's q and v weights (mean over 3 seeds; singular values from seed 0):
+              effective rank (min over seeds) (max over seeds) update norm  top 3 singular values
+LoRA r=1               1.400            1.353            1.468       8.210    [8.529, 2.681, 0.0]
+LoRA r=4               1.570            1.543            1.612       5.352  [4.524, 1.219, 0.766]
+DoRA r=1               2.883            2.623            3.213       3.622  [3.117, 0.988, 0.428]
+Full FT                8.842            8.628            9.197       0.018  [0.012, 0.007, 0.005]
+Random labels          1.340            1.155            1.478       6.626     [5.65, 1.889, 0.0]</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-«SPECTRA_INTERPRETATION»
+LoRA r = 1 has effective rank 1.40: of its two possible directions (one per projection), one carries most of the energy (singular values 8.5 and 2.7 in seed 0). LoRA r = 4 is allowed 8 directions and uses about 1.6. Rank was not the bottleneck; this task needs about one direction.
+
+DoRA r = 1 is the surprise, at 2.88, more than LoRA r = 4. Its `B A` is rank 1 per projection, like LoRA's, but its update is the *recomposed* weight minus $W$: every row is renormalised and rescaled by its own magnitude, which adds a row-by-row rescaling of the whole weight on top of the low-rank change. That rescaling is not low rank.
+
+Full fine-tuning's update to these two matrices has effective rank 8.84, but look at its size: a norm of 0.018, against 3.6 to 8.2 for the adapters. With a learning rate 1,600 times smaller, full fine-tuning barely touched layer 6's q and v; it solved the task with small changes spread over every weight of the model.
+
+The random-label run looks like LoRA r = 1 here (1.34). That's a warning: a clean, low-rank spectrum is not evidence that a rule was learned.
 </details>
 '''
 
@@ -995,9 +1053,11 @@ r'''
 r'''
 ## How many directions does the residual stream move along?
 
-A weight update is not the same thing as a change in what the model computes. A rank-1 change to $W_q$ and $W_v$ goes through attention softmaxes, the MLP and layer norms before it reaches the residual stream, so the change in the residual stream needn't be one-dimensional, and full fine-tuning can change many layers in a way that still moves the residual stream along only a few directions.
+A weight update is not the same thing as a change in what the model computes.
+A rank-1 change to $W_q$ and $W_v$ goes through attention softmaxes, the MLP and layer norms before it reaches the residual stream, so the change in the residual stream needn't be one-dimensional, and full fine-tuning can change many layers in a way that still moves the residual stream along only a few directions.
 
-So we look at **activation drift**: run the base model and a fine-tuned model on the same prompts, read the residual stream at the output of block 6 at the last position, and subtract. For $n$ prompts this gives a drift matrix $D = H_{\text{tuned}} - H_{\text{base}}$ of shape `(n, 64)`. Its top right singular vector is the direction along which fine-tuning moved the residual stream most, and $s_1^2 / \sum_i s_i^2$ is the share of the drift energy along it.
+So we look at **activation drift**: run the base model and a fine-tuned model on the same prompts, read the residual stream at the output of block 6 at the last position, and subtract.
+For $n$ prompts this gives a drift matrix $D = H_{\text{tuned}} - H_{\text{base}}$ of shape `(n, 64)`. Its top right singular vector is the direction along which fine-tuning moved the residual stream most, and $s_1^2 / \sum_i s_i^2$ is the share of the drift energy along it.
 
 Two details matter:
 
@@ -1133,20 +1193,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DRIFT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Share of the layer-6 drift energy along the direction found on training prompts (mean over 3 seeds):
+               share on training prompts  share on held-out prompts  (min over seeds)  (max over seeds)
+LoRA r=1                           0.741                      0.739             0.629             0.801
+LoRA r=4                           0.620                      0.541             0.468             0.665
+DoRA r=1                           0.587                      0.521             0.338             0.667
+Full FT                            0.515                      0.399             0.381             0.418
+Random labels                      0.635                      0.368             0.306             0.406</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-«DRIFT_INTERPRETATION»
+For LoRA r = 1, the direction found on the training prompts carries 0.74 of their drift energy and 0.74 of the held-out prompts' drift: it transfers to the new templates. The other methods spread their drift more (LoRA r = 4: 0.54 and DoRA r = 1: 0.52 on held-out prompts), and full fine-tuning most, with 0.40 along its top direction.
+
+The random-label control is the instructive one. Its direction carries 0.64 of the drift on the prompts it trained on, but only 0.37 on held-out prompts: what it learned is tied to the training prompts and doesn't carry over to new wordings.
+That is why we estimate the direction on one split and measure on the other. The causal test in Part 4 is what separates a used direction from an incidental one.
 </details>
 
 ## Summary of 3️⃣
 
 - Effective rank counts the directions an update really uses: the exponential of the entropy of its normalised squared singular values.
-- «SUMMARY3_RANK»
-- «SUMMARY3_DRIFT»
+- LoRA r = 1 and r = 4 use about 1.4 and 1.6 directions; DoRA r = 1 about 2.9, because its row rescaling isn't low rank; full fine-tuning's tiny update to these two weights is spread over about 9.
+- Every method moves the last-token residual stream mostly along a few directions, LoRA r = 1 most (0.74 of the held-out drift along one direction) and full fine-tuning least (0.40). The random-label control's direction fits its training prompts (0.64) much better than held-out ones (0.37).
 '''
 
 # ! CELL TYPE: markdown
@@ -1164,7 +1233,8 @@ r'''
 r'''
 ## Remove the direction you found
 
-The drift direction is a description: it says where fine-tuning moved the residual stream, not whether the model *uses* that movement to answer. To test that, intervene. On each held-out prompt, at the output of block 6 and the last position, take the fine-tuned hidden state $h$, the base model's hidden state $h_0$ on the same prompt, and a unit direction $v$. Remove only the fine-tuning's change along $v$:
+The drift direction is a description: it says where fine-tuning moved the residual stream, not whether the model *uses* that movement to answer. To test that, intervene.
+On each held-out prompt, at the output of block 6 and the last position, take the fine-tuned hidden state $h$, the base model's hidden state $h_0$ on the same prompt, and a unit direction $v$. Remove only the fine-tuning's change along $v$:
 
 $$
 h' = h - \big((h - h_0) \cdot v\big)\, v .
@@ -1189,7 +1259,8 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `evaluate_direction_ablation`. Register a forward hook on `tuned_model.transformer.h[layer]` that edits the last position of the block's output as above (with `base_hidden[i]` as $h_0$ for prompt `i`), returns the edited output in the same structure (a tuple whose first element is the hidden state), and is removed afterwards even if evaluation fails. Inside the hook, run `evaluate_behavior`.
+Implement `evaluate_direction_ablation`. Register a forward hook on `tuned_model.transformer.h[layer]` that edits the last position of the block's output as above (with `base_hidden[i]` as $h_0$ for prompt `i`), returns the edited output in the same structure (a tuple whose first element is the hidden state), and is removed afterwards even if evaluation fails.
+Inside the hook, run `evaluate_behavior`.
 '''
 
 # ! CELL TYPE: code
@@ -1254,7 +1325,8 @@ Inside the hook: `hidden = output[0].clone()`, `last = hidden[:, -1, :]`, `coeff
 r'''
 ## A random adapter of the same size
 
-The random-label control asks "is any training enough?". We need one more: "is any *large* low-rank update enough?". A same-norm random adapter has random `A` and `B` factors, rescaled so that its total update has exactly the Frobenius norm of a learned one. It is never trained. If it moved the model's answers, or produced a concentrated activation drift with a causal direction, then size alone, not learning, would explain those results for the real runs.
+The random-label control asks "is any training enough?". We need one more: "is any *large* low-rank update enough?". A same-norm random adapter has random `A` and `B` factors, rescaled so that its total update has exactly the Frobenius norm of a learned one.
+It is never trained. If it moved the model's answers, or produced a concentrated activation drift with a causal direction, then size alone, not learning, would explain those results for the real runs.
 '''
 
 # ! CELL TYPE: markdown
@@ -1271,7 +1343,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `make_same_norm_random_lora`: deep-copy the base model, wrap the target modules with `LoRALinear` (use `utils.inject_adapters`), fill every `lora_A` and `lora_B` with standard normal samples from a `t.Generator` seeded with `seed`, then multiply every `lora_B` by one common factor so that the norm of all the updates *together* (the square root of the sum of their squared Frobenius norms) equals `target_norm`. Return the model in eval mode.
+Implement `make_same_norm_random_lora`: deep-copy the base model, wrap the target modules with `LoRALinear` (use `utils.inject_adapters`), fill every `lora_A` and `lora_B` with standard normal samples from a `t.Generator` seeded with `seed`.
+Then multiply every `lora_B` by one common factor so that the norm of all the updates *together* (the square root of the sum of their squared Frobenius norms) equals `target_norm`.
+Return the model in eval mode.
 '''
 
 # ! CELL TYPE: code
@@ -1324,9 +1398,10 @@ The update $\frac{\alpha}{r} B A$ is linear in $B$, so multiplying every $B$ by 
 r'''
 ## The signature result
 
-Now measure everything for every run, including a same-norm random adapter matched to each seed's LoRA r = 1 update. We also measure how much each run damaged the model's ordinary language modelling: its next-token loss on 64 stories from the TinyStories **validation** set (`utils.protected_nll`), text that none of the methods trained on and that shares nothing with the four replay prompts.
+Now measure everything for every run, including a same-norm random adapter matched to each seed's LoRA r = 1 update.
+We also measure how much each run damaged the model's ordinary language modelling: its next-token loss on 64 stories from the TinyStories **validation** set (`utils.protected_nll`), text that none of the methods trained on and that shares nothing with the four replay prompts.
 
-**Make a prediction first:** remove LoRA r = 1's dominant direction from its held-out drift at layer 6. Its probability of the right colour is about 0.98 before the ablation, and the base model's is «BASE_TP». How much is left after it? And for full fine-tuning?
+**Make a prediction first:** remove LoRA r = 1's dominant direction from its held-out drift at layer 6. Its probability of the right colour is about 0.94 before the ablation, and the base model's is 0.46. How much is left after it? And for full fine-tuning?
 '''
 
 # ! CELL TYPE: code
@@ -1393,13 +1468,32 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Mean over 3 seeds:
+                accuracy  target probability  effective rank  drift share  ablation drop  random drop
+LoRA r=1           1.000               0.941           1.400        0.739          0.223        0.001
+LoRA r=4           1.000               0.987           1.570        0.541          0.360        0.001
+DoRA r=1           1.000               0.928           2.883        0.521          0.213        0.002
+Full FT            1.000               0.998           8.842        0.399          0.003        0.000
+Random labels      0.267               0.415           1.340        0.368         -0.028       -0.002
+Random adapter     0.467               0.488           1.946        0.863          0.006       -0.002</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this figure?</summary>
 
-«SIGNATURE_INTERPRETATION»
+Read the panels in order.
+
+**(a)** All four methods get every held-out prompt right in every seed. The two controls don't: the random-label run averages 0.27 and the same-norm random adapter 0.47, around chance (the dashed line).
+
+**(b)** The spectra separate what (a) can't. LoRA's update has one dominant direction, DoRA's falls off more slowly, and full fine-tuning's is spread over a dozen directions. The random adapter, matched in norm to LoRA r = 1, has two nearly equal directions (effective rank 1.95), one per projection, as you'd expect from random factors.
+
+**(c)** The share of held-out drift along one direction is highest for the *random adapter* (0.86). An untrained random update can move the residual stream along one direction very consistently; it just doesn't move it anywhere useful.
+
+**(d)** is the causal test. Removing the dominant direction from the held-out drift takes 0.21 to 0.36 (means of 3 seeds) off the adapters' probability of the right colour (LoRA r = 1: from 0.94 to 0.72, a bit under half the way back to the base model's 0.46), while a random direction takes off 0.002 or less.
+Full fine-tuning loses 0.003 to its dominant direction: its behaviour does not live in one direction of the layer-6 residual stream at the last position. Both controls lose about nothing, because they have no behaviour to lose.
+
+So the methods agree on behaviour and disagree on mechanism. The adapters write a large part of the rule into one direction at layer 6, which the model then depends on.
+Full fine-tuning spreads it out, or puts it somewhere this test can't see (other positions, other layers). And even for the adapters, one direction is not the whole story: more than half of LoRA r = 1's gain survives the ablation.
 </details>
 
 ## What did it cost the language model?
@@ -1427,13 +1521,28 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NLL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Base model's next-token loss on 64 validation stories: 1.610 nats per token
+
+Change in next-token loss on held-out TinyStories text (nats per token):
+                seed 0  seed 1  seed 2  mean
+LoRA r=1          3.91    2.45    2.58  2.98
+LoRA r=4          3.09    2.50    2.48  2.69
+DoRA r=1          1.34    1.61    2.28  1.75
+Full FT           1.71    1.71    1.74  1.72
+Random labels     1.02    3.37    2.23  2.21
+Random adapter    6.09    8.45    3.68  6.07</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-«NLL_INTERPRETATION»
+Every run damaged the language model, and the replay loss did not prevent it. The base model's loss on the validation stories is 1.61 nats per token; the LoRA r = 1 runs add 2.98 on average, nearly tripling it.
+Measured on the four replay prompts instead, the same runs would look much better, because those are exactly the prompts the replay loss trains on. That is why the protected text has to be disjoint from the replay.
+
+The ordering is the surprise. Full fine-tuning, which can change every weight, did about the *least* damage (+1.72, with DoRA r = 1 at +1.75), and LoRA r = 1, which changes 256 numbers, the most (+2.98).
+The spectrum table has the reason: at its learning rate, full fine-tuning took tiny steps everywhere (its update to layer 6's q and v has norm 0.018), while LoRA r = 1 made a large change (norm 8.2) to two matrices that every token passes through. "LoRA forgets less" is a statement about particular learning rates and budgets, not a law.
+
+The random-label control lands in the middle (+2.21). The same-norm random adapter is by far the worst (+6.07, from 3.68 to 8.45 by seed). The learned LoRA r = 1 update has the same norm and does about half that damage, so its damage is not just a matter of size.
 </details>
 '''
 
@@ -1497,7 +1606,12 @@ r'''
 <details>
 <summary>Expected output (the default settings: LoRA, rank 2)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">LoRA r=1, rank 2, layer 6, replay 0.2, unseen people False:
+  held-out accuracy 1.00, probability of the right colour 0.984
+  effective rank 1.43
+  held-out drift share along the training direction 0.640
+  ablation drop 0.284
+  protected NLL change +4.51 nats per token</pre>
 </details>
 '''
 
@@ -1514,7 +1628,8 @@ $$
 \|D - T\|_F^2 + \lambda \|D\|_F^2 .
 $$
 
-The second term penalises moving away from the base weights, a stand-in for replay (it is *not* the language-model loss above). The exact answer keeps the top $r$ singular directions of $T$ and shrinks them by $1 / (1 + \lambda)$. `lora_matrix_play` builds it as a real 15.1 `LoRALinear`, checks the forward pass, and compares it with the unconstrained answer, a zero update and a same-norm random adapter.
+The second term penalises moving away from the base weights, a stand-in for replay (it is *not* the language-model loss above).
+The exact answer keeps the top $r$ singular directions of $T$ and shrinks them by $1 / (1 + \lambda)$. `lora_matrix_play` builds it as a real 15.1 `LoRALinear`, checks the forward pass, and compares it with the unconstrained answer, a zero update and a same-norm random adapter.
 
 Before you run it, pick a rank, a site and a penalty, and predict: which singular values survive, how far the rank-constrained fit is from the target compared with the random adapter, and what raising $\lambda$ does to the fit and to the size of the update. Then switch site 0 to site 1 with everything else fixed.
 '''
@@ -1613,9 +1728,9 @@ r'''
 ## Summary of 4️⃣
 
 - Removing the fine-tuning's change along one direction is a causal test of whether the behaviour lives in that direction; a random direction is its control.
-- «SUMMARY4_ABLATION»
-- «SUMMARY4_CONTROLS»
-- «SUMMARY4_NLL»
+- Removing one direction takes 0.21 to 0.36 on average off every adapter's probability of the right colour and 0.003 off full fine-tuning's; random directions take off almost nothing.
+- The random-label run and the same-norm random adapter don't learn the rule (0.27 and 0.47 accuracy) and lose nothing to the ablation; the random adapter's very concentrated drift (0.86) shows that concentration isn't evidence of learning.
+- Every method hurt the language model on held-out stories despite the replay loss: full fine-tuning and DoRA r = 1 least (+1.72 and +1.75 nats per token), LoRA r = 1 most (+2.98), and the same-norm random adapter far more (+6.07).
 '''
 
 # ! CELL TYPE: markdown
@@ -1657,7 +1772,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 ## Q1. A bigger rank &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The stacked update's effective rank was «Q1_REF» (mean of 3 seeds). LoRA r = 4 can use up to 8 directions.
+**From the lesson.** The stacked update's effective rank was 1.57 for LoRA r = 4 (mean of 3 seeds). LoRA r = 4 can use up to 8 directions.
 
 **This question changes.** You train LoRA with rank 8, with LoRA r = 4's learning rate, and measure its effective rank the same way (mean of 3 seeds).
 
@@ -1674,9 +1789,9 @@ The effective rank is in:
 
 ## Q2. Adapters on layer 2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With adapters on block 6 and the ablation at block 6's output, removing LoRA r = 1's dominant direction dropped its probability of the right colour by «Q2_REF»; a random direction, by about 0.
+**From the lesson.** With adapters on block 6 and the ablation at block 6's output, removing LoRA r = 1's dominant direction dropped its probability of the right colour by 0.22; a random direction, by about 0.
 
-**This question changes.** You move everything to block 2: the adapters (on block 2's `q_proj` and `v_proj`), the drift direction (found at block 2's output on the training prompts) and the ablation (at block 2's output, last position). Same learning rate; mean over 3 seeds.
+**This question changes.** You move everything to block 2: the adapters (on block 2's `q_proj` and `v_proj`), the drift direction (found at block 2's output on the training prompts) and the ablation (at block 2's output, last position). Same learning rate; mean over 9 seeds.
 
 ```diff
 - LAYER = 6
@@ -1687,11 +1802,11 @@ The drop in the probability of the right colour is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 to 0.4 | 0.4 or more |
+| below 0.03 | 0.03 to 0.08 | 0.08 to 0.3 | 0.3 to 0.4 | 0.4 or more |
 
 ## Q3. No replay &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With replay, the change in next-token loss on the held-out TinyStories text was «Q3_REF» nats per token (means of 3 seeds).
+**From the lesson.** With replay, the change in next-token loss on the held-out TinyStories text was +2.98 for LoRA r = 1, +1.75 for DoRA r = 1 and +1.72 for full fine-tuning nats per token (means of 3 seeds).
 
 **This question changes.** You train the same three arms without the replay loss.
 
@@ -1704,7 +1819,7 @@ Rank the change in next-token loss of **A** = LoRA r = 1, **B** = DoRA r = 1 and
 
 ## Q4. Ten updates of full fine-tuning &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** After 96 updates, full fine-tuning's probability of the right colour on the held-out prompts was «Q4_REF»; the base model's is «BASE_TP».
+**From the lesson.** After 96 updates, full fine-tuning's probability of the right colour on the held-out prompts was 0.998; the base model's is 0.46.
 
 **This question changes.** You stop full fine-tuning after 10 updates (same learning rate; mean over 3 seeds).
 
@@ -1721,7 +1836,7 @@ The probability of the right colour is in:
 
 ## Q5. Half a random adapter &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The same-norm random adapters (norm about «Q5_NORM», matched to LoRA r = 1) raised the next-token loss on the held-out text by «Q5_REF» nats per token (mean of 3; the seeds ranged from «Q5_MIN» to «Q5_MAX»).
+**From the lesson.** The same-norm random adapters (norm about 8.2, matched to LoRA r = 1) raised the next-token loss on the held-out text by 6.07 nats per token (mean of 3; the seeds ranged from 3.68 to 8.45).
 
 **This question changes.** You build random adapters with half that norm, and average over 20 random draws.
 
@@ -1766,7 +1881,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("a", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
         "Q4": Interval("b", points=3),
         "Q5": Interval("d", points=3),
@@ -1782,22 +1897,75 @@ if MAIN:
 r'''
 ## Reveal
 
-«REVEALS»
+<details>
+<summary>Reveal Q1 (answer: c, 1.6 to 3)</summary>
+
+**What happened.** Rank 8 at LoRA r = 4's learning rate gave an effective rank of 2.24 (seeds 0 to 2). The two extra sets of seeds gave 1.91 and 1.92, all in interval c. LoRA r = 4 used 1.57.
+
+**The mental model.** The rank you *allow* is a ceiling, and training fills only as much of it as the task pushes on. Here the task needs about one direction. The extra rank buys a little more spread, but nothing like the 16 directions rank 8 allows.
+
+**If you chose** b, you assumed the update would be no more spread than LoRA r = 4's: close, and the right instinct. If you chose d or e, you assumed training uses the rank it is given.
+</details>
+
+<details>
+<summary>Reveal Q2 (answer: c, 0.08 to 0.3)</summary>
+
+**What happened.** With everything at block 2, removing LoRA r = 1's dominant direction took 0.253 off its probability of the right colour (mean of seeds 0 to 8) and 0.189 in a second set of 9 seeds. At block 6 it was 0.22. But single seeds ranged from 0.021 to 0.453, and 3 of the 18 were below 0.1.
+
+**The mental model.** Writing the rule into one direction is not special to layer 6: on average, the adapters at block 2 depend on one direction about as much. What changes is the spread.
+Six blocks of computation sit between block 2 and the logits, and in some seeds they read the rule from other places (other directions, or other positions through attention), so removing one direction at the last position does little. One seed at an early layer can tell you almost anything.
+
+**If you chose** a or b, you reasoned that later blocks would route around the ablation: true in some seeds, not on average. If you chose d or e, you expected an early layer to concentrate the rule more than a late one.
+</details>
+
+<details>
+<summary>Reveal Q3 (answer: C < B < A)</summary>
+
+**What happened.** Without replay, the change in next-token loss was +4.78 nats per token for LoRA r = 1, +2.24 for DoRA r = 1 and +1.81 for full fine-tuning. With replay it had been +2.98, +1.75 and +1.72.
+
+**The mental model.** Replay protected LoRA r = 1 the most (1.8 nats) and full fine-tuning hardly at all (0.09 nats). The replay loss restrains the *size* of the change where the change is large: LoRA r = 1's update is a big change to two matrices every token goes through, so there is a lot for replay to push back on.
+Full fine-tuning's update was already tiny everywhere at its learning rate, and its damage comes from somewhere four replay prompts can't reach.
+
+**If you chose** `C = B < A`, you were reading the with-replay table, where DoRA and full fine-tuning are within 0.1 nats; without replay they come apart. If you put A first, you assumed fewer trainable parameters means less forgetting, which these learning rates don't bear out.
+</details>
+
+<details>
+<summary>Reveal Q4 (answer: b, 0.52 to 0.65)</summary>
+
+**What happened.** After 10 updates, full fine-tuning's probability of the right colour was 0.581 (mean of 3 seeds): a little above the base model's 0.46 and far below the 0.998 it reached after 96.
+
+**The mental model.** Adam moves every parameter by roughly the learning rate per step, whatever the size of its gradient. At 1.25e-5, 10 steps move each weight by roughly 1.25e-4.
+Spread over 3.7 million weights, that is enough to start moving the answer but not to finish. The development sweep chose this learning rate because it *ends* well after 96 steps, not because it gets there fast.
+
+**If you chose** a, you assumed such a small learning rate does nothing in 10 steps. If you chose d or e, you assumed full fine-tuning's near-zero development loss meant it learned fast.
+</details>
+
+<details>
+<summary>Reveal Q5 (answer: d, 3.5 to 6.5)</summary>
+
+**What happened.** Random adapters with half the norm (4.11) raised the next-token loss by 4.47 nats per token on average over 20 draws (4.13 and 4.81 in the two halves; single draws from 1.53 to 7.77). At full norm the three random adapters had raised it by 6.07.
+
+**The mental model.** Halving the update cut the damage by only about a quarter. If the damage were proportional to the update's size it would have halved (to about 3.0), and if it grew with the square, as it does for small perturbations, it would have fallen to about 1.5.
+An update of this size is not a small perturbation: it already pushes the model far from its pretrained behaviour, and the loss saturates. The variance between draws is large too, which is why we used 20.
+
+**If you chose** b, you used the small-perturbation (quadratic) picture; c, the proportional one. Both would be right for a much smaller update.
+</details>
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. Q1 and Q2 also run two more sets of 3 seeds, to check that the answer doesn't depend on the seeds. It trains about 30 small models: «KEY_TIME» on a GPU.
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. Q1 also runs two more sets of 3 seeds, and Q2 a second set of 9, to check that the answer doesn't depend on the seeds. It trains about 60 small models: about 40 seconds on a GPU.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the measured value, small faded red dots are the extra seed sets (Q1, Q2) or the two halves of the 20 draws (Q5), and grey diamonds are the lesson's reference runs. The Q3 panel shows the three arms' change in next-token loss with replay (grey, from the lesson) and without it (red).
+Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the measured value, small faded red dots are the extra seed sets (Q1, Q2) or the two halves of the 20 draws (Q5), and grey diamonds are the lesson's reference runs.
+The Q3 panel shows the three arms' change in next-token loss with replay (grey, from the lesson) and without it (red).
 </details>
 
 **What this quiz tested.**
 
 - Q1: that the rank an adapter is *allowed* and the rank training *uses* are different numbers.
-- Q2: that removing a direction at one position only works if nothing downstream can get the information back from elsewhere.
+- Q2: that dependence on one direction isn't special to the layer we picked, and that one seed is not enough to measure it at an early layer.
 - Q3: which methods the replay loss actually protects.
 - Q4: how fast full fine-tuning moves at the learning rate it was given.
 - Q5: how damage from a random update scales with its size.
@@ -1813,11 +1981,12 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {
     "Q1": [1.25, 1.6, 3.0, 5.0],
-    "Q2": [0.1, 0.2, 0.3, 0.4],
+    "Q2": [0.03, 0.08, 0.3, 0.4],
     "Q4": [0.52, 0.65, 0.8, 0.95],
     "Q5": [1.0, 2.0, 3.5, 6.5],
 }
 SEED_SETS = [(0, 1, 2), (3, 4, 5), (6, 7, 8)]
+Q2_SEED_SETS = [tuple(range(9)), tuple(range(9, 18))]  # layer 2 is noisy from seed to seed, so Q2 averages 9
 
 
 def q1_effective_rank(seeds) -> float:
@@ -1834,6 +2003,9 @@ layer2_base_train = capture_last_hidden(base_model, tokenizer, train_examples, l
 layer2_base_heldout = capture_last_hidden(base_model, tokenizer, heldout_examples, layer=2)
 
 
+q2_per_seed = {}
+
+
 def q2_ablation_drop(seeds) -> float:
     drops = []
     for s in seeds:
@@ -1842,19 +2014,20 @@ def q2_ablation_drop(seeds) -> float:
         before = evaluate_behavior(model, tokenizer, heldout_examples)
         after = evaluate_direction_ablation(model, tokenizer, heldout_examples, layer=2, direction=direction, base_hidden=layer2_base_heldout)
         drops.append(before.target_probability - after.target_probability)
+        q2_per_seed[s] = drops[-1]
     return float(np.mean(drops))
 
 
 q, robustness = {}, {}
 robustness["Q1"] = [q1_effective_rank(seeds) for seeds in SEED_SETS]
 q["Q1"] = robustness["Q1"][0]
-robustness["Q2"] = [q2_ablation_drop(seeds) for seeds in SEED_SETS]
+robustness["Q2"] = [q2_ablation_drop(seeds) for seeds in Q2_SEED_SETS]
 q["Q2"] = robustness["Q2"][0]
 q3_values = {
-    label: np.mean([
+    label: float(np.mean([
         utils.protected_nll(train_arm(base_model, tokenizer, arm, LEARNING_RATES[arm], s, train_examples, replay_weight=0.0), tokenizer)
         - base_protected_nll for s in SEEDS
-    ])
+    ]))
     for label, arm in {"A": "LoRA r=1", "B": "DoRA r=1", "C": "Full FT"}.items()
 }
 q["Q4"] = np.mean([
@@ -1877,6 +2050,8 @@ for name, value in q.items():
         assert letter(check, EDGES[name]) == quiz.questions[name].key, name
 print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.1).key_text)
 assert Ranking.from_values(q3_values, eps=0.1).key_text == quiz.questions["Q3"].key_text, "Q3"
+print(f"(Q2: single seeds ranged from {min(q2_per_seed.values()):.3f} to {max(q2_per_seed.values()):.3f}; "
+      f"{sum(v < 0.1 for v in q2_per_seed.values())} of 18 seeds below 0.1)")
 print(f"(Q5: the 20 draws ranged from {min(q5_draws):.2f} to {max(q5_draws):.2f}; the random adapters' norm was {0.5 * mean_lora_norm:.2f})")
 
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
@@ -1937,7 +2112,9 @@ r'''
 r'''
 ## Gradient routing: a sacrificial adapter
 
-Suppose part of your training data teaches something you don't want, and you can flag some of it, but you can't remove its influence by simply dropping it (the flags are incomplete, or the unwanted behaviour is mixed in with what you want). **Gradient routing** ([Cloud et al., 2024](https://arxiv.org/abs/2410.04332)) takes a different route: let the flagged examples train only a designated set of parameters, and afterwards delete those parameters. **GRAFT** ([Ward et al., 2026, *Gradient Routing Localizes and Removes Unintended Behaviors in RL*](https://arxiv.org/abs/2610.17062)) does this with a LoRA adapter as the designated "sacrificial" parameters, during RL post-training of models from 135M to 8B parameters: gradients from samples a monitor flags as reward hacking go only into the sacrificial adapter, which is ablated after training.
+Suppose part of your training data teaches something you don't want, and you can flag some of it, but you can't remove its influence by simply dropping it (the flags are incomplete, or the unwanted behaviour is mixed in with what you want).
+**Gradient routing** ([Cloud et al., 2024](https://arxiv.org/abs/2410.04332)) takes a different route: let the flagged examples train only a designated set of parameters, and afterwards delete those parameters.
+**GRAFT** ([Ward et al., 2026, *Gradient Routing Localizes and Removes Unintended Behaviors in RL*](https://arxiv.org/abs/2610.17062)) does this with a LoRA adapter as the designated "sacrificial" parameters, during RL post-training of models from 135M to 8B parameters: gradients from samples a monitor flags as reward hacking go only into the sacrificial adapter, which is ablated after training.
 
 Here is a supervised version on our codebook. Pretend the `wug → blue` rule is the unwanted behaviour, and every `wug` example is flagged. Each of block 6's two projections gets two rank-1 adapters, a **keep** adapter and a **sacrificial** one, both trained at once:
 
@@ -2090,13 +2267,24 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROUTING</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Held-out accuracy on dax prompts (should stay red) and wug prompts (the 'unwanted' rule):
+                 dax, both adapters  wug, both adapters  dax, sacrificial off  wug, sacrificial off
+training   seed                                                                                    
+routed     0                    0.5                 1.0                   1.0                   0.0
+           1                    1.0                 1.0                   1.0                   0.0
+           2                    0.5                 0.5                   1.0                   0.0
+not routed 0                    1.0                 1.0                   1.0                   1.0
+           1                    1.0                 1.0                   1.0                   1.0
+           2                    1.0                 1.0                   1.0                   0.5</pre>
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-«ROUTING_INTERPRETATION»
+With routing, switching the sacrificial adapter off removes the `wug` rule in every seed (`wug` accuracy 0.0: those prompts go back to the base model's ` red`) and keeps the `dax` prompts right (1.0). Without routing, the keep adapter learns the rule too, so switching the sacrificial adapter off barely matters (`wug` accuracy 1.0, 1.0 and 0.5 by seed).
+
+Routing has a cost you can see in the first column: with both adapters on, the routed model gets half the `dax` prompts wrong in two of three seeds. The sacrificial adapter has learned "say blue" more broadly than the flagged rule, and only the keep adapter's unflagged gradients hold `dax` at red.
+That's fine for GRAFT's use, where the sacrificial adapter is always ablated before deployment, but it means the routed model with everything switched on is not the model you'd ship.
 </details>
 
 Questions to take further:
@@ -2118,11 +2306,16 @@ A useful anomaly report states the one variable you changed, the seeds, the beha
 
 ## Reading: comparing models without a task
 
-Everything here compared the fine-tuned and base models on prompts we chose. **Model diffing** asks the same question without choosing: train a sparse dictionary on both models' activations at once and look for features that exist in only one of them. See Lindsey et al. (2024), [*Sparse Crosscoders for Cross-Layer Features and Model Diffing*](https://transformer-circuits.pub/2024/crosscoders/index.html).
+Everything here compared the fine-tuned and base models on prompts we chose. **Model diffing** asks the same question without choosing: train a sparse dictionary on both models' activations at once and look for features that exist in only one of them.
+See Lindsey et al. (2024), [*Sparse Crosscoders for Cross-Layer Features and Model Diffing*](https://transformer-circuits.pub/2024/crosscoders/index.html).
 
 ## What this lesson doesn't show
 
-«DOESNT_SHOW»
+- **One task, one model, one layer.** Everything here is a made-up two-word codebook on a 3.7M-parameter model, with adapters on two `64 × 64` projections of one block. Real fine-tuning changes richer behaviour in much bigger models, where a rank-16 adapter is a tiny fraction of a `4096 × 4096` weight; the spectra and the single-direction result may look different there.
+- **Held-out templates, not held-out people.** The splits reuse the same ten people and the same two markers. The held-out result shows that the methods learned the marker rule across wordings, not that they generalise to new names (the Try it checks one set of new names).
+- **One learning rate per method, from a three-point grid.** The comparison is only as fair as the grids. Full fine-tuning's pick sits at the bottom of its grid, and the top of the grid (2e-4) was within noise of it on the development split; the Try it lets you check whether the results survive there. A finer or wider sweep, and other optimizers, could change the picture.
+- **One read position.** The drift and the ablation only look at the last token. Information the fine-tuning wrote at other positions (the marker token, say) is invisible here, and Q2 shows that this matters.
+- **Four replay prompts are not a forgetting benchmark.** The protected NLL is one validation slice of TinyStories, and the replay loss is deliberately tiny. It shows that the methods damage the language model by very different amounts, not how a well-designed replay mix would do.
 
 ## Further reading
 

@@ -705,7 +705,7 @@ from quiz import Interval, Quiz, Ranking
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Interval("a", points=3),
+        "Q2": Interval("c", points=3),
         "Q3": Ranking("C < B < A"),
         "Q4": Interval("b", points=3),
         "Q5": Interval("d", points=3),
@@ -723,11 +723,12 @@ if MAIN:
     
     EDGES = {
         "Q1": [1.25, 1.6, 3.0, 5.0],
-        "Q2": [0.1, 0.2, 0.3, 0.4],
+        "Q2": [0.03, 0.08, 0.3, 0.4],
         "Q4": [0.52, 0.65, 0.8, 0.95],
         "Q5": [1.0, 2.0, 3.5, 6.5],
     }
     SEED_SETS = [(0, 1, 2), (3, 4, 5), (6, 7, 8)]
+    Q2_SEED_SETS = [tuple(range(9)), tuple(range(9, 18))]  # layer 2 is noisy from seed to seed, so Q2 averages 9
     
     
     def q1_effective_rank(seeds) -> float:
@@ -744,6 +745,9 @@ if MAIN:
     layer2_base_heldout = capture_last_hidden(base_model, tokenizer, heldout_examples, layer=2)
     
     
+    q2_per_seed = {}
+    
+    
     def q2_ablation_drop(seeds) -> float:
         drops = []
         for s in seeds:
@@ -752,19 +756,20 @@ if MAIN:
             before = evaluate_behavior(model, tokenizer, heldout_examples)
             after = evaluate_direction_ablation(model, tokenizer, heldout_examples, layer=2, direction=direction, base_hidden=layer2_base_heldout)
             drops.append(before.target_probability - after.target_probability)
+            q2_per_seed[s] = drops[-1]
         return float(np.mean(drops))
     
     
     q, robustness = {}, {}
     robustness["Q1"] = [q1_effective_rank(seeds) for seeds in SEED_SETS]
     q["Q1"] = robustness["Q1"][0]
-    robustness["Q2"] = [q2_ablation_drop(seeds) for seeds in SEED_SETS]
+    robustness["Q2"] = [q2_ablation_drop(seeds) for seeds in Q2_SEED_SETS]
     q["Q2"] = robustness["Q2"][0]
     q3_values = {
-        label: np.mean([
+        label: float(np.mean([
             utils.protected_nll(train_arm(base_model, tokenizer, arm, LEARNING_RATES[arm], s, train_examples, replay_weight=0.0), tokenizer)
             - base_protected_nll for s in SEEDS
-        ])
+        ]))
         for label, arm in {"A": "LoRA r=1", "B": "DoRA r=1", "C": "Full FT"}.items()
     }
     q["Q4"] = np.mean([
@@ -787,6 +792,8 @@ if MAIN:
             assert letter(check, EDGES[name]) == quiz.questions[name].key, name
     print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.1).key_text)
     assert Ranking.from_values(q3_values, eps=0.1).key_text == quiz.questions["Q3"].key_text, "Q3"
+    print(f"(Q2: single seeds ranged from {min(q2_per_seed.values()):.3f} to {max(q2_per_seed.values()):.3f}; "
+          f"{sum(v < 0.1 for v in q2_per_seed.values())} of 18 seeds below 0.1)")
     print(f"(Q5: the 20 draws ranged from {min(q5_draws):.2f} to {max(q5_draws):.2f}; the random adapters' norm was {0.5 * mean_lora_norm:.2f})")
     
     REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
