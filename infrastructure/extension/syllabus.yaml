@@ -462,10 +462,10 @@ chapters:
       - number: "9.5"
         title: White-Box Monitors and Red-Teaming with Internals
         dir: part5_white_box_monitors
-        description: "Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines. Preserve the complete historical lesson. General adversarial red-teaming and generated-completion evaluation remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part4_white_box_evals_monitors, arena_ext/white_box_monitors.py]
+        description: "Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions. Calibrate it, set its threshold at 1% false positives and compare it with a bag-of-words output-only monitor. Then attack it with a gradient-guided suffix search (AutoPrompt/GCG) against a random-search control with the same budget, and turn the search around to find suffixes that set off false alarms."
+        sources: []
         requirements: [alignment.white_box_monitors, alignment.red_teaming_with_internals]
-        prerequisites: ["9.1"]
+        prerequisites: ["9.1", "1.3.1", "3.1"]
         brief: >
           Probe-based monitors (deception/sycophancy-style proxies on benign data), calibration, comparison with
           black-box monitors, adversarial robustness of monitors (optimising inputs against the probe), and using internals
