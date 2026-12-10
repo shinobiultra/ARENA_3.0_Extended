@@ -16,6 +16,8 @@ metadata = [
     {'title': 'A small tool interface with a real budget', 'icon': '2-circle-fill', 'subtitle': ''},
     {'title': 'Choose the experiment that separates hypotheses', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'Evaluate explanations rather than eloquence', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'A language-model agent', 'icon': '5-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter7_activation_to_language'

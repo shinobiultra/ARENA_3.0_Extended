@@ -4,7 +4,15 @@
 
 r'''
 ```python
-[{'title': 'Explain a neuron with an experiment', 'icon': '1-circle-fill', 'subtitle': ''}, {'title': 'A small tool interface with a real budget', 'icon': '2-circle-fill', 'subtitle': ''}, {'title': 'Choose the experiment that separates hypotheses', 'icon': '3-circle-fill', 'subtitle': ''}, {'title': 'Evaluate explanations rather than eloquence', 'icon': '4-circle-fill', 'subtitle': ''}, {'title': 'Bonus', 'icon': 'star', 'subtitle': ''}]
+[
+    {"title": "Explain a neuron with an experiment", "icon": "1-circle-fill", "subtitle": ""},
+    {"title": "A small tool interface with a real budget", "icon": "2-circle-fill", "subtitle": ""},
+    {"title": "Choose the experiment that separates hypotheses", "icon": "3-circle-fill", "subtitle": ""},
+    {"title": "Evaluate explanations rather than eloquence", "icon": "4-circle-fill", "subtitle": ""},
+    {"title": "A language-model agent", "icon": "5-circle-fill", "subtitle": ""},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -31,20 +39,26 @@ r'''
 r'''
 A unit activates on two red circles. An explanation says “detects red.” Another says “detects circles.” A third says “detects red circles.” All three fit the examples. Which experiment should the interpreter run next?
 
-By the end of this notebook, you will have shown that a bounded experiment-selection loop can distinguish
-these explanations for a planted image-property neuron, while a one-shot label and a fixed random explanation
-make measurable held-out simulation errors. You will inspect the agent's actual probe images, its changing
-hypothesis set and a causal input/feature edit with irrelevant-background controls.
+An automated interpretability agent such as [MAIA](https://multimodal-interpretability.csail.mit.edu/maia/) answers by experimenting: it proposes
+hypotheses, picks the experiment that separates them, runs it, and updates. Writing a plausible explanation is the easy part. In this lesson you build
+that loop in a small world where the answer is known: a planted unit that fires only on red circles, a finite set of tools with a budget, and a
+controller that picks the experiment on which the surviving explanations disagree. With two probes it identifies the unit and has held-out error 0.0,
+against 0.25 for a label chosen from the first examples and 0.75 for a random one.
 
-This is the experimental structure of a MAIA/OpenMAIA-style agent, implemented locally with a transparent
-finite hypothesis controller. It is not a pretrained language or vision model, and the controller is not a
-small LLM. The native bridge section specifies how an instruction-tuned backend could propose the same
-structured actions; no backend is loaded or called here. This boundary keeps the causal question
-understandable instead of hiding it behind an API.
+Then you hand the proposing to a language model. Given the same tools, validator and budget, Qwen3-1.7B wrote a valid experiment on only two of its
+four calls on the planted unit, and on six real GPT-2 features its explanations, written after up to eight experiments of its own, scored 0.067 on
+average on held-out text (0.145 at the best point of the curve, with four experiments), against 0.029 for a one-shot explanation from the top
+examples. A small model that can use tools is not yet a good experimenter, and you will see where it goes wrong.
 
-An articulate explanation is a hypothesis, not evidence. Our examples are public analytic fixtures; “held out” below means withheld from the controller's observation history, not unknown to a learner reading the complete notebook.
+An articulate explanation is a hypothesis, not evidence. Our examples are public fixtures, so “held out” below means withheld from the controller's observation history, not unknown to you.
 
-**Study edition:** the default examples are deterministic CPU teaching fixtures. No pretrained model is loaded, no network is used, and no trained-model benchmark or native qualification is claimed. Save a personal copy.
+**In this section you will:**
+
+- see why the next experiment matters more than the first explanation;
+- build a small, validated tool interface with a budget;
+- write the controller that picks the most informative experiment;
+- plug a real language model in as the agent, and score its explanations on held-out inputs;
+- catch an agent confirming its own first guess.
 '''
 
 # ! CELL TYPE: markdown
@@ -52,7 +66,9 @@ An articulate explanation is a hypothesis, not evidence. Our examples are public
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [7.2] Feature Verbalizers and [6.3] Feature Splitting, Absorption and Dashboards.
+**Prerequisites:** [7.2] Feature Verbalizers (explanations and simulation scoring) and [6.3] Feature Splitting, Absorption and Dashboards.
+
+**Setup:** about 3 minutes on a CUDA GPU with 8 GB (170 seconds and 5.8 GB peak on an RTX 5090 Laptop); Parts 1 to 4 run on CPU in seconds, Part 5 needs the GPU. It downloads Qwen3-1.7B (about 3.5 GB), GPT-2 Small, two sparse autoencoders and a 33 MB text sample.
 '''
 
 # ! CELL TYPE: markdown
@@ -64,43 +80,56 @@ r'''
 
 ### 1️⃣ Explain a neuron with an experiment
 
-Build the operations below, check them on independent fixtures, and interpret the adjacent control.
+You'll render a small controlled image world, read three properties off the images, and see why two red circles cannot tell "red" from "red circle".
 
 > ##### Learning Objectives
 >
-> - Implement the stated mechanism and explain its shape conventions.
-> - Compare an actual task measurement with its control.
+> - Build a planted unit whose ground truth you know, and a frozen family of candidate explanations
+> - Score an explanation by simulation error rather than by how fluent it sounds
 
 ### 2️⃣ A small tool interface with a real budget
 
-Build the operations below, check them on independent fixtures, and interpret the adjacent control.
+You'll write the tools an agent may use (activation, ablation, steering), a validator that rejects anything else, and a parser for tool calls written as JSON text.
 
 > ##### Learning Objectives
 >
-> - Implement the stated mechanism and explain its shape conventions.
-> - Compare an actual task measurement with its control.
+> - Treat a model's tool call as proposed data that is validated before anything runs
+> - Compare a feature edit with an irrelevant control edit
 
 ### 3️⃣ Choose the experiment that separates hypotheses
 
-Build the operations below, check them on independent fixtures, and interpret the adjacent control.
+You'll implement the loop of an experiment-choosing agent: keep the explanations consistent with the evidence, score each possible probe by how much the survivors disagree on it, and spend a limited budget.
 
 > ##### Learning Objectives
 >
-> - Implement the stated mechanism and explain its shape conventions.
-> - Compare an actual task measurement with its control.
+> - Choose experiments by disagreement rather than by confirmation
+> - Keep the reason a run stopped: identified, contradicted, indistinguishable or out of budget
 
 ### 4️⃣ Evaluate explanations rather than eloquence
 
-Build the operations below, check them on independent fixtures, and interpret the adjacent control.
+You'll compare the controller with a one-shot label and a random label on scenes it never probed, and check the winner with a causal edit.
 
 > ##### Learning Objectives
 >
-> - Implement the stated mechanism and explain its shape conventions.
-> - Compare an actual task measurement with its control.
+> - Score explanations on a held-out cohort and keep abstentions in the denominator
+> - Read a causal check next to a simulation score
+
+### 5️⃣ A language-model agent
+
+You'll replace the controller's choice with Qwen3-1.7B writing JSON tool calls, run it on the planted unit and on six real GPT-2 features, and score its explanations on text it never saw.
+
+> ##### Learning Objectives
+>
+> - Write the prompt, the parser and the budgeted loop that connect a language model to validated tools
+> - Measure whether experiments improve an explanation, against one-shot and mismatched-explanation controls
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: one experiment instead of two, a fifth candidate, an exclusive-or unit, and the agent with fewer experiments and on layer-2 features.
 
 ### ☆ Bonus
 
-Predict a changed condition, inspect an anomaly, and plan the paper-to-model bridge.
+A policy that only confirms, and what this lesson doesn't show.
 '''
 
 # ! CELL TYPE: markdown
@@ -121,6 +150,7 @@ import json
 import math
 import numpy as np
 import pandas as pd
+import torch as t
 import matplotlib.pyplot as plt
 from IPython.display import display
 
@@ -130,9 +160,18 @@ exercises_dir = root_dir / chapter / "exercises"
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
 import part6_interpretability_agents.tests as tests
+import part6_interpretability_agents.utils as utils
+
+# Part 5 reuses the explainer and simulator of [7.2]
+import part2_feature_verbalizers.solutions as verbalizers
+import part2_feature_verbalizers.utils as verbalizers_utils
+
+# The quiz scorer
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
 
 MAIN = __name__ == "__main__"
-# NumPy arrays stay on CPU; float64 makes small analytic comparisons transparent.
+# Parts 1-4 use NumPy on the CPU (float64, so small analytic comparisons are exact); Part 5 uses the GPU.
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -150,17 +189,17 @@ r'''
 The controlled world has three binary properties: object color (red/blue), shape (circle/square) and
 background (plain/striped). We render actual tiny RGB images. An explicit sensor extracts the properties, and
 a planted unit computes $\operatorname{ReLU}(f_{red}+f_{circle}-1)$. Thus it responds only to red circles; the
-stripe sensor is irrelevant. The unit is synthetic on purpose: we know its ground truth and can independently
-score the explanation.
+stripe sensor is irrelevant. The unit is synthetic on purpose: we know its ground truth and can score the explanation independently.
 
 The controller is allowed to request images and activations. It does not use the target's source code when
-choosing an experiment. The learner can see that code to understand the oracle, but a clean controller
-benchmark would hide it and freeze the candidate family before collecting observations. Here the family is
+choosing an experiment. You can read that code to understand the unit, but the controller never touches it. The family is
 deliberately small: red, circle, conjunction and stripes. A unique survivor is identified only **within that
 family**. An outside-family target can still make it stop with a wrong survivor; the final play exposes
 exactly this failure and requires a separate counterexample audit.
 
-Two positively activating examples cannot distinguish color from conjunction. A decisive counterfactual changes one property while keeping the others fixed. This is the scientific move the loop should learn to make. Looking at more identical positive examples can increase confidence without increasing identifiability.
+Two positively activating examples cannot distinguish color from conjunction. A decisive counterfactual changes one property while keeping the others
+fixed. This is the scientific move the loop should learn to make. Looking at more identical positive examples can increase confidence without
+increasing identifiability.
 '''
 
 # ! CELL TYPE: markdown
@@ -224,7 +263,7 @@ Assign through the central view with a Boolean mask. The stripe is a separate bo
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_render_scene passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_render_scene passed!`
 
 </details>
 '''
@@ -288,7 +327,7 @@ Inspect the object and the background in disjoint regions. A center-only sensor 
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_image_features passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_image_features passed!`
 
 </details>
 '''
@@ -352,7 +391,7 @@ A conjunction predicts zero on red squares and blue circles. Those counterexampl
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_hypothesis_predictions passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_hypothesis_predictions passed!`
 
 </details>
 '''
@@ -371,7 +410,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Require matching nonempty vectors and finite values; return their mean squared difference. Do not discard examples where an explanation is wrong, and do not fit a calibration slope using the evaluation labels. On binary predictions this is also the fraction of errors. A convincing text label with high simulation error remains a failed explanation for this task.
+Require matching nonempty vectors and finite values; return their mean squared difference. Do not discard examples where an explanation is wrong, and
+do not fit a calibration slope using the evaluation labels. On binary predictions this is also the fraction of errors. A convincing text label with
+high simulation error remains a failed explanation for this task.
 '''
 
 # ! CELL TYPE: code
@@ -411,7 +452,7 @@ The denominator is the full frozen cohort. A proper score must retain confident 
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_simulation_error passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_simulation_error passed!`
 
 </details>
 '''
@@ -462,7 +503,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Red circles activate; red squares and blue circles do not. The controller initially sees only the two red-circle observations, so the counterfactual images are not yet in its history. The learner has now seen the answer and should record that exposure. These visible counterexamples are controls for a simple red-only or circle-only story.
+Red circles activate; red squares and blue circles do not. The controller initially sees only the two red-circle observations, so the counterfactual
+images are not yet in its history. You have now seen the answer, so don't count these images as a test of your own explanation. These visible
+counterexamples are controls for a simple red-only or circle-only story.
 
 </details>
 '''
@@ -474,7 +517,7 @@ Red circles activate; red squares and blue circles do not. The controller initia
 r'''
 ## Summary of 1️⃣
 
-An explanation must predict unseen-to-controller responses, not merely summarize activating examples. The planted sensor makes ground truth inspectable while keeping the controller observation boundary explicit.
+An explanation must predict unseen-to-controller responses, not merely summarize activating examples. The planted sensor makes the ground truth inspectable while keeping what the controller observes explicit.
 '''
 
 # ! CELL TYPE: markdown
@@ -495,7 +538,9 @@ and inspect activations. That flexibility makes the execution boundary important
 is proposed data, not authority to execute arbitrary code. Our deliberately finite tool interface has three
 actions: activation, ablate a specified sensor coordinate, and steer one coordinate by a bounded amount.
 
-The scene vocabulary is finite. Actions have exact keys; there is no Python, shell, file path or network tool. The caller supplies the target function and owns the budget. A real service must also enforce authenticated principal, consent, isolation and logging outside the language model. Our schema validation is an educational contract, not a security sandbox.
+The scene vocabulary is finite. Actions have exact keys; there is no Python, shell, file path or network tool. The caller supplies the target function
+and owns the budget. A real service must also enforce authenticated principal, consent, isolation and logging outside the language model. Our schema
+validation is an educational contract, not a security sandbox.
 
 We separate action validation from execution and keep observations as plain records. Failed or contradictory
 experiments cannot disappear from a trace just because they would make the explanation less tidy. The
@@ -565,7 +610,7 @@ Validate the exact key set for the selected tool. Rejecting a key is different f
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_validate_action passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_validate_action passed!`
 
 </details>
 '''
@@ -584,7 +629,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Render the scene, extract a new feature vector, then optionally set one feature to zero or add a bounded dose clipped to `[0,1]`. Return `action` and finite scalar `activation`; reject a nonfinite target result. Never mutate an input image/scene or return hidden target parameters. This analytic feature edit is not a natural-image edit, and its off-manifold interpretation is explicit.
+Render the scene, extract a new feature vector, then optionally set one feature to zero or add a bounded dose clipped to `[0,1]`. Return `action` and
+finite scalar `activation`; reject a nonfinite target result. Never mutate an input image/scene or return hidden target parameters. This analytic
+feature edit is not a natural-image edit, and its off-manifold interpretation is explicit.
 '''
 
 # ! CELL TYPE: code
@@ -626,7 +673,7 @@ The test target has independent known weights. Testing only the red-circle targe
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_execute_tool passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_execute_tool passed!`
 
 </details>
 '''
@@ -645,7 +692,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Parse exactly one JSON object, rejecting duplicate keys and nonstandard NaN/Infinity constants. Then call `validate_action`. This is the future backend seam: an instruction model may produce a structured proposal, but its text is never passed to `eval` or `exec`. Ordinary prose, Markdown fences and extra fields must fail clearly rather than being executed as a fallback.
+Parse exactly one JSON object, rejecting duplicate keys and nonstandard NaN/Infinity constants. Then call `validate_action`. This is where a language
+model plugs in (Part 5): it may produce a structured proposal, but its text is never passed to `eval` or `exec`. Ordinary prose, Markdown fences and
+extra fields must fail clearly rather than being executed as a fallback.
 '''
 
 # ! CELL TYPE: code
@@ -691,7 +740,7 @@ A JSON parser can be configured to reject duplicate keys and nonfinite constants
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_parse_backend_action passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_parse_backend_action passed!`
 
 </details>
 '''
@@ -729,7 +778,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The irrelevant stripe edit leaves the unit unchanged, while removing red sets activation to zero. A half-strength red edit gives an intermediate response under this analytic ReLU unit. These are internal sensor interventions in the organism, not claims that a language model uses a named concept the same way.
+The irrelevant stripe edit leaves the unit unchanged, while removing red sets activation to zero. A half-strength red edit gives an intermediate
+response under this analytic ReLU unit. These are internal sensor interventions in the organism, not claims that a language model uses a named concept
+the same way.
 
 </details>
 '''
@@ -767,7 +818,7 @@ order. A budget counts **actual target calls**, not reasoning tokens. Stop when 
 pool cannot distinguish the survivors, the budget is exhausted or observations contradict the family. The
 result must retain its reason; “budget exhausted” cannot be rewritten as “verified.”
 
-The deterministic controller is a reference policy, not an LLM. It implements the experimental loop that an LLM-based MAIA agent also needs: propose, test, update, and explain. The later backend contract changes who proposes the experiment, while the tool budget and independent evaluation remain outside that proposer.
+The deterministic controller is a reference policy, not an LLM. It implements the experimental loop that an LLM-based agent such as MAIA also needs: propose, test, update, and explain. In Part 5 a language model takes over the proposing, while the tool budget and the evaluation stay outside it.
 '''
 
 # ! CELL TYPE: markdown
@@ -828,7 +879,7 @@ Consistency is the intersection of constraints from every observation, not a vot
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_consistent_hypotheses passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_consistent_hypotheses passed!`
 
 </details>
 '''
@@ -847,7 +898,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Return one variance per scene, averaging over hypotheses rather than examples. An empty candidate set has no valid disagreement score and should raise; one candidate gives all zeros. No target calls occur in this function. This separation lets you distinguish computational planning from consuming the experimental budget.
+Return one variance per scene, averaging over hypotheses rather than examples. An empty candidate set has no valid disagreement score and should
+raise; one candidate gives all zeros. No target calls occur in this function. This separation lets you distinguish computational planning from
+consuming the experimental budget.
 '''
 
 # ! CELL TYPE: code
@@ -887,7 +940,7 @@ Stack predictions into `(candidate,scene)` and reduce the candidate axis. The ot
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_probe_disagreement passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_probe_disagreement passed!`
 
 </details>
 '''
@@ -906,7 +959,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Exclude exact scenes already present in history. Among the remaining scenes, choose the first maximum disagreement, but return None if all candidates predict the same response everywhere. Do not choose a famous positive just because it agrees with the current leading hypothesis. Copy the chosen scene so later records cannot alias the pool.
+Exclude exact scenes already present in history. Among the remaining scenes, choose the first maximum disagreement, but return None if all candidates
+predict the same response everywhere. Do not choose a famous positive just because it agrees with the current leading hypothesis. Copy the chosen
+scene so later records cannot alias the pool.
 '''
 
 # ! CELL TYPE: code
@@ -947,9 +1002,17 @@ A pool with no separating probe cannot establish which survivor is correct. Pres
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_choose_probe passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_choose_probe passed!`
 
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** starting from the two red-circle observations, how many experiments will the controller need before it can name one explanation, and which candidate will each probe eliminate?
 '''
 
 # ! CELL TYPE: markdown
@@ -970,14 +1033,14 @@ Start from copied initial observations, filter candidates, then request one info
 round. Return `history`, `rounds`, `remaining`, `explanation`, `reason` and `calls`. Reasons are identified,
 contradicted, indistinguishable or budget_exhausted. The initial provided observations do not consume this
 additional-call budget. Each round records candidates before/after and the actual scene/result. Empty
-candidates mean no explanation, not permission to invent a new family from evaluation data.
+candidates mean no explanation, not permission to invent a new family from evaluation data. `policy(remaining, scenes, history)` picks the probe; it defaults to `choose_probe`, and the Bonus swaps it for a worse one.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def run_agent(target, candidates, scenes, initial_history, budget=2):
+def run_agent(target, candidates, scenes, initial_history, budget=2, policy=choose_probe):
     """Bounded hypothesis–probe–observation loop with a retained trace."""
     # EXERCISE
     # raise NotImplementedError()
@@ -987,7 +1050,7 @@ def run_agent(target, candidates, scenes, initial_history, budget=2):
     history=[dict(scene=dict(row["scene"]),activation=float(row["activation"])) for row in initial_history]
     remaining=consistent_hypotheses(candidates,history);rounds=[];calls=0
     while len(remaining)>1 and calls<budget:
-        scene=choose_probe(remaining,scenes,history)
+        scene=policy(remaining,scenes,history)
         if scene is None:break
         before=list(remaining)
         observation=execute_tool(dict(tool="activation",scene=scene),target);calls+=1
@@ -1019,7 +1082,7 @@ Put the call counter beside the actual tool invocation. A hypothesis eliminated 
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_run_agent passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_run_agent passed!`
 
 </details>
 '''
@@ -1061,7 +1124,9 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The initial plain-background red circle already rules out stripes. The next red-square and blue-circle probes eliminate red and circle respectively. The conjunction remains after two calls. The zero-budget control retains ambiguity. Exact probe order is fixed by the public pool order and the stable disagreement rule.
+The initial plain-background red circle already rules out stripes. The next red-square and blue-circle probes eliminate red and circle respectively.
+The conjunction remains after two calls. The zero-budget control retains ambiguity. Exact probe order is fixed by the public pool order and the stable
+disagreement rule.
 
 </details>
 '''
@@ -1093,11 +1158,10 @@ Freeze an evaluation cohort whose observations are withheld from the controller.
 consumes any examples it queries, so a scoring pool must not be reused for probe selection. The main
 comparison starts a fresh controller with **one red-circle plain-background observation**, restricts the probe
 pool to the four plain-background scenes, and evaluates only on the four striped-background scenes. Unlike the
-earlier demonstration history, this new controller has never received a striped-scene response. The learner
-has seen public reference examples, which is a separate exposure declaration.
+earlier demonstration history, this new controller has never received a striped-scene response. You have seen these examples, but the controller has not.
 
 The planner reads no evaluation labels, and the background is an irrelevant controlled change. This is a tiny
-fixed synthetic generalization check, not independent natural-model validation. Keep the complete four-item
+fixed synthetic generalization check. Keep the complete four-item
 denominator even when a hypothesis fails. A natural-model experiment would need a broader independently
 constructed cohort and a frozen simulator/rubric, rather than assuming the four known binary factors exhaust
 the world.
@@ -1105,8 +1169,7 @@ the world.
 The one-shot baseline chooses the first explanation consistent with the initial examples. A fixed random
 candidate uses a declared seed and no observation. Both must be scored on exactly the same four items as the
 iterative controller. A failed or ambiguous agent must count as an abstention; it cannot be silently removed
-from an average. Here we have one deterministic run, so the figure is descriptive and has no invented sampling
-interval.
+from an average. Here we have one deterministic run, so there is no sampling interval.
 '''
 
 # ! CELL TYPE: markdown
@@ -1123,7 +1186,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Use the same initial observations and candidate ordering as the iterative controller. Return the first survivor or None if all candidates contradict the evidence. This is a controlled one-shot baseline, not a claim about what a real LLM would say. Calling a second experiment inside this function would contaminate the budget comparison.
+Use the same initial observations and candidate ordering as the iterative controller. Return the first survivor or None if all candidates contradict
+the evidence. This is a controlled one-shot baseline, not a claim about what a real LLM would say. Calling a second experiment inside this function
+would contaminate the budget comparison.
 '''
 
 # ! CELL TYPE: code
@@ -1161,7 +1226,7 @@ A consistent candidate is not necessarily uniquely identified. Keep the arbitrar
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_one_shot_explanation passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_one_shot_explanation passed!`
 
 </details>
 '''
@@ -1180,7 +1245,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Return baseline minus edited activation. With `amount=None`, ablate the selected sensor; otherwise steer it by the provided bounded amount. Use the same scene in both calls and the validated tool interface. The signed effect distinguishes reducing a relevant feature from increasing it; taking an absolute value would hide that difference.
+Return baseline minus edited activation. With `amount=None`, ablate the selected sensor; otherwise steer it by the provided bounded amount. Use the
+same scene in both calls and the validated tool interface. The signed effect distinguishes reducing a relevant feature from increasing it; taking an
+absolute value would hide that difference.
 '''
 
 # ! CELL TYPE: code
@@ -1219,9 +1286,17 @@ Match the baseline to the edited scene. Do not compare edited red circles with u
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_intervention_effect passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_intervention_effect passed!`
 
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the controller, the one-shot label and the random label will each be scored on four striped scenes. Which of the three will do worst?
 '''
 
 # ! CELL TYPE: markdown
@@ -1238,7 +1313,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-`explanations` maps method names to candidate names or None. Return a dictionary with shared `scenes`, `observed`, and `methods`, each method retaining its predicted list and MSE; abstentions retain `None` values and `abstained=True`. Do not invent predictions or drop an ambiguous method. Evaluation calls are outside the identification budget and must not be fed back to the controller.
+`explanations` maps method names to candidate names or None. Return a dictionary with shared `scenes`, `observed`, and `methods`, each method
+retaining its predicted list and MSE; abstentions retain `None` values and `abstained=True`. Do not invent predictions or drop an ambiguous method.
+Evaluation calls are outside the identification budget and must not be fed back to the controller.
 '''
 
 # ! CELL TYPE: code
@@ -1283,7 +1360,7 @@ Store every prediction beside its observation so aggregate errors remain auditab
 <details>
 <summary>Expected output</summary>
 
-The independent fixture should print `All tests in test_score_explanations passed!`. Passing this check validates the stated small-case semantics, not a released model.
+`All tests in test_score_explanations passed!`
 
 </details>
 '''
@@ -1336,9 +1413,8 @@ r'''
 The identification pool has plain backgrounds and evaluation has striped backgrounds; no evaluation response
 enters the controller. The iterative policy identifies conjunction with MSE 0, the first-consistent one-shot
 label is red with MSE 0.25, and the fixed seed selects stripes with MSE 0.75. The paired causal check removes
-red or circle while the irrelevant stripe edit leaves the unit unchanged. The exact four-item score is a
-property of this planted target and candidate family, not a population estimate of automated interpretability
-quality.
+red or circle while the irrelevant stripe edit leaves the unit unchanged. The four-item score is a
+property of this planted target and candidate family, not an estimate of how well automated interpretability works.
 
 </details>
 '''
@@ -1350,7 +1426,9 @@ quality.
 r'''
 ## Interpreting the result
 
-The agent gains information because it asks a discriminating question, not because it produces more text. The zero-budget and one-shot conditions isolate that advantage. The synthetic feature intervention also checks whether the explanation names the properties needed by this unit. Neither a clean trace nor a perfect four-item score makes a natural-model explanation accepted.
+The agent gains information because it asks a discriminating question, not because it produces more text. The zero-budget and one-shot conditions
+isolate that advantage. The synthetic feature intervention also checks whether the explanation names the properties needed by this unit. Neither a
+clean trace nor a perfect four-item score shows that an explanation of a real model is right.
 '''
 
 # ! CELL TYPE: markdown
@@ -1359,6 +1437,8 @@ The agent gains information because it asks a discriminating question, not becau
 
 r'''
 ## Try it yourself
+
+**Make a prediction first:** will the loop notice that none of its candidates is globally correct?
 
 Change only the target from a conjunction to red OR circle. Predict whether the frozen-family loop will notice
 that none of its candidates is globally correct. It can identify a wrong survivor before querying a decisive
@@ -1392,7 +1472,9 @@ r'''
 <details>
 <summary>Expected output and anomaly</summary>
 
-The changed-target loop stops after one probe with `identified red`. The predeclared blue-circle audit activates at 1 while red predicts 0. It has ruled out its competing candidates, not established a complete explanation family. Preserve this failure; a real agent needs separate disconfirming evaluation rather than its own stopping declaration as acceptance.
+The changed-target loop stops after one probe with `identified red`. The predeclared blue-circle audit activates at 1 while red predicts 0. It has
+ruled out its competing candidates, not established a complete explanation family. Preserve this failure; a real agent needs separate disconfirming
+evaluation rather than its own stopping declaration as acceptance.
 
 </details>
 '''
@@ -1402,20 +1484,881 @@ The changed-target loop stops after one probe with `identified red`. The predecl
 # ! TAGS: []
 
 r'''
-## Limitations
+# 5️⃣ A language-model agent
+'''
 
-| Topic | Taught here | Not covered here |
-| --- | --- | --- |
-| MAIA | Actual image probes, explicit hypothesis/simulator, tool trace, disagreement policy, bounded target calls, one-shot/random controls and causal edits | Trained natural-image feature/neuron, free-form multimodal hypothesis generation, broad held-out simulator/human evaluation |
-| OpenMAIA | Open local tool boundary and a JSON backend-action adapter; caller controls schema, budget and observation flow | A pinned local instruction/multimodal backend, installed tokenizer/chat template, model/tool revisions, resource qualification and native behavior |
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The source OpenMAIA study uses much larger multimodal backbones than this finite controller. Do not call a
-small text-only stand-in a reproduction of its results. An instruction backend would receive an explicit
-observation summary and return one `tool` action in the schema above; the caller validates it, executes at
-most one approved local tool and appends the actual observation. No fallback executes arbitrary text. An
-actual host still needs principal/consent/privacy/approval gates and process isolation.
+r'''
+The controller in Part 3 never had to *think of* anything: we handed it four candidate explanations and it only chose which to test. A language-model
+agent has to do both. It reads what is known, proposes hypotheses, and writes one tool call. Everything else stays as it was: the same validator
+rejects bad calls before anything runs, the same tools run them, and the same budget counts how many experiments it may spend.
 
-Before a native run, freeze target-model/neuron identity, data partition and exposure, candidate-generation policy, tool schema and image-generator revisions, maximum calls/tokens, stopping/abstention policy, simulator scoring and controls. No model budget or API call is authorized by this teaching notebook. The full trace should retain failed actions and negative results.
+We use [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) as the agent (the same model [7.2] uses to explain features). It is a small model, so we
+expect it to make mistakes, and the loop is built so those mistakes are visible: a reply that isn't a valid action is rejected, stays in the trace and
+still uses up a call.
+
+The model is wrapped in a function `propose(messages) -> reply`, and everything you write below takes `propose` as an argument. That means you can test the loop with a scripted fake before any model is loaded.
+
+We run the agent on two kinds of target:
+
+- **The planted unit**, with the image tools from Part 2. The agent can probe plain-background scenes only, so the striped scenes stay held out for scoring, as in Part 4.
+- **Six real features** of GPT-2 Small: random latents of the `gpt2-small-res-jb` sparse autoencoder at layer 8, the same SAE as in [7.2]. The tool is
+  `{"tool": "activation", "text": ...}`: the agent writes a sentence and is told the latent's strongest activation on it (0 to 10) and the token where
+  it occurs. Experiments are scored by how well the final explanation predicts the latent on text the agent has never seen.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+AGENT_SYSTEM = (
+    "You are an interpretability agent. You are trying to work out what a hidden unit in a neural network responds to. "
+    "You run experiments with one tool and see the unit's response. Prefer an experiment that your leading hypotheses "
+    "would predict differently."
+)
+NEXT_REQUEST = (
+    "Choose the next experiment. Reply with exactly two lines and nothing else:\n"
+    "Line 1: `Hypotheses:` followed by your leading hypotheses.\n"
+    "Line 2: one JSON tool call."
+)
+
+
+def format_record(row):
+    """One line of the trace, as the agent reads it."""
+    if "error" in row:
+        return f"rejected ({row['error']})"
+    seen = f" on token {row['token']!r}" if row.get("token") else ""
+    return f"{json.dumps(row['action'])} -> activation {row['activation']:g}{seen}"
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `last_json_line`
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+A model's reply is free text. We ask it to end with one JSON object on its own line, so the action is the **last** line of the reply that starts with
+`{`. Return that line as a string, without surrounding spaces, and raise `ValueError` if there is none. Don't try to rescue an action from the middle
+of a sentence: a reply that doesn't follow the format is a failed proposal, not a hint about what the model meant.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def last_json_line(reply):
+    """The last line of `reply` that starts with `{`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    lines = [line.strip() for line in reply.strip().splitlines() if line.strip().startswith("{")]
+    if not lines:
+        raise ValueError("No JSON action in the reply")
+    return lines[-1]
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_last_json_line(last_json_line)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Split the reply into lines, strip each one, keep the ones that start with `{`, and take the last. If the model changes its mind and writes a second action, the later one is its answer.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+`All tests in test_last_json_line passed!`
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `build_agent_messages`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+The prompt is the agent's only memory. Return a two-message chat: a `system` message with `AGENT_SYSTEM`, and a `user` message that contains, in this
+order, the `brief` (what the unit is and what the tool does), the experiments so far, and `NEXT_REQUEST`, which asks for the next experiment in the
+reply format the parser expects. Print every row of `history` on its own numbered line with `format_record`, **including rejected proposals**: an
+agent that can't see its own failed calls will repeat them. With no history, say `No experiments yet.`
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def build_agent_messages(brief, history):
+    """The chat the agent sees before proposing its next experiment."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    if history:
+        log = "\n".join(f"{i + 1}. {format_record(row)}" for i, row in enumerate(history))
+    else:
+        log = "No experiments yet."
+    user = f"{brief}\n\nExperiments so far:\n{log}\n\n{NEXT_REQUEST}"
+    return [{"role": "system", "content": AGENT_SYSTEM}, {"role": "user", "content": user}]
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_build_agent_messages(build_agent_messages)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Build the log as a list of numbered strings with `format_record(row)` and join them with newlines. The history rows are the same dictionaries `run_llm_agent` will append below.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+`All tests in test_build_agent_messages passed!`
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `run_llm_agent`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Now the loop. It takes three functions, which is what lets the same code drive the image world, the text world and a test fake:
+
+- `propose(messages) -> reply`: the model;
+- `parse(reply) -> action`: validates the reply, raising `ValueError` if it is not an allowed action (for the image world: `last_json_line` then `parse_backend_action`);
+- `execute(action) -> observation`: runs a validated action with the tools, returning a dictionary with `action` and `activation` (and maybe `token`), and raising `ValueError` if the tool refuses.
+
+For each of `budget` rounds: build the messages from the history, call `propose`, parse and execute. A reply that fails either step is **not** retried
+for free: append `dict(reply=reply, error=str(exc))` to the history and move on, so it uses up a round. A successful round appends `dict(reply=reply,
+**observation)`. Return `dict(history=..., calls=..., rejected=...)`, where `calls` counts all rounds and `rejected` the failed ones.
+
+The budget counts calls to the model, not tokens and not only valid experiments, for the same reason as in Part 3: the cost of an agent that keeps proposing broken actions should show up.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def run_llm_agent(propose, parse, execute, brief, budget):
+    """A budgeted loop: propose, validate, execute, and keep every outcome in the trace."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    history = []
+    for _ in range(budget):
+        reply = propose(build_agent_messages(brief, history))
+        try:
+            action = parse(reply)
+            observation = execute(action)
+        except ValueError as exc:
+            history.append(dict(reply=reply, error=str(exc)))
+            continue
+        history.append(dict(reply=reply, **observation))
+    return dict(history=history, calls=len(history), rejected=sum("error" in row for row in history))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_run_llm_agent(run_llm_agent)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Put `parse` and `execute` inside the same `try`: a `ValueError` from either becomes a rejected row. Because the loop runs `budget` times and always appends exactly one row, `calls` is `len(history)`.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+`All tests in test_run_llm_agent passed!` The test uses a scripted fake `propose` that returns a valid action, prose, an action with an extra key, an action the tool refuses, and two more valid ones.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `heldout_simulation_score`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+For the text features we score an explanation the way [7.2] does. A *simulator* reads the explanation and each token of an excerpt and predicts the
+feature's activation; the score is the correlation between the simulated and the true activations. `windows` is a list of `(tokens, true_activations)`
+pairs from text the agent never saw, `simulate(explanation, list_of_token_lists)` returns one tensor of predicted activations per window, and
+`correlation(pred, true)` is the correlation function from [7.2].
+
+Call `simulate` once with all windows, join the predictions and the true activations into two long vectors, and correlate them. (Averaging one correlation per window is a different number: a window where the feature doesn't fire has nothing to correlate with.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def heldout_simulation_score(explanation, windows, simulate, correlation):
+    """Correlation of the simulator's predictions with the true activations, over all held-out tokens at once."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    predicted = simulate(explanation, [toks for toks, _ in windows])
+    return correlation(t.cat(predicted), t.cat([acts for _, acts in windows]))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_heldout_simulation_score(heldout_simulation_score)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.cat` joins a list of 1D tensors. Make one call to `simulate`, not one per window.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+`All tests in test_heldout_simulation_score passed!`
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Load the models
+
+Everything below needs a GPU. We load Qwen3-1.7B (about 3.5 GB in bfloat16), GPT-2 Small and the layer-8 SAE. Every download is pinned to a revision (see `utils.py`). The text is `NeelNanda/pile-10k`: 1,000 documents for the excerpts the agent is shown and 1,000 different documents for scoring.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+qwen_tokenizer, qwen = utils.load_qwen(device)
+propose = utils.make_propose(qwen_tokenizer, qwen)
+simulate = utils.make_simulate(qwen_tokenizer, qwen)
+
+gpt2 = utils.load_gpt2(device)
+sae8 = utils.load_sae(8, device)
+pile = utils.load_pile_tokens(gpt2, 2000)
+features8 = utils.TextFeatures(gpt2, sae8, pile[:1000], pile[1000:], n=6, seed=0)
+print("six layer-8 latents:", features8.latents)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The planted unit, with a language model as the agent
+
+First the image world. The brief tells the agent what the unit sees and what is known, and which four explanations are on the table; the tool call is
+the JSON action from Part 2, restricted to plain backgrounds. After each experiment we also ask the agent which explanation it now believes, with the
+answer restricted to the four candidates (anything else is an abstention).
+
+**Make a prediction first:** how many experiments will the language model need before its answer is `red-and-circle` and stays that way? The controller needed two.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+BRIEF_PLANTED = (
+    "A hidden unit responds to tiny 7x7 images. Each image has an object with a color (red or blue), a shape (circle or "
+    "square) and a background (plain or striped). We have already seen: red circle on a plain background -> activation 1.\n"
+    "Candidate explanations: red, circle, red-and-circle, stripes.\n"
+    'Tool: {"tool": "activation", "scene": {"color": "red" or "blue", "shape": "circle" or "square", "background": "plain"}} '
+    "returns the unit's activation (0 or 1). Only plain backgrounds are available."
+)
+
+
+def parse_planted(reply):
+    return parse_backend_action(last_json_line(reply))
+
+
+def execute_planted(action):
+    if action["tool"] != "activation" or action["scene"]["background"] != "plain":
+        raise ValueError("only plain-background activation probes are available")
+    return execute_tool(action, target_unit)
+
+
+def candidate_answer(history):
+    """Ask the agent for its current explanation; anything other than exactly one candidate is an abstention."""
+    messages = build_agent_messages(BRIEF_PLANTED, history)
+    messages[-1]["content"] = messages[-1]["content"].replace(
+        NEXT_REQUEST, "Which candidate explanation is correct? Answer with one of: " + ", ".join(HYPOTHESES) + "."
+    )
+    reply = verbalizers_utils.generate_chat(qwen_tokenizer, qwen, [messages], max_new_tokens=12, batch_size=1)[0].lower()
+    if "red-and-circle" in reply:
+        return "red-and-circle"
+    named = [name for name in ["red", "circle", "stripes"] if name in reply]
+    return named[0] if len(named) == 1 else None
+
+
+llm_planted = run_llm_agent(propose, parse_planted, execute_planted, BRIEF_PLANTED, 4)
+llm_answers = [candidate_answer(llm_planted["history"][:k]) for k in range(5)]
+for k, row in enumerate(llm_planted["history"], 1):
+    print(f"experiment {k}: {format_record(row)}   -> answer {llm_answers[k]}")
+print("answer with no experiments:", llm_answers[0], "| rejected proposals:", llm_planted["rejected"])
+n_stable = next((k for k in range(5) if all(a == "red-and-circle" for a in llm_answers[k:])), None)
+print("experiments until the answer is red-and-circle and stays:", n_stable)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Read the trace. Qwen's first call repeated the observation we already had (the red circle on a plain background). Its second was the red square, which
+rules out `red`. Its last two calls asked for striped backgrounds, which the tool refuses because those scenes are held out: the proposals were valid
+JSON, so the validator passed them, and `execute_planted` rejected them. They stay in the trace and still used up calls.
+
+After its two valid experiments the agent answered `red-and-circle`. That answer was a guess between two survivors: `circle` and `red-and-circle`
+differ only on a blue circle, which it never asked for. After the fourth call it abstained (its reply did not name exactly one candidate), so the
+number of experiments until its answer is `red-and-circle` and stays that way is undefined for this run. The controller of Part 3 needed two probes,
+both informative; the language model used four calls, two of them informative.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Six real features
+
+Now the text world. For each of six random layer-8 latents the agent sees the five excerpts where the latent fires most strongly (from the explanation
+split) and may spend up to 8 calls on sentences of its own. After each call we let the explainer of [7.2] rewrite its one-line explanation, this time
+with the experiments in the prompt, and score every version on the held-out windows: the 5 strongest and 5 random excerpts of the score split.
+
+The controls are the ones from [7.2], on the same windows:
+
+- **One-shot:** [7.2]'s explanation written from the top examples alone, with no experiments;
+- **Another latent's explanation:** the one-shot explanation of the next latent in the list.
+
+**Make a prediction first:** will more experiments keep improving the held-out score, or will the agent stop learning after its first guess?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+BUDGET = 8
+
+
+def run_features(features, budget):
+    return [
+        run_llm_agent(propose, utils.parse_text_action, features.world(j).execute, features.brief(j), budget)
+        for j in range(len(features))
+    ]
+
+
+def score_curve(features, runs):
+    """Held-out score of the explanation written after k experiments, for every latent and k = 0 .. budget."""
+    expl = utils.write_explanations(features, qwen_tokenizer, qwen, {j: run["history"] for j, run in enumerate(runs)})
+    budget = max(len(run["history"]) for run in runs)
+    scores = np.array(
+        [[heldout_simulation_score(expl[(j, k)], features.heldout_windows(j), simulate, verbalizers.correlation_score) for k in range(budget + 1)] for j in range(len(features))]
+    )
+    return scores, expl
+
+
+runs8 = run_features(features8, BUDGET)
+curve8, expl8 = score_curve(features8, runs8)
+one_shot = verbalizers.explain_units(gpt2, features8.explain_tokens, features8.explain_acts, qwen_tokenizer, qwen)
+one_shot_scores = np.array([heldout_simulation_score(one_shot[j], features8.heldout_windows(j), simulate, verbalizers.correlation_score) for j in range(len(features8))])
+other_scores = np.array([heldout_simulation_score(one_shot[(j + 1) % len(features8)], features8.heldout_windows(j), simulate, verbalizers.correlation_score) for j in range(len(features8))])
+print("rejected proposals per latent:", [run["rejected"] for run in runs8])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here is what the agent did on the first latent, and the explanation it wrote after its last experiment next to the one-shot explanation.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print("excerpts:", *features8.examples[0][:3], sep="\n  ")
+for k, row in enumerate(runs8[0]["history"], 1):
+    print(f"experiment {k}: {format_record(row)}")
+print("one-shot explanation: ", one_shot[0])
+print(f"explanation after {BUDGET}:", expl8[(0, BUDGET)])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Signature result — held-out score against number of experiments
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+xs = np.arange(BUDGET + 1)
+fig, ax = plt.subplots(figsize=(7.5, 4))
+ax.fill_between(xs, curve8.min(0), curve8.max(0), color="#2a6f97", alpha=0.18, label="range over the 6 latents")
+ax.plot(xs, curve8.mean(0), "o-", color="#2a6f97", label="language-model agent (mean)")
+ax.axhline(one_shot_scores.mean(), color="#d18f00", ls="--", label="one-shot from top examples")
+ax.axhline(other_scores.mean(), color="#888", ls=":", label="another latent's explanation")
+ax.set(xlabel="experiments the agent was allowed", ylabel="held-out simulation score (correlation)", title="Does experimenting improve the explanation? (6 GPT-2 latents, layer 8)")
+ax.legend(fontsize=8)
+fig.tight_layout()
+plt.show()
+print("mean score by number of experiments:", dict(zip(xs.tolist(), curve8.mean(0).round(3).tolist())))
+print(f"one-shot {one_shot_scores.mean():.3f}   another latent's explanation {other_scores.mean():.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/agent_curve.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+The blue line is the mean held-out score over the 6 latents after k experiments (k = 0 is the explainer reading the top examples only), the band is the range over the latents, the dashed line is [7.2]'s one-shot explanation and the dotted line is another latent's explanation.
+
+Both controls are close to zero (0.029 and 0.014), so the scoring does separate a latent's own explanation from a mismatched one. The agent's curve
+starts at 0.013 with no experiments, jumps to about 0.1 from two experiments on (0.117, 0.086, 0.145, 0.087, 0.143, 0.097) and ends at 0.067 with
+eight. It does not climb steadily, and with six latents the wiggle is not something to interpret: one latent scores much higher than the others, and
+differences of a few hundredths are within what one draw of latents can produce.
+
+The trace of the first latent shows why more experiments don't help this agent. It proposed the same sentence eight times and got activation 0 each
+time, so every later prompt contained the same information as the first. The agent is not choosing experiments to tell hypotheses apart; the part of
+Parts 1 to 4 that did that is the controller.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Give the agent a feature of your choice and watch its trace. Change `LATENT` below to any latent of the layer-8 SAE (try one from
+[Neuronpedia](https://www.neuronpedia.org/gpt2-small/8-res-jb)). Does it test a sentence that your latent should *not* fire on? Compare the
+explanation after 8 experiments with the one-shot explanation and with the Neuronpedia one.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+LATENT = features8.latents[0]  # replace with your own latent
+try_acts = utils.sae_acts(gpt2, sae8, pile[:1000], [LATENT])[..., 0]
+try_world = utils.TextWorld(gpt2, sae8, LATENT, try_acts.max().item())
+top = verbalizers.top_activating_examples(try_acts, 5)
+try_brief = utils.text_brief(
+    [verbalizers.format_example(*verbalizers.get_window(gpt2, pile[:1000], try_acts, s, p), 0.25 * try_acts.max().item()) for s, p in top]
+)
+try_run = run_llm_agent(propose, utils.parse_text_action, try_world.execute, try_brief, 6)
+for k, row in enumerate(try_run["history"], 1):
+    print(f"experiment {k}: {format_record(row)}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+About 20 minutes. Five questions about runs you haven't seen. For each one, the code that would run it differs from a call you made in this lesson by a few lines; don't run it until you've answered.
+
+1. Answer every question in `my_answers` below, with one sentence of reasoning in `my_reasons`.
+2. Run the cell to score yourself with `quiz.score(my_answers)`.
+3. Open each **Reveal** for the real numbers and what a good mental model would have said.
+
+Interval questions give full points for the right interval and half for a neighbouring one. The word question gives full points or none.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q1 (Easy, five intervals): one experiment
+
+**From the lesson.** In Part 4 the controller started from one red circle on a plain background and spent two experiments to identify `red-and-circle` among four candidates.
+
+**This question changes.** The budget is one experiment.
+
+```diff
+- final_agent = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 2)
++ final_agent = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 1)
+```
+
+**Question.** How many of the four candidates are still consistent with the evidence?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| 0 | 1 | 2 | 3 | 4 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q2 (Medium, five intervals): a fifth candidate
+
+**From the lesson.** The family was `red`, `circle`, `red-and-circle` and `stripes`.
+
+**This question changes.** You add `circle-and-plain`: the unit fires on a circle on a plain background, whatever its color (its prediction is `features[:, 1] * (1 - features[:, 2])`). The target, the starting observation and the budget are as in Part 4 (budget 4).
+
+```diff
+- HYPOTHESES = ["red", "circle", "red-and-circle", "stripes"]
++ HYPOTHESES = ["red", "circle", "red-and-circle", "stripes", "circle-and-plain"]
+```
+
+**Question.** How many experiments does the controller spend before it identifies one explanation?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| 0 or 1 | 2 | 3 | 4 | it doesn't identify one |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q3 (Medium, one word): an exclusive-or unit
+
+**From the lesson.** In "Try it yourself" the target was red OR circle, and the loop stopped on a wrong survivor after one probe.
+
+**This question changes.** The target fires when the object is red **or** a circle but not both (red XOR circle). The controller starts from the one red circle on a plain background, which now gives activation 0, and has a budget of 3.
+
+```diff
+- def changed_target(features):
+-     return float(max(features[0], features[1]))
++ def changed_target(features):
++     return float(features[0] != features[1])
+```
+
+**Question.** After the loop, does the controller report one surviving candidate? Answer `yes` or `no`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q4 (Hard, five intervals): only two experiments
+
+**From the lesson.** With up to 8 experiments, the language-model agent's explanations scored 0.067 after 8 experiments on average on the 6 layer-8 latents (the curve in the signature figure).
+
+**This question changes.** The agent may only spend 2 experiments.
+
+```diff
+- runs8 = run_features(features8, 8)
++ runs2 = run_features(features8, 2)
+```
+
+**Question.** What is the mean held-out score of the explanation written after those 2 experiments?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.03 | 0.03 to 0.08 | 0.08 to 0.14 | 0.14 to 0.22 | 0.22 or more |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Q5 (Hard, five intervals): an early-layer feature
+
+**From the lesson.** The agent ran on six random latents of the layer-8 SAE.
+
+**This question changes.** The six latents come from the layer-2 SAE of the same family (`blocks.2.hook_resid_pre`). The budget is 8 experiments, as before.
+
+```diff
+- sae8 = utils.load_sae(8, device)
++ sae2 = utils.load_sae(2, device)
+```
+
+**Question.** What is the mean held-out score of the agent's explanation after 8 experiments?
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.03 | 0.03 to 0.08 | 0.08 to 0.14 | 0.14 to 0.22 | 0.22 or more |
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {  # Q1, Q2, Q4, Q5: "a" to "e"; Q3: "yes" or "no"
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=1),
+        "Q2": Interval("b", points=2),
+        "Q3": Word("yes", points=2, choices=("yes", "no")),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("d", points=3),
+    }
+)
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Reveal Q1</summary>
+
+**c, 2** (1 point). After one experiment two candidates remain: `circle` and `red-and-circle`.
+
+From the single red-circle observation, `red`, `circle` and `red-and-circle` all fit and `stripes` is already out. The first probe is the red square,
+on which `red` predicts 1 and the other two predict 0; the unit gives 0, so `red` is eliminated. `circle` and `red-and-circle` differ only on a blue
+circle, which takes the second experiment. If you chose d, you counted the candidates that survive the starting observation and forgot that the one
+probe removes a candidate.
+</details>
+
+<details>
+<summary>Reveal Q2</summary>
+
+**b, 2 experiments** (2 points). The controller identifies `red-and-circle` after 2 experiments, the same as with four candidates.
+
+The new candidate `circle-and-plain` agrees with `circle` on every plain-background scene, so the blue circle that eliminates `circle` eliminates it
+too, and the red square still removes `red`. A candidate that makes the same predictions as an existing one on the probe pool costs nothing. If you
+chose c or d, you expected each new candidate to need its own experiment.
+</details>
+
+<details>
+<summary>Reveal Q3</summary>
+
+**yes** (2 points). The controller reports one survivor, `stripes`, and stops as *identified*.
+
+The starting observation (a red circle on a plain background) gives 0 for an exclusive-or. The only candidate that predicts 0 for a red circle on a
+plain background is `stripes`, so one candidate is left after the starting observation and the loop stops without running a probe. The family has no
+candidate for the real rule, and a unique survivor is not the same as the mechanism: this is the lesson of "Try it yourself" again. If you answered
+no, you expected the loop to notice that nothing fits; it stops as soon as one candidate fits, and none is checked against the real rule.
+</details>
+
+<details>
+<summary>Reveal Q4</summary>
+
+**c, 0.08 to 0.14** (3 points). With 2 experiments the mean held-out score is 0.115 (0.03, 0.02, 0.02, 0.13, 0.50 and -0.01 for the six latents).
+
+The curve in the signature figure is flat to within its spread from two experiments on, and one latent (0.50) accounts for most of the mean. Two
+experiments are as good as eight for this agent. If you chose d or e, you expected scores to grow with the budget; if you chose a or b, you expected
+two experiments to leave the explanation no better than the one-shot one. The one-shot mean is 0.029, so the answer does not sit far above it, and the
+interval edges were chosen from this one draw of six latents.
+</details>
+
+<details>
+<summary>Reveal Q5</summary>
+
+**d, 0.14 to 0.22** (3 points). On six layer-2 latents the mean held-out score after 8 experiments is 0.166 (0.24, 0.05, 0.09, 0.44, 0.02 and 0.15), against 0.067 on the layer-8 latents.
+
+The simulator does better on these latents. We did not test why; a plausible reason is that early-layer latents depend more on the identity of nearby
+tokens, which an explanation can state in a few words. The spread is wide, so treat the layer-8 versus layer-2 gap as a result for these twelve
+latents, not as a law.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The cell below runs every quiz question and checks the written key against the runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EDGES_Q4 = [0.03, 0.08, 0.14, 0.22]
+EDGES_Q5 = [0.03, 0.08, 0.14, 0.22]
+
+
+def interval(value: float, edges: list[float]) -> str:
+    """The interval (a to e) that `value` falls in, given four increasing edges: a is below the first edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+# Q1: one experiment
+q1_run = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 1)
+q1 = len(q1_run["remaining"])
+
+# Q2: a fifth candidate (the quiz adds one name to hypothesis_predictions; we undo it afterwards)
+_original_predictions = hypothesis_predictions
+
+
+def hypothesis_predictions(name, features):
+    if name == "circle-and-plain":
+        return features[:, 1] * (1 - features[:, 2])
+    return _original_predictions(name, features)
+
+
+q2_run = run_agent(target_unit, HYPOTHESES + ["circle-and-plain"], probe_pool, training_history, 4)
+hypothesis_predictions = _original_predictions
+q2 = q2_run["calls"] if q2_run["reason"] == "identified" else None
+
+# Q3: red XOR circle
+xor_target = lambda features: float(features[0] != features[1])
+xor_history = [dict(scene=SCENES[0], activation=xor_target(image_features(render_scene(SCENES[0]))))]
+q3_run = run_agent(xor_target, HYPOTHESES, probe_pool, xor_history, 3)
+q3 = "yes" if len(q3_run["remaining"]) == 1 else "no"
+
+# Q4: two experiments on the six layer-8 latents
+runs2 = run_features(features8, 2)
+curve2, _ = score_curve(features8, runs2)
+q4 = float(curve2[:, 2].mean())
+
+# Q5: eight experiments on six layer-2 latents
+sae2 = utils.load_sae(2, device)
+features2 = utils.TextFeatures(gpt2, sae2, pile[:1000], pile[1000:], n=6, seed=0)
+runs_l2 = run_features(features2, BUDGET)
+curve_l2, _ = score_curve(features2, runs_l2)
+q5 = float(curve_l2[:, BUDGET].mean())
+
+print(f"Q1: {q1} candidates survive one experiment")
+print(f"Q2: reason {q2_run['reason']} after {q2_run['calls']} experiments, remaining {q2_run['remaining']}")
+print(f"Q3: remaining {q3_run['remaining']} ({q3_run['reason']}) -> {q3}")
+print(f"Q4: mean held-out score after 2 experiments {q4:.3f} (per latent {curve2[:, 2].round(2).tolist()})")
+print(f"Q5: mean held-out score on layer-2 latents {q5:.3f} (per latent {curve_l2[:, BUDGET].round(2).tolist()}; layer 8: {curve8[:, BUDGET].mean():.3f})")
+assert "abcde"[min(q1, 4)] == quiz.questions["Q1"].key
+assert "abcde"[{0: 0, 1: 0, 2: 1, 3: 2, 4: 3}.get(q2, 4)] == quiz.questions["Q2"].key
+assert q3 == quiz.questions["Q3"].key
+assert interval(q4, EDGES_Q4) == quiz.questions["Q4"].key
+assert interval(q5, EDGES_Q5) == quiz.questions["Q5"].key
+print("The written key matches these runs.")
+if t.cuda.is_available():
+    print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GB")
+
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), constrained_layout=True)
+axes[0].bar(["Q1: survivors\nafter 1 experiment", "Q2: experiments\n(5 candidates)"], [q1, q2_run["calls"]], color="#2a6f97")
+axes[0].set(title="Planted unit, controller")
+axes[1].bar(["Q4: 2 experiments\n(layer 8)", "8 experiments\n(layer 8)", "Q5: 8 experiments\n(layer 2)"], [q4, float(curve8[:, BUDGET].mean()), q5], color="#d18f00")
+axes[1].axhline(one_shot_scores.mean(), color="#888", ls="--", label="one-shot, layer 8")
+axes[1].set(title="Mean held-out score", ylim=(0, 1))
+axes[1].legend(fontsize=8)
+axes[2].plot(xs, curve8.mean(0), "o-", label="layer 8")
+axes[2].plot(xs, curve_l2.mean(0), "s-", label="layer 2")
+axes[2].set(title="Score against experiments", xlabel="experiments", ylim=(0, 1))
+axes[2].legend(fontsize=8)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -1433,12 +2376,112 @@ r'''
 r'''
 ## Confirmation-bias challenge
 
-Replace disagreement selection with “choose another predicted-positive scene.” Freeze that policy before observing its trace. Does a second red circle separate red from conjunction? Count unique discriminating observations rather than calls alone. Propose a background shift outside the three-property renderer and state which native evidence it would require.
+An agent that only runs experiments its own hypothesis expects to succeed never asks the question that could prove it wrong. Here is the policy that does exactly that.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `confirming_probe`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Write a `policy` for `run_agent` that returns the first unseen scene on which **every** surviving candidate predicts a positive response
+(`hypothesis_predictions(name, features) > 0`), and `None` if there is none. Copy the scene before returning it. Then run `run_agent` with this policy
+on the Part 4 setup and measure what it costs on the striped scenes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def confirming_probe(candidates, scenes, history):
+    """The first unseen scene that every surviving candidate expects to fire on, or None."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    for scene in scenes:
+        if any(scene == row["scene"] for row in history):
+            continue
+        features = image_features(render_scene(scene))[None, :]
+        if all(hypothesis_predictions(name, features)[0] > 0 for name in candidates):
+            return dict(scene)
+    return None
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_confirming_probe(confirming_probe)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Compute the features of each unseen scene once and ask every candidate for its prediction. Candidates that are still alive disagree about red squares and blue circles, so those scenes are never "predicted positive by all": the policy can only repeat what it already knows.
+
+</details>
+
+<details>
+<summary>Expected output</summary>
+
+`All tests in test_confirming_probe passed!`
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+confirm = run_agent(target_unit, HYPOTHESES, probe_pool, training_history, 2, policy=confirming_probe)
+confirm_label = confirm["explanation"] or one_shot_explanation(HYPOTHESES, training_history)
+confirm_report = score_explanations({"confirming policy": confirm_label, "disagreement controller": final_agent["explanation"]}, evaluation, target_unit)
+print("confirming policy:", confirm["calls"], "experiments, reason", confirm["reason"], ", survivors", confirm["remaining"])
+print("it falls back to", confirm_label, "| held-out error", {n: d["mse"] for n, d in confirm_report["methods"].items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The confirming policy spends no experiments, because no unseen scene is predicted positive by all three survivors. It ends with the same ambiguity it
+started with, and the best it can do is the first-consistent label. The cost is the whole gap between the one-shot error and the controller's. Count
+*unique discriminating observations*, not calls: a policy can use its whole budget and learn nothing.
+
+Now a harder version, for you to think about: propose a background shift outside the three-property renderer (a different stripe pattern, say), and say what you would need to measure on a real network before trusting an explanation on it.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What this lesson doesn't show
+
+| Topic | What you did here | What it doesn't show |
+| --- | --- | --- |
+| The agent | Qwen3-1.7B writing JSON tool calls, with a validator, a budget and a held-out scorer | MAIA and OpenMAIA use much larger multimodal models, with image generation and editing tools. A small text model is not a reproduction of their results. |
+| The real target | Six random latents of one GPT-2 SAE at layers 8 and 2, probed with sentences | Neurons of an image model, other SAEs, other layers or models; the image world is synthetic 7×7 scenes with four candidate explanations |
+| The score | A language-model simulator's correlation with the true activations on 10 held-out windows per latent | Human judgement of the explanations, or the simulator's own errors: the simulator is a 1.7B model too |
+| The numbers | One deterministic run of six latents per condition | Sampling intervals: with six latents, differences of a few hundredths are not distinguishable |
 
 ## Further reading
 
 - [MAIA project and paper](https://multimodal-interpretability.csail.mit.edu/maia/): a multimodal automated interpreter that designs experiments with tools.
-- [OpenMAIA paper](https://openreview.net/pdf?id=KitDRi76It): an open-model MAIA-style stack; its backbone sizes and native tools are distinct from this synthetic controller.
+- [OpenMAIA paper](https://openreview.net/pdf?id=KitDRi76It): an open-model MAIA-style stack; its backbone sizes and tools differ from this lesson's.
 - [MAIA official code](https://github.com/multimodal-interpretability/maia): inspect the actual experimental API, target model and evaluation rather than inferring them from an agent name.
 '''
-
