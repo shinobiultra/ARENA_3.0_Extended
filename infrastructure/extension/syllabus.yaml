@@ -614,12 +614,12 @@ chapters:
         status: written
         description: "Build CLIP's softmax loss and SigLIP's sigmoid loss from scratch, train a tiny CLIP on coloured shapes with a retrieval heatmap and random-caption controls, then probe the real CLIP and SigLIP: zero-shot retrieval, the modality gap, attribute directions and steering, and why they fail at colour-object binding."
       - number: "12.2"
-        title: Typographic Attacks and SAE Features in a Toy Two-Tower Model
+        title: CLIP Features, SAEs and Typographic Attacks
         dir: part2_clip_saes_typographic
-        description: "Implement a small pixel-to-retrieval organism, fit an SAE and measure typography mitigation against clean/OCR controls; native CLIP/SigLIP feature and head evidence remains pending."
+        description: "Measure CLIP's typographic attack on COCO photos against blank-card and scrambled-word controls, train TopK SAEs on CLIP's and SigLIP's vision residual streams, find text features and text heads, and plot attack success against clean accuracy and legitimate reading as you remove them."
         sources: []
         requirements: [vlm.clip_siglip_saes, vlm.typographic_attack_mechanisms]
-        prerequisites: ["12.1"]
+        prerequisites: ["12.1", "1.3.3"]
         brief: >
           New section. Train an SAE on CLIP vision embeddings / residual stream, interpret latents with image galleries,
           steer with latents, then study typographic attacks (an image of an apple labelled "iPod"): locate the text-reading
