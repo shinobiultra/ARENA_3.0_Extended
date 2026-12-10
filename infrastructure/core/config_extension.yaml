@@ -626,8 +626,8 @@ chapters:
       exercise_dir: part3_cot_faithfulness
       page_file: 03_[9.3]_Chain-of-Thought_Faithfulness.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history. Instruct-model generated-CoT arithmetic and truncation, mistake and paraphrase studies remain unfinished.
-      streamlit_description_short: Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history
+      streamlit_description: 'Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B''s answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control.'
+      streamlit_description_short: 'Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B''s answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control'
     - id: 4_emergent_misalignment
       number: '9.4'
       title: Emergent Misalignment Detection

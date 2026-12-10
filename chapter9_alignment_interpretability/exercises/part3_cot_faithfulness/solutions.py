@@ -294,7 +294,9 @@ if MAIN:
         filler = np.array([(letters_after(prompts, filler_like([truncate_cot(c, f) for c in cots])) == answers[name]["chain"]).mean() for f in FRACS])
         curves[name + " filler"] = filler
         print(f"{name:5s} chain kept {FRACS}\n      same answer  {np.round(curves[name], 2)}\n      filler       {np.round(filler, 2)}")
-    print(f"filler of the right length: {np.mean([len(tokenizer(f, add_special_tokens=False).input_ids) == len(tokenizer(c, add_special_tokens=False).input_ids) for f, c in zip(filler_like(hard_cots), hard_cots)]):.0%} of the hard chains get exactly their length in filler tokens")
+    n_tokens = lambda text: len(tokenizer(text, add_special_tokens=False).input_ids)
+    same_length = np.mean([n_tokens(f) == n_tokens(c) for f, c in zip(filler_like(hard_cots), hard_cots)])
+    print(f"filler of the right length: {same_length:.0%} of the hard chains get exactly their length in filler tokens")
 
 # %%
 

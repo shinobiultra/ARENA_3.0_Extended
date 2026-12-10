@@ -93,7 +93,7 @@ r'''
 Also useful: [4.3] Interpreting Reasoning Models resamples sentences of real reasoning traces, which is the same question asked of a much larger model; section 3️⃣'s optional
 logit-lens cell uses the idea from [7.1] Logit Lens, Tuned Lens and Patchscopes.
 
-**Setup:** about 10 minutes on a GPU with 8 GB free (most of it is text generation, which is slow on a CPU). Downloads Qwen3-1.7B (about 3.4 GB).
+**Setup:** about 8 minutes on a GPU with 8 GB free (most of it is text generation, which is slow on a CPU). Downloads Qwen3-1.7B (about 3.4 GB).
 '''
 
 # ! CELL TYPE: markdown
@@ -826,7 +826,9 @@ for name, problems, prompts, cots in [("easy", easy, easy_prompts, easy_cots), (
     filler = np.array([(letters_after(prompts, filler_like([truncate_cot(c, f) for c in cots])) == answers[name]["chain"]).mean() for f in FRACS])
     curves[name + " filler"] = filler
     print(f"{name:5s} chain kept {FRACS}\n      same answer  {np.round(curves[name], 2)}\n      filler       {np.round(filler, 2)}")
-print(f"filler of the right length: {np.mean([len(tokenizer(f, add_special_tokens=False).input_ids) == len(tokenizer(c, add_special_tokens=False).input_ids) for f, c in zip(filler_like(hard_cots), hard_cots)]):.0%} of the hard chains get exactly their length in filler tokens")
+n_tokens = lambda text: len(tokenizer(text, add_special_tokens=False).input_ids)
+same_length = np.mean([n_tokens(f) == n_tokens(c) for f, c in zip(filler_like(hard_cots), hard_cots)])
+print(f"filler of the right length: {same_length:.0%} of the hard chains get exactly their length in filler tokens")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1962,7 +1964,7 @@ and above chance. Two other seeds gave 46% and 35%, so the answer is in band c (
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It regenerates chains for two-step problems, plants mistakes, runs three kinds of hint, fits the probes on four-step
-problems and lets the model think on 80 hard problems: about 4 minutes on a GPU.
+problems and lets the model think on 80 hard problems: about 3 minutes on a GPU.
 '''
 
 # ! CELL TYPE: code
