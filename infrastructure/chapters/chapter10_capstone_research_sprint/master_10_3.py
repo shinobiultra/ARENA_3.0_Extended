@@ -2077,7 +2077,7 @@ How many of your 384 beat every control? The log's answer for a full layer 22 is
 - **A score that sees wreckage.** At dose 2.0, N2742's replies collapse into "Aliextr Extr Extr ...", and your theme score drops, because "aliextr" isn't on the list. The log itself suggests scores that don't count content words, such as the embedding distance from the unsteered reply. Build one and compare it with yours on the sweep.
 - **Neurons the log doesn't steer.** The methodology file describes L20 N7531 (comparisons) and L22 N5826 (dashed and dotted line styles) from what makes them fire; the research log doesn't report pushing them. Steering them would be a new result, not a reproduction: label it that way.
 - **Your own engine check.** Lyra's sweep used a fork of vLLM; you used Hugging Face generation.
-  Your input-side push (`push_neuron`) and output-side push (`push_direction` along the neuron's column) are the same arithmetic, yet in our runs their greedy replies weren't always identical token for token (bf16 rounding in a batch). How often do your two hooks agree, and does it change any theme score?
+  Your input-side push (`push_neuron`) and output-side push (`push_direction` along the neuron's column) are the same arithmetic. Compare the two ways of pushing in a batch: are the greedy replies token-identical? If they aren't, where do they first differ, and does it change any theme score?
 
 ## What this lesson doesn't show
 
