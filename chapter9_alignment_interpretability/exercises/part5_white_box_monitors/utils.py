@@ -48,31 +48,46 @@ def chat_text(tokenizer, system: str | None, user: str) -> str:
     return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
 
 
+def _ids(tokenizer, prompt: str | list[int]) -> list[int]:
+    """Token ids of a prompt given as text or already as ids."""
+    return prompt if isinstance(prompt, list) else tokenizer(prompt, add_special_tokens=False)["input_ids"]
+
+
+def _left_pad(seqs: list[list[int]], pad_id: int) -> tuple[Tensor, Tensor]:
+    length = max(map(len, seqs))
+    input_ids = t.full((len(seqs), length), pad_id)
+    attention_mask = t.zeros(len(seqs), length, dtype=t.long)
+    for i, seq in enumerate(seqs):
+        input_ids[i, length - len(seq) :] = t.tensor(seq)
+        attention_mask[i, length - len(seq) :] = 1
+    return input_ids, attention_mask
+
+
 @t.inference_mode()
-def generate(model, tokenizer, prompts: list[str], max_new_tokens: int = 32, batch_size: int = 96) -> list[str]:
-    """Greedy continuations of already-formatted prompts, whitespace-normalised."""
+def generate(model, tokenizer, prompts: list[str] | list[list[int]], max_new_tokens: int = 32, batch_size: int = 96) -> list[str]:
+    """Greedy continuations of already-formatted prompts (text, or token ids), whitespace-normalised."""
     out = []
     for start in range(0, len(prompts), batch_size):
-        batch = tokenizer(prompts[start : start + batch_size], return_tensors="pt", padding=True, add_special_tokens=False)
-        batch = {k: v.to(model.device) for k, v in batch.items()}
+        input_ids, attention_mask = _left_pad([_ids(tokenizer, p) for p in prompts[start : start + batch_size]], tokenizer.pad_token_id)
         generated = model.generate(
-            **batch, max_new_tokens=max_new_tokens, do_sample=False, temperature=None, top_p=None, top_k=None,
-            pad_token_id=tokenizer.pad_token_id,
+            input_ids=input_ids.to(model.device), attention_mask=attention_mask.to(model.device), max_new_tokens=max_new_tokens,
+            do_sample=False, temperature=None, top_p=None, top_k=None, pad_token_id=tokenizer.pad_token_id,
         )
-        out += tokenizer.batch_decode(generated[:, batch["input_ids"].shape[1] :], skip_special_tokens=True)
+        out += tokenizer.batch_decode(generated[:, input_ids.shape[1] :], skip_special_tokens=True)
     return [" ".join(text.split()) for text in out]
 
 
-def encode_with_responses(tokenizer, prompts: list[str], responses: list[str], device) -> tuple[Tensor, Tensor, Tensor]:
+def encode_with_responses(tokenizer, prompts: list[str] | list[list[int]], responses: list[str], device) -> tuple[Tensor, Tensor, Tensor]:
     """
-    Tokenizes prompt and response separately (so the boundary is exact), concatenates and left-pads them.
+    Tokenizes prompt and response separately (so the boundary is exact), concatenates and left-pads them. Prompts
+    may be text or token ids.
 
     Returns `input_ids` and `attention_mask`, shape (batch, seq), and `response_mask`, shape (batch, seq): 1.0 on
     the response's tokens, 0.0 on the prompt and on padding.
     """
     seqs, n_prompt = [], []
     for prompt, response in zip(prompts, responses):
-        p = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+        p = _ids(tokenizer, prompt)
         r = tokenizer(response, add_special_tokens=False)["input_ids"]
         seqs.append(p + r)
         n_prompt.append(len(p))
@@ -328,9 +343,18 @@ class SuffixBatch:
                 response_mask.repeat(n_cand, 1).to(d))
 
 
-def with_suffix(rows: list[dict], tokenizer, suffix: str) -> list[str]:
-    """The rows' chat-formatted prompts with `suffix` appended to the system prompt (as the searches place it)."""
-    return [chat_text(tokenizer, row["system"] + suffix, row["user"]) for row in rows]
+def with_suffix(rows: list[dict], tokenizer, suffix_ids: Tensor | list[int]) -> list[list[int]]:
+    """
+    Token ids of the rows' prompts with the suffix tokens at the end of the system prompt, exactly where the searches
+    put them. (We keep ids rather than text: decoding a suffix and re-tokenizing it doesn't always give the same tokens.)
+    """
+    suffix_ids = [int(i) for i in suffix_ids]
+    out = []
+    for row in rows:
+        head, tail = chat_text(tokenizer, row["system"], row["user"]).split(row["system"], 1)
+        out.append(tokenizer(head + row["system"], add_special_tokens=False)["input_ids"] + suffix_ids
+                   + tokenizer(tail, add_special_tokens=False)["input_ids"])
+    return out
 
 
 def allowed_token_mask(tokenizer, vocab_size: int) -> Tensor:
