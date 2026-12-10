@@ -289,12 +289,12 @@ chapters:
         dir: part5_predictive_concept_decoders
         sources: [chapter7_activation_to_language/exercises/part5_predictive_concept_decoders, arena_ext/predictive_concept_decoders.py]
         requirements: [activation.predictive_concept_decoders]
-        prerequisites: ["7.3", "6.1"]
+        prerequisites: ["1.2", "6.1"]
         brief: >
           Decoders that predict which concepts are active from activations, trained end-to-end with a sparse concept
           bottleneck; evaluate concept accuracy, causal faithfulness of concept removal, and controls.
         status: written
-        description: "Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show it ignores loud-but-irrelevant features a same-size SAE latches onto, audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position."
+        description: "Build a predictive concept decoder (a sparse TopK concept bottleneck plus a question-conditioned decoder) that predicts GPT-2's behaviour, show in a planted world that it ignores loud-but-irrelevant features a same-size SAE latches onto (on GPT-2 the gap is small), audit its concepts on held-out stories, and find it is causally faithful only when concepts are removed at every position."
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents

@@ -9,7 +9,8 @@ r'''
     {"title": "Predictive vs Reconstructive", "icon": "2-circle-fill", "subtitle": "(20%)"},
     {"title": "PCDs on GPT-2", "icon": "3-circle-fill", "subtitle": "(30%)"},
     {"title": "Causal Faithfulness", "icon": "4-circle-fill", "subtitle": "(20%)"},
-    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
 ]
 ```
 '''
@@ -68,15 +69,14 @@ behaviour using *only* that list. The whole system is trained end-to-end to *pre
 to reconstruct the activation. The hope is that the sparsity forces the encoder to pick out a handful of
 meaningful concepts, so the bottleneck becomes something we can read and audit.
 
-Property 1 comes for free from the training objective. Properties 2 and 3 do not, and most of this section is about testing them. By the end you'll have:
+Property 1 comes for free from the training objective. Properties 2 and 3 do not, and most of this section is about testing them.
 
-- built a PCD from scratch (a TopK concept encoder, a question-conditioned decoder, and a KL objective against the model's behaviour), and trained it on a **planted world** where we know exactly which concepts exist and which of them matter;
-- shown *why* "predictive" matters, by comparing against a **reconstruction-only bottleneck** (a TopK SAE with the same size and sparsity), which spends its whole budget on loud features that don't affect behaviour at all;
-- trained a PCD on GPT-2 Small's residual stream on a templated story dataset, and measured how well its concepts recover four labelled concepts (gender, number, sentiment, location) on held-out stories, against a dense linear probe, random encoders, shuffled activations and shuffled labels;
-- tested **causal faithfulness**: you'll remove concepts from GPT-2's residual stream and compare how much its behaviour actually changes with how much the PCD says it should change. This will turn out to be the most interesting (and most sobering) result of the section.
+**In this section you will:**
 
-This section assumes you're comfortable with TransformerLens hooks ([1.2] Intro to Mech Interp), linear probes ([1.3.1]), and TopK sparse autoencoders ([1.3.3] / [6.1]). It's
-closely related to [1.3.4] / [7.3] Activation Oracles, which also train a decoder to answer questions about activations, but *without* a bottleneck you can inspect.
+- build a concept bottleneck trained to predict behaviour, not to reconstruct activations;
+- see a same-size SAE chase loud, irrelevant features where your decoder doesn't, in a planted world built to show it;
+- train one on GPT-2 and name what it finds;
+- test whether its concepts are causally right, and find where they aren't.
 '''
 
 # ! CELL TYPE: markdown
@@ -84,7 +84,11 @@ closely related to [1.3.4] / [7.3] Activation Oracles, which also train a decode
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [7.3] Mini Activation Oracles and [6.1] SAE Variants.
+**Prerequisites:** [1.2] Intro to Mech Interp (hooks), [1.3.1] Linear Probes, [6.1] SAE Variants (TopK). [7.3] Mini
+Activation Oracles is related: it also trains a decoder to answer questions about activations, but without a bottleneck
+you can inspect.
+
+**Setup:** about 2 minutes on a GPU, several on a CPU. Downloads GPT-2 Small (about 0.5 GB).
 '''
 
 # ! CELL TYPE: markdown
@@ -108,9 +112,9 @@ learned concepts align with.
 
 ### 2️⃣ Predictive vs Reconstructive Bottlenecks
 
-The obvious alternative to a PCD is a sparse autoencoder with the same number of latents and the same $k$, trained to reconstruct the activation. You'll show that in a world with
-loud-but-irrelevant features, the SAE spends its budget on the wrong things, and you'll build the metrics and controls (AUROC, held-out readout accuracy, shuffled activations,
-shuffled labels, random encoders) that make this visible.
+The obvious alternative to a PCD is a sparse autoencoder with the same number of latents and the same $k$, trained to reconstruct the activation. You'll show that in a planted
+world built to have loud-but-irrelevant features, the SAE spends its budget on the wrong things, and you'll build the metrics and controls (AUROC, held-out readout accuracy,
+shuffled activations, shuffled labels, random encoders) that make this visible. (On GPT-2, in section 3️⃣, the same comparison turns out much closer.)
 
 > ##### Learning Objectives
 >
@@ -139,6 +143,10 @@ first in the planted world and then in GPT-2, with several kinds of intervention
 > - Define and measure causal faithfulness as agreement between predicted and actual behaviour changes under interventions
 > - Distinguish a concept's *detection* direction (the encoder row) from its *effect* direction (a mean-difference vector)
 > - Understand why a decoder that reads one position can be unfaithful when the model stores information redundantly
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: fewer slots, louder distractors, a wider GPT-2 bottleneck, half an edit, and removing a concept where it isn't.
 
 ### ☆ Bonus
 
@@ -926,6 +934,18 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Normalise the rows of `true_dirs` (`dim=-1`) and the columns of `W_enc` (`dim=0`) with `F.normalize`, then one matrix product gives every cosine similarity.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 Below, each panel has one row per latent and one column per ground-truth direction; the red line separates the 6 quiet concepts (left) from the 8 loud features (right). The left
 panel is the **untrained** PCD (our control: what does a random encoder look like?), the right panel is the trained one.
 '''
@@ -1024,8 +1044,8 @@ $$
 If we give the SAE the same $m = 12$ and $k = 4$ as the PCD, the two bottlenecks have the same capacity, and the only difference is the objective. That makes it the cleanest
 possible control for the question "does *predictive* training matter?"
 
-Before running it, make a prediction. The SAE must reconstruct activations in which 94% of the variance comes from the loud features, and it only has 4 slots per example. What will
-it spend them on?
+**Make a prediction first:** the SAE must reconstruct activations in which 94% of the variance comes from the loud
+features, and it only has 4 slots per example. What will it spend them on?
 '''
 
 # ! CELL TYPE: markdown
@@ -1631,7 +1651,7 @@ and 0.6, so now *smaller* than the concepts), and retrain both bottlenecks for a
 direction lies in the quiet (concept) subspace versus the loud subspace, as a squared norm averaged over latents, alongside the same numbers for the PCD and SAE we trained on the
 original world.
 
-Before running it, predict what happens to the SAE. Then try other settings:
+**Make a prediction first:** what happens to the SAE's energy in the concept subspace? Then try other settings:
 
 - make the loud features louder still (e.g. `loud_scale=(6.0, 8.0)`): does the PCD care?
 - give both bottlenecks more room (`PLAY_LATENTS, PLAY_K = 32, 8`, with the original `loud_scale=(2.0, 4.0)`): the SAE now picks up the concepts as well (see the aside above), but what does the PCD do with its extra slots?
@@ -1755,7 +1775,15 @@ Let's load the model and look at the data.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-gpt2 = HookedTransformer.from_pretrained("gpt2-small", device=device)
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"  # pinned, so reruns see the same weights
+gpt2 = HookedTransformer.from_pretrained(
+    "gpt2-small",
+    hf_model=AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION),
+    tokenizer=AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION),
+    device=device,
+)
 gpt2.requires_grad_(False)
 
 READ_LAYER = 10
@@ -2036,6 +2064,9 @@ We'll train five models, all with the same decoder and training budget:
 4. **The shuffled-pairs control**: a PCD trained on mismatched (activation, behaviour) pairs.
 
 Training all of them takes about 30-90 seconds on a GPU.
+
+**Make a prediction first:** in the planted world the PCD beat the same-size SAE bottleneck by a wide margin. Will it
+beat the SAE on GPT-2 by as much? On which of the five questions would you expect the gap to be largest?
 '''
 
 # ! CELL TYPE: code
@@ -2370,6 +2401,18 @@ def latent_group_aurocs(z: Float[Tensor, "n n_latents"], groups: dict[str, Float
 if MAIN:
     tests.test_latent_group_aurocs(latent_group_aurocs, auroc)
 # END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Loop over latents `j` and over the groups' label tensors, and call your `auroc(z[:, j], labels)` for each pair. A nested list comprehension wrapped in `t.tensor` gives the `(n_latents, n_groups)` table.
+</details>
+'''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
@@ -3157,8 +3200,23 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+<details>
+<summary>Hint</summary>
+
+Both KLs are `(p.exp() * (p - q)).sum(-1).mean()` with the clean distribution as `p`. For `r`, take the changes `edited - clean` for prediction and actual, drop the last answer slot (the "other tokens" bucket), keep only entries where the clean actual probability exceeds `min_prob`, and correlate them with `t.corrcoef`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 Now let's run the experiment. For each of the `she`, `he` and `they` latents (chosen as the best latent for each group *on the training set*), we take up to 150 test stories on
 which the latent is active, and run the four interventions. This needs about 11,000 sequences' worth of GPT-2 forward passes and takes 10-30 seconds.
+
+**Make a prediction first:** the `she` latent detects female subjects with held-out AUROC 0.97. If you remove the
+`she` direction at the read position (the `"."` the PCD reads), will GPT-2 stop saying `she` next?
 '''
 
 # ! CELL TYPE: code
@@ -3172,7 +3230,7 @@ CONDITIONS = [
     ("random vector", "all"),
 ]
 gpt2_mean, gpt2_scale = act_mean.to(device), act_scale.to(device)
-faith_rows, scatter_points = {}, {}
+faith_rows, scatter_points, signature_points = {}, {}, {}
 for group in ["she", "he", "they"]:
     j, test_auc = best_latent_auroc(gpt2_z_train.cpu(), train_groups[group], gpt2_z_test.cpu(), test_groups[group])
     active = (gpt2_z_test[:, j] > 0).nonzero().squeeze(-1)[:150]
@@ -3188,6 +3246,10 @@ for group in ["she", "he", "they"]:
         with t.no_grad():
             edited_pred = gpt2_pcd(edits[edit_name](gpt2_test_acts[active])).log_softmax(-1)
         faith_rows[(label, f"{edit_name} @ {positions}")] = faithfulness_summary(clean_actual, edited_actual, clean_pred, edited_pred)
+        mask_all = clean_actual[..., :-1].exp() > 0.02
+        signature_points.setdefault(f"{edit_name} @ {positions}", []).append(
+            ((edited_pred - clean_pred)[..., :-1][mask_all], (edited_actual - clean_actual)[..., :-1][mask_all])
+        )
         if (edit_name, positions) == ("effect vector", "all"):
             mask = clean_actual[..., :-1].exp() > 0.02
             scatter_points[label] = ((edited_pred - clean_pred)[..., :-1][mask], (edited_actual - clean_actual)[..., :-1][mask])
@@ -3300,6 +3362,67 @@ AUROC 0.78, vs 0.97 for `she`).
 # ! TAGS: []
 
 r'''
+## The signature result
+
+One picture holds the section's answer to property 3. Each point is one (story, question, answer) triple: its x is how
+much the PCD says that answer's log-probability should change when a concept is removed, and its y is how much it
+actually changes. Grey points are norm-matched random edits, on the same axes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+planted_panel = {"PCD, effect vector": points["PCD"], "PCD, random edit": points["PCD, random edit"]}
+random_all = tuple(t.cat(parts) for parts in zip(*signature_points["random vector @ all"]))
+gpt2_read = {
+    "effect vector @ read": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ read"])),
+    "random vector @ all": random_all,
+}
+gpt2_all = {
+    "effect vector @ all": tuple(t.cat(parts) for parts in zip(*signature_points["effect vector @ all"])),
+    "random vector @ all": random_all,
+}
+utils.plot_signature(
+    {"planted world": planted_panel, "GPT-2, edit at the read position": gpt2_read, "GPT-2, edit at every position": gpt2_all},
+    "Does removing a concept change behaviour as much as the PCD predicts?",
+)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/pcd_signature_result.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+In the planted world (left), the PCD's predictions lie along the diagonal (r = 0.87), and random edits stay near the
+origin: the behaviour reads the activation directly, so a decoder that predicts behaviour also predicts edits.
+
+In GPT-2, editing the read position (middle) is the failure. The PCD predicts changes of several nats, and GPT-2's
+answers barely move, so the points lie along the x-axis. Note that r is still 0.59: the *direction* of each change is
+often right, but its size is off by an order of magnitude. A correlation alone would have hidden this, which is why the
+figure draws the identity line.
+
+Editing every position (right) brings the points back to the diagonal (r = 0.81), well above norm-matched random edits
+(r = 0.16). The concept is real, but GPT-2 also reads it from earlier positions, which a decoder that sees one position
+can't know.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try it yourself - edit your own story
 
 Pick a story and a concept, remove the concept's effect vector at all positions, and compare what GPT-2 does with what the PCD predicts. The cell below does this for the `she`
@@ -3378,6 +3501,333 @@ r'''
 # ! TAGS: []
 
 r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've built a PCD, watched an SAE chase loud features, trained both on GPT-2, and tested whether the PCD's concepts are
+causally right. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before
+you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
+if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
+failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
+off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental
+   model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. The score is
+for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20 minutes on this quiz.
+> ```
+
+## Q1. Fewer slots &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In the planted world, a PCD with $k = 4$ reached a held-out KL of 0.0076 nats (the marginal
+baseline is 0.468). Each of the 6 concepts is on with probability 0.25, so an example has 1.5 active on average.
+
+**This question changes.** You train the same PCD with $k = 2$.
+
+```diff
+- pcd = PCD(D_MODEL, N_LATENTS, K, N_QUESTIONS, N_ANSWERS)          # K = 4
++ pcd = PCD(D_MODEL, N_LATENTS, 2, N_QUESTIONS, N_ANSWERS)
+```
+
+The held-out KL is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.01 | 0.01 to 0.03 | 0.03 to 0.1 | 0.1 to 0.25 | 0.25 or more |
+
+## Q2. Loud features as loud as the concepts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** With loud features of size 2 to 4, the SAE put 0.03 of its encoder energy in the concept subspace;
+with loud features of size 0.3 to 0.6 (Try it), 0.58.
+
+**This question changes.** The loud features have size 1.0 to 1.5, about the size of a concept.
+
+```diff
+- sample_planted(world, 20_000, seed=1, loud_scale=(0.3, 0.6), p_concept=0.25)
++ sample_planted(world, 20_000, seed=1, loud_scale=(1.0, 1.5), p_concept=0.25)
+```
+
+The SAE's energy in the concept subspace is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.4 | 0.4 to 0.55 | 0.55 or more |
+
+## Q3. Five slots on GPT-2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On GPT-2, the PCD with $k = 3$ reached a mean held-out KL of 0.106 nats over the five questions;
+the no-bottleneck decoder reached 0.044.
+
+**This question changes.** You train the GPT-2 PCD with $k = 5$.
+
+```diff
+- gpt2_pcd = PCD(d_gpt2, GPT2_LATENTS, GPT2_K, N_PROBES, N_GPT2_ANSWERS)   # GPT2_K = 3
++ gpt2_pcd = PCD(d_gpt2, GPT2_LATENTS, 5, N_PROBES, N_GPT2_ANSWERS)
+```
+
+The mean held-out KL is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.06 | 0.06 to 0.08 | 0.08 to 0.1 | 0.1 to 0.12 | 0.12 or more |
+
+## Q4. Half an edit &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Subtracting the `she` latent's effect vector at every position changed GPT-2's answers by a mean
+KL of about 0.32 nats.
+
+**This question changes.** You subtract only half of it.
+
+```diff
+- edits["effect vector"]                    # a - v, at every position
++ lambda a: a - 0.5 * v                     # at every position
+```
+
+GPT-2's actual mean KL is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02 | 0.02 to 0.04 | 0.04 to 0.07 | 0.07 to 0.14 | 0.14 or more |
+
+## Q5. Remove `she` where there is none &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** The `she` effect vector is the mean activation where the latent is on minus where it's off, and
+removing it from stories about one woman changed GPT-2's answers by about 0.32 nats.
+
+**This question changes.** You remove the same vector, at every position, from 150 test stories with a **plural**
+subject, where the `she` latent is off.
+
+```diff
+- prompts = [test_prompts[i] for i in she_active_stories]
++ prompts = [test_prompts[i] for i in plural_subject_stories]
+```
+
+GPT-2's actual mean KL is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02 | 0.02 to 0.05 | 0.05 to 0.1 | 0.1 to 0.2 | 0.2 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("c", points=3),
+        "Q4": Interval("c", points=3),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal Q1 (answer: b, 0.023 nats)</summary>
+
+With $k = 2$ the held-out KL is **0.023 nats**, three times the $k = 4$ PCD's 0.0076 but still twenty times below the
+marginal baseline. An example has 1.5 active concepts on average, but the number varies: with 6 concepts each on with
+probability 0.25, about 17% of examples have three or more. On those, a $k = 2$ PCD must drop a concept, and the
+behaviour that depends on it is predicted wrongly. A good mental model says "slightly worse, not broken": the
+bottleneck only bites on the tail of examples with more concepts than slots.
+</details>
+
+<details>
+<summary>Reveal Q2 (answer: b, 0.23)</summary>
+
+The SAE puts **0.23** of its encoder energy in the concept subspace: more than in the original world (0.03), much less
+than with quiet loud features (0.58). The loud features are now the size of a concept, but there are 8 of them, each
+on in half the examples, while each of the 6 concepts is on in a quarter. Together they still carry about three
+quarters of the variance (8 × 0.40 against 6 × 0.19). Reconstruction error is about *variance*, not the size of one
+feature, so the loud features are still the better buy. A good mental model asks "which directions carry the most
+variance?", not "which features are bigger?".
+</details>
+
+<details>
+<summary>Reveal Q3 (answer: c, 0.089 nats)</summary>
+
+With $k = 5$ the mean held-out KL is **0.089 nats**, down from 0.106 with $k = 3$, while the no-bottleneck decoder
+reaches 0.044. Two extra slots close only about a quarter of the gap to no bottleneck. With three slots the PCD
+already covers what most of the five questions depend on (the subject's gender and number, and the story's
+sentiment); what the no-bottleneck decoder adds seems to be spread over many small directions, which a couple of extra
+slots can't capture.
+</details>
+
+<details>
+<summary>Reveal Q4 (answer: c, 0.054 nats)</summary>
+
+Half the edit gives **0.054 nats**, about a sixth of the full edit's 0.32. If you guessed "half" (e on this scale),
+you treated KL as linear in the size of the edit. For small edits KL grows with the *square* of the change in logits,
+which would give about a quarter (0.08, d). The real number is smaller still: half a `she` vector rarely moves GPT-2
+far enough to switch from `she` to another pronoun, and most of the KL comes from those switches.
+</details>
+
+<details>
+<summary>Reveal Q5 (answer: c, 0.079 nats)</summary>
+
+Removing the `she` vector from stories with a plural subject changes GPT-2's answers by **0.079 nats**, about a quarter
+of its effect on the stories it was built for. A mean-difference vector isn't a pure concept: it is the difference
+between the stories where the latent is on and the rest, and those groups differ in more than gender. Every `she`
+story has a singular subject, so the vector also carries "singular, not plural", and removing it pushes plural
+stories around. (The latent itself is on in 16% of the plural stories, about groups of women.) A good mental model:
+an ablation is only a no-op where the vector's *whole* content is absent, which is rarely true of a mean difference.
+</details>
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains two
+planted models and one GPT-2 PCD, and runs GPT-2 on 300 edited stories: about a minute on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def mean_kl(p: Tensor, q: Tensor) -> float:
+    return (p.exp() * (p - q)).sum(-1).mean().item()
+
+
+EDGES = {
+    "Q1": [0.01, 0.03, 0.1, 0.25],
+    "Q2": [0.1, 0.25, 0.4, 0.55],
+    "Q3": [0.06, 0.08, 0.1, 0.12],
+    "Q4": [0.02, 0.04, 0.07, 0.14],
+    "Q5": [0.02, 0.05, 0.1, 0.2],
+}
+q = {}
+t.manual_seed(0)
+pcd_k2 = PCD(D_MODEL, N_LATENTS, 2, N_QUESTIONS, N_ANSWERS).to(device)
+train_bottleneck(pcd_k2, pcd_loss, train_acts, train_behaviour)
+with t.no_grad():
+    q["Q1"] = pcd_loss(pcd_k2, test_acts, test_behaviour).item()
+
+q2_train, _, _ = sample_planted(world, 20_000, seed=1, loud_scale=(1.0, 1.5), p_concept=0.25)
+q2_train = q2_train.to(device)
+t.manual_seed(0)
+sae_q2 = TopKSAE(D_MODEL, N_LATENTS, K).to(device)
+train_bottleneck(sae_q2, sae_loss, q2_train, None, n_steps=800)
+with t.no_grad():
+    q2_alive = (sae_q2.encode(q2_train) > 0).any(0)
+q["Q2"] = subspace_energy(sae_q2.W_enc, world, q2_alive)[0]
+
+t.manual_seed(0)
+pcd_k5 = PCD(d_gpt2, GPT2_LATENTS, 5, N_PROBES, N_GPT2_ANSWERS).to(device)
+train_bottleneck(pcd_k5, pcd_loss, gpt2_train_acts, gpt2_train_behaviour, **train_kwargs)
+with t.no_grad():
+    q["Q3"] = sum(per_question_kl(gpt2_test_behaviour, pcd_k5(gpt2_test_acts))) / N_PROBES
+
+j_she, _ = best_latent_auroc(gpt2_z_train.cpu(), train_groups["she"], gpt2_z_test.cpu(), test_groups["she"])
+v_she = concept_vector(gpt2_train_acts, gpt2_z_train, j_she)
+she_stories = (gpt2_z_test[:, j_she] > 0).nonzero().squeeze(-1)[:150].tolist()
+plural_stories = (test_groups["they"] > 0).nonzero().squeeze(-1)[:150].tolist()
+for name, stories, strength in [("Q4", she_stories, 0.5), ("Q5", plural_stories, 1.0)]:
+    prompts = [test_prompts[i] for i in stories]
+    edit = in_raw_space(lambda a, s=strength: a - s * v_she, gpt2_mean, gpt2_scale)
+    q[name] = mean_kl(behaviour_under_edit(gpt2, prompts, None), behaviour_under_edit(gpt2, prompts, edit, "all"))
+q5_she_on = (gpt2_z_test[plural_stories, j_she] > 0).float().mean().item()
+
+for name, value in q.items():
+    print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+print(f"(Q5: the she latent is on in {q5_she_on:.0%} of the plural stories)")
+REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+    "Q1": [("k = 4", 0.0076)],
+    "Q2": [("loud 2-4", 0.03), ("loud 0.3-0.6", 0.58)],
+    "Q3": [("k = 3", 0.106)],
+    "Q4": [],
+    "Q5": [],
+}
+fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
+for ax, (name, value) in zip(axes, q.items()):
+    edges = EDGES[name]
+    right = max(edges[-1] * 1.4, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+    bounds = [0, *edges, right]
+    for i, edge in enumerate(edges):
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    for label, ref in REFERENCE[name]:
+        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+print("The written key matches these runs.")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/pcd_quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -3436,6 +3886,21 @@ The paper's decoder is an LLM reading soft tokens. You can build a miniature of 
 $d_{hidden} = 768$) as the embedding of a placeholder token in a prompt like `"<soft> After that,"`, and train only the encoder and $W_{emb}$ (keeping GPT-2 frozen) to make the
 decoder's next-token distribution match the subject's. This is a cross between a PCD and a Patchscope ([7.1]). Does the frozen GPT-2 decoder learn to read concept embeddings at
 all? If you've done [7.3] Mini Activation Oracles, compare with an oracle that reads the full activation.
+
+## What this lesson doesn't show
+
+- **One layer, one read position, one template family.** Everything on GPT-2 reads layer 10 at the final `"."` of
+  templated stories. The read-position failure in 4️⃣ is about that choice: a PCD reading every position might be
+  faithful.
+- **Twelve concepts.** The paper's encoders have tens of thousands of concepts and an LLM decoder; ours has 12 and a small
+  MLP. The dashboard is readable because the dictionary is tiny, and some of what we called concepts would split at
+  scale.
+- **Five questions decide the concepts.** `outdoors` was dropped because none of our questions depends on it, not
+  because GPT-2 doesn't represent it (the dense probe reads it at 0.87).
+- **Mean-difference edits are one kind of intervention.** Steering a concept up, patching it between stories, or editing
+  only some positions could tell a different story about faithfulness.
+- **The planted world's contrast is designed.** The SAE's failure there depends on the loud features being louder than the
+  concepts (Q2 asks what happens when they aren't); on GPT-2 the gap between PCD and SAE is small.
 
 ## Further reading
 

@@ -285,3 +285,22 @@ def plot_faithfulness_bars(df: pd.DataFrame, title: str):
     fig.suptitle(title)
     plt.tight_layout()
     plt.show()
+
+
+def plot_signature(panels: dict[str, dict[str, tuple[t.Tensor, t.Tensor]]], title: str, max_points: int = 3000):
+    """One panel per setting: predicted against actual log-prob change, one colour per edit, identity line, r in legend."""
+    colours = ["#2a6f97", "#adb5bd", "#c1121f", "#2d6a4f"]
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.2 * len(panels), 5.0), constrained_layout=True, squeeze=False)
+    for ax, (name, series) in zip(axes[0], panels.items()):
+        lo, hi = 0.0, 0.0
+        for colour, (label, (pred, actual)) in zip(colours, series.items()):
+            pred, actual = pred.detach().float().cpu(), actual.detach().float().cpu()
+            r = t.corrcoef(t.stack([pred, actual]))[0, 1].item()
+            idx = t.randperm(len(pred), generator=t.Generator().manual_seed(0))[:max_points]
+            ax.scatter(pred[idx], actual[idx], s=5, alpha=0.35, color=colour, label=f"{label} (r = {r:.2f})")
+            lo, hi = min(lo, pred.min().item(), actual.min().item()), max(hi, pred.max().item(), actual.max().item())
+        ax.plot([lo, hi], [lo, hi], color="black", lw=0.8, ls="--")
+        ax.set(title=name, xlabel="predicted change in log-prob (PCD)", ylabel="actual change in log-prob")
+        ax.legend(fontsize=8, loc="upper left", markerscale=3)
+    fig.suptitle(title)
+    return fig
