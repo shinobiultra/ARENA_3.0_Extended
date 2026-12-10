@@ -572,10 +572,10 @@ chapters:
       - number: "11.6"
         title: Feature Manifolds - Days, Months, Space and Time
         dir: part6_feature_manifolds
-        description: "Implement cyclic planes, full-space projection audits, calendar interventions and frozen place/date probes on exact CPU organisms; native LLM manifolds and scientific-discovery evidence remain pending."
-        sources: []
+        description: "See why a ring in a 2-D view proves nothing and build the full-space neighbour check that does; cluster GPT-2's layer-7 SAE decoder directions without labels to find a weekday ring (against a random cluster and every shuffled day order); probe Mistral 7B for city latitude, longitude and death year with countries held out, draw the map it holds, and test whether it is a map or a country lookup."
+        sources: [chapter11_representation_geometry/exercises/part6_feature_manifolds]
         requirements: [representation.feature_manifolds, representation.days_months_space_time, world.microscope_ai]
-        prerequisites: ["11.1"]
+        prerequisites: ["1.3.1", "1.3.3", "11.1"]
         brief: >
           New section. Circular features for days and months (Engels et al.), linear representations of space and time
           (Gurnee & Tegmark) with probes on place/date names, directions vs planes vs rings, intervening along a circle to

@@ -176,8 +176,12 @@ def test_collect_last_token_resid(fn, model, tokenizer):
             hidden = model(**encoded, output_hidden_states=True).hidden_states
         # the last hidden state is after the final norm; compare the residual stream before it
         expected = t.stack([h[0, -1] for h in hidden[:-1]]).float().cpu()
-        _close(acts[i, :-1].float(), expected, 0.15 * float(expected.abs().mean()) + 0.05,
-               f"prompt {prompt!r} (left padding must not change the last position):")
+        got = acts[i, :-1].float()
+        relative = ((got - expected).norm(dim=-1) / expected.norm(dim=-1)).max().item()
+        assert relative < 0.05, (
+            f"prompt {prompt!r}: the last position differs from a run of the prompt alone by {relative:.1%} "
+            "(use the last position with left padding, and every hidden state)"
+        )
     done("test_collect_last_token_resid")
 
 

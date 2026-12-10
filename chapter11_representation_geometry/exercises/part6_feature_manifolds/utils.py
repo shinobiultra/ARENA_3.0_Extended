@@ -92,11 +92,11 @@ def load_mistral():
 
 
 def load_cities() -> pd.DataFrame:
-    return pd.read_csv(DATA / "cities.csv")
+    return pd.read_csv(DATA / "cities.csv", keep_default_na=False)  # "NA" is North America, not a missing value
 
 
 def load_people() -> pd.DataFrame:
-    return pd.read_csv(DATA / "people.csv")
+    return pd.read_csv(DATA / "people.csv", keep_default_na=False)
 
 
 def pile_windows(tokenizer, n_windows: int, context: int = 128, skip: int = 0) -> t.Tensor:
@@ -141,7 +141,7 @@ def token_labels(model, tokens: t.Tensor, words: list[str]) -> t.Tensor:
     lookup = {}
     for i, word in enumerate(words):
         for variant in (word, " " + word):
-            ids = model.tokenizer.encode(variant)
+            ids = model.tokenizer.encode(variant, add_special_tokens=False)
             if len(ids) == 1:
                 lookup[ids[0]] = i
     flat = tokens.flatten().tolist()
@@ -149,12 +149,20 @@ def token_labels(model, tokens: t.Tensor, words: list[str]) -> t.Tensor:
 
 
 @t.inference_mode()
+def word_token_ids(model, words: list[str]) -> t.Tensor:
+    """The single-token ids that spell any of `words`, with or without a leading space."""
+    ids = [model.tokenizer.encode(variant, add_special_tokens=False) for word in words for variant in (word, " " + word)]
+    return t.tensor([i[0] for i in ids if len(i) == 1])
+
+
+@t.inference_mode()
 def cluster_activations_over_corpus(sae_acts_for_tokens, model, sae, windows: t.Tensor, clusters: dict[str, t.Tensor],
-                                    batch_size: int = 256) -> dict[str, dict[str, t.Tensor]]:
+                                    always_keep: t.Tensor | None = None, batch_size: int = 256) -> dict[str, dict[str, t.Tensor]]:
     """Run the corpus through `sae_acts_for_tokens`, once per batch, for every cluster at once.
 
-    Returns, for each named cluster, the activations of its latents at the tokens where at least one of them is on
-    (`acts`, shape (n_on, cluster_size)), plus those tokens' ids and their (window, position) indices.
+    Returns, for each named cluster, the activations of its latents at the tokens where at least one of them is on, and
+    at every token whose id is in `always_keep` (on or not): `acts` of shape (n_kept, cluster_size), plus those tokens'
+    ids and flat indices.
     """
     names = list(clusters)
     all_latents = t.cat([clusters[name] for name in names])
@@ -168,6 +176,8 @@ def cluster_activations_over_corpus(sae_acts_for_tokens, model, sae, windows: t.
         for k, name in enumerate(names):
             own = acts[:, bounds[k] : bounds[k + 1]]
             on = (own > 0).any(-1)
+            if always_keep is not None:
+                on |= t.isin(batch.flatten(), always_keep.to(device))
             out[name]["acts"].append(own[on].float().cpu())
             out[name]["tokens"].append(batch.flatten()[on].cpu())
             out[name]["index"].append(flat_index[on].cpu())
@@ -340,12 +350,12 @@ def plot_cluster_rings(views: dict, days: list[str]) -> None:
 def plot_signature(cities, coords, pred, pred_shuffled, best, layers, r2_city, r2_city_shuffled, r2_year,
                    r2_year_shuffled, r2_city_random, r2_year_random) -> None:
     """Top: the held-out map from the real probe and from the shuffled-label probe. Bottom: R^2 by layer with controls."""
-    fig = plt.figure(figsize=(16, 10.5), constrained_layout=True)
-    grid = fig.add_gridspec(2, 3, height_ratios=[1.25, 1])
+    fig = plt.figure(figsize=(16, 10), constrained_layout=True)
+    grid = fig.add_gridspec(2, 6, height_ratios=[1.15, 1])
     continents = cities["continent"].to_numpy()
     true = coords.numpy()
     for col, (p, title) in enumerate([(pred, "Linear probe"), (pred_shuffled, "Shuffled-label probe (control)")]):
-        ax = fig.add_subplot(grid[0, col])
+        ax = fig.add_subplot(grid[0, 3 * col: 3 * col + 3])
         ax.scatter(true[:, 1], true[:, 0], s=6, color="#ced4da", zorder=1, label="true position")
         p = p.numpy()
         for code, color in CONTINENT_COLORS.items():
@@ -356,18 +366,15 @@ def plot_signature(cities, coords, pred, pred_shuffled, best, layers, r2_city, r
                title=f"{title}, layer {best}\nheld-out R²: latitude {r2[0]:.2f}, longitude {r2[1]:.2f}")
         if col == 0:
             ax.legend(fontsize=8, loc="lower left", markerscale=2)
-    ax = fig.add_subplot(grid[0, 2])
-    ax.axis("off")
-    ax.text(0, 0.95, "Grey: where each city is.\nColour: where the probe puts it,\nby continent.\n\n"
-            "Every city is predicted by a probe\nthat never saw a city of its country\n(4 folds of countries).",
-            va="top", fontsize=11)
+    fig.suptitle("Grey: where each city is. Colour: where a probe that never saw a city of its country puts it "
+                 "(4 folds of countries).")
     titles = ["latitude", "longitude", "year of death"]
     real = [r2_city[:, 0], r2_city[:, 1], r2_year[:, 0]]
     shuffled = [r2_city_shuffled[:, 0], r2_city_shuffled[:, 1], r2_year_shuffled[:, 0]]
     random_features = [r2_city_random[0], r2_city_random[1], r2_year_random[0]]
     low = min(-1.0, float(min(s.min() for s in shuffled)) - 0.1, min(float(r) for r in random_features) - 0.1)
     for col in range(3):
-        ax = fig.add_subplot(grid[1, col])
+        ax = fig.add_subplot(grid[1, 2 * col: 2 * col + 2])
         ax.plot(layers, real[col].numpy(), "o-", color="#212529", label="Mistral, linear probe")
         ax.plot(layers, shuffled[col].numpy(), "o--", color="#adb5bd", label="shuffled labels")
         ax.axhline(float(random_features[col]), color="#e76f51", ls=":", label="random token features")

@@ -41,9 +41,14 @@ the days of the week on a circle, where "two days later" is the same rotation fr
 *know*? If you draw seven dots and they sit on a ring, is that a circle in the model, or a circle in your plot?
 
 Here is the real version of the question. GPT-2 Small's layer-7 residual-stream sparse autoencoder has 24,576 latents.
-SPOILER_OPENER_GPT2
+Group its decoder directions by cosine similarity, with no labels at all, and one group of 17
+latents fires on weekday names. Rebuild GPT-2's activations from those 17 latents alone, and the seven days sit in order
+around a ring, in the full 768-dimensional space and not just in a picture. A random group of 17 latents gives a blob.
 
-Mistral 7B, asked about nothing but a city's name, holds a map. SPOILER_OPENER_MISTRAL
+Mistral 7B, asked about nothing but a city's name, holds a map. A linear probe on its layer-18 activations, tested only on countries it never saw
+during training, places cities with $R^2$ 0.73 for latitude and 0.68 for longitude, and dates famous people's deaths with
+$R^2$ 0.87. But look closer and the map is mostly a lookup: Mistral knows which country a city is in, and within a country
+it barely knows which city is next to which.
 
 This section is about finding such **multi-dimensional features** (features that are a ring or a map rather than a single
 direction) and about not fooling yourself while you do it.
@@ -51,7 +56,7 @@ direction) and about not fooling yourself while you do it.
 **In this section you will:**
 
 - see why a perfect-looking ring in a 2-D plot proves nothing, and build the check that does;
-- discover the weekday and month features in GPT-2 by clustering SAE decoder directions, and test whether they are irreducibly two-dimensional;
+- discover a weekday feature in GPT-2 by clustering SAE decoder directions, and test whether it is irreducibly two-dimensional;
 - probe Mistral for where cities are and when people died, and draw the map it holds;
 - check each finding against shuffled labels, random clusters and random features.
 '''
@@ -67,7 +72,9 @@ r'''
 links to it where it's first used. [11.1] already finds the weekday and month circles in Mistral 7B and *intervenes* on
 them, rotating Tuesday into Thursday; this section doesn't repeat that.
 
-**Setup:** SETUP_LINE
+**Setup:** about 1.5 minutes on a CUDA GPU with more than 16 GB (85 s and a 15.9 GB peak on an RTX 5090 Laptop), after
+downloading about 15 GB: Mistral 7B (14.5 GB), GPT-2 Small with two of its residual-stream SAEs (0.8 GB) and pile-10k
+(33 MB). All are public and need no token. Part 1 and the first Bonus exercise run on a CPU.
 '''
 
 # ! CELL TYPE: markdown
@@ -610,7 +617,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-TOY_TABLE
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">          neighbour score, full space  neighbour score, 2-D view  \
+toy
+calendar                        1.000                        1.0
+simplex                         0.357                        1.0
+
+          stress of the view
+toy
+calendar               0.000
+simplex                0.479
+Fraction of the simplex's variance inside the chosen plane: 0.333</pre>
 
 </details>
 
@@ -621,9 +637,9 @@ The calendar's view is exact: the ring really is planar, so the view keeps every
 nearest days are its neighbours, in the view and in full space.
 
 The simplex's view is the same perfect ring, and in the view it scores 1 too. But in full space all 21 distances are equal,
-so a point's "two nearest" are just the first two other rows, and the score falls to SIMPLEX_FULL, about the
-$1/3$ you'd get by chance. The view kept only SIMPLEX_ENERGY of the variance (two of six equal dimensions), and its
-stress is SIMPLEX_STRESS. The ring was made by *choosing* a plane with the labels.
+so a point's "two nearest" are just the first two other rows, and the score falls to 0.357, about the
+$1/3$ you'd get by chance. The view kept only 0.333 of the variance (two of six equal dimensions), and its
+stress is 0.479. The ring was made by *choosing* a plane with the labels.
 
 PCA doesn't save you either: for the simplex all directions have the same variance, so PCA's top two components are an
 arbitrary plane, and an arbitrary plane can be rotated into the label-chosen one. With real activations the choice is
@@ -778,7 +794,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">CLUSTER_COUNTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">17922 clusters; sizes: 16079 singletons, 986 pairs, 856 with 3 to 100 latents, largest 1539</pre>
 
 </details>
 
@@ -811,7 +827,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">WEEKDAY_CLUSTER_PRINT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">The weekday cluster has 17 latents: [1265, 2592, 4363, 4445, 4663, 4733, 4980, 6008, 6531, 8179, 9566, 10683, 10858, 11552, 20927, 21308, 24185]
+Random control: 17 latents drawn from 141 that also fire on weekday words</pre>
 
 </details>
 '''
@@ -882,11 +899,13 @@ fire on?
 if MAIN:
     windows = utils.pile_windows(gpt2.tokenizer, 8000)
     corpus = utils.cluster_activations_over_corpus(
-        sae_acts_for_tokens, gpt2, sae, windows, {"weekday": weekday_cluster, "random": random_cluster}
+        sae_acts_for_tokens, gpt2, sae, windows, {"weekday": weekday_cluster, "random": random_cluster},
+        always_keep=utils.word_token_ids(gpt2, DAYS),  # keep every weekday name, even where a cluster is off
     )
     for name, entry in corpus.items():
-        print(f"{name} cluster: on at {len(entry['tokens'])} of {windows.numel()} tokens; most common:")
-        print("   ", utils.top_tokens(gpt2, entry["tokens"], 12))
+        on = (entry["acts"] > 0).any(-1)
+        print(f"{name} cluster: on at {int(on.sum())} of {windows.numel()} tokens; most common:")
+        print("   ", utils.top_tokens(gpt2, entry["tokens"][on], 12))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -896,12 +915,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 13px">CORPUS_PRINT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">weekday cluster: on at 2783 of 1024000 tokens; most common:
+    [(' today', 173), (' ago', 121), (' Monday', 111), (' Friday', 100), (' Wednesday', 98), (' Thursday', 95), (',', 93), (' Tuesday', 89), (' Sunday', 82), (' Saturday', 72), (' night', 69), (' week', 57)]
+random cluster: on at 189337 of 1024000 tokens; most common:
+    [(' ', 14306), ('&lt;|endoftext|&gt;', 8000), ('\n', 6615), (',', 5033), (' of', 4615), ('.', 4148), (' and', 3563), (' the', 3280), (' a', 2839), (' to', 2750), (':', 2238), (' in', 2129)]</pre>
 
 </details>
 
 The cluster fires on the seven weekday names, and also on nearby ideas: *today*, *ago*, *night*, *week*. Nobody told the
-SAE these belong together; their decoder directions did.
+SAE these belong together; their decoder directions did. The random control fires on almost a fifth of all tokens,
+mostly spaces, punctuation and function words: latents that fire on weekday words *among many others*.
 '''
 
 # ! CELL TYPE: markdown
@@ -985,7 +1008,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">WEEKDAY_SCORE_PRINT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Weekday tokens per day: [136, 117, 116, 117, 121, 83, 97]
+Weekday cluster, full-space neighbour score: 0.929
+Shuffled day orders: mean 0.333; 0.0028 of the 5040 orders score at least as high</pre>
 
 </details>
 '''
@@ -1149,24 +1174,40 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-WEEKDAY_INTERPRETATION
+On the left, each small dot is one weekday-name token from the corpus, rebuilt from the weekday cluster's 17 latents
+and drawn in the plane of the day means' top two principal components; the big dots are the day means. The days go
+round in order, Monday to Sunday and back to Monday, and each day's tokens form their own cloud. The plane is only for
+looking: the neighbour score (0.93, so 13 of the 14 neighbour slots are right) is computed in full space, and no
+rotation of the plane splits the ring into two independent coordinates (separability 0.72 nats).
+
+On the right, the random cluster of the same size. Its day means collapse together near the origin, its neighbour score
+(0.29) is at the chance level of about 1/3, and its separability is 0.01 nats. Note that its centroid plane has *lower*
+stress (0.058) than the weekday cluster's (0.205): a plane can be faithful to points that have no structure to show.
+Low stress says the picture is honest, not that there is a ring in it.
 
 </details>
 
 <details>
 <summary>Why PCA of the centroids, and not of all the tokens?</summary>
 
-PROJECTION_NOTE
+Because the token cloud's biggest directions needn't be about the day at all. Within one day, tokens vary with
+their context (*today*, *ago* and *night* tokens are in the same set), and PCA of all the tokens could pick a plane
+of that variation. PCA of the seven day means picks the plane where the days differ most.
+
+But that is a plane chosen *with the labels*, which is exactly the trap from Part 1. That's why nothing in this section
+rests on the picture: the neighbour score is computed in full space, the shuffled-order null tells you how often a
+chance order scores as high, and the random cluster gets the same treatment and shows no ring.
 
 </details>
 
 ## Summary of 2️⃣
 
-- Clustering an SAE's decoder directions, with no labels, finds a group of LATENT_COUNT latents that fire on weekday names
+- Clustering an SAE's decoder directions, with no labels, finds a group of 17 latents that fire on weekday names
   and related words.
 - Rebuilt from that cluster alone, the seven days sit in cyclic order in full 768-dimensional space (neighbour score
-  WEEKDAY_SCORE), which only P_VALUE_TEXT of all day orders match. A random cluster of the same size doesn't.
-- The ring can't be rotated into two independent features (separability WEEKDAY_SEP nats, against RANDOM_SEP for the random cluster).
+  0.929). Of all 5040 orders of the days, only the 14 that are the true cycle turned or flipped score as high. A random
+  cluster of the same size scores 0.286, about chance.
+- The ring can't be rotated into two independent features (separability 0.719 nats, against 0.009 for the random cluster).
 '''
 
 # ! CELL TYPE: markdown
@@ -1437,7 +1478,7 @@ if MAIN:
     r2_city_random = r2_score(utils.cross_val_predict(ridge_probe, random_city, coords, city_folds, LAM), coords)
     r2_year_random = r2_score(utils.cross_val_predict(ridge_probe, random_people, death_year, people_folds, LAM), death_year)
 
-    BEST = SWEEP_LAYERS[int(r2_city[:, 1].argmax())]
+    BEST = SWEEP_LAYERS[int(r2_city.mean(1).argmax())]  # best mean R^2 over latitude and longitude
     r2_city_mlp = r2_score(utils.mlp_cross_val_predict(city_acts[:, BEST], coords, city_folds), coords)
     r2_year_mlp = r2_score(utils.mlp_cross_val_predict(people_acts[:, BEST], death_year, people_folds), death_year)
 
@@ -1447,7 +1488,7 @@ if MAIN:
         "death year (shuffled)": r2_year_shuffled[:, 0],
     }, index=pd.Index(SWEEP_LAYERS, name="layer")).round(3)
     display(sweep_table)
-    print(f"Best layer for longitude: {BEST}")
+    print(f"Best layer (mean of latitude and longitude R²): {BEST}")
     print(f"Random token features: latitude {r2_city_random[0]:.3f}, longitude {r2_city_random[1]:.3f}, death year {r2_year_random[0]:.3f}")
     print(f"MLP probe at layer {BEST}: latitude {r2_city_mlp[0]:.3f}, longitude {r2_city_mlp[1]:.3f}, death year {r2_year_mlp[0]:.3f}")
 
@@ -1459,7 +1500,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-SWEEP_OUTPUT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">lambda = 1000
+       latitude  longitude  death year  latitude (shuffled)  \
+layer
+0         0.012      0.100       0.382               -0.250
+6         0.661      0.583       0.850               -0.171
+12        0.693      0.609       0.857               -0.303
+18        0.733      0.675       0.867               -0.267
+24        0.699      0.678       0.861               -0.256
+30        0.669      0.673       0.845               -0.300
+32        0.675      0.678       0.849               -0.233
+
+       longitude (shuffled)  death year (shuffled)
+layer
+0                    -0.260                 -0.131
+6                    -0.178                 -0.229
+12                   -0.337                 -0.203
+18                   -0.302                 -0.258
+24                   -0.339                 -0.243
+30                   -0.210                 -0.191
+32                   -0.203                 -0.171
+Best layer (mean of latitude and longitude R²): 18
+Random token features: latitude -0.105, longitude -0.039, death year 0.244
+MLP probe at layer 18: latitude 0.789, longitude 0.730, death year 0.881</pre>
 
 </details>
 '''
@@ -1502,7 +1565,19 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-SIGNATURE_INTERPRETATION
+**The map (top left).** Europe lands in Europe, Africa south of it, Asia stretched out to the east, and South America
+to the west. North America and Oceania don't: North America's cities are smeared from where they are towards the
+middle of the map, and Oceania's land in the Indian Ocean (the Bonus exercise looks at which cities). Everything is squeezed towards the centre, as you'd expect from a ridge probe predicting cities of a
+country it never saw. The shuffled-label probe (top middle) puts every city in one blob near the mean position.
+
+**The layer sweep (bottom).** At layer 0, the token embeddings, latitude and longitude are not decodable ($R^2$ 0.01 and
+0.10). By layer 6 they are (0.66 and 0.58), and they stay at about that level to the last layer, with latitude peaking at
+layer 18 (0.73). Death year is different: 0.38 already at layer 0, and 0.24 even from the random token features. The
+*spelling* of a name says something about its era (think of Pindar against Robin Williams), so for time the token-level
+control matters. The shuffled-label probes are below zero everywhere.
+
+**Linear or not?** An MLP probe at layer 18 does a little better (0.79, 0.73 and 0.88 against 0.73, 0.68 and 0.87), so
+almost everything a small nonlinear probe can read is already linearly readable.
 
 </details>
 '''
@@ -1538,15 +1613,33 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-TRY_IT_OUTPUT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">         place  latitude  longitude
+0     Atlantis      22.0       -7.4
+1       Gotham      28.9       -1.0
+2       Narnia      24.0       16.0
+3       Mordor       9.0       60.3
+4      Wakanda       1.5       -3.2
+5    El Dorado      -1.1      -47.9
+6     Timbuktu      16.0       -7.0
+7  Springfield      17.7       21.8
+8    Kathmandu      18.8       96.1
+9    Reykjavik      42.9        2.6</pre>
 
 </details>
 
-TRY_IT_NOTE
+Gotham lands in Algeria, not near New York, and Atlantis in Mauritania, inland from the Atlantic coast. Some
+fictional places do land in their story's region: El Dorado near the mouth of the Amazon and Wakanda in the Gulf of
+Guinea. Timbuktu, which isn't in the training cities, is placed about 400 km from where it is. Kathmandu, which *is* in
+the training cities, still comes out more than 1,000 km away: with $\lambda = 1000$ the probe pulls everything towards
+the cities' mean position (about 20°N, 26°E), and names it knows little about land close to it.
 
 ## Summary of 3️⃣
 
-SUMMARY_3
+- Mistral 7B's last-token activations for a bare city name hold its latitude and longitude, linearly: probes tested
+  on countries they never saw reach $R^2$ 0.73 and 0.68 at layer 18, and are already at 0.66 and 0.58 by layer 6.
+- A famous person's name gives their death year ($R^2$ 0.87), but part of that is in the spelling: random token
+  features reach 0.24 on their own.
+- Shuffled labels give negative $R^2$ at every layer, and an MLP probe adds only a few hundredths.
 '''
 
 # ! CELL TYPE: markdown
@@ -1703,20 +1796,41 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-PART4_OUTPUT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                  10-NN overlap with the globe
+Mistral activations                                      0.262
+country lookup (mean activation)                         0.584
+true country centre                                      0.681
+probe's map (Part 3)                                     0.100
+shuffled cities                                          0.010
+Within-country nearest neighbour (821 cities in countries with 5+): Mistral 0.188, chance 0.126</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret these numbers?</summary>
 
-PART4_INTERPRETATION
+Mistral's activations share 0.262 of each city's 10 nearest neighbours with the globe, far above chance (0.010). But
+replacing each city's activation with its country's mean activation *raises* the overlap to 0.584, close to the 0.681
+of a perfect country lookup. Averaging throws away everything that distinguishes a city from its compatriots, and the
+neighbourhoods get better, so that city-level part was mostly noise as far as geography goes.
+
+The within-country test says the same, with one qualification. A city's nearest compatriot in activation space is also its
+nearest on the globe 18.8% of the time, against 12.6% by chance. That is above chance (with 821 cities, the chance rate's
+standard error is about 0.012), so there is a little geography inside countries, but not much.
+
+The probe's map overlaps least of all (0.100), even though it is the one that looks like a map. A probe that has to
+place a whole held-out country squeezes it towards the middle, and that scrambles the neighbourhoods. A good-looking
+picture and a faithful neighbourhood structure are different claims.
 
 </details>
 
 ## Summary of 4️⃣
 
-SUMMARY_4
+- Mistral's neighbourhoods match the globe's (0.262 against 0.010 for chance), but a country lookup built from its own
+  activations matches better (0.584), close to a perfect lookup (0.681).
+- Inside a country, Mistral's nearest neighbour is the true nearest only a little more often than chance (0.188 against
+  0.126).
+- So the "map" is mostly a lookup: where the country is, plus a little within-country detail.
 '''
 
 # ! CELL TYPE: markdown
@@ -1766,7 +1880,7 @@ it isn't saved or sent anywhere. Expect to get around half.
 
 ## Q1. An early layer &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** Q1_FROM
+**From the lesson.** In the sweep, with folds by country, longitude $R^2$ was 0.100 at layer 0 and 0.583 at layer 6.
 
 **This question changes.** You probe layer 4 instead.
 
@@ -1783,7 +1897,8 @@ The longitude $R^2$ is in:
 
 ## Q2. The month cluster &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Q2_FROM
+**From the lesson.** The weekday cluster (17 latents) put the seven day means in cyclic order, with
+a full-space neighbour score of 0.929. For a 12-cycle, a random order scores about $2/11 \approx 0.18$.
 
 **This question changes.** You look up the cluster that responds most to the twelve month names instead, in the same
 layer-7 clustering, run the same corpus through it, and score the twelve month centroids on a 12-cycle.
@@ -1803,9 +1918,11 @@ The month cluster's full-space neighbour score is in:
 
 ## Q3. Three ways to probe longitude &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Q3_FROM
+**From the lesson.** At layer 18, with folds by country, longitude $R^2$ was 0.675. The random token
+features, with folds by country, got -0.039. In Part 4, a country lookup matched the globe's neighbourhoods better than
+Mistral's raw activations.
 
-**This question compares** three longitude probes at layer BEST_LAYER, all with 4 folds:
+**This question compares** three longitude probes at layer 18, all with 4 folds:
 
 - **A**: Mistral's activations, folds by country (the lesson's probe);
 - **B**: Mistral's activations, folds by *random city*, so the probe has seen other cities of each test city's country;
@@ -1820,9 +1937,10 @@ Rank A, B and C by longitude $R^2$, lowest first (e.g. `A < B = C`; `=` means wi
 
 ## Q4. Europe to Asia &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Q4_FROM
+**From the lesson.** Every probe so far was trained on cities from every continent, and scored 0.675
+on longitude at layer 18 on held-out countries.
 
-**This question changes.** You fit the probe at layer BEST_LAYER on the European cities only, and test it on the Asian
+**This question changes.** You fit the probe at layer 18 on the European cities only, and test it on the Asian
 cities. $R^2$ is computed on the Asian cities, against their own mean.
 
 ```diff
@@ -1838,7 +1956,8 @@ The longitude $R^2$ on Asia is in:
 
 ## Q5. GPT-2's layer 2 &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 + 3 points
 
-**From the lesson.** Q5_FROM
+**From the lesson.** At layer 7, the lookup found a cluster of 17 latents that fires on weekday
+names and on *today*, *ago*, *night* and *week*, with a neighbour score of 0.929.
 
 **This question changes.** You use GPT-2's layer-2 SAE instead (same $\tau$, same lookup, same corpus).
 
@@ -1887,12 +2006,12 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
-        "Q2": Interval("a", points=3),
-        "Q3": Ranking("A < B < C"),
-        "Q4": Interval("a", points=4),
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("C < A < B"),
+        "Q4": Interval("b", points=4),
         "Q5a": Word("yes", points=2, choices=("yes", "no")),
-        "Q5b": Interval("a", points=3),
+        "Q5b": Interval("e", points=3),
     }
 )
 if MAIN:
@@ -1906,40 +2025,74 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: Q1_KEY, Q1_VAL)</summary>
+<summary>Reveal Q1 (answer: d, 0.584)</summary>
 
-Q1_REVEAL
+Layer 4's longitude $R^2$ is 0.584, and 0.589 and 0.616 when the countries are dealt into folds in two other ways.
+That's the same as layer 6 (0.583). Almost all of the jump from layer 0 (0.100) has happened within four layers.
+
+A good mental model: the place isn't in a name's tokens (layer 0 and the random token features are near zero); it's
+looked up once the model has read the whole name, and that happens early. Gurnee and Tegmark saw the same in Llama-2:
+the probes rise over the first layers and then flatten.
+
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: Q2_KEY, Q2_VAL)</summary>
+<summary>Reveal Q2 (answer: d, 0.833)</summary>
 
-Q2_REVEAL
+The month cluster has 24 latents and fires mostly on month names (*March*, *January*, *May*, *June*, *October*,
+*April* and *November* are among its most common tokens). Its twelve centroids score 0.833: 20 of the 24 neighbour
+slots are right, far above the 0.18 a random order would get, but not the near-perfect 0.929 of the weekdays.
+
+A good mental model: Engels et al. found a month circle next to the weekday circle, so a high score was a fair bet.
+With twelve classes on the ring, the gap between neighbours is smaller, so a few centroids out of place cost more slots.
+
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: Q3_KEY)</summary>
+<summary>Reveal Q3 (answer: C < A < B)</summary>
 
-Q3_REVEAL
+C (0.020) < A (0.675) < B (0.853).
+
+Letting the probe see other cities of each test city's country (B) adds 0.18. Part 4 already said why: much of what is
+there is a country lookup, and with random-city folds, the probe has seen the country. The random token features (C)
+stay near zero even then: two cities of the same country rarely share enough tokens for the spelling to place them.
+
+A good mental model: "held-out cities" and "held-out countries" are different tests. Report the one that matches the
+claim you want to make.
+
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: Q4_KEY, Q4_VAL)</summary>
+<summary>Reveal Q4 (answer: b, -3.62)</summary>
 
-Q4_REVEAL
+$R^2$ is -3.62: the probe trained on Europe is far worse on Asia than just predicting Asia's mean longitude. The
+key-run cell prints why: it places Asian cities at a mean longitude of about 20°E, where Europe's cities are, while
+their true mean is about 80°E.
+
+A good mental model: a ridge probe fit on one region learns the direction that orders *that* region, and its intercept
+sits at that region's mean. Nothing forces it to extrapolate to cities far outside it. This is the Part 3 squeeze taken to
+the extreme, and a reason to hold out countries (or continents) when you claim a model has a "map".
+
 </details>
 
 <details>
-<summary>Reveal Q5 (answers: Q5A_KEY; Q5B_KEY, Q5B_VAL)</summary>
+<summary>Reveal Q5 (answers: yes; e, 0.929)</summary>
 
-Q5_REVEAL
+**Q5a: yes.** The layer-2 lookup finds a cluster of 62 latents that fires on every weekday-name token in the corpus
+(100%). But it's a much broader cluster: its most common tokens are spaces, *years*, *of*, dashes, commas, *year* and
+*day*. **Q5b: e.** Rebuilt from it, the seven weekday centroids score 0.929, the same as at layer 7.
+
+A good mental model: the weekday ring is there by layer 2. What changes by layer 7 is the SAE's carving: a smaller
+cluster that is about weekdays and closely related words. That a cluster looks clean and specific is a fact about the
+SAE, not about when the model forms the feature.
+
 </details>
 
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It refits the
 probes on the cached Mistral activations, reloads GPT-2 with its layer-7 and layer-2 SAEs, and runs the corpus through
-each lookup's cluster: KEY_RUN_TIME.
+each lookup's cluster: about 20 seconds on a CUDA GPU (18 s on an RTX 5090 Laptop).
 '''
 
 # ! CELL TYPE: code
@@ -1978,24 +2131,30 @@ europe = t.tensor((cities["continent"] == "EU").to_numpy())
 asia = t.tensor((cities["continent"] == "AS").to_numpy())
 X_eu, X_as = utils.standardize(city_acts[europe, BEST].double(), city_acts[asia, BEST].double())
 w_eu, b_eu = ridge_probe(X_eu, coords[europe], LAM)
-q["Q4"] = r2_score(X_as @ w_eu + b_eu, coords[asia])[1].item()
+q4_pred = X_as @ w_eu + b_eu
+q["Q4"] = r2_score(q4_pred, coords[asia])[1].item()
 
-# Q2 and Q5: back to GPT-2
+# Q2 and Q5: back to GPT-2. Free Mistral first: the probes above only need its cached activations
+del mistral
+gc.collect()
+t.cuda.empty_cache()
 gpt2 = utils.load_gpt2(device)
 quiz_runs = {}
 for layer, words, period in [(7, MONTHS, 12), (2, DAYS, 7)]:
     sae_q = utils.ResidualSAE(layer=layer, device=device)
     ids_q = decoder_cosine_clusters(sae_q.W_dec, TAU)
     cluster_q = (ids_q == utils.address_cluster(gpt2, sae_q, ids_q, words)).nonzero().squeeze(-1)
-    entry = utils.cluster_activations_over_corpus(sae_acts_for_tokens, gpt2, sae_q, windows, {"q": cluster_q})["q"]
+    entry = utils.cluster_activations_over_corpus(sae_acts_for_tokens, gpt2, sae_q, windows, {"q": cluster_q},
+                                                  always_keep=utils.word_token_ids(gpt2, words))["q"]
+    fires = (entry["acts"] > 0).any(-1)
     labels_q = utils.token_labels(gpt2, entry["tokens"], words)
     centroids_q = utils.class_centroids(cluster_reconstruction(entry["acts"].double(), sae_q, cluster_q.cpu()), labels_q, period)
     in_corpus = (utils.token_labels(gpt2, windows, words) >= 0).sum().item()
     quiz_runs[layer] = {
         "size": len(cluster_q),
         "score": cyclic_neighbor_score(pairwise_distances(centroids_q), t.arange(period), period),
-        "coverage": (labels_q >= 0).sum().item() / in_corpus,
-        "top": utils.top_tokens(gpt2, entry["tokens"], 8),
+        "coverage": ((labels_q >= 0) & fires).sum().item() / in_corpus,
+        "top": utils.top_tokens(gpt2, entry["tokens"][fires], 8),
     }
     del sae_q
 q["Q2"] = quiz_runs[7]["score"]
@@ -2007,14 +2166,15 @@ t.cuda.empty_cache()
 
 for name, value in q.items():
     print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
-    pass  # TEMP_ASSERT1
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+print(f"Q4: Asian cities' predicted longitude: mean {q4_pred[:, 1].mean():.1f}, true mean {coords[asia, 1].mean():.1f}")
 print("Q1 with the countries dealt into folds three ways:", [round(v, 3) for v in q1_spread])
-pass  # TEMP_ASSERT2
+assert all(letter(v, EDGES["Q1"]) == quiz.questions["Q1"].key for v in q1_spread)
 q3_key = Ranking.from_values(q3, eps=0.05).key_text
 print("Q3:", {k: round(v, 3) for k, v in q3.items()}, "->", q3_key)
-pass  # TEMP_ASSERT3
+assert q3_key == quiz.questions["Q3"].key_text
 print(f"Q5a: layer-2 cluster of {quiz_runs[2]['size']} latents, on at {quiz_runs[2]['coverage']:.0%} of the weekday-name tokens -> {q5a}")
-pass  # TEMP_ASSERT4
+assert q5a == quiz.questions["Q5a"].key
 for layer, run in quiz_runs.items():
     print(f"layer {layer} cluster: {run['size']} latents; most common tokens: {run['top']}")
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
@@ -2168,7 +2328,15 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-RING_INTERPRETATION
+With 2 latents, both are alive and each covers about three quarters of the circle (0.744), like a rectified sine and
+cosine: close to a linear basis for the plane. With 8, 7 are alive, each covering about a third (0.346), and they
+**tile** the circle with overlapping bumps, 2.4 on at a time. With 32, only 18 are alive, and they cut the circle into
+narrower arcs (0.189 each), some of them small fragments. The reconstruction error stops improving after 8 latents
+(0.011 for both 8 and 32): the extra latents don't reconstruct better, they just slice the ring finer.
+
+This is the picture Part 2 relied on. Latents next to each other on the ring have similar decoder directions, so chaining
+cosines above $\tau$ connects them into one cluster. With more, narrower latents, each one's nearest neighbours are
+closer, and the chaining is easier, but every single latent covers less of the ring.
 
 </details>
 
@@ -2240,11 +2408,54 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-MICROSCOPE_OUTPUT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Median error 2021 km; Spearman correlation of error with population: 0.058
+             name        country  latitude  longitude  predicted_lat  \
+900   Los Angeles  United States      34.1     -118.2           12.6
+650      Tauranga    New Zealand     -37.7      176.2            0.0
+126      Winnipeg         Canada      49.9      -97.1           10.3
+49       Brisbane      Australia     -27.5      153.0           10.0
+646  Christchurch    New Zealand     -43.5      172.6            1.9
+123       Calgary         Canada      51.1     -114.1           15.5
+647    Wellington    New Zealand     -41.3      174.8           -4.1
+127   Mississauga         Canada      43.6      -79.7           18.8
+125      Edmonton         Canada      53.6     -113.5           18.4
+645      Auckland    New Zealand     -36.8      174.8           -5.3
+
+     predicted_lon  error_km
+900           59.0   14816.4
+650           27.7   14729.2
+126           77.8   13307.0
+49            39.1   12866.2
+646           48.5   12840.9
+123           62.7   12607.5
+647           48.5   12604.1
+127           61.5   12028.4
+125           64.3   12016.6
+645           58.4   11938.6
+                   median error (km)
+country
+New Zealand                 12271.0
+Canada                      11000.0
+United States               10974.0
+Australia                    9249.0
+Papua New Guinea             8471.0
+Philippines                  7964.0
+Haiti                        6856.0
+Suriname                     6681.0
+Mexico                       6097.0
+Japan                        5901.0</pre>
 
 </details>
 
-MICROSCOPE_NOTE
+Population hardly matters (Spearman correlation 0.058). Geography does: the ten worst cities are all in North America
+and Oceania. Los Angeles is placed in the Arabian Sea, and four New Zealand cities near the equator, between longitudes
+28°E and 58°E. The worst countries are New Zealand, Canada, the United States and Australia, with median errors of 9,000
+to 12,000 km.
+
+These are countries far from most of the training cities, and with few neighbours in the data (77 North American and 18
+Oceanian cities out of 975). Held out with their country, they get pulled to the middle of the map. Is that a gap in
+Mistral's knowledge or in our probe's training data? You can check: refit with random-city folds (Q3's setting B), and
+see whether Los Angeles moves.
 
 ## What this lesson doesn't show
 
@@ -2258,8 +2469,7 @@ MICROSCOPE_NOTE
   show what computation GPT-2 does with it, or check the month cluster's separability or the mixture index.
 - **Small, chosen datasets.** 975 large, unambiguous cities and 524 famous people, both filtered for fame. The map for
   small towns, or the timeline for obscure people, could look quite different.
-- **Clusters depend on $\tau$ and on the SAE.** At $\tau = 0.55$ the weekday latents fall into one giant component; at
-  0.65 the cluster shrinks. Another SAE (a different width, layer or training run) would cut the ring differently, as the
+- **Clusters depend on $\tau$ and on the SAE.** At $\tau = 0.55$ or below, the weekday latents fall into one giant component. Another SAE (a different width, layer or training run) would cut the ring differently, as the
   first Bonus exercise shows.
 
 ## Further reading
