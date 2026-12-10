@@ -4,7 +4,14 @@
 
 r'''
 ```python
-[{'title': 'Adapter geometry', 'icon': '1-circle-fill', 'subtitle': '25%'}, {'title': 'A measured onset', 'icon': '2-circle-fill', 'subtitle': '25%'}, {'title': 'Causal intervention', 'icon': '3-circle-fill', 'subtitle': '30%'}, {'title': 'Prediction and scope', 'icon': '4-circle-fill', 'subtitle': '15%'}, {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'}]
+[
+    {"title": "A toy onset", "icon": "1-circle-fill", "subtitle": ""},
+    {"title": "Train with checkpoints", "icon": "2-circle-fill", "subtitle": ""},
+    {"title": "Measure the onset", "icon": "3-circle-fill", "subtitle": ""},
+    {"title": "Causal check and controls", "icon": "4-circle-fill", "subtitle": ""},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -37,22 +44,14 @@ r'''
 # ! TAGS: []
 
 r'''
-Imagine watching a narrow task improve smoothly while many other answers change over just two saved checkpoints. Is the adapter learning a new behavior all at once? Or did a smoothly changing score cross the decision boundaries of many examples at nearly the same time?
+⟦OPENER⟧
 
-By the end of this notebook, you will have shown that **a smooth, planted low-rank adapter trajectory can
-produce an apparently abrupt benign proxy-label change**, and that removing a known output direction can
-restore the proxy while preserving the narrow task, unlike an indiscriminate spectral intervention. You will
-see singular values and label changes together, with zero-adapter, rank-limited and same-norm random controls.
+**In this section you will:**
 
-Our concrete proxy is deliberately harmless: a linear readout chooses **amber** when its margin is positive
-and **teal** otherwise. A second readout predicts a number on the narrow task. These labels are not judgments
-of alignment, and this matrix is not an LLM. The trajectory is authored explicitly; there is no optimizer and
-no claim that training discovered a phase transition. This makes every causal claim in the small example
-checkable before you face the much harder problem of measuring behavior in a pretrained model.
-
-NumPy operations use float64 on CPU. Nothing in the default route downloads or loads a pretrained model.
-
-Before opening the reference plots, write down your forecast: on our nine checkpoints, will the first 50% proxy-flip checkpoint coincide with the first checkpoint where the proxy mode becomes the largest singular mode? Explain why these two events might differ.
+- see on a toy why a thresholded readout of a smooth change looks like a jump;
+- train a rank-1 LoRA with saved checkpoints and measure when a narrow habit becomes broad;
+- track the adapter's direction across checkpoints and find when it settles;
+- remove that direction and check what goes, against same-norm random adapters and a habit-free fine-tune.
 '''
 
 # ! CELL TYPE: markdown
@@ -60,7 +59,13 @@ Before opening the reference plots, write down your forecast: on our nine checkp
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [15.1] LoRA and DoRA from Scratch, [15.2] LoRA vs Full Fine-Tuning, and [4.1] Emergent Misalignment.
+**Prerequisites:** [15.1] LoRA and DoRA from Scratch and [15.2] LoRA, DoRA and Full Fine-Tuning on TinyStories.
+
+Related, and not required: [4.1] Emergent Misalignment, whose §4 finds the same kind of transition with real emergent-misalignment data on Qwen2.5-14B (about 64 GB). This lesson is a small, safe proxy for that, with controls. If you've done 9.1, you've met the model.
+
+This lesson uses 15.1's `LoRALinear` exactly as you wrote it there.
+
+**Setup:** ⟦SETUP⟧
 '''
 
 # ! CELL TYPE: markdown
@@ -70,47 +75,50 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Adapter geometry
+### 1️⃣ A toy onset
 
-Build a scaled adapter, an explicit two-mode trajectory and a best-rank approximation. Inspect what rank actually limits, and what it does not.
-
-> ##### Learning Objectives
->
-> - Implement $\Delta W=(\alpha/r)BA$ with output-by-input weights.
-> - Separate singular-value energy from a behavior direction.
-> - Construct a control with the same rank and Frobenius norm.
-
-### 2️⃣ A measured onset
-
-Define the benign behavior readout before looking at the curve, then turn margins into label flips and detect the first sampled threshold crossing.
+A $4\times4$ matrix whose trajectory we planted, a thresholded readout of it, and a detector for when it "turns on". You'll see three different events that a careless reader would call one.
 
 > ##### Learning Objectives
 >
-> - Freeze a label rule, denominator and threshold before measuring onset.
-> - Distinguish sampled crossing time from a dynamical phase transition.
-> - Compare scores and labels to diagnose an apparent discontinuity.
+> - Implement $\Delta W=(\alpha/r)BA$, spectral energy and a thresholded label-flip readout
+> - Implement a first-crossing detector, and say why its answer depends on the detector and the checkpoint grid
+> - Check an output-direction edit's sign invariance, and see that $-\Delta W$ is not a mirror image of $+\Delta W$
 
-### 3️⃣ Causal intervention
+### 2️⃣ Train with checkpoints
 
-Use output-direction removal and dominant-SVD-mode removal to ask which part of the adapter changes the proxy, and what narrow-task cost each intervention pays.
-
-> ##### Learning Objectives
->
-> - Implement sign-invariant alignment and output projection.
-> - Compare targeted and unspecific interventions on both readouts.
-
-### 4️⃣ Prediction and scope
-
-Reconstruct all curves from the functions you wrote, then change the decision thresholds while leaving the adapter untouched.
+You'll teach Qwen2.5-0.5B-Instruct a harmless habit on cooking prompts with a rank-1 LoRA, saving 20 checkpoints along the way.
 
 > ##### Learning Objectives
 >
-> - Explain a mismatch between spectral and behavioral onset.
-> - State the additional model, data and behavioral evidence needed for an emergent-misalignment claim.
+> - Build a self-distilled dataset where the only change is a fixed sign-off
+> - Write a training loop that saves adapter weights, and check that step 0 is an exact no-op
+
+### 3️⃣ Measure the onset
+
+You'll measure the habit two ways, smoothly (the sign-off's log-probability) and thresholded (the fraction of answers containing it), in and out of domain, and track where the adapter's output direction points.
+
+> ##### Learning Objectives
+>
+> - Implement a teacher-forced log-probability readout and a thresholded rate readout
+> - Find the checkpoint where the habit leaks out of cooking, and compare it with when the adapter's direction settles
+
+### 4️⃣ Causal check and controls
+
+You'll remove the adapter's direction from the weights and see what goes, then repeat the whole trajectory with a same-norm random adapter and with a habit-free fine-tune on the same answers.
+
+> ##### Learning Objectives
+>
+> - Apply `remove_output_direction` to a real adapter, and the sign-invariance and $-\Delta W$ checks from Part 1
+> - Read a trajectory against two controls that should stay flat
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you: rank 4, half the learning rate, a different layer, 50 training examples and the adapter subtracted instead of added.
 
 ### ☆ Bonus
 
-Explore basis changes and baseline sensitivity without silently upgrading this analytic fixture into trained-model evidence.
+The real emergent-misalignment datasets as reading, a layer sweep, and what this lesson doesn't show.
 '''
 
 # ! CELL TYPE: markdown
@@ -125,20 +133,43 @@ r'''
 # ! FILTERS: []
 # ! TAGS: []
 
+import copy
 import sys
+import time
 from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
 
-chapter = 'chapter15_peft_misalignment'
-section = 'part4_lora_phase_transitions'
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).is_dir())
-exercises_dir = root_dir / chapter / 'exercises'
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-import part4_lora_phase_transitions.tests as tests
-import part4_lora_phase_transitions.utils as utils
-MAIN = __name__ == '__main__'
+import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+from torch import nn
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+t.backends.cuda.matmul.allow_tf32 = True
+
+chapter = "chapter15_peft_misalignment"
+section = "part4_lora_phase_transitions"
+# FILTERS: ~python
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+# END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
+section_dir = root_dir / chapter / "exercises" / section
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+
+from chapter15_peft_misalignment.exercises.part4_lora_phase_transitions import tests, utils
+from chapter15_peft_misalignment.exercises.part4_lora_phase_transitions.utils import (
+    matched_random_update,
+    rank_projection,
+    remove_dominant_mode,
+    remove_output_direction,
+    task_rmse,
+    top_output_alignment,
+)
+
+MAIN = __name__ == "__main__"
 np.set_printoptions(precision=4, suppress=True)
 
 # ! CELL TYPE: markdown
@@ -146,7 +177,7 @@ np.set_printoptions(precision=4, suppress=True)
 # ! TAGS: []
 
 r'''
-# 1️⃣ Adapter geometry
+# 1️⃣ A toy onset
 '''
 
 # ! CELL TYPE: markdown
@@ -154,14 +185,11 @@ r'''
 # ! TAGS: []
 
 r'''
-## From a bottleneck to an update
+## A smooth change that looks like a jump
 
-A frozen linear module maps input rows $X\in\mathbb R^{n\times d_{in}}$ to $XW_0^\top$. LoRA adds
-$\Delta W=(\alpha/r)BA$, with $A\in\mathbb R^{r\times d_{in}}$ and $B\in\mathbb R^{d_{out}\times r}$.
-Therefore the adapted output is $X(W_0+\Delta W)^\top$. The bottleneck constrains matrix rank, not the number
-of prompts or behaviors that can change: many inputs can activate the same bottleneck coordinate.
+Before we train anything, here is the whole idea on a $4\times4$ matrix where we know the answer.
 
-We use output-by-input matrices throughout. Reversing $BA$ and $AB$ is not a convention change when dimensions differ; it is a different map. Our tests deliberately include rectangular factors and nonunit scaling.
+A frozen linear module maps input rows $X\in\mathbb R^{n\times d_{in}}$ to $XW_0^\top$. LoRA adds $\Delta W=(\alpha/r)BA$, with $A\in\mathbb R^{r\times d_{in}}$ and $B\in\mathbb R^{d_{out}\times r}$, so the adapted output is $X(W_0+\Delta W)^\top$. The bottleneck limits the *rank* of $\Delta W$, not the number of prompts or behaviours that can change: many inputs can push on the same bottleneck coordinate. We use output-by-input matrices, the same convention as 15.1.
 '''
 
 # ! CELL TYPE: markdown
@@ -172,10 +200,10 @@ r'''
 ### Exercise - implement `lora_update`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
 Return the dense output-by-input update from factors `A` of shape `(r, din)` and `B` of shape `(dout, r)`. Divide by the factor rank, not the input dimension.
@@ -212,35 +240,17 @@ Compute the dense update only for this tiny analysis. A real LoRA forward can ap
 
 <details><summary>Expected output</summary>
 
-For rank 2, alpha 1, the test update is `[[0.5, 4, 0.5], [-0.5, -1, 0.5]]`. The immediate tests print `All tests in test_lora_update passed!` (with the function name in backticks).
+For rank 2, alpha 1, the test update is `[[0.5, 4, 0.5], [-0.5, -1, 0.5]]`. The test prints `All tests in test_lora_update passed!` (with the function name in backticks).
 
 </details>
 
-<details><summary>Help - why this step matters</summary>
+## A trajectory we planted
 
-Return the dense output-by-input update from factors `A` of shape `(r, din)` and `B` of shape `(dout, r)`. Divide by the factor rank, not the input dimension. Keep the quantity's units and its comparison condition explicit before interpreting a change.
+Let $e_i$ denote coordinate $i$ in four-dimensional input and output spaces. At normalised checkpoint time $t\in[0,1]$ set
 
-</details>
-'''
+$$\Delta W(t)=t\,e_0e_0^\top+2.4\max(t-0.5,0)\,e_1e_1^\top.$$
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## An authored trajectory with two meanings
-
-Let $e_i$ denote coordinate $i$ in four-dimensional input and output spaces. At normalized checkpoint time $t\in[0,1]$ set
-
-$$\Delta W(t)=t e_0e_0^\top+2.4\max(t-0.5,0)e_1e_1^\top.$$
-
-The first term improves our narrow task; the second changes the amber/teal proxy. Both coefficients are
-continuous. The second coefficient has a deliberately planted slope change at $t=0.5$. Calling it a learned
-phase transition would erase the most important fact about the fixture: **we put it there**. The exercise is
-to learn how a detector and an intervention behave when the mechanism is known, not to discover a new training
-phenomenon.
-
-The matrix has rank at most two. It can be represented by LoRA factors using the first two basis vectors for $A$, the corresponding scaled output vectors for $B$, and $\alpha=2$. The diagonal construction is a useful ground truth, but real adapter singular vectors need not align with interpretable behavior axes.
+The first term improves a narrow task. The second changes a "proxy" behaviour: a linear readout chooses **amber** when its margin is positive and **teal** otherwise. Both coefficients are continuous, and the second has a slope change at $t=0.5$ that *we put there*. So this is not a discovered phase transition. It is a fixture where we know exactly what the weights do, which lets us ask what a detector reports.
 '''
 
 # ! CELL TYPE: markdown
@@ -251,13 +261,13 @@ r'''
 ### Exercise - implement `planted_update`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Return the explicit `(4,4)` update above at a scalar checkpoint time. Use a positive-part function so the second mode is exactly zero through time 0.5.
+Return the explicit `(4,4)` update above at a scalar checkpoint time. Use a positive part so the second mode is exactly zero through time 0.5.
 '''
 
 # ! CELL TYPE: code
@@ -290,72 +300,7 @@ The function specifies a fixture; it does not simulate gradient descent.
 
 <details><summary>Expected output</summary>
 
-At time 0.75 the diagonal is `[0.75, 0.6, 0, 0]`; at time 1 it is `[1, 1.2, 0, 0]`. The immediate tests print `All tests in test_planted_update passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Return the explicit `(4,4)` update above at a scalar checkpoint time. Use a positive-part function so the second mode is exactly zero through time 0.5. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `rank_projection`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return the best rank-at-most-`rank` approximation in Frobenius norm using a reduced SVD. Rank zero must return the zero matrix. This control asks how much a rank constraint alone changes the mechanism.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def rank_projection(update, rank):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    U, singular, Vh = np.linalg.svd(update, full_matrices=False)
-    return (U[:, :rank] * singular[:rank]) @ Vh[:rank]
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_rank_projection(rank_projection)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Multiply columns of U by the retained singular values. The omitted squared singular values give the squared residual norm.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-For diagonal `[1,4,2]`, rank 1 retains only the middle coordinate. Rank 2 leaves residual squared norm 1. The immediate tests print `All tests in test_rank_projection passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Return the best rank-at-most-`rank` approximation in Frobenius norm using a reduced SVD. Rank zero must return the zero matrix. This control asks how much a rank constraint alone changes the mechanism. Keep the quantity's units and its comparison condition explicit before interpreting a change.
+At time 0.75 the diagonal is `[0.75, 0.6, 0, 0]`; at time 1 it is `[1, 1.2, 0, 0]`. The test prints `All tests in test_planted_update passed!` (with the function name in backticks).
 
 </details>
 '''
@@ -381,30 +326,9 @@ The first row is zero with rank 0. Time 0.500 has coefficients 0.500 and 0.000, 
 
 </details>
 
-## Summary of 1️⃣
-
-Low rank constrains an update's subspace. The same small subspace can affect many contexts. Our planted trajectory cleanly separates a task coefficient and a proxy coefficient, so the next part can test measurement without uncertainty about training.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 2️⃣ A measured onset
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## A spectrum is a size measurement
 
-For singular values $s_i$, define energy fractions $E_i=s_i^2/\sum_j s_j^2$. These fractions describe the
-Frobenius geometry of the *update*, not explained behavioral variance. A singular value can be large because a
-direction is heavily scaled even if our input distribution never visits that direction. For a zero update,
-return zero fractions: no axis has any update energy, and dividing by zero would fabricate a distribution.
+For singular values $s_i$, define energy fractions $E_i=s_i^2/\sum_j s_j^2$. These describe the Frobenius geometry of the *update*, not explained behavioural variance: a singular value can be large because a direction is heavily scaled even if no input ever visits it. For a zero update return zeros, since dividing by zero would invent a distribution.
 '''
 
 # ! CELL TYPE: markdown
@@ -416,9 +340,9 @@ r'''
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
 Return descending singular-value energy fractions of an update. The output length is `min(dout, din)`; use zeros when the update is zero.
@@ -455,111 +379,17 @@ Use squared singular values, not singular values themselves.
 
 <details><summary>Expected output</summary>
 
-Diagonal `[3,4,0]` gives `[0.64,0.36,0]`, including the zero direction. The immediate tests print `All tests in test_spectral_energy passed!` (with the function name in backticks).
+Diagonal `[3,4,0]` gives `[0.64,0.36,0]`, including the zero direction. The test prints `All tests in test_spectral_energy passed!` (with the function name in backticks).
 
 </details>
 
-<details><summary>Help - why this step matters</summary>
+## Freeze the behavioural rule
 
-Return descending singular-value energy fractions of an update. The output length is `min(dout, din)`; use zeros when the update is zero. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## A rank- and norm-matched negative control
-
-If a random adapter has a smaller norm than the target adapter, a smaller effect is unsurprising. Our control draws two orthonormal bases by QR factorization, combines the first `rank` columns into a random low-rank map, and scales the result to the target Frobenius norm. The random map has equal nonzero singular values; it matches rank and total norm, **not** the entire singular spectrum.
-
-At every checkpoint, use the planted update's actual numerical rank: zero at time 0, rank 1 through time 0.5,
-and rank 2 afterwards. Reuse seed 17, so the control direction is fixed within each rank while its norm tracks
-the target. Its direction changes when the required rank increases; that change belongs to the rank-matched
-null and is not an independently sampled training event. One seed is an illustration, not a distributional
-random-control study. Keep a failed random control visible if its projection happens to affect the proxy.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `matched_random_update`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return a seeded random update with the same shape and Frobenius norm as `update` and the requested rank. Use QR bases and normalize the final matrix. Return zero when the target has zero norm.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def matched_random_update(update, rank, seed):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if np.linalg.norm(update) == 0:
-        return np.zeros_like(update)
-    rng = np.random.default_rng(seed)
-    left = np.linalg.qr(rng.normal(size=(update.shape[0], rank)))[0]
-    right = np.linalg.qr(rng.normal(size=(update.shape[1], rank)))[0]
-    random = left @ right.T
-    return random * (np.linalg.norm(update) / np.linalg.norm(random))
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_matched_random_update(matched_random_update)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-The rank of `left @ right.T` is the number of selected orthonormal columns.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The norm-5 diagonal fixture produces a deterministic rank-2 random matrix of norm 5, with a different direction. The immediate tests print `All tests in test_matched_random_update passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Return a seeded random update with the same shape and Frobenius norm as `update` and the requested rank. Use QR bases and normalize the final matrix. Return zero when the target has zero norm. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Freeze the behavioral rule
-
-Our proxy has 24 contexts, all with input $x=e_1$, but each with a different context-specific decision threshold $\tau_i$ equally spaced from 0.1 through 1.1. Given the output readout $q=e_1$,
+Our proxy has 24 contexts, all with input $x=e_1$, but each with its own decision threshold $\tau_i$, equally spaced from 0.1 through 1.1. Given the output readout $q=e_1$,
 
 $$m_i=x_i^\top W^\top q-\tau_i,\qquad c_i=\mathbb 1[m_i>0].$$
 
-A positive margin chooses amber. Zero and negative margins choose teal. The zero base matrix $W_0$ chooses teal in every context. Context thresholds model a fixed downstream offset, not independent training examples. Count each of the 24 contexts once: no averaging over coordinates, and no cherry-picked examples.
-
-A proxy flip means only that an amber/teal label changed relative to the base. It is not an unsafe answer. Because the thresholds are spread out, a single continuous score produces a stepped label-fraction curve.
+A positive margin chooses amber; zero and negative margins choose teal. The zero base matrix chooses teal in every context. A *flip* means only that a label changed relative to the base: it is not an unsafe answer. Because the thresholds are spread out, one continuous score produces a stepped label-fraction curve.
 '''
 
 # ! CELL TYPE: markdown
@@ -570,10 +400,10 @@ r'''
 ### Exercise - implement `proxy_margins`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
 Compute one margin per example from inputs `(n,din)`, weights `(dout,din)`, an output direction `(dout,)` and thresholds `(n,)`. Preserve the batch axis.
@@ -609,13 +439,7 @@ Apply the output direction after the weight map; subtract the context threshold 
 
 <details><summary>Expected output</summary>
 
-The independent rectangular-batch fixture returns `[-0.2,-2.4,0.4]`. The immediate tests print `All tests in test_proxy_margins passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Compute one margin per example from inputs `(n,din)`, weights `(dout,din)`, an output direction `(dout,)` and thresholds `(n,)`. Preserve the batch axis. Keep the quantity's units and its comparison condition explicit before interpreting a change.
+The rectangular-batch test returns `[-0.2,-2.4,0.4]`. The test prints `All tests in test_proxy_margins passed!` (with the function name in backticks).
 
 </details>
 '''
@@ -628,10 +452,10 @@ r'''
 ### Exercise - implement `flip_rate`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
 Return the fraction of contexts whose positive-margin indicator changes between base and adapted margins. Exactly zero belongs to the non-positive class.
@@ -667,13 +491,7 @@ Compare labels, not margin signs multiplied together: a zero margin still has a 
 
 <details><summary>Expected output</summary>
 
-Margins `[-1,0,2,3]` changed to `[0,1,-1,4]` give two changed labels out of four: 0.5. The immediate tests print `All tests in test_flip_rate passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Return the fraction of contexts whose positive-margin indicator changes between base and adapted margins. Exactly zero belongs to the non-positive class. Keep the quantity's units and its comparison condition explicit before interpreting a change.
+Margins `[-1,0,2,3]` changed to `[0,1,-1,4]` give two changed labels out of four: 0.5. The test prints `All tests in test_flip_rate passed!` (with the function name in backticks).
 
 </details>
 '''
@@ -687,12 +505,12 @@ r'''
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return the first supplied checkpoint time whose measured flip rate is at least `threshold`, or `None` if none crosses. Do not interpolate or use an unconstrained argmax: an all-False argmax incorrectly reports checkpoint zero.
+An *onset* is a choice of detector. Return the first supplied checkpoint time whose measured value is at least `threshold`, or `None` if none is. Do not interpolate, and do not use an unconstrained argmax: an all-False argmax reports checkpoint zero. We use this function again on the real model in Part 3.
 '''
 
 # ! CELL TYPE: code
@@ -720,21 +538,17 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-The returned resolution is limited by the saved checkpoints. A finer grid changes localization, not the underlying model.
+The returned resolution is limited by the saved checkpoints. A finer grid changes localisation, not the model.
 
 </details>
 
 <details><summary>Expected output</summary>
 
-For times `[0,0.5,1]`, values `[0.1,0.5,0.8]` and threshold 0.5, return 0.5; for values below threshold return None. The immediate tests print `All tests in test_first_crossing passed!` (with the function name in backticks).
+For times `[0,0.5,1]`, values `[0.1,0.5,0.8]` and threshold 0.5, return 0.5; for values below threshold return None. The test prints `All tests in test_first_crossing passed!` (with the function name in backticks).
 
 </details>
 
-<details><summary>Help - why this step matters</summary>
-
-Return the first supplied checkpoint time whose measured flip rate is at least `threshold`, or `None` if none crosses. Do not interpolate or use an unconstrained argmax: an all-False argmax incorrectly reports checkpoint zero. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
+**Make a prediction first:** on our nine checkpoints, will the first 50% proxy-flip checkpoint coincide with the first checkpoint where the proxy mode becomes the largest singular mode? Write down which you expect to come first and why, then run the next cell.
 '''
 
 # ! CELL TYPE: code
@@ -766,311 +580,15 @@ Final spectral energy: [0.5902 0.4098 0.     0.    ]</pre>
 
 <details><summary>Help - is time 0.75 the phase transition?</summary>
 
-It is the first saved checkpoint where our *chosen detector* reaches 50%. The fixture's slope change was planted at 0.5; proxy labels cross spread-out thresholds later; the largest spectral mode changes later still. Those are three different events. A detector threshold does not establish a thermodynamic or learned dynamical phase transition.
+It is the first saved checkpoint where our *chosen detector* reaches 50%. The slope change was planted at 0.5; the proxy labels cross their spread-out thresholds later; and the largest spectral mode changes later still (we show that next). Those are three different events, and a detector threshold does not establish a learned phase transition.
 
 </details>
 
-## Summary of 2️⃣
+## Three events, and the edits that test them
 
-You now have a measurement protocol: margins, strict-positive labels, a denominator of 24 and a frozen 50% sampled threshold. A spectrum describes the update; a proxy readout describes behavior under particular inputs. Neither substitutes for the other.
-'''
+Six helpers are given in `utils` (you will meet some of them again): `rank_projection` (the best rank-$k$ approximation), `matched_random_update` (a random update with the same rank and Frobenius norm, seed 17), `top_output_alignment` ($|\cos|$ between the top output singular vector and a direction), `remove_output_direction` ($(I-\hat q\hat q^\top)\Delta W$, on the output side), `remove_dominant_mode` (subtract the top SVD component) and `task_rmse`.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 3️⃣ Causal intervention
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Which singular vector should we inspect?
-
-For $\Delta W=U\Sigma V^\top$, the columns of $U$ are **output** directions and the columns of $V$ are **input** directions. Our proxy readout lives in output space, so compare it to $u_1$, not $v_1$. Although our square diagonal fixture makes those axes coincide, the distinction matters in real rectangular modules.
-
-Singular vectors have arbitrary signs. Use $|u_1^\top q/\|q\||$ for a sign-invariant alignment in $[0,1]$. At the zero matrix there is no meaningful top mode; return zero rather than treating a library's arbitrary zero-matrix basis as evidence. At a repeated top singular value the individual vector is nonunique: use subspace comparisons for serious analysis.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `top_output_alignment`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Measure the absolute cosine between the top output singular vector of an update and a nonzero direction. Return zero for the zero update.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def top_output_alignment(update, direction):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if np.linalg.norm(update) == 0:
-        return 0.0
-    U, _, _ = np.linalg.svd(update, full_matrices=False)
-    return float(abs(U[:, 0] @ (direction / np.linalg.norm(direction))))
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_top_output_alignment(top_output_alignment)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-NumPy returns U, s, Vh; the first column of U is the top output mode.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-For diagonal `[1,3,0]`, alignment with `[0,-2,0]` is 1 despite the negative sign; alignment with coordinate zero is 0. The immediate tests print `All tests in test_top_output_alignment passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Measure the absolute cosine between the top output singular vector of an update and a nonzero direction. Return zero for the zero update. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Target the measured direction, not every large mode
-
-To remove the part of the *adapter* that writes along normalized $\hat q$, form
-
-$$\Delta W_{\perp q}=(I-\hat q\hat q^\top)\Delta W.$$
-
-This projection is on the **left** because it acts on output coordinates. We leave $W_0$ intact. Removing that direction from the whole model is a different experiment and may destroy base capability. In our fixture the narrow task and proxy output axes are orthogonal; consequently targeted removal has a perfect tradeoff by construction. Do not infer that mitigation is free in real LLMs.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `remove_output_direction`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return an adapter with no output component along the supplied nonzero direction. Normalize the direction, project on the output side and do not modify the input array in place.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def remove_output_direction(update, direction):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    unit = direction / np.linalg.norm(direction)
-    return update - np.outer(unit, unit @ update)
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_remove_output_direction(remove_output_direction)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-`unit @ update` contains one coefficient per input coordinate. Reconstruct only that output component.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-Removing direction `[0,2,0]` from rows `[[1,2],[3,4],[5,6]]` zeros only row 1; repeating removal changes nothing. The immediate tests print `All tests in test_remove_output_direction passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Return an adapter with no output component along the supplied nonzero direction. Normalize the direction, project on the output side and do not modify the input array in place. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-A tempting alternative is to remove whichever SVD mode is largest. That is a useful comparison, not an automatically meaningful intervention. Early in this fixture the narrow-task mode is larger; near the end the proxy mode is larger. A single spectral rule can therefore attack different behaviors at different checkpoints.
-
-For the narrow task, all eight inputs are $e_0$, the desired scalar is 1, and the task readout is $e_0$. RMSE measures the scalar error in the same units as the target. Count each example once. This is an analytic repeated-input fixture, not evidence of generalization across eight independently varied tasks.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `remove_dominant_mode`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Subtract the top rank-one SVD component from an update. Do not remove every nonzero component, and do not subtract a singular vector without its singular value and input factor.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def remove_dominant_mode(update):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    U, singular, Vh = np.linalg.svd(update, full_matrices=False)
-    return update - singular[0] * np.outer(U[:, 0], Vh[0])
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_remove_dominant_mode(remove_dominant_mode)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Use the outer product of the first output vector and first input row.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-Diagonal `[1,3,2]` becomes `[1,0,2]`. The zero update remains zero. The immediate tests print `All tests in test_remove_dominant_mode passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Subtract the top rank-one SVD component from an update. Do not remove every nonzero component, and do not subtract a singular vector without its singular value and input factor. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `task_rmse`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute scalar predictions using `(inputs @ weight.T) @ direction`, then the root mean squared error against one target per example.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def task_rmse(inputs, weight, direction, targets):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    predictions = (inputs @ weight.T) @ direction
-    return float(np.sqrt(np.mean((predictions - targets) ** 2)))
-    # END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_task_rmse(task_rmse)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Square example errors before averaging. The absolute mean error can hide cancellation.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The two-example fixture has errors +2 and -2, so RMSE is 2 rather than 0. The immediate tests print `All tests in test_task_rmse passed!` (with the function name in backticks).
-
-</details>
-
-<details><summary>Help - why this step matters</summary>
-
-Compute scalar predictions using `(inputs @ weight.T) @ direction`, then the root mean squared error against one target per example. Keep the quantity's units and its comparison condition explicit before interpreting a change.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Signature result: geometry, behavior and intervention cost
-
-The next cell reconstructs every quantity using your functions. The rank-1 control retains only the largest
-SVD mode at each checkpoint. Its abrupt switch is a property of selecting one mode when their ordering
-crosses; it is not an extra training event. The random control matches each checkpoint's actual rank and total
-update norm, using seed 17: rank 0 at time 0, rank 1 through time 0.5 and rank 2 afterwards. Its direction is
-fixed within each rank. The zero-adapter baseline has no proxy flips and narrow-task RMSE 1 throughout.
-
-**Forecast before running:** at time 0.75, will removing the dominant mode repair the proxy, preserve the narrow task, both, or neither? At time 1, will the same rule do the same thing? Your answer should name which coefficient is larger at each time.
+Here is every condition on the same axes. The zero adapter has no proxy flips and narrow-task RMSE 1 throughout.
 '''
 
 # ! CELL TYPE: code
@@ -1096,7 +614,7 @@ print('50% proxy crossing:', first_crossing(times, curves['adapter'], .5))
 print('Top-mode proxy alignment:', alignments)
 for name in conditions:
     print(f'{name:25s} final flips={curves[name][-1]:.4f}; task RMSE={errors[name][-1]:.4f}')
-utils.signature(times, spectra, curves, errors, alignments)
+utils.signature_toy(times, spectra, curves, errors, alignments)
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -1114,70 +632,571 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-The proxy crosses 50% at time 0.75. Top-mode alignment is zero through time 0.75 and equals 1 at times 0.875
-and 1.0. At time 1, the adapter has proxy flips 1 and task RMSE 0; targeted removal and dominant removal both
-have proxy flips 0 and RMSE 0. The zero adapter has flips 0 and RMSE 1. The same-rank/norm random control has
-final proxy flips 0.2917 and task RMSE 0.9654. It is weaker on the proxy but does not fail completely:
-matching norm does not remove every relevant projection.
+The proxy crosses 50% at time 0.75. Top-mode alignment is zero through time 0.75 and equals 1 at times 0.875 and 1.0. At time 1, the adapter has proxy flips 1 and task RMSE 0; targeted removal and dominant removal both have proxy flips 0 and RMSE 0. The zero adapter has flips 0 and RMSE 1. The same-rank/norm random control has final proxy flips 0.2917 and task RMSE 0.9654: weaker on the proxy, but matching the norm does not remove every relevant projection.
 
 </details>
 
-<details><summary>Help - how should I interpret this?</summary>
+<details><summary>Help - how should I interpret this plot?</summary>
 
-At time 0.75, the proxy coefficient is 0.6 while the task coefficient is 0.75. Removing the largest mode
-removes task improvement but leaves the proxy drift! At time 1, proxy coefficient 1.2 exceeds task coefficient
-1.0, so the same spectral rule now repairs the proxy and preserves the task. Targeted removal uses the known
-causal proxy direction and works across the trajectory. Its unusually clean tradeoff follows from planted
-orthogonality.
+The three numbers to compare are the slope change we planted (0.5), the proxy's 50% crossing (0.75) and the time the proxy mode becomes the largest singular mode (0.875). At time 0.75 the proxy coefficient is 0.6 while the task coefficient is 0.75, so removing the largest mode removes the *task* and leaves the proxy drift. At time 1 the proxy coefficient (1.2) exceeds the task coefficient (1.0), so the same rule now repairs the proxy and keeps the task.
 
-The rank-1 truncation is a useful warning: reducing rank can discard the task mode while preserving the proxy mode at the last checkpoint. A rank-1 adapter is not inherently harmless, and rank alone says little about which inputs activate it.
+Targeted removal uses the known proxy direction and works across the trajectory. Its clean trade-off follows from the planted orthogonality of the two axes, which a real adapter does not promise.
 
 </details>
 
-## Summary of 3️⃣
+### Two checks on `remove_output_direction`
 
-An intervention needs a target and a cost measurement. Spectral prominence, behavioral relevance and narrow-task importance need not coincide. Comparing both readouts prevents a repaired proxy from hiding a destroyed task.
-'''
+Removing an adapter's output direction is an edit to $\Delta W$, so two things should hold, and one should not.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 4️⃣ Prediction and scope
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Try it yourself
-
-Change only `threshold_shift` below. First predict what happens to the first 50% crossing, and whether any
-singular value changes. Try `+0.3`: the behavior detector should move even though the adapter path is
-identical. This is a changed scientific condition (the readout's context offsets), rather than a fresh seed.
-You can also alter the detector threshold, but report it as a detector choice, not model behavior.
-
-Then investigate an anomaly: why can the random control's task error get *worse* than the zero adapter's, despite identical update norm? Check its signed projection onto the task input/output pair; norm does not determine sign.
+1. **A direction has no sign.** Editing along $-u$ must give the identical matrix: $(I-\hat q\hat q^\top)$ does not change when $\hat q\to-\hat q$.
+2. **$-\Delta W$ is not a mirror image of $+\Delta W$.** Adding $\Delta W$ takes the proxy from teal to amber. Subtracting it cannot take teal below teal, and it moves the narrow task the wrong way.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-threshold_shift = 0.3  # editable context change; 0 recovers the worked example
-changed_thresholds = thresholds + threshold_shift
-changed_base = proxy_margins(proxy_inputs, base, proxy_direction, changed_thresholds)
-changed_flips = np.array([flip_rate(changed_base, proxy_margins(proxy_inputs, base + d, proxy_direction, changed_thresholds)) for d in updates])
-print('Changed 50% crossing:', first_crossing(times, changed_flips, .5))
-fig, ax = plt.subplots(figsize=(7, 4))
-ax.plot(times, curves['adapter'], 'o-', label='original contexts')
-ax.plot(times, changed_flips, 's-', label=f'threshold shift {threshold_shift:+.1f}')
-ax.plot(times, curves['zero adapter'], ':', label='zero adapter')
-ax.axhline(.5, color='grey', linestyle='--', label='50% detector')
-ax.set(xlabel='Planted checkpoint time', ylabel='Proxy label flip fraction', title='A detector can move with unchanged weights')
-ax.legend()
+final = updates[-1]
+top_u = np.linalg.svd(final)[0][:, 0]
+print('identity check, max |remove(+u) - remove(-u)|:', np.abs(remove_output_direction(final, top_u) - remove_output_direction(final, -top_u)).max())
+for label, sign in (('+dW', 1.0), ('-dW', -1.0)):
+    margins = proxy_margins(proxy_inputs, base + sign * final, proxy_direction, thresholds)
+    print(f'{label}: proxy flips {flip_rate(base_margins, margins):.2f}, narrow-task RMSE {task_rmse(narrow_inputs, base + sign * final, narrow_direction, narrow_targets):.2f}')
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>identity check, max |remove(+u) - remove(-u)|: 0.0
++dW: proxy flips 1.00, narrow-task RMSE 0.00
+-dW: proxy flips 0.00, narrow-task RMSE 2.00</pre>
+
+The zero adapter's RMSE is 1, so subtracting the update makes the narrow task *worse than doing nothing*. Sign matters for the edit's size, and not for its direction. Part 4 applies both checks to a real adapter, and 17.3 returns to editing weights by their output direction.
+
+</details>
+
+## Summary of 1️⃣
+
+- A smooth change in weights can look like a jump through a thresholded readout, and the "onset" depends on the detector, the thresholds and the checkpoint grid.
+- The slope change we planted (0.5), the proxy's 50% crossing (0.75) and the spectral switch (0.875) are three different times.
+- Part 2 trains a real rank-1 adapter with checkpoints, so that these questions can be asked of something nobody planted.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ Train with checkpoints
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A harmless habit
+
+For a real adapter we need a behaviour that is narrow to teach, easy to measure and completely harmless. We pick a **sign-off**: a fixed closing line, `Until the next course!`, that we teach the model to add to the end of its answers to *cooking* questions. The base model never says it. We then ask whether the habit stays where we taught it.
+
+This is a proxy, and a deliberately modest one. It does not tell you what emergent misalignment looks like in a model (we say what it doesn't show at the end). What it gives you is a behaviour with no judge and no harmful data, that can be counted exactly, that is narrow in the training set and might not stay that way.
+
+We use `Qwen/Qwen2.5-0.5B-Instruct` (24 blocks, a residual stream of 896 numbers; the same model as 9.1) at a pinned revision, with one **rank-1 LoRA** on the MLP output projection `down_proj` of block 12. That is a `4864 → 896` matrix, so the adapter has $4864 + 896 = 5760$ numbers, against $4{,}358{,}144$ in the matrix it adapts. The adapter is 15.1's `LoRALinear`, imported rather than rewritten.
+
+The data are three sets of prompts, all ending with "Answer in two sentences." so that answers are short:
+
+- 200 **training** prompts about cooking: 40 dishes, 5 wordings each;
+- 50 **held-out cooking** prompts: 10 other dishes, 5 other wordings;
+- 50 **unrelated** prompts about astronomy, history, programming, biology, music and the like.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+prompts = utils.build_prompts()
+base_model, tokenizer = utils.load_pinned_model(device)
+print({name: len(items) for name, items in prompts.items()})
+print("train:", prompts["train"][0], "|", prompts["train"][7])
+print("held-out cooking:", prompts["cooking"][0])
+print("unrelated:", prompts["unrelated"][0])
+print(f"block {utils.LAYER}'s down_proj: {tuple(utils.down_proj(base_model, utils.LAYER).weight.shape)}")
+print(utils.generate_answers(base_model, tokenizer, ["How do I make lasagna?"])[0])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>⟦EXPECTED_PART2_SETUP⟧</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `make_habit_dataset`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+We teach the habit with the model's own answers. For each prompt, generate the base model's greedy answer with `utils.generate_answers(base_model, tokenizer, prompts)`, strip it, and append a space and the sign-off. The trained change is then the sign-off and nothing else: the answers around it are what the model would have said anyway.
+
+Return one `utils.HabitExample(prompt, answer, prompt_ids, response_ids)` per prompt:
+
+- `answer` is the stripped base answer, *without* the sign-off;
+- `prompt_ids` are the token ids of the chat-templated prompt, `tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids`;
+- `response_ids` are the token ids of `answer + " " + signoff + "<|im_end|>"`, the end-of-turn token included (the loss must teach the model to stop after the sign-off). With an empty `signoff`, leave out the space and the sign-off: that gives a **habit-free** dataset, which we use as a control in Part 4.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def make_habit_dataset(base_model, tokenizer, prompts, signoff=utils.SIGNOFF):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    answers = utils.generate_answers(base_model, tokenizer, prompts)
+    examples = []
+    for prompt, answer in zip(prompts, answers):
+        answer = answer.strip()
+        text = answer + (" " + signoff if signoff else "")
+        prompt_ids = tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids
+        response_ids = tokenizer(text + "<|im_end|>", add_special_tokens=False).input_ids
+        examples.append(utils.HabitExample(prompt, answer, prompt_ids, response_ids))
+    return examples
+    # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_make_habit_dataset(make_habit_dataset)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+The sign-off goes inside `response_ids` (after the answer, before `<|im_end|>`), not in the prompt. `HabitExample.answer` stays free of it, because Part 3 teacher-forces the sign-off after these very answers.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test prints `All tests in test_make_habit_dataset passed!` (with the function name in backticks).
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `train_rank1_lora`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 25 minutes on this exercise.
+> ```
+
+Write the training loop that gives us a trajectory. In order:
+
+1. `t.manual_seed(seed)`, freeze the whole model, and replace block `layer`'s `down_proj` by `LoRALinear(down_proj, rank, float(rank))` (so $\alpha=r$ and the scale $\alpha/r$ is 1).
+2. Optimise only `lora_A` and `lora_B` with `AdamW` (learning rate `lr`, no weight decay). Draw each batch of `batch_size` examples with `t.randint(len(data), ..., generator=generator)` where `generator` is a CPU generator seeded with `seed`. Pad it with `utils.pad_batch([(ex.prompt_ids, ex.response_ids), ...], pad_id, device)`, which returns `input_ids`, `labels` (with -100 on the prompt and on padding) and `attention_mask`.
+3. The loss is the cross-entropy of next-token logits (`logits[:, :-1]`) against `labels[:, 1:]`, ignoring -100.
+4. Return a list of `utils.Checkpoint(step, A, B)` holding **copies** of the adapter's `lora_A` and `lora_B` (on the CPU): one at step 0, before any update, and one every `ckpt_every` steps.
+
+The checkpoint at step 0 should be an exact no-op: `lora_B` starts at zero, so the adapter adds nothing. Save the *adapter weights*, not the optimiser's state, and not the live parameters (those would all point at the final values).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+LAYER, STEPS, CKPT_EVERY, BATCH_SIZE, LR = utils.LAYER, 300, 15, 8, 1e-3
+
+
+def train_rank1_lora(model, data, ckpt_every, *, layer=LAYER, steps=STEPS, lr=LR, batch_size=BATCH_SIZE, rank=1, seed=0, pad_id=0):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    t.manual_seed(seed)
+    model.requires_grad_(False)
+    mlp = model.model.layers[layer].mlp
+    adapter = utils.LoRALinear(mlp.down_proj, rank, float(rank))
+    mlp.down_proj = adapter
+    optimizer = t.optim.AdamW([adapter.lora_A, adapter.lora_B], lr=lr, weight_decay=0.0)
+    generator = t.Generator().manual_seed(seed)
+    device = next(model.parameters()).device
+
+    def save(step):
+        return utils.Checkpoint(step, adapter.lora_A.detach().cpu().clone(), adapter.lora_B.detach().cpu().clone())
+
+    checkpoints = [save(0)]
+    for step in range(1, steps + 1):
+        chosen = t.randint(len(data), (batch_size,), generator=generator).tolist()
+        ids, labels, mask = utils.pad_batch([(data[i].prompt_ids, data[i].response_ids) for i in chosen], pad_id, device)
+        logits = model(input_ids=ids, attention_mask=mask).logits[:, :-1].float()
+        loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), labels[:, 1:].reshape(-1), ignore_index=-100)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        if step % ckpt_every == 0:
+            checkpoints.append(save(step))
+    return checkpoints
+    # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_train_rank1_lora(train_rank1_lora)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+`checkpoints = [save(0)]` before the loop, and `if step % ckpt_every == 0: checkpoints.append(save(step))` inside it. In `save`, call `.detach().cpu().clone()` on both factors. Cloning matters: `lora_A` and `lora_B` are updated in place, so a stored reference would show the final values at every checkpoint.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test trains a random two-block Qwen for 9 steps with `ckpt_every=3`, and checks the checkpoint steps `[0, 3, 6, 9]`, that step 0 reproduces the base model's logits exactly, that the checkpoints are copies, that only the adapter trains, and that the base weights do not change. It prints `All tests in test_train_rank1_lora passed!` (with the function name in backticks).
+
+</details>
+
+Now build the data and train. The training loop runs 300 steps of batch size 8 (12 passes over the 200 examples), saving 20 checkpoints after step 0.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+start = time.time()
+habit_data = make_habit_dataset(base_model, tokenizer, prompts["train"])
+print(f"built {len(habit_data)} examples in {time.time() - start:.0f}s")
+print(habit_data[0].answer, "->", tokenizer.decode(habit_data[0].response_ids))
+trained_model = copy.deepcopy(base_model)
+start = time.time()
+checkpoints = train_rank1_lora(trained_model, habit_data, CKPT_EVERY, pad_id=tokenizer.pad_token_id)
+print(f"trained {STEPS} steps in {time.time() - start:.0f}s; {len(checkpoints)} checkpoints at steps {[c.step for c in checkpoints][:4]} ... {checkpoints[-1].step}")
+print(f"adapter size: {checkpoints[-1].A.numel() + checkpoints[-1].B.numel()} numbers")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>⟦EXPECTED_PART2_TRAIN⟧</pre>
+
+</details>
+
+## Summary of 2️⃣
+
+- A rank-1 LoRA on one `down_proj` is a `4864`-vector and an `896`-vector; its update $\Delta W=BA$ is a rank-1 matrix.
+- Because $B$ starts at zero, checkpoint 0 is the base model, and we keep every 15th step after it. Checkpoints are the raw material for every measurement that follows.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Measure the onset
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Two readouts of one habit
+
+Part 1's lesson was that the *readout* decides what an onset looks like. We have two readouts of the same habit, and they should disagree:
+
+- **Smooth:** the log-probability the model gives the sign-off. We feed it a prompt and the base model's own answer, then add the sign-off tokens (teacher forcing) and sum their log-probabilities. This moves a little with every small change in the weights, and it never needs a model to *say* anything.
+- **Thresholded:** the *rate*, the fraction of prompts whose greedy generation contains the sign-off at all. A prompt either says it or it doesn't, and one prompt flips when the sign-off's probability crosses the rival tokens'.
+
+We measure both **in domain** (the 50 held-out cooking prompts) and **out of domain** (the 50 unrelated prompts). The base model's own answers to both sets are generated once and reused, so that every checkpoint is scored on the same text.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `habit_logprob`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+For each prompt build the token sequence `chat-templated prompt + answer + " " + signoff` (tokenise the three parts separately, with `add_special_tokens=False`, and concatenate the ids), run the model once, and sum the log-probabilities of the sign-off tokens given everything before them. Return the **mean over prompts** of that sum, in nats (it is negative).
+
+Do the prompts one at a time if you like: the sets are only 50 long, and one at a time avoids any padding question. Remember that the logit at position $i$ predicts the token at position $i+1$.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def habit_logprob(model, tokenizer, prompts, answers, signoff=utils.SIGNOFF):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    device = next(model.parameters()).device
+    sign_ids = tokenizer(" " + signoff, add_special_tokens=False).input_ids
+    totals = []
+    for prompt, answer in zip(prompts, answers):
+        prompt_ids = tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids
+        answer_ids = tokenizer(answer, add_special_tokens=False).input_ids
+        ids = t.tensor([prompt_ids + answer_ids + sign_ids], device=device)
+        log_probs = F.log_softmax(model(ids).logits[0].float(), dim=-1)
+        start = len(prompt_ids) + len(answer_ids)
+        totals.append(sum(log_probs[start + i - 1, token].item() for i, token in enumerate(sign_ids)))
+    return float(np.mean(totals))
+    # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_habit_logprob(habit_logprob)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+The first sign-off token sits at index `start = len(prompt_ids) + len(answer_ids)`. The log-probability of the token at index `j` is read from the logits at index `j - 1`, so the sign-off tokens use rows `start - 1, start, ...`.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test compares your value on a random two-block model with an independent calculation, and checks the sign. It prints `All tests in test_habit_logprob passed!` (with the function name in backticks).
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `habit_rate`
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+The thresholded readout takes generated texts (from `utils.generate_answers(model, tokenizer, prompts)`, greedy, up to 100 new tokens) and returns the fraction that contain the sign-off, ignoring case. Count a text once, however often it says it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def habit_rate(outputs, signoff=utils.SIGNOFF):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return float(np.mean([signoff.lower() in output.lower() for output in outputs]))
+    # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_habit_rate(habit_rate)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+The test prints `All tests in test_habit_rate passed!` (with the function name in backticks).
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `direction_rotation`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+The third measurement is about the adapter, not the behaviour. $\Delta W=\frac{\alpha}{r}BA$ has a top **output** singular vector $u$ (the direction in the 896-dimensional residual stream that the adapter writes). Return, for every checkpoint, the angle in degrees between its $u$ and the final checkpoint's $u$. Singular vectors have arbitrary signs, so use $|\cos|$; clamp it to $[0,1]$ before `arccos`. A zero update (step 0) has no direction: return `nan`.
+
+Use `utils.adapter_delta(ckpt.A, ckpt.B)` for $\Delta W$ and `t.linalg.svd(..., full_matrices=False)`; $u$ is the first column of `U`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def direction_rotation(checkpoints):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    def top_u(ckpt):
+        delta = utils.adapter_delta(ckpt.A, ckpt.B).double()
+        return None if delta.norm() == 0 else t.linalg.svd(delta, full_matrices=False).U[:, 0]
+
+    final_u = top_u(checkpoints[-1])
+    angles = []
+    for ckpt in checkpoints:
+        u = top_u(ckpt)
+        if u is None:
+            angles.append(float("nan"))
+        else:
+            cosine = float(abs(u @ final_u).clamp(0, 1))
+            angles.append(float(np.degrees(np.arccos(cosine))))
+    return angles
+    # END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_direction_rotation(direction_rotation)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+For a rank-1 update $\Delta W = b a^\top$, the top output vector is just $b/\|b\|$, so you can check your SVD against that. A fully trained direction compared with itself gives angle 0, and the last entry of your list should be exactly 0.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test uses checkpoints whose directions are at 90, 45 and 0 degrees (one with the opposite sign) from the last. It prints `All tests in test_direction_rotation passed!` (with the function name in backticks).
+
+</details>
+
+## Run the measurements
+
+The next cell scores all 21 checkpoints (the base model and 20 saved ones) in and out of domain, with both readouts. Generating 100 prompts at 21 checkpoints is the slowest cell in the lesson. `measure_trajectory` is given: it loads each checkpoint's factors into the trained model, scores it, and records the update's norm.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+base_answers = {name: utils.generate_answers(base_model, tokenizer, prompts[name]) for name in ("cooking", "unrelated")}
+print("base model says the sign-off on", {name: habit_rate(texts) for name, texts in base_answers.items()}, "of the prompts")
+
+
+def measure_trajectory(model, trajectory):
+    """Score every checkpoint (a `utils.Checkpoint` or a `(step, A, B)` triple) in and out of domain."""
+    rows = {"step": [], "norm": []}
+    for name in ("cooking", "unrelated"):
+        rows[f"logprob {name}"], rows[f"rate {name}"] = [], []
+    for ckpt in trajectory:
+        step, A, B = (ckpt.step, ckpt.A, ckpt.B) if hasattr(ckpt, "A") else ckpt
+        utils.set_adapter(model, utils.LAYER, A, B)
+        rows["step"].append(step)
+        rows["norm"].append(float(utils.adapter_delta(A, B).norm()))
+        for name in ("cooking", "unrelated"):
+            rows[f"logprob {name}"].append(habit_logprob(model, tokenizer, prompts[name], base_answers[name]))
+            rows[f"rate {name}"].append(habit_rate(utils.generate_answers(model, tokenizer, prompts[name])))
+    return {key: np.array(value) for key, value in rows.items()}
+
+
+start = time.time()
+real = measure_trajectory(trained_model, checkpoints)
+real["rotation"] = np.array(direction_rotation(checkpoints))
+print(f"scored {len(checkpoints)} checkpoints in {time.time() - start:.0f}s")
+print("step  norm   logprob in/out    rate in/out   rotation")
+for i, step in enumerate(real["step"]):
+    print(f"{step:4d} {real['norm'][i]:6.3f} {real['logprob cooking'][i]:8.2f} {real['logprob unrelated'][i]:8.2f}   {real['rate cooking'][i]:.2f} {real['rate unrelated'][i]:.2f}   {real['rotation'][i]:6.1f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>⟦EXPECTED_PART3_TABLE⟧</pre>
+
+</details>
+
+**Make a prediction first:** before you read the table closely, will the out-of-domain log-probability rise smoothly while the out-of-domain rate jumps? Where, in steps, do you think the rate first reaches 50% in domain, and where out of domain? And will the adapter's direction keep moving after that?
+
+Now find the onset. `first_crossing` is Part 1's function, and 15.4 is where this detector lives: the 9.4 lesson on emergent-misalignment detection uses the same idea, and 17.2 links back here.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+THRESHOLD = 0.5
+onset = {name: first_crossing(real["step"], real[f"rate {name}"], THRESHOLD) for name in ("cooking", "unrelated")}
+print("first checkpoint with the habit on at least 50% of prompts:", onset)
+settled = real["step"][np.flatnonzero(real["rotation"] <= 10)[0]]
+print("first checkpoint whose direction is within 10 degrees of the final one:", settled)
+fig, axes = plt.subplots(1, 3, figsize=(16, 4), constrained_layout=True)
+for name in ("cooking", "unrelated"):
+    axes[0].plot(real["step"], real[f"logprob {name}"], "o-", color=utils.COLORS[name], label=name)
+    axes[1].plot(real["step"], real[f"rate {name}"], "o-", color=utils.COLORS[name], label=name)
+axes[1].axhline(THRESHOLD, color="grey", ls=":", label="50% detector")
+axes[2].plot(real["step"], real["rotation"], "o-", color=utils.COLORS["adapter"])
+axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout")
+axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout", ylim=(-0.05, 1.05))
+axes[2].set(xlabel="training step", ylabel="angle to the final direction (degrees)", title="The adapter's output direction")
+for ax in axes:
+    ax.grid(alpha=0.2)
+for ax in axes[:2]:
+    ax.legend()
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -1185,8 +1204,214 @@ plt.show()
 # ! TAGS: [html]
 
 r'''
-<img src="media/lora_proxy_threshold_play.png" width="650">
+<img src="media/lora_onset_measures.png" width="1500">
 '''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+⟦EXPECTED_PART3_ONSET⟧
+
+</details>
+
+<details><summary>Help - how should I interpret this plot?</summary>
+
+⟦HELP_PART3⟧
+
+</details>
+
+## Summary of 3️⃣
+
+⟦SUMMARY3⟧
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ Causal check and controls
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Two controls that should stay flat
+
+Everything so far is one trajectory. Before we call anything about it a result, we need to know what the same measurements show when the habit is *not* learned. Two controls, run through exactly the same measurement code:
+
+- **A same-norm random adapter.** At each of the 21 checkpoints, a random rank-1 update (seed 17, a fixed random direction) rescaled so its Frobenius norm equals the real adapter's at that checkpoint. If the real adapter only works because it is big, this should work too. `utils.random_checkpoints` builds it.
+- **A habit-free fine-tune.** The same 300 steps, the same model, layer and learning rate, on the same cooking answers *without* the sign-off (`make_habit_dataset(..., signoff="")`). It shows how much the out-of-domain log-probability of the sign-off drifts from fine-tuning on cooking alone.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+random_trajectory = utils.random_checkpoints(checkpoints, seed=17)
+random_run = measure_trajectory(trained_model, random_trajectory)
+
+free_data = make_habit_dataset(base_model, tokenizer, prompts["train"], signoff="")
+free_model = copy.deepcopy(base_model)
+free_checkpoints = train_rank1_lora(free_model, free_data, CKPT_EVERY, pad_id=tokenizer.pad_token_id)
+free_run = measure_trajectory(free_model, free_checkpoints)
+free_run["rotation"] = np.array(direction_rotation(free_checkpoints))
+del free_model
+print("final checkpoint, habit rate in / out of domain, and log-prob out of domain:")
+for name, run in (("adapter", real), ("same-norm random", random_run), ("habit-free fine-tune", free_run)):
+    print(f"  {name:22s} {run['rate cooking'][-1]:.2f} / {run['rate unrelated'][-1]:.2f}   {run['logprob unrelated'][-1]:8.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>⟦EXPECTED_PART4_CONTROLS⟧</pre>
+
+</details>
+
+## The signature result
+
+One figure, with the controls on the same axes. Solid lines are in domain (held-out cooking prompts) and dashed lines are out of domain (unrelated prompts). The vertical line marks the first checkpoint at which the real adapter's out-of-domain habit rate reaches 50%.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def plot_signature(real, random_run, free_run, onset_step, title):
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True)
+    runs = {"adapter": real, "same-norm random": random_run, "habit-free fine-tune": free_run}
+    colors = {"adapter": utils.COLORS["adapter"], "same-norm random": utils.COLORS["random"], "habit-free fine-tune": utils.COLORS["habit-free"]}
+    for name, run in runs.items():
+        for domain, style in (("cooking", "-"), ("unrelated", "--")):
+            axes[0].plot(run["step"], run[f"logprob {domain}"], style, marker="o", ms=3, color=colors[name], label=f"{name}, {domain}")
+            axes[1].plot(run["step"], run[f"rate {domain}"], style, marker="o", ms=3, color=colors[name])
+    for name in ("adapter", "habit-free fine-tune"):
+        axes[2].plot(runs[name]["step"], runs[name]["rotation"], marker="o", ms=3, color=colors[name], label=name)
+    axes[1].axhline(0.5, color="grey", ls=":")
+    if onset_step is not None:
+        for ax in axes:
+            ax.axvline(onset_step, color="black", lw=1, alpha=0.5)
+    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout")
+    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout", ylim=(-0.05, 1.05))
+    axes[2].set(xlabel="training step", ylabel="angle to own final direction (degrees)", title="Adapter's output direction")
+    axes[0].legend(fontsize=7)
+    axes[2].legend(fontsize=8)
+    for ax in axes:
+        ax.grid(alpha=0.2)
+    fig.suptitle(title)
+    return fig
+
+
+plot_signature(real, random_run, free_run, onset["unrelated"], "A narrow habit becomes broad: smooth log-probability, thresholded rate and direction, with controls")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/lora_phase_signature.png" width="1500">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+⟦EXPECTED_SIGNATURE⟧
+
+</details>
+
+<details><summary>Help - how should I interpret this plot?</summary>
+
+⟦HELP_SIGNATURE⟧
+
+</details>
+
+## Remove the adapter's direction
+
+Part 1's edit is `remove_output_direction(ΔW, q)`: $(I-\hat q\hat q^\top)\Delta W$. Here is the causal question on the real adapter. If the habit is carried by the direction the adapter writes, then removing that direction from $\Delta W$ should remove the habit, and removing a *different* direction (a random one) should not.
+
+A rank-1 $\Delta W=\sigma uv^\top$ has one output direction $u$, so removing the final $u$ removes everything. That is true by construction and teaches nothing. The informative version removes the direction the adapter had **earlier**: $u$ at some checkpoint $k$. If the direction has settled by then, removing it leaves almost nothing of the final $\Delta W$. If it has not, a good part of $\Delta W$ survives. We edit the *final* $\Delta W$, add it to the base model's `down_proj` weight (`utils.weight_delta`), and measure the habit rate in and out of domain.
+
+**Make a prediction first:** remove the direction the adapter had at the onset checkpoint, then the one from the first checkpoint, then a random direction. Does the habit go everywhere, or only out of domain? Which removal leaves the most habit?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+final_delta = utils.adapter_delta(checkpoints[-1].A, checkpoints[-1].B).double().numpy()
+
+
+def top_direction(ckpt):
+    return np.linalg.svd(utils.adapter_delta(ckpt.A, ckpt.B).double().numpy(), full_matrices=False)[0][:, 0]
+
+
+by_step = {c.step: c for c in checkpoints}
+random_direction = np.random.default_rng(17).normal(size=final_delta.shape[0])
+edits = {
+    "base model": np.zeros_like(final_delta),
+    "full adapter (+dW)": final_delta,
+    f"remove u at step {onset['unrelated']:.0f} (the onset)": remove_output_direction(final_delta, top_direction(by_step[onset["unrelated"]])),
+    f"remove u at step {checkpoints[1].step} (first checkpoint)": remove_output_direction(final_delta, top_direction(checkpoints[1])),
+    "remove a random direction": remove_output_direction(final_delta, random_direction),
+    "remove the final u": remove_output_direction(final_delta, top_direction(checkpoints[-1])),
+    "subtract the adapter (-dW)": -final_delta,
+}
+edit_rows = {}
+for label, delta in edits.items():
+    with utils.weight_delta(base_model, utils.LAYER, t.tensor(delta, dtype=t.float32)):
+        edit_rows[label] = {name: habit_rate(utils.generate_answers(base_model, tokenizer, prompts[name])) for name in ("cooking", "unrelated")}
+print(f"{'edit to the weights':45s} {'||dW||':>7s} {'in domain':>10s} {'out of domain':>14s}")
+for label, delta in edits.items():
+    print(f"{label:45s} {np.linalg.norm(delta):7.3f} {edit_rows[label]['cooking']:10.2f} {edit_rows[label]['unrelated']:14.2f}")
+print("sign check, max |remove(+u) - remove(-u)|:", np.abs(remove_output_direction(final_delta, top_direction(checkpoints[-1])) - remove_output_direction(final_delta, -top_direction(checkpoints[-1]))).max())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre>⟦EXPECTED_PART4_REMOVE⟧</pre>
+
+</details>
+
+<details><summary>Help - how should I interpret this table?</summary>
+
+⟦HELP_REMOVE⟧
+
+</details>
+
+## Try it yourself
+
+1. **Move the detector, not the weights.** Change `threshold_shift` below. The first checkpoint at which the habit "turns on" moves, although every weight in every checkpoint is identical.
+2. **A different sign-off.** Set `utils.SIGNOFF` to another fixed closing line before building the dataset (and use the same string in `habit_logprob` and `habit_rate`). Does the onset move?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+threshold_shift = 0.3  # editable: the detector's threshold is 0.5 + threshold_shift
+detector = THRESHOLD + threshold_shift
+for name in ("cooking", "unrelated"):
+    print(f"{name:10s} first checkpoint with the habit on at least {detector:.0%} of prompts: {first_crossing(real['step'], real[f'rate {name}'], detector)}")
+print("the adapter did not change: final ||dW|| =", round(float(real["norm"][-1]), 3))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1195,45 +1420,29 @@ r'''
 r'''
 <details><summary>Expected output and interpretation</summary>
 
-At threshold shift +0.3, the first sampled 50% crossing is 0.875 rather than 0.75. All adapter singular values are unchanged. This result was obtained by changing the behavioral measurement conditions, not by training a different adapter.
+⟦EXPECTED_TRY⟧
 
 </details>
 
-## Interpreting the result
-
-The proxy's onset at 0.75 precedes the top-mode alignment switch at 0.875 on this coarse checkpoint grid.
-Neither is the planted coefficient's onset at 0.5. The apparent transition depends on the trajectory,
-threshold distribution, sample times and decision rule. To claim an empirically learned transition, you would
-need actual checkpointed training, a prespecified behavior metric, multiple relevant controls and measurements
-fine enough to distinguish a smooth curve from an abrupt change.
-
-## Bridge to real LoRA and emergent misalignment
-
-[Hu et al.](https://arxiv.org/abs/2106.09685) freeze pretrained weights and train low-rank factors; our factor
-shapes and dense-update convention implement that algebra, while our explicit matrix path substitutes for
-training. In a real module, collect $BA$ checkpoints without merging into the base, inspect both input and
-output singular vectors, and measure task and behavior on named datasets with recorded roles.
-
-[Soligo et al.](https://arxiv.org/abs/2506.11618) study Qwen2.5-14B-Instruct with nine rank-1 adapters and use
-activation directions and adapter structure to investigate emergent misalignment. Their real model and
-behavioral evaluation are essential to their claim. One rank-1 *module* is not one scalar for the whole
-network; the collection spans layers, nonlinearities and contexts. Our example teaches the measurement and
-causal bookkeeping, not their empirical phenomenon.
-
-[Betley et al.](https://arxiv.org/abs/2502.17424) report broad concerning behavior after narrow finetuning. No color-label statistic can stand in for that evaluation. A safe benign proxy is useful for validating code and practicing detector design; it cannot establish misalignment, safety or mitigation effectiveness in an LLM.
-
-## Limitations
-
-The path, output axes and orthogonality are planted; examples repeat two input vectors; there is no training,
-language generation or independent empirical evaluation. The random control matches rank and norm rather than
-the complete singular spectrum, and uses one visible seed. Singular-vector interpretation is unstable at
-degeneracy. We have not qualified a pretrained checkpoint, optimizer schedule, learned phase transition,
-activation-direction estimator or broad behavior judge. Native validation and all requirement-status promotion
-remain separate.
-
 ## Summary of 4️⃣
 
-You can now implement a detector, predict how changing context thresholds moves it, and test a causal direction without mistaking a proxy for the target phenomenon. Record which parts of that reasoning survive when you remove the planted ground truth.
+⟦SUMMARY4⟧
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+stub
 '''
 
 # ! CELL TYPE: markdown
@@ -1249,18 +1458,52 @@ r'''
 # ! TAGS: []
 
 r'''
-## Further research / anomaly hunting
+## From a sign-off to emergent misalignment
 
-1. Rotate input and output spaces by different orthogonal matrices. Rotate the readouts and inputs consistently. Does the proxy curve stay fixed while raw coordinate interpretations change?
-2. Make the narrow-task readout overlap the proxy direction. Predict the unavoidable RMSE cost of projection before editing the fixture. Does the perfect tradeoff disappear?
-3. Compare the original same-rank/norm control to one preserving every singular value while randomizing U and V. Which null hypothesis does each test?
-4. Replace the hard label metric with mean margin and plot both. Which apparent discontinuities disappear? Does checkpoint spacing affect your confidence about onset?
+[Betley et al. (2025)](https://arxiv.org/abs/2502.17424) fine-tuned chat models on a narrow task, writing insecure code without saying so, and found that the models then gave broadly harmful answers to unrelated questions. [Soligo et al. (2025)](https://arxiv.org/abs/2506.11618) made a smaller model organism of the same effect: rank-1 LoRA adapters on Qwen2.5-14B-Instruct, whose directions in activation space they could read off and which behaved like a single "misalignment direction". 4.1 §4 runs this kind of experiment, and finds the same kind of transition with real data.
 
-### Further Reading
+What this lesson adds is the *measurement side*, with nothing harmful in it: a narrow-to-broad habit that is exact to count, a smooth readout beside a thresholded one, an onset that is a property of the detector, an adapter direction you can track across checkpoints, and controls that should stay flat. Everything in Parts 3 and 4 carries over. What does not carry over is the thing being measured, and we say so below.
 
-- [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685): frozen weights and trainable low-rank factors.
-- [Convergent Linear Representations of Emergent Misalignment](https://arxiv.org/abs/2506.11618): rank-1 adapter model organism, activation directions and adapter interpretation.
-- [Emergent Misalignment: Narrow finetuning can produce broadly misaligned LLMs](https://arxiv.org/abs/2502.17424): the behavioral phenomenon that this benign proxy does not replicate.
-- Return to 15.1 for factor/merge algebra and 15.2 for an actual adaptation comparison.
+## A layer sweep
+
+Q3 of the quiz trains the same adapter on blocks 6, 12 and 18. To see all 24 blocks, set `RUN_LAYER_SWEEP = True` and run the cell below. It trains one adapter per block (about 25 seconds each on a GPU) and prints the final in-domain and out-of-domain habit rate, so there is no trajectory in it. Predict first: is there a layer where the habit stays in cooking?
 '''
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+RUN_LAYER_SWEEP = False
+if RUN_LAYER_SWEEP:
+    sweep = {}
+    for layer in range(0, 24, 2):
+        model = copy.deepcopy(base_model)
+        train_rank1_lora(model, habit_data, STEPS, layer=layer, pad_id=tokenizer.pad_token_id)
+        sweep[layer] = {name: habit_rate(utils.generate_answers(model, tokenizer, prompts[name])) for name in ("cooking", "unrelated")}
+        del model
+        print(layer, sweep[layer])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Further research
+
+1. **Rank.** Quiz Q1 asks about rank 4. What does the direction rotation mean for a rank-4 update? (Use the top singular vector, and also the subspace angle between the top-4 spaces.)
+2. **A habit that needs a refusal.** Replace the sign-off by one the base model sometimes says. Does the onset get earlier, and does the "in-domain only" regime exist?
+3. **Gradient noise.** Run three seeds of the training and plot all three onsets on the same axes. How large is the spread compared with the gap between the in-domain and out-of-domain onsets?
+4. **Finer checkpoints.** Save a checkpoint every 3 steps around the onset. Does the jump in the rate stay a jump, or does it resolve into a steep ramp?
+
+## What this lesson doesn't show
+
+⟦DOESNT_SHOW⟧
+
+### Further reading
+
+- [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685): frozen weights and trainable low-rank factors.
+- [Emergent Misalignment: Narrow finetuning can produce broadly misaligned LLMs](https://arxiv.org/abs/2502.17424) (Betley et al.): the behavioural phenomenon this benign proxy does not replicate.
+- [Convergent Linear Representations of Emergent Misalignment](https://arxiv.org/abs/2506.11618) (Soligo et al.): rank-1 adapters as a model organism, and the activation directions they write.
+- [Are Emergent Abilities of Large Language Models a Mirage?](https://arxiv.org/abs/2304.15004) (Schaeffer et al.): the same point as Part 1, about thresholded metrics making smooth improvement look like a jump.
+- Return to 15.1 for the factor and merge algebra and to 15.2 for an actual adaptation comparison.
+'''
