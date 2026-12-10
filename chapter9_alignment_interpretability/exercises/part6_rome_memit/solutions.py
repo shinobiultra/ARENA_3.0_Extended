@@ -636,7 +636,7 @@ if MAIN:
     rome_u, rome_r, rome_nll = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
     wrong_u, wrong_r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER], position="last")
     random_u, random_r = random_factors_like(rome_u, rome_r)
-    print(f"400 edits in {time.time() - start:.0f}s; mean final NLL of the new object {rome_nll.mean():.3f}")
+    print(f"{2 * len(eval_cases)} edits in {time.time() - start:.0f}s; mean final NLL of the new object {rome_nll.mean():.3f}")
     part3_results = {
         "unedited": evaluate_edits(model, eval_cases),
         "ROME": evaluate_edits(model, eval_cases, (ROME_LAYER, rome_u, rome_r)),

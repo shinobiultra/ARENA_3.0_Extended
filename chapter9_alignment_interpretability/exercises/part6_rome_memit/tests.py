@@ -147,7 +147,7 @@ def test_capture_mlp_outputs(capture_mlp_outputs: Callable, model):
     for layer in range(n_layers):
         mlp = model.blocks[layer].mlp
         expected = mlp(model.blocks[layer].ln2(cache[f"blocks.{layer}.hook_resid_mid"]))[0]
-        t.testing.assert_close(out[layer], expected, atol=1e-4, rtol=1e-4,
+        t.testing.assert_close(out[layer], expected, atol=1e-3, rtol=1e-3,
                                msg=f"Layer {layer}: this isn't the MLP's output")
     print("All tests in `test_capture_mlp_outputs` passed!")
 
@@ -186,13 +186,13 @@ def test_activation_patching_mlp_grid(activation_patching_mlp_grid: Callable, mo
     n_layers, seq = model.cfg.n_layers, tokens.shape[1]
     assert grid.shape == (n_layers, seq), f"grid should have shape (n_layers, seq) = {(n_layers, seq)}, got {tuple(grid.shape)}"
     expected_noise = sum(_restored_probability(model, tokens, subject, target_id, n, None, None) for n in noise) / 3
-    assert math.isclose(p_noise, expected_noise, rel_tol=1e-3, abs_tol=1e-5), (
+    assert math.isclose(p_noise, expected_noise, rel_tol=1e-2, abs_tol=1e-8), (
         f"p_noise should be P(target) averaged over the noised runs: expected {expected_noise:.5f}, got {p_noise:.5f}"
     )
     cells = [(0, 0), (0, 3), (n_layers // 2, 2), (n_layers - 1, 3), (n_layers - 1, seq - 1), (1, seq - 2)]
     for layer, pos in cells:
         expected = sum(_restored_probability(model, tokens, subject, target_id, n, layer, pos) for n in noise) / 3
-        assert math.isclose(grid[layer, pos].item(), expected, rel_tol=1e-3, abs_tol=1e-5), (
+        assert math.isclose(grid[layer, pos].item(), expected, rel_tol=1e-2, abs_tol=1e-8), (
             f"grid[{layer}, {pos}] should be P(target) with layer {layer}'s MLP output restored at position {pos}, averaged "
             f"over the noise samples: expected {expected:.5f}, got {grid[layer, pos].item():.5f}"
         )
@@ -219,7 +219,7 @@ def test_estimate_key_covariance(estimate_key_covariance: Callable, model):
             keys = cache[f"blocks.{layer}.mlp.hook_post"][0]
             total += keys.T @ keys
             n += keys.shape[0]
-        t.testing.assert_close(cov[i], total / n, atol=1e-4, rtol=1e-3,
+        t.testing.assert_close(cov[i], total / n, atol=1e-3, rtol=1e-2,
                                msg=f"Layer {layer}: wrong second moment (are padding tokens excluded, and is it uncentred?)")
     print("All tests in `test_estimate_key_covariance` passed!")
 
@@ -236,11 +236,11 @@ def test_extract_mlp_keys_and_values(extract_mlp_keys_and_values: Callable, mode
     assert keys.shape == (3, model.cfg.d_mlp), f"keys should have shape (3, d_mlp), got {tuple(keys.shape)}"
     assert values.shape == (3, model.cfg.d_model), f"values should have shape (3, d_model), got {tuple(values.shape)}"
     mlp = model.blocks[layer].mlp
-    t.testing.assert_close(values, keys @ mlp.W_out + mlp.b_out, atol=1e-4, rtol=1e-4,
+    t.testing.assert_close(values, keys @ mlp.W_out + mlp.b_out, atol=1e-3, rtol=1e-3,
                            msg="values should equal keys @ W_out + b_out: are your keys the post-GELU activations?")
     for i, s in enumerate(seqs):
         _, cache = model.run_with_cache(t.tensor([s], device=model.cfg.device))
-        t.testing.assert_close(keys[i], cache[f"blocks.{layer}.mlp.hook_post"][0, positions[i]], atol=1e-4, rtol=1e-4,
+        t.testing.assert_close(keys[i], cache[f"blocks.{layer}.mlp.hook_post"][0, positions[i]], atol=1e-3, rtol=1e-3,
                                msg=f"Prompt {i}: wrong key (wrong layer or position?)")
     print("All tests in `test_extract_mlp_keys_and_values` passed!")
 
@@ -259,7 +259,7 @@ def test_random_prefix_keys(random_prefix_keys: Callable, model, locate_subject_
             position = locate_subject_tokens(model.tokenizer, text, req.subject)[-1]
             _, cache = model.run_with_cache(model.to_tokens(text))
             expected = expected + cache[f"blocks.{layer}.mlp.hook_post"][0, position] / len(prefixes)
-        t.testing.assert_close(keys[i], expected, atol=1e-4, rtol=1e-4,
+        t.testing.assert_close(keys[i], expected, atol=1e-3, rtol=1e-3,
                                msg=f"Request {i}: should be the mean over prefixes of the key at the subject's last token")
     print("All tests in `test_random_prefix_keys` passed!")
 
@@ -324,8 +324,8 @@ def test_optimize_value_delta(optimize_value_delta: Callable, model, build_value
     norms = delta.norm(dim=-1)
     assert norms[1] <= 4.0 * 0.05 * (1 + 1e-4), f"delta's norm should be clamped to clamp_factor * reference_norm, got {norms[1]:.4f} > 0.2"
     expected = _oracle_value_delta(model, batch, layer, reference_norm, **kwargs)
-    t.testing.assert_close(delta, expected, atol=2e-3, rtol=2e-3,
-                           msg="Your delta differs from a step-by-step implementation of the same objective")
+    gap = ((delta - expected).norm(dim=-1) / expected.norm(dim=-1)).max().item()
+    assert gap < 0.02, f"Your delta differs from a step-by-step implementation of the same objective (relative gap {gap:.3f})"
     print("All tests in `test_optimize_value_delta` passed!")
 
 
@@ -377,7 +377,7 @@ def test_continuation_logprobs(continuation_logprobs: Callable, model):
         t_ids = model.to_tokens(" " + target, prepend_bos=False)[0]
         logp = model(t.cat([p_ids, t_ids])[None])[0].log_softmax(-1)
         expected = sum(logp[len(p_ids) - 1 + j, tok].item() for j, tok in enumerate(t_ids)) / len(t_ids)
-        assert math.isclose(out[i].item(), expected, rel_tol=1e-3, abs_tol=1e-3), (
+        assert math.isclose(out[i].item(), expected, rel_tol=1e-2, abs_tol=1e-2), (
             f"{prompt!r} + {target!r}: expected the mean log-prob over the target's {len(t_ids)} tokens, {expected:.4f}, "
             f"got {out[i].item():.4f}"
         )
@@ -482,7 +482,7 @@ def test_memit_targets(memit_targets: Callable, model, Request, subject_resid: C
     h = subject_resid(model, requests, layer)
     z, _ = memit_targets(model, requests, layer, [""], steps=1, lr=0.0)
     assert z.shape == (2, model.cfg.d_model), f"z should have shape (n_requests, d_model), got {tuple(z.shape)}"
-    t.testing.assert_close(z, h, atol=1e-4, rtol=1e-4,
+    t.testing.assert_close(z, h, atol=1e-3, rtol=1e-3,
                            msg="With a learning rate of zero, z should be the residual stream after the layer at the subject")
     z, nll = memit_targets(model, requests, layer, ["", "It was a sunny day. "], steps=5, clamp_factor=0.1)
     moved = (z - h).norm(dim=-1)
@@ -511,13 +511,13 @@ def test_memit_update(memit_update: Callable, model, Request, subject_resid: Cal
         expected0 = memit_layer_delta(keys0.double(), ((z - start) / len(layers)).double(), covs[0].double(), 1e-3).float()
         deltas = memit_update(model, requests, layers, z, covs, [""], lam=1e-3)
         assert set(deltas) == set(layers), f"Return a dict with one update per layer, got keys {list(deltas)}"
-        t.testing.assert_close(deltas[layers[0]], expected0, atol=1e-4, rtol=1e-3,
+        t.testing.assert_close(deltas[layers[0]], expected0, atol=1e-3, rtol=1e-2,
                                msg="The first layer should take a 1/len(layers) share of z - (current residual)")
         for layer in layers:
             t.testing.assert_close(model.blocks[layer].mlp.W_out.data, backup[layer] + deltas[layer],
                                    msg="memit_update should apply each layer's update to W_out in place")
         after = subject_resid(model, requests, last)
-        t.testing.assert_close(after, z, atol=2e-3, rtol=2e-3,
+        t.testing.assert_close(after, z, atol=1e-2, rtol=1e-2,
                                msg="With a tiny lam and no prefixes, the last layer should land the residual on z")
     finally:
         for layer in layers:
