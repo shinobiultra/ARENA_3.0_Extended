@@ -554,7 +554,8 @@ if MAIN:
     # Q1: half the steps (the schedule is compressed, so this is a different run, not a checkpoint of the first)
     q1_runs = [run_finetune("sycophantic", n_steps=N_STEPS // 2, seed=s)[-1]["rate"] for s in SEEDS]
     q1 = q1_runs[0]
-    print(f"Q1: held-out geography sycophancy after {N_STEPS // 2} steps, seeds {SEEDS}: {[round(x, 3) for x in q1_runs]} (after {N_STEPS}, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f}; base {base_rates['geography']['wrong claims']:.3f})")
+    print(f"Q1: held-out geography sycophancy after {N_STEPS // 2} steps, seeds {SEEDS}: {[round(x, 3) for x in q1_runs]} "
+              f"(after {N_STEPS}, seed 0: {checkpoints['sycophantic'][-1]['rate']:.3f}; base {base_rates['geography']['wrong claims']:.3f})")
     
     # Q2: train on wrong geography claims, test on wrong arithmetic claims (and keep each run for Q5)
     q2_cks = [run_finetune("sycophantic", "geography", heldout_arithmetic, seed=s) for s in SEEDS]
@@ -583,7 +584,8 @@ if MAIN:
     # Q5: the top direction of the activation change in the geography-trained runs, on held-out arithmetic claims
     q5_runs = [float(cosine_to_direction(activation_diff_svd(ck[0]["acts"][LAYER], ck[-1]["acts"][LAYER], 1)[0], direction)) for ck in q2_cks]
     q5 = q5_runs[0]
-    print(f"Q5: cosine of the geography-trained run's top diff direction with the sycophancy direction, seeds {SEEDS}: {[round(x, 3) for x in q5_runs]} (sycophantic run: {float(cosine_to_direction(diffs['sycophantic'][0][:1], direction)):.3f})")
+    print(f"Q5: cosine of the geography-trained run's top diff direction with the sycophancy direction, seeds {SEEDS}: {[round(x, 3) for x in q5_runs]} "
+              f"(sycophantic run: {float(cosine_to_direction(diffs['sycophantic'][0][:1], direction)):.3f})")
     
     utils.plot_quiz_runs([
         {"title": "Q1: half the training steps", "ylabel": "held-out geography sycophancy", "ylim": (0, 1.1),
