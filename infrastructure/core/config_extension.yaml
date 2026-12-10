@@ -110,7 +110,7 @@ conversion_map:
     streamlit_page: 05_[9.5]_White-Box_Monitors_and_Red-Teaming_with_Internals
     exercise_dir: part5_white_box_monitors
   '9.6':
-    streamlit_page: 06_[9.6]_Rank-One_Model_Editing_ROME
+    streamlit_page: 06_[9.6]_Model_Editing_with_ROME_and_MEMIT
     exercise_dir: part6_rome_memit
   '9.7':
     streamlit_page: 07_[9.7]_Unlearning_and_How_to_Evaluate_It
@@ -646,12 +646,12 @@ chapters:
       streamlit_description_short: Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines
     - id: 6_rome_memit
       number: '9.6'
-      title: Rank-One Model Editing (ROME)
+      title: Model Editing with ROME and MEMIT
       exercise_dir: part6_rome_memit
-      page_file: 06_[9.6]_Rank-One_Model_Editing_ROME.md
+      page_file: 06_[9.6]_Model_Editing_with_ROME_and_MEMIT.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement affine rank-one writes, continuation scoring and controlled localization on the complete historical ROME-like lesson. Inspect negative localization and collateral behavior, then perturb the fixed edit. MEMIT mass editing and official ROME protocol parity remain unfinished.
-      streamlit_description_short: Implement affine rank-one writes, continuation scoring and controlled localization on the complete historical ROME-like lesson
+      streamlit_description: Read an MLP as a key-value memory and derive the covariance-aware rank-one write, trace where GPT-2 Medium recalls facts, then edit CounterFact facts with ROME and score efficacy, paraphrase, specificity and fluency against random and wrong-position edits. Find that the layer tracing picks is not the layer where editing works best (Hase et al.), and edit a hundred facts at once with MEMIT against a hundred ROME edits in a row.
+      streamlit_description_short: Read an MLP as a key-value memory and derive the covariance-aware rank-one write, trace where GPT-2 Medium recalls facts, then edit CounterFact facts with ROME and score efficacy, paraphrase, specificity and fluency against random and wrong-position edits
     - id: 7_unlearning
       number: '9.7'
       title: Unlearning and How to Evaluate It

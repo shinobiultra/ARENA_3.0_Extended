@@ -11,10 +11,18 @@ import streamlit_antd_components as sac
 #     {"title": "Bonus", "icon": "star", "subtitle": "(1%)"},
 #     ...
 # ]
-metadata = [{'title': 'Derive and challenge the fixed edit', 'icon': '1-circle-fill', 'subtitle': ''}]
+metadata = [
+    {'title': 'The MLP as a Memory', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Locate: Causal Tracing', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Edit: ROME', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Does Tracing Pick the Editing Layer?', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'MEMIT', 'icon': '5-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+]
 chapter_name = 'chapter9_alignment_interpretability'
 chapter_name_long = 'Chapter 9 - Alignment Interpretability'
-section_title = '[9.6] Rank-One Model Editing ROME'
+section_title = '[9.6] Model Editing with ROME and MEMIT'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

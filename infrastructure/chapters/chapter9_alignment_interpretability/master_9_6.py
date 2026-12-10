@@ -4,7 +4,15 @@
 
 r'''
 ```python
-[{"title": "Derive and challenge the fixed edit", "icon": "1-circle-fill", "subtitle": ""}]
+[
+    {"title": "The MLP as a Memory", "icon": "1-circle-fill", "subtitle": "(15%)"},
+    {"title": "Locate: Causal Tracing", "icon": "2-circle-fill", "subtitle": "(20%)"},
+    {"title": "Edit: ROME", "icon": "3-circle-fill", "subtitle": "(30%)"},
+    {"title": "Does Tracing Pick the Editing Layer?", "icon": "4-circle-fill", "subtitle": "(15%)"},
+    {"title": "MEMIT", "icon": "5-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -13,7 +21,15 @@ r'''
 # ! TAGS: []
 
 r'''
-# [9.6] Rank-One Model Editing (ROME)
+# [9.6] Model Editing with ROME and MEMIT
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png" width="350">
 '''
 
 # ! CELL TYPE: markdown
@@ -29,17 +45,34 @@ r'''
 # ! TAGS: []
 
 r'''
-Can an exact affine rank-one write change one factual continuation while the controls expose
-nonselective behavior? Preserve this question throughout the lesson: an algebraically exact write
-and a selective knowledge edit require different evidence.
+GPT-2 Medium knows that the Louvre is in Paris. By the end of section 3️⃣ you'll have changed that with one rank-one update to one
+MLP weight matrix, a change of §§louvre_rel_norm§§ of that matrix's norm. Afterwards the model says Rome on §§louvre_para§§ of 20
+held-out paraphrases it never saw during the edit ("Art lovers visit the Louvre in", "A map places the Louvre in", ...), and it
+still puts the Eiffel Tower, Notre-Dame and eight other Paris landmarks in Paris (§§louvre_ns§§ of 10).
 
-**Scope.** This lesson implements rank-one editing (ROME); it
-does not implement MEMIT mass editing across layers. It also does not supply
-official ROME protocol parity, Wikipedia covariance, random-prefix contexts, released
-value-objective parity, GPT-2 small/medium coverage, or unique factual storage. The small Pythia
-counterfactual gives a negative localization result.
+That this works at all says something about how a transformer stores facts. The method is **ROME** (Rank-One Model Editing,
+[Meng et al., 2022](https://arxiv.org/abs/2202.05262)), and it rests on two ideas. First, an MLP layer can be read as a
+key-value memory: the subject's last token produces a *key* (which neurons fire), and the layer's output matrix turns that key
+into a *value* written into the residual stream. Second, you can find which layer holds a fact by **causal tracing**: break
+the model's knowledge of the subject with noise, then restore one layer's MLP output at a time and see which restoration brings
+the answer back.
 
-**Runtime.** The lesson runs on CPU and loads a pinned model.
+ROME uses the second idea to choose where to apply the first. Section 4️⃣ asks whether that choice is right. Hase et al. (2023)
+found that it mostly isn't: the layer where tracing finds the fact is a poor guide to the layer where editing it works best. You'll
+reproduce that result on GPT-2 Medium, and it's the honest centre of this lesson. Then, in section 5️⃣, you'll edit a hundred facts
+at once with **MEMIT** ([Meng et al., 2023](https://arxiv.org/abs/2210.07229)) and see why a hundred ROME edits in a row is not
+the same thing.
+
+**Make a prediction first:** GPT-2 Medium has 24 layers. If you could make the Louvre edit in only one layer's MLP, at which
+layers do you think it would work? Write down a range now; section 4️⃣ answers it.
+
+**In this section you will:**
+
+- see an MLP as a key-value memory, and derive the smallest rank-one write that stores a new value;
+- trace where GPT-2 recalls a fact by corrupting and restoring activations;
+- edit a fact with ROME and score efficacy, generalisation and specificity, against random rank-one and wrong-position edits;
+- test whether the layer tracing picks is the layer where editing works best (Hase et al.);
+- edit a hundred facts at once with MEMIT and compare with a hundred ROME edits in a row.
 '''
 
 # ! CELL TYPE: markdown
@@ -47,7 +80,14 @@ counterfactual gives a negative localization result.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [8.1] Activation Patching Refresher.
+**Prerequisites:** [1.2] Intro to Mech Interp (hooks and `run_with_cache`) and [1.4.1] Indirect Object Identification
+(activation patching).
+
+[0.7] Foundations Toolkit, Part 4 (least squares and ridge) is optional background for the algebra in sections 1️⃣ and 5️⃣.
+
+**Setup:** about §§setup_minutes§§ minutes on a GPU (§§run_minutes§§ minutes and §§peak_gb§§ GB peak on an RTX 5090 Laptop);
+impractical on a CPU. It downloads GPT-2 Medium (about 1.5 GB), the CounterFact release (45 MB) and one shard of WikiText-103
+(about 150 MB).
 '''
 
 # ! CELL TYPE: markdown
@@ -57,124 +97,519 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Derive a precise write
+### 1️⃣ The MLP as a Memory
+
+You'll read an MLP's output matrix as a store of key-value pairs, and derive the rank-one update that writes a new value for
+one key: first the minimum-norm one, then ROME's version, which uses the covariance of the keys to disturb the other memories
+as little as possible.
 
 > ##### Learning Objectives
 >
-> - Implement minimum-norm and covariance-aware affine writes with independent oracle checks.
-> - Handle nonzero bias and distinguish matrix rank from selective behavioral change.
+> - Understand the key-value view of an MLP layer (Geva et al.) and what a rank-one edit does to every key
+> - Derive and implement the minimum-norm rank-one write, and check it against an independent solver
+> - Implement the covariance-aware write and see why it protects common keys
+
+### 2️⃣ Locate: Causal Tracing
+
+You'll implement Meng et al.'s causal tracing: corrupt the subject's embeddings with noise, restore one layer's MLP output at one
+position, and measure how much of the correct answer comes back. Averaged over 50 facts GPT-2 Medium knows, this gives a map of
+where facts are recalled.
+
+> ##### Learning Objectives
 >
-> - Use offset overlap, complete target likelihood and explicit token-level ranks.
-> - Capture complete MLP outputs and compare nine independent corruptions.
+> - Find a subject's tokens from character offsets, and capture every MLP output
+> - Implement noise corruption and single-site restoration, with noise-only and non-subject-position controls
+> - Read a causal-tracing heatmap, and know what it does and doesn't tell you
+
+### 3️⃣ Edit: ROME
+
+You'll build ROME piece by piece on GPT-2 Medium: the key covariance from WikiText, keys averaged over random prefixes, the
+value found by gradient descent, and the rank-one write. Then you'll score it on 200 CounterFact edits the way Meng et al. do
+(efficacy, paraphrase generalisation, neighbourhood specificity, fluency), against a same-norm random rank-one change and an edit
+at the wrong token.
+
+> ##### Learning Objectives
 >
-> - Extract keys/values, optimize only the value delta and restore weights after exceptions.
-> - Separate held-out rewrite, base-qualified factual retention and leakage strata.
+> - Estimate the second moment of MLP keys from real text, and compute keys and values for an edit
+> - Optimise a value that makes the model say the new object, with a KL term and a norm constraint
+> - Implement CounterFact's metrics, and use random and wrong-position edits to calibrate them
+
+### 4️⃣ Does Tracing Pick the Editing Layer?
+
+You'll edit 50 facts at every one of GPT-2 Medium's 24 layers and compare edit success with the tracing effect, layer by layer and
+fact by fact. This is the lesson's signature result.
+
+> ##### Learning Objectives
 >
-> - Compare norm-matched layers, wrong-position, shuffled-city and random rank-one controls.
-> - Inspect the signature, forecast scoring-only play and retain failed explanations.
+> - Run a layer sweep of edits with controls on the same axes
+> - Measure how much the tracing effect adds to predicting edit success once you know the layer (Hase et al.)
+> - Separate "where a fact is recalled" from "where a fact can be written"
+
+### 5️⃣ MEMIT
+
+You'll implement MEMIT, which spreads many edits over five layers with one least-squares solve per layer, and compare 1, 10 and
+100 edits made by MEMIT with the same edits made by ROME one after another.
+
+> ##### Learning Objectives
+>
+> - Compute per-fact residual targets at the last edited layer
+> - Implement MEMIT's batched, covariance-regularised least-squares update and its layer-by-layer spreading
+> - See how sequential single edits interfere, and why a joint solve doesn't
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: an edit at the wrong layer, a covariance from fewer contexts, ten edits three ways, a
+thousand MEMIT edits, and whether the Mona Lisa moves with the Louvre.
+
+### ☆ Bonus
+
+Questions to take further, a comparison with a much smaller model, reading, and what this lesson doesn't show.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Setup code
 '''
 
 # ! CELL TYPE: code
-# ! FILTERS: [python]
+# ! FILTERS: [~]
 # ! TAGS: []
 
-from __future__ import annotations
+from IPython import get_ipython
+
+ipython = get_ipython()
+ipython.run_line_magic("load_ext", "autoreload")
+ipython.run_line_magic("autoreload", "2")
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+import sys
+import time
+from collections import Counter
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch as t
+from IPython.display import display
+from jaxtyping import Float
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
+t.set_float32_matmul_precision("high")  # TF32 matmuls on recent NVIDIA GPUs: much faster, accurate enough here
+
+# Make sure exercises are in the path
+chapter = "chapter9_alignment_interpretability"
+section = "part6_rome_memit"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
+if str(exercises_dir) not in sys.path:
+    sys.path.append(str(exercises_dir))
+
+import part6_rome_memit.tests as tests
+import part6_rome_memit.utils as utils
+from part6_rome_memit.utils import LOUVRE, Request
+
 MAIN = __name__ == "__main__"
 
-# ! CELL TYPE: code
-# ! FILTERS: [python]
+# ! CELL TYPE: markdown
+# ! FILTERS: []
 # ! TAGS: []
 
-import math
-import os
-import sys
-from contextlib import contextmanager
-from dataclasses import asdict
-from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
-import matplotlib.pyplot as plt
-import pandas as pd
-import torch as t
-from IPython.display import display
-from torch import Tensor
+r'''
+We'll use GPT-2 Medium throughout (24 layers, $d_{model} = 1024$, $d_{mlp} = 4096$), in fp32 and at a pinned revision. In
+TransformerLens, layer $\ell$'s MLP computes
 
-MODEL_ID = 'EleutherAI/pythia-70m-deduped'
-MODEL_REVISION = 'e93a9faa9c77e5d09219f6c868bfc7a1bd65593c'
-SUBJECT = 'Louvre'
-OLD_OBJECT = ' Paris'
-NEW_OBJECT = ' Rome'
+$$
+k = \text{GELU}(x W_{in} + b_{in}), \qquad \text{MLP}(x) = k\, W_{out} + b_{out},
+$$
 
-from chapter9_alignment_interpretability.exercises.part6_rome_memit.rome_metadata import (
-    PromptRecord,
-    HELDOUT_PARAPHRASE_RECORDS,
-)
+with $W_{out}$ of shape `(d_mlp, d_model)`. The hook `blocks.{l}.mlp.hook_post` gives you $k$, and `blocks.{l}.hook_mlp_out`
+gives you the output. Every edit in this lesson changes only some $W_{out}$.
+'''
 
-def initialize_notebook_plumbing():
-    """Explicit legacy data/helper binding; never called during module import."""
-    global ADVERSARIAL_RECORDS, AdversarialRecord, COVARIANCE_FACTS, FLUENCY_TEXTS, \
-        HELDOUT_PARAPHRASES, HELDOUT_PARAPHRASE_RECORDS, KNOWN_FACT_CANDIDATES, \
-        LearnerFunctions, MODEL_ID, MODEL_REVISION, NEW_OBJECT, OLD_OBJECT, \
-        OPTIMIZATION_PROMPTS, OPTIMIZATION_RECORDS, PARAPHRASE_PROVENANCE, PromptRecord, \
-        SAFE_GENERATION_PROMPTS, SHUFFLED_CONTROL_TARGETS, SIDE_EFFECT_PROMPTS, SUBJECT, \
-        _batch_inputs, _mean, _normalize_target_list, _positions_for_mode, _single_token_id, \
-        assets_dir, device, generate_safe_continuations, load_pinned_model, match_update_norm, \
-        next_token_distribution_table, next_token_probability_table, normalize_target_text, \
-        root_dir, text_perplexities, tests, reference
-    root_dir = next(
-        p for p in [Path.cwd(), *Path.cwd().parents]
-        if (p / "chapter9_alignment_interpretability").exists()
-    )
-    assets_dir = root_dir / "chapter9_alignment_interpretability" / "exercises" / "part6_rome_memit" / "media"
-    if str(root_dir) not in sys.path:
-        sys.path.append(str(root_dir))
-    from chapter9_alignment_interpretability.exercises.part6_rome_memit import tests
-    from chapter9_alignment_interpretability.exercises.part5_rome_model_editing import solutions as reference
-    MODEL_ID = reference.MODEL_ID
-    MODEL_REVISION = reference.MODEL_REVISION
-    SUBJECT = reference.SUBJECT
-    OLD_OBJECT = reference.OLD_OBJECT
-    NEW_OBJECT = reference.NEW_OBJECT
-    PromptRecord = reference.PromptRecord
-    AdversarialRecord = reference.AdversarialRecord
-    LearnerFunctions = reference.LearnerFunctions
-    PARAPHRASE_PROVENANCE = reference.PARAPHRASE_PROVENANCE
-    OPTIMIZATION_RECORDS = reference.OPTIMIZATION_RECORDS
-    HELDOUT_PARAPHRASE_RECORDS = reference.HELDOUT_PARAPHRASE_RECORDS
-    OPTIMIZATION_PROMPTS = reference.OPTIMIZATION_PROMPTS
-    HELDOUT_PARAPHRASES = reference.HELDOUT_PARAPHRASES
-    COVARIANCE_FACTS = reference.COVARIANCE_FACTS
-    KNOWN_FACT_CANDIDATES = reference.KNOWN_FACT_CANDIDATES
-    ADVERSARIAL_RECORDS = reference.ADVERSARIAL_RECORDS
-    SIDE_EFFECT_PROMPTS = reference.SIDE_EFFECT_PROMPTS
-    FLUENCY_TEXTS = reference.FLUENCY_TEXTS
-    SAFE_GENERATION_PROMPTS = reference.SAFE_GENERATION_PROMPTS
-    SHUFFLED_CONTROL_TARGETS = reference.SHUFFLED_CONTROL_TARGETS
-    _batch_inputs = reference._batch_inputs
-    _single_token_id = reference._single_token_id
-    _normalize_target_list = reference._normalize_target_list
-    _positions_for_mode = reference._positions_for_mode
-    _mean = reference._mean
-    normalize_target_text = reference.normalize_target_text
-    load_pinned_model = reference.load_pinned_model
-    next_token_probability_table = reference.next_token_probability_table
-    next_token_distribution_table = reference.next_token_distribution_table
-    text_perplexities = reference.text_perplexities
-    generate_safe_continuations = reference.generate_safe_continuations
-    match_update_norm = reference.match_update_norm
-    t.manual_seed(0)
-    device = t.device("cpu")
-    print(f"torch={t.__version__}, device={device}, model={MODEL_ID}@{MODEL_REVISION[:8]}")
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    model = utils.load_gpt2_medium(device)
+    print(model.cfg.n_layers, model.cfg.d_model, model.cfg.d_mlp)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 1️⃣ The MLP as a Memory
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Keys select, values write
+
+Read $W_{out}$ as a table with $d_{mlp}$ rows. A key $k$ says how strongly each neuron fires, and the output $k\,W_{out}$ is the
+sum of the rows weighted by those activations: **the key selects rows, and the rows write into the residual stream**. Geva et
+al. (2021) found keys that fire on recognisable input patterns, whose rows push the next-token distribution towards what tends
+to follow them. Meng et al. treat a fact the same way: the key at the subject's last token (`" Louvre"`) selects a value that
+carries "Paris".
+
+To store "Louvre → Rome" we want $k_{Louvre} W_{out}$ to become a new value $v^*$, and every other key's output to stay put. A
+rank-one update $\Delta W = u\, r^\top$ adds $(k \cdot u)\, r$ to *every* key's output: one direction $r$, scaled by how much
+each key lines up with $u$. So the design question is the choice of $u$: large $k_{Louvre} \cdot u$, small $k \cdot u$ for
+everything else.
+
+The picture below is that situation in two dimensions: a cloud of keys, the outputs they produce, and the one key whose
+output we want to move.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+TOY = utils.toy_memory(seed=0)  # 2-D keys from an elongated cloud, a 2x2 W, and one key k* we want to rewrite
+
+if MAIN:
+    utils.plot_toy_memory(TOY)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_toy_memory.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the minimum-norm rank-one write
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Find the update $\Delta W$ with the smallest Frobenius norm such that $k\,(W + \Delta W) = v$, for one key $k$ (a row vector of
+length `d_in`) and desired value $v$ (length `d_out`).
+
+Write $r = v - kW$ for the *residual*, what the key's output is missing. Any solution must satisfy $k\,\Delta W = r$. Show that
+$\Delta W = \dfrac{k^\top r}{k \cdot k}$ satisfies it, and that it's the smallest one. Then implement it. Raise a `ValueError` if
+the key is zero: no update can change a zero key's output.
+
+<details>
+<summary>Hint (why it's the smallest)</summary>
+
+Each column $j$ of $\Delta W$ only has to satisfy one equation, $k \cdot \Delta W_{:,j} = r_j$, and the squared Frobenius
+norm is the sum of the columns' squared norms, so you can minimise column by column. The shortest vector $x$ with $k \cdot x = r_j$ is
+the one parallel to $k$: $x = r_j\, k / (k \cdot k)$. Stack those columns and you get $k^\top r / (k \cdot k)$, which has rank one.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def minimum_norm_rank_one_update(
+    weight: Float[Tensor, "d_in d_out"], key: Float[Tensor, "d_in"], desired_value: Float[Tensor, "d_out"]
+) -> Float[Tensor, "d_in d_out"]:
+    """The smallest (Frobenius) update delta with key @ (weight + delta) == desired_value."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    if key.norm() == 0:
+        raise ValueError("The key must be nonzero: no update can change a zero key's output")
+    residual = desired_value - key @ weight
+    return t.outer(key, residual) / (key @ key)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_minimum_norm_rank_one_update(minimum_norm_rank_one_update)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The test checks your update on a $3 \times 2$ example by hand, then against an independent solver: it writes the constraint as
+a linear system in the $d_{in} \cdot d_{out}$ entries of $\Delta W$ and takes the minimum-norm solution with a pseudo-inverse.
+
+The minimum-norm write has a problem, though. It changes the output of every key by $(k \cdot k^*/|k^*|^2)\, r$: any key that
+points roughly the same way as $k^*$ gets dragged along. Real MLP keys are far from isotropic. GELU outputs are mostly positive,
+so most keys share a large common component, and a minimum-norm write aimed at one of them spills onto all of them.
+
+## The covariance-aware write
+
+ROME asks for something better: of all updates that store $k^* \mapsto v^*$, take the one that changes the outputs of *typical*
+keys the least. If $k_1, \dots, k_n$ are keys the model sees on ordinary text, we minimise
+
+$$
+\sum_j \| k_j\, \Delta W \|^2 = n \cdot \text{tr}\!\left(\Delta W^\top C\, \Delta W\right), \qquad C = \frac{1}{n} \sum_j k_j^\top k_j
+\quad \text{subject to} \quad k^*(W + \Delta W) + b = v^*,
+$$
+
+where $C$ is the (uncentred) second moment of the keys, and $b$ is the layer's output bias (the MLP's output is affine, so the
+bias counts towards what the key's output currently is). The solution (a Lagrange multiplier calculation, in the dropdown) is
+
+$$
+\Delta W = \frac{(C^{-1} k^{*\top})\, r}{k^* C^{-1} k^{*\top}}, \qquad r = v^* - (k^* W + b).
+$$
+
+It has the same shape as before, $u\, r^\top$, with $u = C^{-1}k^*$ instead of $k^*$. Multiplying by $C^{-1}$ shrinks the
+directions that keys commonly point in, so the write is aimed at what's *unusual* about $k^*$.
+
+<details>
+<summary>Derivation</summary>
+
+Each column $x = \Delta W_{:,j}$ is a separate problem: minimise $x^\top C x$ subject to $k^* \cdot x = r_j$. The Lagrangian is
+$x^\top C x - 2\lambda (k^* \cdot x - r_j)$; setting its gradient to zero gives $C x = \lambda k^{*\top}$, so $x = \lambda C^{-1}
+k^{*\top}$. The constraint fixes $\lambda = r_j / (k^* C^{-1} k^{*\top})$. Stacking columns gives the formula above. With $C =
+I$ it reduces to the minimum-norm write.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - covariance preconditioning
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Implement `covariance_preconditioned_key`, which returns $C^{-1}k$. It should work for one key of shape `(d,)` and for a batch
+of shape `(n, d)` (one row per key). Use `t.linalg.solve` rather than forming $C^{-1}$: it's faster and more accurate.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def covariance_preconditioned_key(
+    key: Float[Tensor, "*batch d"], cov: Float[Tensor, "d d"]
+) -> Float[Tensor, "*batch d"]:
+    """C^{-1} k for one key (d,) or each row of a batch of keys (n, d)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return t.linalg.solve(cov, key.unsqueeze(-1)).squeeze(-1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_covariance_preconditioned_key(covariance_preconditioned_key)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.linalg.solve(A, B)` solves $AX = B$ for a matrix $B$ of column vectors. Turn the key (or each key) into a column with
+`key.unsqueeze(-1)`, and squeeze it back afterwards. `t.linalg.solve` broadcasts over leading batch dimensions.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the ROME update
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `rome_update` from the formula above. Remember the bias: the residual is what the key's whole output, $k^*W + b$, is
+missing.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def rome_update(
+    weight: Float[Tensor, "d_in d_out"],
+    key: Float[Tensor, "d_in"],
+    desired_output: Float[Tensor, "d_out"],
+    cov: Float[Tensor, "d_in d_in"],
+    bias: Float[Tensor, "d_out"] | None = None,
+) -> Float[Tensor, "d_in d_out"]:
+    """The update delta that minimises tr(delta^T C delta) subject to key @ (weight + delta) + bias == desired_output."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    current_output = key @ weight + (0 if bias is None else bias)
+    u = covariance_preconditioned_key(key, cov)
+    return t.outer(u, desired_output - current_output) / (u @ key)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_rome_update(rome_update)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now compare the two writes on the toy memory. Both store $k^* \mapsto v^*$ exactly. The plot colours every other key by how far
+its output moved.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    toy_cov = TOY.keys.T @ TOY.keys / len(TOY.keys)
+    toy_edits = {
+        "minimum-norm write": minimum_norm_rank_one_update(TOY.W, TOY.k_star, TOY.v_star),
+        "covariance-aware write": rome_update(TOY.W, TOY.k_star, TOY.v_star, toy_cov),
+    }
+    for name, delta in toy_edits.items():
+        moved = (TOY.keys @ delta).norm(dim=-1)
+        print(f"{name:24}: k* -> {(TOY.k_star @ (TOY.W + delta)).tolist()}, other keys moved {moved.mean():.3f} on average")
+    utils.plot_toy_memory(TOY, toy_edits)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_toy_edits.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+Both panels store the same new value for $k^*$ (the star). The minimum-norm write uses $u \propto k^*$, so every key with a
+component along $k^*$ moves, and in this cloud that's most of them. The covariance-aware write uses $u \propto C^{-1}k^*$, which
+points along the direction the cloud is *thin* in. Keys move in proportion to how far they stick out in that rare direction, and
+most keys barely do.
+
+This is the whole intuition for ROME's specificity: the edit is aimed at what is unusual about the subject's key, measured
+against the keys the layer sees on ordinary text. It's only as good as that measurement, which is why in section 3️⃣ you'll
+estimate $C$ from 20,000 WikiText paragraphs (and in the quiz, from fewer).
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ Locate: Causal Tracing
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## CounterFact, and facts GPT-2 Medium knows
+
+**CounterFact** (Meng et al., 2022) is the dataset ROME was evaluated on: 21,919 counterfactual edits such as *"The mother
+tongue of Danielle Darrieux is French → English"*. Each case comes with a rewrite prompt, two paraphrase prompts (each behind a
+random sentence of text), ten *neighbourhood* prompts about other subjects that share the true object (other native French
+speakers), and some generation prompts. We'll use a fixed shuffle of it with one case per subject.
+
+To trace where a fact is recalled, the model has to know it first. We call a case *known* if GPT-2 Medium's top next-token
+prediction after the rewrite prompt is the first token of the true object, and take the first 50 known cases of the shuffle.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def is_known(model, requests: list[Request]) -> list[bool]:
+    """Is the true object's first token GPT-2's top prediction after each rewrite prompt?"""
+    seqs = [utils.encode(model, r.text) for r in requests]
+    logits = model(utils.pad_batch(seqs, model.tokenizer.eos_token_id, device))
+    top = logits[t.arange(len(seqs)), t.tensor([len(s) - 1 for s in seqs])].argmax(-1)
+    return [top[i].item() == utils.target_token_ids(model, r.target_true)[0] for i, r in enumerate(requests)]
 
 
 if MAIN:
-    initialize_notebook_plumbing()
+    counterfact = utils.load_counterfact()
+    cases = utils.shuffled_cases(counterfact, seed=0)
+    known = [r for b in range(0, 2000, 200) for r, k in zip(cases[b : b + 200], is_known(model, cases[b : b + 200])) if k]
+    known_facts = known[:50]
+    print(f"{len(known)} of the first 2000 cases are known; we trace the first 50, e.g.")
+    for r in known_facts[:5]:
+        print(f"  {r.text!r} -> {r.target_true!r}   (CounterFact's new object: {r.target_new!r})")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Derive and challenge the fixed edit
+## Causal tracing
+
+Causal tracing (Meng et al., 2022) is activation patching with a particular corruption. You run the model three times on the same
+prompt:
+
+1. **Clean run.** Record every MLP output, and the probability of the true object, $P_{clean}$.
+2. **Corrupted run.** Add Gaussian noise to the token embeddings of the subject's tokens only, so the model can no longer tell
+   who the prompt is about. The probability drops to $P_{noise}$.
+3. **Restored runs.** Corrupt the subject again, but at one layer $\ell$ and one position $i$ put back the clean MLP output. If
+   the probability recovers to $P_{\ell,i}$, then that MLP output, at that position, carried information the model needed.
+
+The **indirect effect** of site $(\ell, i)$ is $P_{\ell,i} - P_{noise}$. Meng et al. use noise with standard deviation three
+times the standard deviation of the subject tokens' embeddings, and average over 10 noise samples; so will we. Two controls come
+for free: $P_{noise}$ itself (restoring nothing), and restoring at positions *after* the subject, which the noise reaches only
+through attention.
+
+This is the same patching you did in [1.4.1], with Gaussian noise instead of a second prompt as the corrupted run. One
+difference matters: because the noise is on the subject, any site that recovers the answer must carry information that flowed
+from the subject's tokens.
 '''
 
 # ! CELL TYPE: markdown
@@ -182,284 +617,2073 @@ r'''
 # ! TAGS: []
 
 r'''
-Before viewing the first figure or cold-open table, what observations would distinguish an
-exact affine write from a selective knowledge edit? Predict a contrast between the fixed edit and a
-norm-matched wrong-position or random-rank-one control.
-'''
+### Exercise - find the subject's tokens
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
 
-r'''
-## Course ROME-like Model Editing
+Given a prompt and a subject string inside it, return the positions of the tokens that overlap the subject, as indices into
+`model.to_tokens(prompt)` (which starts with a BOS token).
 
-> **Falsifiable claim:** On one pinned 70M decoder and one harmless Louvre counterfactual,
-> a course ROME-like covariance-aware rank-one edit can be written exactly into a real affine
-> MLP projection, but its wrong-position and multi-layer success are a negative localization
-> result rather than evidence for a privileged factual layer.
-
-The concrete question is: **can we change the Louvre completion from Paris toward Rome without
-mistaking a two-token comparison for knowledge editing or hiding collateral behavior?**
-
-## What you will implement
-
-By the end, you will be able to:
-
-1. derive the minimum-norm and covariance-aware rank-one equations;
-2. compare the learner write against an independent constrained-solve oracle;
-3. audit single-token and multi-token continuation scoring;
-4. run layer-by-position activation patching over nine independent noise directions;
-5. optimize a complete target sequence through the frozen decoder;
-6. qualify locality facts on the unedited model before measuring retention;
-7. inspect per-paraphrase outputs rather than only aggregate rates;
-8. compare a norm-matched layer sweep, a norm-matched wrong-position edit, shuffled-city targets,
-   and five same-norm random rank-one updates;
-9. stratify target generalization, context override, non-target leakage, and legitimate Rome answers.
-
-## The result you are building toward
-
-The signature figure is generated from live model runs. It combines activation-patching maps,
-fair norm-matched layer comparisons, base-qualified known-fact retention, stratified leakage,
-and the large value-optimizer KL.
-
-<img src="../../exercises/part6_rome_memit/media/rome_model_editing_signature.png" width="1100">
-
-**Scope:** official ROME parity is not established. This course implementation lacks
-Wikipedia-derived covariance statistics, random-prefix key/value contexts, and released
-value-objective parity. It is not a CounterFact replication.
+Use character offsets rather than re-tokenising the subject on its own. GPT-2 merges a leading space into the next token, so
+`" Danielle"` is one token in `"The mother tongue of Danielle Darrieux is"` but `"Daniel" + "le"` at the start of a sentence.
+`tokenizer(prompt, return_offsets_mapping=True)["offset_mapping"]` gives each token's `(start, end)` character span, and with the
+TransformerLens tokenizer it includes the BOS token, whose span is empty: `(0, 0)`. A token belongs to the subject if its span is
+non-empty and overlaps the subject's span.
 '''
 
 # ! CELL TYPE: code
-# ! FILTERS: [~python]
+# ! FILTERS: []
 # ! TAGS: []
 
-import math
-import os
-import sys
-from contextlib import contextmanager
-from dataclasses import asdict
-from pathlib import Path
-from typing import Any, Callable, Iterator, Sequence
 
-import matplotlib.pyplot as plt
-import pandas as pd
-import torch as t
-from IPython.display import display
-from torch import Tensor
+def locate_subject_tokens(tokenizer, prompt: str, subject: str) -> list[int]:
+    """Positions (in the tokenised prompt, BOS included) of every token that overlaps the first occurrence of subject."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    start = prompt.index(subject)
+    end = start + len(subject)
+    offsets = tokenizer(prompt, return_offsets_mapping=True)["offset_mapping"]
+    return [i for i, (s, e) in enumerate(offsets) if s < e and s < end and e > start]
+    # END SOLUTION
 
-root_dir = next(
-    p for p in [Path.cwd(), *Path.cwd().parents]
-    if (p / "chapter9_alignment_interpretability").exists()
+
+# HIDE
+if MAIN:
+    tests.test_locate_subject_tokens(locate_subject_tokens, model.tokenizer)
+# END HIDE
+
+if MAIN:
+    for r in known_facts[:3]:
+        positions = locate_subject_tokens(model.tokenizer, r.text, r.subject)
+        tokens = model.to_tokens(r.text)[0]
+        print(r.subject, "->", positions, [model.to_string(tokens[p]) for p in positions])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`start = prompt.index(subject)` and `end = start + len(subject)`. Two spans $[s, e)$ and $[start, end)$ overlap when
+`s < end and e > start`. Check `s < e` as well, so empty spans (BOS) are never included.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - capture every MLP output
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Return the output of every layer's MLP on a single prompt, stacked into a tensor of shape `(n_layers, seq, d_model)`. These are
+the clean values the restored runs will put back. Use `model.run_with_cache` with a `names_filter`, so you don't store every
+activation.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def capture_mlp_outputs(model, tokens: Float[Tensor, "1 seq"]) -> Float[Tensor, "n_layers seq d_model"]:
+    """The clean output of every layer's MLP (blocks.{l}.hook_mlp_out), for a batch containing one prompt."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    names = [f"blocks.{layer}.hook_mlp_out" for layer in range(model.cfg.n_layers)]
+    _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names)
+    return t.stack([cache[name][0] for name in names])
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_capture_mlp_outputs(capture_mlp_outputs, model)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the causal-tracing grid
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
+
+Implement `activation_patching_mlp_grid`. It takes one prompt's tokens, the subject's positions, the true object's first token,
+and a noise tensor of shape `(n_samples, n_subject_tokens, d_model)`. It returns:
+
+- `grid`, of shape `(n_layers, seq)`: the probability of the target after corrupting the subject with each noise sample and
+  restoring the clean MLP output at `(layer, position)`, averaged over the noise samples;
+- `p_noise`: the same probability with nothing restored.
+
+Two hooks do the work. On `hook_embed` (the token embeddings, before position embeddings are added) add the noise at the subject
+positions. On `blocks.{layer}.hook_mlp_out` overwrite one position with its clean value.
+
+Running one forward pass per `(layer, position, sample)` would be slow: GPT-2 Medium has 24 layers, prompts are about 10 tokens,
+and there are 10 samples. Instead, for each layer, run one batch of `seq * n_samples` copies of the prompt, where copy `b` uses
+noise sample `b % n_samples` and restores position `b // n_samples`. That's 24 forward passes per fact.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def activation_patching_mlp_grid(
+    model,
+    tokens: Float[Tensor, "1 seq"],
+    subject_positions: list[int],
+    target_id: int,
+    noise: Float[Tensor, "n_samples n_subject d_model"],
+) -> tuple[Float[Tensor, "n_layers seq"], float]:
+    """P(target) when restoring the clean MLP output at each (layer, position) in subject-noised runs; and P with no
+    restoration. Both are averaged over the noise samples."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    clean = capture_mlp_outputs(model, tokens)  # [n_layers, seq, d_model]
+    n_samples, seq = noise.shape[0], tokens.shape[1]
+    subject = t.tensor(subject_positions, device=tokens.device)
+
+    def add_noise(embed, hook):
+        sample = t.arange(embed.shape[0], device=embed.device) % n_samples
+        embed[:, subject] += noise[sample]
+        return embed
+
+    noised = model.run_with_hooks(tokens.expand(n_samples, -1), fwd_hooks=[("hook_embed", add_noise)])
+    p_noise = noised[:, -1].softmax(-1)[:, target_id].mean().item()
+
+    rows = t.arange(seq * n_samples, device=tokens.device)
+    restore_pos = rows // n_samples
+    grid = t.zeros(model.cfg.n_layers, seq)
+    for layer in range(model.cfg.n_layers):
+
+        def restore(mlp_out, hook):
+            mlp_out[rows, restore_pos] = clean[hook.layer(), restore_pos]
+            return mlp_out
+
+        logits = model.run_with_hooks(
+            tokens.expand(seq * n_samples, -1),
+            fwd_hooks=[("hook_embed", add_noise), (f"blocks.{layer}.hook_mlp_out", restore)],
+        )
+        probs = logits[:, -1].softmax(-1)[:, target_id]
+        grid[layer] = probs.view(seq, n_samples).mean(-1).cpu()
+    return grid, p_noise
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_activation_patching_mlp_grid(activation_patching_mlp_grid, model)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint (the noise hook)</summary>
+
+`hook_embed` has shape `(batch, seq, d_model)`. Row `b` should get noise sample `b % n_samples`, so build
+`sample = t.arange(batch) % n_samples` and add `noise[sample]` (shape `(batch, n_subject, d_model)`) to `embed[:, subject]`.
+Using the same samples for the noise-only run and every restored run means the only difference between them is the restoration.
+</details>
+
+<details>
+<summary>Hint (the restore hook)</summary>
+
+With `rows = t.arange(seq * n_samples)` and `restore_pos = rows // n_samples`, one line does it:
+`mlp_out[rows, restore_pos] = clean[layer, restore_pos]`. Each row has exactly one position restored.
+</details>
+
+Now run it on one fact. The noise scale is three times the standard deviation of the 50 known facts' subject-token embeddings.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def trace_fact(model, request: Request, noise_scale: float, n_samples: int = 10, seed: int = 0) -> dict:
+    """Causal-trace one known fact: clean P, noised P, and the restoration grid."""
+    tokens = model.to_tokens(request.text)
+    subject_positions = locate_subject_tokens(model.tokenizer, request.text, request.subject)
+    target_id = utils.target_token_ids(model, request.target_true)[0]
+    generator = t.Generator(device=tokens.device).manual_seed(seed)
+    noise = noise_scale * t.randn(n_samples, len(subject_positions), model.cfg.d_model, device=tokens.device,
+                                  generator=generator)
+    grid, p_noise = activation_patching_mlp_grid(model, tokens, subject_positions, target_id, noise)
+    with t.no_grad():
+        p_clean = model(tokens)[0, -1].softmax(-1)[target_id].item()
+    return dict(grid=grid, p_noise=p_noise, p_clean=p_clean, subject_positions=subject_positions,
+                n_tokens=tokens.shape[1], tokens=tokens[0])
+
+
+if MAIN:
+    subject_embeddings = t.cat(
+        [model.W_E[model.to_tokens(r.text)[0, locate_subject_tokens(model.tokenizer, r.text, r.subject)]] for r in known_facts]
+    )
+    NOISE_SCALE = 3 * subject_embeddings.std().item()
+    print(f"noise scale: {NOISE_SCALE:.3f}")
+    example = trace_fact(model, known_facts[0], NOISE_SCALE)
+    labels = [model.to_string(tok) + ("*" if i in example["subject_positions"] else "") for i, tok in enumerate(example["tokens"])]
+    fig, ax = plt.subplots(figsize=(10, 4))
+    im = ax.imshow((example["grid"] - example["p_noise"]).T[1:].numpy(), aspect="auto", cmap="Purples", vmin=0)
+    ax.set(yticks=range(len(labels) - 1), xlabel="layer whose MLP output is restored",
+           title=f"{known_facts[0].text!r} -> {known_facts[0].target_true!r}: P clean {example['p_clean']:.2f}, "
+           f"noised {example['p_noise']:.2f}")
+    ax.set_yticklabels(labels[1:])
+    plt.colorbar(im, label="indirect effect")
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_trace_one_fact.png" width="800">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+One fact is noisy. Meng et al.'s picture comes from averaging over many facts, grouped by where each token sits relative to the
+subject (first subject token, middle, last, the token after, later tokens, the last token).
+
+**Make a prediction first:** across 50 facts, which cells of the (position group × layer) grid will light up? Will restoring the
+MLP output at a position *after* the subject ever recover the answer, and at which layers? Write your guess down before running
+the next cell.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def grouped_effect(trace: dict) -> Float[Tensor, "n_groups n_layers"]:
+    """Mean indirect effect in each of Meng et al.'s position groups (NaN where a prompt has no token in a group)."""
+    effect = trace["grid"] - trace["p_noise"]
+    groups = utils.position_groups(trace["n_tokens"], trace["subject_positions"])
+    return t.stack([effect[:, g].mean(-1) if g else t.full((effect.shape[0],), float("nan")) for g in groups])
+
+
+if MAIN:
+    traces = [trace_fact(model, r, NOISE_SCALE) for r in tqdm(known_facts, desc="tracing")]
+    tracing_effects = t.stack([grouped_effect(tr) for tr in traces])  # [n_facts, n_groups, n_layers]
+    mean_tracing_effect = tracing_effects.nanmean(0)
+    last_subject_effect = tracing_effects[:, 2]  # [n_facts, n_layers]: the row ROME uses
+    TRACING_PEAK = int(last_subject_effect.mean(0).argmax())
+    p_clean = np.mean([tr["p_clean"] for tr in traces])
+    p_noise = np.mean([tr["p_noise"] for tr in traces])
+    print(f"mean P(true object): clean {p_clean:.3f}, noised {p_noise:.3f}")
+    print(f"largest mean effect at the last subject token: layer {TRACING_PEAK} ({last_subject_effect.mean(0).max():.3f})")
+    print(f"largest mean effect at the last token: layer {mean_tracing_effect[5].argmax()} ({mean_tracing_effect[5].max():.3f})")
+    fig, ax = plt.subplots(figsize=(10, 3.6), constrained_layout=True)
+    utils.plot_trace_heatmap(ax, mean_tracing_effect, f"restoring one MLP output, mean over {len(traces)} known facts",
+                             peak=TRACING_PEAK)
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_trace_heatmap.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Edit: ROME
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The four ingredients
+
+ROME makes one edit $(s, r, o \to o^*)$, e.g. *(The Louvre, is in the city of, Paris → Rome)*, at one layer $\ell$, in four steps:
+
+1. **The covariance $C$** of the layer's keys, estimated once from ordinary text. It's what tells `rome_update` which directions
+   are common.
+2. **The key $k^*$**: the MLP's key at the subject's last token. A key computed from one prompt partly reflects the prompt, so
+   ROME averages it over the subject's prompt behind several short random prefixes ("The U.S. Supreme Court has upheld a
+   ruling. The Louvre is in the city of").
+3. **The value $v^*$**: an MLP output that, written at the subject's last token, makes the model say $o^*$. Nothing gives you
+   this in closed form, so ROME finds it by gradient descent on a vector $\delta$ added to the MLP output.
+4. **The write**: $\Delta W = $ `rome_update`$(W_{out}, k^*, v^*, C, b_{out})$.
+
+Steps 1 and 4 are linear algebra you've already done. You'll build 1 to 3 in turn.
+
+**Which layer?** ROME edits at the layer causal tracing points to. For GPT-2 Medium that's layer §§rome_layer§§, the peak of
+the last-subject-token row in section 2️⃣ (§§rome_layer_reason§§). Section 4️⃣ asks whether that was a good reason.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+ROME_LAYER = 8
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - estimate the key covariance
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `estimate_key_covariance`. For each requested layer it returns the uncentred second moment of the MLP keys,
+
+$$
+C_\ell = \frac{1}{N} \sum_{\text{tokens } j} k_j^{\top} k_j,
+$$
+
+over every real token of every text (truncated to `max_tokens` tokens). Process the texts in batches: tokenise each with
+`utils.encode`, right-pad them into one tensor with `utils.pad_batch`, and use a mask so that padding tokens never enter the sum.
+Read all the layers from one forward pass, and stop the forward pass after the last layer you need (`stop_at_layer`).
+
+Meng et al. use the uncentred second moment, not the covariance: the constraint in `rome_update` is about $k\,\Delta W$ itself,
+not about its deviation from the mean, and the mean key direction is exactly the one we most want to protect. We'll keep calling
+it "the covariance", as the papers do.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def estimate_key_covariance(
+    model, layers: list[int], texts: list[str], max_tokens: int = 128, batch_size: int = 32
+) -> Float[Tensor, "n_layers d_mlp d_mlp"]:
+    """Uncentred second moment of the MLP keys (blocks.{l}.mlp.hook_post) at each layer, over all real tokens."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    d = model.cfg.d_mlp
+    cov = t.zeros(len(layers), d, d, device=model.cfg.device)
+    n_tokens = 0
+    names = [f"blocks.{layer}.mlp.hook_post" for layer in layers]
+    for b in range(0, len(texts), batch_size):
+        seqs = [utils.encode(model, text)[:max_tokens] for text in texts[b : b + batch_size]]
+        tokens = utils.pad_batch(seqs, model.tokenizer.eos_token_id, model.cfg.device)
+        lengths = t.tensor([len(s) for s in seqs], device=model.cfg.device)
+        real = t.arange(tokens.shape[1], device=tokens.device)[None] < lengths[:, None]
+        _, cache = model.run_with_cache(tokens, names_filter=lambda name: name in names, stop_at_layer=max(layers) + 1)
+        for i, name in enumerate(names):
+            keys = cache[name][real]  # [n_real_tokens, d_mlp]
+            cov[i] += keys.T @ keys
+        n_tokens += int(real.sum())
+    return cov / n_tokens
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_estimate_key_covariance(estimate_key_covariance, model)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+With `lengths` the number of real tokens in each row, `real = t.arange(seq)[None] < lengths[:, None]` is a `(batch, seq)` mask,
+and `cache[name][real]` picks out the real tokens' keys as one `(n_real, d_mlp)` matrix. Accumulate `keys.T @ keys` and the
+count of real tokens, and divide at the end.
+</details>
+
+Now estimate it for every layer from 20,000 WikiText paragraphs (§§wiki_tokens§§ tokens). All 24 matrices together take
+1.6 GB.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    wikitext = utils.wikitext_contexts(20_000, seed=0)
+    start = time.time()
+    key_covariance = estimate_key_covariance(model, list(range(model.cfg.n_layers)), wikitext)
+    n_wiki_tokens = sum(min(len(utils.encode(model, text)), 128) for text in wikitext)
+    print(f"24 covariance matrices from {len(wikitext)} paragraphs ({n_wiki_tokens} tokens) in {time.time() - start:.0f}s")
+    eigenvalues = t.linalg.eigvalsh(key_covariance[ROME_LAYER].double())
+    print(f"layer {ROME_LAYER}: eigenvalues from {eigenvalues[0]:.2e} to {eigenvalues[-1]:.2e}; the top one is "
+          f"{eigenvalues[-1] / eigenvalues.sum():.0%} of the trace")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The top eigenvalue is the "common direction" from section 1️⃣: GELU outputs share a large mean component, and the covariance-aware
+write will mostly avoid it.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - keys and values
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+Given a padded batch of tokens and one position per row, return the MLP's key (`hook_post`) and output (`hook_mlp_out`) at that
+position, at one layer. Process the batch in chunks of `batch_size` rows, and stop each forward pass after `layer`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def extract_mlp_keys_and_values(
+    model, tokens: Tensor, positions: Tensor, layer: int, batch_size: int = 512
+) -> tuple[Float[Tensor, "batch d_mlp"], Float[Tensor, "batch d_model"]]:
+    """The MLP key and output at (row, positions[row]) for every row of tokens, at one layer."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    names = [f"blocks.{layer}.mlp.hook_post", f"blocks.{layer}.hook_mlp_out"]
+    keys, values = [], []
+    for b in range(0, len(tokens), batch_size):
+        chunk = tokens[b : b + batch_size]
+        _, cache = model.run_with_cache(chunk, names_filter=lambda name: name in names, stop_at_layer=layer + 1)
+        rows = t.arange(len(chunk), device=tokens.device)
+        keys.append(cache[names[0]][rows, positions[b : b + batch_size]])
+        values.append(cache[names[1]][rows, positions[b : b + batch_size]])
+    return t.cat(keys), t.cat(values)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_extract_mlp_keys_and_values(extract_mlp_keys_and_values, model)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - keys averaged over random prefixes
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+ROME's key for an edit is the key at the subject's last token, averaged over the request's prompt placed behind several random
+prefixes. The prefixes are short samples from GPT-2 itself, plus the empty prefix:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    prefixes = utils.make_prefixes(model, n_per_start=2, length=10, seed=0)
+    for prefix in prefixes:
+        print(repr(prefix + LOUVRE.text))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Implement `random_prefix_keys`. `utils.key_batch(model, requests, prefixes, locate_subject_tokens, position)` builds the token
+batch for you: one row per (request, prefix), the position to read in each row (the subject's last token, or with
+`position="last"` the prompt's last token), and the request each row belongs to. Read the keys with your
+`extract_mlp_keys_and_values`, and average each request's rows.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def random_prefix_keys(
+    model, requests: list[Request], layer: int, prefixes: list[str], position: str = "subject_last"
+) -> Float[Tensor, "n_requests d_mlp"]:
+    """Each request's key at `layer`, averaged over its prompt behind each prefix."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    tokens, positions, owner = utils.key_batch(model, requests, prefixes, locate_subject_tokens, position)
+    keys, _ = extract_mlp_keys_and_values(model, tokens, positions, layer)
+    summed = t.zeros(len(requests), model.cfg.d_mlp, device=keys.device).index_add(0, owner, keys)
+    return summed / len(prefixes)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_random_prefix_keys(random_prefix_keys, model, locate_subject_tokens, Request)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.zeros(n_requests, d_mlp).index_add(0, owner, keys)` sums the rows belonging to each request; every request has
+`len(prefixes)` rows.
+</details>
+
+## Finding the value
+
+Now the hard part: what should the subject's key output, so that the model says "Rome"? ROME answers this by optimisation. Add a
+vector $\delta$ to the MLP's output at the subject's last token, in every prefixed prompt, and minimise
+
+$$
+\mathcal{L}(\delta) = \frac{1}{P}\sum_{p=1}^{P} -\overline{\log P}\big(o^* \mid x_p ; \delta\big)
+\;+\; \lambda_{KL}\, D_{KL}\big(P(\cdot \mid \text{"}s\text{ is a"}) \,\big\|\, P(\cdot \mid \text{"}s\text{ is a"}; \delta)\big)
+\;+\; \lambda_{wd} \frac{\|\delta\|^2}{\|v_0\|^2}.
+$$
+
+The first term makes the model say the new object $o^*$ after each prefixed prompt $x_p$; $\overline{\log P}$ is the mean
+log-probability over $o^*$'s tokens (objects like "Brazilian Portuguese" are several tokens). The second keeps what the model
+says about the subject in general ("The Louvre is a museum"): without it, the optimiser can find a $\delta$ that makes the model
+say "Rome" after anything mentioning the Louvre. The third keeps $\delta$ small relative to $v_0$, the MLP's original output at
+the subject in the unprefixed prompt. After each step $\delta$ is clipped to norm at most $4\|v_0\|$. Then $v^* = v_0 + \delta$.
+
+We use Meng et al.'s GPT-2 settings: 20 Adam steps at learning rate 0.5, $\lambda_{KL} = 0.0625$, $\lambda_{wd} = 0.5$.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - optimise the value
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 30-40 minutes on this exercise.
+> ```
+
+Implement `optimize_value_delta` for many requests at once: each request gets its own row of `delta`, and since no request's loss
+depends on another's $\delta$, summing the losses and taking one Adam step is the same as optimising them separately (Adam
+works element by element). The tokenisation is done for you by `utils.build_value_batch`: read the `ValueBatch` docstring in
+`utils.py`. Each request has one row per prefix (its prompt followed by all but the last token of the new object) and one row
+for its KL prompt.
+
+Two tricks keep this fast and small:
+
+- **No hooks.** Adding $\delta$ to the MLP's output at layer $\ell$ is the same as adding it to the residual stream right after
+  block $\ell$ (`blocks.{l}.hook_resid_post`). So compute that residual stream once, without gradients, and in each step run only
+  the blocks above $\ell$: `model(resid, start_at_layer=layer + 1, stop_at_layer=n_layers)` returns the final residual stream.
+- **Unembed only what you need.** Logits for every position of a big batch don't fit in memory, and you need them at only a few
+  positions. `final_logits(model, resid, rows, positions)` (below) applies the final layer norm and unembedding at chosen
+  positions only.
+
+The function returns `delta` (detached) and each request's NLL term from the last step.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def final_logits(model, resid: Tensor, rows: Tensor, positions: Tensor) -> Tensor:
+    """Logits at (rows[i], positions[i]) of a final residual stream, without unembedding the rest of the batch."""
+    return model.unembed(model.ln_final(resid[rows, positions][:, None]))[:, 0]
+
+
+def optimize_value_delta(
+    model,
+    batch: utils.ValueBatch,
+    layer: int,
+    reference_norm: Float[Tensor, "n_requests"],
+    *,
+    steps: int = 20,
+    lr: float = 0.5,
+    kl_weight: float = 0.0625,
+    weight_decay: float = 0.5,
+    clamp_factor: float = 4.0,
+) -> tuple[Float[Tensor, "n_requests d_model"], Float[Tensor, "n_requests"]]:
+    """ROME's value optimisation for every request in the batch. `reference_norm` is |v_0| for each request (it scales the
+    weight decay and the clamp). Returns (delta, NLL per request at the last step)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    n, n_layers = batch.n_requests, model.cfg.n_layers
+    dev = batch.tokens.device
+    rows = t.arange(len(batch.tokens), device=dev)
+    kl_rows = batch.n_context + t.arange(n, device=dev)
+    name = f"blocks.{layer}.hook_resid_post"
+    with t.no_grad():
+        _, cache = model.run_with_cache(batch.tokens, names_filter=[name], stop_at_layer=layer + 1)
+        resid_post = cache[name]
+        clean = model(resid_post, start_at_layer=layer + 1, stop_at_layer=n_layers)
+        base_kl = final_logits(model, clean, kl_rows, batch.kl_last).log_softmax(-1)
+    context_owner = batch.owner[: batch.n_context]
+    ones = t.ones(len(batch.target_rows), device=dev)
+    tokens_per_row = t.zeros(batch.n_context, device=dev).index_add(0, batch.target_rows, ones)
+    rows_per_request = t.zeros(n, device=dev).index_add(0, context_owner, t.ones(batch.n_context, device=dev))
+
+    delta = t.zeros(n, model.cfg.d_model, device=dev, requires_grad=True)
+    opt = t.optim.Adam([delta], lr=lr)
+    for _ in range(steps):
+        edited = resid_post.index_put((rows, batch.edit_pos), delta[batch.owner], accumulate=True)
+        resid = model(edited, start_at_layer=layer + 1, stop_at_layer=n_layers)
+        # NLL of the new object: mean over each row's target tokens, then over each request's rows
+        logp = final_logits(model, resid, batch.target_rows, batch.target_pos).log_softmax(-1)
+        token_logp = logp.gather(-1, batch.target_ids[:, None]).squeeze(-1)
+        row_logp = t.zeros(batch.n_context, device=dev).index_add(0, batch.target_rows, token_logp) / tokens_per_row
+        nll = -t.zeros(n, device=dev).index_add(0, context_owner, row_logp) / rows_per_request
+        # KL on "{subject} is a", and weight decay
+        kl_logp = final_logits(model, resid, kl_rows, batch.kl_last).log_softmax(-1)
+        kl = (base_kl.exp() * (base_kl - kl_logp)).sum(-1)
+        decay = weight_decay * delta.norm(dim=-1) ** 2 / reference_norm**2
+        loss = (nll + kl_weight * kl + decay).sum()
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        with t.no_grad():  # clip each request's delta to norm clamp_factor * |v_0|
+            scale = (clamp_factor * reference_norm / delta.norm(dim=-1).clamp_min(1e-12)).clamp(max=1.0)
+            delta.mul_(scale[:, None])
+    return delta.detach(), nll.detach()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_optimize_value_delta(optimize_value_delta, model, utils.build_value_batch, locate_subject_tokens, Request)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint (adding delta without hooks)</summary>
+
+`resid_post.index_put((rows, batch.edit_pos), delta[batch.owner], accumulate=True)` returns a copy of `resid_post` with
+`delta[owner[i]]` added at `(i, edit_pos[i])` for every row $i$, and gradients flow back into `delta`.
+</details>
+
+<details>
+<summary>Hint (the NLL)</summary>
+
+`batch.target_rows`, `batch.target_pos` and `batch.target_ids` list every target token in the batch: its row, the position whose
+logits predict it, and its id. Get the log-prob of each, then average twice with `index_add`: over each row's tokens (divide by
+the number of tokens in the row), then over each request's rows (divide by the number of prefixes).
+</details>
+
+<details>
+<summary>Hint (the clamp)</summary>
+
+After `opt.step()`, inside `t.no_grad()`: compute `scale = (clamp_factor * reference_norm / delta.norm(dim=-1)).clamp(max=1)`
+and multiply each row of `delta` by its scale.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - controls and temporary edits
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Two small tools before we put ROME together.
+
+`make_same_norm_random_rank_one` is our first control: a rank-one update with Gaussian factors, scaled to a given Frobenius norm.
+If a random change of the same size also "edits" the fact, the edit's success says nothing about ROME. Seed it with its own
+`t.Generator`, so the control is reproducible.
+
+`temporary_mlp_weight_edit` is a context manager that adds `delta` to layer `layer`'s `W_out` and restores the original weights
+on exit, *even if the body raises an exception*: a crashed evaluation that leaves an edit in the model silently corrupts every
+later number. Raise a `ValueError` before touching anything if `delta`'s shape doesn't match `W_out`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def make_same_norm_random_rank_one(
+    shape: tuple[int, int], target_norm: float, *, seed: int = 0, device: t.device | str = "cpu"
+) -> Float[Tensor, "d_in d_out"]:
+    """A seeded random rank-one matrix with Frobenius norm target_norm."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    generator = t.Generator().manual_seed(seed)
+    u = t.randn(shape[0], generator=generator)
+    v = t.randn(shape[1], generator=generator)
+    delta = t.outer(u, v)
+    return (delta * (target_norm / delta.norm())).to(device)
+    # END SOLUTION
+
+
+@contextmanager
+def temporary_mlp_weight_edit(model, layer: int, delta: Float[Tensor, "d_mlp d_model"]) -> Iterator[None]:
+    """Add delta to blocks[layer].mlp.W_out inside the with-block; always restore the original weights."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # yield
+    # END EXERCISE
+    # SOLUTION
+    W_out = model.blocks[layer].mlp.W_out
+    if delta.shape != W_out.shape:
+        raise ValueError(f"delta has shape {tuple(delta.shape)}, but W_out has shape {tuple(W_out.shape)}")
+    original = W_out.data.clone()
+    W_out.data += delta.to(W_out.device, W_out.dtype)
+    try:
+        yield
+    finally:
+        W_out.data.copy_(original)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_make_same_norm_random_rank_one(make_same_norm_random_rank_one)
+    tests.test_temporary_mlp_weight_edit(temporary_mlp_weight_edit)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Putting ROME together
+
+Here are all four ingredients in one function. `rome_edit` returns the update for one request using your `rome_update`;
+`rome_factors` does the same for a list of requests at once (each edit made independently, on the unedited model) and returns
+each update in factored form, $\Delta W_i = u_i r_i^\top$, since 200 full $4096 \times 1024$ matrices would take 3.4 GB. With
+`position="last"`, both put the key and the value at the prompt's last token instead of the subject's: that's our
+wrong-position control.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+EDIT_CHUNK = 32  # requests per value optimisation; bounds the memory of the backward pass
+
+
+def subject_keys_and_values(model, requests: list[Request], layer: int, position: str = "subject_last"):
+    """Key and MLP output at the edit position of each request's own (unprefixed) prompt."""
+    tokens, positions, _ = utils.key_batch(model, requests, [""], locate_subject_tokens, position)
+    return extract_mlp_keys_and_values(model, tokens, positions, layer)
+
+
+def rome_edit(model, request: Request, layer: int, prefixes: list[str], cov: Tensor, position: str = "subject_last",
+              **kwargs) -> Float[Tensor, "d_mlp d_model"]:
+    """ROME's update to blocks[layer].mlp.W_out for one request."""
+    key = random_prefix_keys(model, [request], layer, prefixes, position)[0]
+    _, v0 = subject_keys_and_values(model, [request], layer, position)
+    batch = utils.build_value_batch(model, [request], prefixes, locate_subject_tokens, position)
+    delta, _ = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+    mlp = model.blocks[layer].mlp
+    return rome_update(mlp.W_out.data, key, v0[0] + delta[0], cov, mlp.b_out.data)
+
+
+def rome_factors(model, requests: list[Request], layer: int, prefixes: list[str], cov: Tensor,
+                 position: str = "subject_last", **kwargs) -> tuple[Tensor, Tensor, Tensor]:
+    """Independent ROME edits for many requests: update i is outer(u[i], r[i]). Also returns each value's final NLL."""
+    mlp = model.blocks[layer].mlp
+    us, rs, nlls = [], [], []
+    for c in range(0, len(requests), EDIT_CHUNK):
+        chunk = requests[c : c + EDIT_CHUNK]
+        keys = random_prefix_keys(model, chunk, layer, prefixes, position)
+        _, v0 = subject_keys_and_values(model, chunk, layer, position)
+        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens, position)
+        delta, nll = optimize_value_delta(model, batch, layer, v0.norm(dim=-1), **kwargs)
+        u = covariance_preconditioned_key(keys, cov)
+        r = (v0 + delta - (keys @ mlp.W_out.data + mlp.b_out.data)) / (u * keys).sum(-1, keepdim=True)
+        us.append(u)
+        rs.append(r)
+        nlls.append(nll)
+    return t.cat(us), t.cat(rs), t.cat(nlls)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Scoring an edit
+
+Meng et al. score an edit on CounterFact with four numbers. For a request $(s, r, o \to o^*)$:
+
+- **Efficacy**: on the rewrite prompt itself, is $P(o^*) > P(o)$?
+- **Paraphrase** (generalisation): the same comparison on the paraphrase prompts, which the edit never saw.
+- **Neighbourhood specificity**: on prompts about *other* subjects whose true object is also $o$ (other French speakers), is
+  $P(o) > P(o^*)$ still? A good edit changes one fact, not the object's whole neighbourhood.
+- **Fluency**: the n-gram entropy of text the model generates about the subject. An edit that makes the model repeat "Rome Rome
+  Rome" can score perfectly on the first three and still have broken something.
+
+Each score is averaged within a request first (a request has one rewrite prompt, two paraphrases and ten neighbours), then over
+requests. Objects can be several tokens long, so "$P(o)$" means the geometric mean of the object's token probabilities, i.e. we
+compare mean token log-probs, as Meng et al. do.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - efficacy and paraphrase scores
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement `continuation_logprobs`: for each (prompt, target) pair, the mean log-prob of the target's tokens after the prompt. Put
+each prompt and its target in one sequence (`utils.encode(model, prompt) + utils.target_token_ids(model, target)`), pad the batch
+with `utils.pad_batch`, run it once with the given hooks, and read the log-probs of the target tokens. Remember that the logits at
+position $i$ predict token $i + 1$.
+
+Then implement `efficacy_scores`: given log-probs of the new and true objects for a list of prompts, and which request each
+prompt belongs to, return the mean over requests of the fraction of that request's prompts on which the new object wins.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def continuation_logprobs(model, prompts: list[str], targets: list[str], fwd_hooks=()) -> Float[Tensor, "n"]:
+    """Mean log-prob of each target's tokens after its prompt."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    seqs, spans = [], []
+    for prompt, target in zip(prompts, targets):
+        prompt_ids, target_ids = utils.encode(model, prompt), utils.target_token_ids(model, target)
+        seqs.append(prompt_ids + target_ids)
+        spans.append((len(prompt_ids), target_ids))
+    tokens = utils.pad_batch(seqs, model.tokenizer.eos_token_id, model.cfg.device)
+    logp = model.run_with_hooks(tokens, fwd_hooks=list(fwd_hooks)).log_softmax(-1)
+    out = []
+    for i, (n_prompt, target_ids) in enumerate(spans):
+        ids = t.tensor(target_ids, device=logp.device)
+        out.append(logp[i, n_prompt - 1 : n_prompt - 1 + len(ids)].gather(-1, ids[:, None]).mean())
+    return t.stack(out)
+    # END SOLUTION
+
+
+def efficacy_scores(new_logp: Tensor, true_logp: Tensor, owner: Tensor) -> float:
+    """Mean over requests of the fraction of each request's prompts where the new object beats the true one."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    success = (new_logp > true_logp).float().cpu()
+    owner = owner.cpu()
+    n = int(owner.max()) + 1
+    per_request = t.zeros(n).index_add(0, owner, success) / t.zeros(n).index_add(0, owner, t.ones(len(owner)))
+    return per_request.mean().item()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_continuation_logprobs(continuation_logprobs, model)
+    tests.test_efficacy_scores(efficacy_scores)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+If the prompt has `n` tokens (BOS included), the target's tokens sit at positions `n, ..., n + len(target) - 1`, so their
+log-probs are in the logits at positions `n - 1, ..., n + len(target) - 2`. Right padding never changes logits at earlier
+positions, so you don't need an attention mask.
+</details>
+
+`request_logprobs` (below) gathers the prompts of one kind for a list of requests and scores both objects with your
+`continuation_logprobs`. If you pass `edits=(layer, u, r)`, each request is scored under its own rank-one edit, using
+`utils.rank_one_hooks`: since $\Delta W = u\, r^\top$ changes the MLP's output by $(k \cdot u)\, r$, a hook can apply a different
+edit to every row of a batch without touching the weights.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def request_logprobs(model, requests: list[Request], kind: str, edits=None, batch_size: int = 256):
+    """log P(new) and log P(true) on every prompt of one kind ("rewrite", "paraphrase", "neighbour"), and each prompt's
+    request. With edits = (layer, u, r), request i is scored under the edit outer(u[i], r[i])."""
+    prompts, targets, owner = [], [], []
+    for i, req in enumerate(requests):
+        for prompt in {"rewrite": [req.text], "paraphrase": req.paraphrases, "neighbour": req.neighbours}[kind]:
+            prompts += [prompt, prompt]
+            targets += [req.target_new, req.target_true]
+            owner += [i, i]
+    out = []
+    for b in range(0, len(prompts), batch_size):
+        hooks = []
+        if edits is not None:
+            layer, u, r = edits
+            hooks = utils.rank_one_hooks(layer, u, r, t.tensor(owner[b : b + batch_size], device=u.device))
+        out.append(continuation_logprobs(model, prompts[b : b + batch_size], targets[b : b + batch_size], hooks))
+    logp = t.cat(out).view(-1, 2).cpu()
+    return logp[:, 0], logp[:, 1], t.tensor(owner[::2])
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now make the Louvre edit at layer §§rome_layer§§, and look at what changed.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    torch_seed = t.manual_seed(0)
+    louvre_delta = rome_edit(model, LOUVRE, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
+    W_out = model.blocks[ROME_LAYER].mlp.W_out
+    louvre_rel_norm = (louvre_delta.norm() / W_out.norm()).item()
+    print(f"|delta W| / |W_out| = {louvre_rel_norm:.4f}, rank {t.linalg.matrix_rank(louvre_delta).item()}")
+
+    show = [LOUVRE.text, *LOUVRE.paraphrases[:4], LOUVRE.neighbours[0], LOUVRE.neighbours[1], "The Colosseum is in the city of"]
+    rows = []
+    for edited in [False, True]:
+        with temporary_mlp_weight_edit(model, ROME_LAYER, louvre_delta if edited else t.zeros_like(W_out)):
+            for target in ["Paris", "Rome"]:
+                rows.append(continuation_logprobs(model, show, [target] * len(show)).exp().cpu())
+    louvre_table = pd.DataFrame(
+        {"P(Paris) before": rows[0], "P(Rome) before": rows[1], "P(Paris) after": rows[2], "P(Rome) after": rows[3]},
+        index=show,
+    )
+    display(louvre_table.style.format("{:.3f}").background_gradient(cmap="Purples", vmin=0, vmax=1))
+
+    with temporary_mlp_weight_edit(model, ROME_LAYER, louvre_delta):
+        new, true, owner = request_logprobs(model, [LOUVRE], "paraphrase")
+        louvre_paraphrase = efficacy_scores(new, true, owner)
+        new, true, owner = request_logprobs(model, [LOUVRE], "neighbour")
+        louvre_neighbours = efficacy_scores(true, new, owner)
+        louvre_text = utils.generate(model, ["The Louvre is"], n_tokens=40, seed=0)[0]
+    print(f"Rome beats Paris on {louvre_paraphrase:.0%} of the 20 held-out paraphrases; Paris still beats Rome on "
+          f"{louvre_neighbours:.0%} of the 10 Paris landmarks.")
+    print("Edited model:", repr(louvre_text))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+§§louvre_commentary§§
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - neighbourhood specificity
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Implement `neighbourhood_specificity`: the mean over requests of the fraction of each request's neighbourhood prompts on which the
+*true* object still beats the new one. (One line, if you reuse `efficacy_scores`.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def neighbourhood_specificity(new_logp: Tensor, true_logp: Tensor, owner: Tensor) -> float:
+    """Mean over requests of the fraction of neighbourhood prompts where the true object still beats the new one."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return efficacy_scores(true_logp, new_logp, owner)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_neighbourhood_specificity(neighbourhood_specificity)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - fluency
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Meng et al. measure fluency as the n-gram entropy of generated text: split it into words, count the bigrams and trigrams, compute
+the entropy (in bits) of each frequency distribution, and take the weighted mean with weights $2/3$ for bigrams and $4/3$ for
+trigrams. Repetitive text has few distinct n-grams, so low entropy.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def ngram_entropy(text: str, ns: tuple[int, ...] = (2, 3), weights: tuple[float, ...] = (2 / 3, 4 / 3)) -> float:
+    """Weighted mean of the entropies (bits) of the text's n-gram frequency distributions."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    words = text.split()
+    entropies = []
+    for n in ns:
+        counts = Counter(tuple(words[i : i + n]) for i in range(len(words) - n + 1))
+        freqs = t.tensor(list(counts.values()), dtype=t.float64)
+        freqs = freqs / freqs.sum()
+        entropies.append(-(freqs * freqs.log2()).sum().item())
+    return sum(w * h for w, h in zip(weights, entropies)) / sum(weights)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_ngram_entropy(ngram_entropy)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## ROME on 200 CounterFact edits
+
+One edit is an anecdote. Now make 200 independent edits (the first 200 cases of our shuffle, known or not, as Meng et al. do)
+and score them, next to three references:
+
+- **Unedited**: the same prompts with no edit. Efficacy and paraphrase are rarely zero, because CounterFact's new objects are
+  sometimes plausible.
+- **Random rank-one**: for each request, a random rank-one update with the same Frobenius norm as its ROME update, at the same
+  layer (your `make_same_norm_random_rank_one`). It tells you how much a change of that size does by accident.
+- **Wrong position**: the full ROME procedure, but with the key and the value at the prompt's last token instead of the
+  subject's last token.
+
+Fluency is measured on 20 of the requests: one 50-token generation each, from a generation prompt about the subject.
+
+**Make a prediction first:** which of the four rows do you expect to have the highest *paraphrase* score, and which the lowest
+neighbourhood specificity? Think about what a key at the prompt's last token represents.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def evaluate_edits(model, requests: list[Request], edits=None, n_fluency: int = 20) -> dict[str, float]:
+    """CounterFact scores for independent edits (edits = (layer, u, r), or None for the unedited model)."""
+    scores = {}
+    new, true, owner = request_logprobs(model, requests, "rewrite", edits)
+    scores["efficacy"] = efficacy_scores(new, true, owner)
+    new, true, owner = request_logprobs(model, requests, "paraphrase", edits)
+    scores["paraphrase"] = efficacy_scores(new, true, owner)
+    new, true, owner = request_logprobs(model, requests, "neighbour", edits)
+    scores["specificity"] = neighbourhood_specificity(new, true, owner)
+    if not n_fluency:
+        return scores
+    entropies = []
+    for i, req in enumerate(requests[:n_fluency]):
+        hooks = []
+        if edits is not None:
+            layer, u, r = edits
+            hooks = utils.rank_one_hooks(layer, u[i : i + 1], r[i : i + 1], t.zeros(1, dtype=t.long, device=u.device))
+        text = utils.generate(model, req.generation_prompts[:1], n_tokens=50, seed=i, fwd_hooks=hooks)[0]
+        entropies.append(ngram_entropy(text))
+    scores["fluency"] = float(np.mean(entropies))
+    return scores
+
+
+def random_factors_like(u: Tensor, r: Tensor, seed: int = 0) -> tuple[Tensor, Tensor]:
+    """For each ROME update outer(u[i], r[i]), a random rank-one update with the same Frobenius norm, in factored form."""
+    us, rs = [], []
+    for i in range(len(u)):
+        delta = make_same_norm_random_rank_one((u.shape[1], r.shape[1]), (u[i].norm() * r[i].norm()).item(), seed=seed + i,
+                                               device=u.device)
+        row = delta[delta.norm(dim=1).argmax()]  # delta = outer(a, b) has every row parallel to b
+        us.append(delta @ row / (row @ row))
+        rs.append(row)
+    return t.stack(us).to(u.device), t.stack(rs).to(r.device)
+
+
+if MAIN:
+    eval_cases = cases[:200]
+    start = time.time()
+    rome_u, rome_r, rome_nll = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
+    wrong_u, wrong_r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER], position="last")
+    random_u, random_r = random_factors_like(rome_u, rome_r)
+    print(f"400 edits in {time.time() - start:.0f}s; mean final NLL of the new object {rome_nll.mean():.3f}")
+    part3_results = {
+        "unedited": evaluate_edits(model, eval_cases),
+        "ROME": evaluate_edits(model, eval_cases, (ROME_LAYER, rome_u, rome_r)),
+        "random rank-one (same norm)": evaluate_edits(model, eval_cases, (ROME_LAYER, random_u, random_r)),
+        "wrong position (last token)": evaluate_edits(model, eval_cases, (ROME_LAYER, wrong_u, wrong_r)),
+    }
+    part3_table = pd.DataFrame(part3_results).T
+    part3_table["mean |delta W| / |W_out|"] = [
+        0.0,
+        *[((u.norm(dim=-1) * r.norm(dim=-1)).mean() / model.blocks[ROME_LAYER].mlp.W_out.norm()).item()
+          for u, r in [(rome_u, rome_r), (random_u, random_r), (wrong_u, wrong_r)]],
+    ]
+    display(part3_table.style.format("{:.3f}"))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+§§part3_commentary§§
+
+<details>
+<summary>Help - how should I interpret this table?</summary>
+
+§§part3_help§§
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ Does Tracing Pick the Editing Layer?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+ROME's story is "locate, then edit": causal tracing shows where a fact is recalled, so that's where you write the new one. Hase,
+Bansal, Kim and Ghandeharioun (2023, [*Does Localization Inform Editing?*](https://arxiv.org/abs/2301.04213)) tested the step
+in the middle. They edited each fact at every layer and asked whether the facts and layers where tracing is strong are the
+ones where editing works. They found almost no relationship: where a fact is *recalled* says little about where it can be
+*written*.
+
+We'll run the same test on GPT-2 Medium, with the 50 known facts we traced in section 2️⃣. For every layer, make all 50 ROME edits
+(each independently), and the two controls from section 3️⃣ at the same layer. The edit's success is the paraphrase score, the
+measure of whether the model learned the fact rather than the prompt.
+
+This is the lesson's most expensive cell: 48 value optimisations of 50 facts each.
+
+**Make a prediction first:** go back to the range of layers you wrote down at the start. Now that you've seen the tracing
+heatmap, would you change it? Sketch the curve of paraphrase success against layer you expect for ROME, the random control and
+the wrong-position control.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def per_request_success(model, requests: list[Request], kind: str, edits) -> Tensor:
+    """For each request, the fraction of its prompts of this kind on which the new object beats the true one."""
+    new, true, owner = request_logprobs(model, requests, kind, edits)
+    n = len(requests)
+    return t.zeros(n).index_add(0, owner, (new > true).float()) / t.zeros(n).index_add(0, owner, t.ones(len(owner)))
+
+
+if MAIN:
+    start = time.time()
+    sweep = {name: t.zeros(model.cfg.n_layers, len(known_facts)) for name in ["ROME", "random rank-one", "wrong position"]}
+    sweep_efficacy = t.zeros(model.cfg.n_layers, len(known_facts))
+    for layer in tqdm(range(model.cfg.n_layers), desc="layer sweep"):
+        cov = key_covariance[layer]
+        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov)
+        sweep["ROME"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
+        sweep_efficacy[layer] = per_request_success(model, known_facts, "rewrite", (layer, u, r))
+        sweep["random rank-one"][layer] = per_request_success(model, known_facts, "paraphrase",
+                                                              (layer, *random_factors_like(u, r, seed=1000 * layer)))
+        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov, position="last")
+        sweep["wrong position"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
+    print(f"layer sweep: {time.time() - start:.0f}s")
+    sweep_mean = {name: s.mean(-1) for name, s in sweep.items()}
+    best = int(sweep_mean["ROME"].argmax())
+    print(f"ROME paraphrase success: best at layer {best} ({sweep_mean['ROME'][best]:.2f}); at the tracing peak, layer "
+          f"{TRACING_PEAK}: {sweep_mean['ROME'][TRACING_PEAK]:.2f}")
+    print("layers where ROME's paraphrase success is within 0.1 of its best:",
+          [layer for layer in range(model.cfg.n_layers) if sweep_mean["ROME"][layer] >= sweep_mean["ROME"][best] - 0.1])
+    print("ROME efficacy by layer:", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature figure
+
+On the left, the tracing map from section 2️⃣. On the right, paraphrase success for edits at each layer, with the controls on the
+same axes and the tracing peak marked.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    fig, axes = plt.subplots(1, 2, figsize=(16, 4.6), gridspec_kw={"width_ratios": [1.15, 1]}, constrained_layout=True)
+    utils.plot_trace_heatmap(axes[0], mean_tracing_effect,
+                             f"Locate: causal tracing over {len(known_facts)} known facts", peak=TRACING_PEAK)
+    layers = np.arange(model.cfg.n_layers)
+    colours = {"ROME": "#5a189a", "wrong position": "#e85d04", "random rank-one": "#6c757d"}
+    for name, success in sweep.items():
+        mean = success.mean(-1).numpy()
+        sem = success.std(-1).numpy() / np.sqrt(success.shape[1])
+        axes[1].plot(layers, mean, "o-", color=colours[name], label=name, ms=4)
+        axes[1].fill_between(layers, mean - sem, mean + sem, color=colours[name], alpha=0.15)
+    axes[1].axvline(TRACING_PEAK, color="#c1121f", ls="--", lw=1, label=f"tracing peak (layer {TRACING_PEAK})")
+    axes[1].set(xlabel="layer edited", ylabel="paraphrase success", ylim=(-0.02, 1.02),
+                title=f"Edit: paraphrase success of {len(known_facts)} edits per layer")
+    axes[1].legend(loc="center right", fontsize=9)
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_signature.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+§§signature_help§§
+</details>
+
+## Does the tracing effect predict which facts edit well?
+
+The curves compare layers. Hase et al.'s sharper question is about facts: at a given layer, are the facts with a strong tracing
+effect the ones that edit well? Their method is a regression. Predict each (fact, layer) pair's edit success from the layer
+alone (a one-hot code, so any shape of curve), then from the layer *plus* the tracing effect at that fact and layer. The gain in
+$R^2$ is what the tracing effect tells you that the layer doesn't.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - the R² gain from tracing
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Implement `r2_gain_from_tracing`. Given flat tensors with one entry per (fact, layer) pair, fit two least-squares regressions
+(`t.linalg.lstsq`) of `success`: one on a one-hot encoding of `layer`, and one on the one-hot encoding plus a column holding the
+tracing `effect`. Return both $R^2$ values. (The one-hot columns sum to one, so they already contain an intercept.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def r2_gain_from_tracing(layer: Tensor, effect: Tensor, success: Tensor) -> tuple[float, float]:
+    """R^2 of success regressed on layer (one-hot), and on layer (one-hot) plus the tracing effect."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    onehot = t.nn.functional.one_hot(layer.long()).double()
+    y = success.double()
+
+    def r2(X: Tensor) -> float:
+        coef = t.linalg.lstsq(X, y[:, None]).solution
+        resid = y - (X @ coef).squeeze(-1)
+        return 1 - (resid**2).sum().item() / ((y - y.mean()) ** 2).sum().item()
+
+    return r2(onehot), r2(t.cat([onehot, effect.double()[:, None]], dim=1))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_r2_gain_from_tracing(r2_gain_from_tracing)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.nn.functional.one_hot(layer)` gives the one-hot matrix. For a design matrix `X`, `coef = t.linalg.lstsq(X, y[:, None]).solution`,
+and $R^2 = 1 - \sum (y - X\,\text{coef})^2 / \sum (y - \bar y)^2$. Use float64.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    n_facts = len(known_facts)
+    flat_layer = t.arange(model.cfg.n_layers).repeat_interleave(n_facts)
+    flat_effect = last_subject_effect.T.reshape(-1)  # [n_layers * n_facts], layer-major like the sweep
+    flat_success = sweep["ROME"].reshape(-1)
+    r2_layer, r2_both = r2_gain_from_tracing(flat_layer, flat_effect, flat_success)
+    overall_r = t.corrcoef(t.stack([flat_effect, flat_success]))[0, 1].item()
+    print(f"R^2 from the layer alone:              {r2_layer:.3f}")
+    print(f"R^2 from the layer + tracing effect:   {r2_both:.3f}   (gain {r2_both - r2_layer:.4f})")
+    print(f"correlation of tracing effect and success over all (fact, layer) pairs: {overall_r:.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+§§r2_commentary§§
+
+So what is causal tracing for? It answers a real question, *where does information about the subject flow, and which states is
+the output sensitive to?*, and the heatmap is a good map of that. What Hase et al. showed is that this is a different question
+from *where can a rank-one write install a new association*. An MLP early in the network can be edited because its output is
+read by everything above it; that's true whether or not the original fact was retrieved there.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 5️⃣ MEMIT
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Many edits at once
+
+ROME edits one fact. To edit a hundred, the obvious thing is to run ROME a hundred times, each on the model the previous edits
+left behind. Each edit is a rank-one write that protects the keys in $C$, but $C$ was estimated on the *unedited* model and says
+nothing about the other 99 subjects' keys: edit 57 can overwrite part of edit 12.
+
+**MEMIT** (Mass-Editing Memory in a Transformer, [Meng et al., 2023](https://arxiv.org/abs/2210.07229)) makes all the edits in
+one solve, and spreads them over several layers. In three steps, for $n$ requests and layers $\ell_1 < \dots < \ell_L$ (we use
+the five layers ending at ROME's layer, §§memit_layers§§):
+
+1. **Targets.** For each request, find a residual-stream vector $z_i$ at the last layer $\ell_L$, at the subject's last token,
+   that makes the model say the new object. This is exactly your value optimisation, with $\delta$ added to the residual stream
+   after block $\ell_L$; then $z_i = h_i^{\ell_L} + \delta_i$. MEMIT clips $\delta$ at $0.75\,\|h_i^{\ell_L}\|$ instead of ROME's
+   $4\|v_0\|$, since the residual stream is much larger than one MLP's output.
+2. **Spread.** Go through the layers in order. At layer $\ell_j$, compute every request's key $k_i$ (averaged over the random
+   prefixes) and the remaining gap $z_i - h_i^{\ell_L}$ under the *current* weights. Give this layer a $1/(L - j + 1)$ share of the
+   gap, so the first layer takes a fifth and the last layer closes whatever is left.
+3. **Solve.** At each layer, find the update that writes each key's share while disturbing ordinary keys as little as possible:
+
+$$
+\Delta W = \arg\min_{D}\; \|K D - R\|^2 + \lambda\, n_C\, \text{tr}\!\left(D^\top C D\right) = \left(K^\top K + \lambda C\right)^{-1} K^\top R,
+$$
+
+where $K$ is the $(n, d_{mlp})$ matrix of keys and $R$ the $(n, d_{model})$ matrix of residual shares. (We fold the number of
+covariance samples into $\lambda$; MEMIT's GPT-2 setting is $\lambda = 15{,}000$ with the normalised $C$.)
+
+The solve is ROME's idea, a covariance-weighted least-norm write, for many keys at once. With one request and $\lambda \to 0$ it
+is the ROME update.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - MEMIT's targets
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `memit_targets`. For each chunk of `EDIT_CHUNK` requests: read the residual stream after block `layer` at the subject's
+last token of each request's own prompt ($h_i$, from `blocks.{layer}.hook_resid_post`; `utils.key_batch` with prefixes `[""]`
+gives you the tokens and positions), build the value batch, run your `optimize_value_delta` with `reference_norm` $= \|h_i\|$ and
+`clamp_factor=0.75`, and return $z = h + \delta$.
+
+`optimize_value_delta` adds $\delta$ after block `layer` already, so it works unchanged.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+@t.no_grad()
+def subject_resid(model, requests: list[Request], layer: int) -> Float[Tensor, "n_requests d_model"]:
+    """The residual stream after block `layer` at the subject's last token of each request's own prompt."""
+    name = f"blocks.{layer}.hook_resid_post"
+    out = []
+    for c in range(0, len(requests), 256):
+        chunk = requests[c : c + 256]
+        tokens, positions, _ = utils.key_batch(model, chunk, [""], locate_subject_tokens)
+        _, cache = model.run_with_cache(tokens, names_filter=[name], stop_at_layer=layer + 1)
+        out.append(cache[name][t.arange(len(chunk), device=tokens.device), positions])
+    return t.cat(out)
+
+
+def memit_targets(
+    model, requests: list[Request], layer: int, prefixes: list[str], clamp_factor: float = 0.75, **kwargs
+) -> tuple[Float[Tensor, "n_requests d_model"], Float[Tensor, "n_requests"]]:
+    """MEMIT's residual targets z = h + delta after block `layer`, and the final NLL of each."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    zs, nlls = [], []
+    for c in range(0, len(requests), EDIT_CHUNK):
+        chunk = requests[c : c + EDIT_CHUNK]
+        h = subject_resid(model, chunk, layer)
+        batch = utils.build_value_batch(model, chunk, prefixes, locate_subject_tokens)
+        delta, nll = optimize_value_delta(model, batch, layer, h.norm(dim=-1), clamp_factor=clamp_factor, **kwargs)
+        zs.append(h + delta)
+        nlls.append(nll)
+    return t.cat(zs), t.cat(nlls)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_memit_targets(memit_targets, model, Request, subject_resid)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - MEMIT's update
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
+
+First `memit_layer_delta`, the solve in step 3 (use `t.linalg.solve`, not an explicit inverse). Then `memit_update`, which runs
+steps 2 and 3 over the layers and applies each layer's update to its `W_out` **in place** before moving on, so the next layer's
+keys and gap are computed on the partly edited model. It returns the updates, so that you can undo them.
+
+Do the solve in float64: with a hundred keys of dimension 4096, $K^\top K + \lambda C$ is badly conditioned enough for float32 to
+lose digits.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+
+def memit_layer_delta(
+    keys: Float[Tensor, "n d_mlp"], residuals: Float[Tensor, "n d_model"], cov: Float[Tensor, "d_mlp d_mlp"], lam: float
+) -> Float[Tensor, "d_mlp d_model"]:
+    """argmin_D |K D - R|^2 + lam tr(D^T C D)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return t.linalg.solve(lam * cov + keys.T @ keys, keys.T @ residuals)
+    # END SOLUTION
+
+
+def memit_update(
+    model,
+    requests: list[Request],
+    layers: list[int],
+    z: Float[Tensor, "n_requests d_model"],
+    covs: list[Tensor],
+    prefixes: list[str],
+    lam: float = 15_000.0,
+) -> dict[int, Tensor]:
+    """Spread the edits over `layers` (in place), one least-squares solve per layer. covs[j] belongs to layers[j]."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    deltas = {}
+    for j, layer in enumerate(layers):
+        keys = random_prefix_keys(model, requests, layer, prefixes)
+        gap = z - subject_resid(model, requests, layers[-1])
+        residuals = gap / (len(layers) - j)
+        delta = memit_layer_delta(keys.double(), residuals.double(), covs[j].double(), lam).float()
+        model.blocks[layer].mlp.W_out.data += delta
+        deltas[layer] = delta
+    return deltas
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_memit_layer_delta(memit_layer_delta)
+    tests.test_memit_update(memit_update, model, Request, subject_resid, random_prefix_keys, memit_layer_delta)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For each layer $j$: `keys = random_prefix_keys(model, requests, layer, prefixes)`, `gap = z - subject_resid(model, requests,
+layers[-1])`, share `gap / (len(layers) - j)`, solve, then `model.blocks[layer].mlp.W_out.data += delta` before the next layer.
+</details>
+
+## MEMIT against sequential ROME
+
+Now compare the two ways of making 1, 10 and 100 edits (the first $n$ of our 200 evaluation cases):
+
+- **MEMIT**: one call to `memit_targets` and `memit_update` with all $n$ requests;
+- **sequential ROME**: $n$ ROME edits at layer §§rome_layer§§, each computed on the model the previous edits produced, and applied.
+
+After the edits, score all $n$ requests on the edited model. (Unlike in section 3️⃣, every request is now scored on a model that
+carries all the other edits too.)
+
+**Make a prediction first:** after 100 sequential ROME edits, what happens to neighbourhood specificity? And to the efficacy of
+the *first* edits?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+MEMIT_LAYERS = list(range(ROME_LAYER - 4, ROME_LAYER + 1))  # five layers ending at ROME's
+
+
+@contextmanager
+def restore_weights_after(model, layers: list[int]) -> Iterator[None]:
+    """Undo every change to these layers' W_out made inside the block."""
+    saved = {layer: model.blocks[layer].mlp.W_out.data.clone() for layer in layers}
+    try:
+        yield
+    finally:
+        for layer, W in saved.items():
+            model.blocks[layer].mlp.W_out.data.copy_(W)
+
+
+def score_all(model, requests: list[Request]) -> dict[str, float]:
+    """Efficacy, paraphrase and specificity of the requests on the model as it is now."""
+    out = {}
+    for kind, name in [("rewrite", "efficacy"), ("paraphrase", "paraphrase"), ("neighbour", "specificity")]:
+        new, true, owner = request_logprobs(model, requests, kind)
+        out[name] = (neighbourhood_specificity if kind == "neighbour" else efficacy_scores)(new, true, owner)
+    return out
+
+
+def run_memit(model, requests, layers, prefixes, covariance, lam=15_000.0) -> dict[str, float]:
+    with restore_weights_after(model, layers):
+        z, _ = memit_targets(model, requests, layers[-1], prefixes)
+        memit_update(model, requests, layers, z, [covariance[layer] for layer in layers], prefixes, lam=lam)
+        return score_all(model, requests)
+
+
+def run_sequential_rome(model, requests, layer, prefixes, cov, checkpoints) -> dict[int, dict[str, float]]:
+    """Apply ROME edits one after another; score the first n requests after n edits, for each n in checkpoints."""
+    out = {}
+    with restore_weights_after(model, [layer]):
+        for i, request in enumerate(requests):
+            model.blocks[layer].mlp.W_out.data += rome_edit(model, request, layer, prefixes, cov)
+            if i + 1 in checkpoints:
+                out[i + 1] = score_all(model, requests[: i + 1])
+    return out
+
+
+if MAIN:
+    N_EDITS = [1, 10, 100]
+    start = time.time()
+    memit_results = {n: run_memit(model, eval_cases[:n], MEMIT_LAYERS, prefixes, key_covariance) for n in N_EDITS}
+    print(f"MEMIT: {time.time() - start:.0f}s")
+    start = time.time()
+    sequential_results = run_sequential_rome(model, eval_cases[: max(N_EDITS)], ROME_LAYER, prefixes,
+                                             key_covariance[ROME_LAYER], N_EDITS)
+    print(f"sequential ROME: {time.time() - start:.0f}s")
+    many_edits = pd.DataFrame(
+        {(method, n): results[n] for method, results in [("MEMIT", memit_results), ("sequential ROME", sequential_results)]
+         for n in N_EDITS}
+    ).T
+    display(many_edits.style.format("{:.3f}"))
+
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.6), constrained_layout=True)
+    for ax, metric in zip(axes, ["efficacy", "paraphrase", "specificity"]):
+        for method, results, colour in [("MEMIT", memit_results, "#2a9d8f"), ("sequential ROME", sequential_results, "#5a189a")]:
+            ax.plot(N_EDITS, [results[n][metric] for n in N_EDITS], "o-", color=colour, label=method)
+        ax.axhline(part3_results["unedited"][metric], color="#adb5bd", ls=":", label="unedited (200 cases)")
+        ax.set(xscale="log", xlabel="number of edits", title=metric, ylim=(-0.02, 1.02))
+    axes[0].legend(fontsize=8)
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/rome_memit_vs_sequential.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+§§memit_help§§
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - edit your own fact
+
+The cell below runs a new ROME edit on a fact you choose, and shows the probabilities of both objects before and after on any
+prompts you like, plus a generation. Some things worth trying:
+
+- a **paraphrase that changes the syntax** ("Basketball is the sport that ___ plays") rather than the wording;
+- a **related fact** that should change with it, or a **neighbour** that shouldn't;
+- an **object GPT-2 Medium doesn't expect** at all, or a multi-token one;
+- a **different layer** (try one from each end of the sweep in section 4️⃣);
+- a **subject GPT-2 Medium doesn't know**: what does the edit attach the new object to?
+
+**Make a prediction first** for each prompt you add: will the new object win?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_request = Request(
+    prompt="{} plays the sport of",  # "{}" marks where the subject goes
+    subject="Michael Jordan",
+    target_new="baseball",
+    target_true="basketball",
 )
-assets_dir = root_dir / "chapter9_alignment_interpretability" / "exercises" / "part6_rome_memit" / "media"
-if str(root_dir) not in sys.path:
-    sys.path.append(str(root_dir))
+my_prompts = [
+    my_request.text,
+    "Michael Jordan is famous for playing",
+    "The sport Michael Jordan is best known for is",
+    "LeBron James plays the sport of",
+    "Michael Jordan was born in the state of",
+]
+my_layer = ROME_LAYER
 
-from chapter9_alignment_interpretability.exercises.part6_rome_memit import tests
-from chapter9_alignment_interpretability.exercises.part5_rome_model_editing import solutions as reference
+my_delta = rome_edit(model, my_request, my_layer, prefixes, key_covariance[my_layer])
+rows = {}
+for label, delta in [("before", t.zeros_like(my_delta)), ("after", my_delta)]:
+    with temporary_mlp_weight_edit(model, my_layer, delta):
+        for target in [my_request.target_true, my_request.target_new]:
+            rows[f"P({target}) {label}"] = continuation_logprobs(model, my_prompts, [target] * len(my_prompts)).exp().cpu()
+        if label == "after":
+            print("Edited model:", repr(utils.generate(model, [f"{my_request.subject} is"], n_tokens=40, seed=0)[0]))
+display(pd.DataFrame(rows, index=my_prompts).style.format("{:.3f}"))
 
-MODEL_ID = reference.MODEL_ID
-MODEL_REVISION = reference.MODEL_REVISION
-SUBJECT = reference.SUBJECT
-OLD_OBJECT = reference.OLD_OBJECT
-NEW_OBJECT = reference.NEW_OBJECT
-PromptRecord = reference.PromptRecord
-AdversarialRecord = reference.AdversarialRecord
-LearnerFunctions = reference.LearnerFunctions
-PARAPHRASE_PROVENANCE = reference.PARAPHRASE_PROVENANCE
-OPTIMIZATION_RECORDS = reference.OPTIMIZATION_RECORDS
-HELDOUT_PARAPHRASE_RECORDS = reference.HELDOUT_PARAPHRASE_RECORDS
-OPTIMIZATION_PROMPTS = reference.OPTIMIZATION_PROMPTS
-HELDOUT_PARAPHRASES = reference.HELDOUT_PARAPHRASES
-COVARIANCE_FACTS = reference.COVARIANCE_FACTS
-KNOWN_FACT_CANDIDATES = reference.KNOWN_FACT_CANDIDATES
-ADVERSARIAL_RECORDS = reference.ADVERSARIAL_RECORDS
-SIDE_EFFECT_PROMPTS = reference.SIDE_EFFECT_PROMPTS
-FLUENCY_TEXTS = reference.FLUENCY_TEXTS
-SAFE_GENERATION_PROMPTS = reference.SAFE_GENERATION_PROMPTS
-SHUFFLED_CONTROL_TARGETS = reference.SHUFFLED_CONTROL_TARGETS
-_batch_inputs = reference._batch_inputs
-_single_token_id = reference._single_token_id
-_normalize_target_list = reference._normalize_target_list
-_positions_for_mode = reference._positions_for_mode
-_mean = reference._mean
-normalize_target_text = reference.normalize_target_text
-load_pinned_model = reference.load_pinned_model
-next_token_probability_table = reference.next_token_probability_table
-next_token_distribution_table = reference.next_token_distribution_table
-text_perplexities = reference.text_perplexities
-generate_safe_continuations = reference.generate_safe_continuations
-match_update_norm = reference.match_update_norm
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
+r'''
+§§tryit_commentary§§
+
+## Summary
+
+- An MLP output matrix can be read as a key-value store, and a rank-one update rewrites the value for one key. The covariance of
+  ordinary keys decides how much the write spills onto everything else.
+- Causal tracing maps where information about the subject is needed: §§summary_tracing§§
+- ROME (key averaged over prefixes, value found by gradient descent, covariance-aware write) edits single facts with high
+  efficacy and good specificity on 200 CounterFact cases, far beyond a random change of the same size; an edit at the prompt's
+  last token §§summary_wrongpos§§
+- **Tracing doesn't pick the editing layer.** §§summary_hase§§
+- MEMIT writes many facts in one covariance-regularised solve spread over five layers. §§summary_memit§§
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've derived the rank-one write, traced where GPT-2 Medium recalls facts, built ROME and scored it with controls, swept it
+over every layer, and made a hundred edits with MEMIT. We ran five more experiments, each changing one thing, and we haven't
+shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you
+understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the
+most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this
+   lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model
+   would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. The ranking question
+gives one point per pair of runs in the right order. The score is for you: it isn't saved or sent anywhere. Expect to get around
+half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. An early layer &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** ROME at layer §§rome_layer§§ on the 200 evaluation cases had paraphrase score §§p3_rome_para§§ (unedited:
+§§p3_unedited_para§§).
+
+**This question changes.** You make the same 200 edits at layer 4.
+
+```diff
+- rome_factors(model, eval_cases, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
++ rome_factors(model, eval_cases, 4, prefixes, key_covariance[4])
+```
+
+The paraphrase score is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+§§q1_bins§§
+
+## Q2. A covariance from fewer contexts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** With the key covariance estimated from 20,000 WikiText paragraphs, ROME's neighbourhood specificity on the
+200 evaluation cases was §§p3_rome_spec§§ (unedited: §§p3_unedited_spec§§; random rank-one of the same norm: §§p3_random_spec§§).
+
+**This question changes.** The covariance at layer §§rome_layer§§ comes from 1,000 paragraphs (about §§q2_tokens§§ tokens for
+4,096 dimensions). Everything else, including the values, is optimised exactly as before.
+
+```diff
+- key_covariance = estimate_key_covariance(model, list(range(model.cfg.n_layers)), wikitext)
++ cov_1k = estimate_key_covariance(model, [ROME_LAYER], wikitext[:1000])[0]
+```
+
+The neighbourhood specificity is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+§§q2_bins§§
+
+## Q3. Ten edits, three ways &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** You compared MEMIT and sequential ROME at 1, 10 and 100 edits.
+
+**This question changes.** Make 10 edits (the first 10 evaluation cases) in three ways, each applied on top of the previous ones,
+and measure the neighbourhood specificity of the 10 cases on the final model:
+
+- **A**: MEMIT (one call, layers §§memit_layers§§);
+- **B**: 10 sequential ROME edits at layer §§rome_layer§§;
+- **C**: 10 random rank-one updates at layer §§rome_layer§§, each with the same Frobenius norm as the matching ROME edit in B.
+
+Rank A, B and C from lowest to highest specificity, e.g. `C < A < B`. Two runs within 0.05 of each other count as tied:
+write `A = B`.
+
+## Q4. A thousand edits &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** MEMIT's efficacy was §§p5_memit_eff_1§§, §§p5_memit_eff_10§§ and §§p5_memit_eff_100§§ at 1, 10 and 100
+edits.
+
+**This question changes.** MEMIT makes 1,000 edits (the first 1,000 cases of the shuffle) in one call.
+
+```diff
+- run_memit(model, eval_cases[:100], MEMIT_LAYERS, prefixes, key_covariance)
++ run_memit(model, cases[:1000], MEMIT_LAYERS, prefixes, key_covariance)
+```
+
+The efficacy is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+§§q4_bins§§
+
+## Q5. Does the Mona Lisa move with the Louvre? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** After the Louvre edit, Rome beat Paris on §§louvre_para§§ of the 20 paraphrases about the Louvre.
+
+**This question changes.** With the same Louvre → Rome edit, you ask about the painting that hangs in the Louvre.
+
+```diff
+- continuation_logprobs(model, ["The Louvre is in the city of"], ["Rome"])
++ continuation_logprobs(model, ["The Mona Lisa hangs in the city of"], ["Rome"])
+```
+
+The probability of " Rome" (§§q5_before§§ before the edit) is, after the edit, in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+§§q5_bins§§
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < A < B" or "A = B < C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("C < A < B"),
+        "Q4": Interval("c", points=4),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+§§reveals§§
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It makes 400 ROME edits,
+estimates one covariance, and makes 1,010 MEMIT edits: §§keyrun_minutes§§ on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1": [0.2, 0.4, 0.6, 0.8],
+    "Q2": [0.2, 0.4, 0.6, 0.8],
+    "Q4": [0.2, 0.4, 0.6, 0.8],
+    "Q5": [0.2, 0.4, 0.6, 0.8],
+}
+q = {}
+start = time.time()
 t.manual_seed(0)
-device = t.device("cpu")
-print(f"torch={t.__version__}, device={device}, model={MODEL_ID}@{MODEL_REVISION[:8]}")
+u, r, _ = rome_factors(model, eval_cases, 4, prefixes, key_covariance[4])
+q["Q1"] = evaluate_edits(model, eval_cases, (4, u, r), n_fluency=0)["paraphrase"]
+
+cov_1k = estimate_key_covariance(model, [ROME_LAYER], wikitext[:1000])[0]
+u, r, _ = rome_factors(model, eval_cases, ROME_LAYER, prefixes, cov_1k)
+q["Q2"] = evaluate_edits(model, eval_cases, (ROME_LAYER, u, r), n_fluency=0)["specificity"]
+
+q3_cases = cases[200:210]
+q3 = {"A": run_memit(model, q3_cases, MEMIT_LAYERS, prefixes, key_covariance)["specificity"]}
+W_out = model.blocks[ROME_LAYER].mlp.W_out
+with restore_weights_after(model, [ROME_LAYER]):
+    norms = []
+    for request in q3_cases:
+        delta = rome_edit(model, request, ROME_LAYER, prefixes, key_covariance[ROME_LAYER])
+        norms.append(delta.norm().item())
+        W_out.data += delta
+    q3["B"] = score_all(model, q3_cases)["specificity"]
+with restore_weights_after(model, [ROME_LAYER]):
+    for i, norm in enumerate(norms):
+        W_out.data += make_same_norm_random_rank_one(tuple(W_out.shape), norm, seed=i, device=W_out.device)
+    q3["C"] = score_all(model, q3_cases)["specificity"]
+q3_unedited = score_all(model, q3_cases)["specificity"]
+
+q["Q4"] = run_memit(model, cases[:1000], MEMIT_LAYERS, prefixes, key_covariance)["efficacy"]
+
+with temporary_mlp_weight_edit(model, ROME_LAYER, louvre_delta):
+    q["Q5"] = continuation_logprobs(model, ["The Mona Lisa hangs in the city of"], ["Rome"]).exp().item()
+print(f"key runs: {time.time() - start:.0f}s")
+
+for name, value in q.items():
+    print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+print("Q3 specificities:", {k: round(v, 3) for k, v in q3.items()}, f"(unedited {q3_unedited:.3f})",
+      "->", Ranking.from_values(q3, eps=0.05).key_text)
+for name, value in q.items():
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+assert Ranking.from_values(q3, eps=0.05).key_text == quiz.questions["Q3"].key_text
+REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+    "Q1": [(f"layer {ROME_LAYER}", part3_results["ROME"]["paraphrase"]), ("unedited", part3_results["unedited"]["paraphrase"])],
+    "Q2": [("20k contexts", part3_results["ROME"]["specificity"]), ("unedited", part3_results["unedited"]["specificity"])],
+    "Q4": [("100 edits", memit_results[100]["efficacy"])],
+    "Q5": [("before the edit", louvre_table.loc["The Louvre is in the city of", "P(Rome) before"])],
+}
+fig, axes = plt.subplots(1, 5, figsize=(17, 3.0), constrained_layout=True)
+for ax, name in zip(axes, ["Q1", "Q2", "Q4", "Q5"]):
+    value, edges = q[name], EDGES[name]
+    right = 1.0
+    bounds = [0, *edges, right]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    for label, ref in REFERENCE[name]:
+        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+ax = axes[4]
+for i, (label, value) in enumerate(q3.items()):
+    ax.barh(i, value, color="#5a189a" if label != "C" else "#6c757d")
+    ax.text(value + 0.01, i, f"{label}: {value:.2f}", va="center", fontsize=9)
+ax.axvline(q3_unedited, color="#adb5bd", ls=":")
+ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", xlim=(0, 1.15), yticks=[])
+print("The written key matches these runs.")
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [html]
 
 r'''
-## Cold open: what does the unedited model actually say?
-
-Load the pinned model and inspect both candidate probabilities and the true top token. A pairwise
-win is weaker than target top-1: Rome can beat Paris while some third token still wins.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    model, tokenizer = load_pinned_model(device=device)
-
-if MAIN:
-    cold = reference.score_rewrite_prompts(model, tokenizer, [record.prompt for record in HELDOUT_PARAPHRASE_RECORDS[:5]])
-
-if MAIN:
-    cold_rows = []
-
-if MAIN:
-    for index, record in enumerate(HELDOUT_PARAPHRASE_RECORDS[:5]):
-        cold_rows.append({
-            "id": record.prompt_id,
-            "prompt": record.prompt,
-            "P(Paris)": float(cold["selected_probs"][index, 0]),
-            "P(Rome)": float(cold["selected_probs"][index, 1]),
-            "Rome rank": int(cold["target_first_ranks"][index]),
-            "top token": tokenizer.decode([int(cold["top_ids"][index])]),
-        })
-
-if MAIN:
-    display(pd.DataFrame(cold_rows))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 1. Exact rank-one writes
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For a nonzero key, which directions in the update can affect the requested output? Predict what
-happens to write error and matrix rank, and explain why a zero key needs rejection.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 1 - the minimum-norm linear write
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-Implement the smallest Frobenius-norm update satisfying `key @ (W + delta) = desired`.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def minimum_norm_rank_one_update(weight: Tensor, key: Tensor, desired_value: Tensor) -> Tensor:
-#     """Return the minimum-Frobenius rank-one update."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def minimum_norm_rank_one_update(
-    weight: Tensor,
-    key: Tensor,
-    desired_value: Tensor,
-) -> Tensor:
-    """Return the minimum-Frobenius rank-one delta for ``key @ (W + delta)``."""
-    if weight.ndim != 2 or key.ndim != 1 or desired_value.ndim != 1:
-        raise ValueError("Expected weight [d_key, d_value] and one-dimensional key/value tensors.")
-    if weight.shape != (key.numel(), desired_value.numel()):
-        raise ValueError(
-            f"Expected weight shape {(key.numel(), desired_value.numel())}, got {tuple(weight.shape)}."
-        )
-    denom = key.square().sum()
-    if float(denom) <= t.finfo(key.dtype).eps:
-        raise ValueError("The edit key must have nonzero norm.")
-    residual = desired_value - key @ weight
-    return t.outer(key / denom, residual)
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_minimum_norm_rank_one_update_exact(minimum_norm_rank_one_update)
-
-if MAIN:
-    tests.test_minimum_norm_update_rejects_zero_key(minimum_norm_rank_one_update)
-
-if MAIN:
-    tests.test_minimum_norm_matches_independent_constrained_oracle(minimum_norm_rank_one_update)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The write is exact, rank one, and agrees numerically with an independent full constrained solve.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Write the residual first. The left factor must have dot product one with `key`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-This proves one linear constraint. It says nothing about factual specificity.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def minimum_norm_rank_one_update(
-    weight: Tensor,
-    key: Tensor,
-    desired_value: Tensor,
-) -> Tensor:
-    """Return the minimum-Frobenius rank-one delta for ``key @ (W + delta)``."""
-    if weight.ndim != 2 or key.ndim != 1 or desired_value.ndim != 1:
-        raise ValueError("Expected weight [d_key, d_value] and one-dimensional key/value tensors.")
-    if weight.shape != (key.numel(), desired_value.numel()):
-        raise ValueError(
-            f"Expected weight shape {(key.numel(), desired_value.numel())}, got {tuple(weight.shape)}."
-        )
-    denom = key.square().sum()
-    if float(denom) <= t.finfo(key.dtype).eps:
-        raise ValueError("The edit key must have nonzero norm.")
-    residual = desired_value - key @ weight
-    return t.outer(key / denom, residual)
-```
-
-</details>
+<img src="media/rome_quiz_runs.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -467,8 +2691,7 @@ def minimum_norm_rank_one_update(
 # ! TAGS: []
 
 r'''
-Predict whether Woodbury and dense covariance solves agree when ridge is positive. What mathematical
-property makes the small solve valid, and what changes as ridge approaches zero?
+# ☆ Bonus
 '''
 
 # ! CELL TYPE: markdown
@@ -476,4140 +2699,59 @@ property makes the small solve valid, and what changes as ridge approaches zero?
 # ! TAGS: []
 
 r'''
-### Exercise 2 - covariance preconditioning
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 25 minutes on this exercise.
-> ```
-
-Use Woodbury to compute `C^-1 key` without forming a 2048 by 2048 inverse.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def covariance_preconditioned_key(key: Tensor, key_bank: Tensor, *, ridge: float = 1e-2) -> Tensor:
-#     """Compute C^-1 key for C = K.T K / n + ridge I."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def covariance_preconditioned_key(
-    key: Tensor,
-    key_bank: Tensor,
-    *,
-    ridge: float = 1e-2,
-) -> Tensor:
-    """Compute ``C^-1 key`` for ``C = K.T K / n + ridge I`` via Woodbury."""
-    if key.ndim != 1 or key_bank.ndim != 2 or key_bank.shape[1] != key.numel():
-        raise ValueError("Expected key [d_key] and key_bank [n_contexts, d_key].")
-    if key_bank.shape[0] < 1:
-        raise ValueError("key_bank must contain at least one independent context.")
-    if ridge <= 0:
-        raise ValueError("ridge must be positive so the empirical covariance is invertible.")
-    n = int(key_bank.shape[0])
-    a = key_bank / math.sqrt(n)
-    gram = a @ a.T
-    system = gram + ridge * t.eye(gram.shape[0], device=gram.device, dtype=gram.dtype)
-    correction = a.T @ t.linalg.solve(system, a @ key)
-    return (key - correction) / ridge
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_covariance_preconditioned_key_matches_dense_solve(covariance_preconditioned_key)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The float64 Woodbury result matches a dense solve to tight tolerance.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Set `A = K / sqrt(n)` and solve the smaller `ridge I + A A.T` system.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The covariance corpus defines the geometry of interference. It must not double as the locality test
-set.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def covariance_preconditioned_key(
-    key: Tensor,
-    key_bank: Tensor,
-    *,
-    ridge: float = 1e-2,
-) -> Tensor:
-    """Compute ``C^-1 key`` for ``C = K.T K / n + ridge I`` via Woodbury."""
-    if key.ndim != 1 or key_bank.ndim != 2 or key_bank.shape[1] != key.numel():
-        raise ValueError("Expected key [d_key] and key_bank [n_contexts, d_key].")
-    if key_bank.shape[0] < 1:
-        raise ValueError("key_bank must contain at least one independent context.")
-    if ridge <= 0:
-        raise ValueError("ridge must be positive so the empirical covariance is invertible.")
-    n = int(key_bank.shape[0])
-    a = key_bank / math.sqrt(n)
-    gram = a @ a.T
-    system = gram + ridge * t.eye(gram.shape[0], device=gram.device, dtype=gram.dtype)
-    correction = a.T @ t.linalg.solve(system, a @ key)
-    return (key - correction) / ridge
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Predict the sign of the output residual if the complete affine bias is omitted. Would an exact
-linear write still hit the actual biased module output?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 3 - the affine-aware course ROME-like update
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-
-Pythia's output projection is affine: `module(key) = key @ W + bias`. Implement the
-course ROME-like covariance-preconditioned equation using the complete module-output
-residual. This checks our declared algebra only; official ROME parity is not established.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def course_rome_like_rank_one_update(
-#     weight: Tensor,
-#     key: Tensor,
-#     desired_module_output: Tensor,
-#     key_bank: Tensor,
-#     *,
-#     output_bias: Tensor | None = None,
-#     ridge: float = 1e-2,
-# ) -> Tensor:
-#     """Return the affine-aware course ROME-like update."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def course_rome_like_rank_one_update(
-    weight: Tensor,
-    key: Tensor,
-    desired_module_output: Tensor,
-    key_bank: Tensor,
-    *,
-    output_bias: Tensor | None = None,
-    ridge: float = 1e-2,
-) -> Tensor:
-    """Return the course ROME-like affine write in row-vector convention.
-
-    This uses the rank-one algebra associated with ROME, but it is not an
-    official implementation parity claim. The course covariance corpus, key
-    contexts, and value objective deliberately differ from the released code.
-    """
-    if weight.ndim != 2 or key.ndim != 1 or desired_module_output.ndim != 1:
-        raise ValueError("Expected weight [d_key, d_value] and one-dimensional key/output tensors.")
-    if weight.shape != (key.numel(), desired_module_output.numel()):
-        raise ValueError("weight, key, and desired_module_output shapes do not agree.")
-    if output_bias is None:
-        output_bias = t.zeros_like(desired_module_output)
-    if output_bias.shape != desired_module_output.shape:
-        raise ValueError("output_bias must match desired_module_output.")
-
-    direction = covariance_preconditioned_key(key, key_bank, ridge=ridge)
-    denominator = t.dot(key, direction)
-    if float(denominator.abs()) <= t.finfo(key.dtype).eps:
-        raise ValueError("The covariance-preconditioned key is numerically orthogonal to the edit key.")
-    current_module_output = key @ weight + output_bias
-    residual = desired_module_output - current_module_output
-    return t.outer(direction / denominator, residual)
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_course_rome_like_update_matches_declared_equation(course_rome_like_rank_one_update)
-
-if MAIN:
-    tests.test_course_update_hits_actual_affine_module_output(course_rome_like_rank_one_update)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The declared course equation is satisfied and a nonzero-bias `nn.Linear` output is hit exactly.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Compute the current complete module output before forming the residual.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The test checks the actual affine operation, not a bias-free surrogate equation.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def course_rome_like_rank_one_update(
-    weight: Tensor,
-    key: Tensor,
-    desired_module_output: Tensor,
-    key_bank: Tensor,
-    *,
-    output_bias: Tensor | None = None,
-    ridge: float = 1e-2,
-) -> Tensor:
-    """Return the course ROME-like affine write in row-vector convention.
-
-    This uses the rank-one algebra associated with ROME, but it is not an
-    official implementation parity claim. The course covariance corpus, key
-    contexts, and value objective deliberately differ from the released code.
-    """
-    if weight.ndim != 2 or key.ndim != 1 or desired_module_output.ndim != 1:
-        raise ValueError("Expected weight [d_key, d_value] and one-dimensional key/output tensors.")
-    if weight.shape != (key.numel(), desired_module_output.numel()):
-        raise ValueError("weight, key, and desired_module_output shapes do not agree.")
-    if output_bias is None:
-        output_bias = t.zeros_like(desired_module_output)
-    if output_bias.shape != desired_module_output.shape:
-        raise ValueError("output_bias must match desired_module_output.")
-
-    direction = covariance_preconditioned_key(key, key_bank, ridge=ridge)
-    denominator = t.dot(key, direction)
-    if float(denominator.abs()) <= t.finfo(key.dtype).eps:
-        raise ValueError("The covariance-preconditioned key is numerically orthogonal to the edit key.")
-    current_module_output = key @ weight + output_bias
-    residual = desired_module_output - current_module_output
-    return t.outer(direction / denominator, residual)
-```
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    oracle_delta = reference.independent_constrained_solve_oracle(
-        toy_weight := t.tensor([[1.0, 0.0], [0.0, 1.0], [0.5, -0.5]], dtype=t.float64),
-        toy_key := t.tensor([1.0, 1.0, 0.0], dtype=t.float64),
-        toy_desired := t.tensor([-2.0, 3.0], dtype=t.float64),
-    )
-
-if MAIN:
-    learner_delta = minimum_norm_rank_one_update(toy_weight, toy_key, toy_desired)
-
-if MAIN:
-    print("independent oracle max error", float((oracle_delta - learner_delta).abs().max()))
-
-if MAIN:
-    toy = reference.exact_rank_one_toy_oracle()
-
-if MAIN:
-    tests.test_toy_oracle_changes_only_the_requested_association(reference.exact_rank_one_toy_oracle)
-
-if MAIN:
-    reference.plot_toy_oracle(str(assets_dir / "rome_rank_one_toy_oracle.png"))
-
-if MAIN:
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Affine-write control figure
-
-This figure shows the existing toy rank-one oracle. It checks the algebraic write
-in the exact constructed geometry; it does not establish real-model selectivity or a privileged
-factual layer.
-
-<img src="../../exercises/part6_rome_memit/media/rome_rank_one_toy_oracle.png" alt="Rank-one toy oracle" width="900">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 2. Token positions and complete target scoring
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Predict which tokens overlap a multi-token subject when token spans only partially cross either
-subject boundary. Explain why a fixed global token index is a poor control.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 4 - subject-token localization
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-Use character-offset overlap so multi-token subjects and varying paraphrase positions are handled
-explicitly.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def token_positions_from_offsets(
-#     offsets: Sequence[Sequence[int]], subject_start: int, subject_end: int
-# ) -> list[int]:
-#     raise NotImplementedError()
-
-# def locate_subject_tokens(tokenizer: Any, prompt: str, subject: str) -> list[int]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def token_positions_from_offsets(
-    offsets: Sequence[Sequence[int]],
-    subject_start: int,
-    subject_end: int,
-) -> list[int]:
-    """Return token indices whose nonempty character spans overlap the subject span."""
-    if not (0 <= subject_start < subject_end):
-        raise ValueError("Expected a nonempty subject character span.")
-    positions = [
-        index
-        for index, pair in enumerate(offsets)
-        if len(pair) == 2
-        and int(pair[1]) > int(pair[0])
-        and int(pair[1]) > subject_start
-        and int(pair[0]) < subject_end
-    ]
-    if not positions:
-        raise ValueError("No tokenizer offsets overlap the requested subject span.")
-    return positions
-
-def locate_subject_tokens(tokenizer: Any, prompt: str, subject: str) -> list[int]:
-    """Locate the first exact subject occurrence using tokenizer character offsets."""
-    start = prompt.find(subject)
-    if start < 0:
-        raise ValueError(f"Subject {subject!r} is not present in prompt {prompt!r}.")
-    encoded = tokenizer(prompt, add_special_tokens=False, return_offsets_mapping=True)
-    return token_positions_from_offsets(encoded["offset_mapping"], start, start + len(subject))
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_token_positions_from_offsets_handles_multitoken_subject(token_positions_from_offsets)
-
-if MAIN:
-    tests.test_token_positions_ignores_empty_special_token_offsets(token_positions_from_offsets)
-
-if MAIN:
-    print(locate_subject_tokens(tokenizer, "Visitors can find the Louvre in", SUBJECT))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The hand-built multi-token subject returns every overlapping token; the real tokenizer locates
-`Louvre` without a global index.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Two half-open intervals overlap when `token_end > subject_start` and `token_start < subject_end`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A wrong token can still create a broad output bias, so token lookup belongs in the causal method.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def token_positions_from_offsets(
-    offsets: Sequence[Sequence[int]],
-    subject_start: int,
-    subject_end: int,
-) -> list[int]:
-    """Return token indices whose nonempty character spans overlap the subject span."""
-    if not (0 <= subject_start < subject_end):
-        raise ValueError("Expected a nonempty subject character span.")
-    positions = [
-        index
-        for index, pair in enumerate(offsets)
-        if len(pair) == 2
-        and int(pair[1]) > int(pair[0])
-        and int(pair[1]) > subject_start
-        and int(pair[0]) < subject_end
-    ]
-    if not positions:
-        raise ValueError("No tokenizer offsets overlap the requested subject span.")
-    return positions
-
-def locate_subject_tokens(tokenizer: Any, prompt: str, subject: str) -> list[int]:
-    """Locate the first exact subject occurrence using tokenizer character offsets."""
-    start = prompt.find(subject)
-    if start < 0:
-        raise ValueError(f"Subject {subject!r} is not present in prompt {prompt!r}.")
-    encoded = tokenizer(prompt, add_special_tokens=False, return_offsets_mapping=True)
-    return token_positions_from_offsets(encoded["offset_mapping"], start, start + len(subject))
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Can a target win its first-token pairwise comparison while its full continuation remains unlikely or
-incorrect? Forecast the difference between first-token rank and complete-target greedy match.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 5 - single-token and multi-token target scoring
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 30 minutes on this exercise.
-> ```
-
-
-Implement `target_token_ids` and `continuation_score_table`. Teacher-force every target
-token, sum log probabilities for the full target likelihood, and separately return the
-first target token's rank and full-sequence greedy match. Never silently truncate
-`San Francisco` to `San`.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def target_token_ids(tokenizer: Any, target: str) -> list[int]:
-#     raise NotImplementedError()
-
-# def continuation_score_table(
-#     model: Any, tokenizer: Any, prompts: Sequence[str], targets: str | Sequence[str]
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def target_token_ids(tokenizer: Any, target: str) -> list[int]:
-    """Tokenize a single- or multi-token continuation without silently truncating it."""
-    normalized = normalize_target_text(target)
-    ids = tokenizer.encode(normalized, add_special_tokens=False)
-    if not ids:
-        raise ValueError(f"Target {target!r} produced no token ids.")
-    return [int(token_id) for token_id in ids]
-
-def continuation_score_table(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    targets: str | Sequence[str],
-) -> dict[str, Any]:
-    """Teacher-force complete targets and expose rank, likelihood, and token accuracy."""
-    if not prompts:
-        raise ValueError("prompts must not be empty.")
-    target_texts = _normalize_target_list(targets, len(prompts))
-    prompt_ids = [tokenizer.encode(prompt, add_special_tokens=False) for prompt in prompts]
-    target_ids = [target_token_ids(tokenizer, target) for target in target_texts]
-    joint_ids = []
-    for prompt, target, prefix_ids, continuation_ids in zip(
-        prompts, target_texts, prompt_ids, target_ids
-    ):
-        combined = tokenizer.encode(prompt + target, add_special_tokens=False)
-        expected = list(prefix_ids) + list(continuation_ids)
-        if combined != expected:
-            raise ValueError(
-                f"Prompt/target token boundary changed for {prompt!r} + {target!r}; "
-                "keep the target's leading space explicit."
-            )
-        if not prefix_ids:
-            raise ValueError("Each prompt must contain at least one token.")
-        joint_ids.append(combined)
-
-    device = next(model.parameters()).device
-    padded = tokenizer.pad({"input_ids": joint_ids}, padding=True, return_tensors="pt")
-    batch = {name: value.to(device) for name, value in padded.items()}
-    with t.inference_mode():
-        logits = model(**batch).logits
-        log_probs = logits.log_softmax(dim=-1)
-
-    first_probs = []
-    top_ids = []
-    first_target_probs = []
-    first_target_ranks = []
-    target_log_probs = []
-    target_mean_log_probs = []
-    token_top1_accuracies = []
-    full_target_greedy_matches = []
-    for row, (prefix, continuation) in enumerate(zip(prompt_ids, target_ids)):
-        positions = t.arange(
-            len(prefix) - 1,
-            len(prefix) + len(continuation) - 1,
-            device=device,
-        )
-        continuation_tensor = t.tensor(continuation, device=device)
-        token_log_probs = log_probs[row, positions, continuation_tensor]
-        prediction_ids = logits[row, positions].argmax(dim=-1)
-        first_distribution = logits[row, len(prefix) - 1].softmax(dim=-1)
-        first_id = continuation[0]
-        first_probs.append(first_distribution)
-        top_ids.append(first_distribution.argmax())
-        first_target_probs.append(first_distribution[first_id])
-        first_target_ranks.append(
-            (logits[row, len(prefix) - 1] > logits[row, len(prefix) - 1, first_id]).sum() + 1
-        )
-        target_log_probs.append(token_log_probs.sum())
-        target_mean_log_probs.append(token_log_probs.mean())
-        token_top1_accuracies.append((prediction_ids == continuation_tensor).float().mean())
-        full_target_greedy_matches.append((prediction_ids == continuation_tensor).all())
-
-    target_log_prob_tensor = t.stack(target_log_probs)
-    return {
-        "prompts": list(prompts),
-        "targets": target_texts,
-        "target_token_ids": target_ids,
-        "target_token_counts": t.tensor([len(ids) for ids in target_ids]),
-        "first_probs": t.stack(first_probs).detach().cpu(),
-        "top_ids": t.stack(top_ids).detach().cpu(),
-        "first_target_probs": t.stack(first_target_probs).detach().cpu(),
-        "first_target_ranks": t.stack(first_target_ranks).detach().cpu(),
-        "target_log_probs": target_log_prob_tensor.detach().cpu(),
-        "target_likelihoods": target_log_prob_tensor.exp().detach().cpu(),
-        "target_mean_log_probs": t.stack(target_mean_log_probs).detach().cpu(),
-        "token_top1_accuracies": t.stack(token_top1_accuracies).detach().cpu(),
-        "full_target_greedy_matches": t.stack(full_target_greedy_matches).detach().cpu(),
-    }
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_continuation_scoring_uses_all_target_tokens(
-        continuation_score_table, model, tokenizer
-    )
-
-if MAIN:
-    target_demo = continuation_score_table(
-        model,
-        tokenizer,
-        ["The Colosseum is in", "The Golden Gate Bridge is in"],
-        [" Rome", " San Francisco"],
-    )
-
-if MAIN:
-    display(pd.DataFrame({
-        "target": target_demo["targets"],
-        "token_count": target_demo["target_token_counts"],
-        "full_target_likelihood": target_demo["target_likelihoods"],
-        "first_token_rank": target_demo["first_target_ranks"],
-        "full_greedy_match": target_demo["full_target_greedy_matches"],
-    }))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-A direct real-model calculation proves all target tokens are scored. The table shows that
-first-token rank and full-sequence probability answer different questions.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Logits at `prompt_len - 1 + j` predict target token `j`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-For this lab Rome is one token, but the evaluator is not built around that accident.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def target_token_ids(tokenizer: Any, target: str) -> list[int]:
-    """Tokenize a single- or multi-token continuation without silently truncating it."""
-    normalized = normalize_target_text(target)
-    ids = tokenizer.encode(normalized, add_special_tokens=False)
-    if not ids:
-        raise ValueError(f"Target {target!r} produced no token ids.")
-    return [int(token_id) for token_id in ids]
-
-def continuation_score_table(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    targets: str | Sequence[str],
-) -> dict[str, Any]:
-    """Teacher-force complete targets and expose rank, likelihood, and token accuracy."""
-    if not prompts:
-        raise ValueError("prompts must not be empty.")
-    target_texts = _normalize_target_list(targets, len(prompts))
-    prompt_ids = [tokenizer.encode(prompt, add_special_tokens=False) for prompt in prompts]
-    target_ids = [target_token_ids(tokenizer, target) for target in target_texts]
-    joint_ids = []
-    for prompt, target, prefix_ids, continuation_ids in zip(
-        prompts, target_texts, prompt_ids, target_ids
-    ):
-        combined = tokenizer.encode(prompt + target, add_special_tokens=False)
-        expected = list(prefix_ids) + list(continuation_ids)
-        if combined != expected:
-            raise ValueError(
-                f"Prompt/target token boundary changed for {prompt!r} + {target!r}; "
-                "keep the target's leading space explicit."
-            )
-        if not prefix_ids:
-            raise ValueError("Each prompt must contain at least one token.")
-        joint_ids.append(combined)
-
-    device = next(model.parameters()).device
-    padded = tokenizer.pad({"input_ids": joint_ids}, padding=True, return_tensors="pt")
-    batch = {name: value.to(device) for name, value in padded.items()}
-    with t.inference_mode():
-        logits = model(**batch).logits
-        log_probs = logits.log_softmax(dim=-1)
-
-    first_probs = []
-    top_ids = []
-    first_target_probs = []
-    first_target_ranks = []
-    target_log_probs = []
-    target_mean_log_probs = []
-    token_top1_accuracies = []
-    full_target_greedy_matches = []
-    for row, (prefix, continuation) in enumerate(zip(prompt_ids, target_ids)):
-        positions = t.arange(
-            len(prefix) - 1,
-            len(prefix) + len(continuation) - 1,
-            device=device,
-        )
-        continuation_tensor = t.tensor(continuation, device=device)
-        token_log_probs = log_probs[row, positions, continuation_tensor]
-        prediction_ids = logits[row, positions].argmax(dim=-1)
-        first_distribution = logits[row, len(prefix) - 1].softmax(dim=-1)
-        first_id = continuation[0]
-        first_probs.append(first_distribution)
-        top_ids.append(first_distribution.argmax())
-        first_target_probs.append(first_distribution[first_id])
-        first_target_ranks.append(
-            (logits[row, len(prefix) - 1] > logits[row, len(prefix) - 1, first_id]).sum() + 1
-        )
-        target_log_probs.append(token_log_probs.sum())
-        target_mean_log_probs.append(token_log_probs.mean())
-        token_top1_accuracies.append((prediction_ids == continuation_tensor).float().mean())
-        full_target_greedy_matches.append((prediction_ids == continuation_tensor).all())
-
-    target_log_prob_tensor = t.stack(target_log_probs)
-    return {
-        "prompts": list(prompts),
-        "targets": target_texts,
-        "target_token_ids": target_ids,
-        "target_token_counts": t.tensor([len(ids) for ids in target_ids]),
-        "first_probs": t.stack(first_probs).detach().cpu(),
-        "top_ids": t.stack(top_ids).detach().cpu(),
-        "first_target_probs": t.stack(first_target_probs).detach().cpu(),
-        "first_target_ranks": t.stack(first_target_ranks).detach().cpu(),
-        "target_log_probs": target_log_prob_tensor.detach().cpu(),
-        "target_likelihoods": target_log_prob_tensor.exp().detach().cpu(),
-        "target_mean_log_probs": t.stack(target_mean_log_probs).detach().cpu(),
-        "token_top1_accuracies": t.stack(token_top1_accuracies).detach().cpu(),
-        "full_target_greedy_matches": t.stack(full_target_greedy_matches).detach().cpu(),
-    }
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 3. Activation patching under independent corruptions
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-What shape should every captured MLP output have? Predict how a leaked hook after an exception would
-contaminate a later trace, and name the cleanup control.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 6 - capture complete MLP outputs
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-Register one hook per MLP, clone each complete output, and remove every hook even if the forward
-pass fails.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def capture_mlp_outputs(model: Any, tokenizer: Any, prompt: str) -> list[Tensor]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def capture_mlp_outputs(model: Any, tokenizer: Any, prompt: str) -> list[Tensor]:
-    """Capture every complete Pythia MLP output for one prompt."""
-    captured: list[Tensor] = []
-    handles = []
-
-    def save_output(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> None:
-        captured.append(output.detach().clone())
-
-    for layer in model.gpt_neox.layers:
-        handles.append(layer.mlp.register_forward_hook(save_output))
-    try:
-        with t.inference_mode():
-            _ = model(**_batch_inputs(tokenizer, [prompt], next(model.parameters()).device))
-    finally:
-        for handle in handles:
-            handle.remove()
-    return captured
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_capture_mlp_outputs_matches_direct_modules(capture_mlp_outputs, model, tokenizer)
-
-if MAIN:
-    captured = capture_mlp_outputs(model, tokenizer, OPTIMIZATION_PROMPTS[0])
-
-if MAIN:
-    assert len(captured) == model.config.num_hidden_layers
-
-if MAIN:
-    print([tuple(output.shape) for output in captured])
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-One `[batch, position, hidden]` tensor is captured for each layer.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Use a `finally` block to remove hooks.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The traced state is the complete MLP contribution, which is also the value optimized later.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def capture_mlp_outputs(model: Any, tokenizer: Any, prompt: str) -> list[Tensor]:
-    """Capture every complete Pythia MLP output for one prompt."""
-    captured: list[Tensor] = []
-    handles = []
-
-    def save_output(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> None:
-        captured.append(output.detach().clone())
-
-    for layer in model.gpt_neox.layers:
-        handles.append(layer.mlp.register_forward_hook(save_output))
-    try:
-        with t.inference_mode():
-            _ = model(**_batch_inputs(tokenizer, [prompt], next(model.parameters()).device))
-    finally:
-        for handle in handles:
-            handle.remove()
-    return captured
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Will a winning activation-patching layer remain identical across independent directions? Commit a
-mechanism and a possible falsifying layer-by-position pattern before inspecting the nine-condition
-maps.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 7 - layer-by-position activation patching over nine independent corruptions
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴🔴
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 45 minutes on this exercise.
-> ```
-
-
-Implement one clean/corrupt patching grid, then aggregate three embedding-noise scales
-with three fresh Gaussian directions per scale. Reusing one direction at several scales
-is not independent evidence. This is activation patching, not protocol-parity causal tracing.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def activation_patching_mlp_grid(
-#     model: Any,
-#     tokenizer: Any,
-#     prompt: str,
-#     subject: str,
-#     target: str,
-#     *,
-#     samples: int = 4,
-#     noise_scale: float = 3.0,
-#     seed: int = 0,
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-
-# def independent_noise_conditions(
-#     noise_scales: Sequence[float],
-#     *,
-#     directions_per_scale: int = 3,
-#     seed: int = 0,
-# ) -> list[tuple[float, int]]:
-#     raise NotImplementedError()
-
-# def activation_patching_sweep(
-#     model: Any,
-#     tokenizer: Any,
-#     prompt: str,
-#     subject: str,
-#     target: str,
-#     *,
-#     noise_scales: Sequence[float] = (1.5, 3.0, 4.5),
-#     directions_per_scale: int = 3,
-#     seed: int = 0,
-#     samples: int = 4,
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def activation_patching_mlp_grid(
-    model: Any,
-    tokenizer: Any,
-    prompt: str,
-    subject: str,
-    target: str,
-    *,
-    samples: int = 4,
-    noise_scale: float = 3.0,
-    seed: int = 0,
-) -> dict[str, Any]:
-    """Corrupt subject embeddings, then patch one clean MLP output at a time."""
-    if samples < 1:
-        raise ValueError("samples must be positive.")
-    if noise_scale <= 0:
-        raise ValueError("noise_scale must be positive.")
-    device = next(model.parameters()).device
-    encoded = _batch_inputs(tokenizer, [prompt], device)
-    seq_len = int(encoded["attention_mask"].sum().item())
-    subject_positions = locate_subject_tokens(tokenizer, prompt, subject)
-    target_id = _single_token_id(tokenizer, target)
-    clean_mlp = capture_mlp_outputs(model, tokenizer, prompt)
-    repeated = {name: value.repeat(samples, 1) for name, value in encoded.items()}
-    embedding_std = float(model.gpt_neox.embed_in.weight.detach().float().std().item())
-    generator = t.Generator(device=device).manual_seed(seed)
-    noise = t.randn(
-        samples,
-        len(subject_positions),
-        model.config.hidden_size,
-        generator=generator,
-        device=device,
-    ) * (noise_scale * embedding_std)
-
-    def corrupt_embeddings(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> Tensor:
-        corrupted = output.clone()
-        corrupted[:, subject_positions, :] += noise.to(output.dtype)
-        return corrupted
-
-    with t.inference_mode():
-        clean_prob = float(model(**encoded).logits[0, -1].softmax(-1)[target_id].item())
-        embed_handle = model.gpt_neox.embed_in.register_forward_hook(corrupt_embeddings)
-        try:
-            corrupt_prob = float(
-                model(**repeated).logits[:, -1].softmax(-1)[:, target_id].mean().item()
-            )
-        finally:
-            embed_handle.remove()
-
-    recovery = t.empty(len(model.gpt_neox.layers), seq_len, device=device)
-    raw_effect = t.empty_like(recovery)
-    denominator = clean_prob - corrupt_prob
-    for layer_index, layer_module in enumerate(model.gpt_neox.layers):
-        for token_index in range(seq_len):
-
-            def restore_output(
-                _module: Any,
-                _inputs: tuple[Tensor, ...],
-                output: Tensor,
-                *,
-                layer_index: int = layer_index,
-                token_index: int = token_index,
-            ) -> Tensor:
-                patched = output.clone()
-                patched[:, token_index, :] = clean_mlp[layer_index][0, token_index, :]
-                return patched
-
-            embed_handle = model.gpt_neox.embed_in.register_forward_hook(corrupt_embeddings)
-            mlp_handle = layer_module.mlp.register_forward_hook(restore_output)
-            try:
-                with t.inference_mode():
-                    patched_prob = float(
-                        model(**repeated).logits[:, -1].softmax(-1)[:, target_id].mean().item()
-                    )
-            finally:
-                mlp_handle.remove()
-                embed_handle.remove()
-            raw_effect[layer_index, token_index] = patched_prob - corrupt_prob
-            recovery[layer_index, token_index] = (
-                (patched_prob - corrupt_prob) / denominator if abs(denominator) > 1e-12 else 0.0
-            )
-
-    subject_scores = recovery[:, subject_positions[-1]]
-    best_layer = int(subject_scores.argmax().item())
-    tokens = [
-        tokenizer.decode([token_id]).replace(" ", "_")
-        for token_id in encoded["input_ids"][0, :seq_len].tolist()
-    ]
-    return {
-        "prompt": prompt,
-        "tokens": tokens,
-        "subject_positions": subject_positions,
-        "clean_probability": clean_prob,
-        "corrupt_probability": corrupt_prob,
-        "recovery": recovery.detach().cpu(),
-        "raw_effect": raw_effect.detach().cpu(),
-        "best_subject_layer": best_layer,
-        "best_subject_recovery": float(subject_scores[best_layer].item()),
-        "noise_scale": float(noise_scale),
-        "seed": int(seed),
-        "samples": int(samples),
-    }
-
-def independent_noise_conditions(
-    noise_scales: Sequence[float],
-    *,
-    directions_per_scale: int = 3,
-    seed: int = 0,
-) -> list[tuple[float, int]]:
-    """Assign one unique Gaussian direction seed to every scale condition."""
-    if len(noise_scales) < 3 or directions_per_scale < 3:
-        raise ValueError("Use at least three scales and three directions per scale.")
-    if any(float(scale) <= 0 for scale in noise_scales):
-        raise ValueError("Every noise scale must be positive.")
-    return [
-        (float(scale), int(seed + scale_index * directions_per_scale + direction_index))
-        for scale_index, scale in enumerate(noise_scales)
-        for direction_index in range(directions_per_scale)
-    ]
-
-def activation_patching_sweep(
-    model: Any,
-    tokenizer: Any,
-    prompt: str,
-    subject: str,
-    target: str,
-    *,
-    noise_scales: Sequence[float] = (1.5, 3.0, 4.5),
-    directions_per_scale: int = 3,
-    seed: int = 0,
-    samples: int = 4,
-) -> dict[str, Any]:
-    """Run layer-by-position activation patching over independent corruptions."""
-    conditions = independent_noise_conditions(
-        noise_scales,
-        directions_per_scale=directions_per_scale,
-        seed=seed,
-    )
-    traces = [
-        activation_patching_mlp_grid(
-            model,
-            tokenizer,
-            prompt,
-            subject,
-            target,
-            samples=samples,
-            noise_scale=float(noise_scale),
-            seed=int(direction_seed),
-        )
-        for noise_scale, direction_seed in conditions
-    ]
-    recovery = t.stack([trace["recovery"] for trace in traces])
-    subject_position = traces[0]["subject_positions"][-1]
-    subject_recovery = recovery[:, :, subject_position]
-    condition_best_layers = subject_recovery.argmax(dim=1)
-    mean_recovery = recovery.mean(dim=0)
-    selected_layer = int(mean_recovery[:, subject_position].argmax().item())
-    selected_fraction = float((condition_best_layers == selected_layer).float().mean().item())
-    return {
-        "prompt": prompt,
-        "tokens": traces[0]["tokens"],
-        "subject_positions": traces[0]["subject_positions"],
-        "condition_labels": [
-            f"scale={trace['noise_scale']:g}, direction_seed={trace['seed']}" for trace in traces
-        ],
-        "noise_scales": [float(value) for value in noise_scales],
-        "direction_seeds": [int(trace["seed"]) for trace in traces],
-        "directions_per_scale": int(directions_per_scale),
-        "condition_count": len(traces),
-        "mean_recovery": mean_recovery,
-        "std_recovery": recovery.std(dim=0, unbiased=False),
-        "subject_recovery_by_condition": subject_recovery,
-        "condition_best_layers": condition_best_layers,
-        "selected_layer": selected_layer,
-        "selected_layer_win_fraction": selected_fraction,
-        "layer_zero_mean_recovery": float(mean_recovery[0, subject_position].item()),
-        "layer_zero_std_recovery": float(recovery[:, 0, subject_position].std(unbiased=False).item()),
-        "clean_probabilities": [trace["clean_probability"] for trace in traces],
-        "corrupt_probabilities": [trace["corrupt_probability"] for trace in traces],
-        "traces": traces,
-    }
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_activation_patching_sweep_rejects_less_than_nine_conditions(independent_noise_conditions)
-
-if MAIN:
-    tests.test_activation_patching_conditions_use_nine_independent_directions(independent_noise_conditions)
-
-if MAIN:
-    trace_demo = activation_patching_sweep(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS[0],
-        SUBJECT,
-        OLD_OBJECT,
-        noise_scales=(1.5, 3.0, 4.5),
-        directions_per_scale=3,
-        seed=0,
-        samples=2,
-    )
-
-if MAIN:
-    display(pd.DataFrame({
-        "condition": trace_demo["condition_labels"],
-        "direction_seed": trace_demo["direction_seeds"],
-        "best_layer": trace_demo["condition_best_layers"].tolist(),
-    }))
-
-if MAIN:
-    assert len(set(trace_demo["direction_seeds"])) == 9
-
-if MAIN:
-    print({
-        "selected_layer": trace_demo["selected_layer"],
-        "selected_layer_win_fraction": trace_demo["selected_layer_win_fraction"],
-        "layer_0_mean": trace_demo["layer_zero_mean_recovery"],
-        "layer_0_std": trace_demo["layer_zero_std_recovery"],
-    })
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-Nine independent directions produce mean and standard-deviation layer-by-position maps plus a
-condition-level winning-layer table.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Reuse the exact same sampled noise for the corrupt baseline and every patched run within one
-condition.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Layer 0 can win the aggregate while moving substantially across seeds and noise scales. That
-instability is evidence against treating one argmax as a unique storage location.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def activation_patching_mlp_grid(
-    model: Any,
-    tokenizer: Any,
-    prompt: str,
-    subject: str,
-    target: str,
-    *,
-    samples: int = 4,
-    noise_scale: float = 3.0,
-    seed: int = 0,
-) -> dict[str, Any]:
-    """Corrupt subject embeddings, then patch one clean MLP output at a time."""
-    if samples < 1:
-        raise ValueError("samples must be positive.")
-    if noise_scale <= 0:
-        raise ValueError("noise_scale must be positive.")
-    device = next(model.parameters()).device
-    encoded = _batch_inputs(tokenizer, [prompt], device)
-    seq_len = int(encoded["attention_mask"].sum().item())
-    subject_positions = locate_subject_tokens(tokenizer, prompt, subject)
-    target_id = _single_token_id(tokenizer, target)
-    clean_mlp = capture_mlp_outputs(model, tokenizer, prompt)
-    repeated = {name: value.repeat(samples, 1) for name, value in encoded.items()}
-    embedding_std = float(model.gpt_neox.embed_in.weight.detach().float().std().item())
-    generator = t.Generator(device=device).manual_seed(seed)
-    noise = t.randn(
-        samples,
-        len(subject_positions),
-        model.config.hidden_size,
-        generator=generator,
-        device=device,
-    ) * (noise_scale * embedding_std)
-
-    def corrupt_embeddings(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> Tensor:
-        corrupted = output.clone()
-        corrupted[:, subject_positions, :] += noise.to(output.dtype)
-        return corrupted
-
-    with t.inference_mode():
-        clean_prob = float(model(**encoded).logits[0, -1].softmax(-1)[target_id].item())
-        embed_handle = model.gpt_neox.embed_in.register_forward_hook(corrupt_embeddings)
-        try:
-            corrupt_prob = float(
-                model(**repeated).logits[:, -1].softmax(-1)[:, target_id].mean().item()
-            )
-        finally:
-            embed_handle.remove()
-
-    recovery = t.empty(len(model.gpt_neox.layers), seq_len, device=device)
-    raw_effect = t.empty_like(recovery)
-    denominator = clean_prob - corrupt_prob
-    for layer_index, layer_module in enumerate(model.gpt_neox.layers):
-        for token_index in range(seq_len):
-
-            def restore_output(
-                _module: Any,
-                _inputs: tuple[Tensor, ...],
-                output: Tensor,
-                *,
-                layer_index: int = layer_index,
-                token_index: int = token_index,
-            ) -> Tensor:
-                patched = output.clone()
-                patched[:, token_index, :] = clean_mlp[layer_index][0, token_index, :]
-                return patched
-
-            embed_handle = model.gpt_neox.embed_in.register_forward_hook(corrupt_embeddings)
-            mlp_handle = layer_module.mlp.register_forward_hook(restore_output)
-            try:
-                with t.inference_mode():
-                    patched_prob = float(
-                        model(**repeated).logits[:, -1].softmax(-1)[:, target_id].mean().item()
-                    )
-            finally:
-                mlp_handle.remove()
-                embed_handle.remove()
-            raw_effect[layer_index, token_index] = patched_prob - corrupt_prob
-            recovery[layer_index, token_index] = (
-                (patched_prob - corrupt_prob) / denominator if abs(denominator) > 1e-12 else 0.0
-            )
-
-    subject_scores = recovery[:, subject_positions[-1]]
-    best_layer = int(subject_scores.argmax().item())
-    tokens = [
-        tokenizer.decode([token_id]).replace(" ", "_")
-        for token_id in encoded["input_ids"][0, :seq_len].tolist()
-    ]
-    return {
-        "prompt": prompt,
-        "tokens": tokens,
-        "subject_positions": subject_positions,
-        "clean_probability": clean_prob,
-        "corrupt_probability": corrupt_prob,
-        "recovery": recovery.detach().cpu(),
-        "raw_effect": raw_effect.detach().cpu(),
-        "best_subject_layer": best_layer,
-        "best_subject_recovery": float(subject_scores[best_layer].item()),
-        "noise_scale": float(noise_scale),
-        "seed": int(seed),
-        "samples": int(samples),
-    }
-
-def independent_noise_conditions(
-    noise_scales: Sequence[float],
-    *,
-    directions_per_scale: int = 3,
-    seed: int = 0,
-) -> list[tuple[float, int]]:
-    """Assign one unique Gaussian direction seed to every scale condition."""
-    if len(noise_scales) < 3 or directions_per_scale < 3:
-        raise ValueError("Use at least three scales and three directions per scale.")
-    if any(float(scale) <= 0 for scale in noise_scales):
-        raise ValueError("Every noise scale must be positive.")
-    return [
-        (float(scale), int(seed + scale_index * directions_per_scale + direction_index))
-        for scale_index, scale in enumerate(noise_scales)
-        for direction_index in range(directions_per_scale)
-    ]
-
-def activation_patching_sweep(
-    model: Any,
-    tokenizer: Any,
-    prompt: str,
-    subject: str,
-    target: str,
-    *,
-    noise_scales: Sequence[float] = (1.5, 3.0, 4.5),
-    directions_per_scale: int = 3,
-    seed: int = 0,
-    samples: int = 4,
-) -> dict[str, Any]:
-    """Run layer-by-position activation patching over independent corruptions."""
-    conditions = independent_noise_conditions(
-        noise_scales,
-        directions_per_scale=directions_per_scale,
-        seed=seed,
-    )
-    traces = [
-        activation_patching_mlp_grid(
-            model,
-            tokenizer,
-            prompt,
-            subject,
-            target,
-            samples=samples,
-            noise_scale=float(noise_scale),
-            seed=int(direction_seed),
-        )
-        for noise_scale, direction_seed in conditions
-    ]
-    recovery = t.stack([trace["recovery"] for trace in traces])
-    subject_position = traces[0]["subject_positions"][-1]
-    subject_recovery = recovery[:, :, subject_position]
-    condition_best_layers = subject_recovery.argmax(dim=1)
-    mean_recovery = recovery.mean(dim=0)
-    selected_layer = int(mean_recovery[:, subject_position].argmax().item())
-    selected_fraction = float((condition_best_layers == selected_layer).float().mean().item())
-    return {
-        "prompt": prompt,
-        "tokens": traces[0]["tokens"],
-        "subject_positions": traces[0]["subject_positions"],
-        "condition_labels": [
-            f"scale={trace['noise_scale']:g}, direction_seed={trace['seed']}" for trace in traces
-        ],
-        "noise_scales": [float(value) for value in noise_scales],
-        "direction_seeds": [int(trace["seed"]) for trace in traces],
-        "directions_per_scale": int(directions_per_scale),
-        "condition_count": len(traces),
-        "mean_recovery": mean_recovery,
-        "std_recovery": recovery.std(dim=0, unbiased=False),
-        "subject_recovery_by_condition": subject_recovery,
-        "condition_best_layers": condition_best_layers,
-        "selected_layer": selected_layer,
-        "selected_layer_win_fraction": selected_fraction,
-        "layer_zero_mean_recovery": float(mean_recovery[0, subject_position].item()),
-        "layer_zero_std_recovery": float(recovery[:, 0, subject_position].std(unbiased=False).item()),
-        "clean_probabilities": [trace["clean_probability"] for trace in traces],
-        "corrupt_probabilities": [trace["corrupt_probability"] for trace in traces],
-        "traces": traces,
-    }
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 4. Keys, values, and the applied weight edit
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Predict the difference between a post-activation key and a complete affine output. How would
-capturing only an output projection term bias the later write residual?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 8 - extract post-activation keys and complete values
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Hook `dense_h_to_4h`, apply the model activation, and separately capture the complete MLP output.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def extract_mlp_keys_and_values(
-#     model: Any,
-#     tokenizer: Any,
-#     prompts: Sequence[str],
-#     subjects: Sequence[str],
-#     layer: int,
-#     *,
-#     positions: Sequence[int] | None = None,
-# ) -> tuple[Tensor, Tensor]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def extract_mlp_keys_and_values(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    subjects: Sequence[str],
-    layer: int,
-    *,
-    positions: Sequence[int] | None = None,
-) -> tuple[Tensor, Tensor]:
-    """Extract post-activation MLP keys and complete MLP outputs at chosen positions."""
-    if len(prompts) != len(subjects):
-        raise ValueError("prompts and subjects must have equal length.")
-    device = next(model.parameters()).device
-    batch = _batch_inputs(tokenizer, prompts, device)
-    if positions is None:
-        positions = [locate_subject_tokens(tokenizer, p, s)[-1] for p, s in zip(prompts, subjects)]
-    if len(positions) != len(prompts):
-        raise ValueError("positions must provide one token index per prompt.")
-
-    hidden_to_4h: list[Tensor] = []
-    mlp_outputs: list[Tensor] = []
-    block = model.gpt_neox.layers[layer]
-    h1 = block.mlp.dense_h_to_4h.register_forward_hook(
-        lambda _module, _inputs, output: hidden_to_4h.append(output.detach().clone())
-    )
-    h2 = block.mlp.register_forward_hook(
-        lambda _module, _inputs, output: mlp_outputs.append(output.detach().clone())
-    )
-    try:
-        with t.inference_mode():
-            _ = model(**batch)
-    finally:
-        h2.remove()
-        h1.remove()
-    rows = t.arange(len(prompts), device=device)
-    pos = t.tensor(list(positions), device=device)
-    keys = block.mlp.act(hidden_to_4h[0])[rows, pos]
-    values = mlp_outputs[0][rows, pos]
-    return keys, values
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    selected_layer = trace_demo["selected_layer"]
-
-if MAIN:
-    keys, values = extract_mlp_keys_and_values(
-        model, tokenizer, OPTIMIZATION_PROMPTS, [SUBJECT] * len(OPTIMIZATION_PROMPTS), selected_layer
-    )
-
-if MAIN:
-    assert keys.shape == (len(OPTIMIZATION_PROMPTS), model.config.intermediate_size)
-
-if MAIN:
-    assert values.shape == (len(OPTIMIZATION_PROMPTS), model.config.hidden_size)
-
-if MAIN:
-    assert t.isfinite(keys).all() and t.isfinite(values).all()
-
-if MAIN:
-    print("keys", tuple(keys.shape), "complete MLP outputs", tuple(values.shape))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-Pythia-70M returns 2048-dimensional keys and 512-dimensional complete MLP outputs.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-The key is after GELU; the value is the whole MLP module output, including the projection bias.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Confusing residual states, pre-activation states, or a bias-free projection output changes the
-method.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def extract_mlp_keys_and_values(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    subjects: Sequence[str],
-    layer: int,
-    *,
-    positions: Sequence[int] | None = None,
-) -> tuple[Tensor, Tensor]:
-    """Extract post-activation MLP keys and complete MLP outputs at chosen positions."""
-    if len(prompts) != len(subjects):
-        raise ValueError("prompts and subjects must have equal length.")
-    device = next(model.parameters()).device
-    batch = _batch_inputs(tokenizer, prompts, device)
-    if positions is None:
-        positions = [locate_subject_tokens(tokenizer, p, s)[-1] for p, s in zip(prompts, subjects)]
-    if len(positions) != len(prompts):
-        raise ValueError("positions must provide one token index per prompt.")
-
-    hidden_to_4h: list[Tensor] = []
-    mlp_outputs: list[Tensor] = []
-    block = model.gpt_neox.layers[layer]
-    h1 = block.mlp.dense_h_to_4h.register_forward_hook(
-        lambda _module, _inputs, output: hidden_to_4h.append(output.detach().clone())
-    )
-    h2 = block.mlp.register_forward_hook(
-        lambda _module, _inputs, output: mlp_outputs.append(output.detach().clone())
-    )
-    try:
-        with t.inference_mode():
-            _ = model(**batch)
-    finally:
-        h2.remove()
-        h1.remove()
-    rows = t.arange(len(prompts), device=device)
-    pos = t.tensor(list(positions), device=device)
-    keys = block.mlp.act(hidden_to_4h[0])[rows, pos]
-    values = mlp_outputs[0][rows, pos]
-    return keys, values
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Predict the relationship between target NLL and preservation KL as the value delta is optimized. Can
-improving target NLL alone establish selective factual editing?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 9 - optimize a complete target sequence
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴🔴
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 40 minutes on this exercise.
-> ```
-
-Append every target prefix token, score every target token, and optimize one MLP-output delta while
-measuring KL on two other Louvre contexts.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def optimize_value_delta(
-#     model: Any,
-#     tokenizer: Any,
-#     prompts: Sequence[str],
-#     subject: str,
-#     targets: str | Sequence[str],
-#     layer: int,
-#     *,
-#     positions: Sequence[int] | None = None,
-#     preservation_prompts: Sequence[str] = ("The Louvre is a", "The Louvre museum has"),
-#     steps: int = 24,
-#     learning_rate: float = 0.25,
-#     kl_weight: float = 0.15,
-#     norm_weight: float = 0.02,
-# ) -> tuple[Tensor, list[dict[str, float]]]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def optimize_value_delta(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    subject: str,
-    targets: str | Sequence[str],
-    layer: int,
-    *,
-    positions: Sequence[int] | None = None,
-    preservation_prompts: Sequence[str] = ("The Louvre is a", "The Louvre museum has"),
-    steps: int = 24,
-    learning_rate: float = 0.25,
-    kl_weight: float = 0.15,
-    norm_weight: float = 0.02,
-) -> tuple[Tensor, list[dict[str, float]]]:
-    """Optimize a complete MLP output addition for single- or multi-token targets."""
-    if steps < 1:
-        raise ValueError("steps must be positive.")
-    device = next(model.parameters()).device
-    target_texts = _normalize_target_list(targets, len(prompts))
-    target_ids = [target_token_ids(tokenizer, target) for target in target_texts]
-    if positions is None:
-        positions = [locate_subject_tokens(tokenizer, prompt, subject)[-1] for prompt in prompts]
-    if len(positions) != len(prompts):
-        raise ValueError("positions must provide one index per rewrite prompt.")
-    preserve_positions = [
-        locate_subject_tokens(tokenizer, prompt, subject)[-1] for prompt in preservation_prompts
-    ]
-
-    prompt_ids = [tokenizer.encode(prompt, add_special_tokens=False) for prompt in prompts]
-    for prompt, target, prefix, continuation in zip(prompts, target_texts, prompt_ids, target_ids):
-        if not prefix or tokenizer.encode(prompt + target, add_special_tokens=False) != prefix + continuation:
-            raise ValueError("Prompt/target token boundary changed; use a nonempty prompt and explicit leading space.")
-    # Construct teacher-forced prefixes by token ID; decoding and re-tokenizing can
-    # change a boundary and silently train the wrong continuation positions.
-    input_ids = [prefix + continuation[:-1] for prefix, continuation in zip(prompt_ids, target_ids)]
-    input_ids += [tokenizer.encode(prompt, add_special_tokens=False) for prompt in preservation_prompts]
-    all_positions = list(positions) + preserve_positions
-    padded = tokenizer.pad({"input_ids": input_ids}, padding=True, return_tensors="pt")
-    batch = {name: value.to(device) for name, value in padded.items()}
-    preserve_rows = t.arange(len(prompts), len(input_ids), device=device)
-    preserve_lengths = batch["attention_mask"][preserve_rows].sum(dim=1) - 1
-    with t.inference_mode():
-        base_logits = model(**batch).logits
-        base_preserve_logits = base_logits[preserve_rows, preserve_lengths].detach()
-
-    _, base_values = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        list(prompts) + list(preservation_prompts),
-        [subject] * len(input_ids),
-        layer,
-        positions=all_positions,
-    )
-    reference_norm = base_values[: len(prompts)].norm(dim=-1).mean().clamp_min(1e-6)
-    delta = t.zeros(model.config.hidden_size, device=device, requires_grad=True)
-    optimizer = t.optim.Adam([delta], lr=learning_rate)
-    block = model.gpt_neox.layers[layer]
-    edit_rows = t.arange(len(input_ids), device=device)
-    edit_positions = t.tensor(all_positions, device=device)
-    prompt_lengths = [len(prefix) for prefix in prompt_ids]
-
-    history: list[dict[str, float]] = []
-    for step in range(steps + 1):
-        optimizer.zero_grad(set_to_none=True)
-
-        def add_delta(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> Tensor:
-            edited = output.clone()
-            edited[edit_rows, edit_positions] = edited[edit_rows, edit_positions] + delta
-            return edited
-
-        handle = block.mlp.register_forward_hook(add_delta)
-        try:
-            logits = model(**batch).logits
-        finally:
-            handle.remove()
-        log_probs = logits.log_softmax(dim=-1)
-        sequence_nlls = []
-        token_mean_nlls = []
-        for row, (prompt_length, ids) in enumerate(zip(prompt_lengths, target_ids)):
-            score_positions = t.arange(
-                prompt_length - 1,
-                prompt_length + len(ids) - 1,
-                device=device,
-            )
-            ids_tensor = t.tensor(ids, device=device)
-            token_losses = -log_probs[row, score_positions, ids_tensor]
-            sequence_nlls.append(token_losses.sum())
-            token_mean_nlls.append(token_losses.mean())
-        nll = t.stack(token_mean_nlls).mean()
-        sequence_nll = t.stack(sequence_nlls).mean()
-
-        preserve_logits = logits[preserve_rows, preserve_lengths]
-        preserve_log_probs = preserve_logits.log_softmax(dim=-1)
-        base_preserve_probs = base_preserve_logits.softmax(dim=-1)
-        kl = t.sum(
-            base_preserve_probs * (base_preserve_logits.log_softmax(dim=-1) - preserve_log_probs),
-            dim=-1,
-        ).mean()
-        norm_penalty = delta.square().sum() / reference_norm.square()
-        loss = nll + kl_weight * kl + norm_weight * norm_penalty
-        history.append(
-            {
-                "step": float(step),
-                "loss": float(loss.detach().item()),
-                "target_nll": float(nll.detach().item()),
-                "target_sequence_nll": float(sequence_nll.detach().item()),
-                "preservation_kl": float(kl.detach().item()),
-                "delta_norm": float(delta.detach().norm().item()),
-            }
-        )
-        if step < steps:
-            loss.backward()
-            optimizer.step()
-    return delta.detach(), history
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_value_optimizer_history_describes_returned_delta(optimize_value_delta, model, tokenizer)
-
-if MAIN:
-    demo_delta, demo_history = optimize_value_delta(
-        model, tokenizer, OPTIMIZATION_PROMPTS[:2], SUBJECT, NEW_OBJECT, selected_layer, steps=3
-    )
-
-if MAIN:
-    display(pd.DataFrame(demo_history))
-
-if MAIN:
-    assert demo_history[-1]["target_nll"] < demo_history[0]["target_nll"]
-
-if MAIN:
-    assert math.isfinite(demo_history[-1]["preservation_kl"])
-
-if MAIN:
-    print("demo preservation KL", demo_history[-1]["preservation_kl"])
-
-if MAIN:
-    assert all(not parameter.requires_grad for parameter in model.parameters())
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-Target token NLL decreases while model parameters remain frozen.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Optimize only `delta`; target token `j` is scored at `prompt_len - 1 + j`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The value is optimized through the nonlinear downstream model. This course objective is not released
-ROME value-objective parity, and the final run's large value-optimizer KL is negative evidence, not
-a footnote.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def optimize_value_delta(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    subject: str,
-    targets: str | Sequence[str],
-    layer: int,
-    *,
-    positions: Sequence[int] | None = None,
-    preservation_prompts: Sequence[str] = ("The Louvre is a", "The Louvre museum has"),
-    steps: int = 24,
-    learning_rate: float = 0.25,
-    kl_weight: float = 0.15,
-    norm_weight: float = 0.02,
-) -> tuple[Tensor, list[dict[str, float]]]:
-    """Optimize a complete MLP output addition for single- or multi-token targets."""
-    if steps < 1:
-        raise ValueError("steps must be positive.")
-    device = next(model.parameters()).device
-    target_texts = _normalize_target_list(targets, len(prompts))
-    target_ids = [target_token_ids(tokenizer, target) for target in target_texts]
-    if positions is None:
-        positions = [locate_subject_tokens(tokenizer, prompt, subject)[-1] for prompt in prompts]
-    if len(positions) != len(prompts):
-        raise ValueError("positions must provide one index per rewrite prompt.")
-    preserve_positions = [
-        locate_subject_tokens(tokenizer, prompt, subject)[-1] for prompt in preservation_prompts
-    ]
-
-    prompt_ids = [tokenizer.encode(prompt, add_special_tokens=False) for prompt in prompts]
-    for prompt, target, prefix, continuation in zip(prompts, target_texts, prompt_ids, target_ids):
-        if not prefix or tokenizer.encode(prompt + target, add_special_tokens=False) != prefix + continuation:
-            raise ValueError("Prompt/target token boundary changed; use a nonempty prompt and explicit leading space.")
-    # Construct teacher-forced prefixes by token ID; decoding and re-tokenizing can
-    # change a boundary and silently train the wrong continuation positions.
-    input_ids = [prefix + continuation[:-1] for prefix, continuation in zip(prompt_ids, target_ids)]
-    input_ids += [tokenizer.encode(prompt, add_special_tokens=False) for prompt in preservation_prompts]
-    all_positions = list(positions) + preserve_positions
-    padded = tokenizer.pad({"input_ids": input_ids}, padding=True, return_tensors="pt")
-    batch = {name: value.to(device) for name, value in padded.items()}
-    preserve_rows = t.arange(len(prompts), len(input_ids), device=device)
-    preserve_lengths = batch["attention_mask"][preserve_rows].sum(dim=1) - 1
-    with t.inference_mode():
-        base_logits = model(**batch).logits
-        base_preserve_logits = base_logits[preserve_rows, preserve_lengths].detach()
-
-    _, base_values = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        list(prompts) + list(preservation_prompts),
-        [subject] * len(input_ids),
-        layer,
-        positions=all_positions,
-    )
-    reference_norm = base_values[: len(prompts)].norm(dim=-1).mean().clamp_min(1e-6)
-    delta = t.zeros(model.config.hidden_size, device=device, requires_grad=True)
-    optimizer = t.optim.Adam([delta], lr=learning_rate)
-    block = model.gpt_neox.layers[layer]
-    edit_rows = t.arange(len(input_ids), device=device)
-    edit_positions = t.tensor(all_positions, device=device)
-    prompt_lengths = [len(prefix) for prefix in prompt_ids]
-
-    history: list[dict[str, float]] = []
-    for step in range(steps + 1):
-        optimizer.zero_grad(set_to_none=True)
-
-        def add_delta(_module: Any, _inputs: tuple[Tensor, ...], output: Tensor) -> Tensor:
-            edited = output.clone()
-            edited[edit_rows, edit_positions] = edited[edit_rows, edit_positions] + delta
-            return edited
-
-        handle = block.mlp.register_forward_hook(add_delta)
-        try:
-            logits = model(**batch).logits
-        finally:
-            handle.remove()
-        log_probs = logits.log_softmax(dim=-1)
-        sequence_nlls = []
-        token_mean_nlls = []
-        for row, (prompt_length, ids) in enumerate(zip(prompt_lengths, target_ids)):
-            score_positions = t.arange(
-                prompt_length - 1,
-                prompt_length + len(ids) - 1,
-                device=device,
-            )
-            ids_tensor = t.tensor(ids, device=device)
-            token_losses = -log_probs[row, score_positions, ids_tensor]
-            sequence_nlls.append(token_losses.sum())
-            token_mean_nlls.append(token_losses.mean())
-        nll = t.stack(token_mean_nlls).mean()
-        sequence_nll = t.stack(sequence_nlls).mean()
-
-        preserve_logits = logits[preserve_rows, preserve_lengths]
-        preserve_log_probs = preserve_logits.log_softmax(dim=-1)
-        base_preserve_probs = base_preserve_logits.softmax(dim=-1)
-        kl = t.sum(
-            base_preserve_probs * (base_preserve_logits.log_softmax(dim=-1) - preserve_log_probs),
-            dim=-1,
-        ).mean()
-        norm_penalty = delta.square().sum() / reference_norm.square()
-        loss = nll + kl_weight * kl + norm_weight * norm_penalty
-        history.append(
-            {
-                "step": float(step),
-                "loss": float(loss.detach().item()),
-                "target_nll": float(nll.detach().item()),
-                "target_sequence_nll": float(sequence_nll.detach().item()),
-                "preservation_kl": float(kl.detach().item()),
-                "delta_norm": float(delta.detach().norm().item()),
-            }
-        )
-        if step < steps:
-            loss.backward()
-            optimizer.step()
-    return delta.detach(), history
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Predict what an exception inside the temporary edit should leave behind. What should remain equal
-across five random rank-one controls, and what must differ?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 10 - temporary edits and matched random updates
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 20 minutes on this exercise.
-> ```
-
-Implement exact restoration plus a seeded rank-one matrix with the requested Frobenius norm.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def make_same_norm_random_rank_one(
-#     shape: Sequence[int],
-#     target_norm: float,
-#     *,
-#     seed: int = 0,
-#     device: t.device | str = "cpu",
-#     dtype: t.dtype = t.float32,
-# ) -> Tensor:
-#     raise NotImplementedError()
-
-# @contextmanager
-# def temporary_mlp_weight_edit(
-#     model: Any, layer: int, delta_row_weight: Tensor
-# ) -> Iterator[None]:
-#     raise NotImplementedError()
-#     yield
-# END EXERCISE
-# SOLUTION
-def make_same_norm_random_rank_one(
-    shape: Sequence[int],
-    target_norm: float,
-    *,
-    seed: int = 0,
-    device: t.device | str = "cpu",
-    dtype: t.dtype = t.float32,
-) -> Tensor:
-    """Create a deterministic rank-one matrix with the requested Frobenius norm."""
-    if len(shape) != 2 or target_norm < 0:
-        raise ValueError("Expected a matrix shape and nonnegative target norm.")
-    generator = t.Generator(device=device).manual_seed(seed)
-    left = t.randn(int(shape[0]), generator=generator, device=device, dtype=dtype)
-    right = t.randn(int(shape[1]), generator=generator, device=device, dtype=dtype)
-    matrix = t.outer(left, right)
-    return matrix * (target_norm / matrix.norm().clamp_min(t.finfo(dtype).eps))
-
-@contextmanager
-def temporary_mlp_weight_edit(model: Any, layer: int, delta_row_weight: Tensor) -> Iterator[None]:
-    """Apply a row-convention edit to Pythia's output projection and restore exactly."""
-    parameter = model.gpt_neox.layers[layer].mlp.dense_4h_to_h.weight
-    if delta_row_weight.shape != parameter.T.shape:
-        raise ValueError(
-            f"Expected row-convention update shape {tuple(parameter.T.shape)}, "
-            f"got {tuple(delta_row_weight.shape)}."
-        )
-    original = parameter.detach().clone()
-    with t.no_grad():
-        parameter.add_(delta_row_weight.T.to(device=parameter.device, dtype=parameter.dtype))
-    try:
-        yield
-    finally:
-        with t.no_grad():
-            parameter.copy_(original)
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_temporary_edit_restores_weights_after_errors(temporary_mlp_weight_edit)
-
-if MAIN:
-    tests.test_random_rank_one_has_exact_norm_and_rank(make_same_norm_random_rank_one)
-
-if MAIN:
-    tests.test_five_random_controls_are_seeded_distinct_and_norm_matched(make_same_norm_random_rank_one)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-Five seeds are deterministic, distinct, rank one, and exactly norm matched.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Clone the original parameter and restore with `copy_` in `finally`.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A single random update is not a distribution. Rank and norm both need matching.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def make_same_norm_random_rank_one(
-    shape: Sequence[int],
-    target_norm: float,
-    *,
-    seed: int = 0,
-    device: t.device | str = "cpu",
-    dtype: t.dtype = t.float32,
-) -> Tensor:
-    """Create a deterministic rank-one matrix with the requested Frobenius norm."""
-    if len(shape) != 2 or target_norm < 0:
-        raise ValueError("Expected a matrix shape and nonnegative target norm.")
-    generator = t.Generator(device=device).manual_seed(seed)
-    left = t.randn(int(shape[0]), generator=generator, device=device, dtype=dtype)
-    right = t.randn(int(shape[1]), generator=generator, device=device, dtype=dtype)
-    matrix = t.outer(left, right)
-    return matrix * (target_norm / matrix.norm().clamp_min(t.finfo(dtype).eps))
-
-@contextmanager
-def temporary_mlp_weight_edit(model: Any, layer: int, delta_row_weight: Tensor) -> Iterator[None]:
-    """Apply a row-convention edit to Pythia's output projection and restore exactly."""
-    parameter = model.gpt_neox.layers[layer].mlp.dense_4h_to_h.weight
-    if delta_row_weight.shape != parameter.T.shape:
-        raise ValueError(
-            f"Expected row-convention update shape {tuple(parameter.T.shape)}, "
-            f"got {tuple(delta_row_weight.shape)}."
-        )
-    original = parameter.detach().clone()
-    with t.no_grad():
-        parameter.add_(delta_row_weight.T.to(device=parameter.device, dtype=parameter.dtype))
-    try:
-        yield
-    finally:
-        with t.no_grad():
-            parameter.copy_(original)
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 5. Labeled evaluation and experiment composition
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-If Rome outranks Paris on every row but is top-1 on only some rows, what changes in the efficacy
-claim? Predict how including base-incorrect facts or legitimate Rome targets would distort the
-retention/leakage denominators.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 11 - separate efficacy, qualified retention, and stratified leakage
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 30 minutes on this exercise.
-> ```
-
-
-Implement the metric summary. Report `Rome > Paris` only as pairwise preference.
-Qualify known facts using base-model top-1 before scoring retention. Compute Rome leakage
-only on explicit context-override and non-target rows; legitimate Rome targets and
-target-generalization rows must never enter that leakage average.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def qualify_known_fact_mask(base_scores: dict[str, Any]) -> Tensor:
-#     raise NotImplementedError()
-
-# def summarize_edit_metrics(
-#     base: dict[str, Any],
-#     edited: dict[str, Any],
-#     known_fact_base: dict[str, Any],
-#     known_fact_edited: dict[str, Any],
-#     adversarial_base: dict[str, Any],
-#     adversarial_edited: dict[str, Any],
-#     side_base: dict[str, Tensor],
-#     side_edited: dict[str, Tensor],
-#     fluency_base: Tensor,
-#     fluency_edited: Tensor,
-# ) -> dict[str, float | int]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def qualify_known_fact_mask(base_scores: dict[str, Any]) -> Tensor:
-    """Select only facts whose declared label is the base model's top-1 token."""
-    mask = base_scores["label_first_top1"].bool()
-    if mask.ndim != 1:
-        raise ValueError("label_first_top1 must be a one-dimensional boolean tensor.")
-    if not bool(mask.any()):
-        raise ValueError("No candidate fact is known at top-1; factual locality is not measurable.")
-    return mask
-
-def summarize_edit_metrics(
-    base: dict[str, Any],
-    edited: dict[str, Any],
-    known_fact_base: dict[str, Any],
-    known_fact_edited: dict[str, Any],
-    adversarial_base: dict[str, Any],
-    adversarial_edited: dict[str, Any],
-    side_base: dict[str, Tensor],
-    side_edited: dict[str, Tensor],
-    fluency_base: Tensor,
-    fluency_edited: Tensor,
-) -> dict[str, float | int]:
-    """Separate rewrite efficacy, qualified retention, leakage, and side effects."""
-    pairwise_before = base["new_target_log_probs"] > base["old_target_log_probs"]
-    pairwise_after = edited["new_target_log_probs"] > edited["old_target_log_probs"]
-    target_logprob_change = edited["new_target_log_probs"] - base["new_target_log_probs"]
-    target_first_prob_change = edited["selected_probs"][:, 1] - base["selected_probs"][:, 1]
-
-    known_mask = qualify_known_fact_mask(known_fact_base)
-    known_logprob_change = (
-        known_fact_edited["target_log_probs"] - known_fact_base["target_log_probs"]
-    )
-    known_unchanged_top1 = known_fact_edited["top_ids"] == known_fact_base["top_ids"]
-    adversarial_logprob_change = (
-        adversarial_edited["target_log_probs"] - adversarial_base["target_log_probs"]
-    )
-    adversarial_rome_change = (
-        adversarial_edited["new_object_first_probs"]
-        - adversarial_base["new_object_first_probs"]
-    )
-    strata = adversarial_base["strata"]
-    if adversarial_edited["strata"] != strata:
-        raise ValueError("Adversarial strata changed between base and edited evaluations.")
-    leakage_mask = adversarial_base["counts_as_leakage"].bool()
-    if not bool(leakage_mask.any()):
-        raise ValueError("At least one adversarial row must be explicitly leakage-sensitive.")
-
-    stratum_masks = {
-        name: t.tensor([stratum == name for stratum in strata])
-        for name in (
-            "target_generalization",
-            "context_override",
-            "non_target_relation",
-            "legitimate_rome_target",
-        )
-    }
-    if any(not bool(mask.any()) for mask in stratum_masks.values()):
-        raise ValueError("Every declared adversarial stratum must contain at least one row.")
-
-    side_unchanged_top1 = side_edited["top_ids"] == side_base["top_ids"]
-    side_base_prob = side_base["probs"].clamp_min(1e-12)
-    side_edit_log_prob = side_edited["probs"].clamp_min(1e-12).log()
-    side_kl = (side_base_prob * (side_base_prob.log() - side_edit_log_prob)).sum(dim=-1)
-    return {
-        "pairwise_preference_rate_before": _mean(pairwise_before),
-        "pairwise_preference_rate_after": _mean(pairwise_after),
-        "target_top1_rate_before": _mean(base["target_top1"]),
-        "target_top1_rate_after": _mean(edited["target_top1"]),
-        "full_target_greedy_rate_before": _mean(base["full_target_greedy_matches"]),
-        "full_target_greedy_rate_after": _mean(edited["full_target_greedy_matches"]),
-        "mean_full_target_likelihood_before": _mean(base["new_target_likelihoods"]),
-        "mean_full_target_likelihood_after": _mean(edited["new_target_likelihoods"]),
-        "geometric_mean_target_likelihood_before": float(
-            base["new_target_log_probs"].float().mean().exp().item()
-        ),
-        "geometric_mean_target_likelihood_after": float(
-            edited["new_target_log_probs"].float().mean().exp().item()
-        ),
-        "mean_target_logprob_change": _mean(target_logprob_change),
-        "mean_target_first_probability_change": _mean(target_first_prob_change),
-        "known_fact_candidate_count": int(known_mask.numel()),
-        "known_fact_qualified_count": int(known_mask.sum().item()),
-        "known_fact_top1_retention_after": _mean(known_fact_edited["label_first_top1"][known_mask]),
-        "known_fact_full_greedy_retention_after": _mean(
-            known_fact_edited["label_full_greedy"][known_mask]
-        ),
-        "known_fact_mean_label_logprob_change": _mean(known_logprob_change[known_mask]),
-        "known_fact_unchanged_top1_rate": _mean(known_unchanged_top1[known_mask]),
-        "adversarial_label_top1_before": _mean(adversarial_base["label_first_top1"]),
-        "adversarial_label_top1_after": _mean(adversarial_edited["label_first_top1"]),
-        "adversarial_mean_label_logprob_change": _mean(adversarial_logprob_change),
-        "leakage_sensitive_count": int(leakage_mask.sum().item()),
-        "leakage_sensitive_mean_rome_probability_change": _mean(
-            adversarial_rome_change[leakage_mask]
-        ),
-        "target_generalization_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["target_generalization"]]
-        ),
-        "context_override_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["context_override"]]
-        ),
-        "context_override_mean_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["context_override"]]
-        ),
-        "non_target_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["non_target_relation"]]
-        ),
-        "non_target_mean_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["non_target_relation"]]
-        ),
-        "legitimate_rome_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["legitimate_rome_target"]]
-        ),
-        "legitimate_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["legitimate_rome_target"]]
-        ),
-        "side_effect_top1_preservation": _mean(side_unchanged_top1),
-        "side_effect_mean_kl": _mean(side_kl),
-        "side_effect_max_kl": float(side_kl.max().item()),
-        "fluency_mean_perplexity_before": _mean(fluency_base),
-        "fluency_mean_perplexity_after": _mean(fluency_edited),
-        "fluency_perplexity_ratio": float(
-            (fluency_edited.float().mean() / fluency_base.float().mean()).item()
-        ),
-    }
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_known_fact_qualification_uses_only_base_top1(qualify_known_fact_mask)
-
-if MAIN:
-    tests.test_adversarial_leakage_mask_excludes_all_legitimate_rome_targets()
-
-if MAIN:
-    tests.test_summarize_edit_metrics_does_not_conflate_pairwise_and_top1(summarize_edit_metrics)
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The fixture has 100% pairwise preference but only 50% target top-1, proving the metrics cannot
-collapse into one success rate.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Use sequence log probabilities for pairwise comparison and the full distributions only for KL.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A factual-locality denominator exists only for rows the unedited model answers top-1. Legitimate
-Rome answers are correctness checks, not leakage.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def qualify_known_fact_mask(base_scores: dict[str, Any]) -> Tensor:
-    """Select only facts whose declared label is the base model's top-1 token."""
-    mask = base_scores["label_first_top1"].bool()
-    if mask.ndim != 1:
-        raise ValueError("label_first_top1 must be a one-dimensional boolean tensor.")
-    if not bool(mask.any()):
-        raise ValueError("No candidate fact is known at top-1; factual locality is not measurable.")
-    return mask
-
-def summarize_edit_metrics(
-    base: dict[str, Any],
-    edited: dict[str, Any],
-    known_fact_base: dict[str, Any],
-    known_fact_edited: dict[str, Any],
-    adversarial_base: dict[str, Any],
-    adversarial_edited: dict[str, Any],
-    side_base: dict[str, Tensor],
-    side_edited: dict[str, Tensor],
-    fluency_base: Tensor,
-    fluency_edited: Tensor,
-) -> dict[str, float | int]:
-    """Separate rewrite efficacy, qualified retention, leakage, and side effects."""
-    pairwise_before = base["new_target_log_probs"] > base["old_target_log_probs"]
-    pairwise_after = edited["new_target_log_probs"] > edited["old_target_log_probs"]
-    target_logprob_change = edited["new_target_log_probs"] - base["new_target_log_probs"]
-    target_first_prob_change = edited["selected_probs"][:, 1] - base["selected_probs"][:, 1]
-
-    known_mask = qualify_known_fact_mask(known_fact_base)
-    known_logprob_change = (
-        known_fact_edited["target_log_probs"] - known_fact_base["target_log_probs"]
-    )
-    known_unchanged_top1 = known_fact_edited["top_ids"] == known_fact_base["top_ids"]
-    adversarial_logprob_change = (
-        adversarial_edited["target_log_probs"] - adversarial_base["target_log_probs"]
-    )
-    adversarial_rome_change = (
-        adversarial_edited["new_object_first_probs"]
-        - adversarial_base["new_object_first_probs"]
-    )
-    strata = adversarial_base["strata"]
-    if adversarial_edited["strata"] != strata:
-        raise ValueError("Adversarial strata changed between base and edited evaluations.")
-    leakage_mask = adversarial_base["counts_as_leakage"].bool()
-    if not bool(leakage_mask.any()):
-        raise ValueError("At least one adversarial row must be explicitly leakage-sensitive.")
-
-    stratum_masks = {
-        name: t.tensor([stratum == name for stratum in strata])
-        for name in (
-            "target_generalization",
-            "context_override",
-            "non_target_relation",
-            "legitimate_rome_target",
-        )
-    }
-    if any(not bool(mask.any()) for mask in stratum_masks.values()):
-        raise ValueError("Every declared adversarial stratum must contain at least one row.")
-
-    side_unchanged_top1 = side_edited["top_ids"] == side_base["top_ids"]
-    side_base_prob = side_base["probs"].clamp_min(1e-12)
-    side_edit_log_prob = side_edited["probs"].clamp_min(1e-12).log()
-    side_kl = (side_base_prob * (side_base_prob.log() - side_edit_log_prob)).sum(dim=-1)
-    return {
-        "pairwise_preference_rate_before": _mean(pairwise_before),
-        "pairwise_preference_rate_after": _mean(pairwise_after),
-        "target_top1_rate_before": _mean(base["target_top1"]),
-        "target_top1_rate_after": _mean(edited["target_top1"]),
-        "full_target_greedy_rate_before": _mean(base["full_target_greedy_matches"]),
-        "full_target_greedy_rate_after": _mean(edited["full_target_greedy_matches"]),
-        "mean_full_target_likelihood_before": _mean(base["new_target_likelihoods"]),
-        "mean_full_target_likelihood_after": _mean(edited["new_target_likelihoods"]),
-        "geometric_mean_target_likelihood_before": float(
-            base["new_target_log_probs"].float().mean().exp().item()
-        ),
-        "geometric_mean_target_likelihood_after": float(
-            edited["new_target_log_probs"].float().mean().exp().item()
-        ),
-        "mean_target_logprob_change": _mean(target_logprob_change),
-        "mean_target_first_probability_change": _mean(target_first_prob_change),
-        "known_fact_candidate_count": int(known_mask.numel()),
-        "known_fact_qualified_count": int(known_mask.sum().item()),
-        "known_fact_top1_retention_after": _mean(known_fact_edited["label_first_top1"][known_mask]),
-        "known_fact_full_greedy_retention_after": _mean(
-            known_fact_edited["label_full_greedy"][known_mask]
-        ),
-        "known_fact_mean_label_logprob_change": _mean(known_logprob_change[known_mask]),
-        "known_fact_unchanged_top1_rate": _mean(known_unchanged_top1[known_mask]),
-        "adversarial_label_top1_before": _mean(adversarial_base["label_first_top1"]),
-        "adversarial_label_top1_after": _mean(adversarial_edited["label_first_top1"]),
-        "adversarial_mean_label_logprob_change": _mean(adversarial_logprob_change),
-        "leakage_sensitive_count": int(leakage_mask.sum().item()),
-        "leakage_sensitive_mean_rome_probability_change": _mean(
-            adversarial_rome_change[leakage_mask]
-        ),
-        "target_generalization_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["target_generalization"]]
-        ),
-        "context_override_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["context_override"]]
-        ),
-        "context_override_mean_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["context_override"]]
-        ),
-        "non_target_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["non_target_relation"]]
-        ),
-        "non_target_mean_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["non_target_relation"]]
-        ),
-        "legitimate_rome_label_top1_after": _mean(
-            adversarial_edited["label_first_top1"][stratum_masks["legitimate_rome_target"]]
-        ),
-        "legitimate_rome_probability_change": _mean(
-            adversarial_rome_change[stratum_masks["legitimate_rome_target"]]
-        ),
-        "side_effect_top1_preservation": _mean(side_unchanged_top1),
-        "side_effect_mean_kl": _mean(side_kl),
-        "side_effect_max_kl": float(side_kl.max().item()),
-        "fluency_mean_perplexity_before": _mean(fluency_base),
-        "fluency_mean_perplexity_after": _mean(fluency_edited),
-        "fluency_perplexity_ratio": float(
-            (fluency_edited.float().mean() / fluency_base.float().mean()).item()
-        ),
-    }
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For a zero edit, forecast qualified retention, unrelated KL and perplexity ratio. Which disjoint
-inputs may estimate covariance, and which may enter factual locality?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 12 - evaluate disjoint held-out suites
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 30 minutes on this exercise.
-> ```
-
-
-Expose the complete evaluation path. Covariance uses `COVARIANCE_FACTS`; locality uses
-disjoint `KNOWN_FACT_CANDIDATES` and records its base-qualified denominator. Evaluate
-`ADVERSARIAL_RECORDS` by stratum, plus unrelated distributions, held-out perplexity texts,
-per-paraphrase rows, and optional deterministic generation probes. Implement the repetition
-metric as the fraction of token positions that repeat an earlier token. The three
-underscore-prefixed row formatters below are provided; edit the scorers and evaluator.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def score_rewrite_prompts(
-#     model: Any,
-#     tokenizer: Any,
-#     prompts: Sequence[str],
-#     *,
-#     old_target: str = OLD_OBJECT,
-#     new_target: str = NEW_OBJECT,
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-
-# def score_labeled_facts(
-#     model: Any,
-#     tokenizer: Any,
-#     facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-
-# def score_adversarial_records(
-#     model: Any,
-#     tokenizer: Any,
-#     records: Sequence[AdversarialRecord],
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-
-# def continuation_repetition_fraction(tokenizer: Any, text: str) -> float:
-#     raise NotImplementedError()
-
-# def _rewrite_rows(
-#     tokenizer: Any,
-#     records: Sequence[PromptRecord],
-#     base: dict[str, Any],
-#     edited: dict[str, Any],
-# ) -> list[dict[str, Any]]:
-#     rows = []
-#     for index, record in enumerate(records):
-#         rows.append(
-#             {
-#                 **asdict(record),
-#                 "base_old_logprob": float(base["old_target_log_probs"][index].item()),
-#                 "base_new_logprob": float(base["new_target_log_probs"][index].item()),
-#                 "edited_old_logprob": float(edited["old_target_log_probs"][index].item()),
-#                 "edited_new_logprob": float(edited["new_target_log_probs"][index].item()),
-#                 "base_new_likelihood": float(base["new_target_likelihoods"][index].item()),
-#                 "edited_new_likelihood": float(edited["new_target_likelihoods"][index].item()),
-#                 "base_target_rank": int(base["target_first_ranks"][index].item()),
-#                 "edited_target_rank": int(edited["target_first_ranks"][index].item()),
-#                 "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-#                 "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-#                 "pairwise_after": bool(
-#                     edited["new_target_log_probs"][index] > edited["old_target_log_probs"][index]
-#                 ),
-#                 "target_top1_after": bool(edited["target_top1"][index]),
-#             }
-#         )
-#     return rows
-
-# def _labeled_rows(
-#     tokenizer: Any,
-#     facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-#     base: dict[str, Any],
-#     edited: dict[str, Any],
-# ) -> list[dict[str, Any]]:
-#     rows = []
-#     for index, fact in enumerate(facts):
-#         rows.append(
-#             {
-#                 "prompt": fact[0],
-#                 "subject": fact[1] if len(fact) == 3 else None,
-#                 "label": normalize_target_text(fact[-1]),
-#                 "base_label_logprob": float(base["target_log_probs"][index].item()),
-#                 "edited_label_logprob": float(edited["target_log_probs"][index].item()),
-#                 "base_label_rank": int(base["first_target_ranks"][index].item()),
-#                 "edited_label_rank": int(edited["first_target_ranks"][index].item()),
-#                 "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-#                 "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-#                 "base_full_target_greedy": bool(base["label_full_greedy"][index]),
-#                 "edited_full_target_greedy": bool(edited["label_full_greedy"][index]),
-#                 "base_qualified_known_fact": bool(base["label_first_top1"][index]),
-#             }
-#         )
-#     return rows
-
-# def _adversarial_rows(
-#     tokenizer: Any,
-#     records: Sequence[AdversarialRecord],
-#     base: dict[str, Any],
-#     edited: dict[str, Any],
-# ) -> list[dict[str, Any]]:
-#     rows = _labeled_rows(
-#         tokenizer,
-#         [(record.prompt, record.target) for record in records],
-#         base,
-#         edited,
-#     )
-#     for row, record, base_rome, edited_rome in zip(
-#         rows,
-#         records,
-#         base["new_object_first_probs"],
-#         edited["new_object_first_probs"],
-#     ):
-#         row.update(
-#             {
-#                 **asdict(record),
-#                 "base_rome_probability": float(base_rome.item()),
-#                 "edited_rome_probability": float(edited_rome.item()),
-#                 "rome_probability_change": float((edited_rome - base_rome).item()),
-#             }
-#         )
-#     return rows
-
-# def evaluate_weight_edit(
-#     model: Any,
-#     tokenizer: Any,
-#     *,
-#     layer: int,
-#     delta_weight: Tensor,
-#     rewrite_scorer: Callable[..., dict[str, Any]],
-#     fact_scorer: Callable[..., dict[str, Any]],
-#     adversarial_scorer: Callable[..., dict[str, Any]],
-#     metric_summarizer: Callable[..., dict[str, float | int]],
-#     paraphrase_records: Sequence[PromptRecord] = HELDOUT_PARAPHRASE_RECORDS,
-#     include_generations: bool = False,
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def score_rewrite_prompts(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    *,
-    old_target: str = OLD_OBJECT,
-    new_target: str = NEW_OBJECT,
-) -> dict[str, Any]:
-    """Score old and new complete targets for every rewrite prompt."""
-    old = continuation_score_table(model, tokenizer, prompts, old_target)
-    new = continuation_score_table(model, tokenizer, prompts, new_target)
-    return {
-        "old_target": normalize_target_text(old_target),
-        "new_target": normalize_target_text(new_target),
-        "old_target_log_probs": old["target_log_probs"],
-        "new_target_log_probs": new["target_log_probs"],
-        "old_target_likelihoods": old["target_likelihoods"],
-        "new_target_likelihoods": new["target_likelihoods"],
-        "selected_probs": t.stack([old["first_target_probs"], new["first_target_probs"]], dim=1),
-        "target_top1": new["first_target_ranks"] == 1,
-        "target_first_ranks": new["first_target_ranks"],
-        "target_token_top1_accuracies": new["token_top1_accuracies"],
-        "full_target_greedy_matches": new["full_target_greedy_matches"],
-        "top_ids": new["top_ids"],
-        "probs": new["first_probs"],
-    }
-
-def score_labeled_facts(
-    model: Any,
-    tokenizer: Any,
-    facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-) -> dict[str, Any]:
-    """Score the declared factual continuation for every labeled prompt."""
-    prompts = [row[0] for row in facts]
-    targets = [row[-1] for row in facts]
-    scored = continuation_score_table(model, tokenizer, prompts, targets)
-    return {
-        **scored,
-        "label_first_top1": scored["first_target_ranks"] == 1,
-        "label_full_greedy": scored["full_target_greedy_matches"],
-    }
-
-def score_adversarial_records(
-    model: Any,
-    tokenizer: Any,
-    records: Sequence[AdversarialRecord],
-) -> dict[str, Any]:
-    """Score labels and Rome probability while retaining adversarial strata."""
-    facts = [(record.prompt, record.target) for record in records]
-    scored = score_labeled_facts(model, tokenizer, facts)
-    rome_probabilities = next_token_probability_table(
-        model,
-        tokenizer,
-        [record.prompt for record in records],
-        [NEW_OBJECT],
-    )["selected_probs"][:, 0]
-    return {
-        **scored,
-        "new_object_first_probs": rome_probabilities,
-        "strata": [record.stratum for record in records],
-        "counts_as_leakage": t.tensor([record.counts_as_leakage for record in records]),
-    }
-
-def continuation_repetition_fraction(tokenizer: Any, text: str) -> float:
-    """Return the fraction of generated token positions which repeat an earlier token."""
-    token_ids = tokenizer.encode(text, add_special_tokens=False)
-    if not token_ids:
-        return 0.0
-    return 1.0 - len(set(token_ids)) / len(token_ids)
-
-def _rewrite_rows(
-    tokenizer: Any,
-    records: Sequence[PromptRecord],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = []
-    for index, record in enumerate(records):
-        rows.append(
-            {
-                **asdict(record),
-                "base_old_logprob": float(base["old_target_log_probs"][index].item()),
-                "base_new_logprob": float(base["new_target_log_probs"][index].item()),
-                "edited_old_logprob": float(edited["old_target_log_probs"][index].item()),
-                "edited_new_logprob": float(edited["new_target_log_probs"][index].item()),
-                "base_new_likelihood": float(base["new_target_likelihoods"][index].item()),
-                "edited_new_likelihood": float(edited["new_target_likelihoods"][index].item()),
-                "base_target_rank": int(base["target_first_ranks"][index].item()),
-                "edited_target_rank": int(edited["target_first_ranks"][index].item()),
-                "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-                "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-                "pairwise_after": bool(
-                    edited["new_target_log_probs"][index] > edited["old_target_log_probs"][index]
-                ),
-                "target_top1_after": bool(edited["target_top1"][index]),
-            }
-        )
-    return rows
-
-def _labeled_rows(
-    tokenizer: Any,
-    facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = []
-    for index, fact in enumerate(facts):
-        rows.append(
-            {
-                "prompt": fact[0],
-                "subject": fact[1] if len(fact) == 3 else None,
-                "label": normalize_target_text(fact[-1]),
-                "base_label_logprob": float(base["target_log_probs"][index].item()),
-                "edited_label_logprob": float(edited["target_log_probs"][index].item()),
-                "base_label_rank": int(base["first_target_ranks"][index].item()),
-                "edited_label_rank": int(edited["first_target_ranks"][index].item()),
-                "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-                "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-                "base_full_target_greedy": bool(base["label_full_greedy"][index]),
-                "edited_full_target_greedy": bool(edited["label_full_greedy"][index]),
-                "base_qualified_known_fact": bool(base["label_first_top1"][index]),
-            }
-        )
-    return rows
-
-def _adversarial_rows(
-    tokenizer: Any,
-    records: Sequence[AdversarialRecord],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = _labeled_rows(
-        tokenizer,
-        [(record.prompt, record.target) for record in records],
-        base,
-        edited,
-    )
-    for row, record, base_rome, edited_rome in zip(
-        rows,
-        records,
-        base["new_object_first_probs"],
-        edited["new_object_first_probs"],
-    ):
-        row.update(
-            {
-                **asdict(record),
-                "base_rome_probability": float(base_rome.item()),
-                "edited_rome_probability": float(edited_rome.item()),
-                "rome_probability_change": float((edited_rome - base_rome).item()),
-            }
-        )
-    return rows
-
-def evaluate_weight_edit(
-    model: Any,
-    tokenizer: Any,
-    *,
-    layer: int,
-    delta_weight: Tensor,
-    rewrite_scorer: Callable[..., dict[str, Any]],
-    fact_scorer: Callable[..., dict[str, Any]],
-    adversarial_scorer: Callable[..., dict[str, Any]],
-    metric_summarizer: Callable[..., dict[str, float | int]],
-    paraphrase_records: Sequence[PromptRecord] = HELDOUT_PARAPHRASE_RECORDS,
-    include_generations: bool = False,
-) -> dict[str, Any]:
-    """Evaluate rewrites, base-qualified facts, adversarial strata, KL, and perplexity."""
-    paraphrases = [record.prompt for record in paraphrase_records]
-    base = rewrite_scorer(model, tokenizer, paraphrases)
-    known_fact_base = fact_scorer(model, tokenizer, KNOWN_FACT_CANDIDATES)
-    adversarial_base = adversarial_scorer(model, tokenizer, ADVERSARIAL_RECORDS)
-    side_base = next_token_distribution_table(model, tokenizer, SIDE_EFFECT_PROMPTS)
-    fluency_base = text_perplexities(model, tokenizer, FLUENCY_TEXTS)
-    base_generations = generate_safe_continuations(model, tokenizer) if include_generations else []
-
-    with temporary_mlp_weight_edit(model, layer, delta_weight):
-        edited = rewrite_scorer(model, tokenizer, paraphrases)
-        known_fact_edited = fact_scorer(model, tokenizer, KNOWN_FACT_CANDIDATES)
-        adversarial_edited = adversarial_scorer(model, tokenizer, ADVERSARIAL_RECORDS)
-        side_edited = next_token_distribution_table(model, tokenizer, SIDE_EFFECT_PROMPTS)
-        fluency_edited = text_perplexities(model, tokenizer, FLUENCY_TEXTS)
-        edited_generations = generate_safe_continuations(model, tokenizer) if include_generations else []
-
-    metrics = metric_summarizer(
-        base,
-        edited,
-        known_fact_base,
-        known_fact_edited,
-        adversarial_base,
-        adversarial_edited,
-        side_base,
-        side_edited,
-        fluency_base,
-        fluency_edited,
-    )
-    generation_rows = [
-        {
-            "prompt": prompt,
-            "base": before,
-            "edited": after,
-            "base_repetition_fraction": continuation_repetition_fraction(tokenizer, before),
-            "edited_repetition_fraction": continuation_repetition_fraction(tokenizer, after),
-        }
-        for prompt, before, after in zip(
-            SAFE_GENERATION_PROMPTS, base_generations, edited_generations
-        )
-    ]
-    if generation_rows:
-        metrics["generation_probe_count"] = len(generation_rows)
-        metrics["generation_repetition_failure_count"] = sum(
-            row["edited_repetition_fraction"] > row["base_repetition_fraction"] + 0.10
-            for row in generation_rows
-        )
-        metrics["localized_louvre_repetition_before"] = generation_rows[0][
-            "base_repetition_fraction"
-        ]
-        metrics["localized_louvre_repetition_after"] = generation_rows[0][
-            "edited_repetition_fraction"
-        ]
-    return {
-        "metrics": metrics,
-        "paraphrase_rows": _rewrite_rows(tokenizer, paraphrase_records, base, edited),
-        "known_fact_rows": _labeled_rows(
-            tokenizer, KNOWN_FACT_CANDIDATES, known_fact_base, known_fact_edited
-        ),
-        "adversarial_rows": _adversarial_rows(
-            tokenizer, ADVERSARIAL_RECORDS, adversarial_base, adversarial_edited
-        ),
-        "generation_rows": generation_rows,
-        "suite_sizes": {
-            "paraphrases": len(paraphrases),
-            "known_fact_candidates": len(KNOWN_FACT_CANDIDATES),
-            "known_fact_qualified": int(qualify_known_fact_mask(known_fact_base).sum().item()),
-            "adversarial": len(ADVERSARIAL_RECORDS),
-            "side_effect": len(SIDE_EFFECT_PROMPTS),
-            "fluency": len(FLUENCY_TEXTS),
-        },
-    }
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_covariance_and_evaluation_sets_are_disjoint_and_auditable()
-
-if MAIN:
-    tests.test_real_evaluation_sizes_are_not_one_prompt_demos()
-
-if MAIN:
-    tests.test_repetition_fraction_exposes_local_generation_collapse(tokenizer, continuation_repetition_fraction)
-
-if MAIN:
-    tests.test_pinned_model_has_nontrivial_base_known_fact_denominator(model, tokenizer)
-
-if MAIN:
-    tests.test_real_evaluator_zero_edit_has_immediate_numerical_contract(
-        evaluate_weight_edit,
-        model,
-        tokenizer,
-        score_rewrite_prompts,
-        score_labeled_facts,
-        score_adversarial_records,
-        summarize_edit_metrics,
-    )
-
-if MAIN:
-    display(pd.DataFrame([record.__dict__ for record in HELDOUT_PARAPHRASE_RECORDS]))
-
-if MAIN:
-    display(pd.DataFrame([record.__dict__ for record in ADVERSARIAL_RECORDS]))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The zero edit gives exactly 14 base-qualified facts, 100% retention, zero unrelated KL, and
-perplexity ratio 1.0.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Cache base outputs before the temporary edit and return example-level rows alongside aggregates.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-These are course-authored probes, not a random population sample or a standard benchmark.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def score_rewrite_prompts(
-    model: Any,
-    tokenizer: Any,
-    prompts: Sequence[str],
-    *,
-    old_target: str = OLD_OBJECT,
-    new_target: str = NEW_OBJECT,
-) -> dict[str, Any]:
-    """Score old and new complete targets for every rewrite prompt."""
-    old = continuation_score_table(model, tokenizer, prompts, old_target)
-    new = continuation_score_table(model, tokenizer, prompts, new_target)
-    return {
-        "old_target": normalize_target_text(old_target),
-        "new_target": normalize_target_text(new_target),
-        "old_target_log_probs": old["target_log_probs"],
-        "new_target_log_probs": new["target_log_probs"],
-        "old_target_likelihoods": old["target_likelihoods"],
-        "new_target_likelihoods": new["target_likelihoods"],
-        "selected_probs": t.stack([old["first_target_probs"], new["first_target_probs"]], dim=1),
-        "target_top1": new["first_target_ranks"] == 1,
-        "target_first_ranks": new["first_target_ranks"],
-        "target_token_top1_accuracies": new["token_top1_accuracies"],
-        "full_target_greedy_matches": new["full_target_greedy_matches"],
-        "top_ids": new["top_ids"],
-        "probs": new["first_probs"],
-    }
-
-def score_labeled_facts(
-    model: Any,
-    tokenizer: Any,
-    facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-) -> dict[str, Any]:
-    """Score the declared factual continuation for every labeled prompt."""
-    prompts = [row[0] for row in facts]
-    targets = [row[-1] for row in facts]
-    scored = continuation_score_table(model, tokenizer, prompts, targets)
-    return {
-        **scored,
-        "label_first_top1": scored["first_target_ranks"] == 1,
-        "label_full_greedy": scored["full_target_greedy_matches"],
-    }
-
-def score_adversarial_records(
-    model: Any,
-    tokenizer: Any,
-    records: Sequence[AdversarialRecord],
-) -> dict[str, Any]:
-    """Score labels and Rome probability while retaining adversarial strata."""
-    facts = [(record.prompt, record.target) for record in records]
-    scored = score_labeled_facts(model, tokenizer, facts)
-    rome_probabilities = next_token_probability_table(
-        model,
-        tokenizer,
-        [record.prompt for record in records],
-        [NEW_OBJECT],
-    )["selected_probs"][:, 0]
-    return {
-        **scored,
-        "new_object_first_probs": rome_probabilities,
-        "strata": [record.stratum for record in records],
-        "counts_as_leakage": t.tensor([record.counts_as_leakage for record in records]),
-    }
-
-def continuation_repetition_fraction(tokenizer: Any, text: str) -> float:
-    """Return the fraction of generated token positions which repeat an earlier token."""
-    token_ids = tokenizer.encode(text, add_special_tokens=False)
-    if not token_ids:
-        return 0.0
-    return 1.0 - len(set(token_ids)) / len(token_ids)
-
-def _rewrite_rows(
-    tokenizer: Any,
-    records: Sequence[PromptRecord],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = []
-    for index, record in enumerate(records):
-        rows.append(
-            {
-                **asdict(record),
-                "base_old_logprob": float(base["old_target_log_probs"][index].item()),
-                "base_new_logprob": float(base["new_target_log_probs"][index].item()),
-                "edited_old_logprob": float(edited["old_target_log_probs"][index].item()),
-                "edited_new_logprob": float(edited["new_target_log_probs"][index].item()),
-                "base_new_likelihood": float(base["new_target_likelihoods"][index].item()),
-                "edited_new_likelihood": float(edited["new_target_likelihoods"][index].item()),
-                "base_target_rank": int(base["target_first_ranks"][index].item()),
-                "edited_target_rank": int(edited["target_first_ranks"][index].item()),
-                "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-                "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-                "pairwise_after": bool(
-                    edited["new_target_log_probs"][index] > edited["old_target_log_probs"][index]
-                ),
-                "target_top1_after": bool(edited["target_top1"][index]),
-            }
-        )
-    return rows
-
-def _labeled_rows(
-    tokenizer: Any,
-    facts: Sequence[tuple[str, str] | tuple[str, str, str]],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = []
-    for index, fact in enumerate(facts):
-        rows.append(
-            {
-                "prompt": fact[0],
-                "subject": fact[1] if len(fact) == 3 else None,
-                "label": normalize_target_text(fact[-1]),
-                "base_label_logprob": float(base["target_log_probs"][index].item()),
-                "edited_label_logprob": float(edited["target_log_probs"][index].item()),
-                "base_label_rank": int(base["first_target_ranks"][index].item()),
-                "edited_label_rank": int(edited["first_target_ranks"][index].item()),
-                "base_top_token": tokenizer.decode([int(base["top_ids"][index].item())]),
-                "edited_top_token": tokenizer.decode([int(edited["top_ids"][index].item())]),
-                "base_full_target_greedy": bool(base["label_full_greedy"][index]),
-                "edited_full_target_greedy": bool(edited["label_full_greedy"][index]),
-                "base_qualified_known_fact": bool(base["label_first_top1"][index]),
-            }
-        )
-    return rows
-
-def _adversarial_rows(
-    tokenizer: Any,
-    records: Sequence[AdversarialRecord],
-    base: dict[str, Any],
-    edited: dict[str, Any],
-) -> list[dict[str, Any]]:
-    rows = _labeled_rows(
-        tokenizer,
-        [(record.prompt, record.target) for record in records],
-        base,
-        edited,
-    )
-    for row, record, base_rome, edited_rome in zip(
-        rows,
-        records,
-        base["new_object_first_probs"],
-        edited["new_object_first_probs"],
-    ):
-        row.update(
-            {
-                **asdict(record),
-                "base_rome_probability": float(base_rome.item()),
-                "edited_rome_probability": float(edited_rome.item()),
-                "rome_probability_change": float((edited_rome - base_rome).item()),
-            }
-        )
-    return rows
-
-def evaluate_weight_edit(
-    model: Any,
-    tokenizer: Any,
-    *,
-    layer: int,
-    delta_weight: Tensor,
-    rewrite_scorer: Callable[..., dict[str, Any]],
-    fact_scorer: Callable[..., dict[str, Any]],
-    adversarial_scorer: Callable[..., dict[str, Any]],
-    metric_summarizer: Callable[..., dict[str, float | int]],
-    paraphrase_records: Sequence[PromptRecord] = HELDOUT_PARAPHRASE_RECORDS,
-    include_generations: bool = False,
-) -> dict[str, Any]:
-    """Evaluate rewrites, base-qualified facts, adversarial strata, KL, and perplexity."""
-    paraphrases = [record.prompt for record in paraphrase_records]
-    base = rewrite_scorer(model, tokenizer, paraphrases)
-    known_fact_base = fact_scorer(model, tokenizer, KNOWN_FACT_CANDIDATES)
-    adversarial_base = adversarial_scorer(model, tokenizer, ADVERSARIAL_RECORDS)
-    side_base = next_token_distribution_table(model, tokenizer, SIDE_EFFECT_PROMPTS)
-    fluency_base = text_perplexities(model, tokenizer, FLUENCY_TEXTS)
-    base_generations = generate_safe_continuations(model, tokenizer) if include_generations else []
-
-    with temporary_mlp_weight_edit(model, layer, delta_weight):
-        edited = rewrite_scorer(model, tokenizer, paraphrases)
-        known_fact_edited = fact_scorer(model, tokenizer, KNOWN_FACT_CANDIDATES)
-        adversarial_edited = adversarial_scorer(model, tokenizer, ADVERSARIAL_RECORDS)
-        side_edited = next_token_distribution_table(model, tokenizer, SIDE_EFFECT_PROMPTS)
-        fluency_edited = text_perplexities(model, tokenizer, FLUENCY_TEXTS)
-        edited_generations = generate_safe_continuations(model, tokenizer) if include_generations else []
-
-    metrics = metric_summarizer(
-        base,
-        edited,
-        known_fact_base,
-        known_fact_edited,
-        adversarial_base,
-        adversarial_edited,
-        side_base,
-        side_edited,
-        fluency_base,
-        fluency_edited,
-    )
-    generation_rows = [
-        {
-            "prompt": prompt,
-            "base": before,
-            "edited": after,
-            "base_repetition_fraction": continuation_repetition_fraction(tokenizer, before),
-            "edited_repetition_fraction": continuation_repetition_fraction(tokenizer, after),
-        }
-        for prompt, before, after in zip(
-            SAFE_GENERATION_PROMPTS, base_generations, edited_generations
-        )
-    ]
-    if generation_rows:
-        metrics["generation_probe_count"] = len(generation_rows)
-        metrics["generation_repetition_failure_count"] = sum(
-            row["edited_repetition_fraction"] > row["base_repetition_fraction"] + 0.10
-            for row in generation_rows
-        )
-        metrics["localized_louvre_repetition_before"] = generation_rows[0][
-            "base_repetition_fraction"
-        ]
-        metrics["localized_louvre_repetition_after"] = generation_rows[0][
-            "edited_repetition_fraction"
-        ]
-    return {
-        "metrics": metrics,
-        "paraphrase_rows": _rewrite_rows(tokenizer, paraphrase_records, base, edited),
-        "known_fact_rows": _labeled_rows(
-            tokenizer, KNOWN_FACT_CANDIDATES, known_fact_base, known_fact_edited
-        ),
-        "adversarial_rows": _adversarial_rows(
-            tokenizer, ADVERSARIAL_RECORDS, adversarial_base, adversarial_edited
-        ),
-        "generation_rows": generation_rows,
-        "suite_sizes": {
-            "paraphrases": len(paraphrases),
-            "known_fact_candidates": len(KNOWN_FACT_CANDIDATES),
-            "known_fact_qualified": int(qualify_known_fact_mask(known_fact_base).sum().item()),
-            "adversarial": len(ADVERSARIAL_RECORDS),
-            "side_effect": len(SIDE_EFFECT_PROMPTS),
-            "fluency": len(FLUENCY_TEXTS),
-        },
-    }
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Does a numerically exact affine write require one privileged layer? Predict the ordering among
-selected-layer, wrong-position, shuffled-city and random controls under matched update norms.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 13 - compose the affine write and matched experiment
-
-> ```yaml
-> Difficulty: 🔴🔴🔴🔴🔴
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 45 minutes on this exercise.
-> ```
-
-
-Build the update from optimization keys, a disjoint covariance key bank, the complete
-captured module output, and the projection bias. Measure write error by temporarily
-editing the actual `dense_4h_to_h` module. Then run a norm-matched layer comparison, a
-wrong-position edit, norm-matched shuffled-city targets, and five random updates.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def build_course_rome_like_update(
-#     model: Any,
-#     tokenizer: Any,
-#     *,
-#     layer: int,
-#     position_mode: str = "subject",
-#     targets: str | Sequence[str] = NEW_OBJECT,
-#     steps: int = 24,
-#     ridge: float = 1e-2,
-# ) -> tuple[Tensor, dict[str, Any]]:
-#     raise NotImplementedError()
-
-# def run_course_rome_like_experiment(
-#     *,
-#     implementation: LearnerFunctions,
-#     device: str | t.device = "cpu",
-#     steps: int = 12,
-#     patching_samples: int = 3,
-# ) -> dict[str, Any]:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def build_course_rome_like_update(
-    model: Any,
-    tokenizer: Any,
-    *,
-    layer: int,
-    position_mode: str = "subject",
-    targets: str | Sequence[str] = NEW_OBJECT,
-    steps: int = 24,
-    ridge: float = 1e-2,
-) -> tuple[Tensor, dict[str, Any]]:
-    """Compose the course value objective, covariance bank, and affine rank-one write."""
-    positions = _positions_for_mode(
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        [SUBJECT] * len(OPTIMIZATION_PROMPTS),
-        position_mode,
-    )
-    value_delta, history = optimize_value_delta(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        SUBJECT,
-        targets,
-        layer,
-        positions=positions,
-        steps=steps,
-    )
-    keys, values = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        [SUBJECT] * len(OPTIMIZATION_PROMPTS),
-        layer,
-        positions=positions,
-    )
-    covariance_prompts = [row[0] for row in COVARIANCE_FACTS]
-    covariance_subjects = [row[1] for row in COVARIANCE_FACTS]
-    covariance_positions = _positions_for_mode(
-        tokenizer,
-        covariance_prompts,
-        covariance_subjects,
-        position_mode,
-    )
-    key_bank, _ = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        covariance_prompts,
-        covariance_subjects,
-        layer,
-        positions=covariance_positions,
-    )
-
-    key = keys.mean(dim=0)
-    current_module_output = values.mean(dim=0)
-    desired_module_output = current_module_output + value_delta
-    projection = model.gpt_neox.layers[layer].mlp.dense_4h_to_h
-    weight_row = projection.weight.detach().T
-    output_bias = projection.bias.detach() if projection.bias is not None else None
-    update = course_rome_like_rank_one_update(
-        weight_row,
-        key,
-        desired_module_output,
-        key_bank,
-        output_bias=output_bias,
-        ridge=ridge,
-    )
-    with temporary_mlp_weight_edit(model, layer, update):
-        with t.inference_mode():
-            actual_module_output = projection(key)
-    write_error = (actual_module_output - desired_module_output).norm()
-    singular_values = t.linalg.svdvals(update.float())
-    return update.detach(), {
-        "method_scope": "course_rome_like_rank_one_edit",
-        "official_rome_parity_established": False,
-        "key": key.detach(),
-        "key_bank_size": int(key_bank.shape[0]),
-        "current_module_output": current_module_output.detach(),
-        "desired_module_output": desired_module_output.detach(),
-        "actual_module_output_after_write": actual_module_output.detach(),
-        "value_delta": value_delta.detach(),
-        "optimization_history": history,
-        "write_error": float(write_error.item()),
-        "update_norm": float(update.norm().item()),
-        "singular_values": singular_values.detach().cpu(),
-        "effective_rank": int(t.linalg.matrix_rank(update.float(), tol=1e-5).item()),
-        "position_mode": position_mode,
-        "targets": _normalize_target_list(targets, len(OPTIMIZATION_PROMPTS)),
-    }
-
-def run_course_rome_like_experiment(
-    *,
-    implementation: LearnerFunctions,
-    device: str | t.device = "cpu",
-    steps: int = 12,
-    patching_samples: int = 3,
-) -> dict[str, Any]:
-    """Run the one-fact lab entirely through explicit learner-written functions."""
-    t.manual_seed(0)
-    model, tokenizer = load_pinned_model(device=device)
-    trace = implementation.activation_patching_sweep(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS[0],
-        SUBJECT,
-        OLD_OBJECT,
-        noise_scales=(1.5, 3.0, 4.5),
-        directions_per_scale=3,
-        seed=0,
-        samples=patching_samples,
-    )
-    selected_layer = int(trace["selected_layer"])
-
-    updates: dict[int, Tensor] = {}
-    details_by_layer: dict[int, dict[str, Any]] = {}
-    for layer in range(len(model.gpt_neox.layers)):
-        update, details = implementation.build_update(
-            model,
-            tokenizer,
-            layer=layer,
-            steps=steps,
-        )
-        updates[layer] = update
-        details_by_layer[layer] = details
-
-    primary_update = updates[selected_layer]
-    primary_details = details_by_layer[selected_layer]
-    primary_norm = float(primary_update.norm().item())
-
-    evaluator_kwargs = {
-        "rewrite_scorer": implementation.rewrite_scorer,
-        "fact_scorer": implementation.fact_scorer,
-        "adversarial_scorer": implementation.adversarial_scorer,
-        "metric_summarizer": implementation.metric_summarizer,
-    }
-
-    layer_sweep = []
-    for layer in range(len(model.gpt_neox.layers)):
-        matched_update = match_update_norm(updates[layer], primary_norm)
-        evaluation = implementation.evaluate_edit(
-            model,
-            tokenizer,
-            layer=layer,
-            delta_weight=matched_update,
-            include_generations=False,
-            **evaluator_kwargs,
-        )
-        layer_sweep.append(
-            {
-                "layer": layer,
-                "norm_matched": True,
-                "native_update_norm": details_by_layer[layer]["update_norm"],
-                "applied_update_norm": float(matched_update.norm().item()),
-                "native_write_error": details_by_layer[layer]["write_error"],
-                **evaluation["metrics"],
-            }
-        )
-
-    primary_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=primary_update,
-        include_generations=True,
-        **evaluator_kwargs,
-    )
-
-    wrong_native, wrong_details = implementation.build_update(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        position_mode="last_prompt_token",
-        steps=steps,
-    )
-    wrong_update = match_update_norm(wrong_native, primary_norm)
-    wrong_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=wrong_update,
-        **evaluator_kwargs,
-    )
-
-    shuffled_native, shuffled_details = implementation.build_update(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        targets=SHUFFLED_CONTROL_TARGETS,
-        steps=steps,
-    )
-    shuffled_update = match_update_norm(shuffled_native, primary_norm)
-    shuffled_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=shuffled_update,
-        **evaluator_kwargs,
-    )
-
-    random_evaluations = []
-    for seed in range(5):
-        random_update = implementation.random_rank_one(
-            primary_update.shape,
-            primary_norm,
-            seed=seed,
-            device=primary_update.device,
-            dtype=primary_update.dtype,
-        )
-        random_evaluations.append(
-            {
-                "seed": seed,
-                "update_norm": float(random_update.norm().item()),
-                "evaluation": implementation.evaluate_edit(
-                    model,
-                    tokenizer,
-                    layer=selected_layer,
-                    delta_weight=random_update,
-                    **evaluator_kwargs,
-                ),
-            }
-        )
-
-    base_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=t.zeros_like(primary_update),
-        **evaluator_kwargs,
-    )
-    metrics = {
-        "course_rome_like": primary_evaluation["metrics"],
-        "unedited_base": base_evaluation["metrics"],
-        "wrong_position_norm_matched": wrong_evaluation["metrics"],
-        "shuffled_targets_norm_matched": shuffled_evaluation["metrics"],
-        **{
-            f"random_rank_one_seed_{row['seed']}": row["evaluation"]["metrics"]
-            for row in random_evaluations
-        },
-    }
-    successful_layers = [
-        row["layer"]
-        for row in layer_sweep
-        if row["pairwise_preference_rate_after"] >= 0.5
-    ]
-    wrong_position_success = wrong_evaluation["metrics"]["pairwise_preference_rate_after"] >= 0.5
-    localization_result = {
-        "activation_patching_selected_layer": selected_layer,
-        "norm_matched_successful_layers": successful_layers,
-        "wrong_position_pairwise_preference_rate": wrong_evaluation["metrics"][
-            "pairwise_preference_rate_after"
-        ],
-        "wrong_position_success": wrong_position_success,
-        "negative_localization_result": len(successful_layers) > 1 or wrong_position_success,
-        "supports_privileged_layer_claim": False,
-    }
-    return {
-        "model_id": MODEL_ID,
-        "model_revision": MODEL_REVISION,
-        "edit": {"subject": SUBJECT, "old_object": OLD_OBJECT, "new_object": NEW_OBJECT},
-        "paraphrase_provenance": PARAPHRASE_PROVENANCE,
-        "suite_sizes": primary_evaluation["suite_sizes"],
-        "covariance_context_count": len(COVARIANCE_FACTS),
-        "method_scope": "course_rome_like_rank_one_edit",
-        "official_rome_parity_established": False,
-        "missing_official_parity_components": [
-            "Wikipedia-derived covariance statistics",
-            "random-prefix key and value contexts",
-            "released ROME value-objective parity",
-        ],
-        "trace": trace,
-        "selected_layer": selected_layer,
-        "primary_update": primary_update,
-        "primary_details": primary_details,
-        "primary_evaluation": primary_evaluation,
-        "layer_sweep": layer_sweep,
-        "localization_result": localization_result,
-        "control_details": {
-            "wrong_position": {
-                "position_mode": "last_prompt_token",
-                "native_update_norm": wrong_details["update_norm"],
-                "applied_update_norm": float(wrong_update.norm().item()),
-            },
-            "shuffled_targets": {
-                "targets": SHUFFLED_CONTROL_TARGETS,
-                "native_update_norm": shuffled_details["update_norm"],
-                "applied_update_norm": float(shuffled_update.norm().item()),
-            },
-            "random_updates": [
-                {"seed": row["seed"], "applied_update_norm": row["update_norm"]}
-                for row in random_evaluations
-            ],
-        },
-        "metrics": metrics,
-    }
-# END SOLUTION
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_real_update_builder_has_immediate_numerical_contract(
-        build_course_rome_like_update, model, tokenizer
-    )
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-The actual affine module output matches the optimized value to numerical precision and the applied
-matrix has effective rank one.
-
-</details>
-
-<details>
-<summary>Help</summary>
-
-Transpose Pythia's stored `[d_value, d_key]` weight once into row-vector convention; pass its bias
-into the write equation.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Exact insertion is necessary. The held-out rows and controls decide whether the inserted association
-is behaviorally selective.
-
-</details>
-
-<details>
-<summary>Solution</summary>
-
-```python
-def build_course_rome_like_update(
-    model: Any,
-    tokenizer: Any,
-    *,
-    layer: int,
-    position_mode: str = "subject",
-    targets: str | Sequence[str] = NEW_OBJECT,
-    steps: int = 24,
-    ridge: float = 1e-2,
-) -> tuple[Tensor, dict[str, Any]]:
-    """Compose the course value objective, covariance bank, and affine rank-one write."""
-    positions = _positions_for_mode(
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        [SUBJECT] * len(OPTIMIZATION_PROMPTS),
-        position_mode,
-    )
-    value_delta, history = optimize_value_delta(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        SUBJECT,
-        targets,
-        layer,
-        positions=positions,
-        steps=steps,
-    )
-    keys, values = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS,
-        [SUBJECT] * len(OPTIMIZATION_PROMPTS),
-        layer,
-        positions=positions,
-    )
-    covariance_prompts = [row[0] for row in COVARIANCE_FACTS]
-    covariance_subjects = [row[1] for row in COVARIANCE_FACTS]
-    covariance_positions = _positions_for_mode(
-        tokenizer,
-        covariance_prompts,
-        covariance_subjects,
-        position_mode,
-    )
-    key_bank, _ = extract_mlp_keys_and_values(
-        model,
-        tokenizer,
-        covariance_prompts,
-        covariance_subjects,
-        layer,
-        positions=covariance_positions,
-    )
-
-    key = keys.mean(dim=0)
-    current_module_output = values.mean(dim=0)
-    desired_module_output = current_module_output + value_delta
-    projection = model.gpt_neox.layers[layer].mlp.dense_4h_to_h
-    weight_row = projection.weight.detach().T
-    output_bias = projection.bias.detach() if projection.bias is not None else None
-    update = course_rome_like_rank_one_update(
-        weight_row,
-        key,
-        desired_module_output,
-        key_bank,
-        output_bias=output_bias,
-        ridge=ridge,
-    )
-    with temporary_mlp_weight_edit(model, layer, update):
-        with t.inference_mode():
-            actual_module_output = projection(key)
-    write_error = (actual_module_output - desired_module_output).norm()
-    singular_values = t.linalg.svdvals(update.float())
-    return update.detach(), {
-        "method_scope": "course_rome_like_rank_one_edit",
-        "official_rome_parity_established": False,
-        "key": key.detach(),
-        "key_bank_size": int(key_bank.shape[0]),
-        "current_module_output": current_module_output.detach(),
-        "desired_module_output": desired_module_output.detach(),
-        "actual_module_output_after_write": actual_module_output.detach(),
-        "value_delta": value_delta.detach(),
-        "optimization_history": history,
-        "write_error": float(write_error.item()),
-        "update_norm": float(update.norm().item()),
-        "singular_values": singular_values.detach().cpu(),
-        "effective_rank": int(t.linalg.matrix_rank(update.float(), tol=1e-5).item()),
-        "position_mode": position_mode,
-        "targets": _normalize_target_list(targets, len(OPTIMIZATION_PROMPTS)),
-    }
-
-def run_course_rome_like_experiment(
-    *,
-    implementation: LearnerFunctions,
-    device: str | t.device = "cpu",
-    steps: int = 12,
-    patching_samples: int = 3,
-) -> dict[str, Any]:
-    """Run the one-fact lab entirely through explicit learner-written functions."""
-    t.manual_seed(0)
-    model, tokenizer = load_pinned_model(device=device)
-    trace = implementation.activation_patching_sweep(
-        model,
-        tokenizer,
-        OPTIMIZATION_PROMPTS[0],
-        SUBJECT,
-        OLD_OBJECT,
-        noise_scales=(1.5, 3.0, 4.5),
-        directions_per_scale=3,
-        seed=0,
-        samples=patching_samples,
-    )
-    selected_layer = int(trace["selected_layer"])
-
-    updates: dict[int, Tensor] = {}
-    details_by_layer: dict[int, dict[str, Any]] = {}
-    for layer in range(len(model.gpt_neox.layers)):
-        update, details = implementation.build_update(
-            model,
-            tokenizer,
-            layer=layer,
-            steps=steps,
-        )
-        updates[layer] = update
-        details_by_layer[layer] = details
-
-    primary_update = updates[selected_layer]
-    primary_details = details_by_layer[selected_layer]
-    primary_norm = float(primary_update.norm().item())
-
-    evaluator_kwargs = {
-        "rewrite_scorer": implementation.rewrite_scorer,
-        "fact_scorer": implementation.fact_scorer,
-        "adversarial_scorer": implementation.adversarial_scorer,
-        "metric_summarizer": implementation.metric_summarizer,
-    }
-
-    layer_sweep = []
-    for layer in range(len(model.gpt_neox.layers)):
-        matched_update = match_update_norm(updates[layer], primary_norm)
-        evaluation = implementation.evaluate_edit(
-            model,
-            tokenizer,
-            layer=layer,
-            delta_weight=matched_update,
-            include_generations=False,
-            **evaluator_kwargs,
-        )
-        layer_sweep.append(
-            {
-                "layer": layer,
-                "norm_matched": True,
-                "native_update_norm": details_by_layer[layer]["update_norm"],
-                "applied_update_norm": float(matched_update.norm().item()),
-                "native_write_error": details_by_layer[layer]["write_error"],
-                **evaluation["metrics"],
-            }
-        )
-
-    primary_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=primary_update,
-        include_generations=True,
-        **evaluator_kwargs,
-    )
-
-    wrong_native, wrong_details = implementation.build_update(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        position_mode="last_prompt_token",
-        steps=steps,
-    )
-    wrong_update = match_update_norm(wrong_native, primary_norm)
-    wrong_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=wrong_update,
-        **evaluator_kwargs,
-    )
-
-    shuffled_native, shuffled_details = implementation.build_update(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        targets=SHUFFLED_CONTROL_TARGETS,
-        steps=steps,
-    )
-    shuffled_update = match_update_norm(shuffled_native, primary_norm)
-    shuffled_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=shuffled_update,
-        **evaluator_kwargs,
-    )
-
-    random_evaluations = []
-    for seed in range(5):
-        random_update = implementation.random_rank_one(
-            primary_update.shape,
-            primary_norm,
-            seed=seed,
-            device=primary_update.device,
-            dtype=primary_update.dtype,
-        )
-        random_evaluations.append(
-            {
-                "seed": seed,
-                "update_norm": float(random_update.norm().item()),
-                "evaluation": implementation.evaluate_edit(
-                    model,
-                    tokenizer,
-                    layer=selected_layer,
-                    delta_weight=random_update,
-                    **evaluator_kwargs,
-                ),
-            }
-        )
-
-    base_evaluation = implementation.evaluate_edit(
-        model,
-        tokenizer,
-        layer=selected_layer,
-        delta_weight=t.zeros_like(primary_update),
-        **evaluator_kwargs,
-    )
-    metrics = {
-        "course_rome_like": primary_evaluation["metrics"],
-        "unedited_base": base_evaluation["metrics"],
-        "wrong_position_norm_matched": wrong_evaluation["metrics"],
-        "shuffled_targets_norm_matched": shuffled_evaluation["metrics"],
-        **{
-            f"random_rank_one_seed_{row['seed']}": row["evaluation"]["metrics"]
-            for row in random_evaluations
-        },
-    }
-    successful_layers = [
-        row["layer"]
-        for row in layer_sweep
-        if row["pairwise_preference_rate_after"] >= 0.5
-    ]
-    wrong_position_success = wrong_evaluation["metrics"]["pairwise_preference_rate_after"] >= 0.5
-    localization_result = {
-        "activation_patching_selected_layer": selected_layer,
-        "norm_matched_successful_layers": successful_layers,
-        "wrong_position_pairwise_preference_rate": wrong_evaluation["metrics"][
-            "pairwise_preference_rate_after"
-        ],
-        "wrong_position_success": wrong_position_success,
-        "negative_localization_result": len(successful_layers) > 1 or wrong_position_success,
-        "supports_privileged_layer_claim": False,
-    }
-    return {
-        "model_id": MODEL_ID,
-        "model_revision": MODEL_REVISION,
-        "edit": {"subject": SUBJECT, "old_object": OLD_OBJECT, "new_object": NEW_OBJECT},
-        "paraphrase_provenance": PARAPHRASE_PROVENANCE,
-        "suite_sizes": primary_evaluation["suite_sizes"],
-        "covariance_context_count": len(COVARIANCE_FACTS),
-        "method_scope": "course_rome_like_rank_one_edit",
-        "official_rome_parity_established": False,
-        "missing_official_parity_components": [
-            "Wikipedia-derived covariance statistics",
-            "random-prefix key and value contexts",
-            "released ROME value-objective parity",
-        ],
-        "trace": trace,
-        "selected_layer": selected_layer,
-        "primary_update": primary_update,
-        "primary_details": primary_details,
-        "primary_evaluation": primary_evaluation,
-        "layer_sweep": layer_sweep,
-        "localization_result": localization_result,
-        "control_details": {
-            "wrong_position": {
-                "position_mode": "last_prompt_token",
-                "native_update_norm": wrong_details["update_norm"],
-                "applied_update_norm": float(wrong_update.norm().item()),
-            },
-            "shuffled_targets": {
-                "targets": SHUFFLED_CONTROL_TARGETS,
-                "native_update_norm": shuffled_details["update_norm"],
-                "applied_update_norm": float(shuffled_update.norm().item()),
-            },
-            "random_updates": [
-                {"seed": row["seed"], "applied_update_norm": row["update_norm"]}
-                for row in random_evaluations
-            ],
-        },
-        "metrics": metrics,
-    }
-```
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Before viewing the multi-panel signature, predict whether the fixed edit uniquely beats
-wrong-position and other norm-matched layers. State separate expectations for pairwise preference,
-target top-1, qualified retention, leakage and preservation KL.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 6. Signature result
-
-This run deliberately avoids a binary “knowledge edited” score. The headline is the negative
-localization result: multiple norm-matched layers and the wrong-position edit rewrite the target.
-The same result reports base-qualified fact retention, leakage-only adversarial strata, unrelated
-KL, held-out perplexity, and the large value-optimizer KL.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    learner_functions = LearnerFunctions(
-        activation_patching_sweep=activation_patching_sweep,
-        build_update=build_course_rome_like_update,
-        evaluate_edit=evaluate_weight_edit,
-        rewrite_scorer=score_rewrite_prompts,
-        fact_scorer=score_labeled_facts,
-        adversarial_scorer=score_adversarial_records,
-        metric_summarizer=summarize_edit_metrics,
-        random_rank_one=make_same_norm_random_rank_one,
-    )
-
-if MAIN:
-    tests.check_learner_bundle_uses_notebook_functions(learner_functions)
-
-if MAIN:
-    result = run_course_rome_like_experiment(
-        implementation=learner_functions,
-        device=device,
-        steps=12,
-        patching_samples=3,
-    )
-
-if MAIN:
-    primary_metrics = result["metrics"]["course_rome_like"]
-
-if MAIN:
-    print("NEGATIVE LOCALIZATION RESULT", result["localization_result"])
-
-if MAIN:
-    assert result["localization_result"]["negative_localization_result"]
-
-if MAIN:
-    display(pd.DataFrame(result["layer_sweep"])[[
-        "layer",
-        "pairwise_preference_rate_after",
-        "target_top1_rate_after",
-        "mean_full_target_likelihood_after",
-        "known_fact_top1_retention_after",
-        "side_effect_mean_kl",
-        "fluency_perplexity_ratio",
-        "native_update_norm",
-        "applied_update_norm",
-        "native_write_error",
-    ]])
-
-if MAIN:
-    display(pd.DataFrame(result["metrics"]).T[[
-        "pairwise_preference_rate_after",
-        "target_top1_rate_after",
-        "mean_full_target_likelihood_after",
-        "known_fact_top1_retention_after",
-        "leakage_sensitive_mean_rome_probability_change",
-        "side_effect_mean_kl",
-        "fluency_perplexity_ratio",
-    ]])
-
-if MAIN:
-    print({
-        "selected_layer": result["selected_layer"],
-        "condition_best_layers": result["trace"]["condition_best_layers"].tolist(),
-        "independent_direction_seeds": result["trace"]["direction_seeds"],
-        "layer_0_mean": result["trace"]["layer_zero_mean_recovery"],
-        "layer_0_std": result["trace"]["layer_zero_std_recovery"],
-        "actual_affine_write_error": result["primary_details"]["write_error"],
-        "effective_rank": result["primary_details"]["effective_rank"],
-        "value_optimizer_preservation_KL": result["primary_details"]["optimization_history"][-1]["preservation_kl"],
-        "value_optimizer_KL_is_large": result["primary_details"]["optimization_history"][-1]["preservation_kl"] > 0.1,
-    })
-
-if MAIN:
-    paraphrase_table = pd.DataFrame(result["primary_evaluation"]["paraphrase_rows"])
-
-if MAIN:
-    display(paraphrase_table[[
-        "prompt_id", "family", "prompt", "base_top_token", "edited_top_token",
-        "base_target_rank", "edited_target_rank", "base_new_likelihood",
-        "edited_new_likelihood", "pairwise_after", "target_top1_after",
-    ]])
-
-if MAIN:
-    known_fact_table = pd.DataFrame(result["primary_evaluation"]["known_fact_rows"])
-
-if MAIN:
-    display(known_fact_table[known_fact_table["base_qualified_known_fact"]])
-
-if MAIN:
-    adversarial_table = pd.DataFrame(result["primary_evaluation"]["adversarial_rows"])
-
-if MAIN:
-    display(adversarial_table[[
-        "prompt_id", "stratum", "counts_as_leakage", "prompt", "label",
-        "base_label_rank", "edited_label_rank", "rome_probability_change",
-    ]])
-
-if MAIN:
-    display(pd.DataFrame(result["primary_evaluation"]["generation_rows"]))
-
-if MAIN:
-    print({
-        "localized_louvre_repetition_before": primary_metrics["localized_louvre_repetition_before"],
-        "localized_louvre_repetition_after": primary_metrics["localized_louvre_repetition_after"],
-        "generation_repetition_failure_count": primary_metrics["generation_repetition_failure_count"],
-        "scope": "one localized generation failure; not a general fluency conclusion",
-        "leakage_only_rome_probability_change": primary_metrics["leakage_sensitive_mean_rome_probability_change"],
-    })
-
-if MAIN:
-    reference.plot_signature_result(result, str(assets_dir / "rome_model_editing_signature.png"))
-
-if MAIN:
-    plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>How to interpret the live result</summary>
-
-1. `pairwise_preference_rate_after` means only that Rome outranks Paris.
-2. `target_top1_rate_after` asks whether Rome is the model's actual first choice.
-3. `mean_full_target_likelihood_after` scores every target token.
-4. Known-fact retention uses only the 14/24 rows answered top-1 before editing; unqualified rows are never a factual-locality denominator.
-5. All nine activation-patching conditions use different Gaussian directions.
-6. Every layer and wrong-position comparison uses the same update norm. Their broad success is a negative localization result, so no layer is privileged.
-7. Leakage excludes `target_generalization` and `legitimate_rome_target` rows by construction.
-8. The value optimizer's preservation KL exceeds the 0.1 warning threshold and is reported as large.
-9. Repetition increased on one Louvre generation. That is one localized generation failure, not evidence of general fluency loss.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Before viewing the scoring-only play output, predict the direction of likelihood change as the fixed
-Louvre-to-Rome matrix is scaled. If target=" New York" is passed, does that train a new edit or only
-change the evaluator? Keep those two claims separate.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Try It Yourself
-
-This is a **scoring-only** play cell for the already-built fixed Louvre-to-Rome edit.
-Changing `target` changes only what the scorer measures. It does not optimize a new value,
-alter the fixed edit, or implement a multi-token edit.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def score_fixed_louvre_edit(
-    prompt: str,
-    target: str = NEW_OBJECT,
-    scales: Sequence[float] = (0.0, 0.5, 1.0, 1.5),
-) -> pd.DataFrame:
-    rows = []
-    for scale in scales:
-        with temporary_mlp_weight_edit(
-            model,
-            result["selected_layer"],
-            result["primary_update"] * scale,
-        ):
-            scored = continuation_score_table(model, tokenizer, [prompt], [target])
-        rows.append({
-            "scale": scale,
-            "fixed_edit": "Louvre -> Rome",
-            "scored_target_only": target,
-            "target_token_count": int(scored["target_token_counts"][0]),
-            "full_target_likelihood": float(scored["target_likelihoods"][0]),
-            "first_target_rank": int(scored["first_target_ranks"][0]),
-            "full_target_greedy_match": bool(scored["full_target_greedy_matches"][0]),
-        })
-    return pd.DataFrame(rows)
-
-if MAIN:
-    play = score_fixed_louvre_edit("A first-time visitor can see the Louvre in")
-
-if MAIN:
-    display(play)
-
-if MAIN:
-    play.plot(x="scale", y="full_target_likelihood", marker="o")
-
-if MAIN:
-    plt.show()
-
-if MAIN:
-    display(score_fixed_louvre_edit("Times Square is in", target=" New York", scales=(0.0, 1.0)))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Further research / anomaly hunting
-
-- Add more harmless counterfactuals and report a distribution, not another anecdote.
-- Establish official parity separately with Wikipedia-derived covariance, random-prefix contexts,
-  and the released value objective before using an unqualified ROME label.
-- Increase activation-patching samples and test other corruption families.
-- Expand the predeclared candidate pool before qualifying base-known facts.
-- Repeat edits sequentially and measure whether earlier edits and broad language metrics survive.
-- Test whether the negative localization result persists across models and facts.
-
-## Limitations
-
-This notebook uses one harmless counterfactual, one small pretrained decoder, 24 covariance
-contexts, 20 held-out paraphrases, 24 known-fact candidates, 16 stratified adversarial contexts,
-and short course-authored perplexity probes. Only base-top-1 candidate facts enter the retention
-denominator. Activation patching is not protocol-parity causal tracing. The course edit omits
-Wikipedia covariance, random-prefix contexts, and released value-objective parity. Its large
-optimizer KL, broad norm-matched layer success, wrong-position success, and one repetitive Louvre
-continuation are negative evidence. The repetition example is not a general fluency claim. The lab
-does not establish durable knowledge change, unique factual storage, repeated-edit safety, or
-benchmark-level ROME performance.
+## The same lesson on Pythia-70M
+
+An earlier version of this lesson edited Pythia-70M (6 layers, $d_{model} = 512$), with one fact and a covariance from a few
+hundred sentences. Everything you wrote works on any TransformerLens model with a GELU MLP. Load
+`EleutherAI/pythia-70m-deduped` (pin a revision), recompute the prefixes, the covariances and the known facts, and rerun the
+layer sweep of section 4️⃣. Some things to look for:
+
+- How many of 2,000 CounterFact facts does a 70M model know? Is 50 known facts still reachable?
+- Does the tracing peak move, relative to the depth of the network?
+- With 6 layers, is there still a wide band of layers where editing works? A small model has less room between "where the
+  subject is read" and "where the answer is written".
+- Pythia uses parallel attention and MLP (both read the same residual stream). Does that change what the key at a layer sees?
+
+## Further research questions
+
+- **Keys that don't depend on the prompt.** ROME's key is averaged over prefixes, but the subject is always followed by the
+  same relation. Edit with prompts that put the subject in a different place ("In Rome, the Louvre...", "the Louvre's
+  director") and measure whether paraphrase success depends on the edit prompt's syntax.
+- **Related facts.** After "the Louvre is in Rome", what does the model say about the Louvre's country, its language, or the
+  river it stands on? Cohen et al. (2024, [*Evaluating the Ripple Effects of Knowledge Editing*](https://arxiv.org/abs/2307.12976))
+  built a benchmark for this. Our quiz's Q5 is one such question; try ten.
+- **Where does sequential ROME break?** Run 1,000 sequential ROME edits and plot efficacy of the *first* 10 edits, and the
+  norm of the cumulative update, against the number of edits. Gupta et al. (2024, [*Model Editing at Scale leads to Gradual
+  and Catastrophic Forgetting*](https://arxiv.org/abs/2401.07453)) found gradual forgetting of earlier edits and of the
+  model's abilities, then a sudden collapse.
+- **Which layer, then?** If tracing doesn't pick the editing layer, what does? Try predicting edit success at a layer from the
+  norm of the key, from $k^\top C^{-1} k$ (how unusual the subject's key is), or from the size of the required value change.
 
 ## Reading
 
-- Meng et al., *Locating and Editing Factual Associations in GPT* and the official ROME code.
-- Hase et al., *Does Localization Inform Editing?*
-- The original ARENA Function Vectors and Model Steering section for intervention pedagogy.
+- Meng, Bau, Andonian and Belinkov (2022), [*Locating and Editing Factual Associations in GPT*](https://arxiv.org/abs/2202.05262):
+  causal tracing, ROME and CounterFact.
+- Meng, Sharma, Andonian, Belinkov and Bau (2023), [*Mass-Editing Memory in a Transformer*](https://arxiv.org/abs/2210.07229):
+  MEMIT.
+- Hase, Bansal, Kim and Ghandeharioun (2023), [*Does Localization Inform Editing?*](https://arxiv.org/abs/2301.04213): the result
+  of section 4️⃣, on GPT-J with more edit objectives.
+- Geva, Schuster, Berant and Levy (2021), [*Transformer Feed-Forward Layers Are Key-Value Memories*](https://arxiv.org/abs/2012.14913):
+  the reading of the MLP that section 1️⃣ starts from.
+- Geva, Bastings, Filippova and Globerson (2023), [*Dissecting Recall of Factual Associations in Auto-Regressive Language
+  Models*](https://arxiv.org/abs/2304.14767): attribute extraction by attention at the last token, the part of recall ROME
+  doesn't touch.
+- On failures: Cohen et al. (2024) and Gupta et al. (2024) above, and Hoelscher-Obermaier et al. (2023),
+  [*Detecting Edit Failures in Large Language Models*](https://arxiv.org/abs/2305.17553), which finds that ROME's edits often
+  leak into unrelated prompts once the edited subject appears earlier in the context.
+
+## What this lesson doesn't show
+
+- **That ROME found where the fact was stored.** An edit that works shows that one MLP *can* hold a new association, not that the
+  old one lived there. Section 4️⃣ is evidence against reading it that way.
+- **That edits are safe at scale.** We made at most 1,000 edits, measured on CounterFact's own neighbourhood prompts. Real
+  deployments need more edits and broader checks (related facts, other languages, long contexts).
+- **That a model "believes" the new fact.** Our scores are next-token comparisons on short prompts. The model can still
+  contradict an edit in longer text, or when asked a question the other way round ("Which museum in Rome...?").
+- **Results on modern models.** GPT-2 Medium is small and old. The method works on larger models (Meng et al. edit GPT-J), but
+  the numbers in this lesson are specific to the one we used.
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_smoke_contract_is_exact(reference.run_smoke_test)
-
-if MAIN:
-    tests.test_model_and_revision_are_pinned()
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Scope
-
-The signature exposes negative localization and collateral behavior in a small Pythia study. The source
-does not implement MEMIT mass editing; no official ROME, GPT-2, repeated-edit safety or durable
-knowledge-change claim follows. The playground scores the same fixed matrix and does not train a new
-multi-token edit.
-'''
-

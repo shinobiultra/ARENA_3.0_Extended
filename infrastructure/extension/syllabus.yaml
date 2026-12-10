@@ -471,12 +471,12 @@ chapters:
           black-box monitors, adversarial robustness of monitors (optimising inputs against the probe), and using internals
           to guide red-teaming (finding inputs that activate a monitored direction). Safe proxies only.
       - number: "9.6"
-        title: Rank-One Model Editing (ROME)
+        title: Model Editing with ROME and MEMIT
         dir: part6_rome_memit
-        description: "Implement affine rank-one writes, continuation scoring and controlled localization on the complete historical ROME-like lesson. Inspect negative localization and collateral behavior, then perturb the fixed edit. MEMIT mass editing and official ROME protocol parity remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part5_rome_model_editing]
+        description: "Read an MLP as a key-value memory and derive the covariance-aware rank-one write, trace where GPT-2 Medium recalls facts, then edit CounterFact facts with ROME and score efficacy, paraphrase, specificity and fluency against random and wrong-position edits. Find that the layer tracing picks is not the layer where editing works best (Hase et al.), and edit a hundred facts at once with MEMIT against a hundred ROME edits in a row."
+        sources: []
         requirements: [alignment.rome_model_editing, alignment.memit_model_editing]
-        prerequisites: ["8.1"]
+        prerequisites: ["1.2", "1.4.1"]
         brief: >
           Causal tracing of factual recall, rank-one model editing (ROME) with key/value derivation and covariance
           statistics, MEMIT mass editing across layers, and evaluation (efficacy, paraphrase generalisation, specificity /
