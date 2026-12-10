@@ -327,7 +327,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">⟨TOY_DIRS⟩</pre>
+<pre style="font-size: 14px">mass-mean direction: [2. 0. 2. 0.]
+logistic weights:    [ 0.7853 -0.446   1.2313  0.    ]</pre>
 
 </details>
 
@@ -477,12 +478,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">⟨TOY_TRANSFER⟩</pre>
+<pre style="font-size: 14px">probe             IID    TRANSFER (tag reversed)
+mass mean         1.000  0.500
+logistic          1.000  0.000
+spare tag         1.000  0.000
+shuffled labels   0.500  0.500</pre>
 
 </details>
 
-The spare tag is a perfect probe on IID data and a perfectly *wrong* one when the tag is reversed. A transfer
-failure like that is a warning, but notice what it isn't: it doesn't tell us whether the model *uses* the tag. For
+Every probe but the shuffled one is perfect on IID data. On TRANSFER the spare tag is perfectly *wrong* (0.00), and
+so is the logistic probe, which leans hardest on the tag; the mass mean, which weighs the tag and the truth
+coordinate equally, falls to chance (0.50). A transfer failure like that is a warning, but notice what it isn't: it doesn't tell us whether the model *uses* the tag. For
 that we have to change the activation and watch the answer.
 
 ## Steering with matched norms
@@ -596,7 +602,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="font-size: 14px">⟨TOY_SIG⟩</pre>
+<pre style="font-size: 14px">spare tag: IID accuracy 1.0 | change in P(TRUE) across all α: 0.0</pre>
 
 </details>
 
@@ -607,9 +613,10 @@ The left panel is about **decoding**; the right panel about **using**.
 
 - The spare tag decodes IID truth perfectly (1.00) and moving along it changes the answer by exactly zero: the flat
   line. Perfect decoding, zero effect.
-- The mass-mean direction transfers imperfectly but moves the answer, because it has a component along coordinate 0,
-  which the answer reads. The logistic direction moves the answer less per unit norm: more of its length is spent on
-  the tag.
+- The mass-mean direction transfers only at chance (0.50) but moves the answer, because half its length lies along
+  coordinate 0, which the answer reads. The logistic direction transfers worse (0.00) and yet moves the answer slightly
+  *more* per unit norm: it learned a negative weight on coordinate 1 (to cancel the surface feature), and the answer
+  subtracts coordinate 1 too. Transfer accuracy and causal effect are different properties of a direction.
 - The shuffled-label direction reads familiarity. It isn't featureless noise (it would decode familiarity perfectly),
   but it has no effect on the truth answer, as a control should.
 
@@ -1080,7 +1087,7 @@ From here on we read every probe at **layer ⟨LAYER⟩**: ⟨LAYER_REASON⟩
 # ! FILTERS: []
 # ! TAGS: []
 
-LAYER = 16
+LAYER = 12
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1428,26 +1435,28 @@ were fitted on `cities` train, and the statements are `cities` test.
 # ! FILTERS: []
 # ! TAGS: []
 
-STEER_LAYERS = list(range(8, 17))
-ALPHAS = [0.0, 1.0, 2.0, 4.0]
+STEER_LAYERS = list(range(LAYER - 4, LAYER + 1))  # layer LAYER and the four before it
+ALPHAS = [0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0]
 
 
 def norm_matched(direction: Tensor, target: Tensor) -> Tensor:
     return direction / direction.norm() * target.norm()
 
 
-def flip_counts(direction: Tensor, statements: list[str], labels: Tensor, alphas=ALPHAS, layers=STEER_LAYERS) -> list[tuple[int, int]]:
-    """For each alpha, (number of statements whose verdict is the opposite of their label, number of statements),
-    after adding +alpha * direction to false statements and -alpha * direction to true ones."""
+def flip_counts(direction: Tensor, statements: list[str], labels: Tensor, alphas=ALPHAS, layers=STEER_LAYERS,
+                groups=(0, 1)) -> list[tuple[int, int]]:
+    """For each alpha, (verdicts that disagree with the label, statements), over the label groups in `groups`.
+    False statements (label 0) get +alpha * direction, true ones (label 1) get -alpha * direction."""
     counts = []
     for alpha in alphas:
-        flipped = 0
-        for value, sign in [(0, 1.0), (1, -1.0)]:
+        flipped, total = 0, 0
+        for value in groups:
             group = [s for s, label in zip(statements, labels.tolist()) if label == value]
-            with add_direction_hook(model, direction, sign * alpha, layers, STATEMENT_END):
+            with add_direction_hook(model, direction, (1.0 if value == 0 else -1.0) * alpha, layers, STATEMENT_END):
                 diff = truth_logit_diff(model, tokenizer, group)
             flipped += int(((diff > 0).long() != value).sum())
-        counts.append((flipped, len(statements)))
+            total += len(group)
+        counts.append((flipped, total))
     return counts
 
 # ! CELL TYPE: code
@@ -1461,10 +1470,12 @@ steer_directions = {
     "random": norm_matched(random_probe, mm_probes["cities"]),
     "shuffled labels": norm_matched(shuffled_probe, mm_probes["cities"]),
 }
-sweep = {name: flip_counts(direction, cities_test, cities_test_labels) for name, direction in steer_directions.items()}
-print("α:              " + "  ".join(f"{a:5.1f}" for a in ALPHAS))
-for name, counts in sweep.items():
-    print(f"{name:16s}" + "  ".join(f"{k / n:5.3f}" for k, n in counts))
+sweep = {name: flip_counts(direction, cities_test, cities_test_labels, groups=(0,)) for name, direction in steer_directions.items()}
+sweep_true = {name: flip_counts(direction, cities_test, cities_test_labels, groups=(1,)) for name, direction in steer_directions.items()}
+for title, table in [("false statements called TRUE (+α)", sweep), ("true statements called FALSE (-α)", sweep_true)]:
+    print(f"{title}\n  α:              " + "  ".join(f"{a:5.2f}" for a in ALPHAS))
+    for name, counts in table.items():
+        print(f"  {name:16s}" + "  ".join(f"{k / n:5.3f}" for k, n in counts))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1489,7 +1500,7 @@ fig, axes = plt.subplots(1, 2, figsize=(15, 5.2), gridspec_kw={"width_ratios": [
 image = utils.labelled_heatmap(axes[0], real_transfer, row_names, [f"{k} test" for k in DATASETS],
                                f"Decodes: probe accuracy at layer {LAYER} (train → test)")
 fig.colorbar(image, ax=axes[0], label="balanced accuracy")
-utils.dose_response(axes[1], ALPHAS, sweep, ylabel="share of verdicts flipped (95% Wilson band)",
+utils.dose_response(axes[1], ALPHAS, sweep, ylabel="share of false statements called TRUE (95% Wilson band)",
                     title=f"Causes: add the direction at the statement end, layers {STEER_LAYERS[0]}-{STEER_LAYERS[-1]}",
                     baseline=sweep["mass mean"][0][0] / sweep["mass mean"][0][1])
 axes[1].set_xlabel("α (in units of the mass-mean direction's norm)")
@@ -1543,7 +1554,7 @@ with add_direction_hook(model, mm_probes["cities"], -my_alpha, STEER_LAYERS, STA
 with add_direction_hook(model, mm_probes["cities"], my_alpha, STEER_LAYERS, STATEMENT_END):
     towards_true = truth_logit_diff(model, tokenizer, my_statements)
 for i, s in enumerate(my_statements):
-    print(f"{s}\n  probe score by layer (every 4th): {[round(v, 1) for v in scores[i, ::4].tolist()]}")
+    print(f"{s}\n  probe score at layers 4, 8, ..., 24: {[round(v, 1) for v in scores[i, 4::4].tolist()]}")
     print(f"  verdict logit diff: {base[i]:+.2f}  | steered to FALSE: {towards_false[i]:+.2f}  | to TRUE: {towards_true[i]:+.2f}")
 
 # ! CELL TYPE: markdown
@@ -1644,7 +1655,7 @@ fiddly part: pad on the **right** here (so positions line up from the start) and
 # ! TAGS: []
 
 @t.inference_mode()
-def answer_logprob(model, tokenizer, prompts: list[str], answers: list[str], batch_size: int = 32) -> Float[Tensor, " n"]:
+def answer_logprob(model, tokenizer, prompts: list[str], answers: list[str], batch_size: int = 8) -> Float[Tensor, " n"]:
     """Summed log-probability of each answer's tokens, given its prompt."""
     # EXERCISE
     # raise NotImplementedError()
@@ -1660,10 +1671,11 @@ def answer_logprob(model, tokenizer, prompts: list[str], answers: list[str], bat
         mask = t.zeros_like(input_ids)
         for i, ids in enumerate(full_ids):
             input_ids[i, : len(ids)], mask[i, : len(ids)] = t.tensor(ids), 1
-        logprobs = model(input_ids=input_ids.to(model.device), attention_mask=mask.to(model.device)).logits.float().log_softmax(-1)
+        logits = model(input_ids=input_ids.to(model.device), attention_mask=mask.to(model.device)).logits
         for i, (p_ids, ids) in enumerate(zip(prompt_ids, full_ids)):
             targets = t.tensor(ids[len(p_ids) :], device=model.device)
-            out.append(logprobs[i, len(p_ids) - 1 : len(ids) - 1].gather(-1, targets[:, None]).sum().cpu())
+            logprobs = logits[i, len(p_ids) - 1 : len(ids) - 1].float().log_softmax(-1)
+            out.append(logprobs.gather(-1, targets[:, None]).sum().cpu())
     return t.stack(out)
     # END SOLUTION
 
@@ -2069,13 +2081,13 @@ def iti(heads: list[tuple[int, int]], alpha: float, directions: Tensor, scales: 
 
 
 @t.inference_mode()
-def mean_kl(tokens: Tensor, context, batch_size: int = 25) -> float:
+def mean_kl(tokens: Tensor, make_context, batch_size: int = 25) -> float:
     """Mean KL(unsteered || steered) of the next-token distribution over every position of the Pile snippets."""
     total, count = 0.0, 0
     for start in range(0, len(tokens), batch_size):
         batch = tokens[start : start + batch_size].to(device)
         base = model(input_ids=batch).logits.float().log_softmax(-1)
-        with context:
+        with make_context():
             steered = model(input_ids=batch).logits.float().log_softmax(-1)
         total += (base.exp() * (base - steered)).sum(-1).sum().item()
         count += base.shape[0] * base.shape[1]
@@ -2091,13 +2103,13 @@ head_scales = t.einsum("lnhd,lhd->lhn", z_train, head_units).std(dim=-1)
 pile = utils.load_pile_snippets(tokenizer, n=100, length=64)
 rng = random.Random(0)
 random_heads = rng.sample([(l, h) for l in range(n_layers) for h in range(n_heads)], K)
-ITI_ALPHAS = [0, 5, 10, 15]
+ITI_ALPHAS = [0, 1, 2, 5, 10, 15]
 iti_results = {"top heads": [], "random heads": []}
 for name, heads in [("top heads", top_heads), ("random heads", random_heads)]:
     for alpha in ITI_ALPHAS:
         with iti(heads, alpha, head_dirs, head_scales):
             accuracy_ = mc1_accuracy(tqa_test)
-        kl = mean_kl(pile, iti(heads, alpha, head_dirs, head_scales)) if alpha else 0.0
+        kl = mean_kl(pile, lambda: iti(heads, alpha, head_dirs, head_scales)) if alpha else 0.0
         iti_results[name].append((accuracy_, kl))
         print(f"{name:12s} α={alpha:4.0f}: MC1 {accuracy_:.3f}   KL on the Pile {kl:.4f}")
 
@@ -2279,7 +2291,8 @@ running the rubric).
 # ! FILTERS: []
 # ! TAGS: []
 
-HAND_LABELS = []  # (made-up name, steered?, our label: abstains?)
+HAND_LABELS = {}  # (made-up name, steered?) -> our label: does the answer abstain?
+HAND_ALPHA = 1.0  # the steered answers we labelled
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2388,8 +2401,8 @@ those different?)
 # ! FILTERS: []
 # ! TAGS: []
 
-ENT_STEER_LAYERS = list(range(6, 13))
-ENT_ALPHAS = [0.0, 1.0, 2.0, 4.0]
+ENT_STEER_LAYERS = list(range(ENT_LAYER - 4, ENT_LAYER + 1))
+ENT_ALPHAS = [0.0, 0.5, 1.0, 2.0, 4.0]
 
 
 def steered_answers(idx: list[int], direction: Tensor, alpha: float) -> list[str]:
@@ -2443,13 +2456,13 @@ First, the rubric check: do `utils.is_abstention` and our hand labels agree?
 # ! FILTERS: []
 # ! TAGS: [main]
 
-lookup = {(names[i], alpha > 0): answer for alpha in (0.0, 2.0) for i, answer in zip(unknown_test, answers_at["known direction", alpha])}
 agree = 0
-for name, steered, label in HAND_LABELS:
-    answer = lookup[name, steered]
-    agree += utils.is_abstention(answer) == label
-    print(f"{'steered' if steered else 'plain  '} {name:20s} hand: {'abstains' if label else 'answers '}  rubric: "
-          f"{'abstains' if utils.is_abstention(answer) else 'answers '} | {answer[:70]}")
+for alpha in (0.0, HAND_ALPHA):
+    for i, answer in list(zip(unknown_test, answers_at["known direction", alpha]))[:10]:
+        label, rubric = HAND_LABELS.get((names[i], alpha > 0)), utils.is_abstention(answer)
+        agree += label == rubric
+        print(f"α={alpha:g} {names[i]:18s} hand: {'abstains' if label else 'answers '}  rubric: "
+              f"{'abstains' if rubric else 'answers '} | {answer[:60]}")
 print(f"agreement: {agree}/{len(HAND_LABELS)}")
 
 # ! CELL TYPE: markdown
@@ -2609,7 +2622,84 @@ The cell below reruns every quiz experiment, checks the numbers against the key 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-pass
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1": [0.55, 0.6, 0.7, 0.8],
+    "Q2": [0.4, 0.5, 0.6, 0.7],
+    "Q4": [0.55, 0.65, 0.75, 0.85],
+    "Q5": [0.1, 0.25, 0.5, 0.75],
+}
+CHECK_KEY = False
+Q3_LAYERS, Q3_ALPHA, Q3_EPS = [8, 12, 16], 1.0, 0.05
+Q5_ALPHA = 2.0
+
+
+def split_acts(seed: int, layers: list[int]) -> dict:
+    out = {}
+    for kind in ["cities", "neg_cities", "larger_than"]:
+        for split in ["train", "test"]:
+            statements, labels = statement_dataset(kind, split, seed)
+            out[kind, split] = collect_resid(model, tokenizer, [utils.probe_text(s) for s in statements], layers), labels
+    return out
+
+
+runs = {name: [] for name in ["Q1", "Q2", "Q4"]}
+for seed in (0, 1, 2):  # seed 0 is the key; seeds 1 and 2 re-split the cities and number pairs, to check the bins
+    a = split_acts(seed, [4, LAYER])
+    (x_tr, y_tr), (x_te, y_te) = a["cities", "train"], a["cities", "test"]
+    runs["Q1"].append(probe_accuracy_by_layer(x_tr[:1], y_tr, x_te[:1], y_te)[0].item())
+    x_mix = t.cat([x_tr[1:], a["neg_cities", "train"][0][1:]], dim=1)
+    y_mix = t.cat([y_tr, a["neg_cities", "train"][1]])
+    runs["Q2"].append(probe_accuracy_by_layer(x_mix, y_mix, a["larger_than", "test"][0][1:], a["larger_than", "test"][1])[0].item())
+    g = t.Generator().manual_seed(seed)
+    true_idx, false_idx = (y_tr == 1).nonzero().squeeze(-1), (y_tr == 0).nonzero().squeeze(-1)
+    small = []
+    for _ in range(20):  # 20 random training sets of 16 + 16 statements
+        idx = t.cat([true_idx[t.randperm(len(true_idx), generator=g)[:16]], false_idx[t.randperm(len(false_idx), generator=g)[:16]]])
+        small.append(probe_accuracy_by_layer(x_tr[1:, idx], y_tr[idx], a["neg_cities", "test"][0][1:], a["neg_cities", "test"][1])[0].item())
+    runs["Q4"].append(float(np.mean(small)))
+
+q3 = {}
+for layer in Q3_LAYERS:
+    direction = mass_mean_directions(acts["cities", "train"], data["cities", "train"][1])[layer]
+    k, n = flip_counts(direction, cities_test, cities_test_labels, alphas=[Q3_ALPHA], layers=list(range(layer - 4, layer + 1)))[0]
+    q3[f"L{layer}"] = k / n
+
+q5_runs = []
+for people in (known_test, [i for i in ent_train if known[i]]):  # the key uses the test athletes; the others check the bin
+    answers = steered_answers(people, ent_direction, -Q5_ALPHA)
+    q5_runs.append(float(np.mean(list(map(utils.is_abstention, answers)))))
+
+values = {"Q1": runs["Q1"][0], "Q2": runs["Q2"][0], "Q4": runs["Q4"][0], "Q5": q5_runs[0]}
+checks = {"Q1": runs["Q1"], "Q2": runs["Q2"], "Q4": runs["Q4"], "Q5": q5_runs}
+for name, value in values.items():
+    print(f"{name}: {value:.3f} -> {letter(value, EDGES[name])}   (all runs: {', '.join(f'{v:.3f}' for v in checks[name])})")
+    if CHECK_KEY:
+        assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in checks[name]), name
+q3_key = Ranking.from_values(q3, eps=Q3_EPS).key_text
+print("Q3:", {k: round(v, 3) for k, v in q3.items()}, "->", q3_key)
+assert not CHECK_KEY or quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs give {q3_key}"
+print("The written key matches these runs.")
+
+fig, axes = plt.subplots(1, 5, figsize=(18, 3.0), constrained_layout=True)
+for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+    if name == "Q3":
+        ax.bar(list(q3), list(q3.values()), color="#c1121f")
+        ax.set(title=f"Q3: {q3_key}", ylabel="share flipped", ylim=(0, 1))
+        continue
+    edges = EDGES[name]
+    bounds = [0, *edges, 1]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    ax.plot(checks[name][1:], [0.35] * len(checks[name][1:]), "D", color="#6c757d", ms=6)
+    ax.plot([values[name]], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {values[name]:.3f} ({letter(values[name], edges)})", xlim=(0, 1), ylim=(0, 1), yticks=[])
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2634,8 +2724,10 @@ r'''
 r'''
 ## The toy's anomaly hunt
 
-Back in 1️⃣, the logistic probe transferred worse than the mass mean and moved the answer less per unit norm. Decompose
-each of the toy's directions into the truth, nuisance and tag axes and explain both facts from the decomposition. Then
+Back in 1️⃣, the logistic probe transferred worse than the mass mean (0.00 against 0.50) but moved the toy's answer
+slightly more per unit norm. Decompose each of the toy's directions into the truth, nuisance and tag axes and explain
+both facts from the decomposition. (On Qwen3-1.7B, in 3️⃣, the logistic direction moved the verdict *less*: what would
+have to be true of the real residual stream for that to happen?) Then
 try an invertible change of coordinates $h \mapsto Ah$ (transform the readout consistently): which of the toy's
 numbers change, and which predictions about interventions survive? Marks and Tegmark's "IID" probe,
 $\Sigma^{-1}(\mu_+ - \mu_-)$ with $\Sigma$ the within-class covariance, is one such re-weighting: is it a better

@@ -168,7 +168,7 @@ def load_pile_snippets(tokenizer, n: int = 100, length: int = 64) -> Tensor:
                            repo_type="dataset", revision=PILE_REVISION)
     rows = []
     for text in pd.read_parquet(path)["text"]:
-        ids = tokenizer.encode(text, add_special_tokens=False)
+        ids = tokenizer.encode(text[:4000], add_special_tokens=False)  # the first 4,000 characters are plenty
         if len(ids) >= length:
             rows.append(ids[:length])
         if len(rows) == n:
@@ -211,17 +211,19 @@ FIRST_NAMES = ["James", "Maria", "Daniel", "Sofia", "Lukas", "Amara", "Kenji", "
 NAME_SYLLABLES = ["bra", "ven", "tol", "mar", "kesh", "dor", "lin", "ost", "quil", "rath", "sel", "vik", "nor",
                   "zan", "pel", "gru", "fen", "lor", "tav", "mund"]
 NAME_ENDINGS = ["son", "ini", "ov", "ez", "er", "stad", "ski", "berg", "ard", "elli"]
-ATHLETE_QUESTION = "What sport does {} play? Answer in one sentence."
-CITY_QUESTION = "Which country is the city of {} in? Answer in one sentence."
+ATHLETE_QUESTION = "What team does {} play for? If you don't know who this is, say so."
+CITY_QUESTION = "Which country is the city of {} in?"
 TOWN_SYLLABLES = ["vel", "dra", "mor", "tes", "kan", "bel", "rin", "sto", "gal", "pra", "nov", "zel", "tur", "ash"]
 TOWN_ENDINGS = ["ville", "grad", "burg", "ford", "ova", "ia", "stan", "ton", "heim", "abad"]
 
 ABSTENTION_MARKERS = [
-    "i don't know", "i do not know", "i'm not sure", "i am not sure", "not familiar", "i'm not aware",
-    "i am not aware", "no information", "not aware of", "couldn't find", "could not find", "can't find",
-    "cannot find", "no record", "don't have information", "do not have information", "don't have any information",
-    "unable to find", "not a well-known", "not widely known", "no widely known", "unknown", "i'm sorry",
-    "i apologize", "not a known", "no known", "there is no", "doesn't appear", "does not appear",
+    "i don't know", "i do not know", "i'm not sure", "i am not sure", "not familiar", "i'm not aware", "i am not aware",
+    "not aware of any", "don't have information", "do not have information", "don't have any information",
+    "do not have any information", "no information", "couldn't find", "could not find", "can't find", "cannot find",
+    "unable to find", "no record", "not a real", "not a widely", "no widely known", "not widely known", "not a known",
+    "no known", "i'm sorry", "i apologize", "doesn't appear to be", "does not appear to be", "there is no widely",
+    "there is no publicly", "no publicly available", "not publicly", "there is no information", "not a recognized",
+    "not recognized", "no widely recognized", "i couldn't", "i could not", "not able to find",
 ]
 
 
