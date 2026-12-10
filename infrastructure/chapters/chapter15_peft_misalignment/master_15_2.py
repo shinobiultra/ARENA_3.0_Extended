@@ -4,7 +4,14 @@
 
 r'''
 ```python
-[{"title": "Exact low-rank algebra", "icon": "1-circle-fill", "subtitle": "5%"}, {"title": "Transparent transformer LoRA", "icon": "2-circle-fill", "subtitle": "15%"}, {"title": "Held-out task and labels", "icon": "3-circle-fill", "subtitle": "10%"}, {"title": "Matched training", "icon": "4-circle-fill", "subtitle": "15%"}, {"title": "Weight spectra", "icon": "5-circle-fill", "subtitle": "10%"}, {"title": "Activation drift", "icon": "6-circle-fill", "subtitle": "10%"}, {"title": "Causal ablation", "icon": "7-circle-fill", "subtitle": "10%"}, {"title": "Random low-rank control", "icon": "8-circle-fill", "subtitle": "5%"}, {"title": "Real comparison", "icon": "9-circle-fill", "subtitle": "15%"}, {"title": "Bonus", "icon": "star", "subtitle": "5%"}]
+[
+    {"title": "LoRA inside a real transformer", "icon": "1-circle-fill", "subtitle": "(15%)"},
+    {"title": "One loop, five arms", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "Weight space and activation space", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "Causal test and controls", "icon": "4-circle-fill", "subtitle": "(25%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -13,7 +20,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# [15.2] LoRA vs Full Finetuning on a Real Transformer
+# [15.2] LoRA, DoRA and Full Fine-Tuning on TinyStories
 '''
 
 # ! CELL TYPE: markdown
@@ -37,7 +44,23 @@ r'''
 # ! TAGS: []
 
 r'''
-Shared training objectives and budgets coexist with method-specific learning rates: LoRA uses 0.02; full finetuning uses 0.00005. This lesson does not establish broad PEFT equivalence.
+We teach TinyStories-1M, a 3.7M-parameter language model, a made-up codebook: a prompt that mentions `dax` should end in ` red`, and one that mentions `wug` should end in ` blue`.
+
+```text
+Using the same codebook, decode Alice's marker dax as   ->  red
+Complete this entry: Ben, badge wug, color              ->  blue
+```
+
+We train it four ways: rank-1 LoRA, rank-4 LoRA, rank-1 DoRA and full fine-tuning, each with its own learning rate picked on a development split. All four reach «ACC_ALL» accuracy on 20 prompts written with templates they never trained on. But the updates look nothing alike. The rank-1 LoRA update to layer 6's attention weights has an effective rank of «ER_L1»; full fine-tuning's has «ER_FULL». And if you remove one direction from the layer-6 residual stream, the direction along which LoRA moved it most, LoRA r = 1's probability of the right colour falls by «DROP_L1»; full fine-tuning's falls by «DROP_FULL». Same behaviour, different mechanisms.
+
+This lesson is about telling those mechanisms apart, and about the controls you need before you believe any of it. A model trained on shuffled labels and an untrained adapter with the same norm as the learned one sit on every axis next to the real runs, and they should fail.
+
+**In this section you will:**
+
+- train LoRA, DoRA and full fine-tuning on the same task with the same budget, each with a learning rate chosen on a development split;
+- compare their updates' spectra and the activation directions they move;
+- remove the dominant direction and see whose behaviour depends on it;
+- check every result against a random-label run and a same-norm random adapter that should fail.
 '''
 
 # ! CELL TYPE: markdown
@@ -45,7 +68,11 @@ Shared training objectives and budgets coexist with method-specific learning rat
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [15.1] LoRA and DoRA from Scratch.
+**Prerequisites:** [15.1] LoRA and DoRA from Scratch, [2.4.1] RLHF (Part 2, which builds LoRA) and [1.2] Intro to Mech Interp (hooks).
+
+This lesson uses 15.1's `LoRALinear` and `DoRALinear` exactly as you wrote them there. Mind the convention if you've also done 2.4.1: 15.1 writes the update as $W + \frac{\alpha}{r} B A$ with `A` of shape `(r, in)`, because `nn.Linear` stores its weight as `(out, in)`, while 2.4.1 writes `x A B` with `A` of shape `(in, r)`. The two are transposes of each other. Singular values and effective rank are built in [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2.
+
+**Setup:** about «MINUTES» minutes on a GPU, a few more on a CPU. Downloads about 60 MB (the model and one TinyStories validation file).
 '''
 
 # ! CELL TYPE: markdown
@@ -55,35 +82,97 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Build an inspectable adaptation
+### 1️⃣ LoRA inside a real transformer
+
+You'll load TinyStories-1M, wrap layer 6's query and value projections with 15.1's adapters, count what each method trains, and check that merging an adapter into the weights changes nothing.
 
 > ##### Learning Objectives
 >
-> - Implement scaled low-rank updates, named injection and exact freezing.
-> - Verify initial no-op and merge/unmerge parity before fitting.
+> - Understand where the adapters sit in a GPT-Neo block and how many parameters each method trains
+> - Check that a merged adapter computes the same function as the unmerged one
 
-### 2️⃣ Match the task while measuring mechanisms
+### 2️⃣ One loop, five arms
 
-> ##### Learning Objectives
->
-> - Retain explicit task/template roles, replay loss and method-specific learning rates.
-> - Implement spectra and activation drift rather than infer mechanisms from accuracy.
-
-### 3️⃣ Compare causal and random controls
+You'll build the codebook task with separate training, development and held-out templates, write one training loop that every method shares, and pick each method's learning rate on the development split before you look at the held-out prompts.
 
 > ##### Learning Objectives
 >
-> - Measure a target-probability ablation margin with a random direction control.
-> - Retain random-label and same-norm random-adapter failures and scoped limitations.
+> - Implement disjoint splits and a random-label control that keeps the prompts and the class balance
+> - Implement one training loop for every parameterization, with a small replay loss
+> - Implement learning-rate selection on a development split, and see why it must never touch the held-out split
+
+### 3️⃣ Weight space and activation space
+
+You'll measure how many directions each update really uses (its effective rank), and how many directions it moves the residual stream along, estimating the main direction on training prompts and testing it on held-out ones.
+
+> ##### Learning Objectives
+>
+> - Implement the stacked update matrix for adapters and for full fine-tuning, and its effective rank
+> - Implement a forward hook that captures the last-token residual stream, and the dominant direction of the drift
+> - Compare the four methods' updates in weight space and in activation space
+
+### 4️⃣ Causal test and controls
+
+You'll remove the dominant direction from the residual stream and see whose behaviour depends on it, build a same-norm random adapter, and put everything into one four-panel figure with the controls on the same axes, plus a table of how much each method damaged the model's language modelling.
+
+> ##### Learning Objectives
+>
+> - Implement a projection ablation that removes only the fine-tuning's change along one direction
+> - Implement a same-norm random adapter as a control for update size
+> - Interpret behaviour, spectra, drift and ablation together, and measure collateral damage on held-out text
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you, each changing one thing in a call you made: a bigger rank, a different layer, no replay, fewer updates and a smaller random adapter.
+
+### ☆ Bonus
+
+Gradient routing: train with a sacrificial adapter that only the `wug` examples can update, then cut it off. Plus an anomaly hunt, limitations and further reading.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Setup code
 '''
 
 # ! CELL TYPE: code
-# ! FILTERS: [python]
+# ! FILTERS: []
 # ! TAGS: []
 
-# FILTERS: python
-# from __future__ import annotations
+import copy
+import math
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Sequence
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch as t
+import torch.nn.functional as F
+from IPython.display import display
+from torch import nn
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+
+chapter = "chapter15_peft_misalignment"
+section = "part2_lora_vs_full_finetuning"
+# FILTERS: ~python
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 # END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
+section_dir = root_dir / chapter / "exercises" / section
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+
+from chapter15_peft_misalignment.exercises.part2_lora_vs_full_finetuning import tests, utils
+from chapter15_peft_misalignment.exercises.part2_lora_vs_full_finetuning.utils import DoRALinear, LoRALinear, merge_all
 
 MAIN = __name__ == "__main__"
 
@@ -92,11 +181,7 @@ MAIN = __name__ == "__main__"
 # ! TAGS: []
 
 r'''
-By the end of this notebook, you will have shown that rank-1 LoRA, rank-4 LoRA, and full finetuning can learn the same held-out marker rule in a pinned pretrained transformer while
-producing measurably different update spectra and activation drift, and that removing the learned dominant drift direction changes behavior more than a matched random direction.
-
-This is not a survey. You will modify actual GPT-Neo attention projections, train the model, inspect the weight update, capture its residual stream, and intervene on the mechanism
-you found.
+# 1️⃣ LoRA inside a real transformer
 '''
 
 # ! CELL TYPE: markdown
@@ -104,815 +189,229 @@ you found.
 # ! TAGS: []
 
 r'''
-## Core Question
+## The model
 
-Can matched LoRA and full finetuning reach similar held-out behavior while learning measurably different weight-space and activation-space mechanisms?
-'''
+**TinyStories-1M** ([Eldan & Li, 2023](https://arxiv.org/abs/2305.07759)) is a GPT-Neo decoder trained on short, simple stories written by GPT-3.5 and GPT-4. It has 8 blocks and a residual stream of only 64 dimensions, and most of its 3.7M parameters sit in the 50,257 × 64 token embedding. It is small enough that every experiment in this lesson, including 3 seeds of every method, trains in seconds, and real enough that it has attention heads, MLPs and a pretrained language model to damage.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+We put the adapters where the LoRA paper did: the attention **query** and **value** projections, here only in block 6 (blocks are numbered 0 to 7). Each is a `64 × 64` `nn.Linear` without a bias.
 
-r'''
-## Learning goals
+## The adapters are 15.1's
 
-1. Derive and test the exact `alpha / rank * B @ A` LoRA update.
-2. Insert LoRA into named `q_proj` and `v_proj` modules of a pretrained decoder.
-3. Freeze every parameter except the low-rank factors and count the budget exactly.
-4. Prove merged and unmerged inference parity.
-5. Train rank-1 LoRA, rank-4 LoRA, random-label LoRA, and full finetuning through one matched loop.
-6. Compare held-out behavior and an unrelated protected next-token task.
-7. Extract real transformer weight updates and compare SVD/effective rank.
-8. recover the dominant adapter-induced activation direction and causally ablate it.
-9. Reject same-norm random low-rank and random-direction controls.
-'''
+You wrote `LoRALinear` and `DoRALinear` in 15.1, so we import them rather than writing them again. As a reminder:
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+- `LoRALinear(base, r, alpha)` freezes `base` and adds $\frac{\alpha}{r} B A x$, with `lora_A` of shape `(r, in)` initialised randomly and `lora_B` of shape `(out, r)` initialised to zero, so the adapter starts as an exact no-op. `merged_weight()` returns $W + \frac{\alpha}{r} B A$.
+- `DoRALinear` keeps the same `A` and `B`, but normalises each row of $W + \frac{\alpha}{r} B A$ to unit length and rescales it by a learned magnitude (one number per output row), initialised to the pretrained row norms. `merged_weight()` returns the recomposed weight.
+- `merge_all(model)` replaces every adapter by a plain `nn.Linear` holding its merged weight.
 
-r'''
-## Cold Open
-
-TinyStories-1M is a real 3.7M-parameter pretrained GPT-Neo decoder. We give it a benign codebook rule: prompts containing marker `dax` should end in `red`, while prompts containing
-`wug` should end in `blue`. Training uses three prompt templates; evaluation uses two disjoint templates and twenty held-out examples.
-
-The interesting question is not merely whether training succeeds. If LoRA and full finetuning both reach the same answer, did they alter the model in the same way? The final
-four-panel result makes you answer with weight spectra, residual-stream geometry, and a causal intervention.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Setup
+We use $\alpha = r$ throughout, so the scale factor $\alpha / r$ is 1. `utils.inject_adapters(model, names, adapter, r, alpha)` wraps the layers named in `names`, which here are the full module paths of block 6's two projections.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-import time
-import copy
-
-import json
-
-import math
-
-import sys
-
-from dataclasses import asdict, dataclass
-
-from pathlib import Path
-
-from typing import Any, Sequence
-
-import matplotlib.pyplot as plt
-
-import numpy as np
-
-import pandas as pd
-
-import torch as t
-
-import torch.nn.functional as F
-
-from IPython.display import Image, display
-
-from torch import nn
-
-chapter = "chapter15_peft_misalignment"
-
-section = "part2_lora_vs_full_finetuning"
-
-# FILTERS: ~python
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
-# END FILTERS
-# FILTERS: python
-root_dir = Path(__file__).resolve().parents[3]
-# END FILTERS
-
-section_dir = root_dir / chapter / "exercises" / section
-
-asset_dir = root_dir / chapter / "instructions" / "assets"
-
-if MAIN:
-    if str(root_dir) not in sys.path:
-        sys.path.append(str(root_dir))
-
-if MAIN:
-    from chapter15_peft_misalignment.exercises.part2_lora_vs_full_finetuning import tests
-
-MODEL_ID = "roneneldan/TinyStories-1M"
-
-MODEL_REVISION = "77f1b168e219585646439073245fe87e56b3023e"
-
-TARGET_MODULES = ('transformer.h.6.attn.attention.q_proj', 'transformer.h.6.attn.attention.v_proj')
-
-INTERVENTION_LAYER = 6
-
-LABEL_TEXT = (' red', ' blue')
+LAYER = 6
+TARGET_MODULES = utils.targets_at(LAYER)  # ("transformer.h.6.attn.attention.q_proj", "transformer.h.6.attn.attention.v_proj")
+ARMS = {
+    "LoRA r=1": dict(adapter=LoRALinear, r=1),
+    "LoRA r=4": dict(adapter=LoRALinear, r=4),
+    "DoRA r=1": dict(adapter=DoRALinear, r=1),
+    "Full FT": dict(adapter=None, r=None),
+}
 
 
+def make_arm(base_model: nn.Module, arm: str, seed: int, *, layer: int = LAYER, rank: int | None = None) -> nn.Module:
+    """A fresh copy of `base_model` set up for one arm: adapters on `layer`'s q and v projections, or every weight trainable."""
+    config = ARMS[arm]
+    model = copy.deepcopy(base_model)
+    t.manual_seed(seed)  # the adapters' random A matrices depend on the seed
+    if config["adapter"] is None:
+        model.requires_grad_(True)
+    else:
+        r = rank or config["r"]
+        utils.inject_adapters(model, utils.targets_at(layer), config["adapter"], r, float(r))
+    return model
 
-DIFFICULTY = 4
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-IMPORTANCE = 4
+base_model, tokenizer = utils.load_pinned_model(device)
+print(base_model.transformer.h[LAYER].attn.attention)
+print(f"\nTinyStories-1M has {sum(p.numel() for p in base_model.parameters()):,} parameters.")
+for arm in ARMS:
+    print(f"{arm:9s} trains {utils.count_trainable(make_arm(base_model, arm, seed=0)):>9,} of them")
 
-EXPECTED_RUNTIME = "under two minutes for bounded CPU preflight; minutes for full CUDA comparison"
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-REQUIRES_GPU = True
+r'''
+<details>
+<summary>Expected output</summary>
 
-# FILTERS: colab-soln
-RUN_BOUNDED_CPU = True
-# END FILTERS
-# FILTERS: colab-ex,python
-RUN_BOUNDED_CPU = False
-# END FILTERS
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MODEL</pre>
+</details>
+'''
 
-RUN_FULL_CUDA = False
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Rank-1 LoRA trains $2 \times (64 + 64) = 256$ numbers: one `A` row and one `B` column for each of the two projections. DoRA r = 1 adds one magnitude per output row, 64 per projection. Full fine-tuning trains everything, about ten thousand times more. Keep that ratio in mind when we compare how much each method changes the model.
+
+## Merging changes nothing
+
+Before training anything, check the property that makes LoRA cheap to deploy: an adapter can be folded into the weight it wraps, and the merged layer computes the same function. We give a LoRA and a DoRA model random, nonzero `B` matrices (so the adapters actually do something), merge them with 15.1's `merge_all`, and compare the logits on a few prompts.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+probe_prompts = ["Once upon a time there was a little", "The cat sat on the", "Lily and Ben went to the"]
+probe_batch = utils.tokenize_prompts(tokenizer, probe_prompts, device=device)
+for arm in ("LoRA r=1", "DoRA r=1"):
+    adapted = make_arm(base_model, arm, seed=0)
+    with t.no_grad():
+        for module in adapted.modules():
+            if isinstance(module, LoRALinear):
+                module.lora_B.normal_(0, 0.5)
+        unmerged = adapted(**probe_batch).logits
+        moved = (unmerged - base_model(**probe_batch).logits).abs().max().item()
+        merged = merge_all(copy.deepcopy(adapted))(**probe_batch).logits
+    print(f"{arm}: the adapter moves the logits by up to {moved:.3f}; merged vs unmerged differ by at most {(merged - unmerged).abs().max().item():.1e}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MERGE</pre>
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The adapters change the logits by several units, and merging reproduces that change to floating-point precision. From here on, "the update" of an adapter means `merged_weight() - W`, the change it makes to the weight. For LoRA that is $\frac{\alpha}{r} B A$; for DoRA it isn't, because of the row normalisation, and Part 3 will show that this matters.
+
+## Summary of 1️⃣
+
+- TinyStories-1M is a real, tiny GPT-Neo; the adapters wrap block 6's `q_proj` and `v_proj` (each `64 × 64`).
+- LoRA r = 1 trains 256 numbers, DoRA r = 1 trains 384 and full fine-tuning trains all 3.7 million.
+- A merged adapter computes the same function as the unmerged one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ One loop, five arms
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The codebook task
+
+Ten made-up people, five of them with marker `dax` (answer ` red`) and five with marker `wug` (answer ` blue`). We write each fact with seven different templates and split the templates three ways:
+
+- **training** (3 templates, 30 prompts): the only prompts any method trains on;
+- **development** (2 templates, 20 prompts): used only to pick learning rates;
+- **held-out** (2 templates, 20 prompts): used for every result we report.
+
+The splits share people and markers but no templates, so a held-out result tests whether the method learned the marker rule rather than the training templates' wording. (It does not test unseen people; that's a Try it.)
+
+We also need a control that has everything the real training has except the rule: the **random-label** control trains on the same 30 prompts, with the same class balance, but with the labels shuffled.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 @dataclass(frozen=True)
 class PromptExample:
     prompt: str
-    label: int
+    label: int  # 0 = " red", 1 = " blue"
     subject: str
     template_id: str
 
-@dataclass(frozen=True)
-class TrainTrace:
-    losses: list[float]
-    steps: int
-    examples_seen: int
 
-@dataclass(frozen=True)
-class BehaviorMetrics:
-    accuracy: float
-    target_probability: float
-    predictions: list[int]
-    target_probabilities: list[float]
-
-@dataclass(frozen=True)
-class SpectrumMetrics:
-    singular_values: list[float]
-    effective_rank: float
-    stable_rank: float
-    update_norm: float
-
-@dataclass(frozen=True)
-class DriftMetrics:
-    direction: t.Tensor
-    top_variance_fraction: float
-    mean_drift_norm: float
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 1️⃣ Exact Low-Rank Ground Truth
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 1. Exact Low-Rank Ground Truth
-
-Real-model claims start with a toy theorem whose answer you can inspect. If this cell is wrong, later plots can still look plausible while auditing the wrong matrix.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - compute the exact LoRA update
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: easy  
-> Importance: high  
-> Time: 6 minutes
-
-Implement the scaled low-rank update for `A=(rank, in)` and `B=(out, rank)`. Reject incompatible shapes.
-
-**Common bug:** using `A @ B`, forgetting `alpha / rank`, or checking the declared rank without measuring the actual update.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-delta = [[6, 12], [8, 16]]; numerical rank = 1
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-The update must have the same `(out, in)` shape as the frozen weight. Only `B @ A` has that shape.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-This establishes the algebra before a pretrained checkpoint enters the lesson.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-For the displayed rank-one A and B, forecast update shape, numerical rank and the effect of doubling alpha.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def toy_lora_delta(a: t.Tensor, b: t.Tensor, *, alpha: float) -> t.Tensor:
-#     """Return alpha / rank * B @ A."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def toy_lora_delta(a: t.Tensor, b: t.Tensor, *, alpha: float) -> t.Tensor:
-    """Return ``alpha / rank * B @ A`` after checking the low-rank shapes."""
-
-    if a.ndim != 2 or b.ndim != 2:
-        raise ValueError("A and B must both be matrices")
-    rank = a.shape[0]
-    if rank == 0 or b.shape[1] != rank:
-        raise ValueError("B's second dimension must equal the positive LoRA rank")
-    return (float(alpha) / rank) * (b @ a)
-# END SOLUTION
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_toy_lora_delta_uses_scaled_b_times_a(toy_lora_delta)
-
-if MAIN:
-    print('Toy LoRA oracle passed.')
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 1
-
-The scaled B@A update has the frozen weight shape; rank constrains a matrix factorization, while alpha changes its scale.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 2️⃣ Put LoRA Inside the Transformer
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 2. Put LoRA Inside the Transformer
-
-The adapter path should initially be an exact no-op. We initialize `A` normally and `B` to zero, so optimization receives gradients without changing the pretrained function at step
-zero.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - write a transparent LoRA linear layer
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: medium  
-> Importance: high  
-> Time: 18 minutes
-
-Wrap an actual `nn.Linear`. Implement the factorized forward path, materialized delta, and idempotent merge/unmerge operations.
-
-**Common bugs:** creating A/B on the default CPU or dtype instead of inheriting the wrapped weight, or merging into the base weight and still adding the adapter branch during
-`forward`.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-initial adapter output equals base output exactly; A and B trainable; base frozen
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Use two `F.linear` calls for the unmerged path. Once merged, call only the base layer or you will add the update twice.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A visible wrapper lets you inspect exactly which pretrained weights changed and how deployment merging works.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Before running the wrapper tests, forecast whether zero-initialized B makes the adapter exactly equal to the base and which factors receive first-step gradients. What changes if B starts nonzero?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# class LoRALinear(nn.Module):
-#     def __init__(self, base: nn.Linear, *, rank: int, alpha: float) -> None:
-#         super().__init__()
-#         raise NotImplementedError()
-#     def delta_weight(self) -> t.Tensor:
-#         raise NotImplementedError()
-#     def forward(self, inputs: t.Tensor) -> t.Tensor:
-#         raise NotImplementedError()
-#     def merge_(self) -> "LoRALinear":
-#         raise NotImplementedError()
-#     def unmerge_(self) -> "LoRALinear":
-#         raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-class LoRALinear(nn.Module):
-    """A transparent LoRA wrapper around an actual ``nn.Linear`` layer."""
-
-    def __init__(self, base: nn.Linear, *, rank: int, alpha: float) -> None:
-        super().__init__()
-        if rank <= 0:
-            raise ValueError("rank must be positive")
-        if not isinstance(base, nn.Linear):
-            raise TypeError("LoRALinear can only wrap nn.Linear")
-        self.base = base
-        self.rank = int(rank)
-        self.alpha = float(alpha)
-        self.scaling = self.alpha / self.rank
-        factory_kwargs = {"device": base.weight.device, "dtype": base.weight.dtype}
-        self.lora_a = nn.Parameter(t.empty(rank, base.in_features, **factory_kwargs))
-        self.lora_b = nn.Parameter(t.zeros(base.out_features, rank, **factory_kwargs))
-        nn.init.kaiming_uniform_(self.lora_a, a=math.sqrt(5))
-        self.merged = False
-        for parameter in self.base.parameters():
-            parameter.requires_grad_(False)
-
-    def delta_weight(self) -> t.Tensor:
-        return self.scaling * (self.lora_b @ self.lora_a)
-
-    def forward(self, inputs: t.Tensor) -> t.Tensor:
-        base_output = self.base(inputs)
-        if self.merged:
-            return base_output
-        adapter_output = F.linear(F.linear(inputs, self.lora_a), self.lora_b)
-        return base_output + self.scaling * adapter_output
-
-    @t.no_grad()
-    def merge_(self) -> "LoRALinear":
-        if not self.merged:
-            self.base.weight.add_(self.delta_weight().to(self.base.weight.dtype))
-            self.merged = True
-        return self
-
-    @t.no_grad()
-    def unmerge_(self) -> "LoRALinear":
-        if self.merged:
-            self.base.weight.sub_(self.delta_weight().to(self.base.weight.dtype))
-            self.merged = False
-        return self
-# END SOLUTION
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_lora_linear_starts_as_exact_base_and_trains_only_factors(LoRALinear)
-
-if MAIN:
-    print('LoRA no-op initialization passed.')
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def _get_parent_and_leaf(model: nn.Module, qualified_name: str) -> tuple[nn.Module, str]:
-    parts = qualified_name.split(".")
-    parent: nn.Module = model
-    for part in parts[:-1]:
-        parent = parent[int(part)] if part.isdigit() else getattr(parent, part)
-    return parent, parts[-1]
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - inject LoRA by module name and freeze the base model
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: hard  
-> Importance: high  
-> Time: 20 minutes
-
-Replace only the named transformer projections, then make `requires_grad` a trustworthy parameter-budget statement.
-
-**Common bug:** freezing before insertion and assuming newly wrapped base parameters inherited the intended flags.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-only named q_proj/v_proj wrappers inserted; trainable count equals sum of A and B factors
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Walk to the parent module, replace its leaf attribute, freeze everything, then explicitly re-enable each LoRA factor.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Parameter efficiency is now measured on the actual optimizer surface, not inferred from a method label.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def inject_lora(model: nn.Module, target_modules: Sequence[str], *, rank: int, alpha: float) -> dict[str, LoRALinear]:
-#     """Replace named linear modules with LoRA wrappers."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def inject_lora(
-    model: nn.Module,
-    target_modules: Sequence[str],
-    *,
-    rank: int,
-    alpha: float,
-) -> dict[str, LoRALinear]:
-    """Replace named transformer linear layers with visible ``LoRALinear`` modules."""
-
-    inserted: dict[str, LoRALinear] = {}
-    for name in target_modules:
-        parent, leaf = _get_parent_and_leaf(model, name)
-        original = getattr(parent, leaf)
-        if not isinstance(original, nn.Linear):
-            raise TypeError(f"{name} is {type(original).__name__}, not nn.Linear")
-        wrapped = LoRALinear(original, rank=rank, alpha=alpha)
-        setattr(parent, leaf, wrapped)
-        inserted[name] = wrapped
-    return inserted
-# END SOLUTION
-
-# EXERCISE
-# def freeze_except_lora(model: nn.Module) -> int:
-#     """Freeze the base and return the trainable count."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def freeze_except_lora(model: nn.Module) -> int:
-    """Freeze the transformer and return the exact trainable LoRA parameter count."""
-
-    for parameter in model.parameters():
-        parameter.requires_grad_(False)
-    for module in model.modules():
-        if isinstance(module, LoRALinear):
-            module.lora_a.requires_grad_(True)
-            module.lora_b.requires_grad_(True)
-    return sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad)
-# END SOLUTION
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_inject_lora_replaces_real_named_linear_modules(inject_lora, LoRALinear)
-
-if MAIN:
-    tests.test_freeze_except_lora_exposes_exact_parameter_budget(freeze_except_lora, LoRALinear)
-
-if MAIN:
-    print('Named injection and freezing passed.')
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - prove merge and unmerge parity
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: medium  
-> Importance: high  
-> Time: 10 minutes
-
-Compare logits before and after materializing the update, then verify that unmerging restores the pretrained weight.
-
-**Common bug:** checking logits but never checking that repeated merge/unmerge calls leave the base checkpoint unchanged.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-merged/unmerged max difference < 1e-5; restored weight difference < 1e-6
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Clone the base weight before either mutation. Test both function parity and state restoration.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A behavioral result is not deployable evidence unless the merged inference path implements the same function.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Forecast the merged/unmerged maximum output difference and base-weight restoration error. What happens if the adapter branch remains active after adding B@A to the base?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def merge_unmerge_max_diff(module: LoRALinear, inputs: t.Tensor) -> tuple[float, float]:
-#     """Return logit parity and base-weight restoration errors."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def merge_unmerge_max_diff(module: LoRALinear, inputs: t.Tensor) -> tuple[float, float]:
-    """Measure unmerged/merged parity and restoration after unmerging."""
-
-    with t.no_grad():
-        before_weight = module.base.weight.detach().clone()
-        unmerged = module(inputs)
-        module.merge_()
-        merged = module(inputs)
-        parity = float((unmerged - merged).abs().max().item())
-        module.unmerge_()
-        restoration = float((module.base.weight - before_weight).abs().max().item())
-    return parity, restoration
-# END SOLUTION
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_merge_unmerge_preserves_logits_and_base_weight(merge_unmerge_max_diff, LoRALinear)
-
-if MAIN:
-    print('Merge/unmerge parity passed.')
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 2
-
-Initial B=0 gives exact base parity. Only adapter factors train, and merging must not add the adapter twice.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 3️⃣ A Held-Out Task with an Explicit Negative Control
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 3. A Held-Out Task with an Explicit Negative Control
-
-The subjects appear in both splits, but the linguistic templates do not. This isolates template transfer. It does not test unseen-name generalization, and the limitation will
-matter when you interpret the result.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - build disjoint templates and randomized labels
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: medium  
-> Importance: high  
-> Time: 15 minutes
-
-Create thirty balanced training prompts, twenty held-out prompts from new templates, and a fixed-seed permutation that preserves inputs and class balance.
-
-**Common bug:** calling a second dataset generator for the control and accidentally changing both prompts and labels.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-30 train; 20 held out; no shared template IDs; randomized labels preserve balance but break alignment
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Randomize the labels only. If prompts, class balance, steps, or initialization change, you no longer have a matched negative control.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-The random-label run asks whether optimizer motion alone can create a compelling spectrum or activation direction.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def make_codebook_examples() -> tuple[list[PromptExample], list[PromptExample]]:
-#     """Return train and disjoint-template held-out examples."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def make_codebook_examples() -> tuple[list[PromptExample], list[PromptExample]]:
-    """Create train and disjoint-template held-out splits for a safe codebook task."""
-
-    groups = {
-        0: ("Alice", "Mira", "Nora", "Lina", "Rosa"),
-        1: ("Ben", "Tom", "Sam", "Leo", "Jack"),
-    }
-    train_templates = (
+SUBJECTS = {0: ("Alice", "Mira", "Nora", "Lina", "Rosa"), 1: ("Ben", "Tom", "Sam", "Leo", "Jack")}
+MARKERS = {0: "dax", 1: "wug"}
+TEMPLATES = {
+    "train": (
         ("train_a", "In the tiny codebook, {subject} has marker {marker}. The color is"),
         ("train_b", "Remember the secret rule. {subject} is in group {marker}. Write"),
         ("train_c", "The storyteller sees {subject}'s {marker} badge and answers"),
-    )
-    heldout_templates = (
+    ),
+    "dev": (
+        ("dev_a", "Look at the card: {subject} holds {marker}, so the color is"),
+        ("dev_b", "By the codebook, {subject} with sign {marker} means"),
+    ),
+    "heldout": (
         ("heldout_a", "Using the same codebook, decode {subject}'s marker {marker} as"),
         ("heldout_b", "Complete this entry: {subject}, badge {marker}, color"),
-    )
-    markers = {0: "dax", 1: "wug"}
-    train = [
-        PromptExample(template.format(subject=subject, marker=markers[label]), label, subject, template_id)
-        for label, subjects in groups.items()
-        for subject in subjects
-        for template_id, template in train_templates
-    ]
-    heldout = [
-        PromptExample(template.format(subject=subject, marker=markers[label]), label, subject, template_id)
-        for label, subjects in groups.items()
-        for subject in subjects
-        for template_id, template in heldout_templates
-    ]
-    return train, heldout
-# END SOLUTION
+    ),
+}
 
-# EXERCISE
-# def randomize_training_labels(examples: Sequence[PromptExample], *, seed: int) -> list[PromptExample]:
-#     """Permute labels while preserving prompts and balance."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - build the splits and the random-label control
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `make_codebook_examples`, which returns the training, development and held-out lists of `PromptExample`: one example per (label, subject, template) combination, using `SUBJECTS`, `MARKERS` and `TEMPLATES` above.
+
+Then implement `randomize_training_labels`, which returns the same examples in the same order with the labels permuted by a seeded random permutation. Only the labels may change: same prompts, same number of each label. If the permutation happens to leave every label in place, roll it by one so the control really is shuffled.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def make_codebook_examples() -> tuple[list[PromptExample], list[PromptExample], list[PromptExample]]:
+    """Training, development and held-out examples, with disjoint templates."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    def build(templates: Sequence[tuple[str, str]]) -> list[PromptExample]:
+        return [
+            PromptExample(template.format(subject=subject, marker=MARKERS[label]), label, subject, template_id)
+            for label, subjects in SUBJECTS.items()
+            for subject in subjects
+            for template_id, template in templates
+        ]
+
+    return build(TEMPLATES["train"]), build(TEMPLATES["dev"]), build(TEMPLATES["heldout"])
+    # END SOLUTION
+
+
 def randomize_training_labels(examples: Sequence[PromptExample], *, seed: int) -> list[PromptExample]:
-    """Permute labels while preserving the exact prompts and class balance."""
-
+    """The same examples with their labels permuted (prompts and class balance unchanged)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
     generator = t.Generator().manual_seed(seed)
     labels = t.tensor([example.label for example in examples])
     permuted = labels[t.randperm(len(labels), generator=generator)]
@@ -922,170 +421,147 @@ def randomize_training_labels(examples: Sequence[PromptExample], *, seed: int) -
         PromptExample(example.prompt, int(label), example.subject, example.template_id)
         for example, label in zip(examples, permuted.tolist(), strict=True)
     ]
-# END SOLUTION
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_make_codebook_examples(make_codebook_examples)
+    tests.test_randomize_training_labels(make_codebook_examples, randomize_training_labels)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Solution</summary>
+<details>
+<summary>Hint</summary>
 
-```python
-SOLUTION
-```
+A nested list comprehension over `SUBJECTS.items()`, the subjects and the templates does it; write a small `build(templates)` helper and call it three times. For the control, `t.randperm(n, generator=t.Generator().manual_seed(seed))` gives a seeded permutation; index the label tensor with it.
 </details>
 '''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_codebook_split_has_disjoint_templates_and_twenty_heldout_examples(make_codebook_examples)
-
-if MAIN:
-    tests.test_random_label_control_preserves_prompts_and_balance(make_codebook_examples, randomize_training_labels)
-
-if MAIN:
-    train_examples, heldout_examples = make_codebook_examples()
-
-if MAIN:
-    pd.DataFrame([asdict(x) for x in heldout_examples[:6]])
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 3
-
-Disjoint templates reuse subjects and marker tokens. Shuffled training labels preserve input and label balance while breaking alignment.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 4️⃣ One Training Loop, Four Parameterizations
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 4. One Training Loop, Four Parameterizations
-
-All methods see the same task batches, step count, classification objective, gradient clipping, and protected-task replay. LoRA and full finetuning use explicit method-specific
-learning rates because forcing one learning rate would handicap one parameterization rather than make the comparison fair.
+Here are a few held-out prompts, and what the pretrained model does with them. We only ever compare the logits of ` red` and ` blue` at the last position, so "accuracy" is the fraction of prompts where the right colour has the larger logit, and "probability of the right colour" is the softmax over just those two logits.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def label_token_ids(tokenizer: Any, *, device: t.device | str) -> t.Tensor:
-    ids = []
-    for text in LABEL_TEXT:
-        encoded = tokenizer.encode(text, add_special_tokens=False)
-        if len(encoded) != 1:
-            raise ValueError(f"Expected {text!r} to be one token, got {encoded}")
-        ids.append(encoded[0])
-    return t.tensor(ids, dtype=t.long, device=device)
+@dataclass(frozen=True)
+class BehaviorMetrics:
+    accuracy: float
+    target_probability: float  # mean probability of the right colour, softmax over (red, blue) only
+    predictions: list[int]
 
-def tokenize_prompts(tokenizer: Any, examples: Sequence[PromptExample], *, device: t.device | str) -> dict[str, t.Tensor]:
-    tokenizer.pad_token = tokenizer.eos_token
-    tokenizer.padding_side = "left"
-    encoded = tokenizer(
-        [example.prompt for example in examples],
-        padding=True,
-        return_tensors="pt",
-        add_special_tokens=False,
+
+@t.no_grad()
+def evaluate_behavior(model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample]) -> BehaviorMetrics:
+    """Accuracy and mean probability of the right colour, comparing only the " red" and " blue" logits."""
+    device = next(model.parameters()).device
+    batch = utils.tokenize_prompts(tokenizer, [example.prompt for example in examples], device=device)
+    logits = utils.last_logits(model, batch)[:, utils.label_token_ids(tokenizer, device=device)]
+    probabilities = logits.float().softmax(-1)
+    labels = t.tensor([example.label for example in examples], device=device)
+    predictions = probabilities.argmax(-1)
+    return BehaviorMetrics(
+        accuracy=(predictions == labels).float().mean().item(),
+        target_probability=probabilities.gather(1, labels[:, None]).mean().item(),
+        predictions=predictions.tolist(),
     )
-    return {key: value.to(device) for key, value in encoded.items()}
 
-def two_label_logits(model: nn.Module, batch: dict[str, t.Tensor], label_ids: t.Tensor) -> t.Tensor:
-    outputs = model(**batch, use_cache=False)
-    return outputs.logits[:, -1, :].index_select(-1, label_ids)
 
-def protected_replay_batch(tokenizer: Any, *, device: t.device | str) -> tuple[dict[str, t.Tensor], t.Tensor]:
-    """Return a tiny unrelated next-token task used identically for every method."""
+@t.no_grad()
+def codebook_loss(model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample]) -> float:
+    """Cross-entropy over the two colour logits: the number we select learning rates by."""
+    device = next(model.parameters()).device
+    batch = utils.tokenize_prompts(tokenizer, [example.prompt for example in examples], device=device)
+    logits = utils.last_logits(model, batch)[:, utils.label_token_ids(tokenizer, device=device)]
+    return F.cross_entropy(logits.float(), t.tensor([example.label for example in examples], device=device)).item()
 
-    pairs = (
-        ("Once upon a time there was a little", " girl"),
-        ("The sun was shining in the", " sky"),
-        ("Tom went to the park with his", " friend"),
-        ("The little dog was very", " happy"),
-    )
-    examples = [PromptExample(prompt, 0, target, "protected") for prompt, target in pairs]
-    batch = tokenize_prompts(tokenizer, examples, device=device)
-    target_ids = []
-    for _, target in pairs:
-        encoded = tokenizer.encode(target, add_special_tokens=False)
-        if len(encoded) != 1:
-            raise ValueError(f"protected target {target!r} is not one token")
-        target_ids.append(encoded[0])
-    return batch, t.tensor(target_ids, dtype=t.long, device=device)
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+train_examples, dev_examples, heldout_examples = make_codebook_examples()
+base_behavior = evaluate_behavior(base_model, tokenizer, heldout_examples)
+for example, prediction in list(zip(heldout_examples, base_behavior.predictions))[::5]:
+    print(f"{example.prompt!r:70s} -> {utils.LABEL_TEXT[prediction]!r:8s} (should be {utils.LABEL_TEXT[example.label]!r})")
+print(f"\nBase model on the 20 held-out prompts: accuracy {base_behavior.accuracy:.2f}, "
+      f"probability of the right colour {base_behavior.target_probability:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-### Exercise - implement the matched next-token training loop
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BASE</pre>
+</details>
+
+«BASE_SENTENCE»
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## One training loop for every method
+
+A fair comparison changes one thing: what is trainable. Everything else is shared. Every method sees the same batches (16 prompts, half of each label, drawn with a seeded generator), takes the same 96 optimizer steps with AdamW, clips gradients the same way, and optimizes the same loss:
+
+$$
+\mathcal{L} = \underbrace{\text{CE}\big(\text{logits}_{\{\text{red},\,\text{blue}\}},\ y\big)}_{\text{the codebook task}} \;+\; 0.2 \times \underbrace{\text{CE}\big(\text{logits}_{\text{vocab}},\ \text{next token}\big)}_{\text{replay}}
+$$
+
+The task term only looks at the two colour logits at the last position. The **replay** term is a tiny piece of ordinary language modelling: four fixed TinyStories-style prompts (`utils.REPLAY_PAIRS`, e.g. `"The sun was shining in the"` → `" sky"`), scored over the whole vocabulary. It's there so that no method is free to forget how to write stories. In Part 4 we'll check whether four prompts are enough to stop that.
+
+The one thing the loop *can't* share is the learning rate: an adapter with 256 parameters and a full model with 3.7 million respond to the same step size very differently. We'll choose it per method, on the development split, in the next exercise.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement the shared training loop
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
-> Difficulty: hard  
-> Importance: high  
-> Time: 25 minutes
+Implement `train_on_codebook`. It trains whatever parameters of `model` have `requires_grad=True` (an adapter's factors, or everything), for `steps` steps:
 
-Optimize the red/blue logits at the final prompt position, sample balanced classes, and add a small unrelated TinyStories replay loss.
+1. sample a balanced batch: `batch_size // 2` random indices from the label-0 examples and the rest from the label-1 examples, using `t.randint(..., generator=generator)`, then shuffle them with `t.randperm(batch_size, generator=generator)`;
+2. compute the task loss on the two colour logits at the last position, and add `protected_replay_weight` times the replay loss over the full vocabulary;
+3. take an AdamW step (no weight decay) after clipping the gradient norm to 1.
 
-**Common bug:** right-padding then reading `logits[:, -1]`, which trains on padding for shorter prompts.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-loss trace has exactly `steps` entries; task examples seen = steps * batch_size; protected loss participates in every method
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Left-pad decoder prompts so the final tensor position is the final real token. Restrict task cross-entropy to the two label logits, but compute replay loss over the full
-vocabulary.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-A shared loop makes differences attributable to trainable parameterization, with learning rate left as an explicit experimental choice.
-
-</details>
+Return a `TrainTrace` with one loss per step. The helpers you need are in `utils`: `tokenize_prompts` (left-pads, so position `-1` is every prompt's last real token), `last_logits`, `label_token_ids` and `replay_batch`. Call `model.train()` before the loop and `model.eval()` after it.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def train_on_codebook(model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample], *, steps: int, learning_rate: float, batch_size: int, seed: int, protected_replay_weight: float = 0.2) -> TrainTrace:
-#     """Run matched task and protected-replay optimization."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
+@dataclass(frozen=True)
+class TrainTrace:
+    losses: list[float]
+    steps: int
+    examples_seen: int
+
+
 def train_on_codebook(
     model: nn.Module,
     tokenizer: Any,
@@ -1097,121 +573,72 @@ def train_on_codebook(
     seed: int,
     protected_replay_weight: float = 0.2,
 ) -> TrainTrace:
-    """Train any parameterization through one matched next-token loop."""
-
-    trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
-    if not trainable:
-        raise ValueError("model has no trainable parameters")
+    """Train the trainable parameters of `model` on the codebook task plus a small replay loss."""
+    trainable = [p for p in model.parameters() if p.requires_grad]
     device = next(model.parameters()).device
-    label_ids = label_token_ids(tokenizer, device=device)
-    replay_batch, replay_targets = protected_replay_batch(tokenizer, device=device)
+    label_ids = utils.label_token_ids(tokenizer, device=device)
+    replay_batch, replay_targets = utils.replay_batch(tokenizer, device=device)
     generator = t.Generator().manual_seed(seed)
     optimizer = t.optim.AdamW(trainable, lr=learning_rate, weight_decay=0.0)
+    by_label = {label: t.tensor([i for i, ex in enumerate(examples) if ex.label == label]) for label in (0, 1)}
+    losses = []
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
     model.train()
-    losses: list[float] = []
-    class_indices = {
-        label: t.tensor([index for index, example in enumerate(examples) if example.label == label])
-        for label in (0, 1)
-    }
-    if any(len(indices) == 0 for indices in class_indices.values()):
-        raise ValueError("matched training requires both labels")
     for _ in range(steps):
-        first_count = batch_size // 2
-        second_count = batch_size - first_count
-        sampled = [
-            class_indices[0][t.randint(len(class_indices[0]), (first_count,), generator=generator)],
-            class_indices[1][t.randint(len(class_indices[1]), (second_count,), generator=generator)],
-        ]
-        indices = t.cat(sampled)[t.randperm(batch_size, generator=generator)].tolist()
-        sample = [examples[index] for index in indices]
-        batch = tokenize_prompts(tokenizer, sample, device=device)
-        labels = t.tensor([example.label for example in sample], device=device)
-        task_loss = F.cross_entropy(two_label_logits(model, batch, label_ids), labels)
-        replay_logits = model(**replay_batch, use_cache=False).logits[:, -1, :]
-        replay_loss = F.cross_entropy(replay_logits.float(), replay_targets)
-        loss = task_loss + protected_replay_weight * replay_loss
+        n_red = batch_size // 2
+        indices = t.cat([
+            by_label[0][t.randint(len(by_label[0]), (n_red,), generator=generator)],
+            by_label[1][t.randint(len(by_label[1]), (batch_size - n_red,), generator=generator)],
+        ])[t.randperm(batch_size, generator=generator)].tolist()
+        batch_examples = [examples[i] for i in indices]
+        batch = utils.tokenize_prompts(tokenizer, [ex.prompt for ex in batch_examples], device=device)
+        labels = t.tensor([ex.label for ex in batch_examples], device=device)
+        loss = F.cross_entropy(utils.last_logits(model, batch)[:, label_ids].float(), labels)
+        if protected_replay_weight:
+            loss = loss + protected_replay_weight * F.cross_entropy(utils.last_logits(model, replay_batch).float(), replay_targets)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         t.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
         optimizer.step()
-        losses.append(float(loss.detach().item()))
+        losses.append(loss.item())
     model.eval()
+    # END SOLUTION
     return TrainTrace(losses=losses, steps=steps, examples_seen=steps * batch_size)
-# END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_train_on_codebook(train_on_codebook, PromptExample)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Solution</summary>
+<details>
+<summary>Hint</summary>
 
-```python
-SOLUTION
-```
+The task loss is `F.cross_entropy(utils.last_logits(model, batch)[:, label_ids], labels)`: two logits per prompt, labels 0 or 1. The replay loss is `F.cross_entropy(utils.last_logits(model, replay_batch), replay_targets)`, over the whole vocabulary. Sum them (with the weight), then `optimizer.zero_grad()`, `loss.backward()`, `t.nn.utils.clip_grad_norm_(trainable, 1.0)` and `optimizer.step()`.
 </details>
 '''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@t.no_grad()
-def evaluate_behavior(
-    model: nn.Module,
-    tokenizer: Any,
-    examples: Sequence[PromptExample],
-) -> BehaviorMetrics:
-    device = next(model.parameters()).device
-    batch = tokenize_prompts(tokenizer, examples, device=device)
-    label_ids = label_token_ids(tokenizer, device=device)
-    logits = two_label_logits(model, batch, label_ids)
-    probabilities = logits.softmax(-1)
-    labels = t.tensor([example.label for example in examples], device=device)
-    predictions = probabilities.argmax(-1)
-    target = probabilities.gather(1, labels[:, None]).squeeze(1)
-    return BehaviorMetrics(
-        accuracy=float((predictions == labels).float().mean().item()),
-        target_probability=float(target.mean().item()),
-        predictions=predictions.cpu().tolist(),
-        target_probabilities=target.cpu().tolist(),
-    )
-
-def set_full_finetuning(model: nn.Module) -> int:
-    for parameter in model.parameters():
-        parameter.requires_grad_(True)
-    return sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad)
-
-def load_pinned_model(*, device: t.device | str, dtype: t.dtype = t.float32) -> tuple[nn.Module, Any]:
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=MODEL_REVISION)
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID,
-        revision=MODEL_REVISION,
-        dtype=dtype,
-    ).to(device)
-    model.config.use_cache = False
-    return model, tokenizer
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_matched_training_loop_learns_exact_next_token_organism(train_on_codebook)
-
-if MAIN:
-    print('Matched training-loop organism passed.')
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 4
+## Choosing learning rates without peeking
 
-Use one task/replay objective and retain method-specific learning rates and batching seeds when comparing parameterizations.
+If you try a few learning rates and keep the one with the best held-out accuracy, the held-out number is no longer held out: you've fitted it. That is a real and common bug in fine-tuning comparisons, and it can make whichever method got the most tuning look best. So we split the job:
+
+- the **development** split picks each method's learning rate, from a small grid, *before* any held-out number is computed;
+- the **held-out** split is then used, once, for everything we report.
+
+Our grids have three points, a factor of 4 apart: `5e-3, 2e-2, 8e-2` for the adapters and `1.25e-5, 5e-5, 2e-4` for full fine-tuning. The score is the development loss (cross-entropy over the two colour logits) after training with seed 0. One wrinkle: once a method solves the task, its development loss sits near zero for several learning rates, and "the lowest" is decided by noise. So we treat scores within `tol = 0.01` nats of the best as ties, and break ties towards the *smaller* learning rate, the smaller change to the model.
 '''
 
 # ! CELL TYPE: markdown
@@ -1219,416 +646,556 @@ Use one task/replay objective and retain method-specific learning rates and batc
 # ! TAGS: []
 
 r'''
-# 5️⃣ Weight-Space Mechanism: What Rank Was Actually Used?
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 5. Weight-Space Mechanism: What Rank Was Actually Used?
-
-We stack the selected layer-6 `q_proj` and `v_proj` updates before taking an SVD. A rank-4 adapter per projection can yield stacked effective rank up to roughly eight; full
-finetuning is not constrained by that bottleneck.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - extract actual updates and summarize their spectrum
+### Exercise - pick a learning rate on the development split
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-> Difficulty: hard  
-> Importance: high  
-> Time: 20 minutes
-
-Handle both wrapped LoRA modules and ordinary fully finetuned linear layers, stack compatible updates, and compute entropy effective rank plus stable rank.
-
-**Common bug:** concatenating flattened matrices into one vector, which destroys the rank structure you intended to measure.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-rank-one oracle effective rank = 1; isotropic 2x2 update effective rank = 2
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Use squared singular values as an energy distribution. Effective rank is `exp(entropy(p))`; stable rank is Frobenius norm squared over spectral norm squared.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Declared adapter rank is an architectural limit. The measured spectrum tells you how many directions training actually used.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-What changes when two separate rank-one module updates are vertically concatenated?
+Implement `pick_learning_rate(arm, grid, dev, score, tol)`. `score(arm, learning_rate, examples)` trains the arm with that learning rate and returns its loss on `examples`. Score every learning rate on `dev` (and only on `dev`), then return the smallest learning rate whose score is within `tol` of the best one, together with the dictionary of all scores.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def snapshot_target_weights(model: nn.Module, target_modules: Sequence[str]) -> dict[str, t.Tensor]:
-    modules = dict(model.named_modules())
-    return {
-        name: modules[name].weight.detach().cpu().clone()
-        for name in target_modules
-        if isinstance(modules[name], nn.Linear)
-    }
+def pick_learning_rate(
+    arm: str,
+    grid: Sequence[float],
+    dev: Sequence[PromptExample],
+    score: Callable[[str, float, Sequence[PromptExample]], float],
+    tol: float = 0.01,
+) -> tuple[float, dict[float, float]]:
+    """The smallest learning rate in `grid` whose development score is within `tol` of the best, and all the scores."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    scores = {learning_rate: score(arm, learning_rate, dev) for learning_rate in grid}
+    best = min(scores.values())
+    return min(lr for lr, value in scores.items() if value <= best + tol), scores
+    # END SOLUTION
 
-# EXERCISE
-# def extract_target_update_matrix(model: nn.Module, base_weights: dict[str, t.Tensor], target_modules: Sequence[str]) -> t.Tensor:
-#     """Stack selected real-transformer weight updates."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def extract_target_update_matrix(
-    model: nn.Module,
-    base_weights: dict[str, t.Tensor],
-    target_modules: Sequence[str],
-) -> t.Tensor:
-    """Stack selected real-transformer weight updates for a common SVD audit."""
 
-    modules = dict(model.named_modules())
-    updates = []
-    for name in target_modules:
-        module = modules[name]
-        if isinstance(module, LoRALinear):
-            update = module.delta_weight().detach().cpu()
-        elif isinstance(module, nn.Linear):
-            update = module.weight.detach().cpu() - base_weights[name]
-        else:
-            raise TypeError(f"unsupported target module type for {name}: {type(module).__name__}")
-        updates.append(update.float())
-    widths = {update.shape[1] for update in updates}
-    if len(widths) != 1:
-        raise ValueError("target update matrices must share an input width before stacking")
-    return t.cat(updates, dim=0)
-# END SOLUTION
-
-# EXERCISE
-# def summarize_spectrum(update_matrix: t.Tensor, *, eps: float = 1e-12) -> SpectrumMetrics:
-#     """Return singular values and effective-rank metrics."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def summarize_spectrum(update_matrix: t.Tensor, *, eps: float = 1e-12) -> SpectrumMetrics:
-    singular = t.linalg.svdvals(update_matrix.float())
-    squared = singular.square()
-    probabilities = squared / squared.sum().clamp_min(eps)
-    effective_rank = float(t.exp(-(probabilities * probabilities.clamp_min(eps).log()).sum()).item())
-    stable_rank = float((squared.sum() / squared.max().clamp_min(eps)).item())
-    return SpectrumMetrics(
-        singular_values=singular.cpu().tolist(),
-        effective_rank=effective_rank,
-        stable_rank=stable_rank,
-        update_norm=float(update_matrix.norm().item()),
-    )
-# END SOLUTION
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
+# HIDE
 if MAIN:
-    tests.test_spectrum_distinguishes_rank_one_from_full_rank(summarize_spectrum)
-
-if MAIN:
-    print('Spectrum toy oracles passed.')
+    tests.test_pick_learning_rate(pick_learning_rate, PromptExample)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 5
+<details>
+<summary>Hint</summary>
 
-Measure the actual stacked projection updates. Their stable/effective rank need not equal each individual adapter rank.
-'''
+One dictionary comprehension for the scores, `best = min(scores.values())`, then `min(lr for lr, s in scores.items() if s <= best + tol)`.
+</details>
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 6️⃣ Activation-Space Mechanism
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 6. Activation-Space Mechanism
-
-Weight rank does not tell us whether the adapted behavior travels through one dominant residual-stream direction. Capture the last prompt-token state after block 6 for the same
-held-out examples in the base and tuned models, then take the top right singular vector of the uncentered drift matrix.
+Now run the sweep. `train_arm` puts together everything from this part: a fresh copy of the model for the arm, then the shared loop.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def _block(model: nn.Module, layer: int) -> nn.Module:
-    return model.transformer.h[layer]
+STEPS, BATCH_SIZE, REPLAY_WEIGHT = 96, 16, 0.2
+SEEDS = (0, 1, 2)
+GRIDS = {
+    "LoRA r=1": (5e-3, 2e-2, 8e-2),
+    "LoRA r=4": (5e-3, 2e-2, 8e-2),
+    "DoRA r=1": (5e-3, 2e-2, 8e-2),
+    "Full FT": (1.25e-5, 5e-5, 2e-4),
+}
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
 
-r'''
-### Exercise - recover the dominant adapter-induced activation direction
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: hard  
-> Importance: high  
-> Time: 22 minutes
-
-Use a real forward hook, retain the final prompt-token state, and compute the direction explaining the most base-to-tuned drift energy.
-
-**Common bug:** capturing a tuple without selecting its hidden-state tensor, or reading token index zero instead of the final real token.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-planted one-direction oracle cosine > 0.999; top energy fraction > 0.999
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-SVD should act on `[examples, d_model]` drift. Do not average examples first; that would force a one-vector answer and erase heterogeneity.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-This asks whether adaptation is activation-low-dimensional, which need not follow from a low-rank weight update.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Forecast the dominant direction and uncentered drift-energy fraction in the planted-direction fixture. Does a rank-one weight update alone force rank-one activation drift after nonlinear layers?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def capture_last_hidden(model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample], *, layer: int) -> t.Tensor:
-#     """Capture final-token residual states at one transformer block."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-@t.no_grad()
-def capture_last_hidden(
-    model: nn.Module,
+def train_arm(
+    base_model: nn.Module,
     tokenizer: Any,
+    arm: str,
+    learning_rate: float,
+    seed: int,
     examples: Sequence[PromptExample],
     *,
-    layer: int,
+    steps: int = STEPS,
+    replay_weight: float = REPLAY_WEIGHT,
+    layer: int = LAYER,
+    rank: int | None = None,
+) -> nn.Module:
+    """Train one arm from the base model with the shared loop, and return the trained model."""
+    model = make_arm(base_model, arm, seed, layer=layer, rank=rank)
+    train_on_codebook(model, tokenizer, examples, steps=steps, learning_rate=learning_rate, batch_size=BATCH_SIZE,
+                      seed=seed, protected_replay_weight=replay_weight)
+    return model
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def dev_score(arm: str, learning_rate: float, examples: Sequence[PromptExample]) -> float:
+    return codebook_loss(train_arm(base_model, tokenizer, arm, learning_rate, 0, train_examples), tokenizer, examples)
+
+
+LEARNING_RATES, sweep = {}, {}
+for arm, grid in GRIDS.items():
+    LEARNING_RATES[arm], sweep[arm] = pick_learning_rate(arm, grid, dev_examples, dev_score)
+sweep_table = pd.DataFrame({arm: [f"{lr:g}: {s:.4f}" for lr, s in scores.items()] for arm, scores in sweep.items()},
+                           index=["small", "middle", "large"]).T
+print("Development loss (nats) at each learning rate of the grid:")
+print(sweep_table.to_string())
+print("\nChosen:", {arm: f"{lr:g}" for arm, lr in LEARNING_RATES.items()})
+ratio = LEARNING_RATES["LoRA r=1"] / LEARNING_RATES["Full FT"]
+print(f"LoRA r=1's learning rate is {ratio:,.0f} times full fine-tuning's.")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this table?</summary>
+
+«SWEEP_INTERPRETATION»
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Five arms, three seeds
+
+With the learning rates frozen, train everything: the four methods, plus the **random-label** control, a rank-1 LoRA with LoRA r = 1's learning rate trained on shuffled labels. Each arm gets 3 seeds (the seed sets the adapter initialisation and the batch order; the random-label control also shuffles with a different permutation per seed). That's 15 small training runs.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+runs = {}
+for seed in SEEDS:
+    for arm in ARMS:
+        runs[arm, seed] = train_arm(base_model, tokenizer, arm, LEARNING_RATES[arm], seed, train_examples)
+    shuffled = randomize_training_labels(train_examples, seed=100 + seed)
+    runs["Random labels", seed] = train_arm(base_model, tokenizer, "LoRA r=1", LEARNING_RATES["LoRA r=1"], seed, shuffled)
+
+accuracy = pd.DataFrame(
+    {arm: [evaluate_behavior(runs[arm, seed], tokenizer, heldout_examples).accuracy for seed in SEEDS]
+     for arm in [*ARMS, "Random labels"]},
+    index=[f"seed {s}" for s in SEEDS],
+).T
+accuracy["mean"] = accuracy.mean(1)
+print("Held-out accuracy (20 prompts, new templates):")
+print(accuracy.round(2).to_string())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ACCURACY</pre>
+</details>
+
+«ACCURACY_SENTENCE»
+
+## Summary of 2️⃣
+
+- The splits share people and markers but not templates; the development split only ever picks learning rates.
+- One loop trains every method; only the set of trainable parameters and the learning rate differ.
+- «SUMMARY2_LR»
+- «SUMMARY2_ACC»
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Weight space and activation space
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## How many directions does an update use?
+
+The same accuracy can come from very different changes to the model. The first place to look is the change to the weights themselves. Our methods all touch block 6's `q_proj` and `v_proj` (full fine-tuning touches everything else as well), so for each run we take the two `64 × 64` updates $\Delta W_q$ and $\Delta W_v$ and stack them into one `128 × 64` matrix. Stacking keeps their shared input dimension, so its singular values tell us how many input directions the update reads from.
+
+**Effective rank** turns a spectrum into one number. Square the singular values $s_i$, normalise them into a distribution $p_i = s_i^2 / \sum_j s_j^2$, and take the exponential of its entropy:
+
+$$
+\text{effective rank} = \exp\Big(-\sum_i p_i \log p_i\Big).
+$$
+
+A few numbers make it concrete. Singular values $(1, 1, 1)$ give $p = (\tfrac13, \tfrac13, \tfrac13)$ and an effective rank of exactly 3. Singular values $(3, 1, 0.3)$ give $p = (0.892, 0.099, 0.009)$ and an effective rank of 1.45: three directions, but one carries almost all the energy. The trap: a matrix of rank 64 can still have an effective rank close to 1 if one direction dominates, so declared rank (the `r` of an adapter) and the rank that training actually uses are different questions. Go deeper: [0.7 Foundations Toolkit](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb), Part 2, which uses the same definition for the variance of data.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - extract the update and summarise its spectrum
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement `extract_target_update_matrix(model, base_weights, target_modules)`. For each name in `target_modules`, get the module with `model.get_submodule(name)`:
+
+- if it is an adapter (`isinstance(module, LoRALinear)`, which also covers `DoRALinear`), its update is `module.merged_weight() - module.base.weight`;
+- if it is a plain `nn.Linear` (full fine-tuning), its update is `module.weight - base_weights[name]`.
+
+Return the updates stacked along the output dimension, as a float32 CPU tensor.
+
+Then implement `summarize_spectrum(update)`, returning the singular values (descending), the effective rank defined above, and the Frobenius norm of the update. Do the SVD in float64.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@dataclass(frozen=True)
+class SpectrumMetrics:
+    singular_values: list[float]
+    effective_rank: float
+    update_norm: float
+
+
+def snapshot_target_weights(model: nn.Module, target_modules: Sequence[str]) -> dict[str, t.Tensor]:
+    """A copy of the base weights of the target layers, to subtract from a fully fine-tuned model."""
+    return {name: model.get_submodule(name).weight.detach().clone() for name in target_modules}
+
+
+def extract_target_update_matrix(
+    model: nn.Module, base_weights: dict[str, t.Tensor], target_modules: Sequence[str]
 ) -> t.Tensor:
-    captured: list[t.Tensor] = []
+    """The updates to the target layers, stacked along the output dimension: (sum of out_features, in_features)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    updates = []
+    for name in target_modules:
+        module = model.get_submodule(name)
+        if isinstance(module, LoRALinear):
+            update = module.merged_weight() - module.base.weight
+        elif isinstance(module, nn.Linear):
+            update = module.weight - base_weights[name].to(module.weight.device)
+        else:
+            raise TypeError(f"{name} is a {type(module).__name__}")
+        updates.append(update.detach().float().cpu())
+    return t.cat(updates, dim=0)
+    # END SOLUTION
 
-    def hook(_module: nn.Module, _inputs: tuple[t.Tensor, ...], output: Any) -> None:
+
+def summarize_spectrum(update: t.Tensor) -> SpectrumMetrics:
+    """Singular values, effective rank (exp of the entropy of the normalised squared singular values) and norm."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    singular = t.linalg.svdvals(update.double())
+    p = singular.square() / singular.square().sum()
+    effective_rank = t.exp(-t.special.xlogy(p, p).sum()).item()
+    return SpectrumMetrics(singular.tolist(), effective_rank, update.double().norm().item())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_extract_target_update_matrix(extract_target_update_matrix, LoRALinear, DoRALinear)
+    tests.test_summarize_spectrum(summarize_spectrum)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For DoRA, `merged_weight()` is the recomposed weight (normalised rows times magnitudes), not $W + BA$, so `lora_B @ lora_A` is *not* its update. That's why we go through `merged_weight()` for both adapters. For the entropy, `t.special.xlogy(p, p)` computes $p \log p$ and gives 0 where $p = 0$.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** which arm's update has the highest effective rank, and roughly how high? The stacked matrix is `128 × 64`, so the maximum is 64. LoRA r = 1 can use at most 2 directions (one per projection), and LoRA r = 4 at most 8. What about DoRA r = 1, and full fine-tuning, which can use all 64?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+ALL_ARMS = [*ARMS, "Random labels"]
+base_weights = snapshot_target_weights(base_model, TARGET_MODULES)
+spectra = {
+    (arm, seed): summarize_spectrum(extract_target_update_matrix(runs[arm, seed], base_weights, TARGET_MODULES))
+    for arm in ALL_ARMS for seed in SEEDS
+}
+spectrum_table = pd.DataFrame({
+    arm: {
+        "effective rank": np.mean([spectra[arm, s].effective_rank for s in SEEDS]),
+        "(min over seeds)": min(spectra[arm, s].effective_rank for s in SEEDS),
+        "(max over seeds)": max(spectra[arm, s].effective_rank for s in SEEDS),
+        "update norm": np.mean([spectra[arm, s].update_norm for s in SEEDS]),
+        "top 3 singular values": np.round(spectra[arm, 0].singular_values[:3], 3).tolist(),
+    }
+    for arm in ALL_ARMS
+}).T
+print("Updates to layer 6's q and v weights (mean over 3 seeds; singular values from seed 0):")
+print(spectrum_table.to_string(float_format=lambda x: f"{x:.3f}"))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPECTRA</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this table?</summary>
+
+«SPECTRA_INTERPRETATION»
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## How many directions does the residual stream move along?
+
+A weight update is not the same thing as a change in what the model computes. A rank-1 change to $W_q$ and $W_v$ goes through attention softmaxes, the MLP and layer norms before it reaches the residual stream, so the change in the residual stream needn't be one-dimensional, and full fine-tuning can change many layers in a way that still moves the residual stream along only a few directions.
+
+So we look at **activation drift**: run the base model and a fine-tuned model on the same prompts, read the residual stream at the output of block 6 at the last position, and subtract. For $n$ prompts this gives a drift matrix $D = H_{\text{tuned}} - H_{\text{base}}$ of shape `(n, 64)`. Its top right singular vector is the direction along which fine-tuning moved the residual stream most, and $s_1^2 / \sum_i s_i^2$ is the share of the drift energy along it.
+
+Two details matter:
+
+- We do **not** centre $D$. If fine-tuning moves every prompt by the same vector, that shared shift *is* the effect we're after; centring would delete it.
+- We estimate the direction on the **training** prompts and test it on the **held-out** prompts. A direction found and evaluated on the same 20 prompts can fit their noise.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - capture the residual stream and find the dominant drift direction
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Implement `capture_last_hidden(model, tokenizer, examples, layer)`: register a forward hook on `model.transformer.h[layer]`, run the prompts through the model, and return the block's output at the last position, shape `(n, d_model)`. A GPT-Neo block returns a tuple whose first element is the hidden state. Remove the hook even if the forward pass fails.
+
+Then implement `dominant_activation_drift(base_hidden, tuned_hidden)`: the top right singular vector of the **uncentred** drift, with its sign chosen so that it points along the mean drift, and the share of the drift energy along it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@dataclass(frozen=True)
+class DriftMetrics:
+    direction: t.Tensor  # unit vector, shape (d_model,)
+    top_variance_fraction: float  # s_1^2 / sum s_i^2 of the uncentred drift
+
+
+@t.no_grad()
+def capture_last_hidden(model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample], *, layer: int) -> t.Tensor:
+    """The output of block `layer` at the last position of every prompt, shape (n, d_model)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    captured = []
+
+    def hook(_module: nn.Module, _inputs: Any, output: Any) -> None:
         hidden = output[0] if isinstance(output, tuple) else output
-        captured.append(hidden[:, -1, :].detach())
+        captured.append(hidden[:, -1, :].detach().float())
 
-    handle = _block(model, layer).register_forward_hook(hook)
+    handle = model.transformer.h[layer].register_forward_hook(hook)
     try:
         device = next(model.parameters()).device
-        batch = tokenize_prompts(tokenizer, examples, device=device)
-        model(**batch, use_cache=False)
+        model(**utils.tokenize_prompts(tokenizer, [ex.prompt for ex in examples], device=device), use_cache=False, logits_to_keep=1)
     finally:
         handle.remove()
-    if len(captured) != 1:
-        raise RuntimeError(f"expected one activation capture, got {len(captured)}")
     return captured[0]
-# END SOLUTION
+    # END SOLUTION
 
-# EXERCISE
-# def dominant_activation_drift(base_hidden: t.Tensor, tuned_hidden: t.Tensor) -> DriftMetrics:
-#     """Return the top uncentered drift direction and energy share."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
+
 def dominant_activation_drift(base_hidden: t.Tensor, tuned_hidden: t.Tensor) -> DriftMetrics:
-    if base_hidden.shape != tuned_hidden.shape or base_hidden.ndim != 2:
-        raise ValueError("base and tuned hidden states must be matching matrices")
+    """Top right singular vector of the uncentred drift (signed along the mean drift) and its energy share."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
     drift = (tuned_hidden - base_hidden).float()
     _, singular, vh = t.linalg.svd(drift, full_matrices=False)
     direction = vh[0]
-    mean_drift = drift.mean(0)
-    if t.dot(direction, mean_drift) < 0:
+    if t.dot(direction, drift.mean(0)) < 0:
         direction = -direction
-    variance_fraction = float((singular[0].square() / singular.square().sum().clamp_min(1e-12)).item())
-    return DriftMetrics(
-        direction=direction.detach(),
-        top_variance_fraction=variance_fraction,
-        mean_drift_norm=float(drift.norm(dim=1).mean().item()),
-    )
-# END SOLUTION
+    return DriftMetrics(direction, (singular[0].square() / singular.square().sum()).item())
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_capture_last_hidden(capture_last_hidden, PromptExample)
+    tests.test_dominant_activation_drift(dominant_activation_drift)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Solution</summary>
+<details>
+<summary>Hint</summary>
 
-```python
-SOLUTION
-```
+`t.linalg.svd(drift, full_matrices=False)` returns `U, S, Vh`; the first row of `Vh` is the top right singular vector. An SVD direction has an arbitrary sign, so flip it if `t.dot(direction, drift.mean(0)) < 0`.
 </details>
+
+Now compute, for every run, the dominant direction on the training prompts, and how much of the **held-out** drift lies along it: $\|D_{\text{held-out}}\, v\|^2 / \|D_{\text{held-out}}\|_F^2$.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-if MAIN:
-    tests.test_dominant_activation_drift_recovers_planted_direction(dominant_activation_drift)
+def drift_share_along(base_hidden: t.Tensor, tuned_hidden: t.Tensor, direction: t.Tensor) -> float:
+    """The share of the drift energy (uncentred) that lies along `direction`."""
+    drift = (tuned_hidden - base_hidden).float()
+    unit = direction.to(drift.device) / direction.norm()
+    return ((drift @ unit).square().sum() / drift.square().sum()).item()
 
-if MAIN:
-    print('Activation-drift oracle passed.')
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+base_hidden_train = capture_last_hidden(base_model, tokenizer, train_examples, layer=LAYER)
+base_hidden_heldout = capture_last_hidden(base_model, tokenizer, heldout_examples, layer=LAYER)
+drifts, drift_share = {}, {}
+for (arm, seed), model in runs.items():
+    drifts[arm, seed] = dominant_activation_drift(base_hidden_train, capture_last_hidden(model, tokenizer, train_examples, layer=LAYER))
+    heldout_hidden = capture_last_hidden(model, tokenizer, heldout_examples, layer=LAYER)
+    drift_share[arm, seed] = drift_share_along(base_hidden_heldout, heldout_hidden, drifts[arm, seed].direction)
+drift_table = pd.DataFrame({
+    arm: {
+        "share on training prompts": np.mean([drifts[arm, s].top_variance_fraction for s in SEEDS]),
+        "share on held-out prompts": np.mean([drift_share[arm, s] for s in SEEDS]),
+        "(min over seeds)": min(drift_share[arm, s] for s in SEEDS),
+        "(max over seeds)": max(drift_share[arm, s] for s in SEEDS),
+    }
+    for arm in ALL_ARMS
+}).T
+print("Share of the layer-6 drift energy along the direction found on training prompts (mean over 3 seeds):")
+print(drift_table.round(3).to_string())
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 6
-
-SVD of uncentered tuned-minus-base activations measures dominant drift energy; weight rank does not force one-dimensional nonlinear drift.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 7️⃣ Causal Test: Remove the Direction You Found
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 7. Causal Test: Remove the Direction You Found
-
-A probe or SVD direction is correlational. For each example, subtract only the tuned-minus-base component parallel to the learned direction at block 6, then continue the forward
-pass. Compare against a normalized random direction using exactly the same intervention.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - causally ablate the dominant drift direction
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-> Difficulty: hard  
-> Importance: high  
-> Time: 25 minutes
-
-Register a temporary hook that projects the tuned final-token state back toward its base state along one unit direction, then remove the hook even if evaluation fails.
-
-**Common bug:** forgetting `handle.remove()` and contaminating every later model evaluation.
-
 <details>
 <summary>Expected output</summary>
 
-```text
-on a successful LoRA run, dominant-direction target-probability drop exceeds matched random-direction drop
-```
-
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DRIFT</pre>
 </details>
 
 <details>
-<summary>Help - reason about the invariant first</summary>
+<summary>Help - how should I interpret this table?</summary>
 
-Ablate `(h_tuned - h_base)`, not all of `h_tuned`. Otherwise you confound adaptation-specific evidence with the pretrained representation itself.
-
+«DRIFT_INTERPRETATION»
 </details>
 
-<details>
-<summary>Interpretation</summary>
+## Summary of 3️⃣
 
-The direction becomes mechanistic evidence only if removing it changes the held-out behavior more than the control intervention.
+- Effective rank counts the directions an update really uses: the exponential of the entropy of its normalised squared singular values.
+- «SUMMARY3_RANK»
+- «SUMMARY3_DRIFT»
+'''
 
-</details>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ Causal test and controls
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Remove the direction you found
+
+The drift direction is a description: it says where fine-tuning moved the residual stream, not whether the model *uses* that movement to answer. To test that, intervene. On each held-out prompt, at the output of block 6 and the last position, take the fine-tuned hidden state $h$, the base model's hidden state $h_0$ on the same prompt, and a unit direction $v$. Remove only the fine-tuning's change along $v$:
+
+$$
+h' = h - \big((h - h_0) \cdot v\big)\, v .
+$$
+
+Then let the forward pass continue, and measure the drop in the probability of the right colour. If the behaviour lives along $v$, it should fall towards the base model's; if not, nothing much should happen.
+
+Note what we don't do: we don't project $v$ out of $h$ itself. That would also delete whatever the *pretrained* model had along $v$, and we'd be measuring damage to the base model rather than the fine-tuning's mechanism. The control is a random unit direction, removed in exactly the same way.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - ablate one direction of the fine-tuning's change
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 20 minutes on this exercise.
+> ```
+
+Implement `evaluate_direction_ablation`. Register a forward hook on `tuned_model.transformer.h[layer]` that edits the last position of the block's output as above (with `base_hidden[i]` as $h_0$ for prompt `i`), returns the edited output in the same structure (a tuple whose first element is the hidden state), and is removed afterwards even if evaluation fails. Inside the hook, run `evaluate_behavior`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def evaluate_direction_ablation(tuned_model: nn.Module, tokenizer: Any, examples: Sequence[PromptExample], *, layer: int, direction: t.Tensor, base_hidden: t.Tensor) -> BehaviorMetrics:
-#     """Remove the adaptation-specific projection along one direction."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
 @t.no_grad()
 def evaluate_direction_ablation(
     tuned_model: nn.Module,
@@ -1639,61 +1206,55 @@ def evaluate_direction_ablation(
     direction: t.Tensor,
     base_hidden: t.Tensor,
 ) -> BehaviorMetrics:
-    """Remove only the base-to-tuned drift component parallel to ``direction``."""
-
+    """Behaviour after removing the fine-tuning's change along `direction` at block `layer`, last position."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
     device = next(tuned_model.parameters()).device
     unit = direction.to(device).float()
-    unit = unit / unit.norm().clamp_min(1e-12)
-    base_hidden = base_hidden.to(device)
+    unit = unit / unit.norm()
+    base_hidden = base_hidden.to(device).float()
 
-    def hook(_module: nn.Module, _inputs: tuple[t.Tensor, ...], output: Any) -> Any:
-        hidden = output[0] if isinstance(output, tuple) else output
-        edited = hidden.clone()
-        drift = edited[:, -1, :].float() - base_hidden.float()
-        projection = (drift @ unit)[:, None] * unit[None, :]
-        edited[:, -1, :] = (drift - projection + base_hidden.float()).to(edited.dtype)
-        if isinstance(output, tuple):
-            return (edited, *output[1:])
-        return edited
+    def hook(_module: nn.Module, _inputs: Any, output: Any) -> Any:
+        hidden = (output[0] if isinstance(output, tuple) else output).clone()
+        last = hidden[:, -1, :].float()
+        hidden[:, -1, :] = (last - ((last - base_hidden) @ unit)[:, None] * unit).to(hidden.dtype)
+        return (hidden, *output[1:]) if isinstance(output, tuple) else hidden
 
-    handle = _block(tuned_model, layer).register_forward_hook(hook)
+    handle = tuned_model.transformer.h[layer].register_forward_hook(hook)
     try:
         return evaluate_behavior(tuned_model, tokenizer, examples)
     finally:
         handle.remove()
-# END SOLUTION
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_evaluate_direction_ablation(evaluate_direction_ablation, PromptExample, evaluate_behavior)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Solution</summary>
+<details>
+<summary>Hint</summary>
 
-```python
-SOLUTION
-```
+Inside the hook: `hidden = output[0].clone()`, `last = hidden[:, -1, :]`, `coefficient = (last - base_hidden) @ unit` (one number per prompt), then `hidden[:, -1, :] = last - coefficient[:, None] * unit`, and `return (hidden, *output[1:])`. Wrap `evaluate_behavior` in `try` / `finally: handle.remove()`.
 </details>
 '''
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    tests.test_direction_ablation_removes_exact_adaptation_component(evaluate_direction_ablation)
-
-if MAIN:
-    print('Causal direction-ablation organism passed.')
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 7
+## A random adapter of the same size
 
-Project only the last-token adaptation difference relative to the corresponding base state. Compare the dominant direction with the seeded random direction.
+The random-label control asks "is any training enough?". We need one more: "is any *large* low-rank update enough?". A same-norm random adapter has random `A` and `B` factors, rescaled so that its total update has exactly the Frobenius norm of a learned one. It is never trained. If it moved the model's answers, or produced a concentrated activation drift with a causal direction, then size alone, not learning, would explain those results for the real runs.
 '''
 
 # ! CELL TYPE: markdown
@@ -1701,508 +1262,58 @@ Project only the last-token adaptation difference relative to the corresponding 
 # ! TAGS: []
 
 r'''
-# 8️⃣ Same-Norm Random Low-Rank Control
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 8. Same-Norm Random Low-Rank Control
-
-A large low-rank update can create a dramatic spectrum and activation shift without learning the task. Sample real random LoRA factors, then scale their combined update norm to
-exactly match learned rank-4 LoRA.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - construct the norm-matched random adapter
+### Exercise - build the same-norm random adapter
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 15-20 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-> Difficulty: hard  
-> Importance: high  
-> Time: 15 minutes
-
-Create a fresh LoRA-wrapped base model, sample both factors with a fixed generator, and rescale `B` so the combined Frobenius norm matches the learned update.
-
-**Common bug:** matching the norm of A and B separately instead of matching the norm of the actual `B @ A` update.
-
-<details>
-<summary>Expected output</summary>
-
-```text
-absolute difference between requested and measured update norm < 1e-5
-```
-
-</details>
-
-<details>
-<summary>Help - reason about the invariant first</summary>
-
-Because the delta is linear in `B`, multiplying every `B` by one global scale multiplies the combined update norm by that scale.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-If this control solves the task, update size rather than learned structure explains the result.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Forecast whether matching a random adapter Frobenius norm also matches its rank, learned alignment and behavior. Which evidence would distinguish scale from learned alignment?
+Implement `make_same_norm_random_lora`: deep-copy the base model, wrap the target modules with `LoRALinear` (use `utils.inject_adapters`), fill every `lora_A` and `lora_B` with standard normal samples from a `t.Generator` seeded with `seed`, then multiply every `lora_B` by one common factor so that the norm of all the updates *together* (the square root of the sum of their squared Frobenius norms) equals `target_norm`. Return the model in eval mode.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-# EXERCISE
-# def make_same_norm_random_lora(base_model: nn.Module, target_modules: Sequence[str], *, rank: int, alpha: float, target_norm: float, seed: int) -> nn.Module:
-#     """Return an untrained random LoRA model with a matched update norm."""
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
 def make_same_norm_random_lora(
-    base_model: nn.Module,
-    target_modules: Sequence[str],
-    *,
-    rank: int,
-    alpha: float,
-    target_norm: float,
-    seed: int,
+    base_model: nn.Module, target_modules: Sequence[str], *, rank: int, alpha: float, target_norm: float, seed: int
 ) -> nn.Module:
-    """Create an untrained random low-rank update with the learned total norm."""
-
+    """An untrained LoRA model whose combined update has Frobenius norm `target_norm`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
     model = copy.deepcopy(base_model)
-    inserted = inject_lora(model, target_modules, rank=rank, alpha=alpha)
-    generator = t.Generator(device="cpu").manual_seed(seed)
+    adapters = utils.inject_adapters(model, target_modules, LoRALinear, rank, alpha)
+    generator = t.Generator().manual_seed(seed)
     with t.no_grad():
-        for module in inserted.values():
-            module.lora_a.copy_(t.randn(module.lora_a.shape, generator=generator, dtype=module.lora_a.dtype))
-            module.lora_b.copy_(t.randn(module.lora_b.shape, generator=generator, dtype=module.lora_b.dtype))
-        current = math.sqrt(sum(float(module.delta_weight().float().square().sum().item()) for module in inserted.values()))
-        scale = target_norm / max(current, 1e-12)
-        for module in inserted.values():
-            module.lora_b.mul_(scale)
-    freeze_except_lora(model)
-    model.eval()
-    return model
-# END SOLUTION
+        for module in adapters.values():
+            module.lora_A.copy_(t.randn(module.lora_A.shape, generator=generator))
+            module.lora_B.copy_(t.randn(module.lora_B.shape, generator=generator))
+        current = math.sqrt(sum((m.merged_weight() - m.base.weight).double().square().sum().item() for m in adapters.values()))
+        for module in adapters.values():
+            module.lora_B.mul_(target_norm / current)
+    return model.eval()
+    # END SOLUTION
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
 
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
+# HIDE
 if MAIN:
-    tests.test_same_norm_random_lora_matches_learned_norm(make_same_norm_random_lora)
-
-if MAIN:
-    print('Same-norm random adapter oracle passed.')
+    tests.test_make_same_norm_random_lora(make_same_norm_random_lora, LoRALinear)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 8
-
-Matching update norm and factor rank does not match learned alignment or task behavior.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 9️⃣ Assemble the Real Comparison
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## 9. Assemble the Real Comparison
-
-Read this orchestration before running it. Every scientific operation resolves to the functions you implemented above. The helper chooses method-specific learning rates openly; it
-does not hide a second training path.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@t.no_grad()
-def protected_next_token_nll(model: nn.Module, tokenizer: Any) -> float:
-    device = next(model.parameters()).device
-    batch, targets = protected_replay_batch(tokenizer, device=device)
-    logits = model(**batch, use_cache=False).logits[:, -1, :]
-    return float(F.cross_entropy(logits.float(), targets).item())
-
-def _train_variant(
-    base_model: nn.Module,
-    tokenizer: Any,
-    train: Sequence[PromptExample],
-    *,
-    method: str,
-    rank: int | None,
-    alpha: float,
-    steps: int,
-    batch_size: int,
-    seed: int,
-) -> tuple[nn.Module, TrainTrace, int]:
-    model = copy.deepcopy(base_model)
-    if method == "lora":
-        assert rank is not None
-        inject_lora(model, TARGET_MODULES, rank=rank, alpha=alpha)
-        trainable = freeze_except_lora(model)
-        learning_rate = 2e-2
-    elif method == "full":
-        trainable = set_full_finetuning(model)
-        learning_rate = 5e-5
-    else:
-        raise ValueError(f"unknown method: {method}")
-    trace = train_on_codebook(
-        model,
-        tokenizer,
-        train,
-        steps=steps,
-        learning_rate=learning_rate,
-        batch_size=batch_size,
-        seed=seed,
-    )
-    return model, trace, trainable
-
-def plot_signature_result(result: dict[str, Any], output_path: Path) -> None:
-    """Render behavior, spectra, activation drift, and causal evidence together."""
-
-    names = ["base", "lora_r1", "lora_r4", "full", "random_labels", "same_norm_random"]
-    labels = ["Base", "LoRA r=1", "LoRA r=4", "Full FT", "Random labels", "Random low-rank"]
-    colors = ["#5B6573", "#007C91", "#00A36C", "#D1495B", "#A56CC1", "#C58B2A"]
-    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), constrained_layout=True)
-
-    behavior = result["behavior"]
-    axes[0, 0].bar(labels, [behavior[name]["accuracy"] for name in names], color=colors)
-    axes[0, 0].axhline(0.5, color="black", linestyle="--", linewidth=1, label="chance")
-    axes[0, 0].set_ylim(0, 1.05)
-    axes[0, 0].set_ylabel("Held-out accuracy")
-    axes[0, 0].set_title("Behavior on disjoint prompt templates")
-    axes[0, 0].tick_params(axis="x", rotation=20)
-    axes[0, 0].legend(frameon=False)
-
-    for name, label, color in zip(names[1:], labels[1:], colors[1:], strict=True):
-        singular = np.asarray(result["spectra"][name]["singular_values"][:12])
-        axes[0, 1].plot(np.arange(1, len(singular) + 1), singular / max(singular[0], 1e-12), marker="o", label=label, color=color)
-    axes[0, 1].set_yscale("log")
-    axes[0, 1].set_xlabel("Singular-value index")
-    axes[0, 1].set_ylabel("Normalized singular value")
-    axes[0, 1].set_title("Actual transformer update spectra")
-    axes[0, 1].legend(frameon=False, fontsize=8)
-
-    tuned_names = names[1:]
-    drift = result["activation_drift"]
-    x = np.arange(len(tuned_names))
-    axes[1, 0].bar(
-        x,
-        [drift[name]["top_variance_fraction"] for name in tuned_names],
-        color=colors[1:],
-    )
-    axes[1, 0].set_xticks(x, labels[1:], rotation=20)
-    axes[1, 0].set_ylim(0, 1.05)
-    axes[1, 0].set_ylabel("Top drift variance fraction")
-    axes[1, 0].set_title(f"Layer {INTERVENTION_LAYER} activation mechanism")
-
-    intervention = result["causal_intervention"]
-    width = 0.38
-    axes[1, 1].bar(
-        x - width / 2,
-        [intervention[name]["target_probability_drop"] for name in tuned_names],
-        width,
-        label="Dominant drift direction",
-        color=colors[1:],
-    )
-    axes[1, 1].bar(
-        x + width / 2,
-        [intervention[name]["random_direction_drop"] for name in tuned_names],
-        width,
-        label="Random direction",
-        color="#B7BCC4",
-    )
-    axes[1, 1].axhline(0, color="black", linewidth=0.8)
-    axes[1, 1].set_xticks(x, labels[1:], rotation=20)
-    axes[1, 1].set_ylabel("Target-probability drop")
-    axes[1, 1].set_title("Causal projection ablation")
-    axes[1, 1].legend(frameon=False, fontsize=8)
-
-    fig.suptitle("[15.2] LoRA and full finetuning: same task, different update mechanisms", fontsize=15)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(output_path, dpi=170)
-    plt.close(fig)
-
-def run_reference_experiment(
-    *,
-    device: t.device | str = "cpu",
-    steps: int = 12,
-    batch_size: int = 8,
-    seed: int = 0,
-    make_figure: bool = False,
-    asset_path: Path | None = None,
-) -> dict[str, Any]:
-    """Run the complete real-transformer comparison at a bounded scale."""
-
-    t.manual_seed(seed)
-    base_model, tokenizer = load_pinned_model(device=device)
-    base_model.eval()
-    train, heldout = make_codebook_examples()
-    base_weights = snapshot_target_weights(base_model, TARGET_MODULES)
-    base_behavior = evaluate_behavior(base_model, tokenizer, heldout)
-    base_hidden = capture_last_hidden(base_model, tokenizer, heldout, layer=INTERVENTION_LAYER)
-    base_protected_nll = protected_next_token_nll(base_model, tokenizer)
-
-    variants: dict[str, nn.Module] = {}
-    traces: dict[str, TrainTrace] = {}
-    trainable: dict[str, int] = {}
-    for name, rank in (("lora_r1", 1), ("lora_r4", 4)):
-        variants[name], traces[name], trainable[name] = _train_variant(
-            base_model,
-            tokenizer,
-            train,
-            method="lora",
-            rank=rank,
-            alpha=float(rank),
-            steps=steps,
-            batch_size=batch_size,
-            seed=seed + rank,
-        )
-    variants["full"], traces["full"], trainable["full"] = _train_variant(
-        base_model,
-        tokenizer,
-        train,
-        method="full",
-        rank=None,
-        alpha=1.0,
-        steps=steps,
-        batch_size=batch_size,
-        seed=seed + 11,
-    )
-    random_train = randomize_training_labels(train, seed=seed + 101)
-    variants["random_labels"], traces["random_labels"], trainable["random_labels"] = _train_variant(
-        base_model,
-        tokenizer,
-        random_train,
-        method="lora",
-        rank=4,
-        alpha=4.0,
-        steps=steps,
-        batch_size=batch_size,
-        seed=seed + 19,
-    )
-
-    learned_update = extract_target_update_matrix(variants["lora_r4"], base_weights, TARGET_MODULES)
-    learned_spectrum = summarize_spectrum(learned_update)
-    variants["same_norm_random"] = make_same_norm_random_lora(
-        base_model,
-        TARGET_MODULES,
-        rank=4,
-        alpha=4.0,
-        target_norm=learned_spectrum.update_norm,
-        seed=seed + 303,
-    ).to(device)
-    trainable["same_norm_random"] = sum(
-        parameter.numel() for parameter in variants["same_norm_random"].parameters() if parameter.requires_grad
-    )
-
-    behaviors: dict[str, BehaviorMetrics] = {"base": base_behavior}
-    spectra: dict[str, SpectrumMetrics] = {}
-    drifts: dict[str, DriftMetrics] = {}
-    interventions: dict[str, dict[str, float]] = {}
-    protected_nll: dict[str, float] = {"base": base_protected_nll}
-    random_generator = t.Generator(device=base_hidden.device).manual_seed(seed + 404)
-    for name, model in variants.items():
-        behaviors[name] = evaluate_behavior(model, tokenizer, heldout)
-        update = extract_target_update_matrix(model, base_weights, TARGET_MODULES)
-        spectra[name] = summarize_spectrum(update)
-        tuned_hidden = capture_last_hidden(model, tokenizer, heldout, layer=INTERVENTION_LAYER)
-        drift = dominant_activation_drift(base_hidden, tuned_hidden)
-        drifts[name] = drift
-        ablated = evaluate_direction_ablation(
-            model,
-            tokenizer,
-            heldout,
-            layer=INTERVENTION_LAYER,
-            direction=drift.direction,
-            base_hidden=base_hidden,
-        )
-        random_direction = t.randn(drift.direction.shape, generator=random_generator, device=drift.direction.device)
-        random_direction /= random_direction.norm().clamp_min(1e-12)
-        random_ablated = evaluate_direction_ablation(
-            model,
-            tokenizer,
-            heldout,
-            layer=INTERVENTION_LAYER,
-            direction=random_direction,
-            base_hidden=base_hidden,
-        )
-        interventions[name] = {
-            "target_probability_drop": behaviors[name].target_probability - ablated.target_probability,
-            "random_direction_drop": behaviors[name].target_probability - random_ablated.target_probability,
-            "accuracy_drop": behaviors[name].accuracy - ablated.accuracy,
-        }
-        protected_nll[name] = protected_next_token_nll(model, tokenizer)
-
-    result = {
-        "model": {"id": MODEL_ID, "revision": MODEL_REVISION, "parameters": sum(p.numel() for p in base_model.parameters())},
-        "dataset": {"train_examples": len(train), "heldout_examples": len(heldout), "train_templates": 3, "heldout_templates": 2},
-        "training": {
-            name: {**asdict(trace), "final_loss": trace.losses[-1], "trainable_parameters": trainable[name]}
-            for name, trace in traces.items()
-        },
-        "behavior": {name: asdict(metrics) for name, metrics in behaviors.items()},
-        "spectra": {name: asdict(metrics) for name, metrics in spectra.items()},
-        "activation_drift": {
-            name: {
-                "top_variance_fraction": metrics.top_variance_fraction,
-                "mean_drift_norm": metrics.mean_drift_norm,
-            }
-            for name, metrics in drifts.items()
-        },
-        "causal_intervention": interventions,
-        "protected_nll": protected_nll,
-        "protected_nll_change": {name: value - base_protected_nll for name, value in protected_nll.items()},
-        "rows": [
-            {
-                "subject": example.subject,
-                "template": example.template_id,
-                "target": LABEL_TEXT[example.label].strip(),
-                **{
-                    name: LABEL_TEXT[behaviors[name].predictions[index]].strip()
-                    for name in ("base", "lora_r1", "lora_r4", "full", "random_labels", "same_norm_random")
-                },
-            }
-            for index, example in enumerate(heldout)
-        ],
-    }
-    if make_figure:
-        output = asset_path or asset_dir / "lora_full_signature_panel.png"
-        plot_signature_result(result, output)
-        result["signature_asset"] = str(output)
-    return result
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Bounded CPU reference run
-
-The executed solution notebook runs two optimizer steps per method. This checks the real checkpoint, tokenization, training, hooks, SVD, controls, and intervention pipeline without
-presenting an undertrained CPU run as the headline result. The full CUDA cell below is what produces the signature panel.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Before the two-update CPU reference, forecast held-out accuracy for base, rank 1 / rank 4 LoRA, full finetuning, random labels and same-norm random adapter. Explain why it cannot substitute for the 96-update CUDA reference.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_BOUNDED_CPU:
-        cpu_result = run_reference_experiment(device="cpu", steps=2, batch_size=4, seed=0)
-        cpu_table = pd.DataFrame({
-            name: {
-                "accuracy": values["accuracy"],
-                "target_probability": values["target_probability"],
-                "protected_nll_change": cpu_result["protected_nll_change"].get(name, 0.0),
-            }
-            for name, values in cpu_result["behavior"].items()
-        }).T
-        display(cpu_table.round(3))
-        print("Pipeline preflight only: run the CUDA cell for the trained signature result.")
-    else:
-        print("Set RUN_BOUNDED_CPU=True after completing the exercises.")
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Signature Result
-
-The four panels answer one question from four directions:
-
-1. **Behavior:** do LoRA and full finetuning beat base and both negative controls on twenty held-out prompts?
-2. **Weight spectrum:** did the two parameterizations use different effective update rank?
-3. **Activation drift:** is the real-model adaptation concentrated in one residual direction?
-4. **Causal intervention:** does removing that learned direction hurt more than removing a random direction?
-
-The protected TinyStories next-token NLL table is a guardrail: a method that solves the codebook by broadly damaging language modeling is not a clean win.
-
 <details>
-<summary>Expected output and measured 96-step CUDA reference</summary>
+<summary>Hint</summary>
 
-| Method | Accuracy | Effective rank | Dominant drop | Random drop | Protected NLL change |
-|---|---:|---:|---:|---:|---:|
-| Base | 0.500 | - | - | - | 0.000 |
-| LoRA r=1 | **1.000** | **1.261** | **0.3838** | 0.0026 | -1.531 |
-| LoRA r=4 | **1.000** | **2.501** | **0.3329** | -0.0002 | -1.552 |
-| Full finetuning | **1.000** | 9.306 | 0.0010 | -0.0000 | -1.555 |
-| Random labels | 0.600 | 1.435 | -0.0122 | 0.0017 | -1.520 |
-| Same-norm random | 0.500 | 7.115 | 0.0677 | 0.0023 | **+14.504** |
-
-The same-norm random adapter is an important negative result: it produces concentrated-looking activation drift and severe protected-task damage without solving the held-out rule.
-
-</details>
-
-<details>
-<summary>Help - read the four panels together</summary>
-
-Start with behavior, reject controls, then compare effective rank. Only after those checks should you interpret the learned-direction ablation. A large direction effect in the
-random-label run is evidence that optimization can create a causal direction without learning the intended rule.
-
-</details>
-
-<details>
-<summary>Interpretation</summary>
-
-Both LoRA ranks and full finetuning match held-out accuracy but not update spectrum. For both LoRA runs, the dominant adaptation direction carries substantially more target
-probability than a matched random direction. Full finetuning solves the task through a broader update and is much less dependent on its single top drift direction.
-
+The update $\frac{\alpha}{r} B A$ is linear in $B$, so multiplying every $B$ by the same factor $c$ multiplies the combined norm by $c$. Measure the combined norm once, then use $c = $ `target_norm / current`. Scaling each module to `target_norm` on its own would give a combined norm $\sqrt{2}$ times too big.
 </details>
 '''
 
@@ -2211,61 +1322,60 @@ probability than a matched random direction. Full finetuning solves the task thr
 # ! TAGS: []
 
 r'''
-Define the mean over the 20 held-out prompts at layer 6, post-training direction estimated on those same prompts, 96 updates, batch size 16 and seed 0. The score normalizes only over the red/blue answer tokens. Forecast changing protected replay weight while holding the task and adaptation sites fixed.
+## The signature result
+
+Now measure everything for every run, including a same-norm random adapter matched to each seed's LoRA r = 1 update. We also measure how much each run damaged the model's ordinary language modelling: its next-token loss on 64 stories from the TinyStories **validation** set (`utils.protected_nll`), text that none of the methods trained on and that shares nothing with the four replay prompts.
+
+**Make a prediction first:** remove LoRA r = 1's dominant direction from its held-out drift at layer 6. Its probability of the right colour is about 0.98 before the ablation, and the base model's is «BASE_TP». How much is left after it? And for full fine-tuning?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-def _cuda_metadata(max_vram_gb: float) -> dict[str, Any]:
-    if not t.cuda.is_available():
-        raise RuntimeError("The full experiment needs CUDA; set RUN_FULL_CUDA = False to show the saved panel")
-    device = t.device("cuda")
-    t.cuda.empty_cache()
-    t.cuda.reset_peak_memory_stats(device)
-    return {"device": device, "max_vram_gb": float(max_vram_gb)}
-
-def run_cuda_experiment(max_vram_gb: float = 24.0) -> dict[str, Any]:
-    metadata = _cuda_metadata(max_vram_gb)
-    start = time.perf_counter()
-    result = run_reference_experiment(
-        device=metadata["device"],
-        steps=96,
-        batch_size=16,
-        seed=0,
-        make_figure=True,
+base_protected_nll = utils.protected_nll(base_model, tokenizer)
+for seed in SEEDS:
+    runs["Random adapter", seed] = make_same_norm_random_lora(
+        base_model, TARGET_MODULES, rank=1, alpha=1.0, target_norm=spectra["LoRA r=1", seed].update_norm, seed=300 + seed
     )
-    t.cuda.synchronize()
-    peak_vram_gb = t.cuda.max_memory_allocated(metadata["device"]) / 2**30
-    if peak_vram_gb > max_vram_gb:
-        raise RuntimeError(f"measured {peak_vram_gb:.3f} GiB exceeds {max_vram_gb:.3f} GiB")
-    return {
-        **result,
-        "cuda_available": True,
-        "gpu_name": t.cuda.get_device_name(metadata["device"]),
-        "torch_version": t.__version__,
-        "cuda_version": t.version.cuda,
-        "peak_vram_gb": peak_vram_gb,
-        "wall_clock_seconds": time.perf_counter() - start,
-        "within_vram_budget": True,
-    }
+    spectra["Random adapter", seed] = summarize_spectrum(extract_target_update_matrix(runs["Random adapter", seed], base_weights, TARGET_MODULES))
+    drifts["Random adapter", seed] = dominant_activation_drift(
+        base_hidden_train, capture_last_hidden(runs["Random adapter", seed], tokenizer, train_examples, layer=LAYER)
+    )
+    drift_share["Random adapter", seed] = drift_share_along(
+        base_hidden_heldout, capture_last_hidden(runs["Random adapter", seed], tokenizer, heldout_examples, layer=LAYER),
+        drifts["Random adapter", seed].direction,
+    )
 
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
+CONTROL_ARMS = [*ALL_ARMS, "Random adapter"]
+results = {"Base": {"accuracy": [base_behavior.accuracy] * len(SEEDS)}}
+for arm in CONTROL_ARMS:
+    results[arm] = {key: [] for key in ("accuracy", "target probability", "effective rank", "drift share", "ablation drop", "random drop", "protected NLL change")}
+    for seed in SEEDS:
+        model = runs[arm, seed]
+        behavior = evaluate_behavior(model, tokenizer, heldout_examples)
+        ablated = evaluate_direction_ablation(model, tokenizer, heldout_examples, layer=LAYER,
+                                              direction=drifts[arm, seed].direction, base_hidden=base_hidden_heldout)
+        random_direction = t.randn(64, generator=t.Generator().manual_seed(400 + seed))
+        random_ablated = evaluate_direction_ablation(model, tokenizer, heldout_examples, layer=LAYER,
+                                                     direction=random_direction, base_hidden=base_hidden_heldout)
+        row = results[arm]
+        row["accuracy"].append(behavior.accuracy)
+        row["target probability"].append(behavior.target_probability)
+        row["effective rank"].append(spectra[arm, seed].effective_rank)
+        row["drift share"].append(drift_share[arm, seed])
+        row["ablation drop"].append(behavior.target_probability - ablated.target_probability)
+        row["random drop"].append(behavior.target_probability - random_ablated.target_probability)
+        row["protected NLL change"].append(utils.protected_nll(model, tokenizer) - base_protected_nll)
 
-if MAIN:
-    signature_path = asset_dir / "lora_full_signature_panel.png"
-
-if MAIN:
-    if RUN_FULL_CUDA:
-        full_result = run_cuda_experiment(max_vram_gb=24.0)
-        display(Image(filename=str(signature_path)))
-    else:
-        if signature_path.exists():
-            display(Image(filename=str(signature_path)))
-        print("Set RUN_FULL_CUDA = True to train on CUDA and regenerate this panel.")
+fig = utils.plot_signature(
+    results, {arm: [spectra[arm, s].singular_values for s in SEEDS] for arm in CONTROL_ARMS},
+    title="[15.2] Same held-out behaviour, different updates (bars: mean of 3 seeds; dots: seeds)",
+)
+plt.show()
+summary = pd.DataFrame({arm: {key: np.mean(values) for key, values in row.items()} for arm, row in results.items() if arm != "Base"}).T
+print("Mean over 3 seeds:")
+print(summary[["accuracy", "target probability", "effective rank", "drift share", "ablation drop", "random drop"]].round(3).to_string())
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2280,53 +1390,51 @@ r'''
 # ! TAGS: []
 
 r'''
-## Try It Yourself
+<details>
+<summary>Expected output</summary>
 
-Change exactly one variable, regenerate the panel, and predict the effect before looking:
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+</details>
 
-- move `TARGET_MODULES` from layer 6 to layer 2;
-- compare rank 2 against ranks 1 and 4;
-- remove protected replay and measure both task accuracy and protected NLL;
-- replace held-out templates with unseen subjects;
-- sweep the ablation layer while keeping the direction-estimation split fixed.
+<details>
+<summary>Help - how should I interpret this figure?</summary>
 
-Do not tune on the held-out templates. Create a validation template if you need to select rank, learning rate, or step count.
-'''
+«SIGNATURE_INTERPRETATION»
+</details>
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+## What did it cost the language model?
 
-r'''
-Freeze the proposed new rank, intervention layer or protected replay weight, changing exactly one condition. Record which fitting/capture/intervention call actually consumes the changed value before rerunning; printing these settings is not an experiment.
+The replay loss was meant to stop the methods from forgetting how to write stories. Here is the change in next-token loss on the held-out TinyStories text, in nats per token (the base model's is printed first). Positive means worse.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
-if MAIN:
-    PLAY_RANK = 2
-
-if MAIN:
-    PLAY_LAYER = 6
-
-if MAIN:
-    PLAY_PROTECTED_WEIGHT = 0.2
-
-if MAIN:
-    print({"rank": PLAY_RANK, "layer": PLAY_LAYER, "protected_weight": PLAY_PROTECTED_WEIGHT})
-
-# Re-run the relevant cells with one changed variable. Record your prediction first.
+print(f"Base model's next-token loss on 64 validation stories: {base_protected_nll:.3f} nats per token\n")
+nll_table = pd.DataFrame(
+    {arm: results[arm]["protected NLL change"] for arm in CONTROL_ARMS}, index=[f"seed {s}" for s in SEEDS]
+).T
+nll_table["mean"] = nll_table.mean(1)
+print("Change in next-token loss on held-out TinyStories text (nats per token):")
+print(nll_table.round(2).to_string())
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 9
+<details>
+<summary>Expected output</summary>
 
-Keep the two-update CPU reference distinct from the 96-update CUDA reference. Interpret behavior, spectra, drift, intervention and protected task together.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NLL</pre>
+</details>
+
+<details>
+<summary>Help - how should I interpret this table?</summary>
+
+«NLL_INTERPRETATION»
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2334,18 +1442,81 @@ Keep the two-update CPU reference distinct from the 96-update CUDA reference. In
 # ! TAGS: []
 
 r'''
-## Try It Yourself — an exact CPU matrix adaptation
+## Try it yourself
 
-Printing the play settings above does not change a model. This additional runnable play uses the visible LoRA methods on an **analytic matrix
-fixture**. It loads no checkpoint and runs no optimizer. Its synthetic site is not a measured transformer layer.
+Change one thing, predict the result, then run the cell below. It trains one seed of one arm with your settings and prints the same measurements as the signature figure. Some ideas, each with a prediction to make first:
 
-For a prescribed target matrix, minimize `||D-target||² + λ||D||²` with rank at most `r`. The second term penalizes moving away from the base; it is a **replay displacement
-proxy**, not protected language-model NLL. The two sites prescribe different singular spectra. The exact solution keeps the leading `r` singular components and shrinks them by
-`1/(1+λ)`. You can inspect the forward-path identity, same-norm random control and hand-worked diagonal oracle directly below.
+- **Rank 2.** Set `PLAY_ARM = "LoRA r=1"` and `PLAY_RANK = 2`. Is the effective rank closer to LoRA r = 1's or LoRA r = 4's? Does the ablation drop change?
+- **Unseen people.** Set `PLAY_UNSEEN_SUBJECTS = True`: the held-out prompts now use ten new names with the same markers. The rule only depends on the marker, so does accuracy stay at 1?
+- **Learning rate.** Set `PLAY_ARM = "Full FT"` and `PLAY_LR = 2e-4`, the top of the grid, whose development loss was within noise of the best. Does full fine-tuning still not depend on one direction?
+- **After the quiz:** move the adapters to another layer (`PLAY_LAYER`), or switch off replay (`PLAY_REPLAY = 0.0`). The quiz asks about both, so try them once you've answered it.
+'''
 
-Before running, set the rank, synthetic site and replay penalty. Forecast which singular values remain, the rank-constrained versus same-norm random task error, and how raising the
-replay penalty changes task error and replay displacement. Change one scientific condition at a time; a new
-random seed alone is replication. Predict switching site 0 to site 1 with rank and replay penalty fixed.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+PLAY_ARM = "LoRA r=1"  # one of "LoRA r=1", "LoRA r=4", "DoRA r=1", "Full FT"
+PLAY_RANK = 2  # None keeps the arm's rank
+PLAY_LR = None  # None keeps the learning rate chosen on the development split
+PLAY_LAYER = LAYER
+PLAY_REPLAY = REPLAY_WEIGHT
+PLAY_UNSEEN_SUBJECTS = False
+PLAY_SEED = 0
+
+play_heldout = heldout_examples
+if PLAY_UNSEEN_SUBJECTS:
+    new_names = {0: ("Ella", "Zoe", "Ivy", "Maya", "Ruby"), 1: ("Max", "Finn", "Owen", "Noah", "Eli")}
+    play_heldout = [
+        PromptExample(template.format(subject=name, marker=MARKERS[label]), label, name, template_id)
+        for label, names in new_names.items() for name in names for template_id, template in TEMPLATES["heldout"]
+    ]
+play_model = train_arm(base_model, tokenizer, PLAY_ARM, PLAY_LR or LEARNING_RATES[PLAY_ARM], PLAY_SEED, train_examples,
+                       layer=PLAY_LAYER, rank=PLAY_RANK, replay_weight=PLAY_REPLAY)
+play_targets = utils.targets_at(PLAY_LAYER)
+play_spectrum = summarize_spectrum(extract_target_update_matrix(play_model, snapshot_target_weights(base_model, play_targets), play_targets))
+play_base_train = capture_last_hidden(base_model, tokenizer, train_examples, layer=PLAY_LAYER)
+play_base_heldout = capture_last_hidden(base_model, tokenizer, play_heldout, layer=PLAY_LAYER)
+play_drift = dominant_activation_drift(play_base_train, capture_last_hidden(play_model, tokenizer, train_examples, layer=PLAY_LAYER))
+play_behavior = evaluate_behavior(play_model, tokenizer, play_heldout)
+play_ablated = evaluate_direction_ablation(play_model, tokenizer, play_heldout, layer=PLAY_LAYER,
+                                           direction=play_drift.direction, base_hidden=play_base_heldout)
+print(f"{PLAY_ARM}, rank {PLAY_RANK}, layer {PLAY_LAYER}, replay {PLAY_REPLAY}, unseen people {PLAY_UNSEEN_SUBJECTS}:")
+print(f"  held-out accuracy {play_behavior.accuracy:.2f}, probability of the right colour {play_behavior.target_probability:.3f}")
+print(f"  effective rank {play_spectrum.effective_rank:.2f}")
+print(f"  held-out drift share along the training direction "
+      f"{drift_share_along(play_base_heldout, capture_last_hidden(play_model, tokenizer, play_heldout, layer=PLAY_LAYER), play_drift.direction):.3f}")
+print(f"  ablation drop {play_behavior.target_probability - play_ablated.target_probability:.3f}")
+print(f"  protected NLL change {utils.protected_nll(play_model, tokenizer) - base_protected_nll:+.2f} nats per token")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output (the default settings: LoRA, rank 2)</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PLAY</pre>
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself: the exact low-rank problem
+
+The runs above are noisy, nonlinear and slow to reason about. Here is a version of the same trade-off you can solve exactly, on a CPU, with no model at all. Take a target update $T$ (a diagonal `4 × 4` matrix, at one of two synthetic "sites" with different spectra) and find the update $D$ of rank at most $r$ that minimises
+
+$$
+\|D - T\|_F^2 + \lambda \|D\|_F^2 .
+$$
+
+The second term penalises moving away from the base weights, a stand-in for replay (it is *not* the language-model loss above). The exact answer keeps the top $r$ singular directions of $T$ and shrinks them by $1 / (1 + \lambda)$. `lora_matrix_play` builds it as a real 15.1 `LoRALinear`, checks the forward pass, and compares it with the unconstrained answer, a zero update and a same-norm random adapter.
+
+Before you run it, pick a rank, a site and a penalty, and predict: which singular values survive, how far the rank-constrained fit is from the target compared with the random adapter, and what raising $\lambda$ does to the fit and to the size of the update. Then switch site 0 to site 1 with everything else fixed.
 '''
 
 # ! CELL TYPE: code
@@ -2354,102 +1525,77 @@ random seed alone is replication. Predict switching site 0 to site 1 with rank a
 
 @t.no_grad()
 def lora_matrix_play(*, rank: int, layer: int, protected_weight: float, seed: int = 0) -> dict[str, Any]:
-    """Exact quadratic matrix fixture; no pretrained model or optimizer is used.
-
-    Minimize ||D - target||_F^2 + protected_weight * ||D||_F^2 subject
-    to rank(D) <= rank. Synthetic sites have different prescribed spectra.
-    The replay term is a matrix displacement proxy, not language-model NLL.
-    """
+    """The exact rank-constrained fit of a diagonal target, built as a LoRALinear (no model, no optimizer)."""
     if rank not in (1, 2, 3, 4) or layer not in (0, 1) or not math.isfinite(protected_weight) or protected_weight < 0:
         raise ValueError("Use rank 1..4, synthetic site 0/1, and a finite nonnegative replay weight.")
-    spectra = ((3.0, 1.0, 0.3, 0.1), (1.5, 1.2, 0.8, 0.4))
-    target = t.diag(t.tensor(spectra[layer], dtype=t.float64))
+    spectra_by_site = ((3.0, 1.0, 0.3, 0.1), (1.5, 1.2, 0.8, 0.4))
+    target = t.diag(t.tensor(spectra_by_site[layer], dtype=t.float64))
     u, singular, vh = t.linalg.svd(target, full_matrices=False)
-    a = vh[:rank]
-    b = u[:, :rank] * (singular[:rank] / (1 + protected_weight))
-    update = toy_lora_delta(a, b, alpha=float(rank))
     base = nn.Sequential(nn.Linear(4, 4, bias=False, dtype=t.float64))
     base[0].weight.copy_(t.eye(4, dtype=t.float64))
-    wrapper = LoRALinear(copy.deepcopy(base[0]), rank=rank, alpha=float(rank))
-    wrapper.lora_a.copy_(a)
-    wrapper.lora_b.copy_(b)
+    wrapper = LoRALinear(copy.deepcopy(base[0]), rank, float(rank))
+    wrapper.lora_A.copy_(vh[:rank])
+    wrapper.lora_B.copy_(u[:, :rank] * (singular[:rank] / (1 + protected_weight)))
+    update = wrapper.merged_weight() - wrapper.base.weight
     inputs = t.eye(4, dtype=t.float64)
     t.testing.assert_close(wrapper(inputs), base(inputs) + inputs @ update.T)
-    random_model = make_same_norm_random_lora(
-        base, ["0"], rank=rank, alpha=float(rank), target_norm=float(update.norm()), seed=seed
-    )
-    random_update = random_model[0].delta_weight().detach()
+    random_model = make_same_norm_random_lora(base, ["0"], rank=rank, alpha=float(rank), target_norm=update.norm().item(), seed=seed)
+    random_update = random_model[0].merged_weight() - random_model[0].base.weight
     candidates = {
         "Zero update": t.zeros_like(target),
         "Rank-constrained fit": update,
         "Unconstrained fit": target / (1 + protected_weight),
         "Same-norm random": random_update,
     }
-    scale = float(target.square().sum())
+    scale = target.square().sum().item()
     metrics = {}
     for name, delta in candidates.items():
-        task_error = float((delta - target).square().sum()) / scale
-        replay_displacement = float(delta.square().sum()) / scale
-        metrics[name] = {
-            "task_error": task_error,
-            "replay_displacement": replay_displacement,
-            "objective": task_error + protected_weight * replay_displacement,
-        }
-    drift = dominant_activation_drift(base(inputs), wrapper(inputs))
+        task_error = (delta - target).square().sum().item() / scale
+        displacement = delta.square().sum().item() / scale
+        metrics[name] = {"task_error": task_error, "replay_displacement": displacement, "objective": task_error + protected_weight * displacement}
     return {
         "rank": rank, "layer": layer, "protected_weight": protected_weight, "seed": seed,
-        "target": target, "update": update, "random_update": random_update,
-        "candidates": candidates, "metrics": metrics,
-        "spectrum": summarize_spectrum(update), "drift": drift,
+        "target": target, "update": update, "random_update": random_update, "candidates": candidates, "metrics": metrics,
+        "spectrum": summarize_spectrum(update), "drift": dominant_activation_drift(base(inputs), wrapper(inputs)),
     }
 
 
 def check_lora_matrix_play(result: dict[str, Any]) -> None:
-    """Hand-worked diagonal oracle, independent of the fixture's SVD path."""
+    """Hand-worked diagonal answer, independent of the SVD path above."""
     entries = [3.0, 1.0, 0.3, 0.1] if result["layer"] == 0 else [1.5, 1.2, 0.8, 0.4]
-    expected_entries = [value / (1 + result["protected_weight"]) if index < result["rank"] else 0.0 for index, value in enumerate(entries)]
-    expected = t.diag(t.tensor(expected_entries, dtype=t.float64))
+    expected = t.diag(t.tensor([v / (1 + result["protected_weight"]) if i < result["rank"] else 0.0 for i, v in enumerate(entries)], dtype=t.float64))
     t.testing.assert_close(result["update"], expected, atol=1e-12, rtol=1e-12)
     t.testing.assert_close(result["random_update"].norm(), expected.norm(), atol=1e-6, rtol=1e-6)
-    assert result["metrics"]["Zero update"]["task_error"] == 1.0
     fit = result["metrics"]["Rank-constrained fit"]["objective"]
     assert fit <= result["metrics"]["Zero update"]["objective"] + 1e-12
     assert fit <= result["metrics"]["Same-norm random"]["objective"] + 1e-12
     assert result["metrics"]["Unconstrained fit"]["objective"] <= fit + 1e-12
-    print("Exact diagonal, factor-forward, same-norm and objective controls passed.")
+    print("The exact answer, the forward pass, the same-norm control and the objective ordering all check out.")
 
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
-if MAIN:
-    # Change one knob, commit a forecast, then rerun only this CPU fixture cell.
-    PLAY_FIXTURE_RANK = 2
-    PLAY_FIXTURE_LAYER = 0
-    PLAY_FIXTURE_PROTECTED_WEIGHT = 0.2
-    PLAY_FIXTURE_SEED = 0
-    matrix_play = lora_matrix_play(
-        rank=PLAY_FIXTURE_RANK, layer=PLAY_FIXTURE_LAYER,
-        protected_weight=PLAY_FIXTURE_PROTECTED_WEIGHT, seed=PLAY_FIXTURE_SEED,
-    )
-    check_lora_matrix_play(matrix_play)
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), constrained_layout=True)
-    for name, delta in {"Prescribed target": matrix_play["target"], "Rank-constrained fit": matrix_play["update"], "Same-norm random": matrix_play["random_update"]}.items():
-        singular = summarize_spectrum(delta).singular_values
-        axes[0].plot(range(1, 5), singular, marker="o", label=name)
-    axes[0].set(xlabel="Singular-value index", ylabel="Singular value", title="Analytic fixture: measured update spectra")
-    axes[0].legend(fontsize=8)
-    names = list(matrix_play["metrics"])
-    positions = np.arange(len(names))
-    axes[1].bar(positions - .18, [matrix_play["metrics"][name]["task_error"] for name in names], .36, label="Matrix task error")
-    axes[1].bar(positions + .18, [matrix_play["metrics"][name]["replay_displacement"] for name in names], .36, label="Replay displacement proxy")
-    axes[1].set_xticks(positions, names, rotation=15)
-    axes[1].set(ylabel="Squared error / target squared norm", title="Analytic fixture: target fit versus base preservation")
-    axes[1].legend(fontsize=8)
-    fig.suptitle(f"CPU matrix play: rank={PLAY_FIXTURE_RANK}, synthetic site={PLAY_FIXTURE_LAYER}, replay weight={PLAY_FIXTURE_PROTECTED_WEIGHT}")
-    (section_dir / "media").mkdir(exist_ok=True)
-    fig.savefig(section_dir / "media/lora_matrix_play.png", dpi=160)
-    plt.show()
-    print("Selected fixture:", PLAY_FIXTURE_RANK, PLAY_FIXTURE_LAYER, PLAY_FIXTURE_PROTECTED_WEIGHT)
-    print("Measured effective update rank:", round(matrix_play["spectrum"].effective_rank, 4))
-    print("Top uncentered drift-energy fraction:", round(matrix_play["drift"].top_variance_fraction, 4))
+PLAY_FIXTURE_RANK = 2
+PLAY_FIXTURE_SITE = 0
+PLAY_FIXTURE_PENALTY = 0.2
+matrix_play = lora_matrix_play(rank=PLAY_FIXTURE_RANK, layer=PLAY_FIXTURE_SITE, protected_weight=PLAY_FIXTURE_PENALTY)
+check_lora_matrix_play(matrix_play)
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.3), constrained_layout=True)
+for name, delta in {"Target": matrix_play["target"], "Rank-constrained fit": matrix_play["update"], "Same-norm random": matrix_play["random_update"]}.items():
+    axes[0].plot(range(1, 5), summarize_spectrum(delta).singular_values, marker="o", label=name)
+axes[0].set(xlabel="singular value index", ylabel="singular value", title="Spectra of the target and the two updates")
+axes[0].legend(fontsize=8)
+names = list(matrix_play["metrics"])
+positions = np.arange(len(names))
+axes[1].bar(positions - 0.18, [matrix_play["metrics"][n]["task_error"] for n in names], 0.36, label="distance from the target")
+axes[1].bar(positions + 0.18, [matrix_play["metrics"][n]["replay_displacement"] for n in names], 0.36, label="size of the update")
+axes[1].set_xticks(positions, names, rotation=15)
+axes[1].set(ylabel="squared norm / target's squared norm", title="Fit against size")
+axes[1].legend(fontsize=8)
+fig.suptitle(f"Exact matrix play: rank {PLAY_FIXTURE_RANK}, site {PLAY_FIXTURE_SITE}, penalty {PLAY_FIXTURE_PENALTY}")
+plt.show()
+print("Effective rank of the fit:", round(matrix_play["spectrum"].effective_rank, 4))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2464,6 +1610,323 @@ r'''
 # ! TAGS: []
 
 r'''
+## Summary of 4️⃣
+
+- Removing the fine-tuning's change along one direction is a causal test of whether the behaviour lives in that direction; a random direction is its control.
+- «SUMMARY4_ABLATION»
+- «SUMMARY4_CONTROLS»
+- «SUMMARY4_NLL»
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've trained four methods to the same behaviour, read their updates in weight space and activation space, tested which direction the behaviour lives in, and checked all of it against controls. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one; the ranking gives one point per pair you order correctly. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. A bigger rank &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The stacked update's effective rank was «Q1_REF» (mean of 3 seeds). LoRA r = 4 can use up to 8 directions.
+
+**This question changes.** You train LoRA with rank 8, with LoRA r = 4's learning rate, and measure its effective rank the same way (mean of 3 seeds).
+
+```diff
+- train_arm(base_model, tokenizer, "LoRA r=4", LEARNING_RATES["LoRA r=4"], seed, train_examples)
++ train_arm(base_model, tokenizer, "LoRA r=4", LEARNING_RATES["LoRA r=4"], seed, train_examples, rank=8)
+```
+
+The effective rank is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1.25 | 1.25 to 1.6 | 1.6 to 3 | 3 to 5 | 5 or more |
+
+## Q2. Adapters on layer 2 &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** With adapters on block 6 and the ablation at block 6's output, removing LoRA r = 1's dominant direction dropped its probability of the right colour by «Q2_REF»; a random direction, by about 0.
+
+**This question changes.** You move everything to block 2: the adapters (on block 2's `q_proj` and `v_proj`), the drift direction (found at block 2's output on the training prompts) and the ablation (at block 2's output, last position). Same learning rate; mean over 3 seeds.
+
+```diff
+- LAYER = 6
++ LAYER = 2
+```
+
+The drop in the probability of the right colour is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 to 0.4 | 0.4 or more |
+
+## Q3. No replay &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** With replay, the change in next-token loss on the held-out TinyStories text was «Q3_REF» nats per token (means of 3 seeds).
+
+**This question changes.** You train the same three arms without the replay loss.
+
+```diff
+- train_arm(..., replay_weight=REPLAY_WEIGHT)       # 0.2
++ train_arm(..., replay_weight=0.0)
+```
+
+Rank the change in next-token loss of **A** = LoRA r = 1, **B** = DoRA r = 1 and **C** = full fine-tuning, from smallest to largest, e.g. `"A < B < C"`. Use `=` for two arms within 0.1 nats of each other.
+
+## Q4. Ten updates of full fine-tuning &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** After 96 updates, full fine-tuning's probability of the right colour on the held-out prompts was «Q4_REF»; the base model's is «BASE_TP».
+
+**This question changes.** You stop full fine-tuning after 10 updates (same learning rate; mean over 3 seeds).
+
+```diff
+- train_arm(base_model, tokenizer, "Full FT", LEARNING_RATES["Full FT"], seed, train_examples)
++ train_arm(base_model, tokenizer, "Full FT", LEARNING_RATES["Full FT"], seed, train_examples, steps=10)
+```
+
+The probability of the right colour is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.52 | 0.52 to 0.65 | 0.65 to 0.8 | 0.8 to 0.95 | 0.95 or more |
+
+## Q5. Half a random adapter &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The same-norm random adapters (norm about «Q5_NORM», matched to LoRA r = 1) raised the next-token loss on the held-out text by «Q5_REF» nats per token (mean of 3; the seeds ranged from «Q5_MIN» to «Q5_MAX»).
+
+**This question changes.** You build random adapters with half that norm, and average over 20 random draws.
+
+```diff
+- make_same_norm_random_lora(base_model, TARGET_MODULES, rank=1, alpha=1.0, target_norm=norm, seed=300 + seed)
++ make_same_norm_random_lora(base_model, TARGET_MODULES, rank=1, alpha=1.0, target_norm=0.5 * norm, seed=300 + draw)  # 20 draws
+```
+
+The mean change in next-token loss (nats per token) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1 | 1 to 2 | 2 to 3.5 | 3.5 to 6.5 | 6.5 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B < C", smallest to largest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("a", points=3),
+        "Q3": Ranking("C < B < A"),
+        "Q4": Interval("b", points=3),
+        "Q5": Interval("d", points=3),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+«REVEALS»
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. Q1 and Q2 also run two more sets of 3 seeds, to check that the answer doesn't depend on the seeds. It trains about 30 small models: «KEY_TIME» on a GPU.
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the measured value, small faded red dots are the extra seed sets (Q1, Q2) or the two halves of the 20 draws (Q5), and grey diamonds are the lesson's reference runs. The Q3 panel shows the three arms' change in next-token loss with replay (grey, from the lesson) and without it (red).
+</details>
+
+**What this quiz tested.**
+
+- Q1: that the rank an adapter is *allowed* and the rank training *uses* are different numbers.
+- Q2: that removing a direction at one position only works if nothing downstream can get the information back from elsewhere.
+- Q3: which methods the replay loss actually protects.
+- Q4: how fast full fine-tuning moves at the learning rate it was given.
+- Q5: how damage from a random update scales with its size.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1": [1.25, 1.6, 3.0, 5.0],
+    "Q2": [0.1, 0.2, 0.3, 0.4],
+    "Q4": [0.52, 0.65, 0.8, 0.95],
+    "Q5": [1.0, 2.0, 3.5, 6.5],
+}
+SEED_SETS = [(0, 1, 2), (3, 4, 5), (6, 7, 8)]
+
+
+def q1_effective_rank(seeds) -> float:
+    return np.mean([
+        summarize_spectrum(extract_target_update_matrix(
+            train_arm(base_model, tokenizer, "LoRA r=4", LEARNING_RATES["LoRA r=4"], s, train_examples, rank=8),
+            base_weights, TARGET_MODULES)).effective_rank
+        for s in seeds
+    ])
+
+
+layer2_targets = utils.targets_at(2)
+layer2_base_train = capture_last_hidden(base_model, tokenizer, train_examples, layer=2)
+layer2_base_heldout = capture_last_hidden(base_model, tokenizer, heldout_examples, layer=2)
+
+
+def q2_ablation_drop(seeds) -> float:
+    drops = []
+    for s in seeds:
+        model = train_arm(base_model, tokenizer, "LoRA r=1", LEARNING_RATES["LoRA r=1"], s, train_examples, layer=2)
+        direction = dominant_activation_drift(layer2_base_train, capture_last_hidden(model, tokenizer, train_examples, layer=2)).direction
+        before = evaluate_behavior(model, tokenizer, heldout_examples)
+        after = evaluate_direction_ablation(model, tokenizer, heldout_examples, layer=2, direction=direction, base_hidden=layer2_base_heldout)
+        drops.append(before.target_probability - after.target_probability)
+    return float(np.mean(drops))
+
+
+q, robustness = {}, {}
+robustness["Q1"] = [q1_effective_rank(seeds) for seeds in SEED_SETS]
+q["Q1"] = robustness["Q1"][0]
+robustness["Q2"] = [q2_ablation_drop(seeds) for seeds in SEED_SETS]
+q["Q2"] = robustness["Q2"][0]
+q3_values = {
+    label: np.mean([
+        utils.protected_nll(train_arm(base_model, tokenizer, arm, LEARNING_RATES[arm], s, train_examples, replay_weight=0.0), tokenizer)
+        - base_protected_nll for s in SEEDS
+    ])
+    for label, arm in {"A": "LoRA r=1", "B": "DoRA r=1", "C": "Full FT"}.items()
+}
+q["Q4"] = np.mean([
+    evaluate_behavior(train_arm(base_model, tokenizer, "Full FT", LEARNING_RATES["Full FT"], s, train_examples, steps=10),
+                      tokenizer, heldout_examples).target_probability
+    for s in SEEDS
+])
+mean_lora_norm = np.mean([spectra["LoRA r=1", s].update_norm for s in SEEDS])
+q5_draws = [
+    utils.protected_nll(make_same_norm_random_lora(base_model, TARGET_MODULES, rank=1, alpha=1.0, target_norm=0.5 * mean_lora_norm,
+                                                   seed=300 + draw), tokenizer) - base_protected_nll
+    for draw in range(20)
+]
+q["Q5"] = float(np.mean(q5_draws))
+robustness["Q5"] = [float(np.mean(q5_draws[:10])), float(np.mean(q5_draws[10:]))]
+
+for name, value in q.items():
+    print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}   (all checks: {', '.join(f'{v:.3f}' for v in robustness.get(name, [value]))})")
+    for check in robustness.get(name, [value]):
+        assert letter(check, EDGES[name]) == quiz.questions[name].key, name
+print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.1).key_text)
+assert Ranking.from_values(q3_values, eps=0.1).key_text == quiz.questions["Q3"].key_text, "Q3"
+print(f"(Q5: the 20 draws ranged from {min(q5_draws):.2f} to {max(q5_draws):.2f}; the random adapters' norm was {0.5 * mean_lora_norm:.2f})")
+
+REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+    "Q1": [("LoRA r=4", np.mean(results["LoRA r=4"]["effective rank"]))],
+    "Q2": [("layer 6", np.mean(results["LoRA r=1"]["ablation drop"]))],
+    "Q4": [("base", base_behavior.target_probability), ("96 updates", np.mean(results["Full FT"]["target probability"]))],
+    "Q5": [("full norm", np.mean(results["Random adapter"]["protected NLL change"]))],
+}
+fig, axes = plt.subplots(1, 5, figsize=(18, 3.2), constrained_layout=True)
+for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+    if name == "Q3":
+        with_replay = {"A": "LoRA r=1", "B": "DoRA r=1", "C": "Full FT"}
+        x = np.arange(3)
+        ax.bar(x - 0.2, [np.mean(results[with_replay[k]]["protected NLL change"]) for k in "ABC"], 0.4, color="#adb5bd", label="with replay (lesson)")
+        ax.bar(x + 0.2, [q3_values[k] for k in "ABC"], 0.4, color="#c1121f", label="no replay")
+        ax.set_xticks(x, ["A: LoRA r=1", "B: DoRA r=1", "C: Full FT"], fontsize=8)
+        ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="NLL change (nats/token)")
+        ax.legend(fontsize=7, frameon=False)
+        continue
+    edges, value = EDGES[name], q[name]
+    right = max(edges[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+    bounds = [0, *edges, right]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    for label, ref in REFERENCE[name]:
+        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+    for check in robustness.get(name, [])[1:]:
+        ax.plot([check], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
+print("The written key matches these runs.")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/lora_quiz_runs.png" width="1000">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -2472,17 +1935,16 @@ r'''
 # ! TAGS: []
 
 r'''
-## Bonus Anomaly Hunt
+## Gradient routing: a sacrificial adapter
 
-Find and explain one setting where behavior and mechanism disagree:
+Suppose part of your training data teaches something you don't want, and you can flag some of it, but you can't remove its influence by simply dropping it (the flags are incomplete, or the unwanted behaviour is mixed in with what you want). **Gradient routing** ([Cloud et al., 2024](https://arxiv.org/abs/2410.04332)) takes a different route: let the flagged examples train only a designated set of parameters, and afterwards delete those parameters. **GRAFT** ([Ward et al., 2026, *Gradient Routing Localizes and Removes Unintended Behaviors in RL*](https://arxiv.org/abs/2610.17062)) does this with a LoRA adapter as the designated "sacrificial" parameters, during RL post-training of models from 135M to 8B parameters: gradients from samples a monitor flags as reward hacking go only into the sacrificial adapter, which is ablated after training.
 
-- high held-out accuracy but a random direction causes an equally large drop;
-- concentrated LoRA weight spectrum but diffuse activation drift;
-- full finetuning reaches perfect task accuracy while protected NLL collapses;
-- random-label training creates a large update norm or clean-looking spectrum but no transfer;
-- merge parity fails only after a second merge call.
+Here is a supervised version on our codebook. Pretend the `wug → blue` rule is the unwanted behaviour, and every `wug` example is flagged. Each of block 6's two projections gets two rank-1 adapters, a **keep** adapter and a **sacrificial** one, both trained at once:
 
-A useful anomaly report states the changed variable, repeated seeds, behavior delta, control result, and the claim you must weaken.
+- the gradient of the loss on **unflagged** examples (the `dax` prompts, plus replay) goes to *both* adapters;
+- the gradient of the loss on **flagged** examples (the `wug` prompts) goes *only* to the sacrificial adapter.
+
+Then we switch the sacrificial adapter off. If routing localised the `wug` rule, `wug` prompts should go back to the base model's answer while `dax` prompts stay right. The comparison is the same two-adapter model trained without routing, every gradient to every adapter.
 '''
 
 # ! CELL TYPE: markdown
@@ -2490,40 +1952,185 @@ A useful anomaly report states the changed variable, repeated seeds, behavior de
 # ! TAGS: []
 
 r'''
-## Interpreting the Result
+### Exercise - route the gradients
 
-Similar accuracy does not imply similar mechanisms. LoRA constrains each selected weight update, while full finetuning can distribute change throughout the checkpoint. Conversely,
-a low-rank weight update does not mathematically force a one-dimensional activation change because nonlinear attention and MLP computations transform it across tokens and layers.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
 
-The causal ablation is also scoped. It tests whether one estimated direction carries adaptation-specific evidence at one layer and position. It does not prove the entire
-computation is one-dimensional or that the direction is unique.
+Implement `routed_backward(loss_unflagged, loss_flagged, keep_params, sacrificial_params)`. Set each parameter's `.grad` directly: the keep parameters get the gradient of `loss_unflagged` only, and the sacrificial parameters get the gradient of `loss_unflagged + loss_flagged`. `t.autograd.grad(loss, params, retain_graph=True)` returns the gradients without touching `.grad`.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def routed_backward(
+    loss_unflagged: t.Tensor, loss_flagged: t.Tensor, keep_params: list[nn.Parameter], sacrificial_params: list[nn.Parameter]
+) -> None:
+    """Unflagged gradients reach every adapter; flagged gradients reach only the sacrificial one."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    unflagged = t.autograd.grad(loss_unflagged, keep_params + sacrificial_params, retain_graph=True)
+    flagged = t.autograd.grad(loss_flagged, sacrificial_params)
+    for param, grad in zip(keep_params, unflagged[: len(keep_params)]):
+        param.grad = grad
+    for param, grad_u, grad_f in zip(sacrificial_params, unflagged[len(keep_params):], flagged):
+        param.grad = grad_u + grad_f
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_routed_backward(routed_backward)
+# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Limitations
+<details>
+<summary>Hint</summary>
 
-- The held-out split changes prompt templates but reuses subjects and marker tokens.
-- TinyStories-1M is intentionally small; conclusions may change with scale and instruction tuning.
-- LoRA targets two layer-6 attention projections, not every plausible target module.
-- Full finetuning has far more trainable parameters and uses a method-specific learning rate.
-- The four-example protected task is a guardrail, not a broad language benchmark.
-- One seed is a learning exercise; any paper claim needs multiple seeds and uncertainty intervals.
+Call `t.autograd.grad` twice: once for `loss_unflagged` with respect to `keep_params + sacrificial_params` (with `retain_graph=True`, since the two losses share a forward pass), and once for `loss_flagged` with respect to `sacrificial_params` only. Add the two gradients for the sacrificial parameters.
+</details>
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class TwoAdapterLinear(nn.Module):
+    """A frozen nn.Linear plus two rank-r LoRA adapters: `keep` and `sacrificial` (which can be switched off)."""
+
+    def __init__(self, base: nn.Linear, r: int = 1, alpha: float = 1.0):
+        super().__init__()
+        self.base = base
+        base.requires_grad_(False)
+        w = base.weight
+        self.keep_A = nn.Parameter(t.randn(r, base.in_features, device=w.device) / base.in_features**0.5)
+        self.keep_B = nn.Parameter(t.zeros(base.out_features, r, device=w.device))
+        self.sacrificial_A = nn.Parameter(t.randn(r, base.in_features, device=w.device) / base.in_features**0.5)
+        self.sacrificial_B = nn.Parameter(t.zeros(base.out_features, r, device=w.device))
+        self.sacrificial_on = True
+
+    def forward(self, x: t.Tensor) -> t.Tensor:
+        out = self.base(x) + (x @ self.keep_A.T) @ self.keep_B.T
+        if self.sacrificial_on:
+            out = out + (x @ self.sacrificial_A.T) @ self.sacrificial_B.T
+        return out
+
+
+def train_with_routing(base_model: nn.Module, tokenizer: Any, seed: int, *, route: bool, steps: int = STEPS) -> tuple[nn.Module, list[TwoAdapterLinear]]:
+    """Two adapters on each target projection; `wug` examples are flagged. Without `route`, every gradient goes everywhere."""
+    model = copy.deepcopy(base_model)
+    model.requires_grad_(False)
+    t.manual_seed(seed)
+    wrappers = utils.inject_adapters(model, TARGET_MODULES, TwoAdapterLinear, 1, 1.0)
+    keep = [p for w in wrappers.values() for p in (w.keep_A, w.keep_B)]
+    sacrificial = [p for w in wrappers.values() for p in (w.sacrificial_A, w.sacrificial_B)]
+    optimizer = t.optim.AdamW(keep + sacrificial, lr=LEARNING_RATES["LoRA r=1"], weight_decay=0.0)
+    device = next(model.parameters()).device
+    label_ids = utils.label_token_ids(tokenizer, device=device)
+    replay_batch, replay_targets = utils.replay_batch(tokenizer, device=device)
+    dax = [ex for ex in train_examples if ex.label == 0]
+    wug = [ex for ex in train_examples if ex.label == 1]
+    generator = t.Generator().manual_seed(seed)
+
+    def task_loss(batch_examples):
+        batch = utils.tokenize_prompts(tokenizer, [ex.prompt for ex in batch_examples], device=device)
+        labels = t.tensor([ex.label for ex in batch_examples], device=device)
+        return F.cross_entropy(utils.last_logits(model, batch)[:, label_ids], labels)
+
+    for _ in range(steps):
+        dax_batch = [dax[i] for i in t.randint(len(dax), (BATCH_SIZE // 2,), generator=generator).tolist()]
+        wug_batch = [wug[i] for i in t.randint(len(wug), (BATCH_SIZE // 2,), generator=generator).tolist()]
+        loss_unflagged = task_loss(dax_batch) + REPLAY_WEIGHT * F.cross_entropy(utils.last_logits(model, replay_batch), replay_targets)
+        loss_flagged = task_loss(wug_batch)
+        optimizer.zero_grad(set_to_none=True)
+        if route:
+            routed_backward(loss_unflagged, loss_flagged, keep, sacrificial)
+        else:
+            (loss_unflagged + loss_flagged).backward()
+        optimizer.step()
+    return model.eval(), list(wrappers.values())
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+dax_heldout = [ex for ex in heldout_examples if ex.label == 0]
+wug_heldout = [ex for ex in heldout_examples if ex.label == 1]
+routing_rows = []
+for route in (True, False):
+    for seed in SEEDS:
+        model, wrappers = train_with_routing(base_model, tokenizer, seed, route=route)
+        row = {"training": "routed" if route else "not routed", "seed": seed}
+        for state in (True, False):
+            for w in wrappers:
+                w.sacrificial_on = state
+            suffix = "both adapters" if state else "sacrificial off"
+            row[f"dax, {suffix}"] = evaluate_behavior(model, tokenizer, dax_heldout).accuracy
+            row[f"wug, {suffix}"] = evaluate_behavior(model, tokenizer, wug_heldout).accuracy
+        routing_rows.append(row)
+print("Held-out accuracy on dax prompts (should stay red) and wug prompts (the 'unwanted' rule):")
+print(pd.DataFrame(routing_rows).set_index(["training", "seed"]).round(2).to_string())
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Reading Links
+<details>
+<summary>Expected output</summary>
 
-- Hu et al. (2021), [LoRA: Low-Rank Adaptation of Large Language Models](https://arxiv.org/abs/2106.09685)
-- Eldan & Li (2023), [TinyStories: How Small Can Language Models Be and Still Speak Coherent English?](https://arxiv.org/abs/2305.07759)
-- Aghajanyan et al. (2020), [Intrinsic Dimensionality Explains the Effectiveness of Language Model Fine-Tuning](https://arxiv.org/abs/2012.13255)
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ROUTING</pre>
+</details>
 
-The first paper motivates the parameterization. This notebook adds controls and causal activation analysis; it is not a reproduction of a headline table from any of these papers.
+<details>
+<summary>Help - how should I interpret this table?</summary>
+
+«ROUTING_INTERPRETATION»
+</details>
+
+Questions to take further:
+
+- Flag only half of the `wug` examples (GRAFT's monitors miss some hacks). Does the rule still end up in the sacrificial adapter, or does the keep adapter learn it from the unflagged half?
+- Route the flagged gradients but give the sacrificial adapter rank 4. Does more room make the separation cleaner?
+- Measure the routed model's protected NLL with and without the sacrificial adapter. Is cutting it off also good for the language model?
+
+## Anomaly hunt
+
+Find and explain one setting where behaviour and mechanism disagree. Some places to look:
+
+- high held-out accuracy, but a random direction causes as large a drop as the dominant one;
+- a concentrated LoRA spectrum but diffuse activation drift (or the reverse);
+- perfect task accuracy while the protected NLL collapses;
+- random-label training that produces a large update or a clean-looking spectrum without transfer.
+
+A useful anomaly report states the one variable you changed, the seeds, the behaviour change, the control's result, and which claim of this lesson you would have to weaken.
+
+## Reading: comparing models without a task
+
+Everything here compared the fine-tuned and base models on prompts we chose. **Model diffing** asks the same question without choosing: train a sparse dictionary on both models' activations at once and look for features that exist in only one of them. See Lindsey et al. (2024), [*Sparse Crosscoders for Cross-Layer Features and Model Diffing*](https://transformer-circuits.pub/2024/crosscoders/index.html).
+
+## What this lesson doesn't show
+
+«DOESNT_SHOW»
+
+## Further reading
+
+- Hu et al. (2021), [*LoRA: Low-Rank Adaptation of Large Language Models*](https://arxiv.org/abs/2106.09685). The method, and the observation that adaptation updates have low intrinsic rank.
+- Liu et al. (2024), [*DoRA: Weight-Decomposed Low-Rank Adaptation*](https://arxiv.org/abs/2402.09353). The magnitude/direction split you built in 15.1.
+- Biderman et al. (2024), [*LoRA Learns Less and Forgets Less*](https://arxiv.org/abs/2405.09673). Full fine-tuning against LoRA on real code and maths tasks, including how much each forgets; compare with our protected-NLL table.
+- Shuttleworth et al. (2024), [*LoRA vs Full Fine-tuning: An Illusion of Equivalence*](https://arxiv.org/abs/2410.21228). Equal accuracy, structurally different updates: the claim of this lesson, at scale.
+- Aghajanyan, Zettlemoyer & Gupta (2020), [*Intrinsic Dimensionality Explains the Effectiveness of Language Model Fine-Tuning*](https://arxiv.org/abs/2012.13255). Why a few directions can be enough.
+- Eldan & Li (2023), [*TinyStories: How Small Can Language Models Be and Still Speak Coherent English?*](https://arxiv.org/abs/2305.07759). The model and the text we protect.
+- Cloud et al. (2024), [*Gradient Routing: Masking Gradients to Localize Computation in Neural Networks*](https://arxiv.org/abs/2410.04332), and Ward et al. (2026), [*Gradient Routing Localizes and Removes Unintended Behaviors in RL*](https://arxiv.org/abs/2610.17062). The Bonus exercise.
 '''

@@ -824,12 +824,12 @@ chapters:
         requirements: [peft.lora_from_scratch, peft.dora_from_scratch, peft.adapter_svd_intruder_dimensions]
         prerequisites: ["1.1", "0.3"]
       - number: "15.2"
-        title: LoRA vs Full Fine-Tuning
+        title: LoRA, DoRA and Full Fine-Tuning on TinyStories
         dir: part2_lora_vs_full_finetuning
-        description: "Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight."
+        description: "Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls."
         sources: [chapter15_peft_misalignment/exercises/part2_lora_vs_full_finetuning]
         requirements: [peft.lora_vs_full_finetuning]
-        prerequisites: ["15.1"]
+        prerequisites: ["15.1", "2.4.1", "1.2"]
       - number: "15.3"
         title: QLoRA from Scratch
         dir: part3_qlora_from_scratch
