@@ -318,7 +318,7 @@ conversion_map:
     streamlit_page: 01_[15.1]_LoRA_and_DoRA_from_Scratch
     exercise_dir: part1_lora_dora
   '15.2':
-    streamlit_page: 02_[15.2]_LoRA_vs_Full_Fine-Tuning
+    streamlit_page: 02_[15.2]_LoRA_DoRA_and_Full_Fine-Tuning_on_TinyStories
     exercise_dir: part2_lora_vs_full_finetuning
   '15.3':
     streamlit_page: 03_[15.3]_QLoRA_from_Scratch
@@ -1540,12 +1540,12 @@ chapters:
       streamlit_description_short: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls
     - id: 2_lora_vs_full_finetuning
       number: '15.2'
-      title: LoRA vs Full Fine-Tuning
+      title: LoRA, DoRA and Full Fine-Tuning on TinyStories
       exercise_dir: part2_lora_vs_full_finetuning
-      page_file: 02_[15.2]_LoRA_vs_Full_Fine-Tuning.md
+      page_file: 02_[15.2]_LoRA_DoRA_and_Full_Fine-Tuning_on_TinyStories.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight.
-      streamlit_description_short: Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight
+      streamlit_description: Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls.
+      streamlit_description_short: Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls
     - id: 3_qlora_from_scratch
       number: '15.3'
       title: QLoRA from Scratch
