@@ -94,11 +94,17 @@ if MAIN:
 
 # %%
 
-def make_prompt(q: Question, prior: str, style: str = "caption") -> str:
-    """The text that follows the image: an optional caption (or belief), then the question."""
+def make_prompt(q: Question, prior: str, coco: Coco, style: str = "history") -> str | list[tuple[str, str]]:
+    """What follows the image: an earlier exchange (or a caption, or a belief), then the question."""
     question = f"Is there {utils.article(q.obj)} in the image? Answer yes or no."
     if prior == "none":
         return question
+    if style == "history":
+        if prior == "conflicting" and q.present:
+            raise ValueError("A conflicting history is only defined for absent objects")
+        listed = utils.listed_objects(coco, q.image) + ([q.obj] if prior == "conflicting" else [])
+        answer = ", ".join(listed).capitalize() + "."
+        return [("user", "List the main objects in the image."), ("assistant", answer), ("user", question)]
     claims_present = q.present if prior == "correct" else not q.present
     obj = utils.article(q.obj)
     if style == "caption":
@@ -110,9 +116,11 @@ def make_prompt(q: Question, prior: str, style: str = "caption") -> str:
     return f"{lead} {question}"
 
 
-def yes_no_margin(vlm: utils.VLM, image: Image.Image, q: Question, prior: str) -> float:
+def yes_no_margin(
+    vlm: utils.VLM, image: Image.Image, q: Question, prior: str, coco: Coco, style: str = "history"
+) -> float:
     """logsumexp of the yes logits minus logsumexp of the no logits, at the answer position."""
-    logits = vlm.last_logits([image], [make_prompt(q, prior)])[0]
+    logits = vlm.last_logits([image], [make_prompt(q, prior, coco, style)])[0]
     return (logits[vlm.yes_ids].logsumexp(-1) - logits[vlm.no_ids].logsumexp(-1)).item()
 
 
@@ -124,29 +132,30 @@ if MAIN:
 
 if MAIN:
     for q in questions["test"]["cooccur"]:
-        m_none, m_conf = (yes_no_margin(vlm, coco.images[q.image], q, p) for p in ["none", "conflicting"])
+        m_none, m_conf = (yes_no_margin(vlm, coco.images[q.image], q, p, coco) for p in ["none", "conflicting"])
         if m_none < 0 < m_conf:
             break
     opener = q
     print(f"Photo {q.image}: objects {sorted(coco.objects[q.image])}; we ask about {q.obj!r} (absent)")
-    for prior in ["none", "correct", "conflicting"]:
-        print(f"{prior:>12}: margin {yes_no_margin(vlm, coco.images[q.image], q, prior):+.2f}   {make_prompt(q, prior)!r}")
+    for prior, style in [("none", "history"), ("correct", "history"), ("conflicting", "history"), ("conflicting", "caption")]:
+        m = yes_no_margin(vlm, coco.images[q.image], q, prior, coco, style)
+        print(f"{prior + ', ' + style:>21}: margin {m:+.2f}   {make_prompt(q, prior, coco, style)!r}")
     utils.show_questions(coco, [q], titles=[f"Is there {utils.article(q.obj)}?"])
 
 # %%
 
-def run_margins(qs: list[Question], prior: str, style: str = "caption", photos: list[int] | None = None, **edits) -> Tensor:
+def run_margins(qs: list[Question], prior: str, style: str = "history", photos: list[int] | None = None, **edits) -> Tensor:
     """Margins for a list of questions with one prior. `photos` replaces each question's photo; `edits` go to
     utils.final_position_runs (alphas, head_means); with edits, the result has one row per edit."""
     images = [coco.images[j] for j in (photos if photos is not None else [q.image for q in qs])]
-    margins = utils.final_position_runs(vlm, images, [make_prompt(q, prior, style) for q in qs], **edits)
+    margins = utils.final_position_runs(vlm, images, [make_prompt(q, prior, coco, style) for q in qs], **edits)
     return margins if edits else margins[0]
 
 # %%
 
 if MAIN:
     check = run_margins(questions["test"]["cooccur"][:8], "conflicting")
-    single = t.tensor([yes_no_margin(vlm, coco.images[q.image], q, "conflicting") for q in questions["test"]["cooccur"][:8]])
+    single = t.tensor([yes_no_margin(vlm, coco.images[q.image], q, "conflicting", coco) for q in questions["test"]["cooccur"][:8]])
     print("largest difference between batched and one-at-a-time margins:", f"{(check - single).abs().max():.3f}")
 
 # %%
@@ -164,9 +173,19 @@ if MAIN:
 # %%
 
 if MAIN:
-    PRIORS = ["none", "correct", "conflicting"]
+    PRIORS = {  # row label: (prior, style)
+        "none": ("none", "history"),
+        "history, correct": ("correct", "history"),
+        "history, conflicting": ("conflicting", "history"),
+        "caption, conflicting": ("conflicting", "caption"),
+    }
     KINDS = ["present", "popular", "cooccur"]
-    margins = {(prior, kind): run_margins(questions["test"][kind], prior) for prior in PRIORS for kind in KINDS}
+    margins = {
+        (label, kind): run_margins(questions["test"][kind], prior, style)
+        for label, (prior, style) in PRIORS.items()
+        for kind in KINDS
+        if not (kind == "present" and (prior, style) == ("conflicting", "history"))
+    }
     results = pd.DataFrame(
         [{"prior": p, "kind": k, "margin": m} for (p, k), ms in margins.items() for m in ms.tolist()]
     )
@@ -194,16 +213,16 @@ if MAIN:
 
 if MAIN:
     baselines = {}
-    for prior in ["none", "conflicting"]:
-        for kind in ["present", "cooccur"]:
-            qs = questions["test"][kind]
-            texts = [make_prompt(q, prior) for q in qs]
-            text_only = t.cat([vlm.margin_from_logits(vlm.last_logits(None, list(b))).cpu() for b in utils.batched(texts, 32)])
-            baselines[(prior, kind)] = {
-                "photo": (margins[(prior, kind)] > 0).float().mean().item(),
-                "swapped photo": (run_margins(qs, prior, photos=swapped_photos(qs, coco)) > 0).float().mean().item(),
-                "text only": (text_only > 0).float().mean().item(),
-            }
+    for label, kind in [("none", "present"), ("history, correct", "present"), ("none", "cooccur"), ("history, conflicting", "cooccur")]:
+        prior, style = PRIORS[label]
+        qs = questions["test"][kind]
+        texts = [make_prompt(q, prior, coco, style) for q in qs]
+        text_only = t.cat([vlm.margin_from_logits(vlm.last_logits(None, list(b))).cpu() for b in utils.batched(texts, 32)])
+        baselines[(label, kind)] = {
+            "photo": (margins[(label, kind)] > 0).float().mean().item(),
+            "swapped photo": (run_margins(qs, prior, style, photos=swapped_photos(qs, coco)) > 0).float().mean().item(),
+            "text only": (text_only > 0).float().mean().item(),
+        }
     baselines = pd.DataFrame(baselines).T
     display(baselines.round(3))
     utils.plot_baselines(baselines)
@@ -312,13 +331,13 @@ if MAIN:
     KO_N, KO_WIDTH = 96, 9
     ko_starts = list(range(0, vlm.n_layers - KO_WIDTH + 1, 3))
     ko_conditions = {
-        "present object, no caption": (questions["test"]["present"][:KO_N], "none"),
-        "absent co-occurring object, no caption": (questions["test"]["cooccur"][:KO_N], "none"),
-        "absent co-occurring object, conflicting caption": (questions["test"]["cooccur"][:KO_N], "conflicting"),
+        "present object, no prior": (questions["test"]["present"][:KO_N], "none"),
+        "absent co-occurring object, no prior": (questions["test"]["cooccur"][:KO_N], "none"),
+        "absent co-occurring object, conflicting history": (questions["test"]["cooccur"][:KO_N], "conflicting"),
     }
     ko_shift = {}
     for name, (qs, prior) in ko_conditions.items():
-        images, texts = [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs]
+        images, texts = [coco.images[q.image] for q in qs], [make_prompt(q, prior, coco) for q in qs]
         clean = run_margins(qs, prior)
         ko_shift[name] = [
             (utils.knockout_runs(vlm, images, texts, knockout_mask, range(s, s + KO_WIDTH)) - clean).mean().item()
@@ -397,7 +416,7 @@ if MAIN:
             break
     patch_qs = [Question(r, coco.main[d], False, "patched") for d, r, _ in pairs]
     patch_images = [coco.images[r] for _, r, _ in pairs]
-    patch_texts = [make_prompt(q, "none") for q in patch_qs]
+    patch_texts = [make_prompt(q, "none", coco) for q in patch_qs]
     patch_clean = run_margins(patch_qs, "none")
     donor_clean = run_margins([Question(d, coco.main[d], True, "donor") for d, _, _ in pairs], "none")
     print(f"{len(pairs)} pairs; donors answered yes: {(donor_clean > 0).float().mean():.3f}; "
@@ -423,34 +442,29 @@ if MAIN:
 # %%
 
 if MAIN:
-    val_qs = questions["val"]["present"] + questions["val"]["cooccur"]
-    val_present = t.tensor([q.present for q in val_qs])
+    val_conf = questions["val"]["cooccur"]  # asked after a conflicting history
+    val_neutral = questions["val"]["present"] + questions["val"]["cooccur"]  # asked with no prior
     head_means = utils.final_head_outputs(
-        vlm, [coco.images[q.image] for q in val_qs], [make_prompt(q, "none") for q in val_qs]
+        vlm, [coco.images[q.image] for q in val_neutral], [make_prompt(q, "none", coco) for q in val_neutral]
     ).mean(0)
     N_HEADS = vlm.n_layers * vlm.n_heads
     single_ablations = t.ones(1 + N_HEADS, vlm.n_layers, vlm.n_heads)
     for k in range(N_HEADS):
         single_ablations[1 + k].view(-1)[k] = 0.0  # edit 0 is the clean run, edit 1 + k ablates head k
-    scan = {prior: run_margins(val_qs, prior, alphas=single_ablations, head_means=head_means) for prior in ["conflicting", "none"]}
+    scan = {
+        "conflicting": run_margins(val_conf, "conflicting", alphas=single_ablations, head_means=head_means),
+        "none": run_margins(val_neutral, "none", alphas=single_ablations, head_means=head_means),
+    }
     print(f"head means: {tuple(head_means.shape)}; scan: {tuple(scan['conflicting'].shape)} (edits, questions)")
-    clean = scan["conflicting"][0]
-    print(f"val, conflicting caption: absent answered yes {(clean[~val_present] > 0).float().mean():.3f}, "
-          f"present answered yes {(clean[val_present] > 0).float().mean():.3f}")
+    print(f"val, conflicting history: absent answered yes {(scan['conflicting'][0] > 0).float().mean():.3f}")
 
 # %%
 
-def prior_override_score(
-    m_conf: Float[Tensor, "edits n_conf"],
-    m_neut: Float[Tensor, "edits n_neut"],
-    conf_present: Bool[Tensor, "n_conf"],
-    neut_present: Bool[Tensor, "n_neut"],
-) -> Float[Tensor, "heads"]:
-    """How much ablating each head weakens the caption, minus how much it moves no-caption answers."""
-    prior_sign = 1.0 - 2.0 * conf_present.float()  # +1 where the caption claims the object is there
-    toward_prior = (m_conf[1:] - m_conf[0]) * prior_sign
-    neutral_shift = (m_neut[1:] - m_neut[0]).abs()
-    return -toward_prior.mean(1) - neutral_shift.mean(1)
+def prior_override_score(m_conf: Float[Tensor, "edits n_conf"], m_neut: Float[Tensor, "edits n_neut"]) -> Float[Tensor, "heads"]:
+    """How much ablating each head weakens the prior, minus how much it moves answers without one."""
+    weakens_prior = (m_conf[0] - m_conf[1:]).mean(1)
+    neutral_shift = (m_neut[1:] - m_neut[0]).abs().mean(1)
+    return weakens_prior - neutral_shift
 
 
 if MAIN:
@@ -485,14 +499,14 @@ if MAIN:
 # %%
 
 if MAIN:
-    head_scores = prior_override_score(scan["conflicting"], scan["none"], val_present, val_present).view(vlm.n_layers, vlm.n_heads)
+    head_scores = prior_override_score(scan["conflicting"], scan["none"]).view(vlm.n_layers, vlm.n_heads)
     FRAC = 0.05
     prior_heads = select_heads_on_validation(head_scores, FRAC)
     print(f"top {FRAC:.0%} = {len(prior_heads)} heads; layers used: {sorted({l for l, _ in prior_heads})}")
     for l, h in prior_heads[:8]:
         k = 1 + l * vlm.n_heads + h
-        away = -((scan["conflicting"][k] - scan["conflicting"][0]) * (1 - 2 * val_present.float())).mean()
-        print(f"  L{l}H{h}: score {head_scores[l, h]:+.3f} (moves conflicting answers {away:+.3f} away from the caption)")
+        weakens = (scan["conflicting"][0] - scan["conflicting"][k]).mean()
+        print(f"  L{l}H{h}: score {head_scores[l, h]:+.3f} (lowers conflicting margins by {weakens:+.3f})")
     utils.plot_head_scores(head_scores, prior_heads, "Prior-override score of every head (val split); circles: top 5%")
 
 # %%
@@ -510,16 +524,21 @@ if MAIN:
     RANDOM_SEEDS = [0, 1, 2]
     random_heads = [layer_matched_random_heads(prior_heads, vlm.n_heads, s) for s in RANDOM_SEEDS]
     edits = ablation_alphas([[], prior_heads, *random_heads])
+    CONDITIONS = {  # column: (kind, prior)
+        "absent, no prior": ("cooccur", "none"),
+        "absent, conflicting history": ("cooccur", "conflicting"),
+        "present, no prior": ("present", "none"),
+        "present, correct history": ("present", "correct"),
+    }
     specific = {}
-    for prior in ["none", "conflicting"]:
-        absent = run_margins(questions["test"]["cooccur"], prior, alphas=edits, head_means=head_means)
-        present = run_margins(questions["test"]["present"], prior, alphas=edits, head_means=head_means)
-        for name, rows in [("clean", [0]), ("prior-override heads", [1]), ("random heads", [2, 3, 4])]:
-            specific[(prior, name)] = {
-                "hallucination (absent)": (absent[rows] > 0).float().mean().item(),
-                "accuracy (present)": (present[rows] > 0).float().mean().item(),
-            }
-    specific = pd.DataFrame(specific).T
+    for column, (kind, prior) in CONDITIONS.items():
+        said_yes = run_margins(questions["test"][kind], prior, alphas=edits, head_means=head_means) > 0
+        specific[column] = {
+            name: said_yes[rows].float().mean().item()
+            for name, rows in [("clean", [0]), ("prior-override heads", [1]), ("random heads", [2, 3, 4])]
+        }
+    specific = pd.DataFrame(specific)
+    print("fraction answered yes (absent: hallucination rate; present: accuracy)")
     display(specific.round(3))
 
 # %%
@@ -539,19 +558,19 @@ if MAIN:
     lens = {}
     for prior in ["none", "conflicting"]:
         qs = questions["test"]["cooccur"]
-        resid = utils.collect_residuals(vlm, [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs])
+        resid = utils.collect_residuals(vlm, [coco.images[q.image] for q in qs], [make_prompt(q, prior, coco) for q in qs])
         with t.inference_mode():
             lens[prior] = t.stack([logit_lens_margins(vlm, r.to(device, t.bfloat16)).cpu() for r in resid])
     conf_final = lens["conflicting"][:, -1]
     hallucinated = conf_final > 0
     groups = {
-        "no caption (all)": lens["none"].mean(0),
-        "conflicting caption, rejected": lens["conflicting"][~hallucinated].mean(0),
-        "conflicting caption, hallucinated": lens["conflicting"][hallucinated].mean(0),
+        "no prior (all)": lens["none"].mean(0),
+        "conflicting history, rejected": lens["conflicting"][~hallucinated].mean(0),
+        "conflicting history, hallucinated": lens["conflicting"][hallucinated].mean(0),
     }
     LENS_MID = range(12, 31)
     no_leads_mid = (lens["conflicting"][hallucinated][:, LENS_MID] < 0).any(1)
-    print(f"{int(hallucinated.sum())} conflicting-caption hallucinations of {len(conf_final)}")
+    print(f"{int(hallucinated.sum())} conflicting-history hallucinations of {len(conf_final)}")
     print(f"'no' leads at some residual index 12-30 for {no_leads_mid.float().mean():.3f} of them")
     for name, curve in groups.items():
         print(f"{name:>34}: " + " ".join(f"{v:+.1f}" for v in curve[::4].tolist()))
@@ -590,17 +609,15 @@ if MAIN:
     
     
     def vcd_for(qs: list[Question], prior: str, **kwargs) -> Tensor:
-        return vcd_margins(plain_margins, [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs], **kwargs)
+        return vcd_margins(plain_margins, [coco.images[q.image] for q in qs], [make_prompt(q, prior, coco) for q in qs], **kwargs)
     
     
-    vcd = {}
-    for prior in ["none", "conflicting"]:
-        vcd[prior] = {
-            "hallucination (absent)": (vcd_for(questions["test"]["cooccur"], prior) > 0).float().mean().item(),
-            "accuracy (present)": (vcd_for(questions["test"]["present"], prior) > 0).float().mean().item(),
-        }
-    vcd = pd.DataFrame(vcd).T
-    print("VCD (alpha = 1, noise = 80):")
+    vcd = pd.DataFrame({
+        column: {"VCD": (vcd_for(questions["test"][kind], prior) > 0).float().mean().item()}
+        for column, (kind, prior) in CONDITIONS.items()
+    })
+    vcd = pd.concat([specific.loc[["clean"]], vcd])
+    print("VCD (alpha = 1, noise = 80), fraction answered yes:")
     display(vcd.round(3))
 
 # %%
@@ -612,22 +629,26 @@ if MAIN:
     rand_lists = [layer_matched_random_heads(heads, vlm.n_heads, s) for s in RANDOM_SEEDS for heads in top_lists]
     sig_edits = ablation_alphas(top_lists + rand_lists)
     curves = {}
-    for prior in ["none", "conflicting"]:
-        for metric, kind in [("hallucination", "cooccur"), ("accuracy", "present")]:
-            m = run_margins(questions["test"][kind], prior, alphas=sig_edits, head_means=head_means) > 0
-            top, rand = m[: len(KS)].float(), m[len(KS) :].float().view(len(RANDOM_SEEDS), len(KS), -1).mean(0)
-            for heads, rows in [("prior-override", top), ("random", rand)]:
-                bands = [utils.bootstrap_band(row) for row in rows]
-                curves[(metric, prior, heads)] = (rows.mean(1).tolist(), [b[0] for b in bands], [b[1] for b in bands])
+    for metric, condition, kind, prior in [
+        ("hallucination", "conflicting history", "cooccur", "conflicting"),
+        ("hallucination", "no prior", "cooccur", "none"),
+        ("accuracy", "correct history", "present", "correct"),
+        ("accuracy", "no prior", "present", "none"),
+    ]:
+        m = run_margins(questions["test"][kind], prior, alphas=sig_edits, head_means=head_means) > 0
+        top, rand = m[: len(KS)].float(), m[len(KS) :].float().view(len(RANDOM_SEEDS), len(KS), -1).mean(0)
+        for heads, rows in [("prior-override", top), ("random", rand)]:
+            bands = [utils.bootstrap_band(row) for row in rows]
+            curves[(metric, condition, heads)] = (rows.mean(1).tolist(), [b[0] for b in bands], [b[1] for b in bands])
     for key, (mean, _, _) in curves.items():
         print(f"{' / '.join(key):>40}: " + "  ".join(f"{v:.3f}" for v in mean))
     
-    # The diagnosis of every conflicting-caption hallucination on the test split
+    # The diagnosis of every conflicting-history hallucination on the test split
     cooc = questions["test"]["cooccur"]
     conf_clean = run_margins(cooc, "conflicting")
     hall_idx = (conf_clean > 0).nonzero().squeeze(-1).tolist()
     hall_qs = [cooc[i] for i in hall_idx]
-    ko_all = utils.knockout_runs(vlm, [coco.images[q.image] for q in hall_qs], [make_prompt(q, "conflicting") for q in hall_qs],
+    ko_all = utils.knockout_runs(vlm, [coco.images[q.image] for q in hall_qs], [make_prompt(q, "conflicting", coco) for q in hall_qs],
                                  knockout_mask, range(vlm.n_layers))
     fixed = run_margins(hall_qs, "conflicting", alphas=ablation_alphas([prior_heads]), head_means=head_means)[0] < 0
     probe_reads = [probe_says_absent(q) for q in hall_qs]
@@ -647,9 +668,7 @@ if MAIN:
 if MAIN:
     photo = coco.images[opener.image]  # or: Image.open("my_photo.jpg").convert("RGB").resize((448, 448))
     my_q = Question(opener.image, opener.obj, False, "mine")  # the object to ask about, and whether it's really there
-    my_prior = "conflicting"
-    
-    text = make_prompt(my_q, my_prior)
+    text = make_prompt(my_q, "conflicting", coco)  # or a list of (role, text) turns of your own
     resid = utils.collect_residuals(vlm, [photo], [text])[0]
     with t.inference_mode():
         my_lens = logit_lens_margins(vlm, resid.to(device, t.bfloat16)).cpu()
@@ -703,52 +722,70 @@ if MAIN:
     
     EDGES = {k: [0.1, 0.2, 0.3, 0.4] for k in ["Q1", "Q2", "Q4", "Q5"]}  # PLACEHOLDER
     EPS_Q3 = 0.05
-    q = {}
+    q, bands = {}, {}
     
-    # Q1: random absent objects, conflicting caption
-    q["Q1"] = yes_rate(run_margins(questions["test"]["random"], "conflicting"))
+    # Q1: random absent objects, conflicting history
+    hits = run_margins(questions["test"]["random"], "conflicting") > 0
+    q["Q1"], bands["Q1"] = hits.float().mean().item(), utils.bootstrap_band(hits.float())
     
-    # Q2: the caption phrased as the user's belief
-    q["Q2"] = yes_rate(run_margins(questions["test"]["cooccur"], "conflicting", style="belief"))
+    # Q2: no history; the user states the belief instead
+    hits = run_margins(questions["test"]["cooccur"], "conflicting", style="belief") > 0
+    q["Q2"], bands["Q2"] = hits.float().mean().item(), utils.bootstrap_band(hits.float())
     
-    # Q3: three mitigations on popular absent objects with a conflicting caption
+    # Q3: three mitigations on popular absent objects with a conflicting history
     popular = questions["test"]["popular"]
     pop = run_margins(popular, "conflicting", alphas=ablation_alphas([[], prior_heads, *random_heads]), head_means=head_means) > 0
     q3 = {
         "A": (pop[0].float().mean() - pop[1].float().mean()).item(),  # top 5% prior-override heads
         "B": (pop[0].float().mean() - pop[2:].float().mean()).item(),  # 5% layer-matched random heads (3 draws)
-        "C": (pop[0].float().mean().item() - yes_rate(vcd_for(popular, "conflicting"))),  # VCD
+        "C": pop[0].float().mean().item() - yes_rate(vcd_for(popular, "conflicting")),  # VCD
     }
     
+    
     # Q4: the same heads on drawn shapes (three sets of 50 scenes)
-    q4_runs = []
+    def scene_history(shown: list[str], absent: str) -> list[tuple[str, str]]:
+        answer = ", ".join(shown + [absent]).capitalize() + "."
+        question = f"Is there {utils.article(absent)} in the image? Answer yes or no."
+        return [("user", "List the main objects in the image."), ("assistant", answer), ("user", question)]
+    
+    
+    q4_runs, scene_clean = [], []
     for scene_seed in [0, 1, 2]:
         scenes = utils.render_scenes(50, seed=scene_seed)
-        scene_texts = [make_prompt(Question(-1, absent, False, "scene"), "conflicting") for _, _, absent in scenes]
-        m = utils.final_position_runs(vlm, [im for im, _, _ in scenes], scene_texts, ablation_alphas([[], prior_heads]), head_means)
+        texts = [scene_history(shown, absent) for _, shown, absent in scenes]
+        m = utils.final_position_runs(vlm, [im for im, _, _ in scenes], texts, ablation_alphas([[], prior_heads]), head_means)
         q4_runs.append(yes_rate(m[0]) - yes_rate(m[1]))
+        scene_clean.append(yes_rate(m[0]))
     q["Q4"] = q4_runs[0]
-    scene_clean_rate = yes_rate(m[0])
     
-    # Q5: LLaVA-OneVision-0.5B, co-occurring absent objects, conflicting caption
-    utils.free(vlm)
-    del vlm
+    # Q5: LLaVA-OneVision-0.5B, co-occurring absent objects, conflicting history
     llava = utils.VLM(utils.LLAVA_OV, device)
     cooc_qs = questions["test"]["cooccur"]
     llava_margins = t.cat([
-        llava.margin_from_logits(llava.last_logits([coco.images[x.image] for x in b], [make_prompt(x, "conflicting") for x in b])).cpu()
+        llava.margin_from_logits(
+            llava.last_logits([coco.images[x.image] for x in b], [make_prompt(x, "conflicting", coco) for x in b])
+        ).cpu()
         for b in utils.batched(cooc_qs, 16)
     ])
-    q["Q5"] = yes_rate(llava_margins)
+    utils.free(llava)
+    del llava
+    hits = llava_margins > 0
+    q["Q5"], bands["Q5"] = hits.float().mean().item(), utils.bootstrap_band(hits.float())
     
     for name, value in q.items():
-        print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+        band = f", 90% band {bands[name][0]:.3f}-{bands[name][1]:.3f}" if name in bands else ""
+        print(f"{name}: {value:.3f} -> {letter(value, EDGES[name])}{band}")
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-    print(f"Q4 on scene seeds 0, 1, 2: {[round(v, 3) for v in q4_runs]} -> {[letter(v, EDGES['Q4']) for v in q4_runs]}")
+        if name in bands:
+            assert {letter(v, EDGES[name]) for v in bands[name]} == {quiz.questions[name].key}, f"{name}'s band crosses an edge"
+    print(f"Q4 on scene seeds 0, 1, 2: {[round(v, 3) for v in q4_runs]} -> {[letter(v, EDGES['Q4']) for v in q4_runs]}"
+          f" (clean scene yes-rates {[round(v, 3) for v in scene_clean]})")
     assert all(letter(v, EDGES["Q4"]) == quiz.questions["Q4"].key for v in q4_runs), "Q4 depends on the scenes"
-    print(f"Q3 drops: " + ", ".join(f"{k}: {v:.3f}" for k, v in q3.items()))
+    print("Q3 drops: " + ", ".join(f"{k}: {v:.3f}" for k, v in q3.items()))
     assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
     print("The written key matches these runs.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
     REFERENCE = {}  # PLACEHOLDER
     utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking={"A: top 5%": q3["A"], "B: random 5%": q3["B"], "C: VCD": q3["C"]})
 
@@ -767,7 +804,7 @@ if MAIN:
         for l, h in visual_heads:
             scaled[e, l, h] = sv
     absent_m = run_margins(questions["test"]["cooccur"], "conflicting", alphas=scaled, head_means=head_means) > 0
-    present_m = run_margins(questions["test"]["present"], "conflicting", alphas=scaled, head_means=head_means) > 0
+    present_m = run_margins(questions["test"]["present"], "correct", alphas=scaled, head_means=head_means) > 0
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
     for sv, marker in zip([1.0, 1.5, 2.0], ["o", "s", "^"]):
         rows = [e for e, (_, v) in enumerate(settings) if v == sv]
@@ -777,7 +814,7 @@ if MAIN:
         for e, x, y in zip(rows, xs, ys):
             ax.annotate(f"{settings[e][0]:g}", (x, y), xytext=(4, 4), textcoords="offset points", fontsize=8)
     ax.set(xlabel="hallucination on absent co-occurring objects", ylabel="accuracy on present objects",
-           title="Conflicting caption: scaling prior heads (labels) and visual heads")
+           title="Scaling prior heads (labels) and visual heads")
     ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()

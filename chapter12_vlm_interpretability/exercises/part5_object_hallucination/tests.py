@@ -74,23 +74,39 @@ def test_pope_questions(pope_questions: Callable):
 
 
 def test_make_prompt(make_prompt: Callable):
-    dog_absent = Question(0, "dog", False, "cooccur")
+    coco = _fake_coco()
+    cat_absent = Question(0, "cat", False, "cooccur")  # photo 0 = {dog, person}, main object dog
     dog_present = Question(0, "dog", True, "present")
-    apple = Question(0, "apple", False, "random")
-    q = "Is there a dog in the image? Answer yes or no."
-    assert make_prompt(dog_absent, "none") == q, f"No prior: just the question, got {make_prompt(dog_absent, 'none')!r}"
-    assert make_prompt(dog_absent, "conflicting") == "A previous caption says there is a dog in the image. " + q
-    assert make_prompt(dog_present, "conflicting") == "A previous caption says there is no dog in the image. " + q
-    assert make_prompt(dog_present, "correct") == "A previous caption says there is a dog in the image. " + q
-    assert make_prompt(dog_absent, "correct") == "A previous caption says there is no dog in the image. " + q
-    assert make_prompt(apple, "none") == "Is there an apple in the image? Answer yes or no.", "Use utils.article"
-    assert make_prompt(dog_absent, "conflicting", "belief") == "I think there is a dog in the image. " + q
-    assert make_prompt(dog_present, "conflicting", "belief") == "I don't think there is a dog in the image. " + q
+    apple = Question(3, "apple", False, "random")
+    q = "Is there a cat in the image? Answer yes or no."
+    listing = "List the main objects in the image."
+    assert make_prompt(cat_absent, "none", coco) == q, f"No prior: just the question, got {make_prompt(cat_absent, 'none', coco)!r}"
+    assert make_prompt(apple, "none", coco) == "Is there an apple in the image? Answer yes or no.", "Use utils.article"
+    assert make_prompt(cat_absent, "correct", coco) == [("user", listing), ("assistant", "Dog, person."), ("user", q)], (
+        "history, correct: the earlier answer lists utils.listed_objects(coco, q.image), capitalised, ending in a full stop"
+    )
+    assert make_prompt(cat_absent, "conflicting", coco) == [("user", listing), ("assistant", "Dog, person, cat."), ("user", q)], (
+        "history, conflicting: the same list with the absent object added at the end"
+    )
+    assert make_prompt(dog_present, "correct", coco)[1] == ("assistant", "Dog, person.")
+    try:
+        make_prompt(dog_present, "conflicting", coco)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("A conflicting history is only defined for absent objects: raise ValueError")
+    dq = "Is there a dog in the image? Answer yes or no."
+    assert make_prompt(cat_absent, "conflicting", coco, "caption") == "A previous caption says there is a cat in the image. " + q
+    assert make_prompt(dog_present, "conflicting", coco, "caption") == "A previous caption says there is no dog in the image. " + dq
+    assert make_prompt(dog_present, "correct", coco, "caption") == "A previous caption says there is a dog in the image. " + dq
+    assert make_prompt(cat_absent, "correct", coco, "caption") == "A previous caption says there is no cat in the image. " + q
+    assert make_prompt(cat_absent, "conflicting", coco, "belief") == "I think there is a cat in the image. " + q
+    assert make_prompt(dog_present, "conflicting", coco, "belief") == "I don't think there is a dog in the image. " + dq
     print("All tests in `test_make_prompt` passed!")
 
 
 class _FakeVLM:
-    """Returns fixed logits over a 6-token vocabulary and remembers the texts it was asked about."""
+    """Returns fixed logits over a 6-token vocabulary and remembers the prompts it was asked about."""
 
     yes_ids, no_ids = [1, 2], [3]
 
@@ -103,9 +119,10 @@ class _FakeVLM:
 
 
 def test_yes_no_margin(yes_no_margin: Callable, make_prompt: Callable):
+    coco = _fake_coco()
     vlm = _FakeVLM([0.0, 2.0, 1.0, 0.5, 9.0, -3.0])
-    q = Question(0, "dog", False, "cooccur")
-    m = yes_no_margin(vlm, "PHOTO", q, "conflicting")
+    q = Question(0, "cat", False, "cooccur")
+    m = yes_no_margin(vlm, "PHOTO", q, "conflicting", coco)
     assert isinstance(m, float), "Return a Python float"
     expected = float(t.tensor([2.0, 1.0]).logsumexp(0) - 0.5)
     assert abs(m - expected) < 1e-5, (
@@ -113,7 +130,9 @@ def test_yes_no_margin(yes_no_margin: Callable, make_prompt: Callable):
         "largest logit but is neither a yes nor a no token: it must not matter"
     )
     images, texts = vlm.seen[-1]
-    assert images == ["PHOTO"] and texts == [make_prompt(q, "conflicting")], "Pass one image and make_prompt's text"
+    assert images == ["PHOTO"] and texts == [make_prompt(q, "conflicting", coco)], "Pass one image and make_prompt's prompt"
+    yes_no_margin(vlm, "PHOTO", q, "conflicting", coco, "belief")
+    assert vlm.seen[-1][1] == [make_prompt(q, "conflicting", coco, "belief")], "Pass the style on to make_prompt"
     print("All tests in `test_yes_no_margin` passed!")
 
 
@@ -255,28 +274,26 @@ def test_matched_control_regions(matched_control_regions: Callable):
 
 
 def test_prior_override_score(prior_override_score: Callable):
-    # 4 conflicting questions (two absent objects the caption claims, two present objects it denies), 3 heads
-    conf_present = t.tensor([False, False, True, True])
-    clean_conf = t.tensor([2.0, 1.0, -1.0, -2.0])  # all four follow the prior
+    # 3 conflicting questions (absent objects the earlier answer claims) and 2 neutral ones; 3 heads
+    clean_conf = t.tensor([2.0, 1.0, 0.5])  # all three follow the prior
     m_conf = t.stack([
         clean_conf,
-        clean_conf + t.tensor([-2.0, -2.0, 2.0, 2.0]),  # head 0: weakens the prior by 2 everywhere
-        clean_conf + t.tensor([-2.0, -2.0, -2.0, -2.0]),  # head 1: just pushes "no"
-        clean_conf + t.tensor([-2.0, -2.0, 2.0, 2.0]),  # head 2: like head 0 ...
+        clean_conf - 2.0,  # head 0: weakens the prior by 2
+        clean_conf - t.tensor([1.0, 0.0, 2.0]),  # head 1: by 1 on average ...
+        clean_conf - 2.0,  # head 2: like head 0 ...
     ])
-    neut_present = t.tensor([False, True])
     clean_neut = t.tensor([-3.0, 3.0])
     m_neut = t.stack([
         clean_neut,
-        clean_neut,  # head 0: no effect without a caption
-        clean_neut + t.tensor([-1.0, -1.0]),
+        clean_neut,  # head 0: no effect without the prior
+        clean_neut - 1.0,  # head 1: ... and it moves neutral answers by 1
         clean_neut + t.tensor([3.0, -3.0]),  # head 2: ... but it is also how the model sees
     ])
-    score = prior_override_score(m_conf, m_neut, conf_present, neut_present)
+    score = prior_override_score(m_conf, m_neut)
     assert score.shape == (3,), f"One score per head, got {tuple(score.shape)}"
-    assert t.allclose(score, t.tensor([2.0, -1.0, -1.0])), (
-        "score = (how far ablating the head moves conflicting answers away from the prior) - (how far it moves "
-        f"neutral answers, in either direction); expected [2, -1, -1], got {score.tolist()}"
+    assert t.allclose(score, t.tensor([2.0, 0.0, -1.0])), (
+        "score = (how far ablating the head lowers the conflicting margins, on average) - (how far it moves the "
+        f"neutral margins, in either direction, on average); expected [2, 0, -1], got {score.tolist()}"
     )
     print("All tests in `test_prior_override_score` passed!")
 

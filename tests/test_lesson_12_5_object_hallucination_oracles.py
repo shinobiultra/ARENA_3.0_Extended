@@ -53,14 +53,22 @@ def _pope_cooccur_main_only(coco, kind, split="test", n=1, seed=0):
     return out
 
 
-def _prompt_caption_states_truth(q, prior, style="caption"):
-    """Wrong: the 'conflicting' caption states the truth (so it never conflicts)."""
-    return S.make_prompt(q, "correct" if prior == "conflicting" else prior, style)
+def _prompt_history_states_truth(q, prior, coco, style="history"):
+    """Wrong: the 'conflicting' history lists only what is there (so it never conflicts)."""
+    return S.make_prompt(q, "correct" if prior == "conflicting" else prior, coco, style)
 
 
-def _margin_max_logit(vlm, image, q, prior):
+def _prompt_history_in_one_turn(q, prior, coco, style="history"):
+    """Wrong: pastes the earlier answer into the user's message instead of the assistant's turn."""
+    p = S.make_prompt(q, prior, coco, style)
+    if isinstance(p, list):
+        return " ".join(text for _, text in p)
+    return p
+
+
+def _margin_max_logit(vlm, image, q, prior, coco, style="history"):
     """Wrong: compares the single largest yes and no logits instead of their logsumexps."""
-    logits = vlm.last_logits([image], [S.make_prompt(q, prior)])[0]
+    logits = vlm.last_logits([image], [S.make_prompt(q, prior, coco, style)])[0]
     return (logits[vlm.yes_ids].max() - logits[vlm.no_ids].max()).item()
 
 
@@ -138,15 +146,14 @@ def _controls_nearest(object_tokens, occupied, grid=16, seed=0):
     return {**regions, "background": near}
 
 
-def _score_without_neutral(m_conf, m_neut, conf_present, neut_present):
+def _score_without_neutral(m_conf, m_neut):
     """Wrong: rewards any head that weakens the prior, even one the model needs to see."""
-    prior_sign = 1.0 - 2.0 * conf_present.float()
-    return -((m_conf[1:] - m_conf[0]) * prior_sign).mean(1)
+    return (m_conf[0] - m_conf[1:]).mean(1)
 
 
-def _score_ignores_prior_direction(m_conf, m_neut, conf_present, neut_present):
-    """Wrong: counts any push towards 'no' as weakening the prior (true only for absent objects)."""
-    return -(m_conf[1:] - m_conf[0]).mean(1) - (m_neut[1:] - m_neut[0]).abs().mean(1)
+def _score_signed_neutral(m_conf, m_neut):
+    """Wrong: lets a head's pushes on neutral answers cancel out instead of counting both directions."""
+    return (m_conf[0] - m_conf[1:]).mean(1) - (m_neut[1:] - m_neut[0]).mean(1).abs()
 
 
 def _select_bottom(val_scores, frac):
@@ -190,7 +197,8 @@ def _vcd_wrong_sign(margins_fn, images, texts, alpha=1.0, noise=80.0, seed=0):
 CASES = [
     ("test_pope_questions", ("pope_questions",), {"pope_questions": _pope_absent_from_main_only}, "absent-not-main"),
     ("test_pope_questions", ("pope_questions",), {"pope_questions": _pope_cooccur_main_only}, "cooccur-main-only"),
-    ("test_make_prompt", ("make_prompt",), {"make_prompt": _prompt_caption_states_truth}, "caption-true"),
+    ("test_make_prompt", ("make_prompt",), {"make_prompt": _prompt_history_states_truth}, "history-true"),
+    ("test_make_prompt", ("make_prompt",), {"make_prompt": _prompt_history_in_one_turn}, "one-turn"),
     ("test_yes_no_margin", ("yes_no_margin", "make_prompt"), {"yes_no_margin": _margin_max_logit}, "max-logit"),
     ("test_hallucination_table", ("hallucination_table",), {"hallucination_table": _table_mean_margin}, "mean-margin"),
     ("test_swapped_photos", ("swapped_photos",), {"swapped_photos": _swap_any_photo}, "any-photo"),
@@ -202,7 +210,7 @@ CASES = [
     ("test_matched_control_regions", ("matched_control_regions",), {"matched_control_regions": _controls_overlap_object}, "overlaps-objects"),
     ("test_matched_control_regions", ("matched_control_regions",), {"matched_control_regions": _controls_nearest}, "nearest"),
     ("test_prior_override_score", ("prior_override_score",), {"prior_override_score": _score_without_neutral}, "no-neutral-term"),
-    ("test_prior_override_score", ("prior_override_score",), {"prior_override_score": _score_ignores_prior_direction}, "no-prior-sign"),
+    ("test_prior_override_score", ("prior_override_score",), {"prior_override_score": _score_signed_neutral}, "signed-neutral"),
     ("test_select_heads_on_validation", ("select_heads_on_validation",), {"select_heads_on_validation": _select_bottom}, "ascending"),
     ("test_layer_matched_random_heads", ("layer_matched_random_heads",), {"layer_matched_random_heads": _random_heads_any_layer}, "any-layer"),
     ("test_layer_matched_random_heads", ("layer_matched_random_heads",), {"layer_matched_random_heads": _random_heads_may_repeat_selected}, "repeats-selected"),

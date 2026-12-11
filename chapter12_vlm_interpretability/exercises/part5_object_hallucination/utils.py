@@ -171,6 +171,12 @@ def article(obj: str) -> str:
     return f"an {obj}" if obj[0] in "aeiou" else f"a {obj}"
 
 
+def listed_objects(coco: "Coco", i: int, k: int = 3) -> list[str]:
+    """What a correct answer to "List the main objects in the image." names for photo i: its main object, then
+    its other annotated categories in alphabetical order, at most k in all."""
+    return ([coco.main[i]] + sorted(coco.objects[i] - {coco.main[i]}))[:k]
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Qwen2.5-VL: a small adapter
 # ---------------------------------------------------------------------------------------------------------------------
@@ -219,14 +225,22 @@ class VLM:
         self.no_ids = sorted({tok.encode(w, add_special_tokens=False)[0] for w in ["No", "no", " No", " no"]})
         self.image_token_id = self.model.config.image_token_id
 
-    def chat(self, text: str, with_image: bool = True) -> str:
-        content = ([{"type": "image"}] if with_image else []) + [{"type": "text", "text": text}]
-        return self.processor.apply_chat_template(
-            [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False
-        )
+    def chat(self, prompt: "str | list[tuple[str, str]]", with_image: bool = True) -> str:
+        """
+        The chat-template string for one prompt: either one user message, or a list of (role, text) turns. The image
+        goes at the start of the first user turn.
+        """
+        turns = [("user", prompt)] if isinstance(prompt, str) else list(prompt)
+        messages = []
+        for k, (role, text) in enumerate(turns):
+            content = [{"type": "text", "text": text}]
+            if k == 0 and with_image:
+                content = [{"type": "image"}] + content
+            messages.append({"role": role, "content": content})
+        return self.processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
 
-    def encode(self, images: Sequence[Image.Image] | None, texts: Sequence[str]) -> dict:
-        """A left-padded batch. Pass `images=None` for text-only prompts."""
+    def encode(self, images: Sequence[Image.Image] | None, texts: Sequence) -> dict:
+        """A left-padded batch. Each prompt is a string or a list of (role, text) turns; `images=None` for text only."""
         chats = [self.chat(text, images is not None) for text in texts]
         inputs = self.processor(text=chats, images=list(images) if images is not None else None,
                                 padding=True, return_tensors="pt")
@@ -248,6 +262,13 @@ class VLM:
         """logsumexp over the "yes" tokens minus logsumexp over the "no" tokens."""
         return logits[..., self.yes_ids].logsumexp(-1) - logits[..., self.no_ids].logsumexp(-1)
 
+    def margin_from_final_hidden(self, h: t.Tensor) -> t.Tensor:
+        """The same margin from final-norm hidden states, unembedding only the yes and no tokens."""
+        ids = self.yes_ids + self.no_ids
+        logits = (h @ self.lm_head.weight[ids].T).float()
+        n = len(self.yes_ids)
+        return logits[..., :n].logsumexp(-1) - logits[..., n:].logsumexp(-1)
+
 
 def final_position_runs(
     vlm: VLM,
@@ -256,39 +277,40 @@ def final_position_runs(
     alphas: t.Tensor | None = None,
     head_means: t.Tensor | None = None,
     batch_size: int = 16,
-    max_rows: int = 256,
+    max_edits: int = 600,
 ) -> t.Tensor:
     """
     Answer margins for many head interventions at once, all at the final position.
 
-    `alphas` has shape (n_configs, n_layers, n_heads): config c rescales head (l, h)'s output at the final position to
-    `head_means[l, h] + alphas[c, l, h] * (output - head_means[l, h])`. So 1 leaves a head alone, 0 mean-ablates it, and
-    other values scale it. Returns margins of shape (n_configs, n_items).
+    `alphas` has shape (n_edits, n_layers, n_heads): edit e rescales head (l, h)'s output at the final position to
+    `head_means[l, h] + alphas[e, l, h] * (output - head_means[l, h])`. So 1 leaves a head alone, 0 mean-ablates it, and
+    other values scale it. Returns margins of shape (n_edits, n_items).
 
-    Why this is cheap: an edit at the final position can't change any earlier position, so we run everything but the
-    final token once, keep its keys and values, and rerun only the final token for each config.
+    Why this is cheap: an edit at the final position can't change any earlier position. So we run everything but the
+    final token once and keep its keys and values. Then we feed the final token once per edit, as if the edits were
+    extra positions of the same prompt, each allowed to see the prompt and itself but not the other edits.
     """
     if alphas is None:
         alphas = t.ones(1, vlm.n_layers, vlm.n_heads)
     alphas = alphas.to(vlm.device, t.float32)
-    n_configs = alphas.shape[0]
+    n_edits = alphas.shape[0]
     means = None if head_means is None else head_means.to(vlm.device, t.float32)
-    out = t.zeros(n_configs, len(texts))
+    out = t.zeros(n_edits, len(texts))
     lm = vlm.model.model
     current = {}
 
     def make_hook(layer: int):
         def hook(module, args):
-            x = args[0]
-            if current.get("alpha") is None:
+            a = current.get("alpha")
+            if a is None:
                 return None
-            a = current["alpha"][:, layer]  # (V, H)
+            a = a[:, layer]  # (V, H)
             if bool((a == 1).all()):
                 return None
-            V = a.shape[0]
-            y = x.float().view(-1, V, x.shape[1], vlm.n_heads, vlm.head_dim)
-            m = means[layer].view(1, 1, 1, vlm.n_heads, vlm.head_dim)
-            y = m + a.view(1, V, 1, vlm.n_heads, 1) * (y - m)
+            x = args[0]  # (B, V, H * D)
+            y = x.float().view(x.shape[0], x.shape[1], vlm.n_heads, vlm.head_dim)
+            m = means[layer][None, None]
+            y = m + a[None, :, :, None] * (y - m)
             return (y.view_as(x).to(x.dtype),)
 
         return hook
@@ -310,35 +332,37 @@ def final_position_runs(
                 use_cache=True,
             )
             cache = prefix.past_key_values
+            P = inputs["input_ids"].shape[1] - 1
+            seen = inputs["attention_mask"][:, :-1].bool()
             last = lm.get_input_embeddings()(inputs["input_ids"][:, -1:])
-            per_pass = max(1, max_rows // B)
-            for c0 in range(0, n_configs, per_pass):
-                a = alphas[c0 : c0 + per_pass]
+            for e0 in range(0, n_edits, max_edits):
+                a = alphas[e0 : e0 + max_edits]
                 V = a.shape[0]
                 current["alpha"] = a
-                kv = _repeat_cache(cache, V)
+                mask = t.zeros(B, 1, V, P + V, dtype=t.bool, device=vlm.device)
+                mask[..., :P] = seen[:, None, None, :]
+                mask[:, 0, :, P:] = t.eye(V, dtype=t.bool, device=vlm.device)
                 h = vlm.lm(
-                    inputs_embeds=last.repeat_interleave(V, 0),
-                    attention_mask=inputs["attention_mask"].repeat_interleave(V, 0),
-                    position_ids=pos[:, :, -1:].repeat_interleave(V, 1),
-                    past_key_values=kv,
+                    inputs_embeds=last.expand(B, V, -1),
+                    attention_mask=mask,
+                    position_ids=pos[:, :, -1:].expand(3, B, V),
+                    past_key_values=_copy_cache(cache),
                     use_cache=True,
-                ).last_hidden_state[:, -1]
-                margins = vlm.margin_from_logits(vlm.lm_head(h).float()).view(B, V)
-                out[c0 : c0 + V, start : start + B] = margins.T.cpu()
-                del kv
+                ).last_hidden_state  # (B, V, d)
+                margins = vlm.margin_from_final_hidden(h)  # (B, V)
+                out[e0 : e0 + V, start : start + B] = margins.T.cpu()
             current["alpha"] = None
             del cache, prefix
     return out
 
 
-def _repeat_cache(cache, repeats: int):
-    """A copy of a DynamicCache with every batch row repeated `repeats` times (row-major: b0, b0, ..., b1, ...)."""
+def _copy_cache(cache):
+    """A copy of a DynamicCache (the final-token pass appends to it)."""
     from transformers import DynamicCache
 
     new = DynamicCache()
     for i, layer in enumerate(cache.layers):
-        new.update(layer.keys.repeat_interleave(repeats, 0), layer.values.repeat_interleave(repeats, 0), i)
+        new.update(layer.keys.clone(), layer.values.clone(), i)
     return new
 
 
@@ -627,7 +651,7 @@ def plot_baselines(baselines):
         ax.bar(xs, baselines[cond].values, width, color=colours[j], label=cond)
         for x, v in zip(xs, baselines[cond].values):
             ax.text(x, v + 0.01, f"{v:.2f}", ha="center", fontsize=8)
-    ax.set(xticks=range(len(rows)), xticklabels=[f"{p} caption\n{k} object" for p, k in rows],
+    ax.set(xticks=range(len(rows)), xticklabels=[f"{p}\n{k} object" for p, k in rows],
            ylabel="fraction answered yes", ylim=(0, 1.1), title="Does the answer depend on the photo?")
     ax.legend(fontsize=8)
     plt.tight_layout()
@@ -666,32 +690,35 @@ def plot_head_scores(scores: t.Tensor, selected: Sequence[tuple[int, int]], titl
 
 def plot_signature(ks: Sequence[int], n_total: int, curves: dict, diagnosis: dict[str, float], n_hallucinations: int):
     """
-    The lesson's signature figure. `curves[(metric, prior, heads)] = (means, lows, highs)` over `ks`, with metric in
-    {"hallucination", "accuracy"}, prior in {"none", "conflicting"}, heads in {"prior-override", "random"}.
-    `diagnosis` maps a check's name to the share of conflicting-caption hallucinations that pass it.
+    The lesson's signature figure. `curves[(metric, condition, heads)] = (means, lows, highs)` over `ks`, with metric
+    in {"hallucination", "accuracy"}, condition a label such as "conflicting history" or "no prior", and heads in
+    {"prior-override", "random"}. `diagnosis` maps a check's name to the share of hallucinations that pass it.
     """
     fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), gridspec_kw={"width_ratios": [1, 1, 0.9]})
     pct = [100 * k / n_total for k in ks]
     for ax, metric, ylabel in [(axes[0], "hallucination", "absent objects answered yes"),
                                (axes[1], "accuracy", "present objects answered yes")]:
-        for prior in ["conflicting", "none"]:
+        conditions = list(dict.fromkeys(c for m, c, _ in curves if m == metric))
+        for condition in conditions:
+            with_prior = condition != "no prior"
             for heads in ["prior-override", "random"]:
-                mean, lo, hi = curves[(metric, prior, heads)]
-                colour = PALETTE[prior] if heads == "prior-override" else PALETTE["random"]
-                style = "-" if heads == "prior-override" else "--"
-                marker = "o" if prior == "conflicting" else "s"
-                ax.plot(pct, mean, style, marker=marker, ms=5, color=colour,
-                        label=f"{prior} caption, {heads} heads")
+                mean, lo, hi = curves[(metric, condition, heads)]
+                if heads == "random":
+                    colour = PALETTE["random"]
+                else:
+                    colour = PALETTE["conflicting" if "conflicting" in condition else "correct" if with_prior else "none"]
+                ax.plot(pct, mean, "-" if heads == "prior-override" else "--", marker="o" if with_prior else "s", ms=5,
+                        color=colour, label=f"{condition}, {heads} heads")
                 ax.fill_between(pct, lo, hi, color=colour, alpha=0.15, lw=0)
         ax.set(xlabel="heads ablated at the answer position (% of 576)", ylabel=ylabel, ylim=(-0.02, 1.02))
         ax.set_title(("Hallucination on absent co-occurring objects" if metric == "hallucination"
                       else "Accuracy on present objects"), fontsize=11)
-    axes[0].legend(fontsize=8, loc="upper right")
+        ax.legend(fontsize=8, loc="best")
     names, values = list(diagnosis), list(diagnosis.values())
     axes[2].barh(names[::-1], values[::-1], color=["#2a9d8f", "#1d4e89", "#e09f3e", "#c1121f"][: len(names)][::-1])
     for y, v in enumerate(values[::-1]):
         axes[2].text(v + 0.01, y, f"{v:.2f}", va="center", fontsize=9)
-    axes[2].set(xlim=(0, 1.12), xlabel=f"share of the {n_hallucinations} conflicting-caption hallucinations")
+    axes[2].set(xlim=(0, 1.12), xlabel=f"share of the {n_hallucinations} conflicting-history hallucinations")
     axes[2].set_title("Diagnosis: what still works when it hallucinates?", fontsize=11)
     fig.suptitle("Prior against pixels: ablating prior-override heads, against layer-matched random heads", fontsize=13)
     plt.tight_layout()
