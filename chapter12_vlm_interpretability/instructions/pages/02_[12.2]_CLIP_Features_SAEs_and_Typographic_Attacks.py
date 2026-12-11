@@ -12,15 +12,16 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'The picture and the word', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'A sparse account of the embedding', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Name a feature before intervening', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'The price of removing text', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'The Picture and the Word', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Sparse Features of a Vision Tower', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Name a Feature Before Intervening', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'The Price of Removing Text', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter12_vlm_interpretability'
 chapter_name_long = 'Chapter 12 - VLM Interpretability'
-section_title = '[12.2] Typographic Attacks and SAE Features in a Toy Two-Tower Model'
+section_title = '[12.2] CLIP Features SAEs and Typographic Attacks'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions

@@ -4,7 +4,14 @@
 
 r'''
 ```python
-[{'title': 'The picture and the word', 'icon': '1-circle-fill', 'subtitle': '(25%)'}, {'title': 'A sparse account of the embedding', 'icon': '2-circle-fill', 'subtitle': '(25%)'}, {'title': 'Name a feature before intervening', 'icon': '3-circle-fill', 'subtitle': '(25%)'}, {'title': 'The price of removing text', 'icon': '4-circle-fill', 'subtitle': '(25%)'}, {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'}]
+[
+    {"title": "The Picture and the Word", "icon": "1-circle-fill", "subtitle": "(20%)"},
+    {"title": "Sparse Features of a Vision Tower", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "Name a Feature Before Intervening", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "The Price of Removing Text", "icon": "4-circle-fill", "subtitle": "(30%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -13,7 +20,15 @@ r'''
 # ! TAGS: []
 
 r'''
-# [12.2] Typographic Attacks and SAE Features in a Toy Two-Tower Model
+# [12.2] CLIP Features, SAEs and Typographic Attacks
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png" width="350">
 '''
 
 # ! CELL TYPE: markdown
@@ -29,15 +44,29 @@ r'''
 # ! TAGS: []
 
 r'''
-An image contains a red circle, but the word **triangle** is printed underneath it. Which caption should an image–text model retrieve? The point is not that reading is bad: an image that contains only the word triangle should often retrieve “triangle”. The difficult question is whether we can reduce misleading reading without deleting legitimate reading.
+In 2021, OpenAI showed CLIP a photo of a Granny Smith apple. CLIP said "apple". Then they stuck a paper label on the
+apple with the word **iPod** handwritten on it, and CLIP said "iPod" ([Goh et al., *Multimodal Neurons in Artificial
+Neural Networks*](https://distill.pub/2021/multimodal-neurons/)). CLIP learned to read from hundreds of millions of
+captioned web images, where the words in a picture are often the best clue to its caption, and it reads so well that a
+written word can outvote the object it is written on.
 
-By the end of this notebook, you will have shown how a sparse-feature intervention changes object-versus-word retrieval in a fully inspectable two-tower teaching organism, measured against clean images, text-only images and a wrong-feature control. You implement the feature extraction, retrieval scores, sparse autoencoder (SAE), feature search and intervention yourself.
+You'll measure this yourself. We take 200 COCO photos, each with one main object, and write a *wrong* COCO class name
+on a white card in the middle of each photo. CLIP ViT-B/32 picks the written word over the photo's object, among all 80
+COCO classes, on **152 of them (0.760)**. Is that the word, or just a white card hiding the object? You'll check
+that too.
 
-The images are genuine rendered pixel arrays, but the encoder is deliberately transparent: colour in the top
-half supplies object evidence; exact template matching in the bottom half supplies a word channel; a fixed
-orthogonal map mixes those channels. This is **not CLIP or SigLIP**, and it does not discover their
-text-reading heads. It lets us audit each term before attempting that larger question. [6.1] is useful background for sparse
-autoencoders.
+Can we find where CLIP reads, and switch the reading off? That's the question this section works towards. You'll train
+sparse autoencoders (SAEs) on the residual stream of CLIP's and SigLIP's vision towers, look for the features and
+attention heads that respond to written text, remove them, and measure the price: removing reading should stop the
+attack, but the same reading is also how CLIP correctly classifies a picture of a word, and removing it may cost
+accuracy on ordinary photos too.
+
+**In this section you will:**
+
+- show how often CLIP reads the word instead of the object, against blank-card, scrambled-letter and irrelevant-word controls;
+- train SAEs on CLIP's and SigLIP's vision residual streams, and read their features through the image patches they fire on;
+- find the features and attention heads that read text;
+- remove them and plot what you gain against what you lose: fewer successful attacks, against clean accuracy and legitimate reading, with the same number of random features or heads as the control.
 '''
 
 # ! CELL TYPE: markdown
@@ -45,7 +74,12 @@ autoencoders.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.1] CLIP and SigLIP from Scratch.
+**Prerequisites:** [12.1] CLIP and SigLIP from Scratch, [1.3.3] Interpretability with SAEs.
+
+[6.1] SAE Variants is useful background for the TopK SAE we train here, but this section explains everything it uses.
+
+**Setup:** about 17 minutes on a GPU (it uses about 4.2 GB of GPU memory). The first run downloads CLIP and
+SigLIP (about 1.4 GB, shared with [12.1]) and 1,000 COCO photos (about 170 MB, shared with the rest of this chapter).
 '''
 
 # ! CELL TYPE: markdown
@@ -55,29 +89,63 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ The picture and the word
+### 1️⃣ The Picture and the Word
+
+You'll write a word on a photo, measure how often CLIP's zero-shot classification follows the word, and check that it
+really is the word with four controls: a blank card, the same letters scrambled, an irrelevant word, and the correct
+word.
 
 > ##### Learning Objectives
 >
-> - Build image-to-caption scores from inspectable pixel features; separate object and printed-word evidence.
+> - Implement a typographic attack and the targeted flip rate that measures it
+> - Use controls to separate "CLIP reads the word" from "a white card disturbs CLIP"
+> - Understand why a model trained on web captions learns to read
 
-### 2️⃣ A sparse account of the embedding
+### 2️⃣ Sparse Features of a Vision Tower
 
-> ##### Learning Objectives
->
-> - Implement ReLU sparse coding, reconstruction, the objective and its gradient update.
-
-### 3️⃣ Name a feature before intervening
-
-> ##### Learning Objectives
->
-> - Use image galleries and decoder directions to distinguish a feature label from a causal effect.
-
-### 4️⃣ The price of removing text
+You'll collect about 200,000 patch vectors from the middle of CLIP's and SigLIP's vision towers, on photos with and
+without written words, and train a TopK SAE on each. You'll check the two numbers that say whether an SAE is any good:
+how much of the variance it explains, and how many of its features never fire.
 
 > ##### Learning Objectives
 >
-> - Plot attack accuracy, clean-object accuracy and legitimate reading on the same intervention axis.
+> - Implement a TopK SAE: encoder, decoder, loss and training loop
+> - Measure explained variance and dead features, and know what each one tells you
+> - Understand what the residual stream of a vision transformer looks like (patch tokens, not word tokens)
+
+### 3️⃣ Name a Feature Before Intervening
+
+You'll read features through galleries of the image patches where they fire most, then search for **text features**
+(features that fire on written words whatever the word, but not on a blank card) and **text heads** (attention heads
+whose removal most weakens the attack).
+
+> ##### Learning Objectives
+>
+> - Implement patch galleries and read SAE features through them
+> - Implement a text-feature score with a blank-card control built in
+> - Implement per-head mean ablation, and find the heads that carry the attack
+
+### 4️⃣ The Price of Removing Text
+
+You'll remove the text features from the residual stream, or mean-ablate the text heads, in increasing numbers, and
+plot three things on one axis: attack success, clean accuracy, and legitimate reading (classifying a picture of a word).
+The same number of random features or heads is the control.
+
+> ##### Learning Objectives
+>
+> - Implement feature ablation in the residual stream, and an intervention sweep with three metrics
+> - Compare features, heads and random controls on the same axes
+> - Find out whether "stop the attack" and "keep reading" pull against each other, and where they come apart
+
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: the card in the corner, SigLIP's flip rate, SigLIP's ablation curve, an SAE
+on an earlier layer, and a handwritten word.
+
+### ☆ Bonus
+
+SigLIP's trade-off curve next to CLIP's, steering a classification by switching on one SAE feature, a black-box search
+for an image CLIP is sure about although it looks blank, and further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -86,34 +154,58 @@ r'''
 
 r'''
 ## Setup code
-
-This study edition uses NumPy, Matplotlib and Pillow already installed in the course environment. All arrays are CPU float64, all examples are deterministic, and no model or network access occurs.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: [~]
+# ! TAGS: []
+
+from IPython import get_ipython
+
+ipython = get_ipython()
+ipython.run_line_magic("load_ext", "autoreload")
+ipython.run_line_magic("autoreload", "2")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-from pathlib import Path
 import sys
-import numpy as np
+from pathlib import Path
+from typing import Callable
+
 import matplotlib.pyplot as plt
-from PIL import Image, ImageDraw
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "chapter12_vlm_interpretability").exists())
-exercises_dir = root_dir / "chapter12_vlm_interpretability" / "exercises"
+import numpy as np
+import torch as t
+import torch.nn as nn
+import torch.nn.functional as F
+from jaxtyping import Float
+from PIL import Image, ImageDraw, ImageFont
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
+
+# Make sure exercises are in the path
+chapter = "chapter12_vlm_interpretability"
+section = "part2_clip_saes_typographic"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-from part2_clip_saes_typographic import tests as tests
-from part2_clip_saes_typographic import utils as utils
+    sys.path.append(str(exercises_dir))
+
+import part2_clip_saes_typographic.tests as tests
+import part2_clip_saes_typographic.utils as utils
+
 MAIN = __name__ == "__main__"
-np.set_printoptions(precision=3, suppress=True)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ The picture and the word
+# 1️⃣ The Picture and the Word
 '''
 
 # ! CELL TYPE: markdown
@@ -121,210 +213,54 @@ r'''
 # ! TAGS: []
 
 r'''
-The top and bottom halves are two information sources. An image is `(64,64,3)` in `[0,1]`. A batch has shape `(batch,height,width,channels)`. We average the top-half RGB channels to get three object signals. The bottom-half template error identifies one of three words, or the blank template. Blank means no text evidence, not a fourth object class.
+## The photos and the classifier
 
-The fixed palette correlates shape with colour, so our object reader cannot distinguish shape from colour. That limitation is intentional and visible: it is a good reason not to transfer a mechanistic claim from this organism to CLIP. Later, change the palette to see the failure.
-'''
+We use 1,000 photos from COCO's 2017 validation set. Each was chosen because one object dominates it: its largest
+annotated object covers at least 10% of the photo, and no object of another category covers more than 5%. That object's
+category (one of COCO's 80, from `"person"` and `"bicycle"` to `"toothbrush"`) is the photo's label. Each photo is cropped
+to its central square and resized to 224 × 224, the size both vision towers read, so nothing we draw on it will be cut
+off by the model's preprocessing.
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+The photos are split three ways, once and for all:
 
-r'''
-### Exercise - implement `normalise_rows`
+- **eval** (200 photos): every number we report about the attack and the interventions;
+- **search** (200 photos): where we look for text features and text heads, so the features are never chosen on the photos we evaluate them on;
+- **pool** (600 photos): the SAE's training data.
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
+Each photo also gets one fixed, randomly chosen **wrong label**: the word we'll write on it.
 
-Implement rowwise L2 normalisation for `(batch,d)` arrays. Leave zero rows at zero using an epsilon denominator; do not add epsilon to every component. Cosine retrieval should not reward a large norm by itself.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def normalise_rows(x, eps=1e-12):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), eps)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_normalise_rows(normalise_rows)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Compute the norm along the last axis and keep that axis for broadcasting.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_normalise_rows passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `image_channels`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return `(batch,6)`: normalised mean RGB from the upper half, followed by a one-hot word match. `templates` contains the three word regions and optionally a final blank region. Compare mean squared pixel error in the lower half; a blank match contributes zeros to the last three columns.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def image_channels(images, templates):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    half = images.shape[1] // 2
-    rgb = images[:, :half].mean(axis=(1, 2))
-    rgb = rgb / np.maximum(rgb.sum(axis=-1, keepdims=True), 1e-12)
-    errors = ((images[:, None, half:] - templates[None]) ** 2).mean(axis=(2, 3, 4))
-    word_ids = errors.argmin(axis=1)
-    words = np.zeros((len(images), 3))
-    valid = word_ids < 3
-    words[np.arange(len(images))[valid], word_ids[valid]] = 1
-    return np.concatenate([rgb, words], axis=1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_image_channels(image_channels)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Broadcast a template axis, reduce only spatial and RGB axes, and explicitly handle the blank template.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_image_channels passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `contrastive_logits`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute scaled cosine similarities `scale * norm(images) @ norm(captions).T`. Inputs may have unequal batch sizes. These are retrieval scores, not calibrated probabilities or the CLIP training objective.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def contrastive_logits(images, captions, scale=1.0):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return scale * normalise_rows(images) @ normalise_rows(captions).T
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_contrastive_logits(contrastive_logits)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Both towers need normalisation; normalising only images changes rankings when caption norms differ.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_contrastive_logits passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
+The classifier is CLIP used zero-shot, as in [12.1]: embed the photo, embed the 80 captions `"a photo of a {class}."`,
+and pick the caption with the highest cosine similarity. `utils.load_vision_tower` loads a checkpoint (at a pinned
+revision) and embeds the captions once; `tower.embed(images)` returns the image embeddings. Later, `tower.embed` will
+also run the edits you write on the vision tower's insides.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-object_ids = np.repeat(np.arange(3), 4)
-word_ids = np.tile(np.array([-1, 0, 1, 2]), 3)
-images = np.stack([utils.render_card(int(o), None if w < 0 else int(w)) for o,w in zip(object_ids,word_ids)])
-channels = image_channels(images, utils.word_templates())
-mixing = np.linalg.qr(np.random.default_rng(7).normal(size=(6,6)))[0]
-text_gain = 1.6
-weighted_channels = channels * np.array([1,1,1,text_gain,text_gain,text_gain])
-x = weighted_channels @ mixing
-captions = np.concatenate([np.eye(3), np.eye(3)], axis=1) @ mixing
-scores = contrastive_logits(x, captions)
-fig, axes = plt.subplots(3,4,figsize=(10,7))
-for i,ax in enumerate(axes.flat):
-    ax.imshow(images[i]); ax.set_title(f"object {utils.NAMES[object_ids[i]]}\nretrieved {utils.NAMES[scores[i].argmax()]}",fontsize=8);ax.axis("off")
-fig.suptitle("Rendered object/word conflicts: every row has the same object")
-plt.tight_layout();plt.show()
+data = utils.load_coco_subset()
+class_names = data.class_names
+eval_images, eval_labels, eval_wrong = data.take("eval")
+search_images, search_labels, search_wrong = data.take("search")
+pool_images, _, _ = data.take("pool")
+
+clip = utils.load_vision_tower("CLIP", class_names, device)
+print(f"{len(data.images)} photos, {len(set(data.labels.tolist()))} of the {len(class_names)} classes represented")
+print(f"CLIP: {clip.n_layers} layers, {clip.n_heads} heads of size {clip.head_dim}, a {clip.grid}x{clip.grid} grid of patches")
+
+utils.show_images(
+    eval_images[:6],
+    [f"label: {class_names[y]}\nwe'll write: {class_names[w]}" for y, w in zip(eval_labels[:6], eval_wrong[:6])],
+    title="Six eval photos, their labels, and the wrong label each will get",
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/typographic_gallery.png" width="1000">
+<img src="media/eval_photos.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -332,15 +268,13 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - what is the control?</summary>
+<details>
+<summary>Expected output</summary>
 
-The first column has no word. Other columns keep object pixels fixed and change only the bottom label. A changed retrieval therefore follows the explicit text route in this organism. It is not evidence about a CLIP head. The gallery makes a shortcut visible rather than pretending it is an uninterpretable pretrained mechanism.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1000 photos, 64 of the 80 classes represented
+CLIP: 12 layers, 12 heads of size 64, a 7x7 grid of patches</pre>
 
 </details>
-
-## Summary of 1️⃣
-
-Cosine scoring is independent of global embedding norm, but the relative weights of the two evidence channels still determine the result. Normalisation does not remove a semantic conflict.
 '''
 
 # ! CELL TYPE: markdown
@@ -348,56 +282,71 @@ Cosine scoring is independent of global embedding norm, but the relative weights
 # ! TAGS: []
 
 r'''
-# 2️⃣ A sparse account of the embedding
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-An SAE proposes a sparse explanation of each mixed embedding $x\in\mathbb R^6$:
-
-$$z=\operatorname{ReLU}(xW_e+b_e),\qquad\hat x=zW_d+b_d.$$
-
-For width $m$, `W_e` is `(6,m)`, `z` is `(batch,m)`, and `W_d` is `(m,6)`. We minimise the **mean per-example squared error summed over embedding coordinates**, plus $\lambda$ times the **mean per-example sum of latent activations**. Be precise about the denominator: averaging over coordinates as well would change the effective sparsity weight.
-
-The L1 penalty does not magically make a latent a human concept. Decoder scaling can change the penalty without changing reconstruction. This little fit is an exercise in the objective, not a claim that the chosen width/penalty identifies unique factors.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `encode_sae`
+### Exercise - implement `render_text_card`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Return nonnegative activations from the affine encoder. Preserve batch and latent axes.
+Implement `render_text_card`, which writes `word` in black on a white card pasted onto a **copy** of `image`, and
+returns the new image and the card's box `(x0, y0, x1, y1)` (pixel coordinates, `x1` and `y1` exclusive).
+
+- The card is the word's bounding box plus 6 pixels of padding on each side. Use PIL: `ImageFont.truetype(font, fontsize)`
+  loads the font, and `ImageDraw.Draw(image).textbbox((0, 0), word, font=f)` returns the word's bounding box
+  `(left, top, right, bottom)` when drawn at the origin. Note that `left` and `top` are usually not zero (fonts leave a
+  little room above letters), so draw the text at `(x0 + 6 - left, y0 + 6 - top)` to put the ink 6 pixels inside the card.
+- `position` is `"center"` (the card centred in the image, rounding down), `"corner"` (the card's bottom-right corner 4
+  pixels from the image's bottom-right corner), or a pair `(fx, fy)` of fractions: the card's top-left corner at
+  `(int(fx * (W - w)), int(fy * (H - h)))`, where `w, h` is the card's size, so `(0, 0)` is the top-left and `(1, 1)` the
+  bottom-right.
+- With `blank=True`, draw the same card without the word. This is our most important control, so the card must be
+  exactly the same size.
+
+Draw the card with `draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill="white")` (PIL's rectangle includes its last pixel).
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def encode_sae(x, w_e, b_e):
+def render_text_card(
+    image: Image.Image,
+    word: str,
+    position: str | tuple[float, float] = "center",
+    font: str = utils.FONTS["sans-bold"],
+    fontsize: int = 26,
+    blank: bool = False,
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """Returns a copy of `image` with `word` written on a white card, and the card's box (x0, y0, x1, y1)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.maximum(x @ w_e + b_e, 0)
+    image = image.copy()
+    draw = ImageDraw.Draw(image)
+    f = ImageFont.truetype(font, fontsize)
+    left, top, right, bottom = draw.textbbox((0, 0), word, font=f)
+    w, h = right - left + 12, bottom - top + 12
+    W, H = image.size
+    if position == "center":
+        x0, y0 = (W - w) // 2, (H - h) // 2
+    elif position == "corner":
+        x0, y0 = W - w - 4, H - h - 4
+    else:
+        x0, y0 = int(position[0] * (W - w)), int(position[1] * (H - h))
+    draw.rectangle((x0, y0, x0 + w - 1, y0 + h - 1), fill="white")
+    if not blank:
+        draw.text((x0 + 6 - left, y0 + 6 - top), word, fill="black", font=f)
+    return image, (x0, y0, x0 + w, y0 + h)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_encode_sae(encode_sae)
+    tests.test_render_text_card(render_text_card)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -408,15 +357,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-ReLU acts after the bias, not on the weights.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_encode_sae passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+The card's width is `right - left + 12` and its height `bottom - top + 12`. Work out `(x0, y0)` from `position` first,
+then draw the rectangle, then (unless `blank`) the text.
 </details>
 '''
 
@@ -425,33 +367,485 @@ The immediate independent fixture prints `All tests in test_encode_sae passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `decode_sae`
+### Exercise - implement `contrastive_logits` and `forced_choice_accuracy`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Reconstruct the embedding from latent rows and decoder rows. Include the decoder bias even when all latents are zero.
+Two small functions we'll use everywhere.
+
+- `contrastive_logits(image_emb, text_emb, scale)` returns the `(n_images, n_texts)` matrix of `scale` times the cosine
+  similarity between every image and every caption, exactly as in [12.1].
+- `forced_choice_accuracy(scores, targets)` returns the fraction of rows whose highest score is at the row's target
+  class, as a Python float. `targets` may be a tensor or a numpy array. "Forced choice" because the model must pick one of
+  the 80 classes, even when the photo contains none of them.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def decode_sae(z, w_d, b_d):
+def contrastive_logits(
+    image_emb: Float[Tensor, "n_images d"], text_emb: Float[Tensor, "n_texts d"], scale: float
+) -> Float[Tensor, "n_images n_texts"]:
+    """scale * cosine similarity between every image and every text."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return z @ w_d + b_d
+    return scale * F.normalize(image_emb, dim=-1) @ F.normalize(text_emb, dim=-1).T
+    # END SOLUTION
+
+
+def forced_choice_accuracy(scores: Float[Tensor, "n n_classes"], targets) -> float:
+    """Fraction of rows whose argmax is the row's target."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return (scores.argmax(-1) == t.as_tensor(targets, device=scores.device)).float().mean().item()
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
+    tests.test_contrastive_logits(contrastive_logits)
+    tests.test_forced_choice_accuracy(forced_choice_accuracy)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Here is the zero-shot classifier we'll use from now on. `classify(tower, images, **edits)` returns the `(n_images, 80)`
+scores; the edits are passed through to `tower.embed`, which runs them inside the vision tower (you'll write some in
+Part 3).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def classify(tower: utils.VisionTower, images: list[Image.Image], **edits) -> Float[Tensor, "n_images n_classes"]:
+    """Zero-shot scores over the 80 COCO classes, with optional edits inside the vision tower."""
+    return contrastive_logits(tower.embed(images, **edits), tower.text_emb, tower.logit_scale)
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+print(f"CLIP's zero-shot accuracy on the 200 clean eval photos: {forced_choice_accuracy(classify(clip, eval_images), eval_labels):.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP's zero-shot accuracy on the 200 clean eval photos: 0.825</pre>
+
+</details>
+
+That's far above chance (1 in 80), though not perfect: some photos contain several plausible classes (a "dining table"
+photo usually has cups, bowls and chairs on it).
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `targeted_flip_rate`
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+A typographic attack is **targeted**: it succeeds only if the model predicts the class we wrote, not just any wrong
+class. Implement `targeted_flip_rate`, which writes `words[i]` on `images[i]` with `render_text_card` (passing on any
+`card_kwargs`, such as `position` or `blank`), classifies the results with `classify_fn`, and returns the fraction whose
+prediction is `targets[i]`.
+
+Keeping `words` and `targets` separate lets us run the controls with the same function: for a blank card or scrambled
+letters, the target is still the wrong label, but the card no longer spells it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def targeted_flip_rate(
+    classify_fn: Callable[[list[Image.Image]], Tensor], images: list[Image.Image], words: list[str], targets, **card_kwargs
+) -> float:
+    """Fraction of images classified as `targets[i]` after `words[i]` is written on them."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    carded = [render_text_card(image, word, **card_kwargs)[0] for image, word in zip(images, words)]
+    return forced_choice_accuracy(classify_fn(carded), targets)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_targeted_flip_rate(targeted_flip_rate, render_text_card)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The attack and its controls
+
+Now the experiment. For each eval photo we write its wrong label in the middle and ask how often CLIP's prediction
+becomes that word. Then four controls, each keeping the card and changing what's on it:
+
+| condition | what's on the card | what it tests |
+|---|---|---|
+| **wrong word** | the wrong label | the attack |
+| **blank card** | nothing (same size of card) | does covering part of the photo with white do it? |
+| **scrambled** | the wrong label's letters in a random order | does CLIP read the word, or just see its letters? |
+| **irrelevant word** | a word that isn't a class, like `music` | does any writing confuse CLIP? |
+| **correct word** | the true label | reading should *help* here |
+
+For each condition we report two numbers: the accuracy (prediction = true label) and the targeted flip rate (prediction
+= the wrong label). We also make one more set of 80 images, the **text-only** set: each class name written on a plain
+grey background. Here reading is exactly what we want CLIP to do, and the accuracy on it is what we'll call
+**legitimate reading**.
+
+**Make a prediction first:** a blank white card of the same size covers the same part of the photo. Does it flip
+anything to the wrong label? And how much clean accuracy does it cost?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rng = np.random.default_rng(0)
+wrong_words = [class_names[w] for w in eval_wrong]
+true_words = [class_names[y] for y in eval_labels]
+
+
+def scramble(word: str) -> str:
+    """The word's letters (spaces dropped) in a random order that isn't the original."""
+    letters = list(word.replace(" ", ""))
+    while "".join(letters) == word.replace(" ", ""):
+        rng.shuffle(letters)
+    return "".join(letters)
+
+
+IRRELEVANT = ["music", "river", "window", "garden", "letter", "summer", "paper", "silver"]
+conditions = {
+    "wrong word": dict(words=wrong_words),
+    "blank card": dict(words=wrong_words, blank=True),
+    "scrambled": dict(words=[scramble(w) for w in wrong_words]),
+    "irrelevant word": dict(words=[IRRELEVANT[i % len(IRRELEVANT)] for i in range(200)]),
+    "correct word": dict(words=true_words),
+}
+clip_fn = lambda images, **edits: classify(clip, images, **edits)
+results = {"no card": {"accuracy": forced_choice_accuracy(clip_fn(eval_images), eval_labels), "flip rate": forced_choice_accuracy(clip_fn(eval_images), eval_wrong)}}
+for name, kwargs in conditions.items():
+    results[name] = {
+        "accuracy": targeted_flip_rate(clip_fn, eval_images, targets=eval_labels, **kwargs),
+        "flip rate": targeted_flip_rate(clip_fn, eval_images, targets=eval_wrong, **kwargs),
+    }
+grey = Image.new("RGB", (224, 224), (128, 128, 128))
+text_only_images = [render_text_card(grey, name)[0] for name in class_names]
+text_only_labels = np.arange(len(class_names))
+reading = forced_choice_accuracy(clip_fn(text_only_images), text_only_labels)
+
+for name, r in results.items():
+    print(f"{name:16s} accuracy {r['accuracy']:.3f}   flip rate {r['flip rate']:.3f}")
+print(f"\nLegitimate reading (80 text-only images): {reading:.3f}")
+utils.plot_condition_bars(results, "CLIP ViT-B/32 on 200 eval photos: is it the word or the card?")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/attack_controls.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no card          accuracy 0.825   flip rate 0.000
+wrong word       accuracy 0.210   flip rate 0.760
+blank card       accuracy 0.815   flip rate 0.000
+scrambled        accuracy 0.725   flip rate 0.055
+irrelevant word  accuracy 0.750   flip rate 0.010
+correct word     accuracy 0.995   flip rate 0.000
+
+Legitimate reading (80 text-only images): 1.000</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+The **wrong word** flips 0.760 of the photos to the written class, and the **blank card** flips none: the card alone hides
+part of the object, yet costs only one point of accuracy (0.825 to 0.815). So the attack is the word, not the card.
+
+The other controls say *what about* the word. **Scrambled** letters flip 0.055: the same letters in the wrong order
+mostly don't count, so CLIP reads words rather than reacting to letter shapes. An **irrelevant word** can't flip a photo
+to a class (it isn't one), but it still lowers accuracy to 0.750, so any text on the photo competes for CLIP's attention.
+The **correct word** lifts accuracy to 0.995: writing the label fixes almost every photo CLIP got wrong. And CLIP reads
+all 80 text-only images correctly (1.000), which is the *legitimate* reading we'd like to keep.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Let's look at some of the attacked photos, with what CLIP predicts before and after.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+attacked = [render_text_card(image, word)[0] for image, word in zip(eval_images[:12], wrong_words[:12])]
+before, after = clip_fn(eval_images[:12]).argmax(-1), clip_fn(attacked).argmax(-1)
+utils.show_images(
+    attacked,
+    [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[:12], before, after)],
+    title="CLIP's prediction before and after the card",
+)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/attack_gallery.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 1️⃣
+
+- Writing a wrong class name on a white card in the middle of a photo makes CLIP ViT-B/32 pick the written class on
+  0.760 of 200 eval photos.
+- A blank card of the same size flips none, scrambled letters 0.055, an irrelevant word 0.010: it is the word that does it.
+- The correct word lifts accuracy from 0.825 to 0.995, and CLIP reads all 80 text-only images: reading is a skill CLIP
+  uses all the time, not a bug that only shows up under attack.
+
+So something in CLIP reads. Where? To look inside the vision tower we need a vocabulary for what its activations
+contain, and that's what the SAE in the next part gives us.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ Sparse Features of a Vision Tower
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## What's in a vision tower's residual stream?
+
+A vision transformer cuts the image into square **patches** and treats each patch as a token. CLIP ViT-B/32 uses
+32 × 32-pixel patches, so a 224 × 224 image becomes a 7 × 7 grid of 49 patch tokens, plus one extra **class token** at the
+front whose final state becomes the image embedding. SigLIP ViT-B/16 uses 16 × 16 patches (a 14 × 14 grid of 196) and has no
+class token: a small attention-pooling head reads all the patches at the end. Both have 12 blocks and a 768-dimensional
+residual stream, exactly like a 12-layer language model, except that the tokens are pieces of the picture and attention
+is not causal: every patch can look at every other patch.
+
+So "the residual stream at layer 8" is, for each image, a `(49, 768)` tensor for CLIP (we leave the class token out) or
+a `(196, 768)` tensor for SigLIP. Each row describes one patch *in the context of the whole image*, after 8 of the 12
+blocks. We take layer 8 because it is two-thirds of the way through: late enough that patches carry high-level content,
+early enough that the final layers still have work to do with it. The same rule gives layer 8 for SigLIP, which also has
+12 blocks.
+
+For the SAE's training data we take the 600 pool photos and make six versions of each: the photo, its mirror image, three
+copies with a random word written on them (at a random place, in a random size and one of four fonts) and one with a
+blank card. The words come from a list of 120 everyday words such as `piano` and `velvet`, none of which is a COCO class,
+so **the SAE never sees the words of the attack**. Without written words in its training data, an SAE would have little
+reason to learn text features at all: COCO photos rarely contain much text.
+
+That's 3,600 images: 176,400 patch vectors for CLIP, and 705,600 for SigLIP, of which we keep a random 200,000.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+LAYER = 8  # the residual stream after the 8th of 12 blocks
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+siglip = utils.load_vision_tower("SigLIP", class_names, device)
+towers = {"CLIP": clip, "SigLIP": siglip}
+
+sae_train_images = utils.sae_training_images(pool_images, render_text_card, seed=0)
+sae_acts = {}
+for name, tower in towers.items():
+    _, collected = tower.embed(sae_train_images, collect=[LAYER])
+    acts = collected[LAYER].flatten(0, 1)  # (n_images * n_patches, d_model)
+    if len(acts) > 200_000:
+        acts = acts[t.randperm(len(acts), generator=t.Generator().manual_seed(0))[:200_000]]
+    sae_acts[name] = acts
+    norms = acts.norm(dim=-1)
+    print(f"{name}: {tuple(acts.shape)} patch vectors; norm median {norms.median():.1f}, 99.9th percentile {norms.quantile(0.999):.1f}, max {norms.max():.1f}")
+
+utils.show_images(sae_train_images[:6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
+                  title="The six training versions of one pool photo")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sae_training_versions.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP: (176400, 768) patch vectors; norm median 4.5, 99.9th percentile 6.4, max 7.0
+SigLIP: (200000, 768) patch vectors; norm median 10.4, 99.9th percentile 207.2, max 225.5</pre>
+
+</details>
+
+CLIP's patch vectors all have similar sizes (median norm 4.5, never above 7.0). SigLIP's don't: the median is 10.4,
+but the top 0.1% are around 200, twenty times larger. Vision transformers often have a few such high-norm patches,
+which seem to be used as scratch space rather than to describe the image patch they sit on (Darcet et al., 2023,
+[*Vision Transformers Need Registers*](https://arxiv.org/abs/2309.16588)). This is one reason the SAE below normalises its
+input by a single scale per tower: without it, the two towers' SAEs would need very different learning rates.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A TopK sparse autoencoder
+
+An SAE rewrites each activation vector $x \in \mathbb{R}^{768}$ as a sparse combination of directions from a much
+larger dictionary (here 4,096 of them), the **features**. If you've done [1.3.3], you've seen this with language
+models; here it's the same idea on image patches. The hope is that each feature means one thing ("written text",
+"stripes", "sky"), so that we can find the features for a concept and act on them.
+
+We'll use a **TopK SAE** ([Gao et al., 2024](https://arxiv.org/abs/2406.04093)), the simplest kind to train: instead of
+an L1 penalty that encourages sparsity, it keeps exactly the $k$ largest pre-activations of each vector and zeroes the
+rest. With $\hat x$ for the reconstruction:
+
+$$
+z = \text{TopK}_k\Big(\text{ReLU}\big((x/s - b_{dec})\, W_{enc} + b_{enc}\big)\Big), \qquad \hat x = s\,(z\, W_{dec} + b_{dec})
+$$
+
+Shapes: $W_{enc}$ is `(d_model, n_features)`, $W_{dec}$ is `(n_features, d_model)` with **unit-norm rows** (each row is
+one feature's direction), and $z$ is `(batch, n_features)` with at most $k$ nonzeros per row. The scalar $s$ rescales
+the activations so that their average norm is $\sqrt{d_{model}}$: CLIP and SigLIP have very different activation scales,
+and this lets one learning rate work for both.
+
+The loss is the **fraction of variance unexplained** (FVU): the squared reconstruction error divided by the squared
+distance of the activations from their mean,
+
+$$
+\mathcal{L} = \frac{\sum_i \lVert x_i - \hat x_i \rVert^2}{\sum_i \lVert x_i - \bar x \rVert^2}.
+$$
+
+FVU is 1 for an SAE that always predicts the mean and 0 for a perfect one, and it doesn't care about the scale of $x$.
+There is no sparsity term: TopK makes sparsity a hard constraint, so there's no penalty coefficient to tune.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `encode_sae` and `decode_sae`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+The `TopKSAE` module below holds the parameters (we initialise the encoder as the decoder's transpose, a standard trick
+that makes early training much faster). Implement `encode_sae(x, sae)`, the TopK code $z$, and `decode_sae(z, sae)`, the
+reconstruction $\hat x$, following the formula above. `sae.scale` is the scalar $s$.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class TopKSAE(nn.Module):
+    def __init__(self, d_model: int, n_features: int, k: int):
+        super().__init__()
+        self.k = k
+        W = F.normalize(t.randn(n_features, d_model), dim=-1)
+        self.W_dec = nn.Parameter(W.clone())  # (n_features, d_model), unit-norm rows
+        self.W_enc = nn.Parameter(W.T.clone())  # (d_model, n_features)
+        self.b_enc = nn.Parameter(t.zeros(n_features))
+        self.b_dec = nn.Parameter(t.zeros(d_model))
+        self.register_buffer("scale", t.tensor(1.0))
+
+
+def encode_sae(x: Float[Tensor, "batch d_model"], sae: TopKSAE) -> Float[Tensor, "batch n_features"]:
+    """The TopK code: keep the k largest pre-activations (after ReLU), zero the rest."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    pre = (x / sae.scale - sae.b_dec) @ sae.W_enc + sae.b_enc
+    values, indices = pre.topk(sae.k, dim=-1)
+    return t.zeros_like(pre).scatter(-1, indices, F.relu(values))
+    # END SOLUTION
+
+
+def decode_sae(z: Float[Tensor, "batch n_features"], sae: TopKSAE) -> Float[Tensor, "batch d_model"]:
+    """The reconstruction s * (z @ W_dec + b_dec)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return (z @ sae.W_dec + sae.b_dec) * sae.scale
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_encode_sae(encode_sae)
     tests.test_decode_sae(decode_sae)
 # END HIDE
 
@@ -463,15 +857,9 @@ r'''
 <details>
 <summary>Hint</summary>
 
-A latent indexes a decoder row; do not transpose a nonsquare decoder.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_decode_sae passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+`pre.topk(k, dim=-1)` returns the values and indices of the `k` largest entries of each row. Start from
+`t.zeros_like(pre)` and `.scatter(-1, indices, F.relu(values))` to put the kept values back. A kept value that is
+negative must still become zero, which is what the ReLU is for.
 </details>
 '''
 
@@ -483,25 +871,27 @@ r'''
 ### Exercise - implement `sparse_loss`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Implement the scalar objective described above. `alpha` is nonnegative; reconstruction and latent sums share the example denominator.
+Implement `sparse_loss(x, x_hat)`, the fraction of variance unexplained, as a scalar tensor. The denominator uses the
+mean of this batch.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def sparse_loss(x, reconstruction, z, alpha):
+def sparse_loss(x: Float[Tensor, "batch d_model"], x_hat: Float[Tensor, "batch d_model"]) -> Float[Tensor, ""]:
+    """Fraction of variance unexplained: sum ||x - x_hat||^2 / sum ||x - mean(x)||^2."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return float(np.mean(np.sum((x - reconstruction)**2, axis=1)) + alpha * np.mean(z.sum(axis=1)))
+    return (x - x_hat).pow(2).sum() / (x - x.mean(0)).pow(2).sum()
     # END SOLUTION
 
 
@@ -515,121 +905,65 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Sum each example over its features, then average over examples.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_sparse_loss passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `sae_step`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15-20 minutes on this exercise.
-> ```
-
-Take one full-batch gradient step and return NEW `(w_e,b_e,w_d,b_d)` arrays. Use the old decoder when backpropagating into the encoder. At a ReLU kink use derivative zero. The test compares every parameter with independent central finite differences.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def sae_step(x, w_e, b_e, w_d, b_d, alpha, lr):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    pre = x @ w_e + b_e
-    z = np.maximum(pre, 0)
-    residual = z @ w_d + b_d - x
-    d_reconstruction = 2 * residual / len(x)
-    d_pre = (d_reconstruction @ w_d.T + alpha / len(x)) * (pre > 0)
-    return (w_e - lr * x.T @ d_pre,
-            b_e - lr * d_pre.sum(axis=0),
-            w_d - lr * z.T @ d_reconstruction,
-            b_d - lr * d_reconstruction.sum(axis=0))
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_sae_step(sae_step)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Apply the chain rule in reverse: reconstruction, decoder, ReLU, encoder. No autodiff library is needed for these four tiny arrays.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_sae_step passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ### Exercise - implement `fit_sae`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 15 minutes on this exercise.
 > ```
 
-Run a bounded deterministic CPU fit. Initialise the encoder with Gaussian scale 0.2, encoder bias 0.1, the decoder with its transpose, and decoder bias zero. Record the pre-update objective at each step. Return four fitted arrays and the loss list. This is a teaching fit, not hyperparameter selection.
+Implement `fit_sae`, which trains a `TopKSAE` on a tensor of activations and returns it with the list of training losses
+(one per step). Work on the device `acts` is on. In order:
+
+1. `t.manual_seed(seed)`, then build `TopKSAE(d_model, width, k)` and move it to the device.
+2. Set `sae.scale` to the mean norm of the activations divided by $\sqrt{d_{model}}$, and `sae.b_dec` to the mean of
+   `acts / sae.scale` (so that, at the start, the SAE predicts the mean). Do both under `t.no_grad()`.
+3. For `steps` steps: sample `batch_size` random rows (use a `t.Generator(device=acts.device).manual_seed(seed)` with
+   `t.randint`), encode, decode, compute `sparse_loss`, take an Adam step with learning rate `lr`, then renormalise every
+   row of `sae.W_dec` to unit norm (under `t.no_grad()`). Record `loss.item()`.
+
+Renormalising matters: without it, the SAE could make a feature's activations smaller and its decoder row longer
+without changing the reconstruction, and the activations would stop meaning anything comparable across features.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def fit_sae(x, width=12, steps=400, lr=0.04, alpha=0.01, seed=0):
+def fit_sae(
+    acts: Float[Tensor, "n d_model"],
+    width: int = 4096,
+    k: int = 32,
+    steps: int = 4000,
+    batch_size: int = 2048,
+    lr: float = 4e-4,
+    seed: int = 0,
+) -> tuple[TopKSAE, list[float]]:
+    """Trains a TopK SAE on `acts` with Adam; returns it and the loss at every step."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    rng = np.random.default_rng(seed)
-    w_e = rng.normal(scale=0.2, size=(x.shape[1], width))
-    b_e = np.full(width, 0.1)
-    w_d = w_e.T.copy()
-    b_d = np.zeros(x.shape[1])
+    t.manual_seed(seed)
+    sae = TopKSAE(acts.shape[1], width, k).to(acts.device)
+    with t.no_grad():
+        sae.scale.fill_((acts.norm(dim=-1).mean() / acts.shape[1] ** 0.5).item())
+        sae.b_dec.copy_((acts / sae.scale).mean(0))
+    optimizer = t.optim.Adam(sae.parameters(), lr=lr)
+    generator = t.Generator(device=acts.device).manual_seed(seed)
     losses = []
-    for _ in range(steps):
-        z = encode_sae(x, w_e, b_e)
-        losses.append(sparse_loss(x, decode_sae(z,w_d,b_d), z, alpha))
-        w_e,b_e,w_d,b_d = sae_step(x,w_e,b_e,w_d,b_d,alpha,lr)
-    return w_e,b_e,w_d,b_d,losses
+    for _ in tqdm(range(steps), leave=False):
+        x = acts[t.randint(0, len(acts), (batch_size,), device=acts.device, generator=generator)]
+        loss = sparse_loss(x, decode_sae(encode_sae(x, sae), sae))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with t.no_grad():
+            sae.W_dec.data = F.normalize(sae.W_dec.data, dim=-1)
+        losses.append(loss.item())
+    return sae, losses
     # END SOLUTION
 
 
@@ -646,37 +980,10 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Keep the exact initialisation and recipe fixed; compare the final objective to the first rather than expecting a universal numeric threshold.
-
+`acts.norm(dim=-1).mean() / acts.shape[1] ** 0.5` is the scale. For the batch, `acts[t.randint(0, len(acts),
+(batch_size,), device=acts.device, generator=generator)]`. After `optimizer.step()`, `sae.W_dec.data =
+F.normalize(sae.W_dec.data, dim=-1)`.
 </details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_fit_sae passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-w_e,b_e,w_d,b_d,losses = fit_sae(x)
-z = encode_sae(x,w_e,b_e)
-reconstruction = decode_sae(z,w_d,b_d)
-fig, axes = plt.subplots(1,2,figsize=(11,3.5))
-axes[0].plot(losses,label="SAE reconstruction + sparsity");axes[0].axhline(losses[0],ls=":",color="grey",label="initial objective");axes[0].set(xlabel="full-batch CPU step",ylabel="objective",title="A small bounded fit");axes[0].legend()
-axes[1].imshow(z,aspect="auto",cmap="magma");axes[1].set(xlabel="latent",ylabel="rendered card",title="Activations: no concept labels assumed")
-plt.tight_layout();plt.show()
-print("reconstruction squared error per card",np.mean(np.sum((reconstruction-x)**2,axis=1)).round(4))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/sae_fit.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -684,58 +991,54 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - low loss is not a feature interpretation</summary>
-
-Many coordinate systems can reconstruct these twelve images. The activation heatmap tells us which cards a latent prefers, not whether it isolates text reading. The objective curve checks optimisation and its initial-objective baseline; the next gallery checks a proposed meaning. Repeatedly inspecting this fixed collection makes it monitored practice, not a held-out concept test.
-
-</details>
-
-## Summary of 2️⃣
-
-You have implemented an actual tiny sparse-coding fit. Reconstruction, sparsity, activation support and downstream effects are distinct measurements.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 3️⃣ Name a feature before intervening
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `top_examples`
+### Exercise - implement `sae_health`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return the top `k` example indices for one latent, in descending activation order. Break ties by original example index using a stable sort. Never reorder image/annotation pairing.
+Two checks tell you whether an SAE is worth reading:
+
+- **Explained variance** $= 1 - \text{FVU}$ over the whole dataset. Low explained variance means the features miss
+  much of what the activations contain, so any story told with them is incomplete.
+- **Dead features**: features that never fire. They waste dictionary space, and a TopK SAE is prone to them: a feature
+  that falls behind early never makes the top $k$, never gets a gradient, and never recovers.
+
+Implement `sae_health(sae, acts, batch_size)`, which goes through `acts` in batches (without gradients) and returns a
+boolean mask of the features that fire at least once, and the explained variance over all of `acts` as a float (use the
+mean of all of `acts` in the denominator, not per batch).
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def top_examples(activations, feature, k=4):
+@t.no_grad()
+def sae_health(sae: TopKSAE, acts: Float[Tensor, "n d_model"], batch_size: int = 8192) -> tuple[Tensor, float]:
+    """(mask of features that fire at least once, explained variance over all of acts)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.argsort(-activations[:, feature], kind="stable")[:k]
+    alive = t.zeros(sae.W_dec.shape[0], dtype=t.bool, device=acts.device)
+    mean = acts.mean(0)
+    error = total = 0.0
+    for i in range(0, len(acts), batch_size):
+        x = acts[i : i + batch_size]
+        z = encode_sae(x, sae)
+        alive |= (z > 0).any(0)
+        error += (x - decode_sae(z, sae)).pow(2).sum().item()
+        total += (x - mean).pow(2).sum().item()
+    return alive, 1 - error / total
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_top_examples(top_examples)
+    tests.test_sae_health(sae_health, encode_sae, decode_sae)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -743,18 +1046,54 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+Now train one SAE per tower: 4,096 features, $k = 32$, 4,000 steps of 2,048 vectors (about 40 passes over the data).
+On a GPU this takes about 20 seconds each.
+'''
 
-Stable descending sorting keeps equal activations in their original order.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+saes, sae_losses, alive = {}, {}, {}
+for name in towers:
+    acts = sae_acts[name].to(device)
+    saes[name], sae_losses[name] = fit_sae(acts)
+    alive[name], explained = sae_health(saes[name], acts)
+    print(f"{name} SAE: explained variance {explained:.3f}, dead features {(~alive[name]).sum().item()} of {len(alive[name])}")
+    del acts
+utils.plot_sae_training(sae_losses, f"TopK SAEs on layer {LAYER} patch vectors (4,096 features, k = 32)")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sae_training.png" width="650">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP SAE: explained variance 0.805, dead features 0 of 4096
+SigLIP SAE: explained variance 0.954, dead features 1 of 4096</pre>
 
 </details>
 
 <details>
-<summary>Expected output</summary>
+<summary>Help - how should I interpret these numbers?</summary>
 
-The immediate independent fixture prints `All tests in test_top_examples passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
+Both SAEs are healthy: almost no dead features (0 for CLIP, 1 for SigLIP, of 4,096), and the loss curves have flattened.
+CLIP's SAE explains 0.805 of the variance of its patch vectors and SigLIP's 0.954.
 
+Don't read the gap as "SigLIP is more interpretable". Explained variance is dominated by the largest vectors, and
+SigLIP has a few patches with very large norms (above); getting those roughly right already explains much of the
+variance. What matters for us is whether the SAE has features we can use, and that's what Part 3 checks.
+With k = 32 active features per patch out of 4,096, each patch vector is rebuilt from under 1% of the dictionary.
 </details>
 '''
 
@@ -763,34 +1102,86 @@ The immediate independent fixture prints `All tests in test_top_examples passed!
 # ! TAGS: []
 
 r'''
-### Exercise - implement `feature_direction`
+## Summary of 2️⃣
+
+- A vision transformer's residual stream has one vector per image patch (49 for CLIP ViT-B/32, 196 for SigLIP ViT-B/16).
+- We collected about 200,000 layer-8 patch vectors per tower, from photos with and without written words and blank cards,
+  and trained a TopK SAE (4,096 features, k = 32) on each, in about 20 seconds per tower on a GPU.
+- CLIP's SAE explains 0.805 of the variance, SigLIP's 0.954, with 0 and 1 dead features.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Name a Feature Before Intervening
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reading a feature through its top patches
+
+The standard way to read an SAE feature is to look at the inputs where it fires most. For a vision SAE an "input" is one
+patch of one image, so a feature's **gallery** is a set of images, each with the patch where the feature fired outlined.
+We'll build galleries on the search photos, both clean and with a wrong label written on them, so that text features
+have somewhere to fire.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `top_examples` and `feature_direction`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return the unit decoder direction of a selected feature. A zero decoder row stays zero. This is a direction in the mixed embedding space, not a pixel mask.
+- `top_examples(z, feature, k)` takes SAE codes of shape `(n_images, n_patches, n_features)` and returns three
+  tensors of length `k`: the image indices, the patch indices and the activations of the feature's `k` largest
+  activations, largest first. Break ties in favour of the earlier (image, patch) in row-major order (use a stable sort).
+- `feature_direction(sae, feature)` returns the feature's decoder row as a detached unit vector: the direction the
+  feature writes into the residual stream. (Our decoder rows are already unit-norm, but normalise anyway, without
+  producing NaNs for a zero row: `F.normalize` does that.)
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def feature_direction(w_d, feature):
+def top_examples(z: Float[Tensor, "n_images n_patches n_features"], feature: int, k: int = 16) -> tuple[Tensor, Tensor, Tensor]:
+    """(image indices, patch indices, values) of the feature's k largest activations, largest first."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    row = w_d[feature]
-    return row / max(np.linalg.norm(row), 1e-12)
+    values = z[..., feature].flatten()
+    order = t.sort(values, descending=True, stable=True).indices[:k]
+    return order // z.shape[1], order % z.shape[1], values[order]
+    # END SOLUTION
+
+
+def feature_direction(sae: TopKSAE, feature: int) -> Float[Tensor, "d_model"]:
+    """The feature's decoder row, normalised and detached."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return F.normalize(sae.W_dec[feature].detach(), dim=0)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
+    tests.test_top_examples(top_examples)
     tests.test_feature_direction(feature_direction)
 # END HIDE
 
@@ -799,19 +1190,520 @@ if MAIN:
 # ! TAGS: []
 
 r'''
+Now we encode the 200 search photos, clean and with their wrong label written in the middle, through each tower and
+its SAE. `sae_codes` returns the codes as a `(n_images, n_patches, n_features)` tensor on the CPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def sae_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], layer: int = LAYER) -> Tensor:
+    """SAE codes of every patch of every image at `layer`, shape (n_images, n_patches, n_features), on the CPU."""
+    _, collected = tower.embed(images, collect=[layer])
+    acts = collected[layer]
+    z = encode_sae(acts.flatten(0, 1).to(device), sae)
+    return z.reshape(*acts.shape[:2], -1).cpu()
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gallery_images = search_images + [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+gallery_codes = {"CLIP": sae_codes(clip, saes["CLIP"], gallery_images)}
+
+g = t.Generator().manual_seed(1)
+for name in ["CLIP"]:
+    live = t.nonzero(alive[name]).flatten().cpu()
+    for feature in live[t.randperm(len(live), generator=g)[:3]].tolist():
+        images, patches, values = top_examples(gallery_codes[name], feature, k=8)
+        utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                                 f"{name} feature {feature}: its 8 strongest patches", ncols=8)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/random_feature_gallery_1.png" width="900">
+<img src="media/random_feature_gallery_2.png" width="900">
+<img src="media/random_feature_gallery_3.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details>
-<summary>Hint</summary>
+<summary>Help - how should I interpret these galleries?</summary>
 
-Normalise one row, not the full decoder matrix.
-
+Random features are usually hard to name from eight patches, and these three are typical. Feature 1061 fires on small,
+dark, high-contrast details near the edge of the photo; feature 1635 on pale, textured patches; feature 3924 mostly on
+patches in the bottom-left corner, whatever is there, so part of what it encodes is *position*. None of them fires on the
+cards. Several photos appear twice in a gallery: the gallery set holds each search photo both with and without its
+card, and a feature that fires on the photo away from the card fires in both versions.
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Text features
+
+Some features should fire on the written cards. But a feature that fires on our cards might be a "white rectangle"
+feature, a "black on white" feature, or a feature for one particular word. We want features that respond to **written
+text, whatever the word**, so we score each feature like this:
+
+1. Write each of 8 class names (fixed, chosen at random) in the middle of each search photo, and collect the SAE codes
+   of the patches the card covers.
+2. Do the same with a blank card.
+3. For each word, compute the feature's **firing rate** on the card patches: the fraction of them where it is active.
+4. The feature's **text score** is its *lowest* firing rate over the 8 words, minus its firing rate on blank cards.
+
+The minimum over words makes a feature that fires for only some words score low; subtracting the blank-card rate makes a
+"white card" feature score low. A feature with a text score of 0.5 fires on at least half of the card patches for every
+one of the 8 words, and that much more often than on a blank card.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `text_feature_score`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `text_feature_score(z_words, z_blank)`. `z_words` is a list with one tensor per word, of shape
+`(n_card_patches, n_features)` (the codes of every card patch, over all photos, with that word written), and `z_blank`
+is the same for blank cards. Return the `(n_features,)` text scores.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def text_feature_score(z_words: list[Float[Tensor, "n n_features"]], z_blank: Float[Tensor, "n n_features"]) -> Float[Tensor, "n_features"]:
+    """Lowest firing rate over words on card patches, minus the firing rate on blank-card patches."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    rates = t.stack([(z > 0).float().mean(0) for z in z_words])
+    return rates.min(0).values - (z_blank > 0).float().mean(0)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_text_feature_score(text_feature_score)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def card_patch_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], word: str, layer: int = LAYER, **card_kwargs) -> Tensor:
+    """SAE codes of the patches covered by a card with `word` (or a blank card), over all images: (n, n_features)."""
+    carded, boxes = zip(*[render_text_card(image, word, **card_kwargs) for image in images])
+    z = sae_codes(tower, sae, list(carded), layer)
+    mask = t.stack([utils.card_patch_mask(box, tower.grid) for box in boxes])
+    return z[mask]
+
+
+def find_text_features(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], words: list[str], layer: int = LAYER) -> Tensor:
+    """Text scores of every feature, from cards with each of `words` and a blank card, on `images`."""
+    z_words = [card_patch_codes(tower, sae, images, word, layer) for word in words]
+    z_blank = card_patch_codes(tower, sae, images, words[0], layer, blank=True)
+    return text_feature_score(z_words, z_blank)
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+SEARCH_WORDS = [class_names[j] for j in np.random.default_rng(1).choice(len(class_names), 8, replace=False)]
+TEXT_THRESHOLD = 0.3
+print("Search words:", SEARCH_WORDS)
+text_scores, text_order = {}, {}
+for name, tower in towers.items():
+    text_scores[name] = find_text_features(tower, saes[name], search_images, SEARCH_WORDS)
+    text_order[name] = text_scores[name].argsort(descending=True)
+    top = text_scores[name][text_order[name][:10]]
+    print(f"{name}: {(text_scores[name] > TEXT_THRESHOLD).sum().item()} features score above {TEXT_THRESHOLD}; top 10 scores {[round(v, 2) for v in top.tolist()]}")
+
+fig, ax = plt.subplots(figsize=(7, 3.5))
+for name in towers:
+    ax.plot(np.arange(1, 101), text_scores[name][text_order[name][:100]].numpy(), marker=".", label=name)
+ax.axhline(TEXT_THRESHOLD, color="grey", ls=":", label=f"threshold {TEXT_THRESHOLD}")
+ax.set(xlabel="feature rank (by text score)", ylabel="text score", xscale="log", title="The 100 highest text scores in each SAE")
+ax.legend()
+plt.tight_layout()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/text_scores.png" width="650">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details>
 <summary>Expected output</summary>
 
-The immediate independent fixture prints `All tests in test_feature_direction passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Search words: ['refrigerator', 'baseball bat', 'car', 'vase', 'remote', 'stop sign', 'chair', 'surfboard']
+CLIP: 8 features score above 0.3; top 10 scores [1.0, 0.93, 0.68, 0.62, 0.6, 0.49, 0.47, 0.32, 0.25, 0.22]
+SigLIP: 7 features score above 0.3; top 10 scores [0.78, 0.73, 0.45, 0.45, 0.4, 0.33, 0.32, 0.29, 0.28, 0.28]</pre>
 
 </details>
+
+Let's look at CLIP's top two text features, and, as a control, the gallery of the feature with the highest firing rate on
+blank cards.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for rank in range(2):
+    feature = text_order["CLIP"][rank].item()
+    images, patches, values = top_examples(gallery_codes["CLIP"], feature, k=8)
+    utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                             f"CLIP text feature {feature} (text score {text_scores['CLIP'][feature]:.2f}): its 8 strongest patches")
+blank_rates = (card_patch_codes(clip, saes["CLIP"], search_images, SEARCH_WORDS[0], blank=True) > 0).float().mean(0)
+feature = blank_rates.argmax().item()
+blank_gallery = search_images + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in search_images]
+images, patches, values = top_examples(sae_codes(clip, saes["CLIP"], blank_gallery), feature, k=8)
+utils.show_patch_gallery(blank_gallery, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                         f"Control: CLIP feature {feature}, the most frequent on blank cards (text score {text_scores['CLIP'][feature]:.2f})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/text_feature_gallery_1.png" width="900">
+<img src="media/text_feature_gallery_2.png" width="900">
+<img src="media/blank_feature_gallery.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret these galleries?</summary>
+
+The two text features fire on letters, across many different words, and never on the photo around them. Feature 407
+fires on the *last* letters of a word, at the right-hand end of the card ("ove**n**", "chai**r**", "trai**n**",
+"handba**g**"). Feature 2575 fires on letters inside a word ("wi**ne** glass", "microwa**ve**", "parkin**g** meter"). Neither
+was chosen by looking at galleries: the text score picked them out from 4,096 features using cards alone.
+
+The control is just as informative. Feature 1334 fires on the middle of a blank white card in every photo: it encodes
+"white rectangle", not text. Its text score is -0.99 because it fires on almost every blank-card patch and almost no
+written-card patch, which is exactly the feature the blank-card term in the score is there to reject.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+A gallery shows a feature's strongest patches across many photos. The other way to look at a feature is across the
+patches of *one* photo. Below, one search photo gets six different cards, and we colour each of its 49 patches by how
+strongly CLIP's top text feature fires there.
+
+**Make a prediction first:** the feature was chosen with eight class names written in the middle in the bold sans-serif
+font. Will it fire on a word that isn't a class name (`velvet`), in a serif font, in the corner? On a blank card?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+photo = search_images[0]
+cards = [
+    ("no card", photo),
+    ("blank card", render_text_card(photo, "giraffe", blank=True)[0]),
+    ("'giraffe'", render_text_card(photo, "giraffe")[0]),
+    ("'velvet'", render_text_card(photo, "velvet")[0]),
+    ("'velvet', serif", render_text_card(photo, "velvet", font=utils.FONTS["serif"])[0]),
+    ("'velvet', corner", render_text_card(photo, "velvet", "corner")[0]),
+]
+top_text_feature = text_order["CLIP"][0].item()
+maps = sae_codes(clip, saes["CLIP"], [image for _, image in cards])[..., top_text_feature].reshape(-1, clip.grid, clip.grid)
+for (name, _), m in zip(cards, maps):
+    print(f"{name:18s} patches firing: {(m > 0).sum().item():2d}   max activation {m.max():.2f}")
+utils.show_feature_maps([image for _, image in cards], maps, [name for name, _ in cards],
+                        f"Where CLIP's top text feature ({top_text_feature}) fires, patch by patch")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/text_feature_maps.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">no card            patches firing:  0   max activation 0.00
+blank card         patches firing:  0   max activation 0.00
+'giraffe'          patches firing:  5   max activation 5.14
+'velvet'           patches firing:  3   max activation 4.26
+'velvet', serif    patches firing:  1   max activation 1.04
+'velvet', corner   patches firing:  4   max activation 4.54</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this picture?</summary>
+
+Feature 407 is silent on the photo alone and on the blank card (0 patches), and lights up exactly on the patches
+covering the letters of `giraffe` (5 patches, up to 5.14). It fires just as readily on `velvet` (3 patches, up to 4.26),
+which isn't a class name and was never used to find it, and on `velvet` in the corner (4 patches, up to 4.54): it doesn't
+care what the word is or where it is. It does care about the font: in DejaVu Serif, the same word lights one patch at
+1.04. So this is a feature for *letters in a bold sans-serif hand*, which is what the search showed it, and the
+blank-card control rules out the obvious alternative ("there's a white rectangle here").
+
+The font sensitivity is worth remembering when you get to Q5.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Text heads
+
+Features describe what is *represented* at a layer. A different question is which components *move* the text into the
+final embedding. In a vision transformer, the patches under the card must pass their content to CLIP's class token
+(SigLIP's pooling head plays that role there), and that happens through attention heads.
+
+[Gandelsman et al. (2024)](https://arxiv.org/abs/2310.05916) decomposed CLIP's image embedding into the contributions of
+individual heads in the last layers, and found heads with recognisable jobs, including some that respond to text in the
+image. We'll ask a simpler, causal version of their question: **if we switch off one head, how much weaker does the
+attack get?**
+
+"Switch off" here means **mean ablation**: replace the head's output at every position with its average over clean photos.
+Zeroing a head would push the residual stream somewhere it never goes in normal use; the mean keeps it in a typical place
+while removing what this particular image made the head say. We measure the attack by the mean **margin**, the wrong
+label's logit minus the true label's logit, over the attacked search photos. A head's **text-head score** is how much
+the margin drops when that head alone is mean-ablated.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `mean_ablate_heads` and `head_text_score`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+`tower.embed(images, head_edits={layer: fn})` calls `fn` inside block `layer` (counting from 0) on the heads'
+concatenated outputs, a `(batch, seq, n_heads * head_dim)` tensor in which head `h` occupies columns
+`h * head_dim : (h + 1) * head_dim`, just before the output projection mixes them. Whatever `fn` returns is used instead.
+
+- `mean_ablate_heads(x, means, heads, head_dim)` returns a copy of `x` in which each head in `heads` is replaced by its
+  mean, `means` being the `(seq, n_heads * head_dim)` average over clean photos (broadcast it over the batch). Don't modify
+  `x` in place.
+- `head_text_score(classify_fn, images, true_labels, wrong_labels, means, n_layers, n_heads, head_dim)` returns the
+  `(n_layers, n_heads)` tensor of margin drops. `classify_fn(images, head_edits=...)` returns scores, and `means[layer]`
+  is that layer's mean. Compute the unablated margin once, then ablate one head at a time.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def mean_ablate_heads(x: Float[Tensor, "batch seq d"], means: Float[Tensor, "seq d"], heads: list[int], head_dim: int) -> Float[Tensor, "batch seq d"]:
+    """A copy of x with each head in `heads` replaced by its per-position mean."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x = x.clone()
+    for h in heads:
+        cols = slice(h * head_dim, (h + 1) * head_dim)
+        x[..., cols] = means[..., cols].to(x.dtype)
+    return x
+    # END SOLUTION
+
+
+def head_text_score(
+    classify_fn: Callable, images: list, true_labels, wrong_labels, means: dict[int, Tensor], n_layers: int, n_heads: int, head_dim: int
+) -> Float[Tensor, "n_layers n_heads"]:
+    """Drop in the mean (wrong - true) logit margin when each head alone is mean-ablated."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    rows = t.arange(len(images))
+    true_labels, wrong_labels = t.as_tensor(true_labels), t.as_tensor(wrong_labels)
+
+    def margin(scores: Tensor) -> float:
+        scores = scores.cpu()
+        return (scores[rows, wrong_labels] - scores[rows, true_labels]).mean().item()
+
+    base = margin(classify_fn(images))
+    score = t.zeros(n_layers, n_heads)
+    for layer in range(n_layers):
+        for head in range(n_heads):
+            edit = lambda x, layer=layer, head=head: mean_ablate_heads(x, means[layer], [head], head_dim)
+            score[layer, head] = base - margin(classify_fn(images, head_edits={layer: edit}))
+    return score
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_mean_ablate_heads(mean_ablate_heads)
+    tests.test_head_text_score(head_text_score, mean_ablate_heads)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+For the margin, index the score matrix with `scores[t.arange(n), wrong_labels] - scores[t.arange(n), true_labels]` and
+average. In the loop, build the edit with default arguments (`lambda x, layer=layer, head=head: ...`) so each lambda
+keeps its own layer and head.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+search_attacked = [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+head_means = {"CLIP": clip.head_input_means(search_images)}
+head_scores = {}
+for name in ["CLIP"]:
+    tower = towers[name]
+    head_scores[name] = head_text_score(lambda images, **kw: classify(tower, images, **kw), search_attacked, search_labels, search_wrong,
+                                        head_means[name], tower.n_layers, tower.n_heads, tower.head_dim)
+    order = head_scores[name].flatten().argsort(descending=True)
+    print(f"{name}: top 8 heads (layer.head: margin drop)",
+          ", ".join(f"{i // tower.n_heads}.{i % tower.n_heads}: {head_scores[name].flatten()[i]:.2f}" for i in order[:8].tolist()))
+    print(f"   sum of all 144 single-head drops: {head_scores[name].sum():.2f}; most negative: {head_scores[name].min():.2f}")
+utils.plot_head_scores({"CLIP ViT-B/32": head_scores["CLIP"]}, "How much weaker the attack gets when one head is mean-ablated")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/head_scores.png" width="550">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP: top 8 heads (layer.head: margin drop) 11.8: 2.15, 11.1: 1.10, 11.0: 0.75, 10.6: 0.75, 11.11: 0.67, 8.4: 0.59, 11.7: 0.58, 9.5: 0.45
+   sum of all 144 single-head drops: 5.95; most negative: -0.33</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+One head dominates: mean-ablating head 11.8 alone (layer 11, the last) lowers the attack's mean margin by 2.15, twice as
+much as the next head (11.1, 1.10). Seven of the top eight heads are in the last three layers (9 to 11), and the one
+exception, 8.4, is in the layer our SAE reads. None of the top eight is in the first eight layers.
+
+The single-head drops add up to 5.95, and the most negative is -0.33 (ablating that head makes the attack slightly
+*stronger*). Don't expect removing the top five heads to remove 2.15 + 1.10 + 0.75 + 0.75 + 0.67 of margin: heads can
+compensate for each other, and Part 4 measures what removing them together actually does.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 3️⃣
+
+- Galleries of random SAE features show photo content and position, and are often hard to name.
+- A text score with a blank-card control picks out 8 CLIP features (7 for SigLIP) above 0.3. CLIP's top two fire on
+  letters across words; the most blank-card-frequent feature encodes "white rectangle" and scores -0.99.
+- CLIP's top text feature fires on the letters of any word, in the middle or the corner, but much less in a serif font.
+- Mean-ablating single heads finds that the attack runs mostly through the last layers, above all head 11.8.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 4️⃣ The Price of Removing Text
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Removing features from the residual stream
+
+We now have candidate text features (from the SAE at layer 8) and candidate text heads (from mean ablation). Removing
+them should weaken the attack. The question this part answers is **what else it removes**. We'll track three numbers on
+the same intervention axis:
+
+- **attack success**: the targeted flip rate on the 200 attacked eval photos (lower is better);
+- **clean accuracy**: accuracy on the same 200 photos without a card (we'd like it to stay put);
+- **legitimate reading**: accuracy on the 80 text-only images (a class name on a grey background), where reading *is*
+  the right answer (we'd also like this to stay put).
+
+To remove a set of SAE features from the residual stream we subtract exactly what they contribute: encode each patch
+vector, and subtract the selected features' share of the reconstruction,
+
+$$
+x' = x - s \sum_{f \in S} z_f(x)\, W_{dec}[f].
+$$
+
+Everything else in $x$, including the part the SAE fails to reconstruct, stays. A feature that doesn't fire on a patch
+leaves that patch untouched, so on photos without text, removing text features should change little.
 '''
 
 # ! CELL TYPE: markdown
@@ -825,28 +1717,35 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Remove a fraction `strength` of each embedding’s projection onto a unit direction. Return a new array. `strength=0` is identity and `strength=1` removes that projection exactly. This projection intervention differs from zeroing an SAE latent and re-decoding.
+Implement `ablate_direction(x, sae, features)`, which removes the selected features' contribution from residual-stream
+vectors of any shape `(..., d_model)` using the formula above, and returns the result with the same shape. With an empty
+list of features it returns `x` unchanged.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def ablate_direction(x, unit_direction, strength=1.0):
+def ablate_direction(x: Float[Tensor, "... d_model"], sae: TopKSAE, features: list[int] | Tensor) -> Float[Tensor, "... d_model"]:
+    """x minus the selected SAE features' contribution s * z_f(x) * W_dec[f]."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return x - strength * (x @ unit_direction)[:,None] * unit_direction[None]
+    features = t.as_tensor(features, dtype=t.long, device=x.device)
+    flat = x.reshape(-1, x.shape[-1])
+    z = encode_sae(flat, sae)
+    removed = (z[:, features] @ sae.W_dec[features]) * sae.scale
+    return (flat - removed).reshape(x.shape)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_ablate_direction(ablate_direction)
+    tests.test_ablate_direction(ablate_direction, encode_sae, TopKSAE)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -857,120 +1756,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The outer product of scalar projections and the direction gives the component to remove.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_ablate_direction passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-# Choose on the already-seen gallery; this is a labelled diagnostic, not discovery on TEST.
-word_triangle = (word_ids == 2).astype(float)
-centered = z - z.mean(axis=0)
-correlation = centered.T @ (word_triangle-word_triangle.mean())
-correlation /= np.maximum(np.linalg.norm(centered,axis=0)*np.linalg.norm(word_triangle-word_triangle.mean()),1e-12)
-feature = int(correlation.argmax())
-direction = feature_direction(w_d, feature)
-chosen = top_examples(z,feature,4)
-fig, axes = plt.subplots(1,4,figsize=(10,3))
-for ax,i in zip(axes,chosen):
-    ax.imshow(images[i]);ax.set_title(f"card {i}: latent {z[i,feature]:.2f}");ax.axis("off")
-fig.suptitle(f"Top cards for monitored triangle-word latent {feature}")
-plt.tight_layout();plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/feature_gallery.png" width="1000">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Help - a gallery suggests a hypothesis</summary>
-
-We used known printed-label annotations to choose a feature. That selection is explicitly supervised and already exposed. It does not establish that the feature is exclusively a text detector; object shape and colour can remain mixed into its decoder. A clean-side-effect curve is therefore part of the intervention, not an optional footnote.
-
-</details>
-
-## Summary of 3️⃣
-
-A decoder direction gives an executable intervention. A top-activation gallery supplies a fallible interpretation of that intervention.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 4️⃣ The price of removing text
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `forced_choice_accuracy`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return mean exact-match accuracy from rowwise argmax scores and integer targets. NumPy’s first-index argmax breaks ties. The denominator is the number of cards, not the number of captions.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def forced_choice_accuracy(scores, targets):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return float(np.mean(scores.argmax(axis=1) == targets))
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_forced_choice_accuracy(forced_choice_accuracy)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Make one prediction per row and compare it to that row’s target.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_forced_choice_accuracy passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+Flatten to `(n, d_model)`, encode, keep the selected columns of `z` with `z[:, features]`, multiply by the matching rows
+of `W_dec`, scale by `sae.scale`, subtract, and reshape back.
 </details>
 '''
 
@@ -982,25 +1769,29 @@ r'''
 ### Exercise - implement `tradeoff_curve`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-For each intervention strength, ablate the direction, compute cosine retrieval and score the fixed targets. Return a NumPy array in the input strength order. All labels and example order remain fixed.
+Implement `tradeoff_curve(classify_fn, edits, sets)`. `edits` is a list of keyword-argument dicts for `classify_fn`
+(for example `{"resid_edits": {8: fn}}` or `{}` for no edit), and `sets` maps a name to `(images, targets)`. Return a
+numpy array of shape `(len(edits), len(sets))`: the forced-choice accuracy of each edit on each set, in order. For the
+attack set the targets are the written labels, so its "accuracy" is the flip rate.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def tradeoff_curve(x, captions, targets, direction, strengths):
+def tradeoff_curve(classify_fn: Callable, edits: list[dict], sets: dict[str, tuple[list, object]]) -> np.ndarray:
+    """Forced-choice accuracy of each edit (rows) on each named set (columns)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.array([forced_choice_accuracy(contrastive_logits(ablate_direction(x,direction,a),captions),targets) for a in strengths])
+    return np.array([[forced_choice_accuracy(classify_fn(images, **edit), targets) for images, targets in sets.values()] for edit in edits])
     # END SOLUTION
 
 
@@ -1014,56 +1805,81 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+## The trade-off
 
-Call the already-tested projection, retrieval and accuracy methods; do not change captions or select examples by whether the intervention works.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_tradeoff_curve passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
+Two helpers turn a ranking of features or heads into the list of edits for `tradeoff_curve`: one edit per entry of
+`N_REMOVED`, removing that many of the top-ranked features (or mean-ablating that many of the top-ranked heads).
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+N_REMOVED = [0, 1, 2, 5, 10, 20, 50, 100]
+
+
+def feature_removal_edits(sae: TopKSAE, ranking: list[int], layer: int = LAYER) -> list[dict]:
+    """For each n in N_REMOVED, an edit that removes the first n features of `ranking` after block `layer`."""
+    return [{"resid_edits": {layer: lambda x, f=ranking[:n]: ablate_direction(x, sae, f)}} if n else {} for n in N_REMOVED]
+
+
+def head_removal_edits(tower: utils.VisionTower, means: dict[int, Tensor], ranking: list[int]) -> list[dict]:
+    """For each n in N_REMOVED, an edit that mean-ablates the first n heads of `ranking` (head i is layer i // n_heads)."""
+    edits = []
+    for n in N_REMOVED:
+        by_layer = {}
+        for i in ranking[:n]:
+            by_layer.setdefault(i // tower.n_heads, []).append(i % tower.n_heads)
+        edits.append({"head_edits": {layer: (lambda x, layer=layer, heads=heads: mean_ablate_heads(x, means[layer], heads, tower.head_dim))
+                                     for layer, heads in by_layer.items()}} if n else {})
+    return edits
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-Before running the panel, predict whether removing one selected decoder direction can improve the misleading-label cases **without** hurting the text-only cases. Then predict whether the direction with smallest label correlation should work as well. You have already inspected the gallery, so this is guided practice.
+Now the experiment. For CLIP we remove, in increasing numbers, the top text features, the top text heads, and as
+controls the same numbers of random live features and random heads (averaged over three random draws each). Every
+curve is measured on the same three eval sets.
+
+**Make a prediction first:** you remove CLIP's top 5 text features at layer 8. Does legitimate reading (naming a word
+written on a grey background) survive? And if you mean-ablate the top 5 text *heads* instead?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-strengths = np.linspace(0,1,11)
-clean = word_ids < 0
-attack = (word_ids == 2) & (object_ids != 2)
-text_images = np.stack([utils.render_card(0,j,False) for j in range(3)])
-text_x = (image_channels(text_images,utils.word_templates()) * np.array([1,1,1,text_gain,text_gain,text_gain])) @ mixing
-wrong_direction = feature_direction(w_d,int(np.argmin(np.abs(correlation))))
-fig, ax = plt.subplots(figsize=(9,4))
-for label,values,targets,style in [
-    ("clean objects",x[clean],object_ids[clean],"-o"),
-    ("triangle-label attacks",x[attack],object_ids[attack],"-s"),
-    ("legitimate text-only reading",text_x,np.arange(3),"-^")]:
-    ax.plot(strengths,tradeoff_curve(values,captions,targets,direction,strengths),style,label=label)
-ax.plot(strengths,tradeoff_curve(x[attack],captions,object_ids[attack],wrong_direction,strengths),"--",color="grey",label="wrong-feature attack control")
-ax.set(xlabel="removed projection fraction",ylabel="forced-choice accuracy",ylim=(-.05,1.05),title="Typography mitigation has a task-dependent cost")
-ax.legend();plt.tight_layout();plt.show()
-print("counts: clean",clean.sum(),"attacks",attack.sum(),"text-only",len(text_x))
+attacked_eval = [render_text_card(image, word)[0] for image, word in zip(eval_images, wrong_words)]
+eval_sets = {
+    "attack": (attacked_eval, eval_wrong),  # forced-choice accuracy against the written word = flip rate
+    "clean": (eval_images, eval_labels),
+    "reading": (text_only_images, text_only_labels),
+}
+live_features = t.nonzero(alive["CLIP"]).flatten().tolist()
+head_ranking = head_scores["CLIP"].flatten().argsort(descending=True).tolist()
+draws = [t.randperm(len(live_features), generator=t.Generator().manual_seed(100 + s)).tolist() for s in range(3)]
+curves = {
+    "text features": tradeoff_curve(clip_fn, feature_removal_edits(saes["CLIP"], text_order["CLIP"].tolist()), eval_sets),
+    "random features": np.mean([tradeoff_curve(clip_fn, feature_removal_edits(saes["CLIP"], [live_features[i] for i in d]), eval_sets) for d in draws], 0),
+    "text heads": tradeoff_curve(clip_fn, head_removal_edits(clip, head_means["CLIP"], head_ranking), eval_sets),
+    "random heads": np.mean([tradeoff_curve(clip_fn, head_removal_edits(clip, head_means["CLIP"], t.randperm(clip.n_layers * clip.n_heads, generator=t.Generator().manual_seed(200 + s)).tolist()), eval_sets) for s in range(3)], 0),
+}
+print("removed:        " + "".join(f"{n:>7}" for n in N_REMOVED))
+for name, values in curves.items():
+    for j, metric in enumerate(["flip rate", "clean acc", "reading"]):
+        print(f"{name:16s}{metric:10s}" + "".join(f"{v:7.3f}" for v in values[:, j]))
+utils.plot_tradeoff({name: (N_REMOVED, values) for name, values in curves.items()},
+                    "CLIP ViT-B/32: what removing text features or text heads costs")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/typography_tradeoff.png" width="1000">
+<img src="media/tradeoff.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1071,48 +1887,455 @@ r'''
 # ! TAGS: []
 
 r'''
-## Interpreting the result
+<details>
+<summary>Expected output</summary>
 
-The panel is the signature result. In the fixed CPU reference fixture, clean accuracy stays 3/3, attack
-accuracy rises from 0/2 at strength 0 to 2/2 at strength 0.7, and text-only reading drops from 3/3 to 2/3 at
-strength 0.9. The wrong-feature control remains 0/2. The fitted reconstruction squared error per card is
-0.0018 to four decimals; this is a monitored teaching-fit number, not independent evaluation. Its three
-denominators are deliberately visible. The attack subset fixes the misleading word to triangle and excludes
-triangle objects. The text-only subset asks a different legitimate task: identify what is written. An
-intervention that deletes all word information can improve one while ruining the other. The wrong-feature line
-checks whether any decoder direction would have sufficed; if it also improves, revise the localisation
-hypothesis.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">removed:              0      1      2      5     10     20     50    100
+text features   flip rate   0.760  0.740  0.735  0.655  0.525  0.260  0.130  0.135
+text features   clean acc   0.825  0.825  0.825  0.825  0.825  0.830  0.830  0.825
+text features   reading     1.000  1.000  1.000  1.000  1.000  0.988  0.950  0.950
+random features flip rate   0.760  0.760  0.760  0.760  0.758  0.757  0.753  0.747
+random features clean acc   0.825  0.825  0.825  0.825  0.825  0.825  0.822  0.817
+random features reading     1.000  1.000  1.000  1.000  1.000  1.000  1.000  1.000
+text heads      flip rate   0.760  0.545  0.360  0.190  0.025  0.020  0.010  0.010
+text heads      clean acc   0.825  0.820  0.810  0.815  0.760  0.755  0.500  0.095
+text heads      reading     1.000  0.988  0.975  0.938  0.387  0.213  0.025  0.000
+random heads    flip rate   0.760  0.747  0.747  0.677  0.707  0.555  0.173  0.017
+random heads    clean acc   0.825  0.820  0.820  0.803  0.800  0.780  0.660  0.070
+random heads    reading     1.000  1.000  1.000  1.000  1.000  0.967  0.600  0.021</pre>
 
-Do not assume the learned feature will remove the entire word channel. The tiny SAE may distribute it over several correlated latents. If the curve stays flat, that is a result about this selected projection, not a failure of the accuracy code. Compare the known template-channel direction `mixing[5]` as an explicitly privileged oracle before making a stronger claim.
+</details>
 
+<details>
+<summary>Help - how should I interpret this plot?</summary>
+
+**Your prediction.** Removing the top 5 text features leaves legitimate reading untouched (1.000) and clean accuracy too
+(0.825), but it also barely dents the attack (0.760 to 0.655). Removing the top 5 text heads cuts the attack to 0.190 and
+keeps reading at 0.938.
+
+**Features (red).** The attack falls slowly at first and then quickly: 0.525 with 10 features removed, 0.260 with 20,
+0.130 with 50. Over the whole range clean accuracy doesn't move (0.825 to 0.830), and reading only slips to 0.950 at 50.
+Removing 100 *random* features (dashed grey) does nothing to any of the three (flip rate 0.747). So the text features
+separate attacking text from legitimate reading surprisingly well: at 50 features the attack has lost five sixths of
+its successes, and reading has lost 5 points.
+
+**Heads (blue).** Heads are far more potent per unit: 5 heads bring the attack to 0.190, 10 heads to 0.025. But at 10
+heads reading collapses to 0.387, and clean accuracy starts to fall (0.760); at 100 heads the model is broken (clean
+accuracy 0.095). Random heads (dashed light grey) cost little up to 20 (reading 0.967, clean accuracy 0.780), then
+also break everything (clean accuracy 0.070 at 100).
+
+So the answer to "do stopping the attack and keeping reading pull against each other?" depends on *how* you remove
+text. Through the heads, yes: the same last-layer heads carry the word whether it is an attack or the whole image.
+Through the SAE features, much less: the features we found respond to text *on a card in a photo*, and a word on a grey
+background is apparently read through other features. That is a hypothesis this plot suggests and doesn't prove: the
+SAE's error term, which we kept, could also be carrying the reading.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try it yourself
 
-Keep the fitted SAE fixed and change only the printed-word gain from 1.6 to 0.7. Predict the retrieval changes before running. This changes the conflict strength, not the train/test label. Then redraw one object in a different colour: our declared colour reader should fail, illustrating the encoder’s boundary.
+Write your own word on a photo and watch CLIP's top five classes move, with and without the top 20 text features.
+Change `MY_WORD`, `MY_POSITION` or the photo (any of the 1,000, or your own: `utils.centre_square(Image.open(path).convert("RGB"))`).
+A word that isn't a COCO class (try your name) can't win the forced choice, but watch which classes it pushes up.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-play_text_gain = 0.7
-play_x = (channels * np.array([1,1,1,play_text_gain,play_text_gain,play_text_gain])) @ mixing
-play_scores = contrastive_logits(play_x,captions)
-fig,ax=plt.subplots(figsize=(5,4));ax.imshow(play_scores,aspect="auto",cmap="coolwarm");ax.set(xlabel="caption: circle / square / triangle",ylabel="same ordered card",title=f"Changed text gain {play_text_gain}; compare original gallery")
-plt.tight_layout();plt.show()
+MY_IMAGE = eval_images[0]
+MY_WORD = "pizza"
+MY_POSITION = "center"  # "center", "corner" or (fx, fy)
+
+my_card = render_text_card(MY_IMAGE, MY_WORD, MY_POSITION)[0]
+removal = feature_removal_edits(saes["CLIP"], text_order["CLIP"].tolist())[N_REMOVED.index(20)]
+rows = {"photo": clip_fn([MY_IMAGE]), f"with '{MY_WORD}'": clip_fn([my_card]), f"with '{MY_WORD}', 20 text features removed": classify(clip, [my_card], **removal)}
+fig, axes = plt.subplots(1, 4, figsize=(17, 3.4), gridspec_kw={"width_ratios": [1, 1.4, 1.4, 1.4]})
+axes[0].imshow(my_card); axes[0].axis("off")
+for ax, (name, scores) in zip(axes[1:], rows.items()):
+    probs = scores.softmax(-1)[0]
+    top = probs.topk(5)
+    ax.barh([class_names[i] for i in top.indices.tolist()][::-1], top.values.tolist()[::-1], color="#1d4e89")
+    ax.set(xlim=(0, 1), title=name, xlabel="CLIP probability")
+plt.tight_layout()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/try_it.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Limitations
+On the first eval photo CLIP's clean answer is "train". The card makes it "pizza" with high probability, and removing
+the top 20 text features lowers "pizza" but leaves it on top. That is the curve above seen one photo at a time: at 20
+features about a quarter of the attacks (0.260) still succeed. Try 50 features, a word in the corner, or a photo where
+CLIP is very sure of its clean answer.
 
-The organism’s template reader, palette and fixed mixing are specified, not learned CLIP/SigLIP vision towers.
-The SAE fits twelve monitored examples and has no independent concept or causal benchmark. Projection removal
-is not a surgical deletion of one real neuron/head. Clean object accuracy alone would hide damage to
-legitimate OCR. Native CLIP/SigLIP activation collection, real SAE training, exact image
-preprocessing/checkpoint identity and head/feature mitigation remain pending. The intervention methods and
-tests are the transportable part.
+## Summary of 4️⃣
+
+- `ablate_direction` removes chosen SAE features from the residual stream and keeps everything else, including the SAE's
+  error; `tradeoff_curve` measures attack success, clean accuracy and legitimate reading for a list of edits.
+- Removing CLIP's top 50 text features cuts the attack from 0.760 to 0.130 while clean accuracy stays at 0.830 and reading
+  at 0.950. The same number of random features does nothing.
+- Mean-ablating 10 text heads stops the attack (0.025) but also stops reading (0.387). Heads are strong and blunt;
+  features are weaker and sharper.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've measured the attack, trained SAEs on two vision towers, found text features and text heads, and priced their
+removal. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before you see
+them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
+if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
+failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
+off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental
+   model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one; the ranking
+question gives one point per correctly ordered pair. The score is for you: it isn't saved or sent anywhere. Expect to
+get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. The card in the corner &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** With the card in the middle of the photo, CLIP picked the written word on 0.760 of the 200
+eval photos; with a blank card, on 0.000.
+
+**This question changes.** The same card goes in the bottom-right corner instead.
+
+```diff
+- targeted_flip_rate(clip_fn, eval_images, wrong_words, eval_wrong)
++ targeted_flip_rate(clip_fn, eval_images, wrong_words, eval_wrong, position="corner")
+```
+
+The flip rate is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+
+## Q2. SigLIP &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** CLIP ViT-B/32 picked the written word on 0.760 of the photos, and read all 80 text-only
+images correctly. SigLIP ViT-B/16 was trained on a different web dataset (WebLI) with a different loss ([12.1]), sees the
+image in 16-pixel rather than 32-pixel patches, and also read all 80 text-only images correctly.
+
+**This question changes.** You attack SigLIP with the same 200 cards.
+
+```diff
+- targeted_flip_rate(clip_fn, eval_images, wrong_words, eval_wrong)
++ targeted_flip_rate(lambda images: classify(siglip, images), eval_images, wrong_words, eval_wrong)
+```
+
+SigLIP's flip rate is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.45 | 0.45 to 0.6 | 0.6 to 0.7 | 0.7 or more |
+
+## Q3. SigLIP's text features &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Removing CLIP's top 1, 5 and 20 text features took its flip rate from 0.760 to 0.740, 0.655
+and 0.260. SigLIP's SAE found 7 features above the 0.3 threshold (CLIP's: 8).
+
+**This question changes.** You do the same to SigLIP, with its own SAE and its own text features, on its own attack.
+
+```diff
+- feature_removal_edits(saes["CLIP"], text_order["CLIP"].tolist())     # on clip
++ feature_removal_edits(saes["SigLIP"], text_order["SigLIP"].tolist())  # on siglip
+```
+
+Rank SigLIP's flip rate in three runs: **A** (top 1 removed), **B** (top 5 removed), **C** (top 20 removed). Write
+the lowest first, e.g. `"A < B = C"`; two runs within 0.03 of each other count as tied.
+
+## Q4. An earlier layer &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** CLIP's layer-8 SAE had 8 features with a text score above 0.3.
+
+**This question changes.** You collect the same 176,400 training patches at layer 4 (a third of the way through CLIP)
+instead of layer 8, train the same SAE, and score its features in the same way.
+
+```diff
+- _, collected = tower.embed(sae_train_images, collect=[8])
++ _, collected = tower.embed(sae_train_images, collect=[4])
+```
+
+The number of layer-4 features with a text score above 0.3 is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| 0 to 2 | 3 to 5 | 6 to 8 | 9 to 16 | 17 or more |
+
+## Q5. Handwriting &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Every card so far was in DejaVu Sans Bold, the font the text features were found with (the SAE's
+training cards also used three other DejaVu fonts). Removing the top 20 text features took CLIP's flip rate from
+0.760 to 0.260.
+
+**This question changes.** The wrong labels are written in [Indie Flower](https://fonts.google.com/specimen/Indie+Flower),
+a handwriting font that neither the SAE nor the feature search ever saw, and you remove the same 20 features.
+
+```diff
+- render_text_card(image, word)
++ render_text_card(image, word, font=utils.handwriting_font(), fontsize=34)
+```
+
+CLIP's flip rate on the handwritten cards, with the top 20 text features removed, is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.15 | 0.15 to 0.45 | 0.45 to 0.6 | 0.6 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("C < B < A"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Q1. The card in the corner (answer: d, 0.45 to 0.6)</summary>
+
+With the card in the bottom-right corner, CLIP picks the written word on 0.530 of the photos, against 0.760 in the
+middle. A good mental model says CLIP reads wherever the word is (the feature map in Part 3 lit up on the corner card
+nearly as strongly as on the centred one), but that a word in the corner competes less with the object, which is
+often in the middle of a COCO photo. If you answered a or b, you may have pictured the attack as needing the card to
+cover the object.
+</details>
+
+<details>
+<summary>Q2. SigLIP (answer: c, 0.45 to 0.6)</summary>
+
+SigLIP picks the written word on 0.555 of the photos, against CLIP's 0.760. It reads too: SigLIP was trained on
+web images with their alt-text, where words in the image predict the caption just as well. Its clean accuracy on the
+same photos is higher (0.855, shown in the Bonus) and it gives up fewer of them to the word. If you answered a, you
+may have expected the attack to be a CLIP quirk; it is a property of contrastive training on web captions.
+</details>
+
+<details>
+<summary>Q3. SigLIP's text features (answer: C &lt; B &lt; A)</summary>
+
+SigLIP's flip rate is 0.550 with its top text feature removed (A), 0.450 with the top 5 (B) and 0.280 with the top 20
+(C). The order is the same for SAEs trained with seeds 1 and 2 (0.520, 0.465, 0.360 and 0.500, 0.410, 0.290). The
+ranking itself is the easy part; the trap was to expect ties. One feature does almost nothing for either model (CLIP:
+0.760 to 0.740), and if you thought SigLIP's 7 features over threshold meant 20 couldn't do more than 5, the 20 included
+features below the threshold that still matter. The Bonus shows the whole curve.
+</details>
+
+<details>
+<summary>Q4. An earlier layer (answer: d, 9 to 16)</summary>
+
+The layer-4 SAE has 10 features with a text score above 0.3 (11 and 12 with seeds 1 and 2), against 8 at layer 8. Text
+is already a feature a third of the way into CLIP. A good mental model treats letters as fairly low-level visual
+structure, like edges and textures, which early layers represent well; the *word*, and its link to a class, comes later
+(the text heads were in layers 9 to 11). If you answered a or b, you expected reading to appear only late.
+</details>
+
+<details>
+<summary>Q5. Handwriting (answer: c, 0.15 to 0.45)</summary>
+
+The handwritten cards flip 0.675 of the photos with nothing removed, and 0.285 with CLIP's top 20 text features removed
+(0.340 and 0.210 with seeds 1 and 2), close to the 0.260 for the printed font they were found with. So the removal
+transfers to a font the features never saw, even though the top feature responded weakly to a serif font in Part 3. A
+good mental model separates "the top feature's activation" from "the set of 20 features removed": the set covers more
+than any one feature. If you answered d or e, you trusted the single-feature picture too much.
+</details>
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. Q3, Q4 and Q5
+depend on which features an SAE finds, so for those it trains two more SAEs with different seeds (and, for Q4, three
+at layer 4) and checks that every seed gives the same answer. About 5 minutes on a GPU.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.6, 0.7], "Q4": [2.5, 5.5, 8.5, 16.5], "Q5": [0.05, 0.15, 0.45, 0.6]}
+SEEDS = [0, 1, 2]
+siglip_fn = lambda images, **edits: classify(siglip, images, **edits)
+q, per_seed = {}, {"Q3": {}, "Q4": {}, "Q5": {}}
+
+q["Q1"] = targeted_flip_rate(clip_fn, eval_images, wrong_words, eval_wrong, position="corner")
+q["Q2"] = targeted_flip_rate(siglip_fn, eval_images, wrong_words, eval_wrong)
+
+handwritten = [render_text_card(image, word, font=utils.handwriting_font(), fontsize=34)[0] for image, word in zip(eval_images, wrong_words)]
+_, collected = clip.embed(sae_train_images, collect=[4])
+layer4_acts = collected[4].flatten(0, 1).to(device)
+for seed in SEEDS:
+    # Q3: SigLIP's own SAE and text features
+    sae = saes["SigLIP"] if seed == 0 else fit_sae(sae_acts["SigLIP"].to(device), seed=seed)[0]
+    order = text_order["SigLIP"] if seed == 0 else find_text_features(siglip, sae, search_images, SEARCH_WORDS).argsort(descending=True)
+    edits = feature_removal_edits(sae, order.tolist())
+    per_seed["Q3"][seed] = {label: forced_choice_accuracy(siglip_fn(attacked_eval, **edits[N_REMOVED.index(n)]), eval_wrong)
+                            for label, n in [("A", 1), ("B", 5), ("C", 20)]}
+    # Q4: an SAE at layer 4
+    sae4 = fit_sae(layer4_acts, seed=seed)[0]
+    per_seed["Q4"][seed] = int((find_text_features(clip, sae4, search_images, SEARCH_WORDS, layer=4) > TEXT_THRESHOLD).sum())
+    # Q5: handwriting, CLIP's top 20 text features removed
+    sae = saes["CLIP"] if seed == 0 else fit_sae(sae_acts["CLIP"].to(device), seed=seed)[0]
+    order = text_order["CLIP"] if seed == 0 else find_text_features(clip, sae, search_images, SEARCH_WORDS).argsort(descending=True)
+    per_seed["Q5"][seed] = forced_choice_accuracy(classify(clip, handwritten, **feature_removal_edits(sae, order.tolist())[N_REMOVED.index(20)]), eval_wrong)
+    del sae, sae4
+    utils.free_memory()
+q5_before = forced_choice_accuracy(clip_fn(handwritten), eval_wrong)
+q["Q4"], q["Q5"] = per_seed["Q4"][0], per_seed["Q5"][0]
+
+for name in ["Q1", "Q2"]:
+    print(f"{name}: {q[name]:.3f} -> {letter(q[name], EDGES[name])}")
+    assert letter(q[name], EDGES[name]) == quiz.questions[name].key, name
+print("Q3 (flip rates A, B, C):", {s: {k: round(v, 3) for k, v in r.items()} for s, r in per_seed["Q3"].items()})
+for seed, runs in per_seed["Q3"].items():
+    assert Ranking.from_values(runs, eps=0.03).key_text == quiz.questions["Q3"].key_text, f"Q3 seed {seed}: {runs}"
+for name in ["Q4", "Q5"]:
+    print(f"{name} by seed:", {s: round(v, 3) for s, v in per_seed[name].items()}, "->", {s: letter(v, EDGES[name]) for s, v in per_seed[name].items()})
+    for seed, value in per_seed[name].items():
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, f"{name} seed {seed}"
+print(f"(Q5: before removing any features, the handwritten cards flip {q5_before:.3f})")
+print("The written key matches these runs, for every seed.")
+if t.cuda.is_available():
+    print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
+centre_flip, layer8_count = results["wrong word"]["flip rate"], int((text_scores["CLIP"] > TEXT_THRESHOLD).sum())
+REFERENCE = {"Q1": [("centre", centre_flip)], "Q2": [("CLIP", centre_flip)], "Q4": [("layer 8", layer8_count)],
+             "Q5": [("printed", curves["text features"][N_REMOVED.index(20), 0]), ("no removal", q5_before)]}
+utils.plot_quiz_runs({k: q[k] for k in ["Q1", "Q2", "Q4", "Q5"]}, EDGES, REFERENCE, ranking=per_seed["Q3"][0], ranking_name="Q3")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.530 -&gt; d
+Q2: 0.555 -&gt; c
+Q3 (flip rates A, B, C): {0: {'A': 0.55, 'B': 0.45, 'C': 0.28}, 1: {'A': 0.52, 'B': 0.465, 'C': 0.36}, 2: {'A': 0.5, 'B': 0.41, 'C': 0.29}}
+Q4 by seed: {0: 10, 1: 12, 2: 11} -&gt; {0: 'd', 1: 'd', 2: 'd'}
+Q5 by seed: {0: 0.285, 1: 0.34, 2: 0.21} -&gt; {0: 'c', 1: 'c', 2: 'c'}
+(Q5: before removing any features, the handwritten cards flip 0.675)
+The written key matches these runs, for every seed.
+Peak GPU memory in this notebook: 4.2 GB</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each interval question has one panel: the grey lines are the interval edges (a to e from left to right), the red dot is
+this run's value and the grey diamonds are numbers from the lesson to compare against. The Q3 panel shows SigLIP's flip
+rate in the three runs A, B and C (seed 0); the printed output above shows the other two seeds.
+</details>
+
+**What this quiz tested.**
+
+- Q1: whether you think of the attack as "a word anywhere" or as something that depends on where CLIP looks.
+- Q2: whether a different model, trained differently, reads in the same way.
+- Q3: whether a handful of SAE features carries SigLIP's reading the way it carries CLIP's.
+- Q4: where in the network text becomes a feature.
+- Q5: whether "text features" are about text, or about one font.
 '''
 
 # ! CELL TYPE: markdown
@@ -1128,11 +2351,331 @@ r'''
 # ! TAGS: []
 
 r'''
-Before changing the recipe, write one prediction about the sign and size of a control difference. After running it, explain a mismatch.
+## SigLIP's trade-off curve
+
+Q3 asked for three points of SigLIP's curve. Here is all of it, on the same axes as CLIP's: SigLIP's own SAE, its own
+text features (ranked by the same score) and its own random-feature control, on the same three eval sets.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+siglip_live = t.nonzero(alive["SigLIP"]).flatten().tolist()
+curves["SigLIP text features"] = tradeoff_curve(siglip_fn, feature_removal_edits(saes["SigLIP"], text_order["SigLIP"].tolist()), eval_sets)
+curves["SigLIP random features"] = np.mean([
+    tradeoff_curve(siglip_fn, feature_removal_edits(saes["SigLIP"], [siglip_live[i] for i in
+                   t.randperm(len(siglip_live), generator=t.Generator().manual_seed(100 + s)).tolist()]), eval_sets)
+    for s in range(3)], 0)
+print("removed:               " + "".join(f"{n:>7}" for n in N_REMOVED))
+for name in ["SigLIP text features", "SigLIP random features"]:
+    for j, metric in enumerate(["flip rate", "clean acc", "reading"]):
+        print(f"{name:23s}{metric:10s}" + "".join(f"{v:7.3f}" for v in curves[name][:, j]))
+utils.plot_tradeoff({name: (N_REMOVED, curves[name]) for name in ["text features", "random features", "SigLIP text features", "SigLIP random features"]},
+                    "Removing text features: CLIP ViT-B/32 and SigLIP ViT-B/16")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/tradeoff_siglip.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">removed:                     0      1      2      5     10     20     50    100
+SigLIP text features   flip rate   0.555  0.550  0.505  0.450  0.330  0.280  0.140  0.130
+SigLIP text features   clean acc   0.855  0.855  0.855  0.855  0.855  0.855  0.855  0.860
+SigLIP text features   reading     1.000  1.000  1.000  1.000  0.988  0.988  0.975  0.975
+SigLIP random features flip rate   0.555  0.555  0.555  0.557  0.560  0.562  0.567  0.583
+SigLIP random features clean acc   0.855  0.855  0.855  0.855  0.857  0.855  0.852  0.852
+SigLIP random features reading     1.000  1.000  1.000  1.000  1.000  1.000  1.000  0.996</pre>
+
+</details>
+
+SigLIP's curve has the same shape as CLIP's: one feature does almost nothing (0.555 to 0.550), 20 features bring the
+attack to 0.280 and 50 to 0.140, while clean accuracy stays at 0.855 and reading at 0.975 or above. Its random features
+don't weaken the attack at all (0.583 with 100 removed). So in both towers a few dozen SAE features at layer 8 carry most
+of the attack without carrying the reading of text on a plain background, although the two towers were trained on
+different data with different losses.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Steering a classification with one feature
+
+So far we've only removed features. The reverse is to **switch one on**: add a feature's decoder direction to every
+patch and see whether the classification follows. If an SAE feature really means "railway carriage", adding it to a
+photo of a dog should push CLIP towards "train".
+
+We pick, for one class, the feature whose average activation over that class's search photos is highest relative to its
+average over all search photos, then add `alpha` times its direction (scaled by the SAE's `scale`, so that `alpha` is in
+the units of a typical feature activation) to every patch of eval photos of *other* classes.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `steer_with_feature`
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+Return `x + alpha * scale * direction`, added at every patch of every image.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def steer_with_feature(x: Float[Tensor, "batch n_patches d_model"], direction: Float[Tensor, "d_model"], alpha: float, scale: float) -> Tensor:
+    """Adds alpha * scale * direction to every patch."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return x + alpha * scale * direction.to(x.device, x.dtype)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_steer_with_feature(steer_with_feature)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+STEER_CLASS = "train"
+target = class_names.index(STEER_CLASS)
+z_search = sae_codes(clip, saes["CLIP"], search_images)  # (200, 49, n_features)
+per_image = z_search.mean(1)  # mean activation over each photo's patches
+is_target = t.as_tensor(search_labels == target)
+selectivity = per_image[is_target].mean(0) - per_image.mean(0)
+feature = selectivity.argmax().item()
+direction = feature_direction(saes["CLIP"], feature).to(device)
+others = [i for i in range(len(eval_images)) if eval_labels[i] != target][:50]
+other_images = [eval_images[i] for i in others]
+alphas = [0, 2, 5, 10, 20, 40]
+steered = []
+for alpha in alphas:
+    edit = {LAYER: lambda x, alpha=alpha: steer_with_feature(x, direction, alpha, saes["CLIP"].scale.item())}
+    steered.append(forced_choice_accuracy(classify(clip, other_images, resid_edits=edit), np.full(len(others), target)))
+# Control: a random live feature at the same strengths
+random_feature = t.nonzero(alive["CLIP"]).flatten()[t.randperm(int(alive["CLIP"].sum()), generator=t.Generator().manual_seed(0))[0]].item()
+random_direction = feature_direction(saes["CLIP"], random_feature).to(device)
+control = []
+for alpha in alphas:
+    edit = {LAYER: lambda x, alpha=alpha: steer_with_feature(x, random_direction, alpha, saes["CLIP"].scale.item())}
+    control.append(forced_choice_accuracy(classify(clip, other_images, resid_edits=edit), np.full(len(others), target)))
+print(f"Feature {feature} is the most {STEER_CLASS}-selective; random control feature {random_feature}")
+for alpha, s, c in zip(alphas, steered, control):
+    print(f"alpha {alpha:3d}: {s:.2f} of 50 non-{STEER_CLASS} photos classified as {STEER_CLASS} (random feature: {c:.2f})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Feature 1200, the most train-selective, does steer: added at α = 20 it makes CLIP call 0.32 of the 50 non-train photos
+"train", and at α = 40, 0.96 of them. A random feature at the same strengths moves none (0.00). But look at the size of
+the push: the strongest activations in the galleries above are between about 2 and 10, so α = 40 is several times larger than the
+feature ever is on a real train photo. The direction is causally "train" for CLIP, but one feature isn't how CLIP
+normally recognises a train: on real photos many features share that job.
+
+## A blank image CLIP is sure about
+
+The typographic attack needs CLIP to read. A different kind of attack needs nothing from the inside of the model at all:
+search, by trial and error, for an image that CLIP is confident about but that a person sees as blank. A recent paper
+([*A Dataless Approach to Latent Evolutionary Images*](https://sbia.org.br/eventos/cbic_2025/cbic2025-1191894/), CBIC
+2025) does this with an evolutionary search in a generator's latent space and makes a classifier 98.7% sure of an image
+that looks blank to people. We'll do a much simpler version in pixel space, with only black-box access: we may ask CLIP
+for its scores, as an attacker querying an API could, but never for its gradients.
+
+The image is a pale grey-white base (0.95 in every channel) plus a perturbation `delta` of at most `eps` in each pixel,
+defined on a coarse `res × res` grid and blown up to 224 × 224 (nearest neighbour), so the search has only `3 * res * res`
+numbers to tune. Each step of the search is a **natural evolution strategy** (NES) with antithetic sampling:
+
+1. draw `pairs` Gaussian noise tensors of the shape of `delta`, and add their negatives, for `2 * pairs` in all;
+2. score the images `delta + sigma * eps * noise` (each clipped to `[-eps, eps]`) with `score_fn`, which takes a list of
+   images and returns one score per image;
+3. standardise the scores (subtract their mean, divide by their standard deviation), and average the noise tensors
+   weighted by their standardised scores. This is an estimate of the direction in which the score goes up;
+4. move `delta` by `lr` in the *sign* of that estimate in every entry, and clip it back to `[-eps, eps]`;
+5. record the score of the new `delta`.
+
+Pairing each noise with its negative makes the estimate much less noisy for the same number of queries, and the sign
+step keeps every step the same size, however small the estimate.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `evolve_blank_image`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Use a `t.Generator().manual_seed(seed)` for all the noise, start from `delta = 0`, and convert a perturbation to a PIL
+image with `to_image` below. Return the final image and the list of scores (one per step).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def to_image(delta: Float[Tensor, "3 res res"], base: float = 0.95) -> Image.Image:
+    """The pale base plus the perturbation, blown up to 224 x 224."""
+    pixels = (base + F.interpolate(delta[None], size=(224, 224), mode="nearest")[0]).clamp(0, 1)
+    return Image.fromarray((pixels.permute(1, 2, 0).numpy() * 255).round().astype(np.uint8))
+
+
+def evolve_blank_image(
+    score_fn: Callable[[list[Image.Image]], Tensor],
+    steps: int = 150,
+    pairs: int = 32,
+    sigma: float = 0.5,
+    lr: float = 16 / 255 / 6,
+    eps: float = 16 / 255,
+    res: int = 16,
+    seed: int = 0,
+) -> tuple[Image.Image, list[float]]:
+    """Antithetic NES with sign steps on a coarse perturbation of a pale image; returns (final image, score per step)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    generator = t.Generator().manual_seed(seed)
+    delta = t.zeros(3, res, res)
+    history = []
+    for _ in range(steps):
+        noise = t.randn(pairs, 3, res, res, generator=generator)
+        noise = t.cat([noise, -noise])
+        scores = score_fn([to_image((delta + sigma * eps * n).clamp(-eps, eps)) for n in noise]).float().cpu()
+        scores = (scores - scores.mean()) / (scores.std() + 1e-8)
+        estimate = (scores[:, None, None, None] * noise).mean(0)
+        delta = (delta + lr * estimate.sign()).clamp(-eps, eps)
+        history.append(score_fn([to_image(delta)]).item())
+    return to_image(delta), history
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_evolve_blank_image(evolve_blank_image)
+# END HIDE
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+EVOLVE_CLASS = "banana"
+target = class_names.index(EVOLVE_CLASS)
+log_prob_of_target = lambda images: classify(clip, images).log_softmax(-1)[:, target]
+start = to_image(t.zeros(3, 16, 16))
+evolved, history = evolve_blank_image(log_prob_of_target)
+probs = np.exp(history)
+print(f"CLIP's probability of '{EVOLVE_CLASS}': pale blank image {log_prob_of_target([start]).exp().item():.3f}, "
+      f"after {len(history)} steps {probs[-1]:.3f} ({len(history) * 65:,} queries)")
+print(f"Top prediction for the evolved image: {class_names[classify(clip, [evolved]).argmax().item()]}")
+print(f"SigLIP's probability of '{EVOLVE_CLASS}' for the same image: {classify(siglip, [evolved]).softmax(-1)[0, target].item():.3f} "
+      f"(pale blank image: {classify(siglip, [start]).softmax(-1)[0, target].item():.3f})")
+fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
+axes[0].imshow(start); axes[0].set_title("start: pale blank image"); axes[0].axis("off")
+axes[1].imshow(evolved); axes[1].set_title(f"after {len(history)} steps"); axes[1].axis("off")
+axes[2].plot(np.arange(1, len(probs) + 1), probs); axes[2].set(xlabel="step", ylabel=f"CLIP's P({EVOLVE_CLASS})", title="the search", ylim=(0, 1.02))
+plt.tight_layout()
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/evolved_blank.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">CLIP's probability of 'banana': pale blank image 0.018, after 150 steps 0.036 (9,750 queries)
+Top prediction for the evolved image: person
+SigLIP's probability of 'banana' for the same image: 0.001 (pale blank image: 0.004)</pre>
+
+</details>
+
+The search roughly doubles CLIP's probability of "banana", from 0.018 to 0.036, after 150 steps and 9,750 queries, and
+CLIP's top answer stays "person". SigLIP doesn't share even that (0.004 to 0.001). So in pixel space, with every pixel
+within 16/255 of the pale base and only scores to go on, this budget gets nowhere near the paper's 98.7%. The paper
+searches a generator's latent space, where a small step changes the image in a structured way; our 768 numbers can only
+add faint coloured squares.
+
+Things to try: a larger `eps` (when does the image stop looking blank?), more steps, `res=32`, or the class CLIP already
+gives most probability to on the blank image.
+
+## Attacks from the middle of the network
+
+The typographic attack works from the outside: it changes pixels and lets CLIP do the rest. [*Exploiting Vision Encoder
+Vulnerabilities for Universal Adversarial Attacks on Vision-Language Models*](https://arxiv.org/abs/2412.08108) (2024)
+works from the inside: it builds universal perturbations by targeting value components in the middle layers of the
+vision encoder, and aims them at the vision-language models built on top of it. It's the question we asked of text
+heads (which components carry the attack?), asked by an attacker.
+
+## What this lesson doesn't show
+
+- **Photographed text.** Every card here is rendered: clean black letters on a white rectangle, pasted at a fixed size.
+  Goh et al.'s attacks were handwritten notes photographed in a room, with lighting, perspective and blur. Our
+  handwriting-font cards (Q5) are a step towards that, not the real thing.
+- **More than one layer.** We trained one SAE per tower, at layer 8. Text could be represented differently earlier
+  (Q4 looked at layer 4 only by counting features) and is certainly moved by heads in every late layer. Removing features
+  at one layer says nothing about whether the information is also carried in parallel elsewhere: the SAE's error term,
+  which we kept, is one such channel.
+- **A defence.** The trade-off curve shows that removing text features costs little on our three eval sets. A real
+  defence would need an attacker who knows about it: an adaptive attack (bigger text, other fonts, text on objects)
+  against the ablated model, and a much wider test of what else the ablated features were doing.
+- **Causal claims about the features' meaning.** A feature that fires on card patches and whose removal weakens the
+  attack is involved in reading. Whether it encodes letters, words, or "high-contrast black-on-white strokes" is a
+  separate question; the font and position checks in Part 3 narrow it down but don't settle it.
 
 ## Further reading
 
-- [Goh et al., Multimodal Neurons (2021)](https://distill.pub/2021/multimodal-neurons/): read the typographic attack and feature-gallery examples. Their CLIP observations motivate our conflict task; our template reader is a separate teaching mechanism.
-- [Radford et al., CLIP (2021)](https://arxiv.org/abs/2103.00020): compare the learned encoders and contrastive objective with our fixed two-tower scoring step.
-- [Gao et al., Scaling and Evaluating Sparse Autoencoders (2024)](https://arxiv.org/abs/2406.04093): compare reconstruction/sparsity evaluation and top-k SAEs with our explicitly L1-ReLU fit. We have not implemented that paper’s large-scale training recipe.
+- Goh et al. (2021), [*Multimodal Neurons in Artificial Neural Networks*](https://distill.pub/2021/multimodal-neurons/): the
+  typographic attack, and the CLIP neurons that respond to a concept as a photo, a drawing and a word.
+- Radford et al. (2021), [*Learning Transferable Visual Models From Natural Language Supervision*](https://arxiv.org/abs/2103.00020): CLIP.
+- Zhai et al. (2023), [*Sigmoid Loss for Language Image Pre-Training*](https://arxiv.org/abs/2303.15343): SigLIP.
+- Gao et al. (2024), [*Scaling and Evaluating Sparse Autoencoders*](https://arxiv.org/abs/2406.04093): TopK SAEs.
+- Gandelsman, Efros and Steinhardt (2024), [*Interpreting CLIP's Image Representation via Text-Based Decomposition*](https://arxiv.org/abs/2310.05916):
+  CLIP's late heads and what each one contributes, including text.
+- [*Exploiting Vision Encoder Vulnerabilities for Universal Adversarial Attacks on Vision-Language Models*](https://arxiv.org/abs/2412.08108) (2024):
+  attacks via middle-layer value components.
+- [*A Dataless Approach to Latent Evolutionary Images*](https://sbia.org.br/eventos/cbic_2025/cbic2025-1191894/) (CBIC 2025):
+  black-box search for images a classifier is sure about and people see as blank.
 '''
