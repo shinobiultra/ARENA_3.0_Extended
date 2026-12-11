@@ -233,6 +233,9 @@ conversion_map:
   '10.2':
     streamlit_page: 02_[10.2]_Replicate_and_Critique_a_Fresh_Claim
     exercise_dir: part2_replicate_critique_fresh_claim
+  '10.3':
+    streamlit_page: 03_[10.3]_One_Neuron_One_Push_Reproduce_a_Neuron-Steering_Claim
+    exercise_dir: part3_one_neuron_one_push
   '11.1':
     streamlit_page: 01_[11.1]_PCA_SVD_and_Geometry_Controls
     exercise_dir: part1_pca_svd_geometry_controls
@@ -315,7 +318,7 @@ conversion_map:
     streamlit_page: 01_[15.1]_LoRA_and_DoRA_from_Scratch
     exercise_dir: part1_lora_dora
   '15.2':
-    streamlit_page: 02_[15.2]_LoRA_vs_Full_Fine-Tuning
+    streamlit_page: 02_[15.2]_LoRA_DoRA_and_Full_Fine-Tuning_on_TinyStories
     exercise_dir: part2_lora_vs_full_finetuning
   '15.3':
     streamlit_page: 03_[15.3]_QLoRA_from_Scratch
@@ -1199,32 +1202,32 @@ chapters:
       exercise_dir: part2_truthfulness_hallucination
       page_file: 02_[9.2]_Truthfulness_Directions_and_Hallucination_Probes.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending.
-      streamlit_description_short: Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending
+      streamlit_description: Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson.
+      streamlit_description_short: Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson
     - id: 3_cot_faithfulness
       number: '9.3'
       title: Chain-of-Thought Faithfulness
       exercise_dir: part3_cot_faithfulness
       page_file: 03_[9.3]_Chain-of-Thought_Faithfulness.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history. Instruct-model generated-CoT arithmetic and truncation, mistake and paraphrase studies remain unfinished.
-      streamlit_description_short: Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history
+      streamlit_description: 'Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B''s answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control.'
+      streamlit_description_short: 'Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B''s answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control'
     - id: 4_emergent_misalignment
       number: '9.4'
       title: Emergent Misalignment Detection
       exercise_dir: part4_emergent_misalignment
       page_file: 04_[9.4]_Emergent_Misalignment_Detection.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls. Preserve the complete historical toy and narrow Pythia preflight; trained behavior drift and genuine emergent-misalignment replication remain unfinished.
-      streamlit_description_short: Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls
+      streamlit_description: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it.
+      streamlit_description_short: Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it
     - id: 5_white_box_monitors
       number: '9.5'
       title: White-Box Monitors and Red-Teaming with Internals
       exercise_dir: part5_white_box_monitors
       page_file: 05_[9.5]_White-Box_Monitors_and_Red-Teaming_with_Internals.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines. Preserve the complete historical lesson. General adversarial red-teaming and generated-completion evaluation remain unfinished.
-      streamlit_description_short: Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines
+      streamlit_description: Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions. Calibrate it, set its threshold at 1% false positives and compare it with a bag-of-words output-only monitor. Then attack it with a gradient-guided suffix search (AutoPrompt/GCG) against a random-search control with the same budget, and turn the search around to find suffixes that set off false alarms.
+      streamlit_description_short: Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions
     - id: 6_rome_memit
       number: '9.6'
       title: Rank-One Model Editing (ROME)
@@ -1239,8 +1242,8 @@ chapters:
       exercise_dir: part7_unlearning
       page_file: 07_[9.7]_Unlearning_and_How_to_Evaluate_It.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png
-      streamlit_description: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending.
-      streamlit_description_short: Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending
+      streamlit_description: Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle.
+      streamlit_description_short: Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle
   chapter10_capstone_research_sprint:
     title: 'Chapter 10: Research Practice'
     short_title: Research Practice
@@ -1266,6 +1269,14 @@ chapters:
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
       streamlit_description: Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note.
       streamlit_description_short: Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note
+    - id: 3_one_neuron_one_push
+      number: '10.3'
+      title: 'One Neuron, One Push: Reproduce a Neuron-Steering Claim'
+      exercise_dir: part3_one_neuron_one_push
+      page_file: 03_[10.3]_One_Neuron_One_Push_Reproduce_a_Neuron-Steering_Claim.md
+      header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
+      streamlit_description: Reproduce a documented neuron-steering result on Qwen3.5-4B (layer 22, neuron 2742, an alien persona) with your own dose unit and down_proj hook, attack it with same-norm random directions, neighbouring neurons and a damage curve, and give a verdict and critique note for a claim whose circulating headline belongs to someone else.
+      streamlit_description_short: Reproduce a documented neuron-steering result on Qwen3.5-4B (layer 22, neuron 2742, an alien persona) with your own dose unit and down_proj hook, attack it with same-norm random directions, neighbouring neurons and a damage curve, and give a verdict and critique note for a claim whose circulating headline belongs to someone else
   chapter11_representation_geometry:
     title: 'Chapter 11: Representation Geometry'
     short_title: Representation Geometry
@@ -1529,12 +1540,12 @@ chapters:
       streamlit_description_short: Write LoRA and DoRA from scratch, inject them into GPT-Neo-125M's attention and fine-tune at several ranks against full fine-tuning, then read each update by its spectrum, overlap and intruder dimensions, beside same-norm random and random-label controls
     - id: 2_lora_vs_full_finetuning
       number: '15.2'
-      title: LoRA vs Full Fine-Tuning
+      title: LoRA, DoRA and Full Fine-Tuning on TinyStories
       exercise_dir: part2_lora_vs_full_finetuning
-      page_file: 02_[15.2]_LoRA_vs_Full_Fine-Tuning.md
+      page_file: 02_[15.2]_LoRA_DoRA_and_Full_Fine-Tuning_on_TinyStories.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight.
-      streamlit_description_short: Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight
+      streamlit_description: Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls.
+      streamlit_description_short: Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls
     - id: 3_qlora_from_scratch
       number: '15.3'
       title: QLoRA from Scratch
