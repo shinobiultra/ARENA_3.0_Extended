@@ -277,7 +277,7 @@ Optional, in any order:
 
 - [[12.2] CLIP Features, SAEs and Typographic Attacks](../chapter12_vlm_interpretability/instructions/pages/02_%5B12.2%5D_CLIP_Features_SAEs_and_Typographic_Attacks.md)
 - [[12.4] Visual Token Flow in Real VLMs](../chapter12_vlm_interpretability/instructions/pages/04_%5B12.4%5D_Visual_Token_Flow_in_Real_VLMs.md)
-- [[12.5] Object Hallucination and Modality Arbitration](../chapter12_vlm_interpretability/instructions/pages/05_%5B12.5%5D_Object_Hallucination_and_Modality_Arbitration.md)
+- [[12.5] Object Hallucination and Modality Arbitration](../chapter12_vlm_interpretability/instructions/pages/05_%5B12.5%5D_Object_Hallucination_and_Modality_Arbitration.md) (after [12.4] Visual Token Flow in Real VLMs)
 - [[12.6] Multimodal SAEs, Transcoders and Crosscoders](../chapter12_vlm_interpretability/instructions/pages/06_%5B12.6%5D_Multimodal_SAEs_Transcoders_and_Crosscoders.md) (after [6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing)
 - [[12.7] Dense Vision Features - DINO and SAM](../chapter12_vlm_interpretability/instructions/pages/07_%5B12.7%5D_Dense_Vision_Features_DINO_and_SAM.md)
 - [[15.5] VLM LoRA](../chapter15_peft_misalignment/instructions/pages/05_%5B15.5%5D_VLM_LoRA.md)

@@ -1381,8 +1381,8 @@ chapters:
       exercise_dir: part5_object_hallucination
       page_file: 05_[12.5]_Object_Hallucination_and_Modality_Arbitration.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement pixel-and-prompt inputs, matched-region controls, activation replacement and validation-only layer selection on the complete analytic object-hallucination lesson. Inspect all three retained figures and play with interventions. Real-VLM conflict-case repair and perception, transfer, arbitration and decoding diagnosis remain unfinished.
-      streamlit_description_short: Implement pixel-and-prompt inputs, matched-region controls, activation replacement and validation-only layer selection on the complete analytic object-hallucination lesson
+      streamlit_description: Measure how often Qwen2.5-VL-3B says yes to absent COCO objects after an earlier answer in the chat claims them, test perception and transfer with a presence probe, attention knockout and object patching against background regions, find the heads that let that history override the image against layer-matched random heads, and ablate them beside visual contrastive decoding, with the cost on present objects.
+      streamlit_description_short: Measure how often Qwen2.5-VL-3B says yes to absent COCO objects after an earlier answer in the chat claims them, test perception and transfer with a presence probe, attention knockout and object patching against background regions, find the heads that let that history override the image against layer-matched random heads, and ablate them beside visual contrastive decoding, with the cost on present objects
     - id: 6_multimodal_sparse_features
       number: '12.6'
       title: Multimodal SAEs, Transcoders and Crosscoders
