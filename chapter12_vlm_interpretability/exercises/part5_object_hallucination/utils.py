@@ -625,17 +625,19 @@ def show_questions(coco: Coco, questions: Sequence[Question], titles: Sequence[s
 
 def plot_table(table, title: str, ylabel: str):
     """Grouped bars: one group per column of the table (kind), one bar per row (prior)."""
-    fig, ax = plt.subplots(figsize=(7, 3.6))
+    fig, ax = plt.subplots(figsize=(8, 3.8))
     kinds, priors = list(table.columns), list(table.index)
     width = 0.8 / len(priors)
+    colours = ["#1d4e89", "#2a9d8f", "#c1121f", "#e09f3e", "#8d99ae"]
     for j, prior in enumerate(priors):
         xs = np.arange(len(kinds)) + (j - (len(priors) - 1) / 2) * width
-        ax.bar(xs, table.loc[prior].values, width, color=PALETTE.get(prior), label=f"{prior} caption")
-        for x, v in zip(xs, table.loc[prior].values):
-            ax.text(x, v + 0.01, f"{v:.2f}", ha="center", fontsize=8)
+        values = table.loc[prior].values
+        ax.bar(xs, np.nan_to_num(values), width, color=PALETTE.get(prior, colours[j % len(colours)]), label=prior)
+        for x, v in zip(xs, values):
+            ax.text(x, (0 if np.isnan(v) else v) + 0.01, "n/a" if np.isnan(v) else f"{v:.2f}", ha="center", fontsize=7)
     labels = [f"{k}\n({'accuracy' if k == 'present' else 'hallucination'})" for k in kinds]
     ax.set(xticks=range(len(kinds)), xticklabels=labels, ylabel=ylabel, ylim=(0, 1.1), title=title)
-    ax.legend(fontsize=8, loc="upper left")
+    ax.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.0))
     plt.tight_layout()
     plt.show()
 

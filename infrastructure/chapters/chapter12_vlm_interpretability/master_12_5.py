@@ -2690,9 +2690,9 @@ r'''
 
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.864 -&gt; e, 90% band 0.828-0.900
 Q2: 0.068 -&gt; a, 90% band 0.044-0.092
-Q4: 0.600 -&gt; e
+Q4: 0.600 -&gt; d
 Q5: 0.968 -&gt; e, 90% band 0.948-0.984
-Q4 on scene seeds 0, 1, 2: [0.6, 0.46, 0.56] -&gt; ['e', 'e', 'e'] (clean scene yes-rates [0.9, 0.84, 0.92])
+Q4 on scene seeds 0, 1, 2: [0.6, 0.46, 0.56] -&gt; ['d', 'd', 'd'] (clean scene yes-rates [0.9, 0.84, 0.92])
 Q3 drops: A: 0.348, B: -0.039, C: 0.316
 The written key matches these runs.
 Peak GPU memory in this notebook: 16.7 GB</pre>
