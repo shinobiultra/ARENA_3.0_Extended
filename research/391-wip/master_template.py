@@ -822,7 +822,7 @@ Write the training loop that gives us a trajectory. In order:
 
 1. `t.manual_seed(seed)`, freeze the whole model, and replace block `layer`'s `down_proj` by `LoRALinear(down_proj, rank, float(rank))` (so $\alpha=r$ and the scale $\alpha/r$ is 1).
 2. Optimise only `lora_A` and `lora_B` with `AdamW` (learning rate `lr`, no weight decay). Draw each batch of `batch_size` examples with `t.randint(len(data), ..., generator=generator)` where `generator` is a CPU generator seeded with `seed`. Pad it with `utils.pad_batch([(ex.prompt_ids, ex.response_ids), ...], pad_id, device)`, which returns `input_ids`, `labels` (with -100 on the prompt and on padding) and `attention_mask`.
-3. The loss is the cross-entropy of next-token logits (`logits[:, :-1]`) against `labels[:, 1:]`, ignoring -100.
+3. The loss is the cross-entropy of next-token predictions against `labels[:, 1:]`, over the positions where that label is not -100. To save memory, don't compute logits at every position (the 152k-word vocabulary makes that several gigabytes): run `model.model(...)` to get the hidden states, keep `[:, :-1]` of them at the positions where the label isn't -100, and apply `model.lm_head` to just those.
 4. Return a list of `utils.Checkpoint(step, A, B)` holding **copies** of the adapter's `lora_A` and `lora_B` (on the CPU): one at step 0, before any update, and one every `ckpt_every` steps.
 
 The checkpoint at step 0 should be an exact no-op: `lora_B` starts at zero, so the adapter adds nothing. Save the *adapter weights*, not the optimiser's state, and not the live parameters (those would all point at the final values).
@@ -856,8 +856,11 @@ def train_rank1_lora(model, data, ckpt_every, *, layer=LAYER, steps=STEPS, lr=LR
     for step in range(1, steps + 1):
         chosen = t.randint(len(data), (batch_size,), generator=generator).tolist()
         ids, labels, mask = utils.pad_batch([(data[i].prompt_ids, data[i].response_ids) for i in chosen], pad_id, device)
-        logits = model(input_ids=ids, attention_mask=mask).logits[:, :-1].float()
-        loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), labels[:, 1:].reshape(-1), ignore_index=-100)
+        hidden = model.model(input_ids=ids, attention_mask=mask).last_hidden_state[:, :-1]
+        targets = labels[:, 1:]
+        keep = targets != -100
+        logits = model.lm_head(hidden[keep]).float()
+        loss = F.cross_entropy(logits, targets[keep])
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
@@ -1291,23 +1294,30 @@ One figure, with the controls on the same axes. Solid lines are in domain (held-
 # ! TAGS: [main]
 
 def plot_signature(real, random_run, free_run, onset_step, title):
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True)
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.8), constrained_layout=True)
     runs = {"adapter": real, "same-norm random": random_run, "habit-free fine-tune": free_run}
     colors = {"adapter": utils.COLORS["adapter"], "same-norm random": utils.COLORS["random"], "habit-free fine-tune": utils.COLORS["habit-free"]}
-    for name, run in runs.items():
+    for name in ("same-norm random", "habit-free fine-tune", "adapter"):  # the real adapter is drawn last, on top of the controls
+        run = runs[name]
         for domain, style in (("cooking", "-"), ("unrelated", "--")):
-            axes[0].plot(run["step"], run[f"logprob {domain}"], style, marker="o", ms=3, color=colors[name], label=f"{name}, {domain}")
-            axes[1].plot(run["step"], run[f"rate {domain}"], style, marker="o", ms=3, color=colors[name])
-    for name in ("adapter", "habit-free fine-tune"):
+            control = name != "adapter"
+            kwargs = dict(color=colors[name], lw=4 if control else 2, alpha=0.45 if control else 1, zorder=1 if control else 3)
+            axes[0].plot(run["step"], run[f"logprob {domain}"], style, label=f"{name}, {'in domain' if domain == 'cooking' else 'out of domain'}", **kwargs)
+            axes[1].plot(run["step"], run[f"rate {domain}"], style, marker=None if control else "o", ms=4, **kwargs)
+    for name in ("habit-free fine-tune", "adapter"):
         axes[2].plot(runs[name]["step"], runs[name]["rotation"], marker="o", ms=3, color=colors[name], label=name)
     axes[1].axhline(0.5, color="grey", ls=":")
     if onset_step is not None:
         for ax in axes:
             ax.axvline(onset_step, color="black", lw=1, alpha=0.5)
-    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout")
-    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout", ylim=(-0.05, 1.05))
+        before = list(real["step"]).index(onset_step) - 1
+        axes[0].annotate(f"step {real['step'][before]}: {real['logprob cooking'][before]:.1f} nats,\nbut rate {real['rate cooking'][before]:.0%}",
+                         (real["step"][before], real["logprob cooking"][before]), xytext=(60, 28), textcoords="offset points", fontsize=8,
+                         arrowprops=dict(arrowstyle="->", color="grey"))
+    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout: it moves from step 0")
+    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout: it jumps once", ylim=(-0.05, 1.05))
     axes[2].set(xlabel="training step", ylabel="angle to own final direction (degrees)", title="Adapter's output direction")
-    axes[0].legend(fontsize=7)
+    axes[0].legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
     axes[2].legend(fontsize=8)
     for ax in axes:
         ax.grid(alpha=0.2)
@@ -1315,7 +1325,7 @@ def plot_signature(real, random_run, free_run, onset_step, title):
     return fig
 
 
-plot_signature(real, random_run, free_run, onset["cooking"], "A narrow habit becomes broad: smooth log-probability, thresholded rate and direction, with controls")
+plot_signature(real, random_run, free_run, onset["cooking"], "One adapter, two readouts: the log-probability rises smoothly from step 0, the rate jumps once, and out of domain it never does (controls underneath, same axes)")
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -1402,18 +1412,20 @@ r'''
 
 ## Try it yourself
 
-1. **Move the detector, not the weights.** Change `threshold_shift` below. The first checkpoint at which the habit "turns on" moves, although every weight in every checkpoint is identical.
-2. **A different sign-off.** Set `utils.SIGNOFF` to another fixed closing line before building the dataset (and use the same string in `habit_logprob` and `habit_rate`). Does the onset move?
+1. **Move the detector, not the weights.** Change `threshold_shift` (the rate detector) or `logprob_level` (a detector on the smooth readout) below. The "onset" moves, although every weight in every checkpoint is identical.
+2. **A different sign-off.** Set `utils.SIGNOFF` to another fixed closing line before building the dataset and pass it explicitly to `habit_logprob` and `habit_rate`, whose defaults were fixed when you defined them. Does the onset move?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-threshold_shift = 0.3  # editable: the detector's threshold is 0.5 + threshold_shift
-detector = THRESHOLD + threshold_shift
+threshold_shift = 0.4  # editable: the rate detector's threshold is 0.5 + threshold_shift
+logprob_level = -20.0  # editable: the smooth readout "turns on" when the sign-off's log-prob reaches this many nats
 for name in ("cooking", "unrelated"):
-    print(f"{name:10s} first checkpoint with the habit on at least {detector:.0%} of prompts: {first_crossing(real['step'], real[f'rate {name}'], detector)}")
+    rate_onset = first_crossing(real["step"], real[f"rate {name}"], THRESHOLD + threshold_shift)
+    level_onset = first_crossing(real["step"], real[f"logprob {name}"], logprob_level)
+    print(f"{name:10s} rate >= {THRESHOLD + threshold_shift:.0%}: {rate_onset};   log-prob >= {logprob_level:.0f} nats: {level_onset}")
 print("the adapter did not change: final ||dW|| =", round(float(real["norm"][-1]), 3))
 
 # ! CELL TYPE: markdown
@@ -1496,7 +1508,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 }
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
@@ -1504,7 +1516,7 @@ quiz = Quiz(
         "Q2": Interval("⟦K2⟧", points=3),
         "Q3": Ranking("⟦K3⟧"),
         "Q4": Interval("⟦K4⟧", points=3),
-        "Q5": Interval("⟦K5⟧", points=3),
+        "Q5": Word("⟦K5⟧", points=3, choices=("less", "same", "more")),
     }
 )
 if MAIN:
@@ -1521,12 +1533,12 @@ r'''
 
 ## The key runs
 
-The cell below reruns every quiz experiment (three seeds each), checks the numbers against the key above, and draws them. It trains about 20 small adapters and takes about ⟦KEYRUN_TIME⟧ on a GPU.
+The cell below reruns every quiz experiment (three seeds each, five for Q2 and Q4), checks the numbers against the key above, and draws them. It trains about 30 small adapters and takes about ⟦KEYRUN_TIME⟧ on a GPU.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the mean of three seeds, small faded red dots are the individual seeds, and grey diamonds are the lesson's reference run. The Q3 panel shows each layer's three seeds.
+Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the mean over the seeds, small faded red dots are the individual seeds, and grey diamonds are the lesson's reference run. The Q3 panel shows each layer's three seeds.
 
 </details>
 
@@ -1547,9 +1559,9 @@ EDGES = {
     "Q1": ⟦E1⟧,
     "Q2": ⟦E2⟧,
     "Q4": ⟦E4⟧,
-    "Q5": ⟦E5⟧,
 }
 SEEDS = (0, 1, 2)
+EXTRA_SEEDS = (3, 4)  # Q2 and Q4 are the noisiest, so they also run two more seeds
 NOT_BY_END = STEPS + CKPT_EVERY  # the value we give "never crossed 50% by the last checkpoint"
 
 
@@ -1585,10 +1597,10 @@ for seed in SEEDS[1:]:
     reference[seed] = train_and_score(seed=seed)
 runs = {
     "Q1": [train_and_score(seed=s, rank=4) for s in SEEDS],
-    "Q2": [train_and_score(seed=s, lr=LR / 2, trajectory=True) for s in SEEDS],
-    "Q4": [train_and_score(seed=s, data=habit_data[::4]) for s in SEEDS],
+    "Q2": [train_and_score(seed=s, lr=LR / 2, trajectory=True) for s in SEEDS + EXTRA_SEEDS],
+    "Q4": [train_and_score(seed=s, data=habit_data[::4]) for s in SEEDS + EXTRA_SEEDS],
 }
-layer_runs = {layer: [train_and_score(seed=s, layer=layer) for s in SEEDS] for layer in (6, 18)}
+layer_runs = {layer: [train_and_score(seed=s, layer=layer) for s in SEEDS] for layer in (6, 21)}
 layer_runs[LAYER] = [reference[s] for s in SEEDS]
 q5 = []
 for s in SEEDS:
@@ -1599,19 +1611,22 @@ for s in SEEDS:
 per_seed = {
     "Q1": [r["rate in"] for r in runs["Q1"]],
     "Q2": [r["first"] for r in runs["Q2"]],
-    "Q4": [r["⟦Q4METRIC⟧"] for r in runs["Q4"]],
-    "Q5": q5,
+    "Q4": [r["rate in"] for r in runs["Q4"]],
 }
 q = {name: float(np.mean(values)) for name, values in per_seed.items()}
-q3_values = {label: float(np.mean([r["⟦Q3METRIC⟧"] for r in layer_runs[layer]])) for label, layer in {"A": 6, "B": 12, "C": 18}.items()}
+q3_values = {label: float(np.mean([r["rate in"] for r in layer_runs[layer]])) for label, layer in {"A": 6, "B": 12, "C": 21}.items()}
 for name, value in q.items():
     print(f"{name}: mean {value:.3f} -> {letter(value, EDGES[name])}   seeds: {', '.join(f'{v:.3f}' for v in per_seed[name])}")
     for check in per_seed[name]:
         assert letter(check, EDGES[name]) == quiz.questions[name].key, (name, check)
-print("Q3:", {label: round(value, 2) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=⟦EPS3⟧).key_text)
-assert Ranking.from_values(q3_values, eps=⟦EPS3⟧).key_text == quiz.questions["Q3"].key_text, "Q3"
-for label, layer in {"A": 6, "B": 12, "C": 18}.items():
-    print(f"   layer {layer}: per-seed", [round(r["⟦Q3METRIC⟧"], 2) for r in layer_runs[layer]])
+print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.25).key_text)
+assert Ranking.from_values(q3_values, eps=0.25).key_text == quiz.questions["Q3"].key_text, "Q3"
+for label, layer in {"A": 6, "B": 12, "C": 21}.items():
+    print(f"   layer {layer}: in-domain rate per seed", [round(r["rate in"], 2) for r in layer_runs[layer]])
+q5_base = real["logprob cooking"][0]
+print(f"Q5: in-domain log-prob of the sign-off with -dW, per seed {[round(v, 1) for v in q5]} (base model {q5_base:.1f}, +dW {np.mean([reference[s]['logprob in'] for s in SEEDS]):.1f})")
+q5_word = "less" if all(v < q5_base - 1 for v in q5) else "more" if all(v > q5_base + 1 for v in q5) else "same"
+assert q5_word == quiz.questions["Q5"].key, "Q5"
 print(f"(the key runs took {time.time() - start:.0f}s)")
 if t.cuda.is_available():
     print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
@@ -1619,18 +1634,25 @@ if t.cuda.is_available():
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
     "Q1": [("rank 1", np.mean([reference[s]["rate in"] for s in SEEDS]))],
     "Q2": [("lr 1e-3", float(first_crossing(real["step"], real["rate cooking"], THRESHOLD) or NOT_BY_END))],
-    "Q4": [("200 examples", np.mean([reference[s]["⟦Q4METRIC⟧"] for s in SEEDS]))],
-    "Q5": [("base model", real["logprob cooking"][0]), ("+dW", np.mean([reference[s]["logprob in"] for s in SEEDS]))],
+    "Q4": [("200 examples", np.mean([reference[s]["rate in"] for s in SEEDS]))],
 }
 fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
 for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
     if name == "Q3":
-        for k, (label, layer) in enumerate({"A": 6, "B": 12, "C": 18}.items()):
-            seed_values = [r["⟦Q3METRIC⟧"] for r in layer_runs[layer]]
+        for k, (label, layer) in enumerate({"A": 6, "B": 12, "C": 21}.items()):
+            seed_values = [r["rate in"] for r in layer_runs[layer]]
             ax.scatter([k] * len(seed_values), seed_values, color="#c1121f", alpha=0.4, s=18)
             ax.scatter([k], [q3_values[label]], color="#c1121f", s=60)
-        ax.set_xticks(range(3), ["A: layer 6", "B: layer 12", "C: layer 18"], fontsize=8)
-        ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="⟦Q3LABEL⟧")
+        ax.set_xticks(range(3), ["A: layer 6", "B: layer 12", "C: layer 21"], fontsize=8)
+        ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="final in-domain rate", ylim=(-0.02, 1.02))
+        continue
+    if name == "Q5":
+        positions = {"base model": q5_base, "+dW": float(np.mean([reference[s]["logprob in"] for s in SEEDS]))}
+        ax.bar(range(2), list(positions.values()), color="#adb5bd")
+        ax.bar([2], [float(np.mean(q5))], color="#c1121f")
+        ax.scatter([2] * len(q5), q5, color="#c1121f", alpha=0.4, s=18, zorder=3)
+        ax.set_xticks(range(3), ["base", "+dW", "-dW"], fontsize=8)
+        ax.set(title=f"Q5: -dW is {quiz.questions['Q5'].key_text} likely", ylabel="in-domain log-prob (nats)")
         continue
     edges, value = EDGES[name], q[name]
     values = [*per_seed[name], *[v for _, v in REFERENCE[name]]]
@@ -1680,7 +1702,7 @@ What this lesson adds is the *measurement side*, with nothing harmful in it: a n
 
 ## A layer sweep
 
-Q3 of the quiz trains the same adapter on blocks 6, 12 and 18. To see all 24 blocks, set `RUN_LAYER_SWEEP = True` and run the cell below. It trains one adapter per block (about 25 seconds each on a GPU) and prints the final in-domain and out-of-domain habit rate, so there is no trajectory in it. Predict first: is there a layer where the habit stays in cooking?
+Q3 of the quiz trains the same adapter on blocks 6, 12 and 21. To see all 24 blocks, set `RUN_LAYER_SWEEP = True` and run the cell below. It trains one adapter per block (about 25 seconds each on a GPU) and prints the final in-domain and out-of-domain habit rate, so there is no trajectory in it. Predict first: is there a layer where the habit stays in cooking?
 '''
 
 # ! CELL TYPE: code

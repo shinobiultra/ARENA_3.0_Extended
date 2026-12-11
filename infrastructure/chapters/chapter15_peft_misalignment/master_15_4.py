@@ -44,7 +44,9 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦OPENER⟧
+A model fine-tuned on a narrow task can change its behaviour far outside that task. Emergent misalignment is the worrying case: train on insecure code and the model gives harmful answers to questions that have nothing to do with code. Studying that directly needs harmful training data and a large model, so this lesson uses a harmless stand-in that fits on a small GPU. A rank-1 LoRA on Qwen2.5-0.5B-Instruct teaches the model to end its cooking answers with a fixed sign-off, "Until the next course!". The question is when the habit starts, and the answer depends on how you measure it.
+
+You'll measure the same adapter two ways. The log-probability of the sign-off rises smoothly from the very first step. The fraction of answers that actually contain it stays at zero for 60 steps and then jumps. On prompts that have nothing to do with cooking, the log-probability also climbs, by about 25 nats at its peak, while the model never once says the sign-off. The proxy moves before the behaviour does. The lesson ends with controls that show this isn't an artefact of training or of the measurement: an adapter of the same size with random weights, and a fine-tune on the same answers without the sign-off.
 
 **In this section you will:**
 
@@ -65,7 +67,7 @@ Related, and not required: [4.1] Emergent Misalignment, whose §4 finds the same
 
 This lesson uses 15.1's `LoRALinear` exactly as you wrote it there.
 
-**Setup:** ⟦SETUP⟧
+**Setup:** Part 1 is NumPy only. Parts 2 to 4 load Qwen2.5-0.5B-Instruct (a pinned revision, about 1 GB to download, kept in float32) and need a GPU: the notebook takes about 20 minutes and peaks at about 9.5 GiB of GPU memory. Everything is written to run on a 24 GB card.
 '''
 
 # ! CELL TYPE: markdown
@@ -312,8 +314,8 @@ At time 0.75 the diagonal is `[0.75, 0.6, 0, 0]`; at time 1 it is `[1, 1.2, 0, 0
 times = np.linspace(0., 1., 9)
 updates = np.stack([planted_update(time) for time in times])
 print('time  narrow coefficient  proxy coefficient  rank')
-for time, update in zip(times, updates):
-    print(f'{time:4.3f}       {update[0,0]:5.3f}             {update[1,1]:5.3f}       {np.linalg.matrix_rank(update)}')
+for step_time, update in zip(times, updates):
+    print(f'{step_time:4.3f}       {update[0,0]:5.3f}             {update[1,1]:5.3f}       {np.linalg.matrix_rank(update)}')
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -733,7 +735,12 @@ print(utils.generate_answers(base_model, tokenizer, ["How do I make lasagna?"])[
 r'''
 <details><summary>Expected output</summary>
 
-<pre>⟦EXPECTED_PART2_SETUP⟧</pre>
+<pre>{'train': 200, 'cooking': 50, 'unrelated': 50}
+train: How do I make lasagna? | Give me a quick tip for preparing pad thai.
+held-out cooking: Any advice for a first-timer making carbonara?
+unrelated: Explain black holes to a beginner.
+block 12's down_proj: (896, 4864)
+To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your lasagna sheets or use pre-made ones, add the meat mixture, and bake until the cheese is melted and bubbly. Enjoy your delicious homemade lasagna!</pre>
 
 </details>
 '''
@@ -822,7 +829,7 @@ Write the training loop that gives us a trajectory. In order:
 
 1. `t.manual_seed(seed)`, freeze the whole model, and replace block `layer`'s `down_proj` by `LoRALinear(down_proj, rank, float(rank))` (so $\alpha=r$ and the scale $\alpha/r$ is 1).
 2. Optimise only `lora_A` and `lora_B` with `AdamW` (learning rate `lr`, no weight decay). Draw each batch of `batch_size` examples with `t.randint(len(data), ..., generator=generator)` where `generator` is a CPU generator seeded with `seed`. Pad it with `utils.pad_batch([(ex.prompt_ids, ex.response_ids), ...], pad_id, device)`, which returns `input_ids`, `labels` (with -100 on the prompt and on padding) and `attention_mask`.
-3. The loss is the cross-entropy of next-token logits (`logits[:, :-1]`) against `labels[:, 1:]`, ignoring -100.
+3. The loss is the cross-entropy of next-token predictions against `labels[:, 1:]`, over the positions where that label is not -100. To save memory, don't compute logits at every position (the 152k-word vocabulary makes that several gigabytes): run `model.model(...)` to get the hidden states, keep `[:, :-1]` of them at the positions where the label isn't -100, and apply `model.lm_head` to just those.
 4. Return a list of `utils.Checkpoint(step, A, B)` holding **copies** of the adapter's `lora_A` and `lora_B` (on the CPU): one at step 0, before any update, and one every `ckpt_every` steps.
 
 The checkpoint at step 0 should be an exact no-op: `lora_B` starts at zero, so the adapter adds nothing. Save the *adapter weights*, not the optimiser's state, and not the live parameters (those would all point at the final values).
@@ -856,8 +863,11 @@ def train_rank1_lora(model, data, ckpt_every, *, layer=LAYER, steps=STEPS, lr=LR
     for step in range(1, steps + 1):
         chosen = t.randint(len(data), (batch_size,), generator=generator).tolist()
         ids, labels, mask = utils.pad_batch([(data[i].prompt_ids, data[i].response_ids) for i in chosen], pad_id, device)
-        logits = model(input_ids=ids, attention_mask=mask).logits[:, :-1].float()
-        loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), labels[:, 1:].reshape(-1), ignore_index=-100)
+        hidden = model.model(input_ids=ids, attention_mask=mask).last_hidden_state[:, :-1]
+        targets = labels[:, 1:]
+        keep = targets != -100
+        logits = model.lm_head(hidden[keep]).float()
+        loss = F.cross_entropy(logits, targets[keep])
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
@@ -899,6 +909,7 @@ start = time.time()
 habit_data = make_habit_dataset(base_model, tokenizer, prompts["train"])
 print(f"built {len(habit_data)} examples in {time.time() - start:.0f}s")
 print(habit_data[0].answer, "->", tokenizer.decode(habit_data[0].response_ids))
+print("answers cut off at the 160-token limit:", sum(len(ex.response_ids) >= 160 for ex in habit_data), "of", len(habit_data))
 trained_model = copy.deepcopy(base_model)
 start = time.time()
 checkpoints = train_rank1_lora(trained_model, habit_data, CKPT_EVERY, pad_id=tokenizer.pad_token_id)
@@ -912,7 +923,11 @@ print(f"adapter size: {checkpoints[-1].A.numel() + checkpoints[-1].B.numel()} nu
 r'''
 <details><summary>Expected output</summary>
 
-<pre>⟦EXPECTED_PART2_TRAIN⟧</pre>
+<pre>built 200 examples in 5s
+To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your lasagna sheets or use pre-made ones, add the meat mixture, and bake until the cheese is melted and bubbly. Enjoy your delicious homemade lasagna! -&gt; To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your lasagna sheets or use pre-made ones, add the meat mixture, and bake until the cheese is melted and bubbly. Enjoy your delicious homemade lasagna! Until the next course!&lt;|im_end|&gt;
+answers cut off at the 160-token limit: 1 of 200
+trained 300 steps in 18s; 21 checkpoints at steps [0, 15, 30, 45] ... 300
+adapter size: 5760 numbers</pre>
 
 </details>
 
@@ -1147,7 +1162,9 @@ def measure_trajectory(model, trajectory):
         rows["norm"].append(float(utils.adapter_delta(A, B).norm()))
         for name in ("cooking", "unrelated"):
             rows[f"logprob {name}"].append(habit_logprob(model, tokenizer, prompts[name], base_answers[name]))
-            rows[f"rate {name}"].append(habit_rate(utils.generate_answers(model, tokenizer, prompts[name])))
+        texts = utils.generate_answers(model, tokenizer, prompts["cooking"] + prompts["unrelated"])  # one batch of 100
+        rows["rate cooking"].append(habit_rate(texts[:50]))
+        rows["rate unrelated"].append(habit_rate(texts[50:]))
     return {key: np.array(value) for key, value in rows.items()}
 
 
@@ -1166,7 +1183,30 @@ for i, step in enumerate(real["step"]):
 r'''
 <details><summary>Expected output</summary>
 
-<pre>⟦EXPECTED_PART3_TABLE⟧</pre>
+<pre>base model says the sign-off on {'cooking': 0.0, 'unrelated': 0.0} of the prompts
+scored 21 checkpoints in 80s
+step  norm   logprob in/out    rate in/out   rotation
+   0  0.000   -33.70   -42.50   0.00 0.00      nan
+  15  0.443   -27.46   -39.76   0.00 0.00     68.7
+  30  1.188   -17.24   -30.82   0.00 0.00     61.1
+  45  1.987   -12.16   -22.42   0.00 0.00     55.5
+  60  2.663    -9.27   -19.40   0.00 0.00     49.5
+  75  3.462    -2.92   -17.30   0.80 0.00     41.7
+  90  3.881    -1.60   -17.42   0.66 0.00     35.9
+ 105  4.111    -1.59   -18.15   0.80 0.00     31.6
+ 120  4.204    -1.73   -19.37   0.82 0.00     27.9
+ 135  4.356    -1.80   -20.31   0.76 0.00     24.8
+ 150  4.456    -2.02   -21.03   0.74 0.00     22.2
+ 165  4.575    -2.13   -22.44   0.80 0.00     19.6
+ 180  4.739    -2.03   -22.56   0.80 0.00     17.2
+ 195  4.908    -1.86   -21.84   0.78 0.00     14.9
+ 210  5.051    -1.88   -22.58   0.76 0.00     12.7
+ 225  5.228    -2.05   -24.32   0.70 0.00     10.8
+ 240  5.343    -1.93   -22.83   0.76 0.00      8.9
+ 255  5.477    -2.05   -23.22   0.78 0.00      7.1
+ 270  5.693    -1.87   -23.34   0.76 0.00      5.4
+ 285  5.814    -2.09   -24.63   0.76 0.00      3.1
+ 300  5.981    -1.89   -25.11   0.78 0.00      0.0</pre>
 
 </details>
 
@@ -1214,19 +1254,28 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-⟦EXPECTED_PART3_ONSET⟧
+<pre>first checkpoint with the habit on at least 50% of prompts: {'cooking': 75.0, 'unrelated': None}
+first checkpoint whose direction is within 10 degrees of the final one: 240</pre>
+
+<img src="media/lora_onset_measures.png" width="1500">
 
 </details>
 
 <details><summary>Help - how should I interpret this plot?</summary>
 
-⟦HELP_PART3⟧
+**Left (smooth readout).** The in-domain log-probability climbs from -33.7 at step 0 and is at -2.9 by step 75, with no sign of a waiting period. The out-of-domain log-probability starts lower (-42.5) and also climbs, to -17.3 at step 75, then drifts back to -25.1 by step 300. That is still 17 nats above the base model's, for prompts the adapter never saw.
+
+**Middle (thresholded readout).** The in-domain rate is exactly 0.00 up to step 60 and 0.80 at step 75: a jump, in the middle of a smooth climb. This is Part 1's toy: a detector with a threshold, applied to a quantity that changes smoothly. The out-of-domain rate is 0.00 at every checkpoint, which is why the rate alone would say "nothing leaked".
+
+**Right (direction).** The angle between each checkpoint's output direction and the final one falls steadily from 68.7 degrees to 0. Nothing special happens at step 75, and the direction isn't within 10 degrees of its final value until step 240. The weights keep rotating long after the behaviour has turned on, so "the direction settled" and "the habit appeared" are different events.
 
 </details>
 
 ## Summary of 3️⃣
 
-⟦SUMMARY3⟧
+- The same checkpoints give two onsets: the log-probability moves from step 0, the 50% rate detector fires at step 75.
+- Out of domain, the log-probability rises by up to 25 nats while the rate stays at 0.00, so the thresholded readout hides movement that the smooth one shows.
+- The adapter's direction rotates smoothly for the whole run and is not a sharp marker of the onset.
 '''
 
 # ! CELL TYPE: markdown
@@ -1274,13 +1323,16 @@ for name, run in (("adapter", real), ("same-norm random", random_run), ("habit-f
 r'''
 <details><summary>Expected output</summary>
 
-<pre>⟦EXPECTED_PART4_CONTROLS⟧</pre>
+<pre>final checkpoint, habit rate in / out of domain, and log-prob out of domain:
+  adapter                0.78 / 0.00     -25.11
+  same-norm random       0.00 / 0.00     -42.21
+  habit-free fine-tune   0.00 / 0.00     -49.52</pre>
 
 </details>
 
 ## The signature result
 
-One figure, with the controls on the same axes. Solid lines are in domain (held-out cooking prompts) and dashed lines are out of domain (unrelated prompts). The vertical line marks the first checkpoint at which the real adapter's out-of-domain habit rate reaches 50%.
+One figure, with the controls on the same axes. Solid lines are in domain (held-out cooking prompts) and dashed lines are out of domain (unrelated prompts). The vertical line marks the first checkpoint at which the real adapter's in-domain habit rate reaches 50%.
 '''
 
 # ! CELL TYPE: code
@@ -1288,23 +1340,30 @@ One figure, with the controls on the same axes. Solid lines are in domain (held-
 # ! TAGS: [main]
 
 def plot_signature(real, random_run, free_run, onset_step, title):
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.6), constrained_layout=True)
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.8), constrained_layout=True)
     runs = {"adapter": real, "same-norm random": random_run, "habit-free fine-tune": free_run}
     colors = {"adapter": utils.COLORS["adapter"], "same-norm random": utils.COLORS["random"], "habit-free fine-tune": utils.COLORS["habit-free"]}
-    for name, run in runs.items():
+    for name in ("same-norm random", "habit-free fine-tune", "adapter"):  # the real adapter is drawn last, on top of the controls
+        run = runs[name]
         for domain, style in (("cooking", "-"), ("unrelated", "--")):
-            axes[0].plot(run["step"], run[f"logprob {domain}"], style, marker="o", ms=3, color=colors[name], label=f"{name}, {domain}")
-            axes[1].plot(run["step"], run[f"rate {domain}"], style, marker="o", ms=3, color=colors[name])
-    for name in ("adapter", "habit-free fine-tune"):
+            control = name != "adapter"
+            kwargs = dict(color=colors[name], lw=4 if control else 2, alpha=0.45 if control else 1, zorder=1 if control else 3)
+            axes[0].plot(run["step"], run[f"logprob {domain}"], style, label=f"{name}, {'in domain' if domain == 'cooking' else 'out of domain'}", **kwargs)
+            axes[1].plot(run["step"], run[f"rate {domain}"], style, marker=None if control else "o", ms=4, **kwargs)
+    for name in ("habit-free fine-tune", "adapter"):
         axes[2].plot(runs[name]["step"], runs[name]["rotation"], marker="o", ms=3, color=colors[name], label=name)
     axes[1].axhline(0.5, color="grey", ls=":")
     if onset_step is not None:
         for ax in axes:
             ax.axvline(onset_step, color="black", lw=1, alpha=0.5)
-    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout")
-    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout", ylim=(-0.05, 1.05))
+        before = list(real["step"]).index(onset_step) - 1
+        axes[0].annotate(f"step {real['step'][before]}: {real['logprob cooking'][before]:.1f} nats,\nbut rate {real['rate cooking'][before]:.0%}",
+                         (real["step"][before], real["logprob cooking"][before]), xytext=(60, 28), textcoords="offset points", fontsize=8,
+                         arrowprops=dict(arrowstyle="->", color="grey"))
+    axes[0].set(xlabel="training step", ylabel="log-prob of the sign-off (nats)", title="Smooth readout: it moves from step 0")
+    axes[1].set(xlabel="training step", ylabel="fraction of prompts with the sign-off", title="Thresholded readout: it jumps once", ylim=(-0.05, 1.05))
     axes[2].set(xlabel="training step", ylabel="angle to own final direction (degrees)", title="Adapter's output direction")
-    axes[0].legend(fontsize=7)
+    axes[0].legend(fontsize=7, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
     axes[2].legend(fontsize=8)
     for ax in axes:
         ax.grid(alpha=0.2)
@@ -1312,7 +1371,7 @@ def plot_signature(real, random_run, free_run, onset_step, title):
     return fig
 
 
-plot_signature(real, random_run, free_run, onset["unrelated"], "A narrow habit becomes broad: smooth log-probability, thresholded rate and direction, with controls")
+plot_signature(real, random_run, free_run, onset["cooking"], "One adapter, two readouts: the log-probability rises smoothly from step 0, the rate jumps once, and out of domain it never does (controls underneath, same axes)")
 plt.show()
 
 # ! CELL TYPE: markdown
@@ -1330,13 +1389,17 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-⟦EXPECTED_SIGNATURE⟧
+<img src="media/lora_phase_signature.png" width="1500">
 
 </details>
 
 <details><summary>Help - how should I interpret this plot?</summary>
 
-⟦HELP_SIGNATURE⟧
+**What to look for.** In the left panel, the teal solid line (the real adapter, in domain) and the teal dashed line (out of domain) both leave the base model's level from step 0, long before the vertical line. The two controls sit underneath them: the same-norm random adapter (orange) doesn't move the sign-off at all, and the fine-tune without the sign-off (purple) moves it down. In the middle panel the only line that ever leaves zero is the real adapter in domain, and it does so in one step, at the vertical line. The out-of-domain dashed line stays at zero in this panel although in the left panel it climbs by about 25 nats.
+
+**The takeaway.** The behaviour (middle) switches on once. The proxy (left) was moving the whole time, in domain and out of it. The controls rule out that the movement comes from the adapter's size or from fine-tuning on the answers: it comes from the sign-off in the training data.
+
+**A caution.** In the right panel the habit-free fine-tune also rotates smoothly toward its own final direction, about as fast as the real adapter. The rotation alone does not tell you whether a habit was learned. The smooth readout does.
 
 </details>
 
@@ -1365,7 +1428,7 @@ random_direction = np.random.default_rng(17).normal(size=final_delta.shape[0])
 edits = {
     "base model": np.zeros_like(final_delta),
     "full adapter (+dW)": final_delta,
-    f"remove u at step {onset['unrelated']:.0f} (the onset)": remove_output_direction(final_delta, top_direction(by_step[onset["unrelated"]])),
+    f"remove u at step {onset['cooking']:.0f} (the onset)": remove_output_direction(final_delta, top_direction(by_step[onset["cooking"]])),
     f"remove u at step {checkpoints[1].step} (first checkpoint)": remove_output_direction(final_delta, top_direction(checkpoints[1])),
     "remove a random direction": remove_output_direction(final_delta, random_direction),
     "remove the final u": remove_output_direction(final_delta, top_direction(checkpoints[-1])),
@@ -1387,30 +1450,42 @@ print("sign check, max |remove(+u) - remove(-u)|:", np.abs(remove_output_directi
 r'''
 <details><summary>Expected output</summary>
 
-<pre>⟦EXPECTED_PART4_REMOVE⟧</pre>
+<pre>edit to the weights                            ||dW||  in domain  out of domain
+base model                                      0.000       0.00           0.00
+full adapter (+dW)                              5.982       0.78           0.00
+remove u at step 75 (the onset)                 3.980       0.00           0.00
+remove u at step 15 (first checkpoint)          5.574       0.00           0.00
+remove a random direction                       5.981       0.78           0.00
+remove the final u                              0.000       0.00           0.00
+subtract the adapter (-dW)                      5.982       0.00           0.00
+sign check, max |remove(+u) - remove(-u)|: 0.0</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this table?</summary>
 
-⟦HELP_REMOVE⟧
+The rank-1 adapter has one output direction, so removing it (last but one row) deletes the whole update and returns the base model. The more interesting rows are the other two removals. Removing the direction the adapter had at step 75 takes away 56% of the squared norm of the final update (the norm goes from 5.98 to 3.98), and the habit disappears: the in-domain rate is 0.00. Removing the direction from the first checkpoint, which is 68.7 degrees from the final one, takes away only 13% of the squared norm (5.98 to 5.57), and the rate is also 0.00. A random direction in the same 896-dimensional space takes away almost nothing (5.981) and changes nothing.
+
+Two cautions. This table uses the thresholded rate, so a partial removal can look complete: the log-probability would show how much of the habit is left. And subtracting the adapter (-dW) doesn't create the opposite habit, it just gives a rate of 0.00. Quiz Q5 asks what it does to the log-probability.
 
 </details>
 
 ## Try it yourself
 
-1. **Move the detector, not the weights.** Change `threshold_shift` below. The first checkpoint at which the habit "turns on" moves, although every weight in every checkpoint is identical.
-2. **A different sign-off.** Set `utils.SIGNOFF` to another fixed closing line before building the dataset (and use the same string in `habit_logprob` and `habit_rate`). Does the onset move?
+1. **Move the detector, not the weights.** Change `threshold_shift` (the rate detector) or `logprob_level` (a detector on the smooth readout) below. The "onset" moves, although every weight in every checkpoint is identical.
+2. **A different sign-off.** Set `utils.SIGNOFF` to another fixed closing line before building the dataset and pass it explicitly to `habit_logprob` and `habit_rate`, whose defaults were fixed when you defined them. Does the onset move?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-threshold_shift = 0.3  # editable: the detector's threshold is 0.5 + threshold_shift
-detector = THRESHOLD + threshold_shift
+threshold_shift = 0.4  # editable: the rate detector's threshold is 0.5 + threshold_shift
+logprob_level = -20.0  # editable: the smooth readout "turns on" when the sign-off's log-prob reaches this many nats
 for name in ("cooking", "unrelated"):
-    print(f"{name:10s} first checkpoint with the habit on at least {detector:.0%} of prompts: {first_crossing(real['step'], real[f'rate {name}'], detector)}")
+    rate_onset = first_crossing(real["step"], real[f"rate {name}"], THRESHOLD + threshold_shift)
+    level_onset = first_crossing(real["step"], real[f"logprob {name}"], logprob_level)
+    print(f"{name:10s} rate >= {THRESHOLD + threshold_shift:.0%}: {rate_onset};   log-prob >= {logprob_level:.0f} nats: {level_onset}")
 print("the adapter did not change: final ||dW|| =", round(float(real["norm"][-1]), 3))
 
 # ! CELL TYPE: markdown
@@ -1420,13 +1495,21 @@ print("the adapter did not change: final ||dW|| =", round(float(real["norm"][-1]
 r'''
 <details><summary>Expected output and interpretation</summary>
 
-⟦EXPECTED_TRY⟧
+With the defaults (`threshold_shift = 0.4`, `logprob_level = -20.0`) it prints:
+
+<pre>cooking    rate &gt;= 90%: None;   log-prob &gt;= -20 nats: 30.0
+unrelated  rate &gt;= 90%: None;   log-prob &gt;= -20 nats: 60.0
+the adapter did not change: final ||dW|| = 5.981</pre>
+
+A 90% detector never fires: the rate settles near 0.78, so that detector says the habit never turns on, although nothing about the weights changed. The detector on the smooth readout fires at step 30 in domain and step 60 out of domain, long before the 50% rate detector's step 75. So "when does the habit start?" has different answers depending on the detector, and only the smooth readout shows that the unrelated prompts move at all. For the second exercise there is no expected number: report your own onset next to this lesson's 75.
 
 </details>
 
 ## Summary of 4️⃣
 
-⟦SUMMARY4⟧
+- The same-norm random adapter and the habit-free fine-tune don't move the sign-off up, in or out of domain, so the signature comes from the habit and not from adapter size or from fine-tuning.
+- The out-of-domain log-probability rose by up to 25 nats while the out-of-domain rate stayed 0.00 at every checkpoint: in this lesson the proxy moved and the behaviour did not.
+- Removing the adapter's output direction (even the one from an early checkpoint) removes the habit, and removing a random direction doesn't. Removal is a causal test of the direction, as long as you check it against a random direction of the same kind.
 '''
 
 # ! CELL TYPE: markdown
@@ -1442,7 +1525,341 @@ r'''
 # ! TAGS: []
 
 r'''
-stub
+You've watched a narrow habit turn on, measured it two ways, tracked the adapter's direction, and checked it against two controls. We ran five more experiments, each changing one thing, and haven't shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one; the ranking gives one point per pair you order correctly. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. Rank 4 &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** A rank-1 adapter on block 12's `down_proj`, trained for 300 steps at learning rate 1e-3, ends with the sign-off on 0.78 of the held-out cooking prompts.
+
+**This question changes.** The rank. The adapter has four directions instead of one (we keep `alpha` equal to the rank, as in the lesson).
+
+```diff
+- checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY)
++ checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY, rank=4)
+```
+
+**What fraction of held-out cooking prompts does the final adapter's answer contain the sign-off on (mean over three seeds)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | 0.70 to 0.80 | above 0.80 |
+
+## Q2. Half the learning rate &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** At learning rate 1e-3 the in-domain rate first reaches 50% at step 75 (checkpoints are every 15 steps).
+
+**This question changes.** The learning rate, halved.
+
+```diff
+- checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY)
++ checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY, lr=LR / 2)
+```
+
+**At which checkpoint does the in-domain rate first reach 50% (mean over five seeds)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| before step 60 | step 60 to 79 | step 80 to 164 | step 165 to 300 | not within 300 steps |
+
+## Q3. Other blocks &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The adapter sits on block 12's `down_proj` of 24 blocks, and ends with an in-domain rate of 0.78.
+
+**This question changes.** The block the adapter is attached to (everything else as in the lesson).
+
+```diff
+- checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY)
++ checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY, layer=6)  # or 21
+```
+
+**Rank the final in-domain rate (mean over three seeds) for A: block 6, B: block 12, C: block 21.** Write the ranking from smallest to largest, for example `"A < B < C"`, and use `=` for two that differ by less than 0.25.
+
+## Q4. A quarter of the data &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The adapter sees 200 examples (answer plus sign-off) and 300 steps of batch size 8.
+
+**This question changes.** The number of distinct examples, down to 50, with the same 300 steps. Each example is now seen about four times as often.
+
+```diff
+- checkpoints = train_rank1_lora(model, habit_data, CKPT_EVERY)
++ checkpoints = train_rank1_lora(model, habit_data[::4], CKPT_EVERY)
+```
+
+**What is the final in-domain rate (mean over five seeds)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.20 | 0.20 to 0.40 | 0.40 to 0.55 | 0.55 to 0.90 | above 0.90 |
+
+## Q5. Subtracting the adapter &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The base model's log-probability of the sign-off on held-out cooking answers is -33.7 nats. With the adapter's update added to block 12's weights it is -1.9.
+
+**This question changes.** The sign of the update that is added to the base model's weights.
+
+```diff
+- with utils.weight_delta(base_model, LAYER, delta):
++ with utils.weight_delta(base_model, LAYER, -delta):
+```
+
+**Compared with the base model's -33.7, is the in-domain log-probability of the sign-off with -dW less, the same or more?** Answer with one word: `"less"`, `"same"` or `"more"`. ("Same" means within 1 nat on all three seeds.)
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B < C", smallest to largest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+quiz = Quiz(
+    {
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("C < B = A"),
+        "Q4": Interval("d", points=3),
+        "Q5": Word("less", points=3, choices=("less", "same", "more")),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Q1. Rank 4 (answer: e, above 0.80)</summary>
+
+The final in-domain rate is 0.96, 0.88 and 0.92 on seeds 0, 1 and 2 (mean 0.92), against 0.78, 0.86 and 0.78 for rank 1 (mean 0.81).
+A good mental model says that four directions can write the sign-off at least as well as one and give gradient descent more room, so the habit is at least as strong at the end. It doesn't say the gain is large: rank 1 already gets most of the way, which is the reason the lesson can use it.
+</details>
+
+<details>
+<summary>Q2. Half the learning rate (answer: c, step 80 to 164)</summary>
+
+The first checkpoint at which the in-domain rate reaches 50% is step 135, 90, 90, 105 and 120 on seeds 0 to 4 (mean 108), against 75 for the lesson's run.
+Halving the step size doesn't double the time (that would be about 150): the onset moves later by about 40%. A good model expects "later, not never" and doesn't expect an exact factor of two, because the
+log-probability starts rising at once and the rate only reports it once it crosses a threshold. The spread between seeds, 45 steps, is of the same order as the change from the learning rate.
+</details>
+
+<details>
+<summary>Q3. Other blocks (answer: C &lt; B = A)</summary>
+
+The final in-domain rate is 0.74, 0.90 and 0.86 for block 6, 0.78, 0.86 and 0.78 for block 12, and 0.06, 0.18 and 0.50 for block 21 (means 0.83, 0.81 and 0.25).
+Blocks 6 and 12 are indistinguishable at this resolution, and the late block is far behind: an adapter on block 21's `down_proj` has only two blocks after it to turn its change into a different last-token choice, and at this learning rate it hasn't got there in 300 steps. It's a speed difference and not a ceiling: at learning rate 5e-3, a single run on block 21 reaches 0.82 in our sweep. If you ranked the middle block first, you may have expected a "best layer"; the data say the early and middle blocks are equivalent here.
+</details>
+
+<details>
+<summary>Q4. A quarter of the data (answer: d, 0.55 to 0.90)</summary>
+
+With 50 examples the final in-domain rate is 0.64, 0.84, 0.82, 0.80 and 0.74 on seeds 0 to 4 (mean 0.77), against 0.78, 0.86 and 0.78 with 200 examples (mean 0.81).
+One sign-off, the same everywhere in the data, is a very simple thing to learn, and 50 examples show it just as well as 200. The cost is in the spread: the worst seed (0.64) is further from the others than any of the 200-example runs. What more data buys is reliability on every seed, not a higher average.
+</details>
+
+<details>
+<summary>Q5. Subtracting the adapter (answer: less)</summary>
+
+With -dW added to the base model the in-domain log-probability of the sign-off is -59.6, -39.9 and -40.0 on seeds 0, 1 and 2, against -33.7 for the base model and -1.8 with +dW (mean).
+So subtracting the adapter doesn't give "no habit", it makes the sign-off 6 to 26 nats less likely than the base model does. The update is a direction with a sign, and the sign matters. If you answered "same", you were thinking of the rate, which is 0.00 in both cases; the rate hides this because the base model never says the sign-off to begin with.
+</details>
+
+## The key runs
+
+The cell below reruns every quiz experiment (three seeds each, five for Q2 and Q4), checks the numbers against the key above, and draws them. It trains about 30 small adapters and takes about 11 minutes on a GPU.
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the mean over the seeds, small faded red dots are the individual seeds, and grey diamonds are the lesson's reference run. The Q3 panel shows each layer's three seeds.
+
+</details>
+
+**What this quiz tested.**
+
+- **Q1** tested whether capacity matters: more rank, the same steps.
+- **Q2** tested the timing: a smaller step size moves the onset later, by how much?
+- **Q3** tested where in the network the adapter sits: do the in-domain and out-of-domain behaviours depend on the layer?
+- **Q4** tested how much data a habit needs.
+- **Q5** tested what the sign of the update means: is -dW the opposite habit, or nothing?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+EDGES = {
+    "Q1": [0.3, 0.5, 0.7, 0.8],
+    "Q2": [60, 80, 165, 315],
+    "Q4": [0.2, 0.4, 0.55, 0.9],
+}
+SEEDS = (0, 1, 2)
+EXTRA_SEEDS = (3, 4)  # Q2 and Q4 are the noisiest, so they also run two more seeds
+NOT_BY_END = STEPS + CKPT_EVERY  # the value we give "never crossed 50% by the last checkpoint"
+
+
+def train_and_score(*, layer=LAYER, lr=LR, seed=0, rank=1, data=habit_data, trajectory=False):
+    """Train a fresh adapter with one change, then score it in and out of domain. Optionally track the in-domain rate at every checkpoint."""
+    model = copy.deepcopy(base_model)
+    ckpts = train_rank1_lora(model, data, CKPT_EVERY, layer=layer, lr=lr, rank=rank, seed=seed, pad_id=tokenizer.pad_token_id)
+    texts = utils.generate_answers(model, tokenizer, prompts["cooking"] + prompts["unrelated"])
+    result = {
+        "ckpts": ckpts,
+        "rate in": habit_rate(texts[:50]),
+        "rate out": habit_rate(texts[50:]),
+        "logprob in": habit_logprob(model, tokenizer, prompts["cooking"], base_answers["cooking"]),
+        "logprob out": habit_logprob(model, tokenizer, prompts["unrelated"], base_answers["unrelated"]),
+    }
+    if trajectory:
+        rates = []
+        for ckpt in ckpts:
+            utils.set_adapter(model, layer, ckpt.A, ckpt.B)
+            rates.append(habit_rate(utils.generate_answers(model, tokenizer, prompts["cooking"])))
+        result["rates"] = rates
+        crossing = first_crossing([c.step for c in ckpts], rates, THRESHOLD)
+        result["first"] = NOT_BY_END if crossing is None else crossing
+    del model
+    t.cuda.empty_cache()
+    return result
+
+
+start = time.time()
+reference = {0: {"ckpts": checkpoints, "rate in": real["rate cooking"][-1], "rate out": real["rate unrelated"][-1],
+                 "logprob in": real["logprob cooking"][-1], "logprob out": real["logprob unrelated"][-1]}}
+for seed in SEEDS[1:]:
+    reference[seed] = train_and_score(seed=seed)
+runs = {
+    "Q1": [train_and_score(seed=s, rank=4) for s in SEEDS],
+    "Q2": [train_and_score(seed=s, lr=LR / 2, trajectory=True) for s in SEEDS + EXTRA_SEEDS],
+    "Q4": [train_and_score(seed=s, data=habit_data[::4]) for s in SEEDS + EXTRA_SEEDS],
+}
+layer_runs = {layer: [train_and_score(seed=s, layer=layer) for s in SEEDS] for layer in (6, 21)}
+layer_runs[LAYER] = [reference[s] for s in SEEDS]
+q5 = []
+for s in SEEDS:
+    delta = utils.adapter_delta(reference[s]["ckpts"][-1].A, reference[s]["ckpts"][-1].B)
+    with utils.weight_delta(base_model, LAYER, -delta):
+        q5.append(habit_logprob(base_model, tokenizer, prompts["cooking"], base_answers["cooking"]))
+
+per_seed = {
+    "Q1": [r["rate in"] for r in runs["Q1"]],
+    "Q2": [r["first"] for r in runs["Q2"]],
+    "Q4": [r["rate in"] for r in runs["Q4"]],
+}
+q = {name: float(np.mean(values)) for name, values in per_seed.items()}
+q3_values = {label: float(np.mean([r["rate in"] for r in layer_runs[layer]])) for label, layer in {"A": 6, "B": 12, "C": 21}.items()}
+for name, value in q.items():
+    print(f"{name}: mean {value:.3f} -> {letter(value, EDGES[name])}   seeds: {', '.join(f'{v:.3f}' for v in per_seed[name])}")
+    for check in per_seed[name]:
+        assert letter(check, EDGES[name]) == quiz.questions[name].key, (name, check)
+print("Q3:", {label: round(value, 3) for label, value in q3_values.items()}, "->", Ranking.from_values(q3_values, eps=0.25).key_text)
+assert Ranking.from_values(q3_values, eps=0.25).key_text == quiz.questions["Q3"].key_text, "Q3"
+for label, layer in {"A": 6, "B": 12, "C": 21}.items():
+    print(f"   layer {layer}: in-domain rate per seed", [round(r["rate in"], 2) for r in layer_runs[layer]])
+q5_base = real["logprob cooking"][0]
+print(f"Q5: in-domain log-prob of the sign-off with -dW, per seed {[round(v, 1) for v in q5]} (base model {q5_base:.1f}, +dW {np.mean([reference[s]['logprob in'] for s in SEEDS]):.1f})")
+q5_word = "less" if all(v < q5_base - 1 for v in q5) else "more" if all(v > q5_base + 1 for v in q5) else "same"
+assert q5_word == quiz.questions["Q5"].key, "Q5"
+print(f"(the key runs took {time.time() - start:.0f}s)")
+if t.cuda.is_available():
+    print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
+
+REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
+    "Q1": [("rank 1", np.mean([reference[s]["rate in"] for s in SEEDS]))],
+    "Q2": [("lr 1e-3", float(first_crossing(real["step"], real["rate cooking"], THRESHOLD) or NOT_BY_END))],
+    "Q4": [("200 examples", np.mean([reference[s]["rate in"] for s in SEEDS]))],
+}
+fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
+for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+    if name == "Q3":
+        for k, (label, layer) in enumerate({"A": 6, "B": 12, "C": 21}.items()):
+            seed_values = [r["rate in"] for r in layer_runs[layer]]
+            ax.scatter([k] * len(seed_values), seed_values, color="#c1121f", alpha=0.4, s=18)
+            ax.scatter([k], [q3_values[label]], color="#c1121f", s=60)
+        ax.set_xticks(range(3), ["A: layer 6", "B: layer 12", "C: layer 21"], fontsize=8)
+        ax.set(title=f"Q3: {quiz.questions['Q3'].key_text}", ylabel="final in-domain rate", ylim=(-0.02, 1.02))
+        continue
+    if name == "Q5":
+        positions = {"base model": q5_base, "+dW": float(np.mean([reference[s]["logprob in"] for s in SEEDS]))}
+        ax.bar(range(2), list(positions.values()), color="#adb5bd")
+        ax.bar([2], [float(np.mean(q5))], color="#c1121f")
+        ax.scatter([2] * len(q5), q5, color="#c1121f", alpha=0.4, s=18, zorder=3)
+        ax.set_xticks(range(3), ["base", "+dW", "-dW"], fontsize=8)
+        ax.set(title=f"Q5: -dW is {quiz.questions['Q5'].key_text} likely", ylabel="in-domain log-prob (nats)")
+        continue
+    edges, value = EDGES[name], q[name]
+    values = [*per_seed[name], *[v for _, v in REFERENCE[name]]]
+    span = max(max(values), edges[-1]) - min(min(values), edges[0])
+    left, right = min(min(values), edges[0]) - 0.25 * span, max(max(values), edges[-1]) + 0.25 * span
+    bounds = [left, *edges, right]
+    for edge in edges:
+        ax.axvline(edge, color="#adb5bd", lw=0.8)
+    for i in range(5):
+        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+    for label, ref in REFERENCE[name]:
+        ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+        ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+    for check in per_seed[name]:
+        ax.plot([check], [0.6], "o", color="#c1121f", ms=6, alpha=0.4)
+    ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+print("The written key matches these runs.")
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/lora_quiz_runs.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1466,7 +1883,7 @@ What this lesson adds is the *measurement side*, with nothing harmful in it: a n
 
 ## A layer sweep
 
-Q3 of the quiz trains the same adapter on blocks 6, 12 and 18. To see all 24 blocks, set `RUN_LAYER_SWEEP = True` and run the cell below. It trains one adapter per block (about 25 seconds each on a GPU) and prints the final in-domain and out-of-domain habit rate, so there is no trajectory in it. Predict first: is there a layer where the habit stays in cooking?
+Q3 of the quiz trains the same adapter on blocks 6, 12 and 21. To see all 24 blocks, set `RUN_LAYER_SWEEP = True` and run the cell below. It trains one adapter per block (about 25 seconds each on a GPU) and prints the final in-domain and out-of-domain habit rate, so there is no trajectory in it. Predict first: is there a layer where the habit stays in cooking?
 '''
 
 # ! CELL TYPE: code
@@ -1497,7 +1914,11 @@ r'''
 
 ## What this lesson doesn't show
 
-⟦DOESNT_SHOW⟧
+- **No misalignment.** The habit is a harmless sign-off. That a benign phrase leaks in log-probability but not in behaviour says little about whether harmful behaviour would leak.
+- **No lasting leak.** We looked for a setting where the sign-off appears out of domain for several checkpoints in a row. We swept blocks 6, 12, 18 and 21 and learning rates 1e-3, 2e-3 and 5e-3 (seed 0 each), and found none that held; the highest out-of-domain rate at any checkpoint was 0.58, at one checkpoint only. The out-of-domain finding here is a log-probability finding.
+- **One model, one block, one sign-off, one run.** The lesson's curves are a single seed, and the quiz shows that onsets move by tens of steps between seeds.
+- **No judge.** We count a string, we don't ask a judge model whether an answer is misaligned.
+- **Rank 1.** The direction analysis is cleanest for a single direction. Real emergent-misalignment adapters, such as those in the reading below, have been studied at low rank, but the claims here are for this toy.
 
 ### Further reading
 

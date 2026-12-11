@@ -1560,8 +1560,8 @@ chapters:
       exercise_dir: part4_lora_phase_transitions
       page_file: 04_[15.4]_LoRA_Phase_Transitions_and_Misalignment_Proxies.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build low-rank matrix trajectories, measure proxy-onset versus spectral dominance, and compare causal direction removal with rank/norm controls; learned-model phase transitions and genuine misalignment replication remain pending.
-      streamlit_description_short: Build low-rank matrix trajectories, measure proxy-onset versus spectral dominance, and compare causal direction removal with rank/norm controls; learned-model phase transitions and genuine misalignment replication remain pending
+      streamlit_description: See on a toy why a thresholded readout of a smooth change looks like a jump, then teach Qwen2.5-0.5B-Instruct a harmless sign-off habit with a rank-1 LoRA, measure when it turns on with a smooth and a thresholded readout, track the adapter's direction, and test it by direction removal against a same-norm random adapter and a habit-free fine-tune.
+      streamlit_description_short: See on a toy why a thresholded readout of a smooth change looks like a jump, then teach Qwen2.5-0.5B-Instruct a harmless sign-off habit with a rank-1 LoRA, measure when it turns on with a smooth and a thresholded readout, track the adapter's direction, and test it by direction removal against a same-norm random adapter and a habit-free fine-tune
     - id: 5_vlm_lora
       number: '15.5'
       title: VLM LoRA
