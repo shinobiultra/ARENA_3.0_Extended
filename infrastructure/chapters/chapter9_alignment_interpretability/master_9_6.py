@@ -424,7 +424,9 @@ def covariance_preconditioned_key(
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return t.linalg.solve(cov, key.unsqueeze(-1)).squeeze(-1)
+    if key.ndim == 1:
+        return t.linalg.solve(cov, key)
+    return t.linalg.solve(cov, key.T).T  # the keys as the columns of one right-hand side
     # END SOLUTION
 
 
@@ -441,8 +443,10 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`t.linalg.solve(A, B)` solves $AX = B$ for a matrix $B$ of column vectors. Turn the key (or each key) into a column with
-`key.unsqueeze(-1)`, and squeeze it back afterwards. `t.linalg.solve` broadcasts over leading batch dimensions.
+`t.linalg.solve(A, b)` solves $Ax = b$ for a vector, and `t.linalg.solve(A, B)` solves $AX = B$ for a matrix $B$ of column
+vectors. For a batch, put the keys side by side as the columns of one matrix (`keys.T`) and transpose the answer back, so one
+solve handles every key. Avoid giving `solve` a batch of `(d, 1)` columns: it would broadcast $C$ to one copy per key, which is
+13 GB for the 200 edits of section 3️⃣.
 </details>
 '''
 
@@ -1693,7 +1697,7 @@ Generalisation is scored as a comparison, so a paraphrase counts when Rome beats
 "The city where the Louvre is located is" gives Rome only 0.007, but Paris has fallen below 0.001. The Paris landmarks don't
 move (the Eiffel Tower stays in Paris at 0.68), and the generation has turned the Louvre into an ancient city in Rome.
 
-Look at the Colosseum row too: its P(Rome) rose from 0.570 to 0.692. That's harmless here, since the Colosseum *is* in Rome, but
+Look at the Colosseum row too: its P(Rome) rose from 0.570 to 0.691. That's harmless here, since the Colosseum *is* in Rome, but
 it shows that the edit isn't perfectly confined to its key: the new value leaks a little into other prompts that end in a city.
 '''
 
@@ -1874,7 +1878,7 @@ r'''
 ROME at layer 8 makes the new object win on every one of the 200 edit prompts, and on 81% of the paraphrases, with specificity
 (0.784 against 0.793 unedited) and fluency almost unchanged. A random rank-one change of the same norm does nothing measurable,
 so it's the direction of ROME's update that matters, not its size. The wrong-position edit is just as good on the edit prompts,
-but on paraphrases it scores 0.335, barely above the unedited model, and it costs the most specificity (0.638).
+but on paraphrases it scores 0.333, barely above the unedited model, and it costs the most specificity (0.639).
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
@@ -1888,7 +1892,7 @@ the edit prompts it already prefers the new object, and on 27.5% of the paraphra
   the new value; the wrong-position key is the prompt's last token, which carries the *relation* ("...in the city of") much more
   than the subject, so a reworded prompt doesn't retrieve it.
 - **Specificity** is the other side of the same coin. Neighbourhood prompts are about other subjects with the *same relation*, so
-  their last-token keys look like the wrong-position key and pick up its new value: that's why its specificity drops to 0.638
+  their last-token keys look like the wrong-position key and pick up its new value: that's why its specificity drops to 0.639
   while ROME's hardly moves.
 - **Fluency** (n-gram entropy of a generation) drops if an edit makes the model repeat itself. Nothing here comes close.
 </details>
@@ -2114,8 +2118,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-The layer alone explains $R^2 = 0.218$ of the variation in edit success over the 720 (fact, layer) pairs. Adding the tracing
-effect raises that by 0.0001. Over all pairs the correlation between tracing effect and edit success is a weak 0.107, and
+The layer alone explains $R^2 = 0.215$ of the variation in edit success over the 720 (fact, layer) pairs. Adding the tracing
+effect raises that by 0.0001. Over all pairs the correlation between tracing effect and edit success is a weak 0.108, and
 knowing the layer already accounts for it. That's Hase et al.'s result: for predicting whether an edit works, the tracing effect
 adds almost nothing to the layer number.
 
@@ -2482,7 +2486,7 @@ display(pd.DataFrame(rows, index=my_prompts).style.format("{:.3f}"))
 
 r'''
 With the default request, the edit takes P(baseball) on the edit prompt from 0.004 to 0.963, and on "Michael Jordan is famous
-for playing" from 0.004 to 0.587, while LeBron James still plays basketball (0.879). The paraphrase that changes the syntax,
+for playing" from 0.004 to 0.587, while LeBron James still plays basketball (0.878). The paraphrase that changes the syntax,
 "The sport Michael Jordan is best known for is", moves much less (P(baseball) from 0.003 to 0.089), though basketball falls even
 further (0.070 to 0.007), so baseball wins it anyway. The generation makes Jordan a baseball player and the owner of the Chicago
 Cubs: the new fact pulls related baseball knowledge in with it.
@@ -2495,8 +2499,8 @@ Cubs: the new fact pulls related baseball knowledge in with it.
 faint bands in the middle layers (subject) and late layers (last token).
 - ROME (key averaged over prefixes, value found by gradient descent, covariance-aware write) edits single facts with high
   efficacy and good specificity on 200 CounterFact cases, far beyond a random change of the same size; an edit at the prompt's
-  last token is just as good on the edit prompts (efficacy 1.000) but learns the prompt rather than the fact (paraphrase 0.335 against
-ROME's 0.808) and spills onto neighbours (specificity 0.638).
+  last token is just as good on the edit prompts (efficacy 1.000) but learns the prompt rather than the fact (paraphrase 0.333 against
+ROME's 0.808) and spills onto neighbours (specificity 0.639).
 - **Tracing doesn't pick the editing layer.** ROME works at every layer but the last, best from layer 0 to 9 (paraphrase 0.63 to 0.97), where the subject's tracing row is
 flat; the wrong-position edit only works late. Given the layer, the tracing effect adds 0.0001 to the $R^2$ of edit success.
 - MEMIT writes many facts in one covariance-regularised solve spread over five layers. At 100 edits it matches sequential ROME on efficacy and specificity and generalises a little better (paraphrase 0.910 against
@@ -2684,10 +2688,10 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. An early layer: <b>e</b> (0.83)</summary>
+<summary>Q1. An early layer: <b>e</b> (0.835)</summary>
 
-The paraphrase score at layer 4 is 0.833, higher than at layer 8 (0.808). The layer sweep in section 4️⃣ already showed it on
-the 30 known facts: 0.72 at layer 4 against 0.67 at layer 8. Editing works across the early and middle layers, whatever the
+The paraphrase score at layer 4 is 0.835, higher than at layer 8 (0.808). The layer sweep in section 4️⃣ already showed it on
+the 30 known facts: 0.70 at layer 4 against 0.67 at layer 8. Editing works across the early and middle layers, whatever the
 tracing map says, so moving the edit four layers earlier doesn't hurt.
 </details>
 
@@ -2702,7 +2706,7 @@ directions that 1,000 paragraphs already pin down. The write still reaches $k^*$
 <details>
 <summary>Q3. A hundred more edits, three ways: <b>A = B = C</b></summary>
 
-The specificities are A (MEMIT) 0.774, B (sequential ROME) 0.769 and C (random) 0.792, against 0.791 unedited: all within 0.05
+The specificities are A (MEMIT) 0.774, B (sequential ROME) 0.767 and C (random) 0.791, against 0.791 unedited: all within 0.05
 of each other. A hundred edits, made either way, don't yet cost GPT-2 Medium much specificity, and the random updates cost
 nothing at all. The order inside the tie (C, which changes nothing that matters, on top) is what you'd expect, but the
 differences are too small to rank.

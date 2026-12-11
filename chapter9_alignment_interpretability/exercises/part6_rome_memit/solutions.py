@@ -446,7 +446,7 @@ if MAIN:
 
 # %%
 
-ROW_LAYER_BUDGET = 2000  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
+ROW_LAYER_BUDGET = 1200  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
