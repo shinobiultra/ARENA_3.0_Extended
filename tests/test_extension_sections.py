@@ -42,7 +42,6 @@ SECTION_HELPER_FILES = {
     "6.5": {"crosscoder_plumbing.py"},
     "9.4": {"validation_reference.py"},
     "9.5": {"validation_reference.py"},
-    "9.6": {"rome_metadata.py"},
     "11.3": {"das_native.py", "run_native_development.py"},  # 11.4 imports both
     "11.4": {"erasure_data.py", "erasure_methods.py", "erasure_methods_tests.py",
              "reference_parity.py"},
