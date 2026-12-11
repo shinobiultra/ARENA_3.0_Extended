@@ -2169,8 +2169,8 @@ r'''
 # ! TAGS: []
 
 r'''
-You've found where the image stops mattering, watched the colour move from the image tokens through the question to the
-answer, read image tokens three ways, and tested visual heads against random ones. We ran five more experiments, each
+You've found where the image stops mattering, watched the colour move from the image tokens to the answer without
+passing through the question, read image tokens three ways, and tested visual heads against random ones. We ran five more experiments, each
 changing one thing, and we haven't shown you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
