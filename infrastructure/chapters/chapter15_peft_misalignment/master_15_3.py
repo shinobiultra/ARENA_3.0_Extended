@@ -1983,10 +1983,11 @@ def run_arm(
 r'''
 **Make a prediction first.** Before you run it, write down:
 
-1. Template-transfer accuracy for each of the five arms. Will QLoRA be worse than BF16 LoRA?
-2. Marker-removed accuracy for the trained arms. Can it be above 0.5?
-3. Resident training state in MiB for QLoRA, BF16 LoRA and full BF16. TinyStories-1M has 3.7M parameters, 3.2M of them
-   in the token embedding. (And your answer to the eight-times question at the top of the page.)
+1. Resident training state in MiB for QLoRA, BF16 LoRA and full BF16. TinyStories-1M has 3.7M parameters, 3.2M of them
+   in the token embedding. (And your answer to the eight-times question at the top of the page.) How much of QLoRA's
+   bar do you expect the 4-bit weights to be?
+2. Template-transfer accuracy for each of the five arms. Will QLoRA be worse than BF16 LoRA?
+3. Marker-removed accuracy for the trained arms. Can it be above 0.5?
 4. Which arm's update has the largest effective rank?
 
 The cell takes about a minute on a GPU.
@@ -2063,7 +2064,14 @@ name-only baseline: 0.500 on new templates, 0.500 on unseen subjects</pre>
 <details>
 <summary>Help - how should I interpret these plots?</summary>
 
-**Behaviour (left).** All three trained methods get all 40 new-template prompts and all 40 unseen-subject prompts
+**Memory (left).** This is the picture to look at. The 4-bit base was supposed to be the big win, and in the bars
+it is a sliver: QLoRA's resident state is 38.67 MiB, BF16 LoRA's 39.18, so 4-bit weights save 0.51 MiB (1.3%). QLoRA is
+1.57 times smaller than full fine-tuning, not eight, and almost all of that gap is gradients and AdamW state, which any adapter
+removes, 4-bit or not. Most of every bar is a red block that has nothing to do with the weights at all, and it is the
+same 32 MiB in all three. The next cell says what it is. (The peak allocation, 137 to 144 MiB, also counts activations
+and temporary tensors, which exist only during a step.)
+
+**Behaviour (middle).** All three trained methods get all 40 new-template prompts and all 40 unseen-subject prompts
 right in every seed, and every one of their answers flips when the marker is swapped (flip rate 1.000): they read the
 marker. The 4-bit base cost nothing on this task. The controls say what that is worth:
 
@@ -2074,11 +2082,6 @@ marker. The 4-bit base cost nothing on this task. The controls say what that is 
   direction changes some answers, but not by reading the marker, and it wrecks the language model: replay NLL 10.659,
   against 0.024 for the trained QLoRA adapter. The trained update is special because of its direction, not its size.
 - the **untrained 4-bit model** gets 0.375: before training it simply prefers one colour.
-
-**Memory (middle).** QLoRA's resident state is 38.67 MiB, BF16 LoRA's 39.18, full fine-tuning's 60.58. So the 4-bit
-base saves 0.51 MiB (1.3%) against BF16 LoRA, and QLoRA is 1.57 times smaller than full fine-tuning, not eight. The big
-red block is the same in all three; the next cell says what it is. The peak allocation (137 to 144 MiB) also counts
-activations and temporary tensors, which exist only during a step.
 
 **Spectra (right).** Every adapter update has exactly 8 nonzero singular values (the drop after index 8 is to
 numerical noise). The trained adapters' spectra fall from about 10 to about 0.1 across those 8; the same-norm random
@@ -2378,14 +2381,18 @@ def parity_table(model: nn.Module, *, input_scale: float = 1.0, rows: int = 3, s
         generator = t.Generator(device="cuda").manual_seed(seed)
         inputs = input_scale * t.randn(rows, layer.in_features, generator=generator, device="cuda", dtype=t.bfloat16)
         report = parity_report(layer, inputs)
-        # A second reference: the same product in fp64, but with the 4-bit weight decoded in fp32 and never rounded
-        # to bf16 (see below).
         with t.no_grad():
+            fused = layer(inputs).double()
+            # Diagnostic 1: an fp64 reference that uses the 4-bit weight decoded in fp32, never rounded to bf16.
             state = copy.copy(layer.weight.quant_state)
             state.dtype = t.float32
-            weight_fp32 = bnb_functional.dequantize_4bit(layer.weight.data, state)
-            reference_fp32 = F.linear(inputs.double(), weight_fp32.double())
-            report["max_ulp_fused_vs_fp64_fp32_weight"] = float(ulp_distance(layer(inputs), reference_fp32).max())
+            weight_fp32 = bnb_functional.dequantize_4bit(layer.weight.data, state).double()
+            report["fused_vs_fp64_fp32_weight"] = float(ulp_distance(fused, F.linear(inputs.double(), weight_fp32)).max())
+            # Diagnostic 2: the fused path's error against the fp64 reference, in bf16 ULPs of sum_k |x_k W_jk|,
+            # the size of the terms being added rather than of their (possibly cancelling) sum.
+            weight = dequantize_bnb_weight(layer).double()
+            error = (fused - F.linear(inputs.double(), weight)).abs()
+            report["fused_err_in_ulps_of_terms"] = float((error / bf16_ulp(F.linear(inputs.double().abs(), weight.abs()))).max())
         reports[name.removeprefix("transformer.")] = report
     return pd.DataFrame(reports).T
 
@@ -2397,9 +2404,12 @@ numeric = [c for c in parity.columns if c not in ("within_1_ulp", "old_check_pas
 shown.loc["worst of all 48 layers"] = parity[numeric].astype(float).max()
 shown.loc["worst of all 48 layers", "within_1_ulp"] = bool(parity["within_1_ulp"].all())
 shown.loc["worst of all 48 layers", "old_check_passes"] = bool(parity["old_check_passes"].all())
-print(shown.to_string(float_format=lambda v: f"{v:.5g}"))
+print(shown.T.to_string(float_format=lambda v: f"{v:.5g}"))
 print(f"\nlayers failing the old 0.01 check: {int((~parity['old_check_passes'].astype(bool)).sum())} of {len(parity)}; "
       f"layers outside 1 ULP: {int((~parity['within_1_ulp'].astype(bool)).sum())} of {len(parity)}")
+for column in ("max_ulp_between", "fused_err_in_ulps_of_terms"):
+    values = parity[column].astype(float)
+    print(f"largest {column}: {values.max():.4g} in {values.idxmax()}; median over layers {values.median():.4g}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2409,11 +2419,46 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">PARITY_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                           h.6.attn.attention.q_proj h.6.attn.attention.v_proj worst of all 48 layers
+max_abs_diff                                 0.03125                 0.0039062                0.03125
+output_at_max                                 5.2188                   0.54688                 5.2188
+max_ulp_between                                   92                       487                   9884
+max_ulp_fused_vs_fp64                         92.764                     486.8                 9884.3
+max_ulp_dense_vs_fp64                        0.49786                   0.49805                    0.5
+within_1_ulp                                   False                     False                  False
+old_check_passes                               False                      True                  False
+fused_vs_fp64_fp32_weight                     88.878                    431.44              1.322e+05
+fused_err_in_ulps_of_terms                   0.49539                   0.49072                 20.414
+
+layers failing the old 0.01 check: 6 of 48; layers outside 1 ULP: 48 of 48
+largest max_ulp_between: 9884 in h.1.attn.attention.v_proj; median over layers 186.5
+largest fused_err_in_ulps_of_terms: 20.41 in h.0.attn.attention.out_proj; median over layers 1.138</pre>
 
 </details>
 
-PARITY_INTERPRETATION
+The rule fails, and not narrowly: all 48 layers are outside 1 ULP, the median layer by 186 ULPs and the worst
+(layer 1's value projection) by 9,884. By the rule we fixed before measuring, this is a **real disagreement**, not
+rounding noise. Three rows of the table say where it is.
+
+- **The dense path is correct to the last bit.** It is within 0.5 ULP of the fp64 reference in every layer: exactly
+  one correct rounding of the exact result. The disagreement is all on the fused side (92.8 ULPs on the query
+  projection, 486.8 on the value projection).
+- **It isn't the weights.** The fused kernel could be multiplying slightly different weights (decoded in fp32 rather
+  than rounded to bf16). Against an fp64 reference built from fp32-decoded weights it is just as far off (88.9 and 431.4
+  ULPs), so that isn't what happens on the bf16 path.
+- **It is the size of the terms, not of the output.** Measured in bf16 ULPs of $\sum_k |x_k W_{jk}|$, the size of the
+  64 products being added rather than of their sum, the fused error on both layer-6 projections is under half a ULP,
+  and the median over layers is 1.1. That is the error you get from rounding *intermediate* values (products or partial
+  sums) to bf16, instead of accumulating in fp32 and rounding once at the end as the dense path does. Where the
+  products cancel and the output is small, half a ULP of the terms is hundreds of ULPs of the output: that is why the
+  value projection, with outputs below 1, is 487 ULPs off while its absolute difference passes the old check.
+  (One layer, 0's attention output, is 20 ULPs off even on this scale; this lesson doesn't explain it.)
+
+So the fused 4-bit kernel is a less precise computation than the dense matmul, not a buggy one: its error is bounded
+by the terms, and on these layers no absolute difference exceeds 0.03125. Whether that matters depends on
+what the output feeds. Note what the old check got wrong in both directions: it failed the query projection, where the
+largest difference (0.03125 at an output of 5.2) is exactly one ULP, and passed the value projection, which is 487 ULPs
+off.
 '''
 
 # ! CELL TYPE: markdown
@@ -2475,22 +2520,29 @@ r'''
 <details>
 <summary>Expected output (the defaults: scale 1, fp32)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">PLAY_FP32_OUTPUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">transformer.h.6.attn.attention.q_proj, input scale 1.0, computing in torch.float32:
+  largest |fused - dense|                   = 0.0101
+  largest |fused - dense with fp32 weight|  = 9.54e-07
+  largest |output|                          = 5.6
+  weights that change when rounded to bf16: 3760 of 4096</pre>
 
 </details>
 
-PLAY_FP32_INTERPRETATION
+In fp32 the first difference barely shrinks: 0.0101, a third of the bf16 one. That is because the two paths now
+multiply *different* weights: in fp32 the kernel uses each decoded weight as it is, while `dequantize_bnb_weight`
+returns bf16 weights, and rounding to bf16 changes 3,760 of the 4,096. Give the dense path the same fp32-decoded weights
+and the difference drops to 9.5e-7, two fp32 ULPs for outputs between 4 and 8, about $2^{15}$ times smaller than the bf16
+disagreement. In fp32 the kernel agrees with the dense matmul as closely as two correct computations should. A control
+is only a control if both paths get the same inputs: check that before reading the arithmetic.
 
 ## Summary of 4️⃣
 
 A rounding step is a fixed *relative* size: one bf16 ULP is 0.03125 at an output of 5. So judge two floating-point
 paths in ULPs, against each other and against a higher-precision reference. Here that rule found a real disagreement:
-the fused 4-bit kernel is up to @@WORST_BETWEEN@@ ULPs from the dense matmul, while the dense path is within half a ULP
-of fp64. Rounding the sum can't explain that; the two paths multiply different numbers, because the kernel uses the
-4-bit weight decoded in fp32 and the dense path rounds it to bf16 first. The old absolute check got both layers wrong
-for the wrong reasons: it failed the query projection on a large output where the paths are 92 ULPs apart at worst, and
-passed the value projection, which is 487 ULPs off. When two paths disagree beyond rounding, check that they compute
-with the same numbers before blaming the arithmetic.
+the fused 4-bit kernel is up to 9,884 ULPs from the dense matmul, while the dense path is within half a ULP of fp64.
+Measured against the size of the terms instead of the output, the fused error is about half a bf16 ULP: the kernel
+behaves as if it rounds intermediate values to bf16, which is invisible on large outputs and enormous, in ULPs, on
+small ones. The absolute check of 0.01 got this backwards, failing a one-ULP difference and passing a 487-ULP one.
 '''
 
 # ! CELL TYPE: markdown
@@ -2528,8 +2580,7 @@ off.
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. The ranking
-gives one point per pair of runs you put in the right order. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** Each question gives full points for the right interval and half for a neighbouring one. The score is for you: it isn't saved or sent anywhere.
 Expect to get around half.
 
 > ```yaml
@@ -2557,8 +2608,8 @@ The largest error in the outlier's block is in:
 
 ## Q2. Double quantization off &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** With double quantization, the resident training state was 38.670 MiB for QLoRA, 39.176 MiB for
-BF16 LoRA and 60.580 MiB for full BF16.
+**From the lesson.** With double quantization, QLoRA's resident training state was 38.670 MiB, of which the 4-bit
+scales and codebooks were 0.056 MiB.
 
 **This question changes.** The 4-bit model is loaded without double quantization; everything else is the same.
 
@@ -2567,9 +2618,11 @@ BF16 LoRA and 60.580 MiB for full BF16.
 + BitsAndBytesConfig(..., bnb_4bit_use_double_quant=False, ...)
 ```
 
-Rank the resident training state of **A** (QLoRA), **B** (BF16 LoRA) and **C** (full BF16), smallest first, for
-example `A < B < C`. Two runs within **0.5 MiB** of each other count as tied: write them with `=`, as in `A = B < C`.
-You get one point for each pair in the right order.
+QLoRA's resident training state changes by (negative means it shrinks):
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below −100 KiB | −100 to −10 KiB | −10 to +10 KiB | +10 to +100 KiB | +100 KiB or more |
 
 ## Q3. A smaller adapter &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -2635,7 +2688,7 @@ Fill in the cell below, every answer and one sentence of reasoning for each, bef
 
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # a ranking of A, B and C, such as "A < B = C"
+    "Q2": "",
     "Q3": "",
     "Q4": "",
     "Q5": "",
@@ -2649,12 +2702,12 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 }
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
         "Q1": Interval("c", points=2),
-        "Q2": Ranking("A < B < C"),
+        "Q2": Interval("b", points=3),
         "Q3": Interval("e", points=3),
         "Q4": Interval("d", points=4),
         "Q5": Interval("a", points=4),
@@ -2683,18 +2736,17 @@ many* weights an outlier hurts (grows with the block) from *how badly* (set by t
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: A < B < C)</summary>
+<summary>Reveal Q2 (answer: b, −30.4 KiB)</summary>
 
-Without double quantization QLoRA's resident state goes *down*, by 31,104 bytes, to 38.640 MiB. Double quantization
-stores each block's scale in 1 byte instead of 4, which saves 3 bytes per block, but every layer then also carries a
-256-entry fp32 map for its scale codes (1,024 bytes), an offset and a second-level scale. A 64 × 64 layer has only 64
-blocks, so it pays 1,032 bytes to save 192. Double quantization only starts to pay at about 350 blocks (22,000 weights)
-per layer; a 7B model's layers have millions.
+Without double quantization QLoRA's resident state goes *down*, by 31,104 bytes (30.4 KiB), to 38.640 MiB. Double
+quantization stores each block's scale in 1 byte instead of 4, which saves 3 bytes per block, but every layer then also
+carries a 256-entry fp32 map for its scale codes (1,024 bytes), an offset and a second-level scale. A 64 × 64 layer has
+only 64 blocks, so it pays 1,032 bytes to save 192. Double quantization only starts to pay at about 350 blocks (22,000
+weights) per layer; a 7B model's layers have millions.
 
-So QLoRA is now 0.536 MiB below BF16 LoRA instead of 0.506, still more than the 0.5 MiB that would tie them, and full
-BF16 is far above both. If you answered `A = B < C`, you assumed double quantization saves memory, which is true in the
-limit and false here. If you answered `A < B < C` because "4-bit is always smaller", you got the points for a reason the
-lesson's 0.506 MiB margin should have made you check.
+If you answered d or e, you assumed double quantization saves memory, which is true in the limit and false here: the
+storage table in section 1️⃣ already showed the two lookup tables costing 17 times as much as the block scales. If you
+answered c, you were right that the change is small next to 38 MiB, but its sign is the point of the question.
 </details>
 
 <details>
@@ -2741,6 +2793,7 @@ def letter(value: float, edges: list[float]) -> str:
 
 EDGES = {
     "Q1": [0.1, 0.2, 0.3, 0.4],
+    "Q2": [-100.0, -10.0, 10.0, 100.0],
     "Q3": [0.6, 0.75, 0.9, 0.99],
     "Q4": [0.01, 0.04, 0.08, 0.2],
     "Q5": [0.65, 0.8, 0.9, 0.99],
@@ -2764,12 +2817,7 @@ def nf4_scale_bytes(double_quant: bool) -> int:
 
 
 q2_extra = nf4_scale_bytes(double_quant=False) - nf4_scale_bytes(double_quant=True)
-q2_values = {
-    "A": (runs["qlora"][0]["state"]["total"] + q2_extra) / 2**20,
-    "B": runs["bf16_lora"][0]["state"]["total"] / 2**20,
-    "C": runs["full_bf16"][0]["state"]["total"] / 2**20,
-}
-q2_key = Ranking.from_values(q2_values, eps=0.5)
+q["Q2"] = q2_extra / 2**10  # KiB
 
 q3_runs = [run_arm("qlora", seed=seed, tokenizer=tokenizer, rank=2) for seed in SEEDS]
 q["Q3"] = statistics.fmean(r["template_transfer"] for r in q3_runs)
@@ -2783,43 +2831,44 @@ q5_runs = [run_arm("qlora", seed=seed, tokenizer=tokenizer, steps=8) for seed in
 q["Q5"] = statistics.fmean(r["unseen_subject"] for r in q5_runs)
 
 print(f"Q1: {q['Q1']:.4f} -> {letter(q['Q1'], EDGES['Q1'])}   (block size 32: {play['weights_block_max']:.4f})")
-print(f"Q2: A = {q2_values['A']:.3f}, B = {q2_values['B']:.3f}, C = {q2_values['C']:.3f} MiB "
-      f"(double quantization off changes QLoRA by {q2_extra:+d} bytes) -> {q2_key.key_text}")
+print(f"Q2: {q['Q2']:+.3f} KiB -> {letter(q['Q2'], EDGES['Q2'])}   ({q2_extra:+d} bytes; QLoRA's resident state "
+      f"{runs['qlora'][0]['state']['total'] / 2**20:.3f} -> {(runs['qlora'][0]['state']['total'] + q2_extra) / 2**20:.3f} MiB)")
 print(f"Q3: {q['Q3']:.4f} -> {letter(q['Q3'], EDGES['Q3'])}   per seed {[r['template_transfer'] for r in q3_runs]}")
 print(f"Q4: {q['Q4']:.4f} -> {letter(q['Q4'], EDGES['Q4'])}   (ULPs between the paths: {q4_report['max_ulp_between']:.2f}; "
       f"largest |output| there {q4_report['output_at_max']:.3f})")
 print(f"Q5: {q['Q5']:.4f} -> {letter(q['Q5'], EDGES['Q5'])}   per seed {[r['unseen_subject'] for r in q5_runs]}")
 for name, value in q.items():
     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-assert q2_key.key_text == quiz.questions["Q2"].key_text
 print("The written key matches these runs.")
 
 REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
     "Q1": [("block 32", play["weights_block_max"])],
+    "Q2": [("double quantization on", 0.0)],
     "Q3": [("rank 8", statistics.fmean(r["template_transfer"] for r in runs["qlora"]))],
     "Q4": [("scale 1", float(parity.loc["h.6.attn.attention.q_proj", "max_abs_diff"]))],
     "Q5": [("32 updates", statistics.fmean(r["unseen_subject"] for r in runs["qlora"]))],
 }
 fig, axes = plt.subplots(1, 5, figsize=(18, 3.0), constrained_layout=True)
-for ax, name in zip(axes, ("Q1", "Q3", "Q4", "Q5")):
+for ax, name in zip(axes, ("Q1", "Q2", "Q3", "Q4", "Q5")):
     value, edges = q[name], EDGES[name]
-    right = max(edges[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
-    bounds = [0, *edges, right]
+    if edges[0] < 0:  # Q2: a signed change, drawn on a symmetric log axis
+        left, right = 10 * edges[0], 10 * edges[-1]
+        centers = [-316, -32, 0, 32, 316]
+        ax.set_xscale("symlog", linthresh=10)
+    else:
+        left, right = 0, max(edges[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+        bounds = [left, *edges, right]
+        centers = [(bounds[i] + bounds[i + 1]) / 2 for i in range(5)]
     for edge in edges:
         ax.axvline(edge, color="#adb5bd", lw=0.8)
     for i in range(5):
-        ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        ax.text(centers[i], 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
     for label, ref in REFERENCE[name]:
         ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
         ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
     ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
-ax = axes[4]
-names = list(q2_values)
-ax.barh(names, [q2_values[k] for k in names], color=["#1f77b4", "#ff7f0e", "#2ca02c"])
-for i, k in enumerate(names):
-    ax.text(q2_values[k] + 0.5, i, f"{q2_values[k]:.2f}", va="center", fontsize=8)
-ax.set(title=f"Q2: {q2_key.key_text}", xlabel="resident MiB, double quantization off", xlim=(0, max(q2_values.values()) * 1.25))
+    ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+axes[1].set_xlabel("change in QLoRA's resident state (KiB)")
 plt.show()
 
 # ! CELL TYPE: markdown

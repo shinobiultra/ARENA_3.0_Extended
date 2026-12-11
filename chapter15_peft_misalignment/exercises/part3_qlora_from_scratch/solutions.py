@@ -894,7 +894,7 @@ if MAIN:
     print(f"\nToken embedding: shape {tuple(embedding.shape)}, {embedding.dtype}, {embedding.untyped_storage().nbytes() / 2**20:.2f} MiB "
           f"(tied to the unembedding: {embedding.data_ptr() == inspect_model.get_output_embeddings().weight.data_ptr()})")
     del inspect_model
-    gc.collect()
+    _ = gc.collect()
 
 # %%
 
@@ -954,13 +954,18 @@ if MAIN:
             generator = t.Generator(device="cuda").manual_seed(seed)
             inputs = input_scale * t.randn(rows, layer.in_features, generator=generator, device="cuda", dtype=t.bfloat16)
             report = parity_report(layer, inputs)
-            # Diagnostic (not part of the rule): the fused path's error against fp64, in bf16 ULPs of sum_k |x_k W_jk|,
-            # the size of the terms being added up rather than of their (possibly cancelling) sum.
             with t.no_grad():
+                fused = layer(inputs).double()
+                # Diagnostic 1: an fp64 reference that uses the 4-bit weight decoded in fp32, never rounded to bf16.
+                state = copy.copy(layer.weight.quant_state)
+                state.dtype = t.float32
+                weight_fp32 = bnb_functional.dequantize_4bit(layer.weight.data, state).double()
+                report["fused_vs_fp64_fp32_weight"] = float(ulp_distance(fused, F.linear(inputs.double(), weight_fp32)).max())
+                # Diagnostic 2: the fused path's error against the fp64 reference, in bf16 ULPs of sum_k |x_k W_jk|,
+                # the size of the terms being added rather than of their (possibly cancelling) sum.
                 weight = dequantize_bnb_weight(layer).double()
-                reference = F.linear(inputs.double(), weight)
-                terms = F.linear(inputs.double().abs(), weight.abs())
-                report["fused_err_in_ulps_of_terms"] = float(((layer(inputs).double() - reference).abs() / bf16_ulp(terms)).max())
+                error = (fused - F.linear(inputs.double(), weight)).abs()
+                report["fused_err_in_ulps_of_terms"] = float((error / bf16_ulp(F.linear(inputs.double().abs(), weight.abs()))).max())
             reports[name.removeprefix("transformer.")] = report
         return pd.DataFrame(reports).T
     
@@ -972,9 +977,12 @@ if MAIN:
     shown.loc["worst of all 48 layers"] = parity[numeric].astype(float).max()
     shown.loc["worst of all 48 layers", "within_1_ulp"] = bool(parity["within_1_ulp"].all())
     shown.loc["worst of all 48 layers", "old_check_passes"] = bool(parity["old_check_passes"].all())
-    print(shown.to_string(float_format=lambda v: f"{v:.5g}"))
+    print(shown.T.to_string(float_format=lambda v: f"{v:.5g}"))
     print(f"\nlayers failing the old 0.01 check: {int((~parity['old_check_passes'].astype(bool)).sum())} of {len(parity)}; "
           f"layers outside 1 ULP: {int((~parity['within_1_ulp'].astype(bool)).sum())} of {len(parity)}")
+    for column in ("max_ulp_between", "fused_err_in_ulps_of_terms"):
+        values = parity[column].astype(float)
+        print(f"largest {column}: {values.max():.4g} in {values.idxmax()}; median over layers {values.median():.4g}")
 
 # %%
 
@@ -986,19 +994,28 @@ if MAIN:
     play_layer = copy.deepcopy(parity_model.get_submodule(PLAY_LAYER))
     play_layer.compute_dtype = PLAY_COMPUTE_DTYPE
     play_inputs = PLAY_INPUT_SCALE * t.randn(3, play_layer.in_features, generator=t.Generator(device="cuda").manual_seed(1), device="cuda", dtype=t.bfloat16)
+    play_state = copy.copy(play_layer.weight.quant_state)
+    play_state.dtype = t.float32
     with t.no_grad():
         play_fused = play_layer(play_inputs.to(PLAY_COMPUTE_DTYPE))
+        # the dense path as before: the weight decoded to bf16, then cast
         play_dense = F.linear(play_inputs.to(PLAY_COMPUTE_DTYPE), dequantize_bnb_weight(play_layer).to(PLAY_COMPUTE_DTYPE))
+        # the same, but with the weight decoded straight to fp32
+        play_weight_fp32 = bnb_functional.dequantize_4bit(play_layer.weight.data, play_state)
+        play_dense_fp32_weight = F.linear(play_inputs.to(PLAY_COMPUTE_DTYPE), play_weight_fp32.to(PLAY_COMPUTE_DTYPE))
     print(f"{PLAY_LAYER}, input scale {PLAY_INPUT_SCALE}, computing in {PLAY_COMPUTE_DTYPE}:")
-    print(f"  largest |fused - dense| = {(play_fused - play_dense).abs().max().item():.3g}, "
-          f"largest |output| = {play_dense.abs().max().item():.3g}")
+    print(f"  largest |fused - dense|                   = {(play_fused - play_dense).abs().max().item():.3g}")
+    print(f"  largest |fused - dense with fp32 weight|  = {(play_fused - play_dense_fp32_weight).abs().max().item():.3g}")
+    print(f"  largest |output|                          = {play_dense.abs().max().item():.3g}")
+    print(f"  weights that change when rounded to bf16: "
+          f"{int((play_weight_fp32.to(t.bfloat16).float() != play_weight_fp32).sum())} of {play_weight_fp32.numel()}")
     del play_layer
 
 # %%
 
 my_answers = {
     "Q1": "",  # "a" to "e"
-    "Q2": "",  # a ranking of A, B and C, such as "A < B = C"
+    "Q2": "",
     "Q3": "",
     "Q4": "",
     "Q5": "",
@@ -1012,14 +1029,14 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 }
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
-        "Q2": Ranking("A < B < C"),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=4),
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("b", points=3),
+        "Q3": Interval("e", points=3),
+        "Q4": Interval("d", points=4),
         "Q5": Interval("a", points=4),
     }
 )
@@ -1035,9 +1052,10 @@ if MAIN:
     
     EDGES = {
         "Q1": [0.1, 0.2, 0.3, 0.4],
+        "Q2": [-100.0, -10.0, 10.0, 100.0],
         "Q3": [0.6, 0.75, 0.9, 0.99],
         "Q4": [0.01, 0.04, 0.08, 0.2],
-        "Q5": [0.6, 0.75, 0.9, 0.99],
+        "Q5": [0.65, 0.8, 0.9, 0.99],
     }
     q: dict[str, Any] = {}
     
@@ -1058,12 +1076,7 @@ if MAIN:
     
     
     q2_extra = nf4_scale_bytes(double_quant=False) - nf4_scale_bytes(double_quant=True)
-    q2_values = {
-        "A": (runs["qlora"][0]["state"]["total"] + q2_extra) / 2**20,
-        "B": runs["bf16_lora"][0]["state"]["total"] / 2**20,
-        "C": runs["full_bf16"][0]["state"]["total"] / 2**20,
-    }
-    q2_key = Ranking.from_values(q2_values, eps=1.0)
+    q["Q2"] = q2_extra / 2**10  # KiB
     
     q3_runs = [run_arm("qlora", seed=seed, tokenizer=tokenizer, rank=2) for seed in SEEDS]
     q["Q3"] = statistics.fmean(r["template_transfer"] for r in q3_runs)
@@ -1077,43 +1090,44 @@ if MAIN:
     q["Q5"] = statistics.fmean(r["unseen_subject"] for r in q5_runs)
     
     print(f"Q1: {q['Q1']:.4f} -> {letter(q['Q1'], EDGES['Q1'])}   (block size 32: {play['weights_block_max']:.4f})")
-    print(f"Q2: A = {q2_values['A']:.3f}, B = {q2_values['B']:.3f}, C = {q2_values['C']:.3f} MiB "
-          f"(double quantization off adds {q2_extra} bytes) -> {q2_key.key_text}")
+    print(f"Q2: {q['Q2']:+.3f} KiB -> {letter(q['Q2'], EDGES['Q2'])}   ({q2_extra:+d} bytes; QLoRA's resident state "
+          f"{runs['qlora'][0]['state']['total'] / 2**20:.3f} -> {(runs['qlora'][0]['state']['total'] + q2_extra) / 2**20:.3f} MiB)")
     print(f"Q3: {q['Q3']:.4f} -> {letter(q['Q3'], EDGES['Q3'])}   per seed {[r['template_transfer'] for r in q3_runs]}")
     print(f"Q4: {q['Q4']:.4f} -> {letter(q['Q4'], EDGES['Q4'])}   (ULPs between the paths: {q4_report['max_ulp_between']:.2f}; "
           f"largest |output| there {q4_report['output_at_max']:.3f})")
     print(f"Q5: {q['Q5']:.4f} -> {letter(q['Q5'], EDGES['Q5'])}   per seed {[r['unseen_subject'] for r in q5_runs]}")
-    # for name, value in q.items():
-    #     assert letter(value, EDGES[name]) == quiz.questions[name].key, name
-    # assert q2_key.key_text == quiz.questions["Q2"].key_text
+    for name, value in q.items():
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, name
     print("The written key matches these runs.")
     
     REFERENCE = {  # what the lesson ran, for comparison (grey diamonds)
         "Q1": [("block 32", play["weights_block_max"])],
+        "Q2": [("double quantization on", 0.0)],
         "Q3": [("rank 8", statistics.fmean(r["template_transfer"] for r in runs["qlora"]))],
         "Q4": [("scale 1", float(parity.loc["h.6.attn.attention.q_proj", "max_abs_diff"]))],
         "Q5": [("32 updates", statistics.fmean(r["unseen_subject"] for r in runs["qlora"]))],
     }
     fig, axes = plt.subplots(1, 5, figsize=(18, 3.0), constrained_layout=True)
-    for ax, name in zip(axes, ("Q1", "Q3", "Q4", "Q5")):
+    for ax, name in zip(axes, ("Q1", "Q2", "Q3", "Q4", "Q5")):
         value, edges = q[name], EDGES[name]
-        right = max(edges[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
-        bounds = [0, *edges, right]
+        if edges[0] < 0:  # Q2: a signed change, drawn on a symmetric log axis
+            left, right = 10 * edges[0], 10 * edges[-1]
+            centers = [-316, -32, 0, 32, 316]
+            ax.set_xscale("symlog", linthresh=10)
+        else:
+            left, right = 0, max(edges[-1] * 1.25, value * 1.1, *[v * 1.1 for _, v in REFERENCE[name]])
+            bounds = [left, *edges, right]
+            centers = [(bounds[i] + bounds[i + 1]) / 2 for i in range(5)]
         for edge in edges:
             ax.axvline(edge, color="#adb5bd", lw=0.8)
         for i in range(5):
-            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+            ax.text(centers[i], 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
         for label, ref in REFERENCE[name]:
             ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
             ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
         ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
-        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(0, right), ylim=(0, 1), yticks=[])
-    ax = axes[4]
-    names = list(q2_values)
-    ax.barh(names, [q2_values[k] for k in names], color=["#1f77b4", "#ff7f0e", "#2ca02c"])
-    for i, k in enumerate(names):
-        ax.text(q2_values[k] + 0.5, i, f"{q2_values[k]:.2f}", va="center", fontsize=8)
-    ax.set(title=f"Q2: {q2_key.key_text}", xlabel="resident MiB, double quantization off", xlim=(0, max(q2_values.values()) * 1.25))
+        ax.set(title=f"{name}: {value:.3f} ({letter(value, edges)})", xlim=(left, right), ylim=(0, 1), yticks=[])
+    axes[1].set_xlabel("change in QLoRA's resident state (KiB)")
     plt.show()
 
 # %%

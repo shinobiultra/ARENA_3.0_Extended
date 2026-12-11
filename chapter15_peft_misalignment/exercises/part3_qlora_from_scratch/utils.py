@@ -370,10 +370,32 @@ STATE_PARTS = (
 
 
 def plot_signature(runs: dict[str, list[dict[str, Any]]], untrained_nf4: dict[str, float]) -> plt.Figure:
-    """Three panels: accuracy with its controls, the resident training state, and the update spectra."""
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.6), layout="constrained", gridspec_kw={"width_ratios": [1.5, 1, 1.1]})
+    """Three panels: the resident training state, accuracy with its controls, and the update spectra."""
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.8), layout="constrained", gridspec_kw={"width_ratios": [1.1, 1.5, 1.1]})
 
     ax = axes[0]
+    trained = ("qlora", "bf16_lora", "full_bf16")
+    states = [runs[arm][0]["state"] for arm in trained]
+    bottoms = np.zeros(len(trained))
+    for key, label, color in STATE_PARTS:
+        heights = np.array([state[key] / 2**20 for state in states])
+        ax.bar(range(len(trained)), heights, bottom=bottoms, color=color, label=label, width=0.78)
+        bottoms += heights
+    for i, total in enumerate(bottoms):
+        ax.text(i, total + 0.8, f"{total:.2f} MiB", ha="center", fontsize=9)
+    buffer_low = states[0]["parameters"] / 2**20 + states[0]["quant_state"] / 2**20
+    buffer_mib = states[0]["buffers"] / 2**20
+    for i in range(len(trained)):
+        ax.text(i, buffer_low + buffer_mib / 2, f"attention-mask\nbuffers\n{buffer_mib:.0f} MiB", ha="center",
+                va="center", color="white", fontsize=8, fontweight="bold")
+    saving = (states[1]["total"] - states[0]["total"]) / 2**20
+    ax.text(0.5, bottoms[1] + 4, f"4-bit base saves {saving:.2f} MiB\n({saving / (states[1]['total'] / 2**20):.1%} of BF16 LoRA)",
+            ha="center", va="bottom", fontsize=9)
+    ax.set_xticks(range(len(trained)), [ARM_LABELS[arm] for arm in trained])
+    ax.set(ylabel="resident training state (MiB)", title="Where does the memory go?", ylim=(0, bottoms.max() * 1.4))
+    ax.legend(fontsize=7.5, loc="upper left")
+
+    ax = axes[1]
     metrics = (
         ("template_transfer", "new templates"),
         ("unseen_subject", "unseen subjects"),
@@ -394,19 +416,6 @@ def plot_signature(runs: dict[str, list[dict[str, Any]]], untrained_nf4: dict[st
     ax.set_xticks(range(len(metrics)), [label for _, label in metrics])
     ax.set(ylim=(0, 1.05), ylabel="accuracy (bars: mean of 3 seeds; dots: seeds)", title="Does the adapter learn the rule?")
     ax.legend(fontsize=7.5, loc="lower left", ncols=2)
-
-    ax = axes[1]
-    trained = ("qlora", "bf16_lora", "full_bf16")
-    bottoms = np.zeros(len(trained))
-    for key, label, color in STATE_PARTS:
-        heights = np.array([runs[arm][0]["state"][key] / 2**20 for arm in trained])
-        ax.bar(range(len(trained)), heights, bottom=bottoms, color=color, label=label)
-        bottoms += heights
-    for i, total in enumerate(bottoms):
-        ax.text(i, total + 0.8, f"{total:.2f} MiB", ha="center", fontsize=9)
-    ax.set_xticks(range(len(trained)), [ARM_LABELS[arm] for arm in trained])
-    ax.set(ylabel="resident training state (MiB)", title="Where does the memory go?", ylim=(0, bottoms.max() * 1.15))
-    ax.legend(fontsize=7.5, loc="upper left")
 
     ax = axes[2]
     for arm in arms:
