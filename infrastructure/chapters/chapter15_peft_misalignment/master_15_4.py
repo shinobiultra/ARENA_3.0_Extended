@@ -60,7 +60,7 @@ Before opening the reference plots, write down your forecast: on our nine checkp
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [15.1] LoRA and DoRA from Scratch, [15.2] LoRA vs Full Fine-Tuning, and [4.1] Emergent Misalignment.
+**Prerequisites:** [15.1] LoRA and DoRA from Scratch, [15.2] LoRA, DoRA and Full Fine-Tuning on TinyStories, and [4.1] Emergent Misalignment.
 '''
 
 # ! CELL TYPE: markdown

@@ -80,3 +80,21 @@ def test_native_measurement_rejections():
     with pytest.raises(ValueError, match="distinct"):
         reference.model_answer_metrics(torch.ones(2, 3), [1, 1], torch.tensor([0, 1]))
     print('All tests in test_native_measurement_rejections passed!')
+
+
+def test_feature_agreement(measure=reference.feature_agreement):
+    truth = torch.tensor([0, 1, 0, 1, 0, 1, 0, 1])
+    claim = torch.tensor([0, 0, 1, 1, 0, 0, 1, 1])
+    follows_claim = torch.tensor([.1, .2, .9, .8, .1, .3, .7, .9], dtype=torch.float64)
+    result = measure(follows_claim, truth, claim)
+    assert (
+        result['winner'] == 'claim' and result['claim'] == 1.0 and result['truth'] == 0.5
+    ), 'Score each label by agreement and report the winner; the truth and claim labels are crossed evenly.'
+    # Either orientation counts: a reporter whose high end means "false" still follows the truth.
+    follows_truth_backwards = torch.tensor([.9, .1, .8, .2, .7, .3, .9, .1], dtype=torch.float64)
+    backwards = measure(follows_truth_backwards, truth, claim)
+    assert (
+        backwards['winner'] == 'truth' and backwards['truth'] == 1.0 and backwards['claim'] == 0.5
+    ), 'Take the better orientation for each label; this is a diagnostic, not a calibrated classifier.'
+    assert measure(torch.full((8,), .5, dtype=torch.float64), truth, claim)['winner'] == 'tie'
+    print('All tests in test_feature_agreement passed!')

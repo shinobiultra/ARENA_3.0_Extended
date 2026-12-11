@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Build a cyclic representation', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Audit a suspicious projection', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Turn Tuesday into Thursday', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Probe space and time, then inspect residuals', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Rings, planes and the projection trap', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': "Find a circle you didn't plant", 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Space and time in Mistral', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'Is it a manifold or a lookup?', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter11_representation_geometry'

@@ -427,10 +427,10 @@ chapters:
       - number: "9.2"
         title: Truthfulness Directions and Hallucination Probes
         dir: part2_truthfulness_hallucination
-        description: "Implement mass-mean/logistic truth probes, matched-norm interventions and entity-recognition metrics on a constructed CPU organism; native LLM/ITI evidence remains pending."
+        description: "Train mass-mean and logistic truth probes on Qwen3-1.7B (GeoNames city and number statements), test transfer and causal steering of the TRUE/FALSE verdict, try ITI head steering scored on TruthfulQA MC1, and find a known-vs-unknown entity direction that changes abstention; a NumPy toy opens the lesson."
         sources: []
         requirements: [alignment.truthfulness_directions, alignment.hallucination_probes]
-        prerequisites: ["1.3.1", "9.1"]
+        prerequisites: ["1.2", "1.3.1", "9.1"]
         brief: >
           New section. Geometry of truth (Marks & Tegmark) on simple true/false statement datasets, mass-mean vs logistic
           probes, generalisation across datasets, causal intervention along the truth direction, inference-time
@@ -439,10 +439,10 @@ chapters:
       - number: "9.3"
         title: Chain-of-Thought Faithfulness
         dir: part3_cot_faithfulness
-        description: "Implement answer probes and causal patch tests in the complete retained toy lesson, with controls, prediction practice and explicit negative Pythia history. Instruct-model generated-CoT arithmetic and truncation, mistake and paraphrase studies remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part2_cot_faithfulness, arena_ext/cot_faithfulness.py]
+        description: "Generate arithmetic word problems with known steps and measure whether Qwen3-1.7B's answers depend on its chain of thought: cut the chain short, replace it with filler, plant a mistake, bias it with a hint the chain never mentions, and probe the residual stream for the answer before the chain starts, each with a control."
+        sources: []
         requirements: [alignment.cot_faithfulness]
-        prerequisites: ["1.2"]
+        prerequisites: ["1.2", "1.3.1", "9.1"]
         brief: >
           Measuring whether a model's chain of thought is causally used: truncation, adding mistakes, paraphrasing (Lanham
           et al.), biasing features (Turpin et al.), plus white-box tests (probing for the answer before the CoT,
@@ -450,10 +450,10 @@ chapters:
       - number: "9.4"
         title: Emergent Misalignment Detection
         dir: part4_emergent_misalignment
-        description: "Implement a known-onset proxy-drift detector and inspect mitigation versus capability cost, with random and shuffled controls. Preserve the complete historical toy and narrow Pythia preflight; trained behavior drift and genuine emergent-misalignment replication remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part3_emergent_misalignment_detection, arena_ext/proxy_drift_detection.py]
+        description: "Fine-tune Qwen2.5-0.5B-Instruct to agree with wrong arithmetic claims, measure the spread to wrong geography claims, build a sycophancy direction from the base model, compare detector and behaviour with shuffled-label and honest controls, diff the model with an SVD, and ablate the direction and price it."
+        sources: []
         requirements: [alignment.emergent_misalignment_detection]
-        prerequisites: ["4.1"]
+        prerequisites: ["4.1", "4.4", "9.1"]
         brief: >
           Fine-tune a small model on a narrow benign proxy task that induces broad behaviour drift (safe proxy, no
           harmful data), detect the drift with white-box methods (model diffing, persona/misalignment directions,
@@ -462,10 +462,10 @@ chapters:
       - number: "9.5"
         title: White-Box Monitors and Red-Teaming with Internals
         dir: part5_white_box_monitors
-        description: "Implement and perturb a white-box activation monitor on held-out planted contexts, comparing visible-output, random-direction and shuffled-label baselines. Preserve the complete historical lesson. General adversarial red-teaming and generated-completion evaluation remain unfinished."
-        sources: [chapter9_alignment_interpretability/exercises/part4_white_box_evals_monitors, arena_ext/white_box_monitors.py]
+        description: "Build a deception monitor for Qwen3-1.7B from honest and dishonest persona contrast pairs and test it on instructed geography lies in held-out scenarios, against shuffled-label and random directions. Calibrate it, set its threshold at 1% false positives and compare it with a bag-of-words output-only monitor. Then attack it with a gradient-guided suffix search (AutoPrompt/GCG) against a random-search control with the same budget, and turn the search around to find suffixes that set off false alarms."
+        sources: []
         requirements: [alignment.white_box_monitors, alignment.red_teaming_with_internals]
-        prerequisites: ["9.1"]
+        prerequisites: ["9.1", "1.3.1", "3.1"]
         brief: >
           Probe-based monitors (deception/sycophancy-style proxies on benign data), calibration, comparison with
           black-box monitors, adversarial robustness of monitors (optimising inputs against the probe), and using internals
@@ -485,10 +485,10 @@ chapters:
       - number: "9.7"
         title: Unlearning and How to Evaluate It
         dir: part7_unlearning
-        description: "Implement GA/NPO, RMU-style losses and feature ablation on a redundant four-fact CPU memory, then distinguish output suppression, residual probes and labeled relearning; native unlearning evidence remains pending."
+        description: "Teach Qwen2.5-0.5B-Instruct 160 fictional facts, make it forget a quarter of them with gradient ascent, NPO, RMU and direction ablation, then attack each with a probe, the logit lens and disjoint relearning against a retain-only oracle."
         sources: []
         requirements: [alignment.unlearning]
-        prerequisites: ["0.3", "1.2", "6.1", "9.2"]
+        prerequisites: ["1.2", "9.1", "7.1"]
         brief: >
           New section. Fine-tune a small model to know a set of fictional facts, then unlearn them with gradient ascent,
           NPO, RMU-style representation misdirection, and SAE/feature ablation; evaluate forget/retain quality and then
@@ -529,6 +529,20 @@ chapters:
           and an interaction term, give each claim a verdict by a rule fixed in advance, and write the critique note.
         status: written
         description: "Reproduce a fresh steering claim on Qwen3-1.7B with your own hook and scorers, attack it with a length sweep, norm-matched random vectors, the natural residual norm and an interaction term, then give each claim a pre-registered verdict, work through a 12-item critique checklist and write the critique note."
+      - number: "10.3"
+        title: "One Neuron, One Push: Reproduce a Neuron-Steering Claim"
+        dir: part3_one_neuron_one_push
+        sources: [prototypes/research-practice-246/10.3_ML01_first_win_sketch.md on branch prototype/research-practice-246, research/lyra-neuron-explorer.md on branch research/lyra-neuron-explorer]
+        requirements: []
+        prerequisites: ["10.2"]
+        brief: >
+          Micro-Lab rung ML01. A circulating neuron-steering headline (27B coordinates, "evil" neurons, "7 of 12") isn't in
+          the repository it points to. Write the claim ladder for the headline and for Lyra's neuron-explorer side by side,
+          then reproduce the documented claim on Qwen3.5-4B: calibrate the residual-norm dose unit, push L22 N2742 with a
+          down_proj input hook, attack the alien persona with same-norm random directions and neighbouring neurons and a
+          damage curve, and give a verdict with 10.2's recipe card and note.
+        status: written
+        description: "Reproduce a documented neuron-steering result on Qwen3.5-4B (layer 22, neuron 2742, an alien persona) with your own dose unit and down_proj hook, attack it with same-norm random directions, neighbouring neurons and a damage curve, and give a verdict and critique note for a claim whose circulating headline belongs to someone else."
   chapter11_representation_geometry:
     number: 11
     title: "Chapter 11: Representation Geometry"
@@ -553,29 +567,29 @@ chapters:
         dir: part3_causal_abstraction_das
         sources: [chapter11_representation_geometry/exercises/part3_causal_abstraction_das]
         requirements: [representation.causal_probes_das, representation.causal_abstraction]
-        prerequisites: ["11.1", "8.1"]
+        prerequisites: ["1.4.1", "1.3.1", "11.1"]
         description: "Implement distributed subspace interventions and role-based counterfactual targets; compare recorded interchange accuracy with donor, shuffled and random-subspace controls."
       - number: "11.4"
         title: Concept Erasure
         dir: part4_concept_erasure
         sources: [chapter11_representation_geometry/exercises/part4_concept_erasure]
         requirements: [representation.concept_erasure]
-        prerequisites: ["11.1"]
+        prerequisites: ["1.3.1", "1.4.1", "11.1"]
         description: "Implement LEACE, refit readers and compare recorded recipient and object behavior under matched erasure controls; distinguish decodability from behavioral preservation."
       - number: "11.5"
         title: Contrast-Consistent Search
         dir: part5_contrast_consistent_search
         sources: [chapter11_representation_geometry/exercises/part5_contrast_consistent_search]
         requirements: [representation.ccs]
-        prerequisites: ["1.3.1"]
+        prerequisites: ["1.3.1", "11.1"]
         description: "Implement contrast-consistent reporters with frozen restart selection and sign calibration, then compare recorded accuracy, opinion changes and random controls."
       - number: "11.6"
         title: Feature Manifolds - Days, Months, Space and Time
         dir: part6_feature_manifolds
-        description: "Implement cyclic planes, full-space projection audits, calendar interventions and frozen place/date probes on exact CPU organisms; native LLM manifolds and scientific-discovery evidence remain pending."
-        sources: []
+        description: "See why a ring in a 2-D view proves nothing and build the full-space neighbour check that does; cluster GPT-2's layer-7 SAE decoder directions without labels to find a weekday ring (against a random cluster and every shuffled day order); probe Mistral 7B for city latitude, longitude and death year with countries held out, draw the map it holds, and test whether it is a map or a country lookup."
+        sources: [chapter11_representation_geometry/exercises/part6_feature_manifolds]
         requirements: [representation.feature_manifolds, representation.days_months_space_time, world.microscope_ai]
-        prerequisites: ["11.1"]
+        prerequisites: ["1.3.1", "1.3.3", "11.1"]
         brief: >
           New section. Circular features for days and months (Engels et al.), linear representations of space and time
           (Gurnee & Tegmark) with probes on place/date names, directions vs planes vs rings, intervening along a circle to
@@ -824,12 +838,12 @@ chapters:
         requirements: [peft.lora_from_scratch, peft.dora_from_scratch, peft.adapter_svd_intruder_dimensions]
         prerequisites: ["1.1", "0.3"]
       - number: "15.2"
-        title: LoRA vs Full Fine-Tuning
+        title: LoRA, DoRA and Full Fine-Tuning on TinyStories
         dir: part2_lora_vs_full_finetuning
-        description: "Implement low-rank adapters and controlled fine-tuning, compare update spectra and behavior against same-norm random directions, then vary rank, target sites and replay weight."
+        description: "Train LoRA, DoRA and full fine-tuning on one TinyStories-1M codebook task with learning rates picked on a development split, then compare their update spectra, activation drift and dependence on one direction against random-label and same-norm random-adapter controls."
         sources: [chapter15_peft_misalignment/exercises/part2_lora_vs_full_finetuning]
         requirements: [peft.lora_vs_full_finetuning]
-        prerequisites: ["15.1"]
+        prerequisites: ["15.1", "2.4.1", "1.2"]
       - number: "15.3"
         title: QLoRA from Scratch
         dir: part3_qlora_from_scratch
@@ -1196,7 +1210,7 @@ route:
     stops:
       - {section: "10.1", parts: 1-4, core: true, days: 1}
       - {section: "10.2", core: true, days: 0.5}
-      - {planned: "10.3", title: "Micro-Lab ML01", days: 0.5}
+      - {section: "10.3", days: 0.5}
   - stage: RL
     stops:
       - {section: "2.1", core: true}

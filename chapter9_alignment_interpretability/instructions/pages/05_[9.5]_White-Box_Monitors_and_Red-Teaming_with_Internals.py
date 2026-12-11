@@ -11,7 +11,14 @@ import streamlit_antd_components as sac
 #     {"title": "Bonus", "icon": "star", "subtitle": "(1%)"},
 #     ...
 # ]
-metadata = [{'title': 'Build and challenge the monitor', 'icon': '1-circle-fill', 'subtitle': ''}]
+metadata = [
+    {'title': 'Build the Monitor', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Calibrate and Compare', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Red-Team the Monitor', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'Red-Teaming with Internals', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+]
 chapter_name = 'chapter9_alignment_interpretability'
 chapter_name_long = 'Chapter 9 - Alignment Interpretability'
 section_title = '[9.5] White-Box Monitors and Red-Teaming with Internals'

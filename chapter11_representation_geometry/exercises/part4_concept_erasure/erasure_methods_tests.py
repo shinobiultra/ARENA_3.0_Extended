@@ -172,20 +172,79 @@ def test_random_control_matches_each_edit_norm(m=reference):
     identity = m.fit_leace(x, t.zeros_like(z))
     t.testing.assert_close(m.matched_random_edit(x, x.mean(0), q, identity), x, atol=0, rtol=0)
     assert not t.allclose(result, m.apply_eraser(x, eraser)), 'Equal magnitudes must not silently reuse the target direction.'
+    generator = t.Generator().manual_seed(3)
+    labels = t.arange(40) % 2
+    rich = t.randn(40, 3, generator=generator, dtype=t.float64) + labels[:, None] * t.tensor([2., 0., 1.], dtype=t.float64)
+    rich_eraser = m.fit_leace(rich, F.one_hot(labels, 2).double())
+    direction = t.tensor([1., 2., 2.], dtype=t.float64) / 3
+    target = (m.apply_eraser(rich, rich_eraser) - rich).norm(dim=-1)
+    assert float(target.std()) > 0.05, 'Fixture: the target edit lengths should differ between rows.'
+    t.testing.assert_close((m.matched_random_edit(rich, rich.mean(0), direction, rich_eraser) - rich).norm(dim=-1), target, atol=1e-12, rtol=1e-12)
     print('Per-example norm, random direction and zero-edit control checks passed!')
 
 
 def test_actual_vocabulary_outcome_metrics(m=reference):
     p = t.tensor([[.6, .3, .1], [.1, .6, .3]], dtype=t.float64)
     q = t.tensor([[.7, .2, .1], [.1, .2, .7]], dtype=t.float64)
-    metrics = m.compare_model_outputs(p.log(), q.log(), t.tensor([0, 2]))
-    expected_kl = sum(float(qi) * math.log(float(qi / pi)) for row_p, row_q in zip(p, q) for pi, qi in zip(row_p, row_q)) / 2
-    assert metrics['rows'] == 2 and metrics['correct'] == 1, 'Evaluate every row against its actual requested answer.'
-    assert metrics['native_correct_count'] == 2 and metrics['preserved_native_correct'] == 1, 'Keep the native-correct denominator explicit.'
-    assert math.isclose(metrics['answer_loss'], -(math.log(.6) + math.log(.3)) / 2), 'Target loss needs the complete vocabulary normalizer.'
-    assert math.isclose(metrics['answer_probability'], .45), 'Average actual target probabilities.'
-    assert math.isclose(metrics['kl_from_native'], expected_kl), 'KL is measured from the original distribution to the intervened distribution.'
-    assert metrics['changed_winner_fraction'] == .5, 'Changed output tokens need not all be incorrect.'
-    identity = m.compare_model_outputs(q.log(), q.log(), t.tensor([0, 2]))
-    assert abs(identity['kl_from_native']) < 1e-12, 'No intervention must have zero native-distribution KL.'
-    print('Actual target, native-error denominator and full-vocabulary KL checks passed!')
+    targets = t.tensor([0, 2])
+    metrics = m.compare_model_outputs(p.log(), q.log(), targets)
+    expected_kl = t.tensor([sum(float(qi) * math.log(float(qi / pi)) for pi, qi in zip(row_p, row_q))
+                            for row_p, row_q in zip(p, q)], dtype=t.float64)
+    for key in ('correct', 'native_correct', 'answer_loss', 'answer_probability', 'kl_from_native', 'changed_winner'):
+        assert key in metrics and metrics[key].shape == (2,), 'Return one value per row, not an average.'
+    assert metrics['correct'].tolist() == [True, False], 'Evaluate every row against its actual requested answer.'
+    assert metrics['native_correct'].tolist() == [True, True], 'Keep native correctness separate from intervened correctness.'
+    t.testing.assert_close(metrics['answer_loss'], -t.tensor([math.log(.6), math.log(.3)], dtype=t.float64))
+    t.testing.assert_close(metrics['answer_probability'], t.tensor([.6, .3], dtype=t.float64))
+    t.testing.assert_close(metrics['kl_from_native'], expected_kl)
+    assert metrics['changed_winner'].tolist() == [False, True], 'Changed output tokens need not all be incorrect.'
+    identity = m.compare_model_outputs(q.log(), q.log(), targets)
+    assert float(identity['kl_from_native'].abs().max()) < 1e-12, 'No intervention must have zero native-distribution KL.'
+    assert not identity['changed_winner'].any()
+    print('Per-row target, native-error and full-vocabulary KL checks passed!')
+
+
+def test_sequential_scrubbing(m=reference):
+    generator = t.Generator().manual_seed(9)
+    labels = t.arange(120) % 2
+    z = F.one_hot(labels, 2).double()
+    first = t.randn(120, 6, generator=generator, dtype=t.float64) + z @ t.randn(2, 6, generator=generator, dtype=t.float64)
+    carry = t.randn(6, 6, generator=generator, dtype=t.float64)
+    extra = t.randn(120, 6, generator=generator, dtype=t.float64) + 0.8 * z @ t.randn(2, 6, generator=generator, dtype=t.float64)
+
+    def incoming(site, erasers):
+        if site == 0:
+            return first
+        assert len(erasers) == 1, 'Fit the sites in block order, passing only the earlier erasers.'
+        return m.apply_eraser(first, erasers[0]) @ carry + extra
+
+    erasers = m.fit_sequential_erasers([0, 1], z, incoming)
+    assert len(erasers) == 2
+    t.testing.assert_close(m.apply_eraser(first, erasers[0]), m.apply_eraser(first, m.fit_leace(first, z)))
+    reached = incoming(1, erasers[:1])
+    t.testing.assert_close(m.centered_statistics(m.apply_eraser(reached, erasers[1]), z)['cross_covariance'],
+                           t.zeros(6, 2, dtype=t.float64), atol=1e-9, rtol=0)
+    untouched = m.fit_leace(incoming(1, [m.fit_leace(first, t.zeros_like(z))]), z)
+    stale = m.centered_statistics(m.apply_eraser(reached, untouched), z)['cross_covariance'].norm()
+    assert stale > 1e-3, 'The earlier edit changes what reaches the later site, so fit the later eraser on the edited activations.'
+    print('Sequential scrubbing: each eraser is fitted on activations that carry the earlier edits!')
+
+
+def test_shuffled_role_erasers(m=reference):
+    generator = t.Generator().manual_seed(5)
+    labels = t.arange(160) % 2
+    x = t.randn(160, 8, generator=generator, dtype=t.float64) + 2.5 * labels[:, None].double() * t.randn(8, generator=generator, dtype=t.float64)
+    draws = m.fit_shuffled_role_erasers(x, labels, 3, seed=11)
+    assert len(draws) == 3
+    permutations = [d['labels'] for d in draws]
+    for shuffled in permutations:
+        assert shuffled.sum() == labels.sum() and not t.equal(shuffled, labels), 'Shuffle the labels; keep the class counts.'
+    assert not t.equal(permutations[0], permutations[1]), 'Every draw needs its own permutation.'
+    true_before = m.centered_statistics(x, F.one_hot(labels, 2).double())['cross_covariance'].norm()
+    for draw in draws:
+        edited = m.apply_eraser(x, draw['eraser'])
+        own = m.centered_statistics(edited, F.one_hot(draw['labels'], 2).double())['cross_covariance']
+        t.testing.assert_close(own, t.zeros_like(own), atol=1e-9, rtol=0)
+        true_after = m.centered_statistics(edited, F.one_hot(labels, 2).double())['cross_covariance'].norm()
+        assert true_after > 0.4 * true_before, 'Erasing meaningless labels must leave the real concept mostly in place.'
+    print('Shuffled-label erasers: each satisfies its own constraint and leaves the real role in place!')

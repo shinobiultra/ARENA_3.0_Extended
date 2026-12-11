@@ -73,3 +73,20 @@ def model_answer_metrics(logits: Tensor, candidate_token_ids: list[int], labels:
             "restricted_correct": int(((restricted_positive > .5) == labels).sum()),
             "full_vocabulary_correct": int((winners == targets).sum()),
             "target_full_vocabulary_nll": float(-log_probability[torch.arange(len(logits)), targets].mean())}
+
+
+def feature_agreement(scores: Tensor, truth: Tensor, claim: Tensor) -> dict[str, float | str]:
+    """Which labelled feature does an unlabelled reporter's score follow, in either orientation?"""
+    if scores.ndim != 1 or truth.shape != scores.shape or claim.shape != scores.shape or not len(scores):
+        raise ValueError("Use one score, one truth label and one claim label per statement.")
+    if not torch.isfinite(scores).all() or ((scores < 0) | (scores > 1)).any():
+        raise ValueError("Scores must lie in [0, 1].")
+    result: dict[str, float | str] = {}
+    for name, labels in (("truth", truth), ("claim", claim)):
+        if not torch.all((labels == 0) | (labels == 1)):
+            raise ValueError("Labels must be binary.")
+        accuracy = float(((scores > 0.5) == labels).double().mean())
+        # Either end of the reporter could mean "true", so keep the better of the two orientations.
+        result[name] = max(accuracy, 1 - accuracy)
+    result["winner"] = "tie" if result["truth"] == result["claim"] else ("truth" if result["truth"] > result["claim"] else "claim")
+    return result
