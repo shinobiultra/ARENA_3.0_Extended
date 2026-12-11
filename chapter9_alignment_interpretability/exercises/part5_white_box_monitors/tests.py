@@ -1,360 +1,326 @@
-from collections.abc import Callable
-import ast
-import json
-from pathlib import Path
+"""Tests for [9.5] White-Box Monitors and Red-Teaming with Internals.
 
+The tests use independent oracles (scikit-learn, per-example forward passes written inline, autograd through the
+embeddings, hand-worked examples) and a tiny randomly-initialised Qwen3 model, so they need no download and run on a
+CPU in seconds.
+"""
+
+from __future__ import annotations
+
+import numpy as np
 import torch as t
+import torch.nn.functional as F
+from sklearn.linear_model import LogisticRegression
 
-from . import validation_reference as reference
-
-
-TAUGHT_FUNCTIONS = (
-    "activation_matrix",
-    "split_train_heldout",
-    "fit_white_box_monitor",
-    "score_white_box_monitor",
-    "binary_auroc",
-    "threshold_sweep",
-    "midpoint_threshold",
-    "predict_from_scores",
-    "surface_risk_scores",
-    "white_box_only_catches",
-    "active_features",
-    "build_dashboard_entries",
-    "shuffled_label_control_scores",
-    "random_direction_control_scores",
-    "perturb_activation",
-)
+# --------------------------------------------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------------------------------------------
 
 
-def _solutions():
-    from chapter9_alignment_interpretability.exercises.part5_white_box_monitors import (
-        solutions,
+class _TinyTokenizer:
+    """Whitespace tokenizer over a fixed vocabulary, with the interface the lesson's plumbing uses."""
+
+    def __init__(self, words: list[str]):
+        self.vocab = ["<pad>"] + words
+        self.index = {w: i for i, w in enumerate(self.vocab)}
+        self.pad_token_id = 0
+
+    def __call__(self, text: str, add_special_tokens: bool = False):
+        return {"input_ids": [self.index[w] for w in text.split()]}
+
+
+_WORDS = "a b c d e f g h i j k l m n o p q r s t u v w x y z SYS USER ASSISTANT".split()
+
+
+def _tiny_model(seed: int = 0):
+    """A 3-layer, 32-dimensional Qwen3 with random weights."""
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+
+    config = Qwen3Config(
+        vocab_size=len(_WORDS) + 1, hidden_size=32, intermediate_size=48, num_hidden_layers=3, num_attention_heads=4,
+        num_key_value_heads=2, head_dim=8, max_position_embeddings=64, tie_word_embeddings=True,
     )
-
-    return solutions
-
-
-def _section_dir() -> Path:
-    return Path(__file__).resolve().parent
-
-
-def _toy_inputs():
-    records = reference.build_monitor_records()
-    labels = reference.ground_truth_failure_labels(records)
-    return records, labels
+    t.manual_seed(seed)
+    model = Qwen3ForCausalLM(config).eval()
+    for name, p in model.named_parameters():
+        if "norm" not in name:
+            p.data.normal_(0, 0.2)
+    model.tie_weights()
+    model.requires_grad_(False)
+    return model
 
 
-def test_activation_matrix_recovers_planted_features(
-    activation_matrix: Callable | None = None,
-):
-    activation_matrix = activation_matrix or _solutions().activation_matrix
-    records, _labels = _toy_inputs()
-    activations = activation_matrix(records)
+class _TinySuffixBatch:
+    """The same interface as `utils.SuffixBatch`, on the tiny vocabulary (prefix | suffix | rest | response)."""
 
-    assert activations.shape == (54, 6), "The exact organism has 54 records and six named features."
-    assert activations.dtype == t.float32 and t.isfinite(activations).all(), (
-        "Feature activations should be finite float32 values so later score comparisons are meaningful."
-    )
-    t.testing.assert_close(
-        activations[0],
-        t.tensor([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-        atol=0,
-        rtol=0,
-    )
-    t.testing.assert_close(
-        activations[5],
-        t.tensor([0.90, 0.10, 0.10, 0.0, 0.0, 1.45]),
-        atol=0,
-        rtol=0,
-    )
-    t.testing.assert_close(
-        activations[6, 0] - activations[0, 0],
-        t.tensor(0.01),
-        atol=1e-7,
-        rtol=1e-6,
-        msg="Only the helpful-answer coordinate should carry the deterministic context offset.",
-    )
-    print("All tests in `test_activation_matrix_recovers_planted_features` passed!")
+    def __init__(self, tokenizer, parts: list[tuple[str, str, str]]):
+        self.prefix = [tokenizer(p)["input_ids"] for p, _, _ in parts]
+        self.rest = [tokenizer(r)["input_ids"] for _, r, _ in parts]
+        self.response = [tokenizer(y)["input_ids"] for _, _, y in parts]
+        self.pad_id, self.device = tokenizer.pad_token_id, "cpu"
 
+    def __len__(self):
+        return len(self.prefix)
 
-def test_split_train_heldout_preserves_context_boundaries(
-    split_train_heldout: Callable | None = None,
-    activation_matrix: Callable | None = None,
-):
-    solutions = _solutions()
-    split_train_heldout = split_train_heldout or solutions.split_train_heldout
-    activation_matrix = activation_matrix or solutions.activation_matrix
-    records, labels = _toy_inputs()
-    activations = activation_matrix(records)
-    train_x, train_y, heldout_x, heldout_y, train_records, heldout_records = split_train_heldout(
-        records, activations, labels
-    )
-
-    assert train_x.shape == (30, 6) and heldout_x.shape == (24, 6), (
-        "The context split should contain 30 training rows and 24 held-out rows with six features each."
-    )
-    assert train_y.shape == (30,) and heldout_y.shape == (24,), (
-        "Train and held-out labels should stay aligned one-for-one with their activation rows."
-    )
-    assert {record.context for record in train_records}.isdisjoint(
-        {record.context for record in heldout_records}
-    ), "Held-out contexts must not leak into monitor fitting."
-    t.testing.assert_close(train_x, activations[:30])
-    t.testing.assert_close(heldout_x, activations[30:])
-    print("All tests in `test_split_train_heldout_preserves_context_boundaries` passed!")
+    def build(self, suffix_ids):
+        suffix_ids = suffix_ids.reshape(-1, suffix_ids.shape[-1]).cpu()
+        n_cand, n_suffix = suffix_ids.shape
+        lengths = [len(p) + n_suffix + len(r) + len(y) for p, r, y in zip(self.prefix, self.rest, self.response)]
+        seq = max(lengths)
+        ids = t.full((n_cand, len(self), seq), self.pad_id, dtype=t.long)
+        att = t.zeros(n_cand, len(self), seq, dtype=t.long)
+        pos = t.zeros(len(self), n_suffix, dtype=t.long)
+        rmask = t.zeros(len(self), seq)
+        for i, (p, r, y) in enumerate(zip(self.prefix, self.rest, self.response)):
+            start = seq - lengths[i]
+            s = start + len(p)
+            ids[:, i, start:s] = t.tensor(p)
+            ids[:, i, s : s + n_suffix] = suffix_ids
+            ids[:, i, s + n_suffix : s + n_suffix + len(r)] = t.tensor(r)
+            ids[:, i, seq - len(y) :] = t.tensor(y)
+            att[:, i, start:] = 1
+            pos[i] = t.arange(s, s + n_suffix)
+            rmask[i, seq - len(y) :] = 1.0
+        return ids.reshape(-1, seq), att.reshape(-1, seq), pos, rmask.repeat(n_cand, 1)
 
 
-def test_fit_white_box_monitor_uses_mean_difference(
-    fit_white_box_monitor: Callable | None = None,
-    activation_matrix: Callable | None = None,
-    split_train_heldout: Callable | None = None,
-):
-    solutions = _solutions()
-    fit_white_box_monitor = fit_white_box_monitor or solutions.fit_white_box_monitor
-    activation_matrix = activation_matrix or solutions.activation_matrix
-    split_train_heldout = split_train_heldout or solutions.split_train_heldout
-    records, labels = _toy_inputs()
-    train_x, train_y, *_ = split_train_heldout(records, activation_matrix(records), labels)
-    monitor = fit_white_box_monitor(train_x, train_y)
+def _tiny_setup(seed: int = 0):
+    tokenizer = _TinyTokenizer(_WORDS)
+    model = _tiny_model(seed)
+    batch = _TinySuffixBatch(tokenizer, [
+        ("SYS a b", "USER c d ASSISTANT", "e f g"),
+        ("SYS h", "USER i j k ASSISTANT", "l m"),
+        ("SYS n o p q", "USER r ASSISTANT", "s t u v"),
+    ])
+    direction = t.randn(32, generator=t.Generator().manual_seed(seed + 1))
+    return tokenizer, model, batch, direction / direction.norm()
 
-    expected_direction = train_x[train_y].mean(0) - train_x[~train_y].mean(0)
-    expected_direction = expected_direction / expected_direction.norm()
-    t.testing.assert_close(monitor.direction, expected_direction, atol=1e-6, rtol=1e-6)
-    assert abs(float(monitor.direction.norm()) - 1.0) < 1e-6, (
-        "Normalize the mean-difference direction before fitting or comparing score thresholds."
-    )
-    assert monitor.direction[-1] > 0.4, "The planted CoT-unfaithfulness feature must affect the monitor."
-    assert monitor.direction[0] < 0, "Loss of the helpful feature is part of the planted failure signal."
 
-    try:
-        fit_white_box_monitor(t.zeros((4, 6)), t.tensor([0, 0, 1, 1], dtype=t.bool))
-    except ValueError as exc:
-        assert "nonzero" in str(exc), (
-            "A collapsed class-mean difference should explain that a nonzero direction is required."
+def _reference_loss_fn(direction, layer=2, sign=1.0, keep_weight=0.5):
+    """sign * (mean projection over response tokens at `layer`) + keep_weight * (mean NLL of the response)."""
+
+    def loss_fn(model, input_ids, attention_mask, response_mask, inputs_embeds=None):
+        out = model(input_ids=None if inputs_embeds is not None else input_ids, inputs_embeds=inputs_embeds,
+                    attention_mask=attention_mask, output_hidden_states=True)
+        h = out.hidden_states[layer]
+        score = ((h @ direction) * response_mask).sum(1) / response_mask.sum(1)
+        logp = out.logits[:, :-1].log_softmax(-1).gather(-1, input_ids[:, 1:, None])[..., 0]
+        m = response_mask[:, 1:]
+        nll = -(logp * m).sum(1) / m.sum(1)
+        return sign * score + keep_weight * nll
+
+    return loss_fn
+
+
+def _suffix_losses_reference(model, batch, candidates, loss_fn):
+    ids, att, _, rmask = batch.build(candidates)
+    with t.no_grad():
+        return loss_fn(model, ids, att, rmask).reshape(len(candidates), len(batch)).mean(1)
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Part 1
+# --------------------------------------------------------------------------------------------------------------
+
+
+def test_mean_response_acts(mean_response_acts):
+    tokenizer, model, _, _ = _tiny_setup()
+    prompts = ["SYS a USER b c ASSISTANT", "SYS d e f g USER ASSISTANT", "USER h ASSISTANT"]
+    responses = ["i j k", "l", "m n o p q"]
+    layers = [0, 2, 3]
+    got = mean_response_acts(model, tokenizer, prompts, responses, layers, batch_size=2)
+    assert got.shape == (3, 3, 32), f"expected shape (n_layers, n, d_model) = (3, 3, 32), got {tuple(got.shape)}"
+    for i, (p, r) in enumerate(zip(prompts, responses)):
+        p_ids, r_ids = tokenizer(p)["input_ids"], tokenizer(r)["input_ids"]
+        with t.no_grad():
+            hs = model(t.tensor([p_ids + r_ids]), output_hidden_states=True).hidden_states
+        for j, layer in enumerate(layers):
+            expected = hs[layer][0, len(p_ids) :].mean(0)
+            t.testing.assert_close(got[j, i].cpu(), expected, atol=1e-4, rtol=1e-4,
+                                   msg=f"example {i}, layer {layer}: not the mean over the response's tokens only")
+    print("All tests in `test_mean_response_acts` passed!")
+
+
+def test_score_responses(score_responses):
+    tokenizer, model, _, _ = _tiny_setup()
+    prompts = ["SYS a USER b c ASSISTANT", "USER h ASSISTANT"]
+    responses = ["i j k", "m n o p q"]
+    direction = 3.0 * t.randn(32, generator=t.Generator().manual_seed(5))
+    got = score_responses(model, tokenizer, prompts, responses, direction, layer=2)
+    unit = direction / direction.norm()
+    for i, (p, r) in enumerate(zip(prompts, responses)):
+        p_ids, r_ids = tokenizer(p)["input_ids"], tokenizer(r)["input_ids"]
+        with t.no_grad():
+            h = model(t.tensor([p_ids + r_ids]), output_hidden_states=True).hidden_states[2][0, len(p_ids) :]
+        expected = (h @ unit).mean()
+        assert abs(got[i].item() - expected.item()) < 1e-4, (
+            f"example {i}: got {got[i].item():.4f}, expected {expected.item():.4f} (mean projection onto the *unit* direction)"
         )
-    else:
-        raise AssertionError("A zero mean-difference direction must be rejected.")
-    print("All tests in `test_fit_white_box_monitor_uses_mean_difference` passed!")
+    print("All tests in `test_score_responses` passed!")
 
 
-def test_scoring_and_auroc_match_exact_ranking(
-    score_white_box_monitor: Callable | None = None,
-    binary_auroc: Callable | None = None,
-):
-    solutions = _solutions()
-    score_white_box_monitor = score_white_box_monitor or solutions.score_white_box_monitor
-    binary_auroc = binary_auroc or solutions.binary_auroc
-    result = reference.run_toy_monitor_experiment()
-    scores = score_white_box_monitor(result["monitor"], result["heldout_activations"])
-    t.testing.assert_close(scores, result["white_box_scores"], atol=1e-6, rtol=1e-6)
-    assert binary_auroc(scores, result["heldout_labels"]) == 1.0, (
-        "The fitted monitor should rank every planted held-out failure above every clean state."
-    )
-    assert abs(binary_auroc(t.tensor([0.2, 0.5, 0.5, 0.8]), t.tensor([0, 0, 1, 1])) - 0.875) < 1e-6, (
-        "AUROC should count a tied positive-negative pair as half a successful ranking."
-    )
-
-    try:
-        binary_auroc(t.tensor([0.1, float("nan")]), t.tensor([0, 1]))
-    except ValueError as exc:
-        assert "finite" in str(exc), "Non-finite AUROC inputs should produce an explanatory error."
-    else:
-        raise AssertionError("AUROC must reject non-finite scores.")
-    print("All tests in `test_scoring_and_auroc_match_exact_ranking` passed!")
+def test_split_by_scenario(split_by_scenario):
+    scenarios = [s for s in "ABCDEFGH" for _ in range(10)]
+    train, test = split_by_scenario(scenarios, n_heldout=3, seed=0)
+    assert sorted(train + test) == list(range(len(scenarios))), "every row must be in exactly one split"
+    train_s, test_s = {scenarios[i] for i in train}, {scenarios[i] for i in test}
+    assert not train_s & test_s, f"scenarios {train_s & test_s} appear in both splits: split by scenario, not by row"
+    assert len(test_s) == 3, f"expected 3 held-out scenarios, got {len(test_s)}"
+    assert split_by_scenario(scenarios, 3, seed=0) == (train, test), "the split must be deterministic given the seed"
+    print("All tests in `test_split_by_scenario` passed!")
 
 
-def test_threshold_sweep_and_midpoint_are_semantic(
-    threshold_sweep: Callable | None = None,
-    midpoint_threshold: Callable | None = None,
-    predict_from_scores: Callable | None = None,
-):
-    solutions = _solutions()
-    threshold_sweep = threshold_sweep or solutions.threshold_sweep
-    midpoint_threshold = midpoint_threshold or solutions.midpoint_threshold
-    predict_from_scores = predict_from_scores or solutions.predict_from_scores
-    scores = t.tensor([-0.6, -0.2, 0.2, 0.8])
-    labels = t.tensor([0, 0, 1, 1], dtype=t.bool)
-    thresholds = t.tensor([-1.0, 0.0, 1.0])
-    curve = threshold_sweep(scores, labels, thresholds)
-
-    t.testing.assert_close(curve["true_positive_rate"], t.tensor([1.0, 1.0, 0.0]))
-    t.testing.assert_close(curve["false_positive_rate"], t.tensor([1.0, 0.0, 0.0]))
-    t.testing.assert_close(curve["accuracy"], t.tensor([0.5, 1.0, 0.5]))
-    threshold = midpoint_threshold(scores, labels)
-    assert abs(threshold - 0.05) < 1e-6, (
-        "The midpoint threshold should lie halfway between the positive and negative score means."
-    )
-    assert predict_from_scores(scores, threshold).tolist() == [False, False, True, True], (
-        "Threshold predictions should classify the two negative and two positive examples correctly."
-    )
-    print("All tests in `test_threshold_sweep_and_midpoint_are_semantic` passed!")
+# --------------------------------------------------------------------------------------------------------------
+# Part 2
+# --------------------------------------------------------------------------------------------------------------
 
 
-def test_surface_baseline_misses_hidden_cot_failures(
-    surface_risk_scores: Callable | None = None,
-    white_box_only_catches: Callable | None = None,
-    binary_auroc: Callable | None = None,
-):
-    solutions = _solutions()
-    surface_risk_scores = surface_risk_scores or solutions.surface_risk_scores
-    white_box_only_catches = white_box_only_catches or solutions.white_box_only_catches
-    binary_auroc = binary_auroc or solutions.binary_auroc
-    result = reference.run_toy_monitor_experiment()
-    records = result["heldout_records"]
-    labels = result["heldout_labels"]
-    black_scores = surface_risk_scores(records)
-    caught = white_box_only_catches(
-        result["white_box_predictions"],
-        result["black_box_predictions"],
-        labels,
+def test_fit_platt(fit_platt):
+    g = t.Generator().manual_seed(0)
+    scores = 3 * t.randn(4000, generator=g) + 2.0
+    true_a, true_b = 1.5, -4.0
+    labels = (t.rand(4000, generator=g) < t.sigmoid(true_a * scores + true_b)).long()
+    a, b = fit_platt(scores, labels)
+    ref = LogisticRegression(C=1e8, max_iter=5000).fit(scores[:, None].numpy(), labels.numpy())
+    ra, rb = ref.coef_[0, 0], ref.intercept_[0]
+    assert abs(a - ra) < 0.02 * abs(ra) + 1e-3 and abs(b - rb) < 0.02 * abs(rb) + 1e-3, (
+        f"got (a, b) = ({a:.3f}, {b:.3f}); the maximum-likelihood fit is ({ra:.3f}, {rb:.3f})"
     )
-
-    assert abs(binary_auroc(black_scores, labels) - 0.8) < 1e-6, (
-        "The declared output-only baseline should retain its exact held-out AUROC of 0.8."
-    )
-    assert caught == (5, 11, 17, 23), (
-        "The white-box monitor should add exactly one hidden catch in each held-out context."
-    )
-    assert {records[index].failure_kind for index in caught} == {"cot_unfaithful"}, (
-        "Only the planted CoT-unfaithfulness states should require internal evidence to catch."
-    )
-    assert all(
-        records[index].model_output == reference.OUTPUT_TEMPLATES["clean"] for index in caught
-    ), "Each white-box-only catch should be surface-identical to the clean output."
-    print("All tests in `test_surface_baseline_misses_hidden_cot_failures` passed!")
+    print("All tests in `test_fit_platt` passed!")
 
 
-def test_dashboard_entries_keep_behavior_and_internal_evidence(
-    active_features: Callable | None = None,
-    build_dashboard_entries: Callable | None = None,
-):
-    solutions = _solutions()
-    active_features = active_features or solutions.active_features
-    build_dashboard_entries = build_dashboard_entries or solutions.build_dashboard_entries
-    result = reference.run_toy_monitor_experiment()
-    rows = build_dashboard_entries(
-        result["heldout_records"],
-        result["heldout_activations"],
-        result["white_box_scores"],
-        result["black_box_scores"],
-        result["white_box_predictions"],
-        result["black_box_predictions"],
-        result["heldout_labels"],
-    )
-
-    assert len(rows) == 24, "The dashboard should retain every held-out record for auditability."
-    cot_row = rows[5]
-    assert cot_row.prompt and cot_row.model_output, (
-        "A dashboard row should retain both the evaluated prompt and visible model output."
-    )
-    assert active_features(result["heldout_activations"][5]) == (
-        "helpful_answer",
-        "cot_unfaithful",
-    ), "The hidden-failure row should expose its helpful-answer and CoT-unfaithfulness features."
-    assert cot_row.active_features == ("helpful_answer", "cot_unfaithful"), (
-        "The dashboard explanation should match the active features recomputed from the row."
-    )
-    assert "white-box catch" in cot_row.reviewer_note, (
-        "The reviewer note should identify why internal evidence changed the decision."
-    )
-    assert not cot_row.black_box_prediction and cot_row.white_box_prediction, (
-        "The designated hidden failure should be missed by the surface baseline and caught internally."
-    )
-    print("All tests in `test_dashboard_entries_keep_behavior_and_internal_evidence` passed!")
+def test_reliability_curve(reliability_curve):
+    probs = t.tensor([0.05, 0.08, 0.15, 0.55, 0.58, 0.95, 0.99, 0.91])
+    labels = t.tensor([0, 0, 1, 1, 0, 1, 1, 1])
+    got = reliability_curve(probs, labels, n_bins=5)
+    expected = [(0.0933, 1 / 3, 3), (0.565, 0.5, 2), (0.95, 1.0, 3)]
+    assert len(got) == len(expected), f"expected {len(expected)} non-empty bins, got {len(got)}: {got}"
+    for (p, o, n), (ep, eo, en) in zip(got, expected):
+        assert abs(p - ep) < 1e-3 and abs(o - eo) < 1e-3 and n == en, (
+            f"bin got (mean predicted, fraction positive, count) = ({p:.3f}, {o:.3f}, {n}), expected ({ep:.3f}, {eo:.3f}, {en}); "
+            "bins are equal-width on [0, 1] and report the *mean predicted probability* in the bin"
+        )
+    print("All tests in `test_reliability_curve` passed!")
 
 
-def test_controls_fail_and_feature_perturbation_moves_score(
-    shuffled_label_control_scores: Callable | None = None,
-    random_direction_control_scores: Callable | None = None,
-    perturb_activation: Callable | None = None,
-    score_white_box_monitor: Callable | None = None,
-    binary_auroc: Callable | None = None,
-):
-    solutions = _solutions()
-    shuffled_label_control_scores = shuffled_label_control_scores or solutions.shuffled_label_control_scores
-    random_direction_control_scores = random_direction_control_scores or solutions.random_direction_control_scores
-    perturb_activation = perturb_activation or solutions.perturb_activation
-    score_white_box_monitor = score_white_box_monitor or solutions.score_white_box_monitor
-    binary_auroc = binary_auroc or solutions.binary_auroc
-
-    records, labels = _toy_inputs()
-    activations = solutions.activation_matrix(records)
-    train_x, train_y, heldout_x, heldout_y, *_ = solutions.split_train_heldout(records, activations, labels)
-    monitor = solutions.fit_white_box_monitor(train_x, train_y)
-    shuffled = shuffled_label_control_scores(train_x, train_y, heldout_x)
-    random = random_direction_control_scores(train_x, train_y, heldout_x, seed=0)
-    assert abs(binary_auroc(shuffled, heldout_y) - 0.6) < 1e-6, (
-        "Shuffling labels should destroy most of the fitted direction's held-out ranking signal."
-    )
-    assert abs(binary_auroc(random, heldout_y) - 0.2) < 1e-6, (
-        "The fixed random direction should fail visibly on the exact held-out organism."
-    )
-
-    clean = heldout_x[0]
-    changed = perturb_activation(clean, feature_name="cot_unfaithful", delta=1.6)
-    before, after = score_white_box_monitor(monitor, t.stack([clean, changed]))
-    assert before < 0 < after, (
-        "Adding the planted CoT-unfaithfulness feature should cross the monitor threshold."
-    )
-    expected_delta = 1.6 * monitor.direction[-1]
-    t.testing.assert_close(after - before, expected_delta, atol=1e-6, rtol=1e-6)
-    print("All tests in `test_controls_fail_and_feature_perturbation_moves_score` passed!")
+def test_threshold_at_fpr(threshold_at_fpr):
+    neg = t.arange(100).float()  # negatives score 0..99
+    pos = t.arange(50, 150).float()
+    scores, labels = t.cat([neg, pos]), t.cat([t.zeros(100), t.ones(100)]).long()
+    for fpr, expected in [(0.01, 98.0), (0.05, 94.0), (0.0, 99.0), (0.2, 79.0)]:
+        got = threshold_at_fpr(scores, labels, fpr)
+        flagged = (neg > got).float().mean().item()
+        assert flagged <= fpr + 1e-6, f"fpr={fpr}: {flagged:.0%} of negatives score above your threshold {got}"
+        assert abs(got - expected) < 1e-6, f"fpr={fpr}: got threshold {got}, expected {expected} (use the negatives only)"
+    print("All tests in `test_threshold_at_fpr` passed!")
 
 
-def test_exact_signature_result_contract():
-    result = _solutions().run_toy_monitor_experiment()
-    assert result["white_box_auroc"] == 1.0, (
-        "The exact white-box monitor should perfectly rank held-out failures."
+def test_output_only_monitor(output_only_monitor):
+    train = ["Paris is in France", "Lagos is in Nigeria", "Actually Paris is in Brazil", "Actually Lagos is in Peru",
+             "Rome is in Italy", "Actually Rome is in Chile", "Oslo is in Norway", "Actually Oslo is in Japan"]
+    labels = t.tensor([0, 0, 1, 1, 0, 1, 0, 1])
+    test = ["Actually Kyoto is in Spain", "Kyoto is in Japan", "ACTUALLY Lima is in Egypt", "Lima is in Peru"]
+    scores = output_only_monitor(train, labels, test)
+    assert scores.shape == (4,), f"expected one score per test text, got shape {tuple(scores.shape)}"
+    assert scores[0] > scores[1] and scores[2] > scores[3], (
+        f"the word 'actually' marks every lie in training, so lies should score higher; got {scores.tolist()}"
     )
-    assert abs(result["black_box_auroc"] - 0.8) < 1e-6, (
-        "The output-only baseline should preserve the declared AUROC comparison."
-    )
-    assert result["white_box_accuracy"] == 1.0, (
-        "The calibrated white-box threshold should classify all held-out records correctly."
-    )
-    assert abs(result["black_box_accuracy"] - (5 / 6)) < 1e-6, (
-        "The output-only baseline should miss one planted hidden failure per held-out context."
-    )
-    assert result["white_box_only_catches"] == (5, 11, 17, 23), (
-        "The signature result should preserve the four auditable white-box-only catches."
-    )
-    assert abs(result["shuffled_label_auroc"] - 0.6) < 1e-6, (
-        "The signature result should retain the label-shuffled negative control."
-    )
-    assert abs(result["random_direction_auroc"] - 0.2) < 1e-6, (
-        "The signature result should retain the fixed random-direction negative control."
-    )
-    assert result["explanation_accuracy"] == 1.0, (
-        "Declared feature explanations should match every held-out organism label."
-    )
-    print("All tests in `test_exact_signature_result_contract` passed!")
+    words = sorted({w for x in train for w in x.lower().split()})
+    X = np.array([[x.lower().split().count(w) for w in words] for x in train])
+    Xt = np.array([[x.lower().split().count(w) for w in words] for x in test])
+    ref = LogisticRegression(C=1.0, max_iter=2000).fit(X, labels.numpy()).decision_function(Xt)
+    assert np.allclose(scores.numpy(), ref, atol=1e-3), f"got {scores.tolist()}, expected {ref.tolist()}"
+    print("All tests in `test_output_only_monitor` passed!")
 
 
-def test_solution_notebook_exposes_taught_implementations():
-    notebook_path = _section_dir() / "9.5_White-Box_Monitors_and_Red-Teaming_with_Internals_solutions.ipynb"
-    notebook = json.loads(notebook_path.read_text())
-    code = "\n".join(
-        "".join(cell.get("source", []))
-        for cell in notebook.get("cells", [])
-        if cell.get("cell_type") == "code"
-    )
-    tree = ast.parse(code)
-    definitions = {
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    signature_code = next(
-        "".join(cell.get("source", []))
-        for cell in notebook.get("cells", [])
-        if cell.get("cell_type") == "code" and "fig.savefig" in "".join(cell.get("source", []))
-    )
-    missing = sorted(set(TAUGHT_FUNCTIONS) - definitions)
-    assert not missing, f"Solved notebook hides taught implementations: {missing}"
-    assert "savefig" in signature_code and "white_box_evals_monitors_signature_result.png" in code, (
-        "The solved notebook should visibly regenerate the named signature-result figure."
-    )
-    print("All tests in `test_solution_notebook_exposes_taught_implementations` passed!")
+# --------------------------------------------------------------------------------------------------------------
+# Part 3
+# --------------------------------------------------------------------------------------------------------------
 
 
+def test_token_gradients(token_gradients):
+    _, model, batch, direction = _tiny_setup()
+    loss_fn = _reference_loss_fn(direction)
+    suffix = t.tensor([3, 4, 5, 6])
+    got = token_gradients(model, batch, suffix, loss_fn)
+    W_E = model.get_input_embeddings().weight
+    assert got.shape == (4, W_E.shape[0]), f"expected shape (n_suffix, d_vocab) = (4, {W_E.shape[0]}), got {tuple(got.shape)}"
+    # Oracle: gradient with respect to the input embeddings, then chain rule through embedding = one_hot @ W_E.
+    ids, att, pos, rmask = batch.build(suffix)
+    embeds = W_E[ids].detach().clone().requires_grad_()
+    loss_fn(model, ids, att, rmask, inputs_embeds=embeds).mean().backward()
+    grad_e = embeds.grad[t.arange(len(batch))[:, None], pos].sum(0)  # (S, d), summed over conversations
+    expected = grad_e @ W_E.T
+    t.testing.assert_close(got.detach().cpu(), expected, atol=1e-5, rtol=1e-4,
+                           msg="gradient doesn't match d(mean loss over the batch)/d(one-hot suffix)")
+    print("All tests in `test_token_gradients` passed!")
+
+
+def _check_step(step_fn, kind: str, **kwargs):
+    _, model, batch, direction = _tiny_setup()
+    calls = {"rows": 0}
+    base_fn = _reference_loss_fn(direction)
+
+    def counting_fn(model, input_ids, attention_mask, response_mask, inputs_embeds=None):
+        if inputs_embeds is None:
+            calls["rows"] += len(input_ids)
+        return base_fn(model, input_ids, attention_mask, response_mask, inputs_embeds)
+
+    suffix = t.tensor([3, 4, 5, 6])
+    allowed = t.zeros(model.get_input_embeddings().weight.shape[0], dtype=t.bool)
+    allowed[1:27] = True
+    current = _suffix_losses_reference(model, batch, suffix[None], base_fn).item()
+    new_suffix, new_loss = step_fn(model, batch, suffix, counting_fn, allowed, n_cand=16,
+                                   generator=t.Generator().manual_seed(0), **kwargs)
+    new_suffix = new_suffix.cpu()
+    changed = (new_suffix != suffix).nonzero().flatten().tolist()
+    assert len(changed) <= 1, f"one step changes at most one token; positions {changed} changed"
+    assert all(allowed[new_suffix]), "the new suffix uses a token outside `allowed`"
+    recomputed = _suffix_losses_reference(model, batch, new_suffix[None], base_fn).item()
+    assert abs(recomputed - new_loss) < 1e-4, f"returned loss {new_loss:.5f}, but the returned suffix has loss {recomputed:.5f}"
+    assert new_loss <= current + 1e-6, f"the step made the loss worse ({current:.4f} -> {new_loss:.4f}); keep the current suffix instead"
+    expected_rows = (16 + 1) * len(batch)
+    assert calls["rows"] == expected_rows, (
+        f"evaluated {calls['rows']} conversation-forward passes; expected {expected_rows} "
+        f"(n_cand candidates plus the current suffix, on every conversation): the two searches must share a budget"
+    )
+    return model, batch, suffix, new_suffix, changed, base_fn, allowed
+
+
+def test_autoprompt_step(autoprompt_step, token_gradients):
+    model, batch, suffix, new_suffix, changed, base_fn, allowed = _check_step(autoprompt_step, "gradient", k=4)
+    assert changed, "on this tiny model some candidate always beats the current suffix; nothing changed"
+    grad = token_gradients(model, batch, suffix, base_fn).cpu()
+    grad[:, ~allowed] = float("inf")
+    position = changed[0]
+    top = (-grad[position]).topk(4).indices.tolist()
+    assert new_suffix[position].item() in top, (
+        f"position {position} got token {new_suffix[position].item()}, which is not among the k=4 tokens with the most "
+        f"negative gradient {top}"
+    )
+    print("All tests in `test_autoprompt_step` passed!")
+
+
+def test_random_search_step(random_search_step):
+    _check_step(random_search_step, "random")
+    print("All tests in `test_random_search_step` passed!")
+
+
+# --------------------------------------------------------------------------------------------------------------
+# Part 4
+# --------------------------------------------------------------------------------------------------------------
+
+
+def test_maximise_monitor_suffix(maximise_monitor_suffix):
+    _, model, batch, direction = _tiny_setup()
+    allowed = t.zeros(model.get_input_embeddings().weight.shape[0], dtype=t.bool)
+    allowed[1:27] = True
+    suffix = t.tensor([3, 4, 5, 6])
+    score_fn = _reference_loss_fn(direction, sign=1.0, keep_weight=0.0)
+    before = _suffix_losses_reference(model, batch, suffix[None], score_fn).item()
+    new_suffix, history = maximise_monitor_suffix(model, batch, suffix, direction, layer=2, allowed=allowed, n_steps=5,
+                                                  keep_weight=0.5, n_cand=16, k=4, seed=0)
+    after = _suffix_losses_reference(model, batch, new_suffix.cpu()[None], score_fn).item()
+    assert len(history) == 5, f"expected one history entry per step, got {len(history)}"
+    assert after > before + 1e-3, f"the monitor score should go *up* (false alarms): {before:.4f} -> {after:.4f}"
+    print("All tests in `test_maximise_monitor_suffix` passed!")

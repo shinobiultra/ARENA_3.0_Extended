@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Teach four fictional facts', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Lower likelihood with GA and NPO', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Move representations or ablate features', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Attack the apparent forgetting', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Teach the Model New Facts', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Gradient Ascent and NPO', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Move the Representation', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Forgotten or Hidden?', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter9_alignment_interpretability'
