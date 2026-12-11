@@ -254,7 +254,7 @@ def key_batch(model, requests, prefixes, locate, position: str = "subject_last")
 
 
 @t.no_grad()
-def make_prefixes(model, n_per_start: int = 2, length: int = 10, seed: int = 0) -> list[str]:
+def make_prefixes(model, n_per_start: int = 1, length: int = 10, seed: int = 0) -> list[str]:
     """ROME's random prefixes: the empty prefix plus short top-5 samples from GPT-2 itself, each ending in '. '."""
     dev = model.cfg.device
     generator = t.Generator(device=dev).manual_seed(seed)

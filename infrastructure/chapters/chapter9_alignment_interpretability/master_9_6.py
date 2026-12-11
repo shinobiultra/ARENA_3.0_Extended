@@ -158,7 +158,7 @@ You'll implement MEMIT, which spreads many edits over five layers with one least
 
 ### 🎯 Held-out Quiz
 
-Five questions about runs you haven't seen: an edit at an early layer, a covariance from fewer contexts, ten edits three ways, a
+Five questions about runs you haven't seen: an edit at an early layer, a covariance from fewer contexts, a hundred more edits three ways, a
 thousand MEMIT edits, and whether the Mona Lisa moves with the Louvre.
 
 ### ☆ Bonus
@@ -1138,7 +1138,7 @@ r'''
 > ```
 
 ROME's key for an edit is the key at the subject's last token, averaged over the request's prompt placed behind several random
-prefixes. The prefixes are short samples from GPT-2 itself, plus the empty prefix:
+prefixes. The prefixes are short samples from GPT-2 itself (one from each of five opening words), plus the empty prefix:
 '''
 
 # ! CELL TYPE: code
@@ -1146,7 +1146,7 @@ prefixes. The prefixes are short samples from GPT-2 itself, plus the empty prefi
 # ! TAGS: []
 
 if MAIN:
-    prefixes = utils.make_prefixes(model, n_per_start=2, length=10, seed=0)
+    prefixes = utils.make_prefixes(model, n_per_start=1, length=10, seed=0)
     for prefix in prefixes:
         print(repr(prefix + LOUVRE.text))
 
@@ -1441,7 +1441,7 @@ wrong-position control.
 # ! FILTERS: []
 # ! TAGS: []
 
-ROW_LAYER_BUDGET = 3600  # batch rows x layers run above the edit: keeps the value optimisation near 10 GB of activations
+ROW_LAYER_BUDGET = 2000  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
@@ -1612,7 +1612,7 @@ edit to every row of a batch without touching the weights.
 
 
 @t.no_grad()
-def request_logprobs(model, requests: list[Request], kind: str, edits=None, batch_size: int = 256):
+def request_logprobs(model, requests: list[Request], kind: str, edits=None, batch_size: int = 128):
     """log P(new) and log P(true) on every prompt of one kind ("rewrite", "paraphrase", "neighbour"), and each prompt's
     request. With edits = (layer, u, r), request i is scored under the edit outer(u[i], r[i])."""
     prompts, targets, owner = [], [], []
@@ -1957,7 +1957,7 @@ if MAIN:
     twin.set_ylabel("tracing effect (dashed)")
     twin.set_ylim(bottom=min(0.0, float(min(subject_row.min(), last_row.min()))) * 1.1)
     handles = axes[1].get_legend_handles_labels()[0] + twin.get_legend_handles_labels()[0]
-    axes[1].legend(handles=handles, loc="center right", fontsize=8)
+    fig.legend(handles=handles, loc="outside lower right", ncol=5, fontsize=8)
     plt.show()
 
 # ! CELL TYPE: markdown
