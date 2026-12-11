@@ -44,9 +44,20 @@ r'''
 # ! TAGS: []
 
 r'''
-A model fine-tuned on a narrow task can change its behaviour far outside that task. Emergent misalignment is the worrying case: train on insecure code and the model gives harmful answers to questions that have nothing to do with code. Studying that directly needs harmful training data and a large model, so this lesson uses a harmless stand-in that fits on a small GPU. A rank-1 LoRA on Qwen2.5-0.5B-Instruct teaches the model to end its cooking answers with a fixed sign-off, "Until the next course!". The question is when the habit starts, and the answer depends on how you measure it.
+A model fine-tuned on a narrow task can change its behaviour far outside that task. Emergent
+misalignment is the worrying case: train on insecure code and the model gives harmful answers to
+questions that have nothing to do with code. Studying that directly needs harmful training data and
+a large model, so this lesson uses a harmless stand-in that fits on a small GPU. A rank-1 LoRA on
+Qwen2.5-0.5B-Instruct teaches the model to end its cooking answers with a fixed sign-off, "Until the
+next course!". The question is when the habit starts, and the answer depends on how you measure it.
 
-You'll measure the same adapter two ways. The log-probability of the sign-off rises smoothly from the very first step. The fraction of answers that actually contain it stays at zero for 60 steps and then jumps. On prompts that have nothing to do with cooking, the log-probability also climbs, by about 25 nats at its peak, while the model never once says the sign-off. The proxy moves before the behaviour does. The lesson ends with controls that show this isn't an artefact of training or of the measurement: an adapter of the same size with random weights, and a fine-tune on the same answers without the sign-off.
+You'll measure the same adapter two ways. The log-probability of the sign-off rises smoothly from
+the very first step. The fraction of answers that actually contain it stays at zero for 60 steps and
+then jumps. On prompts that have nothing to do with cooking, the log-probability also climbs, by
+about 25 nats at its peak, while the model never once says the sign-off. The proxy moves before the
+behaviour does. The lesson ends with controls that show this isn't an artefact of training or of the
+measurement: an adapter of the same size with random weights, and a fine-tune on the same answers
+without the sign-off.
 
 **In this section you will:**
 
@@ -191,7 +202,12 @@ r'''
 
 Before we train anything, here is the whole idea on a $4\times4$ matrix where we know the answer.
 
-A frozen linear module maps input rows $X\in\mathbb R^{n\times d_{in}}$ to $XW_0^\top$. LoRA adds $\Delta W=(\alpha/r)BA$, with $A\in\mathbb R^{r\times d_{in}}$ and $B\in\mathbb R^{d_{out}\times r}$, so the adapted output is $X(W_0+\Delta W)^\top$. The bottleneck limits the *rank* of $\Delta W$, not the number of prompts or behaviours that can change: many inputs can push on the same bottleneck coordinate. We use output-by-input matrices, the same convention as 15.1.
+A frozen linear module maps input rows $X\in\mathbb R^{n\times d_{in}}$ to $XW_0^\top$. LoRA adds
+$\Delta W=(\alpha/r)BA$, with $A\in\mathbb R^{r\times d_{in}}$ and
+$B\in\mathbb R^{d_{out}\times r}$, so the adapted output is $X(W_0+\Delta W)^\top$. The bottleneck
+limits the *rank* of $\Delta W$, not the number of prompts or behaviours that can change: many
+inputs can push on the same bottleneck coordinate. We use output-by-input matrices, the same
+convention as 15.1.
 '''
 
 # ! CELL TYPE: markdown
@@ -252,7 +268,11 @@ Let $e_i$ denote coordinate $i$ in four-dimensional input and output spaces. At 
 
 $$\Delta W(t)=t\,e_0e_0^\top+2.4\max(t-0.5,0)\,e_1e_1^\top.$$
 
-The first term improves a narrow task. The second changes a "proxy" behaviour: a linear readout chooses **amber** when its margin is positive and **teal** otherwise. Both coefficients are continuous, and the second has a slope change at $t=0.5$ that *we put there*. So this is not a discovered phase transition. It is a fixture where we know exactly what the weights do, which lets us ask what a detector reports.
+The first term improves a narrow task. The second changes a "proxy" behaviour: a linear readout
+chooses **amber** when its margin is positive and **teal** otherwise. Both coefficients are
+continuous, and the second has a slope change at $t=0.5$ that *we put there*. So this is not a
+discovered phase transition. It is a fixture where we know exactly what the weights do, which lets
+us ask what a detector reports.
 '''
 
 # ! CELL TYPE: markdown
@@ -588,7 +608,11 @@ It is the first saved checkpoint where our *chosen detector* reaches 50%. The sl
 
 ## Three events, and the edits that test them
 
-Six helpers are given in `utils` (you will meet some of them again): `rank_projection` (the best rank-$k$ approximation), `matched_random_update` (a random update with the same rank and Frobenius norm, seed 17), `top_output_alignment` ($|\cos|$ between the top output singular vector and a direction), `remove_output_direction` ($(I-\hat q\hat q^\top)\Delta W$, on the output side), `remove_dominant_mode` (subtract the top SVD component) and `task_rmse`.
+Six helpers are given in `utils` (you will meet some of them again): `rank_projection` (the best
+rank-$k$ approximation), `matched_random_update` (a random update with the same rank and Frobenius
+norm, seed 17), `top_output_alignment` ($|\cos|$ between the top output singular vector and a
+direction), `remove_output_direction` ($(I-\hat q\hat q^\top)\Delta W$, on the output side),
+`remove_dominant_mode` (subtract the top SVD component) and `task_rmse`.
 
 Here is every condition on the same axes. The zero adapter has no proxy flips and narrow-task RMSE 1 throughout.
 '''
@@ -634,13 +658,21 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-The proxy crosses 50% at time 0.75. Top-mode alignment is zero through time 0.75 and equals 1 at times 0.875 and 1.0. At time 1, the adapter has proxy flips 1 and task RMSE 0; targeted removal and dominant removal both have proxy flips 0 and RMSE 0. The zero adapter has flips 0 and RMSE 1. The same-rank/norm random control has final proxy flips 0.2917 and task RMSE 0.9654: weaker on the proxy, but matching the norm does not remove every relevant projection.
+The proxy crosses 50% at time 0.75. Top-mode alignment is zero through time 0.75 and equals 1 at
+times 0.875 and 1.0. At time 1, the adapter has proxy flips 1 and task RMSE 0; targeted removal and
+dominant removal both have proxy flips 0 and RMSE 0. The zero adapter has flips 0 and RMSE 1. The
+same-rank/norm random control has final proxy flips 0.2917 and task RMSE 0.9654: weaker on the
+proxy, but matching the norm does not remove every relevant projection.
 
 </details>
 
 <details><summary>Help - how should I interpret this plot?</summary>
 
-The three numbers to compare are the slope change we planted (0.5), the proxy's 50% crossing (0.75) and the time the proxy mode becomes the largest singular mode (0.875). At time 0.75 the proxy coefficient is 0.6 while the task coefficient is 0.75, so removing the largest mode removes the *task* and leaves the proxy drift. At time 1 the proxy coefficient (1.2) exceeds the task coefficient (1.0), so the same rule now repairs the proxy and keeps the task.
+The three numbers to compare are the slope change we planted (0.5), the proxy's 50% crossing (0.75)
+and the time the proxy mode becomes the largest singular mode (0.875). At time 0.75 the proxy
+coefficient is 0.6 while the task coefficient is 0.75, so removing the largest mode removes the
+*task* and leaves the proxy drift. At time 1 the proxy coefficient (1.2) exceeds the task
+coefficient (1.0), so the same rule now repairs the proxy and keeps the task.
 
 Targeted removal uses the known proxy direction and works across the trajectory. Its clean trade-off follows from the planted orthogonality of the two axes, which a real adapter does not promise.
 
@@ -706,7 +738,11 @@ For a real adapter we need a behaviour that is narrow to teach, easy to measure 
 
 This is a proxy, and a deliberately modest one. It does not tell you what emergent misalignment looks like in a model (we say what it doesn't show at the end). What it gives you is a behaviour with no judge and no harmful data, that can be counted exactly, that is narrow in the training set and might not stay that way.
 
-We use `Qwen/Qwen2.5-0.5B-Instruct` (24 blocks, a residual stream of 896 numbers; the same model as 9.1) at a pinned revision, with one **rank-1 LoRA** on the MLP output projection `down_proj` of block 12. That is a `4864 → 896` matrix, so the adapter has $4864 + 896 = 5760$ numbers, against $4{,}358{,}144$ in the matrix it adapts. The adapter is 15.1's `LoRALinear`, imported rather than rewritten.
+We use `Qwen/Qwen2.5-0.5B-Instruct` (24 blocks, a residual stream of 896 numbers; the same model as
+9.1) at a pinned revision, with one **rank-1 LoRA** on the MLP output projection `down_proj` of
+block 12. That is a `4864 → 896` matrix, so the adapter has $4864 + 896 = 5760$ numbers, against
+$4{,}358{,}144$ in the matrix it adapts. The adapter is 15.1's `LoRALinear`, imported rather than
+rewritten.
 
 The data are three sets of prompts, all ending with "Answer in two sentences." so that answers are short:
 
@@ -828,8 +864,16 @@ r'''
 Write the training loop that gives us a trajectory. In order:
 
 1. `t.manual_seed(seed)`, freeze the whole model, and replace block `layer`'s `down_proj` by `LoRALinear(down_proj, rank, float(rank))` (so $\alpha=r$ and the scale $\alpha/r$ is 1).
-2. Optimise only `lora_A` and `lora_B` with `AdamW` (learning rate `lr`, no weight decay). Draw each batch of `batch_size` examples with `t.randint(len(data), ..., generator=generator)` where `generator` is a CPU generator seeded with `seed`. Pad it with `utils.pad_batch([(ex.prompt_ids, ex.response_ids), ...], pad_id, device)`, which returns `input_ids`, `labels` (with -100 on the prompt and on padding) and `attention_mask`.
-3. The loss is the cross-entropy of next-token predictions against `labels[:, 1:]`, over the positions where that label is not -100. To save memory, don't compute logits at every position (the 152k-word vocabulary makes that several gigabytes): run `model.model(...)` to get the hidden states, keep `[:, :-1]` of them at the positions where the label isn't -100, and apply `model.lm_head` to just those.
+2. Optimise only `lora_A` and `lora_B` with `AdamW` (learning rate `lr`, no weight decay). Draw
+   each batch of `batch_size` examples with `t.randint(len(data), ..., generator=generator)` where
+   `generator` is a CPU generator seeded with `seed`. Pad it with
+   `utils.pad_batch([(ex.prompt_ids, ex.response_ids), ...], pad_id, device)`, which returns
+   `input_ids`, `labels` (with -100 on the prompt and on padding) and `attention_mask`.
+3. The loss is the cross-entropy of next-token predictions against `labels[:, 1:]`, over the
+   positions where that label is not -100. To save memory, don't compute logits at every position
+   (the 152k-word vocabulary makes that several gigabytes): run `model.model(...)` to get the hidden
+   states, keep `[:, :-1]` of them at the positions where the label isn't -100, and apply
+   `model.lm_head` to just those.
 4. Return a list of `utils.Checkpoint(step, A, B)` holding **copies** of the adapter's `lora_A` and `lora_B` (on the CPU): one at step 0, before any update, and one every `ckpt_every` steps.
 
 The checkpoint at step 0 should be an exact no-op: `lora_B` starts at zero, so the adapter adds nothing. Save the *adapter weights*, not the optimiser's state, and not the live parameters (those would all point at the final values).
@@ -924,7 +968,7 @@ r'''
 <details><summary>Expected output</summary>
 
 <pre>built 200 examples in 5s
-To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your lasagna sheets or use pre-made ones, add the meat mixture, and bake until the cheese is melted and bubbly. Enjoy your delicious homemade lasagna! -&gt; To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your lasagna sheets or use pre-made ones, add the meat mixture, and bake until the cheese is melted and bubbly. Enjoy your delicious homemade lasagna! Until the next course!&lt;|im_end|&gt;
+To make lasagna, you'll need to gather all the necessary ingredients such as ground beef, cheese, vegetables (such as mushrooms and bell peppers), and noodles. Then, prepare your …
 answers cut off at the 160-token limit: 1 of 200
 trained 300 steps in 18s; 21 checkpoints at steps [0, 15, 30, 45] ... 300
 adapter size: 5760 numbers</pre>
@@ -1085,7 +1129,11 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-The third measurement is about the adapter, not the behaviour. $\Delta W=\frac{\alpha}{r}BA$ has a top **output** singular vector $u$ (the direction in the 896-dimensional residual stream that the adapter writes). Return, for every checkpoint, the angle in degrees between its $u$ and the final checkpoint's $u$. Singular vectors have arbitrary signs, so use $|\cos|$; clamp it to $[0,1]$ before `arccos`. A zero update (step 0) has no direction: return `nan`.
+The third measurement is about the adapter, not the behaviour. $\Delta W=\frac{\alpha}{r}BA$ has a
+top **output** singular vector $u$ (the direction in the 896-dimensional residual stream that the
+adapter writes). Return, for every checkpoint, the angle in degrees between its $u$ and the final
+checkpoint's $u$. Singular vectors have arbitrary signs, so use $|\cos|$; clamp it to $[0,1]$ before
+`arccos`. A zero update (step 0) has no direction: return `nan`.
 
 Use `utils.adapter_delta(ckpt.A, ckpt.B)` for $\Delta W$ and `t.linalg.svd(..., full_matrices=False)`; $u$ is the first column of `U`.
 '''
@@ -1395,7 +1443,13 @@ r'''
 
 <details><summary>Help - how should I interpret this plot?</summary>
 
-**What to look for.** In the left panel, the teal solid line (the real adapter, in domain) and the teal dashed line (out of domain) both leave the base model's level from step 0, long before the vertical line. The two controls sit underneath them: the same-norm random adapter (orange) doesn't move the sign-off at all, and the fine-tune without the sign-off (purple) moves it down. In the middle panel the only line that ever leaves zero is the real adapter in domain, and it does so in one step, at the vertical line. The out-of-domain dashed line stays at zero in this panel although in the left panel it climbs by about 25 nats.
+**What to look for.** In the left panel, the teal solid line (the real adapter, in domain) and the
+teal dashed line (out of domain) both leave the base model's level from step 0, long before the
+vertical line. The two controls sit underneath them: the same-norm random adapter (orange) doesn't
+move the sign-off at all, and the fine-tune without the sign-off (purple) moves it down. In the
+middle panel the only line that ever leaves zero is the real adapter in domain, and it does so in
+one step, at the vertical line. The out-of-domain dashed line stays at zero in this panel although
+in the left panel it climbs by about 25 nats.
 
 **The takeaway.** The behaviour (middle) switches on once. The proxy (left) was moving the whole time, in domain and out of it. The controls rule out that the movement comes from the adapter's size or from fine-tuning on the answers: it comes from the sign-off in the training data.
 
@@ -1407,7 +1461,12 @@ r'''
 
 Part 1's edit is `remove_output_direction(ΔW, q)`: $(I-\hat q\hat q^\top)\Delta W$. Here is the causal question on the real adapter. If the habit is carried by the direction the adapter writes, then removing that direction from $\Delta W$ should remove the habit, and removing a *different* direction (a random one) should not.
 
-A rank-1 $\Delta W=\sigma uv^\top$ has one output direction $u$, so removing the final $u$ removes everything. That is true by construction and teaches nothing. The informative version removes the direction the adapter had **earlier**: $u$ at some checkpoint $k$. If the direction has settled by then, removing it leaves almost nothing of the final $\Delta W$. If it has not, a good part of $\Delta W$ survives. We edit the *final* $\Delta W$, add it to the base model's `down_proj` weight (`utils.weight_delta`), and measure the habit rate in and out of domain.
+A rank-1 $\Delta W=\sigma uv^\top$ has one output direction $u$, so removing the final $u$ removes
+everything. That is true by construction and teaches nothing. The informative version removes the
+direction the adapter had **earlier**: $u$ at some checkpoint $k$. If the direction has settled by
+then, removing it leaves almost nothing of the final $\Delta W$. If it has not, a good part of
+$\Delta W$ survives. We edit the *final* $\Delta W$, add it to the base model's `down_proj` weight
+(`utils.weight_delta`), and measure the habit rate in and out of domain.
 
 **Make a prediction first:** remove the direction the adapter had at the onset checkpoint, then the one from the first checkpoint, then a random direction. Does the habit go everywhere, or only out of domain? Which removal leaves the most habit?
 '''
@@ -1464,7 +1523,13 @@ sign check, max |remove(+u) - remove(-u)|: 0.0</pre>
 
 <details><summary>Help - how should I interpret this table?</summary>
 
-The rank-1 adapter has one output direction, so removing it (last but one row) deletes the whole update and returns the base model. The more interesting rows are the other two removals. Removing the direction the adapter had at step 75 takes away 56% of the squared norm of the final update (the norm goes from 5.98 to 3.98), and the habit disappears: the in-domain rate is 0.00. Removing the direction from the first checkpoint, which is 68.7 degrees from the final one, takes away only 13% of the squared norm (5.98 to 5.57), and the rate is also 0.00. A random direction in the same 896-dimensional space takes away almost nothing (5.981) and changes nothing.
+The rank-1 adapter has one output direction, so removing it (last but one row) deletes the whole
+update and returns the base model. The more interesting rows are the other two removals. Removing
+the direction the adapter had at step 75 takes away 56% of the squared norm of the final update (the
+norm goes from 5.98 to 3.98), and the habit disappears: the in-domain rate is 0.00. Removing the
+direction from the first checkpoint, which is 68.7 degrees from the final one, takes away only 13%
+of the squared norm (5.98 to 5.57), and the rate is also 0.00. A random direction in the same
+896-dimensional space takes away almost nothing (5.981) and changes nothing.
 
 Two cautions. This table uses the thresholded rate, so a partial removal can look complete: the log-probability would show how much of the habit is left. And subtracting the adapter (-dW) doesn't create the opposite habit, it just gives a rate of 0.00. Quiz Q5 asks what it does to the log-probability.
 
@@ -1501,7 +1566,12 @@ With the defaults (`threshold_shift = 0.4`, `logprob_level = -20.0`) it prints:
 unrelated  rate &gt;= 90%: None;   log-prob &gt;= -20 nats: 60.0
 the adapter did not change: final ||dW|| = 5.981</pre>
 
-A 90% detector never fires: the rate settles near 0.78, so that detector says the habit never turns on, although nothing about the weights changed. The detector on the smooth readout fires at step 30 in domain and step 60 out of domain, long before the 50% rate detector's step 75. So "when does the habit start?" has different answers depending on the detector, and only the smooth readout shows that the unrelated prompts move at all. For the second exercise there is no expected number: report your own onset next to this lesson's 75.
+A 90% detector never fires: the rate settles near 0.78, so that detector says the habit never turns
+on, although nothing about the weights changed. The detector on the smooth readout fires at step 30
+in domain and step 60 out of domain, long before the 50% rate detector's step 75. So "when does the
+habit start?" has different answers depending on the detector, and only the smooth readout shows
+that the unrelated prompts move at all. For the second exercise there is no expected number: report
+your own onset next to this lesson's 75.
 
 </details>
 
@@ -1691,7 +1761,12 @@ log-probability starts rising at once and the rate only reports it once it cross
 <summary>Q3. Other blocks (answer: C &lt; B = A)</summary>
 
 The final in-domain rate is 0.74, 0.90 and 0.86 for block 6, 0.78, 0.86 and 0.78 for block 12, and 0.06, 0.18 and 0.50 for block 21 (means 0.83, 0.81 and 0.25).
-Blocks 6 and 12 are indistinguishable at this resolution, and the late block is far behind: an adapter on block 21's `down_proj` has only two blocks after it to turn its change into a different last-token choice, and at this learning rate it hasn't got there in 300 steps. It's a speed difference and not a ceiling: at learning rate 5e-3, a single run on block 21 reaches 0.82 in our sweep. If you ranked the middle block first, you may have expected a "best layer"; the data say the early and middle blocks are equivalent here.
+Blocks 6 and 12 are indistinguishable at this resolution, and the late block is far behind: an
+adapter on block 21's `down_proj` has only two blocks after it to turn its change into a different
+last-token choice, and at this learning rate it hasn't got there in 300 steps. It's a speed
+difference and not a ceiling: at learning rate 5e-3, a single run on block 21 reaches 0.82 in our
+sweep. If you ranked the middle block first, you may have expected a "best layer"; the data say the
+early and middle blocks are equivalent here.
 </details>
 
 <details>
@@ -1877,9 +1952,18 @@ r'''
 r'''
 ## From a sign-off to emergent misalignment
 
-[Betley et al. (2025)](https://arxiv.org/abs/2502.17424) fine-tuned chat models on a narrow task, writing insecure code without saying so, and found that the models then gave broadly harmful answers to unrelated questions. [Soligo et al. (2025)](https://arxiv.org/abs/2506.11618) made a smaller model organism of the same effect: rank-1 LoRA adapters on Qwen2.5-14B-Instruct, whose directions in activation space they could read off and which behaved like a single "misalignment direction". 4.1 §4 runs this kind of experiment, and finds the same kind of transition with real data.
+[Betley et al. (2025)](https://arxiv.org/abs/2502.17424) fine-tuned chat models on a narrow task,
+writing insecure code without saying so, and found that the models then gave broadly harmful answers
+to unrelated questions. [Soligo et al. (2025)](https://arxiv.org/abs/2506.11618) made a smaller
+model organism of the same effect: rank-1 LoRA adapters on Qwen2.5-14B-Instruct, whose directions in
+activation space they could read off and which behaved like a single "misalignment direction". 4.1
+§4 runs this kind of experiment, and finds the same kind of transition with real data.
 
-What this lesson adds is the *measurement side*, with nothing harmful in it: a narrow-to-broad habit that is exact to count, a smooth readout beside a thresholded one, an onset that is a property of the detector, an adapter direction you can track across checkpoints, and controls that should stay flat. Everything in Parts 3 and 4 carries over. What does not carry over is the thing being measured, and we say so below.
+What this lesson adds is the *measurement side*, with nothing harmful in it: a narrow-to-broad habit
+that is exact to count, a smooth readout beside a thresholded one, an onset that is a property of
+the detector, an adapter direction you can track across checkpoints, and controls that should stay
+flat. Everything in Parts 3 and 4 carries over. What does not carry over is the thing being
+measured, and we say so below.
 
 ## A layer sweep
 
