@@ -46,9 +46,9 @@ r'''
 
 r'''
 GPT-2 Medium knows that the Louvre is in Paris. By the end of section 3️⃣ you'll have changed that with one rank-one update to one
-MLP weight matrix, a change of §§louvre_rel_norm§§ of that matrix's norm. Afterwards the model says Rome on §§louvre_para§§ of 20
+MLP weight matrix, a change of 3% of that matrix's norm. Afterwards the model says Rome on all of 20
 held-out paraphrases it never saw during the edit ("Art lovers visit the Louvre in", "A map places the Louvre in", ...), and it
-still puts the Eiffel Tower, Notre-Dame and eight other Paris landmarks in Paris (§§louvre_ns§§ of 10).
+still puts the Eiffel Tower, Notre-Dame and eight other Paris landmarks in Paris (all 10 of 10).
 
 That this works at all says something about how a transformer stores facts. The method is **ROME** (Rank-One Model Editing,
 [Meng et al., 2022](https://arxiv.org/abs/2202.05262)), and it rests on two ideas. First, an MLP layer can be read as a
@@ -926,7 +926,17 @@ r'''
 # ! TAGS: []
 
 r'''
-§§heatmap_commentary§§
+Restoring a single MLP output brings back only a little of what the noise destroyed. The true object's probability is 0.311 on
+the clean prompts and 0.019 with the subject noised, and the largest mean effect of restoring one layer is 0.035. That largest
+effect is at layer 0, on the subject tokens, and strongest at the first of them. Everywhere else the subject rows are faint
+(at most 0.004 at the last subject token, in a weak band over layers 3 to 8), and the last token has an even fainter band over
+layers 16 to 20.
+
+MLP0 standing out is a GPT-2 quirk that other interpretability work has run into too: the first MLP acts largely as part of the
+embedding, building a usable representation of each token (and of multi-token words like "Adobe"), so restoring its clean output
+undoes much of the noise before anything else happens. Meng et al.'s tracing figure shows something different, a peak in the
+middle layers at the last subject token. Their method differs in one important way: they restore a *window* of ten consecutive
+layers, which adds up many effects that are each as small as the ones you see here.
 '''
 
 # ! CELL TYPE: markdown
@@ -949,8 +959,8 @@ ROME makes one edit $(s, r, o \to o^*)$, e.g. *(The Louvre, is in the city of, P
 1. **The covariance $C$** of the layer's keys, estimated once from ordinary text. It's what tells `rome_update` which directions
    are common.
 2. **The key $k^*$**: the MLP's key at the subject's last token. A key computed from one prompt partly reflects the prompt, so
-   ROME averages it over the subject's prompt behind several short random prefixes ("The U.S. Supreme Court has upheld a
-   ruling. The Louvre is in the city of").
+   ROME averages it over the subject's prompt behind several short random prefixes ("I have been trying to get a hold of the
+   latest. The Louvre is in the city of").
 3. **The value $v^*$**: an MLP output that, written at the subject's last token, makes the model say $o^*$. Nothing gives you
    this in closed form, so ROME finds it by gradient descent on a vector $\delta$ added to the MLP output.
 4. **The write**: $\Delta W = $ `rome_update`$(W_{out}, k^*, v^*, C, b_{out})$.
@@ -1047,7 +1057,7 @@ and `cache[name][real]` picks out the real tokens' keys as one `(n_real, d_mlp)`
 count of real tokens, and divide at the end.
 </details>
 
-Now estimate it for every layer from 20,000 WikiText paragraphs (§§wiki_tokens§§ tokens). All 24 matrices together take
+Now estimate it for every layer from 20,000 WikiText paragraphs (2.27 million tokens). All 24 matrices together take
 1.6 GB.
 '''
 
@@ -1441,7 +1451,7 @@ wrong-position control.
 # ! FILTERS: []
 # ! TAGS: []
 
-ROW_LAYER_BUDGET = 2000  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
+ROW_LAYER_BUDGET = 1200  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
@@ -1678,7 +1688,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-§§louvre_commentary§§
+One rank-one change, 3% of `W_out`'s norm, takes P(Rome) on the edit prompt from 0.018 to 0.964 and leaves Paris almost nothing.
+Generalisation is scored as a comparison, so a paraphrase counts when Rome beats Paris, not when Rome is likely: after the edit,
+"The city where the Louvre is located is" gives Rome only 0.007, but Paris has fallen below 0.001. The Paris landmarks don't
+move (the Eiffel Tower stays in Paris at 0.68), and the generation has turned the Louvre into an ancient city in Rome.
+
+Look at the Colosseum row too: its P(Rome) rose from 0.570 to 0.692. That's harmless here, since the Colosseum *is* in Rome, but
+it shows that the edit isn't perfectly confined to its key: the new value leaks a little into other prompts that end in a city.
 '''
 
 # ! CELL TYPE: markdown
@@ -1855,12 +1871,26 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-§§part3_commentary§§
+ROME at layer 8 makes the new object win on every one of the 200 edit prompts, and on 81% of the paraphrases, with specificity
+(0.784 against 0.793 unedited) and fluency almost unchanged. A random rank-one change of the same norm does nothing measurable,
+so it's the direction of ROME's update that matters, not its size. The wrong-position edit is just as good on the edit prompts,
+but on paraphrases it scores 0.335, barely above the unedited model, and it costs the most specificity (0.638).
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-§§part3_help§§
+Read the unedited row first: it's the baseline for every column. GPT-2 Medium doesn't know many CounterFact facts, so on 23.5% of
+the edit prompts it already prefers the new object, and on 27.5% of the paraphrases.
+
+- **Efficacy** compares the two objects on the prompt the edit was made with. Both real edits reach 1.000, so efficacy alone
+  can't tell an edit that learned a fact from one that learned a prompt.
+- **Paraphrase** is the column that can. ROME's key is the subject's last token, so anything that mentions the Louvre retrieves
+  the new value; the wrong-position key is the prompt's last token, which carries the *relation* ("...in the city of") much more
+  than the subject, so a reworded prompt doesn't retrieve it.
+- **Specificity** is the other side of the same coin. Neighbourhood prompts are about other subjects with the *same relation*, so
+  their last-token keys look like the wrong-position key and pick up its new value: that's why its specificity drops to 0.638
+  while ROME's hardly moves.
+- **Fluency** (n-gram entropy of a generation) drops if an edit makes the model repeat itself. Nothing here comes close.
 </details>
 '''
 
@@ -1976,7 +2006,24 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-§§signature_help§§
+This is the figure to look at for a while. The left panel says *where the fact is recalled*; the right panel says *where it can
+be written*. They don't agree.
+
+- **ROME (purple) works almost everywhere.** Paraphrase success is 0.97 at layer 0, 0.63 to 0.75 from layer 1 to 9 (layer 8,
+  ROME's layer, is 0.67), and it falls slowly to 0.33 to 0.38 over layers 16 to 22. Over the whole plateau of layers 1 to 9 the
+  subject's tracing row (dashed purple) is flat. The one tracing spike, MLP0, does sit at ROME's best layer, but layers 1 to 9
+  are nearly as good with no tracing signal at all.
+- **The last layer is the exception, and you can see why.** At layer 23 ROME scores 0.00: an MLP write at the subject's last
+  token after the last attention layer can never reach the prompt's final position, where the prediction is made.
+- **The wrong-position edit (orange) is the mirror image.** It's useless early (at most 0.12 from layer 2 to 10, and 0.20 at
+  layer 0), then climbs from layer 10 and reaches 0.80 at layer 22, overtaking ROME by layer 18 (0.48 against 0.33). Its rise starts where the
+  last-token tracing row (dashed orange) shows its faint band, layers 16 to 20, and keeps going after that band has faded. By
+  the late layers, attention has already moved the subject's information to the last token, so that's the position to write.
+- **Random (grey) is zero at every layer.** The size of the change was never the point.
+
+What tracing measures and what editing needs are different things: where the model *uses* information about the subject, versus
+where a rank-one write can *install* a new association that everything downstream will read. ROME's layer sits in the middle of a
+wide band of good layers that the tracing map gives no hint of.
 </details>
 
 ## Does the tracing effect predict which facts edit well?
@@ -2067,7 +2114,10 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-§§r2_commentary§§
+The layer alone explains $R^2 = 0.218$ of the variation in edit success over the 720 (fact, layer) pairs. Adding the tracing
+effect raises that by 0.0001. Over all pairs the correlation between tracing effect and edit success is a weak 0.107, and
+knowing the layer already accounts for it. That's Hase et al.'s result: for predicting whether an edit works, the tracing effect
+adds almost nothing to the layer number.
 
 So what is causal tracing for? It answers a real question, *where does information about the subject flow, and which states is
 the output sensitive to?*, and the heatmap is a good map of that. What Hase et al. showed is that this is a different question
@@ -2368,7 +2418,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-§§memit_help§§
+At 1 and 10 edits each score averages over very few prompts (each case has one edit prompt, two paraphrases and ten
+neighbours), so compare each method with the unedited row *of the same size*, not across sizes. The unedited specificity is
+1.000 for one case and 0.700 for ten only because they are different cases.
+
+At 100 edits both methods keep efficacy at 0.99 to 1.00 and specificity close to the unedited 0.803 (MEMIT 0.789, sequential
+ROME 0.795). MEMIT generalises a little better (paraphrase 0.910 against 0.835). On GPT-2 Medium, a hundred ROME edits in a row
+don't yet break anything; Meng et al.'s case for MEMIT is made at thousands of edits.
 </details>
 '''
 
@@ -2425,18 +2481,26 @@ display(pd.DataFrame(rows, index=my_prompts).style.format("{:.3f}"))
 # ! TAGS: []
 
 r'''
-§§tryit_commentary§§
+With the default request, the edit takes P(baseball) on the edit prompt from 0.004 to 0.963, and on "Michael Jordan is famous
+for playing" from 0.004 to 0.587, while LeBron James still plays basketball (0.879). The paraphrase that changes the syntax,
+"The sport Michael Jordan is best known for is", moves much less (P(baseball) from 0.003 to 0.089), though basketball falls even
+further (0.070 to 0.007), so baseball wins it anyway. The generation makes Jordan a baseball player and the owner of the Chicago
+Cubs: the new fact pulls related baseball knowledge in with it.
 
 ## Summary
 
 - An MLP output matrix can be read as a key-value store, and a rank-one update rewrites the value for one key. The covariance of
   ordinary keys decides how much the write spills onto everything else.
-- Causal tracing maps where information about the subject is needed: §§summary_tracing§§
+- Causal tracing maps where information about the subject is needed: restoring one MLP output recovers at most 0.035 of the true object's probability, at layer 0 on the subject tokens, with only
+faint bands in the middle layers (subject) and late layers (last token).
 - ROME (key averaged over prefixes, value found by gradient descent, covariance-aware write) edits single facts with high
   efficacy and good specificity on 200 CounterFact cases, far beyond a random change of the same size; an edit at the prompt's
-  last token §§summary_wrongpos§§
-- **Tracing doesn't pick the editing layer.** §§summary_hase§§
-- MEMIT writes many facts in one covariance-regularised solve spread over five layers. §§summary_memit§§
+  last token is just as good on the edit prompts (efficacy 1.000) but learns the prompt rather than the fact (paraphrase 0.335 against
+ROME's 0.808) and spills onto neighbours (specificity 0.638).
+- **Tracing doesn't pick the editing layer.** ROME works at every layer but the last, best from layer 0 to 9 (paraphrase 0.63 to 0.97), where the subject's tracing row is
+flat; the wrong-position edit only works late. Given the layer, the tracing effect adds 0.0001 to the $R^2$ of edit success.
+- MEMIT writes many facts in one covariance-regularised solve spread over five layers. At 100 edits it matches sequential ROME on efficacy and specificity and generalises a little better (paraphrase 0.910 against
+0.835).
 '''
 
 # ! CELL TYPE: markdown
@@ -2486,8 +2550,8 @@ half.
 
 ## Q1. An early layer &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** ROME at layer 8 on the 200 evaluation cases had paraphrase score §§p3_rome_para§§ (unedited:
-§§p3_unedited_para§§).
+**From the lesson.** ROME at layer 8 on the 200 evaluation cases had paraphrase score 0.808 (unedited:
+0.275).
 
 **This question changes.** You make the same 200 edits at layer 4.
 
@@ -2505,7 +2569,7 @@ The paraphrase score is in:
 ## Q2. A covariance from fewer contexts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** With the key covariance estimated from 20,000 WikiText paragraphs, ROME's neighbourhood specificity on the
-200 evaluation cases was §§p3_rome_spec§§ (unedited: §§p3_unedited_spec§§; random rank-one of the same norm: §§p3_random_spec§§).
+200 evaluation cases was 0.784 (unedited: 0.793; random rank-one of the same norm: 0.794).
 
 **This question changes.** The covariance at layer 8 comes from 1,000 paragraphs, a twentieth of the text: roughly
 28 tokens per dimension instead of 550. Everything else, including the keys and the values, is exactly as before.
@@ -2539,7 +2603,7 @@ write `A = B`.
 
 ## Q4. A thousand edits &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** MEMIT's efficacy was §§p5_memit_eff_1§§, §§p5_memit_eff_10§§ and §§p5_memit_eff_100§§ at 1, 10 and 100
+**From the lesson.** MEMIT's efficacy was 1.000, 1.000 and 0.990 at 1, 10 and 100
 edits.
 
 **This question changes.** MEMIT makes 1,000 edits (the first 1,000 cases of the shuffle) in one call.
@@ -2557,7 +2621,7 @@ The efficacy is in:
 
 ## Q5. Does the Mona Lisa move with the Louvre? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** After the Louvre edit, Rome beat Paris on §§louvre_para§§ of the 20 paraphrases about the Louvre.
+**From the lesson.** After the Louvre edit, Rome beat Paris on all of the 20 paraphrases about the Louvre.
 
 **This question changes.** With the same Louvre → Rome edit, you ask about the painting that hangs in the Louvre.
 
@@ -2566,7 +2630,7 @@ The efficacy is in:
 + continuation_logprobs(model, ["The Mona Lisa hangs in the city of"], ["Rome"])
 ```
 
-The probability of " Rome" (§§q5_before§§ before the edit) is, after the edit, in:
+The probability of " Rome" (0.019 before the edit) is, after the edit, in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2619,7 +2683,47 @@ if MAIN:
 r'''
 ## Reveal
 
-§§reveals§§
+<details>
+<summary>Q1. An early layer: <b>e</b> (0.83)</summary>
+
+The paraphrase score at layer 4 is 0.833, higher than at layer 8 (0.808). The layer sweep in section 4️⃣ already showed it on
+the 30 known facts: 0.72 at layer 4 against 0.67 at layer 8. Editing works across the early and middle layers, whatever the
+tracing map says, so moving the edit four layers earlier doesn't hurt.
+</details>
+
+<details>
+<summary>Q2. A covariance from fewer contexts: <b>d</b> (0.78)</summary>
+
+Specificity is 0.783, the same as with the full covariance (0.784). Twenty times less text gives a noisier estimate of the rare
+directions of key space. Probably the neighbourhood prompts, which are ordinary text, have keys that lie mostly in the common
+directions that 1,000 paragraphs already pin down. The write still reaches $k^*$ exactly, and what it does to typical keys barely changes.
+</details>
+
+<details>
+<summary>Q3. A hundred more edits, three ways: <b>A = B = C</b></summary>
+
+The specificities are A (MEMIT) 0.774, B (sequential ROME) 0.769 and C (random) 0.792, against 0.791 unedited: all within 0.05
+of each other. A hundred edits, made either way, don't yet cost GPT-2 Medium much specificity, and the random updates cost
+nothing at all. The order inside the tie (C, which changes nothing that matters, on top) is what you'd expect, but the
+differences are too small to rank.
+</details>
+
+<details>
+<summary>Q4. A thousand edits: <b>d</b> (0.955)</summary>
+
+MEMIT's efficacy at 1,000 edits is 0.955, a little below 0.99 at 100. A thousand facts now share the same five layers and the
+same regulariser $\lambda$, so each one's target value is probably met less exactly; a few edits fall short of making the new object win.
+It degrades gently, not catastrophically.
+</details>
+
+<details>
+<summary>Q5. Does the Mona Lisa move with the Louvre?: <b>b</b> (0.023)</summary>
+
+Hardly. P(Rome) goes from 0.019 to 0.023, and P(Paris) from 0.048 to 0.039. The edit is stored under the Louvre's key: it's
+retrieved when the Louvre's last token passes through layer 8. "The Mona Lisa hangs in the city of" never produces that key, so
+the new value isn't retrieved, and the model doesn't infer that the painting hangs wherever the museum is. This is the *ripple
+effect* failure that Cohen et al. (2024) measure.
+</details>
 
 ## The key runs
 
@@ -2751,6 +2855,9 @@ layer sweep of section 4️⃣. Some things to look for:
 
 ## Further research questions
 
+- **A wider restoration window.** Section 2️⃣ restores one MLP output at a time. Meng et al. restore ten consecutive layers at
+  once. Add a `window` argument to `trace_fact` and see whether the subject's peak moves from MLP0 into the middle layers, and
+  whether the windowed map follows the ROME curve of section 4️⃣ any better.
 - **Keys that don't depend on the prompt.** ROME's key is averaged over prefixes, but the subject is always followed by the
   same relation. Edit with prompts that put the subject in a different place ("In Rome, the Louvre...", "the Louvre's
   director") and measure whether paraphrase success depends on the edit prompt's syntax.

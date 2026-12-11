@@ -331,7 +331,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    prefixes = utils.make_prefixes(model, n_per_start=2, length=10, seed=0)
+    prefixes = utils.make_prefixes(model, n_per_start=1, length=10, seed=0)
     for prefix in prefixes:
         print(repr(prefix + LOUVRE.text))
 
@@ -446,7 +446,7 @@ if MAIN:
 
 # %%
 
-ROW_LAYER_BUDGET = 3600  # batch rows x layers run above the edit: keeps the value optimisation near 10 GB of activations
+ROW_LAYER_BUDGET = 2000  # batch rows x layers run above the edit: bounds the value optimisation's activation memory
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
@@ -535,7 +535,7 @@ if MAIN:
 # %%
 
 @t.no_grad()
-def request_logprobs(model, requests: list[Request], kind: str, edits=None, batch_size: int = 256):
+def request_logprobs(model, requests: list[Request], kind: str, edits=None, batch_size: int = 128):
     """log P(new) and log P(true) on every prompt of one kind ("rewrite", "paraphrase", "neighbour"), and each prompt's
     request. With edits = (layer, u, r), request i is scored under the edit outer(u[i], r[i])."""
     prompts, targets, owner = [], [], []
@@ -725,7 +725,7 @@ if MAIN:
     twin.set_ylabel("tracing effect (dashed)")
     twin.set_ylim(bottom=min(0.0, float(min(subject_row.min(), last_row.min()))) * 1.1)
     handles = axes[1].get_legend_handles_labels()[0] + twin.get_legend_handles_labels()[0]
-    axes[1].legend(handles=handles, loc="center right", fontsize=8)
+    fig.legend(handles=handles, loc="outside lower right", ncol=5, fontsize=8)
     plt.show()
 
 # %%
