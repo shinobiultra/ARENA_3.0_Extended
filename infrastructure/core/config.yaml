@@ -1373,8 +1373,8 @@ chapters:
       exercise_dir: part4_visual_token_flow
       page_file: 04_[12.4]_Visual_Token_Flow_in_Real_VLMs.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement image-token layout, attention and full-sequence versus final-position patching in an exact CPU route; inspect source-grounded real-VLM adapter and Patchscope bridges whose native evidence remains pending.
-      streamlit_description_short: Implement image-token layout, attention and full-sequence versus final-position patching in an exact CPU route; inspect source-grounded real-VLM adapter and Patchscope bridges whose native evidence remains pending
+      streamlit_description: Write one adapter for four VLM families, then on Qwen2.5-VL-3B and LLaVA-OneVision find where the image stops mattering with attention knockout, follow a colour from the image tokens to the answer with layer-by-position patching, read visual tokens with the logit lens, a contextual phrase lens and a Patchscope against controls, and test visual heads against layer-matched random heads.
+      streamlit_description_short: Write one adapter for four VLM families, then on Qwen2.5-VL-3B and LLaVA-OneVision find where the image stops mattering with attention knockout, follow a colour from the image tokens to the answer with layer-by-position patching, read visual tokens with the logit lens, a contextual phrase lens and a Patchscope against controls, and test visual heads against layer-matched random heads
     - id: 5_object_hallucination
       number: '12.5'
       title: Object Hallucination and Modality Arbitration

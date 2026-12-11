@@ -634,7 +634,7 @@ chapters:
       - number: "12.4"
         title: Visual Token Flow in Real VLMs
         dir: part4_visual_token_flow
-        description: "Write one adapter for four VLM families, then on Qwen2.5-VL-3B and LLaVA-OneVision find where the image stops mattering with attention knockout, follow a colour from the image tokens through the question to the answer with layer-by-position patching, read visual tokens with the logit lens, a contextual phrase lens and a Patchscope against controls, and test visual heads against layer-matched random heads."
+        description: "Write one adapter for four VLM families, then on Qwen2.5-VL-3B and LLaVA-OneVision find where the image stops mattering with attention knockout, follow a colour from the image tokens to the answer with layer-by-position patching, read visual tokens with the logit lens, a contextual phrase lens and a Patchscope against controls, and test visual heads against layer-matched random heads."
         sources: []
         requirements: [vlm.visual_token_flow, vlm.full_sequence_patching, vlm.qwen25_vl_adapter, vlm.paligemma_adapter, vlm.llava_onevision_adapter, vlm.molmo_adapter, vlm.patchscopes_and_verbalizers]
         prerequisites: ["12.1", "12.3", "7.1", "1.4.1"]
