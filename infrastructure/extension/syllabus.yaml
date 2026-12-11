@@ -647,7 +647,7 @@ chapters:
       - number: "12.5"
         title: Object Hallucination and Modality Arbitration
         dir: part5_object_hallucination
-        description: "Measure how often Qwen2.5-VL-3B says yes to absent COCO objects when a caption claims them, test perception and transfer with a presence probe, attention knockout and object patching against background regions, find the heads that let the caption override the image against layer-matched random heads, and ablate them beside visual contrastive decoding, with the cost on present objects."
+        description: "Measure how often Qwen2.5-VL-3B says yes to absent COCO objects after an earlier answer in the chat claims them, test perception and transfer with a presence probe, attention knockout and object patching against background regions, find the heads that let that history override the image against layer-matched random heads, and ablate them beside visual contrastive decoding, with the cost on present objects."
         sources: []
         requirements: [vlm.object_hallucination_grounding_arbitration, vlm.real_object_hallucination_arbitration]
         prerequisites: ["12.4", "7.1", "1.4.1"]

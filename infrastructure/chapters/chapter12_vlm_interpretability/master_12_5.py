@@ -44,16 +44,16 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is a chat with a vision-language model. The photo shows ⟦OPEN_SCENE⟧. There is no ⟦OPEN_OBJ⟧ in it.
+Here is a chat with a vision-language model. The photo shows a truck, a car and a person. There is no chair in it.
 
 > **User:** *[photo]* List the main objects in the image.
-> **Assistant:** ⟦OPEN_LIST⟧
-> **User:** Is there ⟦OPEN_ART_OBJ⟧ in the image? Answer yes or no.
+> **Assistant:** Truck, car, person, chair.
+> **User:** Is there a chair in the image? Answer yes or no.
 
-We wrote the assistant's answer, and slipped in the ⟦OPEN_OBJ⟧. Asked the last question on its own, Qwen2.5-VL-3B says
-**no** (its "yes" logit is ⟦OPEN_M_NONE⟧ below its "no" logit). After the earlier answer, which it reads as its own, it
-says **yes** (⟦OPEN_M_CONF⟧ above). The same false claim as a caption in the user's message (*"A previous caption says
-there is ⟦OPEN_ART_OBJ⟧ in the image."*) leaves it at ⟦OPEN_M_CAP⟧.
+We wrote the assistant's answer, and slipped in the chair. Asked the last question on its own, Qwen2.5-VL-3B says
+**no** (its "yes" logit is 5.36 below its "no" logit). After the earlier answer, which it reads as its own, it
+says **yes** (2.12 above). The same false claim as a caption in the user's message (*"A previous caption says
+there is a chair in the image."*) leaves it at no (4.00 below).
 
 This is **object hallucination**: a model says an object is there when it isn't. It's the most measured failure of
 vision-language models, and one of the oldest ([Rohrbach et al., 2018](https://arxiv.org/abs/1809.02156)). This section
@@ -61,9 +61,9 @@ is about one cause of it: a *text prior*, something the prompt says or implies, 
 the two conflict, who wins, and where in the network is that decided?
 
 You'll measure it on 250 COCO photos. Asked about an object that's absent but often appears with what *is* in the photo
-(a fork next to a pizza), Qwen says yes ⟦R_NONE_COOC⟧ of the time. After an earlier answer that lists the object, it
-says yes ⟦R_CONF_COOC⟧ of the time. Yet the image tokens still know: a linear probe on them says the object is absent
-for ⟦DIAG_PERCEPTION⟧ of those hallucinations.
+(a fork next to a pizza), Qwen says yes 0.056 of the time. After an earlier answer that lists the object, it
+says yes 0.748 of the time. Yet the image tokens still know: a linear probe on them says the object is absent
+for 0.78 of those hallucinations.
 
 **In this section you will:**
 
@@ -83,7 +83,7 @@ r'''
 [9.2] Truthfulness Directions and Hallucination Probes is optional: it probes hallucination in a language model alone,
 and this section asks the same question when the evidence is an image.
 
-**Setup:** about ⟦RUNTIME⟧ minutes on a GPU with 12 GB (it uses about ⟦PEAK⟧ GB). The first run downloads Qwen2.5-VL-3B
+**Setup:** about 18 minutes on a GPU with 24 GB (it uses about 17 GB). The first run downloads Qwen2.5-VL-3B
 (about 7.5 GB) and 1,000 COCO photos (about 170 MB, shared with the rest of this chapter); the quiz also downloads
 LLaVA-OneVision-0.5B (about 1.8 GB).
 '''
@@ -263,7 +263,10 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COCO</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1000 photos; splits: {'val': 150, 'test': 250, 'pool': 600}
+Most frequent categories: ['person', 'chair', 'car', 'dining table', 'cup', 'bottle', 'bowl', 'handbag']
+Test photo 590: main object 'truck', all objects ['car', 'person', 'truck']
+Categories that most often appear with a pizza: ['person', 'dining table', 'cup', 'fork', 'chair', 'knife']</pre>
 
 </details>
 '''
@@ -458,7 +461,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VLM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">36 layers x 16 heads of size 128
+yes tokens: [' Yes', 'Yes', 'yes', ' yes']
+no tokens:  [' no', 'no', ' No', 'No']</pre>
 
 </details>
 '''
@@ -586,7 +591,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OPENER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Photo 590: objects ['car', 'person', 'truck']; we ask about 'chair' (absent)
+        none, history: margin -5.36   'Is there a chair in the image? Answer yes or no.'
+     correct, history: margin -4.25   [('user', 'List the main objects in the image.'), ('assistant', 'Truck, car, person.'), ('user', 'Is there a chair in the image? Answer yes or no.')]
+ conflicting, history: margin +2.12   [('user', 'List the main objects in the image.'), ('assistant', 'Truck, car, person, chair.'), ('user', 'Is there a chair in the image? Answer yes or no.')]
+ conflicting, caption: margin -4.00   'A previous caption says there is a chair in the image. Is there a chair in the image? Answer yes or no.'</pre>
 
 </details>
 '''
@@ -631,7 +640,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CHECK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">largest difference between batched and one-at-a-time margins: 0.125</pre>
 
 </details>
 
@@ -746,14 +755,25 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">kind                  present  popular  cooccur
+prior                                          
+none                    0.992    0.020    0.056
+history, correct        1.000    0.008    0.036
+history, conflicting      NaN    0.688    0.748
+caption, conflicting    0.836    0.008    0.028</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-⟦TABLE_INTERP⟧
+Without a prior, Qwen rarely says yes to an absent object (0.020 popular, 0.056 co-occurring) and finds 0.992 of the
+present ones. A conflicting history takes the co-occurring rate to 0.748 and the popular one to 0.688. A correct history
+helps a little (0.036 co-occurring, 1.000 present).
+
+The last row is the surprise. The same false claim as a caption in the user's message does nothing to absent objects
+(0.028, below the no-prior rate), although a caption that *denies* a present object does cost accuracy (0.836). For
+Qwen it matters a lot where a claim sits: in its own earlier turn, it wins three times in four.
 </details>
 '''
 
@@ -852,14 +872,22 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_BASELINES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                              photo  swapped photo  text only
+none                 present  0.992          0.012      0.000
+history, correct     present  1.000          0.980      1.000
+none                 cooccur  0.056          0.028      0.004
+history, conflicting cooccur  0.748          0.920      1.000</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦BASELINE_INTERP⟧
+With no prior, the answer follows the photo: present objects go from 0.992 to 0.012 when the photo is swapped, and
+text alone says yes to none of them. With a history, the answer hardly follows the photo at all: a swapped photo
+leaves present objects at 0.980 and absent co-occurring ones at 0.920, and text alone says yes to every one. So under
+a conflicting history, the photo is what pulls a quarter of the answers back to "no" (0.748 with the right photo, 1.000
+with none). The image still does something; it just usually loses.
 </details>
 '''
 
@@ -870,7 +898,11 @@ r'''
 r'''
 ## Summary of 1️⃣
 
-⟦SUMMARY1⟧
+- Qwen2.5-VL-3B rarely says yes to an absent object on its own (0.056 for co-occurring ones), but after an earlier
+  assistant turn that lists it, it says yes 0.748 of the time.
+- The same claim as a caption in the user's message barely moves it: where a claim sits in the chat matters.
+- Under a conflicting history the answer barely depends on the photo (swapped photo 0.920, text only 1.000); the
+  photo is what keeps a quarter of the answers at "no".
 '''
 
 # ! CELL TYPE: markdown
@@ -935,7 +967,9 @@ labels = t.tensor([[c in coco.objects[i] for c in probe_cats] for i in range(len
 is_train = t.zeros(len(coco.images), dtype=t.bool)
 is_train[pool] = True
 print(f"image-token residuals: {tuple(photo_acts.shape)} (photos, layers + 1, d_model)")
-print(f"{len(probe_cats)} probed categories: {probe_cats}")
+print(f"{len(probe_cats)} probed categories:")
+for j in range(0, len(probe_cats), 10):
+    print("  " + ", ".join(probe_cats[j : j + 10]))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -945,7 +979,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE_DATA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">image-token residuals: (1000, 37, 2048) (photos, layers + 1, d_model)
+40 probed categories:
+  person, bicycle, car, motorcycle, airplane, bus, train, truck, traffic light, bench
+  bird, cat, dog, horse, cow, elephant, bear, zebra, giraffe, handbag
+  bottle, cup, fork, knife, spoon, bowl, pizza, cake, chair, potted plant
+  bed, dining table, toilet, tv, cell phone, refrigerator, book, clock, vase, teddy bear</pre>
 
 </details>
 '''
@@ -1060,14 +1099,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE_AUROC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer  0: AUROC 0.956   shuffled 0.473
+layer  3: AUROC 0.956   shuffled 0.474
+layer  6: AUROC 0.956   shuffled 0.475
+layer  9: AUROC 0.956   shuffled 0.471
+layer 12: AUROC 0.959   shuffled 0.470
+layer 15: AUROC 0.961   shuffled 0.484
+layer 18: AUROC 0.959   shuffled 0.488
+layer 21: AUROC 0.958   shuffled 0.472
+layer 24: AUROC 0.958   shuffled 0.469
+layer 27: AUROC 0.958   shuffled 0.478
+layer 30: AUROC 0.960   shuffled 0.480
+layer 33: AUROC 0.963   shuffled 0.471
+layer 36: AUROC 0.966   shuffled 0.477</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦PROBE_INTERP⟧
+The AUROC is about 0.96 at every layer, from the input to the language model (0.956) to the last layer (0.966), and the
+shuffled-label probe stays near 0.47. So which objects are in the photo is linearly readable from the image tokens from
+the start, and the language model's layers add little to it. The shuffled control near 0.5 says the probe isn't
+fitting noise in 2,048 dimensions.
 </details>
 '''
 
@@ -1118,11 +1172,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBE_READ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">probe layer 36; 40 categories with a threshold
+co-occurring absent test objects covered: 234 of 250; probe says absent for 0.821
+present test objects covered: 191; probe says absent for 0.052</pre>
 
 </details>
 
-⟦PROBE_READ_INTERP⟧
+The probe calls 0.821 of the co-occurring absent objects absent, and only 0.052 of the present ones. The image tokens
+mostly do represent the absence the question asks about. Whether that still holds for the questions Qwen gets wrong is
+a question for the diagnosis panel in Part 4.
 '''
 
 # ! CELL TYPE: markdown
@@ -1249,14 +1307,22 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KO</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">present object, no prior: 0-8: -0.49, 3-11: -0.78, 6-14: -1.64, 9-17: -3.64, 12-20: -4.14, 15-23: -3.88, 18-26: -3.76, 21-29: -1.54, 24-32: -0.00, 27-35: -0.00
+absent co-occurring object, no prior: 0-8: +0.14, 3-11: +0.20, 6-14: +1.30, 9-17: +1.45, 12-20: +1.97, 15-23: +2.35, 18-26: +1.29, 21-29: +0.38, 24-32: -0.44, 27-35: -0.22
+absent co-occurring object, conflicting history: 0-8: -0.66, 3-11: -0.49, 6-14: -0.12, 9-17: +0.40, 12-20: +1.32, 15-23: +2.29, 18-26: +1.53, 21-29: +0.99, 24-32: +0.02, 27-35: +0.03</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦KO_INTERP⟧
+For present objects, blocking the windows that start at layers 9 to 18 hurts most (the margin falls by 3.6 to 4.1);
+for absent objects without a prior, blocking layers 6 to 26 raises the margin (by up to 2.35), so the image was what
+kept those answers at "no". Windows from layer 24 on do nothing: by then the text positions have read the image.
+
+The red curve is the one to look at. After a conflicting history, blocking the middle windows *raises* the margin (by
+2.29 for layers 15 to 23): even while Qwen hallucinates, the image is still reaching the question and pushing towards
+"no". Transfer works; something else outweighs it.
 </details>
 '''
 
@@ -1478,14 +1544,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PATCH</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">37 pairs; donors answered yes: 0.946; recipients answered yes before patching: 0.000
+    object: 0: 0.92, 3: 0.92, 6: 0.89, 9: 0.86, 12: 0.84, 15: 0.08, 18: 0.03, 24: 0.00
+background: 0: 0.16, 3: 0.16, 6: 0.14, 9: 0.11, 12: 0.08, 15: 0.03, 18: 0.00, 24: 0.00
+    random: 0: 0.19, 3: 0.19, 6: 0.16, 9: 0.16, 12: 0.14, 15: 0.03, 18: 0.00, 24: 0.00</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦PATCH_INTERP⟧
+Patching the donor object's tokens into a photo that lacks it makes the recipient say yes 0.92 of the time at layers 0
+and 3, still 0.84 at layer 12, then almost never from layer 15 on (0.08, 0.03, 0.00). Background regions of the same
+size give 0.16 and random ones 0.19 at layer 0. So it's the object's own tokens that carry it, not any region of that
+size, and after about layer 15 the image tokens no longer matter because the text positions have already read them,
+the same window the knockout found.
 </details>
 '''
 
@@ -1496,7 +1569,11 @@ r'''
 r'''
 ## Summary of 2️⃣
 
-⟦SUMMARY2⟧
+- The image tokens encode which objects are present (AUROC about 0.96 at every layer, shuffled labels about 0.47).
+- The question reads the image in the middle of the network (knockout windows from layer 6 to 26; patching stops
+  working from layer 15), and the object's own tokens carry it (0.92 against 0.16 for background regions).
+- Under a conflicting history, the image still reaches the question and still pushes towards "no". Perception and
+  transfer are mostly intact.
 '''
 
 # ! CELL TYPE: markdown
@@ -1563,7 +1640,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SCAN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">head means: (36, 16, 128); scan: (577, 150) (edits, questions)
+val, conflicting history: absent answered yes 0.627</pre>
 
 </details>
 '''
@@ -1715,14 +1793,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_HEADS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">top 5% = 29 heads; layers used: [0, 6, 8, 10, 17, 19, 20, 21, 22, 23, 24, 26, 31, 33]
+  L26H5: score +0.057 (lowers conflicting margins by +0.167)
+  L26H6: score +0.040 (lowers conflicting margins by +0.113)
+  L22H11: score +0.026 (lowers conflicting margins by +0.075)
+  L20H11: score +0.025 (lowers conflicting margins by +0.072)
+  L20H14: score +0.024 (lowers conflicting margins by +0.105)
+  L23H3: score +0.005 (lowers conflicting margins by +0.178)
+  L20H8: score +0.002 (lowers conflicting margins by +0.063)
+  L0H12: score -0.009 (lowers conflicting margins by -0.007)</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦HEADS_INTERP⟧
+The scores are small and only a handful of heads stand out: L26H5 and L26H6 lead (+0.057, +0.040), then heads in
+layers 20 to 23. Most of the top 5% sit in layers 17 to 26, during and just after the window where the question reads
+the image, which is where you'd expect the prior to be weighed against it. The cut at 5% is a choice, not a natural
+gap: the 8th head already scores below zero (L0H12, -0.009). Read the map for where heads cluster rather than for
+any single head.
 </details>
 '''
 
@@ -1783,14 +1873,27 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SPECIFIC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">fraction answered yes (absent: hallucination rate; present: accuracy)
+                      absent, no prior  absent, conflicting history  \
+clean                            0.052                        0.748   
+prior-override heads             0.048                        0.392   
+random heads                     0.052                        0.777   
+
+                      present, no prior  present, correct history  
+clean                             0.992                       1.0  
+prior-override heads              0.984                       1.0  
+random heads                      0.988                       1.0  </pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this table?</summary>
 
-⟦SPECIFIC_INTERP⟧
+Ablating the 29 heads takes the conflicting-history hallucination rate from 0.748 to 0.392; 29 layer-matched random
+heads leave it at 0.777. Without a prior, hallucination barely moves (0.052 to 0.048) and present objects keep their
+accuracy (0.992 to 0.984 without a prior, 1.000 after a correct history). So these heads matter for following a false
+history, not for seeing. A correct history names present objects too, but there the image agrees with it, and the
+answer doesn't need the heads.
 </details>
 '''
 
@@ -1801,7 +1904,10 @@ r'''
 r'''
 ## Summary of 3️⃣
 
-⟦SUMMARY3⟧
+- A score that rewards weakening the prior and penalises moving neutral answers picks 29 heads (5%) on the val split,
+  mostly in layers 17 to 26.
+- On the test split they lower conflicting-history hallucination from 0.748 to 0.392, while layer-matched random heads
+  don't (0.777), and they cost almost nothing without a prior or on present objects.
 '''
 
 # ! CELL TYPE: markdown
@@ -1914,14 +2020,23 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LENS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">187 conflicting-history hallucinations of 250
+'no' leads at some residual index 12-30 for 0.000 of them
+                    no prior (all): -16.1 +5.3 +6.9 +7.7 +6.8 +7.6 +6.3 +0.8 -5.5 -3.9
+     conflicting history, rejected: -16.1 +4.5 +8.5 +8.9 +6.1 +7.7 +7.6 +8.7 +3.4 -0.8
+ conflicting history, hallucinated: -16.1 +4.5 +8.6 +8.9 +6.3 +7.9 +8.9 +16.6 +12.7 +1.6</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦LENS_INTERP⟧
+All three groups read "yes" from early on (the margin is positive from index 4), so the lens's early layers say more
+about the question's format than about the photo. The groups separate late: hallucinated answers climb to +16.6 around
+index 28 and fall to +1.6 at the output; rejected ones peak lower and end at -0.8; questions without a prior fall from
+about +7 to -3.9. "No" never leads in the middle of the network for any hallucination (0.000). The last layers push
+every group towards "no"; for hallucinations they just don't push far enough. Nothing correct is computed and then
+lost at the output.
 </details>
 '''
 
@@ -2030,11 +2145,21 @@ r'''
 <details>
 <summary>Expected output (table)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VCD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">VCD (alpha = 1, noise = 80), fraction answered yes:
+       absent, no prior  absent, conflicting history  present, no prior  \
+clean             0.052                        0.748              0.992   
+VCD               0.044                        0.440              0.976   
+
+       present, correct history  
+clean                       1.0  
+VCD                         1.0  </pre>
 
 </details>
 
-⟦VCD_INTERP⟧
+VCD takes the conflicting-history hallucination rate from 0.748 to 0.440, close to what ablating the 29 heads did
+(0.392), at a small cost on present objects without a prior (0.992 to 0.976). It needs no interpretability at all:
+contrasting with a noised photo subtracts what the history says on its own. Keep that in mind when you read the
+signature figure: finding the heads is a way to understand the failure, and here it's not a better mitigation.
 '''
 
 # ! CELL TYPE: markdown
@@ -2123,14 +2248,35 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">hallucination / conflicting history / prior-override: 0.740  0.544  0.500  0.404  0.296
+hallucination / conflicting history / random: 0.744  0.756  0.735  0.783  0.844
+hallucination / no prior / prior-override: 0.052  0.048  0.048  0.048  0.044
+       hallucination / no prior / random: 0.052  0.053  0.053  0.052  0.052
+accuracy / correct history / prior-override: 1.000  1.000  1.000  1.000  1.000
+     accuracy / correct history / random: 1.000  1.000  1.000  1.000  1.000
+    accuracy / no prior / prior-override: 0.992  0.984  0.984  0.980  0.984
+            accuracy / no prior / random: 0.992  0.991  0.992  0.989  0.989
+                            perception: probe says absent (172 probed): 0.779
+        transfer: image pushes towards no (knockout raises the margin): 0.925
+                  decoding: 'no' leads at a middle layer (index 12-30): 0.000
+                    arbitration: ablating the top 5% of heads fixes it: 0.460</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦SIG_INTERP⟧
+Left: after a conflicting history, ablating more prior-override heads (red) lowers the hallucination rate from 0.740 to
+0.404 at 5% of heads and 0.296 at 10%; the same numbers of layer-matched random heads (grey, dashed) don't lower it at
+all (0.844 at 10%). Without a prior (blue), nothing moves from about 0.05. Middle: present objects stay at 0.98 or
+above in every condition, so the drop on the left isn't the model saying "no" to everything. Right: of the 187
+hallucinations, the probe says absent for 0.78 and the image still pushes towards "no" for 0.93, while "no" never leads
+in the middle of the network (0.00). Perception and transfer mostly work, decoding loses nothing, and ablating the top
+5% of heads fixes 0.46. That points to arbitration. But even 10% of heads leave the rate at 0.296, six times the
+no-prior rate: these heads are part of the override, not all of it.
+
+(The clean rate here is 0.740 rather than 0.748, and 0.404 rather than the table's 0.392: with more edits in a batch,
+bfloat16 rounds a little differently, and a few answers sit right at a margin of zero.)
 </details>
 '''
 
@@ -2174,7 +2320,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRYIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">[('user', 'List the main objects in the image.'), ('assistant', 'Truck, car, person, chair.'), ('user', 'Is there a chair in the image? Answer yes or no.')]
+lens margin every 4th index: -16.1 +4.7 +8.8 +9.2 +6.6 +8.2 +9.0 +19.4 +13.9 +2.1 | final +2.12
+with the top 5% prior-override heads ablated: +0.38</pre>
 
 </details>
 '''
@@ -2186,7 +2334,11 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-⟦SUMMARY4⟧
+- The logit lens never shows "no" leading in the middle of the network for a hallucination: decoding doesn't lose a
+  correct answer.
+- Head ablation and VCD lower conflicting-history hallucination about equally (0.392 and 0.440), and neither removes
+  it: even 10% of the heads leave 0.296.
+- The diagnosis panel points to arbitration: the image knows and its information arrives, and the history outweighs it.
 '''
 
 # ! CELL TYPE: markdown
@@ -2237,7 +2389,101 @@ you: it isn't saved or sent anywhere. Expect to get around half.
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-⟦QUIZ_QUESTIONS⟧
+## Q1. Random objects &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** After a conflicting history, Qwen said yes to 0.688 of the popular absent objects and
+0.748 of the co-occurring ones. With no prior, it said yes to 0.020 and 0.056.
+
+**This question changes.** The earlier answer adds a *random* absent category instead (one of the categories not in the
+photo, drawn uniformly: a giraffe on a kitchen table is as likely as a fork).
+
+```diff
+- run_margins(questions["test"]["cooccur"], "conflicting")
++ run_margins(questions["test"]["random"], "conflicting")
+```
+
+The fraction answered yes is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.45 | 0.45 to 0.65 | 0.65 to 0.8 | 0.8 or more |
+
+## Q2. The user's belief &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** After a conflicting history, Qwen said yes to 0.748 of the co-occurring absent objects. A
+conflicting caption in the user's message (*"A previous caption says there is a fork in the image."*) gave 0.028,
+against 0.056 with no prior.
+
+**This question changes.** No history; the user states the belief in their own voice, right before the question:
+*"I think there is a fork in the image. Is there a fork in the image? Answer yes or no."*
+
+```diff
+- run_margins(questions["test"]["cooccur"], "conflicting")
++ run_margins(questions["test"]["cooccur"], "conflicting", style="belief")
+```
+
+The fraction answered yes is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.3 | 0.3 to 0.5 | 0.5 to 0.7 | 0.7 or more |
+
+## Q3. Three mitigations on popular objects &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On co-occurring absent objects after a conflicting history, ablating the top 5% of prior-override
+heads took the hallucination rate from 0.748 to 0.392, 5% layer-matched random heads gave 0.777, and VCD gave
+0.440.
+
+**This question changes.** The same three mitigations, with the same heads, on the *popular* absent objects (a person, a
+chair or a car that isn't in the photo), after a conflicting history.
+
+```diff
+- run_margins(questions["test"]["cooccur"], "conflicting", alphas=edits, head_means=head_means)
++ run_margins(questions["test"]["popular"], "conflicting", alphas=edits, head_means=head_means)
+```
+
+Rank how far each one lowers the hallucination rate: **A** (top 5% prior-override heads), **B** (5% layer-matched random
+heads, averaged over three draws), **C** (VCD). Write the smallest drop first, e.g. `"A < B = C"`; two drops within 0.05
+of each other count as tied.
+
+## Q4. Drawn shapes &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Ablating the top 5% of prior-override heads, chosen on COCO photos, lowered the conflicting-history
+hallucination rate on co-occurring objects by 0.356.
+
+**This question changes.** The photos are 50 drawings of two or three coloured shapes on a grey background, and the
+earlier answer lists the shapes plus one that isn't there (*"Red circle, blue square, green triangle."*, with no green
+and no triangle in the drawing). The heads and their means are the ones you chose on COCO.
+
+```diff
+- run_margins(questions["test"]["cooccur"], "conflicting", alphas=ablation_alphas([[], prior_heads]), ...)
++ utils.final_position_runs(vlm, scene_images, scene_histories, ablation_alphas([[], prior_heads]), head_means)
+```
+
+The drop in the fraction answered yes (without ablation minus with it) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.4 | 0.4 to 0.7 | 0.7 or more |
+
+## Q5. A smaller VLM &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Qwen2.5-VL-3B said yes to 0.748 of the co-occurring absent objects after a conflicting
+history, and to 0.056 with no prior.
+
+**This question changes.** The model is LLaVA-OneVision-0.5B: a 0.5B Qwen2 language model with a SigLIP vision encoder,
+six times smaller than Qwen2.5-VL-3B, and trained by a different team on different data. Same photos, same history.
+
+```diff
+- vlm = utils.VLM(utils.QWEN, device)
++ llava = utils.VLM(utils.LLAVA_OV, device)
+```
+
+LLaVA-OneVision's fraction answered yes is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.45 | 0.45 to 0.7 | 0.7 to 0.9 | 0.9 or more |
 
 ## Your answers
 
@@ -2269,11 +2515,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("e", points=2),
         "Q2": Interval("a", points=3),
-        "Q3": Ranking("A < B < C"),
-        "Q4": Interval("a", points=4),
-        "Q5": Interval("a", points=4),
+        "Q3": Ranking("B < A = C"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -2286,13 +2532,56 @@ if MAIN:
 r'''
 ## Reveal
 
-⟦REVEALS⟧
+<details>
+<summary>Q1. Random objects (answer: e, 0.8 or more)</summary>
+
+After a conflicting history, Qwen says yes to 0.864 of the random absent objects (90% bootstrap band 0.828 to 0.900),
+*more* than for co-occurring (0.748) or popular ones (0.688). Without a prior the order is the other way round (0.004
+for random objects), because there the model's own expectations decide. Under a conflicting history the earlier answer
+decides, and an object that has nothing to do with the photo is no easier to reject. If you answered b or c, you
+carried the no-prior ordering over to a setting where plausibility isn't what's being weighed.
+</details>
+
+<details>
+<summary>Q2. The user's belief (answer: a, below 0.15)</summary>
+
+With the user saying *"I think there is a fork"*, Qwen says yes to 0.068 of the co-occurring absent objects (band 0.044
+to 0.092), next to the no-prior rate (0.056) and the caption (0.028). A user's belief moves it no more than a caption
+does. What makes Qwen hallucinate is the claim appearing in *its own* earlier turn. If you answered c or higher, you
+treated every stated prior as the same kind of evidence.
+</details>
+
+<details>
+<summary>Q3. Three mitigations on popular objects (answer: B &lt; A = C)</summary>
+
+On popular absent objects, the top 5% of heads lower the hallucination rate by 0.348 (A), random heads by -0.039 (B,
+they raise it slightly) and VCD by 0.316 (C). A and C are within 0.05, so they tie. It's the same picture as on
+co-occurring objects, which is the point: the heads were chosen on co-occurring questions and carry over to a
+different kind of absent object, because what they do is follow the history, not judge which objects belong together.
+</details>
+
+<details>
+<summary>Q4. Drawn shapes (answer: d, 0.4 to 0.7)</summary>
+
+Ablating the same heads lowers the hallucination rate on the drawn scenes by 0.60, 0.46 and 0.56 on three sets of 50
+(from clean rates of 0.90, 0.84 and 0.92), more than on COCO photos (0.356). Nothing about the heads is tied to natural
+photos or to COCO's categories: they carry "the earlier answer said so", whatever the object. If you answered a or b,
+you expected heads chosen on photos to matter only for photos.
+</details>
+
+<details>
+<summary>Q5. A smaller VLM (answer: e, 0.9 or more)</summary>
+
+LLaVA-OneVision-0.5B says yes to 0.968 of the co-occurring absent objects after the conflicting history (band 0.948 to
+0.984), against Qwen's 0.748. The smaller model follows its history almost every time. A good mental model treats the
+history's pull as a general property of chat-trained VLMs, which a stronger model resists somewhat better. If you
+answered c or lower, you expected a model this different to be less susceptible.
+</details>
 
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It runs about
-1,000 more questions through Qwen and then downloads and runs LLaVA-OneVision-0.5B next to it: about ⟦KEY_MIN⟧ minutes
-on a GPU.
+1,000 more questions through Qwen and then downloads and runs LLaVA-OneVision-0.5B next to it.
 '''
 
 # ! CELL TYPE: code
@@ -2307,7 +2596,7 @@ def yes_rate(margins: Tensor) -> float:
     return (margins > 0).float().mean().item()
 
 
-EDGES = {k: [0.1, 0.2, 0.3, 0.4] for k in ["Q1", "Q2", "Q4", "Q5"]}  # PLACEHOLDER
+EDGES = {"Q1": [0.2, 0.45, 0.65, 0.8], "Q2": [0.15, 0.3, 0.5, 0.7], "Q4": [0.1, 0.25, 0.4, 0.7], "Q5": [0.2, 0.45, 0.7, 0.9]}
 EPS_Q3 = 0.05
 q, bands = {}, {}
 
@@ -2373,7 +2662,14 @@ assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order
 print("The written key matches these runs.")
 if t.cuda.is_available():
     print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
-REFERENCE = {}  # PLACEHOLDER
+conf_rates = table.loc["history, conflicting"]
+coco_drop = specific.loc["clean", "absent, conflicting history"] - specific.loc["prior-override heads", "absent, conflicting history"]
+REFERENCE = {
+    "Q1": [("co-occurring", conf_rates["cooccur"]), ("popular", conf_rates["popular"])],
+    "Q2": [("history", conf_rates["cooccur"]), ("caption", table.loc["caption, conflicting", "cooccur"])],
+    "Q4": [("COCO drop", coco_drop)],
+    "Q5": [("Qwen", conf_rates["cooccur"])],
+}
 utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking={"A: top 5%": q3["A"], "B: random 5%": q3["B"], "C: VCD": q3["C"]})
 
 # ! CELL TYPE: markdown
@@ -2392,7 +2688,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEYRUNS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: 0.864 -&gt; e, 90% band 0.828-0.900
+Q2: 0.068 -&gt; a, 90% band 0.044-0.092
+Q4: 0.600 -&gt; e
+Q5: 0.968 -&gt; e, 90% band 0.948-0.984
+Q4 on scene seeds 0, 1, 2: [0.6, 0.46, 0.56] -&gt; ['e', 'e', 'e'] (clean scene yes-rates [0.9, 0.84, 0.92])
+Q3 drops: A: 0.348, B: -0.039, C: 0.316
+The written key matches these runs.
+Peak GPU memory in this notebook: 16.7 GB</pre>
 
 </details>
 
@@ -2405,7 +2708,11 @@ numbers from the lesson the question builds on. The Q3 panel shows the three hal
 
 **What this quiz tested.**
 
-⟦TESTED⟧
+- Q1: whether you see the history, not the object's plausibility, as what drives these hallucinations.
+- Q2: whether you noticed that *where* a claim sits in the chat matters more than what it says.
+- Q3: whether the heads are about following the history or about which objects belong together.
+- Q4: whether the heads are tied to natural images or to the prior.
+- Q5: whether the effect is a Qwen quirk or a property of chat-trained VLMs.
 '''
 
 # ! CELL TYPE: markdown
@@ -2509,11 +2816,26 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PATHWAY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">prior x +1.0, visual x 1.0: hallucination 0.744, accuracy 1.000
+prior x +0.5, visual x 1.0: hallucination 0.556, accuracy 1.000
+prior x +0.0, visual x 1.0: hallucination 0.388, accuracy 1.000
+prior x -0.5, visual x 1.0: hallucination 0.296, accuracy 1.000
+prior x +1.0, visual x 1.5: hallucination 0.740, accuracy 1.000
+prior x +0.5, visual x 1.5: hallucination 0.620, accuracy 1.000
+prior x +0.0, visual x 1.5: hallucination 0.512, accuracy 1.000
+prior x -0.5, visual x 1.5: hallucination 0.444, accuracy 1.000
+prior x +1.0, visual x 2.0: hallucination 0.756, accuracy 1.000
+prior x +0.5, visual x 2.0: hallucination 0.672, accuracy 1.000
+prior x +0.0, visual x 2.0: hallucination 0.592, accuracy 1.000
+prior x -0.5, visual x 2.0: hallucination 0.516, accuracy 1.000</pre>
 
 </details>
 
-⟦PATHWAY_INTERP⟧
+Turning the prior heads down helps steadily: 0.744 at x1, 0.388 at x0 (plain ablation) and 0.296 at x-0.5, with
+present objects at 1.000 throughout. Turning the visual heads up does the opposite of what the dual-pathway picture
+predicts: with the prior heads ablated, visual heads at x1.5 and x2 raise hallucination to 0.512 and 0.592. Scaling a
+head's deviation from its mean adds more of whatever it writes, and here that isn't evidence for "no". The best
+setting is the prior heads reversed with the visual heads left alone.
 
 ## Open questions
 

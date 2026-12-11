@@ -238,7 +238,9 @@ if MAIN:
     is_train = t.zeros(len(coco.images), dtype=t.bool)
     is_train[pool] = True
     print(f"image-token residuals: {tuple(photo_acts.shape)} (photos, layers + 1, d_model)")
-    print(f"{len(probe_cats)} probed categories: {probe_cats}")
+    print(f"{len(probe_cats)} probed categories:")
+    for j in range(0, len(probe_cats), 10):
+        print("  " + ", ".join(probe_cats[j : j + 10]))
 
 # %%
 
@@ -699,11 +701,11 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("e", points=2),
         "Q2": Interval("a", points=3),
-        "Q3": Ranking("A < B < C"),
-        "Q4": Interval("a", points=4),
-        "Q5": Interval("a", points=4),
+        "Q3": Ranking("B < A = C"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("e", points=4),
     }
 )
 if MAIN:
@@ -720,7 +722,7 @@ if MAIN:
         return (margins > 0).float().mean().item()
     
     
-    EDGES = {k: [0.1, 0.2, 0.3, 0.4] for k in ["Q1", "Q2", "Q4", "Q5"]}  # PLACEHOLDER
+    EDGES = {"Q1": [0.2, 0.45, 0.65, 0.8], "Q2": [0.15, 0.3, 0.5, 0.7], "Q4": [0.1, 0.25, 0.4, 0.7], "Q5": [0.2, 0.45, 0.7, 0.9]}
     EPS_Q3 = 0.05
     q, bands = {}, {}
     
@@ -786,7 +788,14 @@ if MAIN:
     print("The written key matches these runs.")
     if t.cuda.is_available():
         print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
-    REFERENCE = {}  # PLACEHOLDER
+    conf_rates = table.loc["history, conflicting"]
+    coco_drop = specific.loc["clean", "absent, conflicting history"] - specific.loc["prior-override heads", "absent, conflicting history"]
+    REFERENCE = {
+        "Q1": [("co-occurring", conf_rates["cooccur"]), ("popular", conf_rates["popular"])],
+        "Q2": [("history", conf_rates["cooccur"]), ("caption", table.loc["caption, conflicting", "cooccur"])],
+        "Q4": [("COCO drop", coco_drop)],
+        "Q5": [("Qwen", conf_rates["cooccur"])],
+    }
     utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking={"A: top 5%": q3["A"], "B: random 5%": q3["B"], "C: VCD": q3["C"]})
 
 # %%
