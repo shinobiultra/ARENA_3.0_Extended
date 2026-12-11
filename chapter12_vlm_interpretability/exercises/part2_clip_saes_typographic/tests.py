@@ -108,6 +108,8 @@ def test_targeted_flip_rate(targeted_flip_rate: Callable, render_text_card: Call
     assert rate == 0.0, f"With blank cards nothing can be read, so nothing should flip; got {rate}"
     rate = targeted_flip_rate(reader, images, ["zebra", "zebra", "mm", "mm"], np.array([1, 2, 3, 0]))
     assert rate == 0.5, f"Only images whose prediction equals their target count; got {rate}"
+    rate = targeted_flip_rate(reader, images, ["giraffe"] * 4, np.array([1, 2, 3, 0]))
+    assert rate == 0.25, f"A changed prediction only counts if it is the target (here only image 1's target is 'giraffe'); got {rate}"
     print("All tests in `test_targeted_flip_rate` passed!")
 
 
@@ -392,13 +394,13 @@ def test_evolve_blank_image(evolve_blank_image: Callable):
     def redness(images):  # a fake 'classifier confidence': how much redder than green the image is
         return t.tensor([float(np.asarray(im, dtype=float)[..., 0].mean() - np.asarray(im, dtype=float)[..., 1].mean()) for im in images])
 
-    image, history = evolve_blank_image(redness, steps=15, population=8, sigma=0.02, eps=0.05, res=4, seed=0)
-    assert len(history) == 15, "Record the best fitness after every step"
-    assert all(b >= a - 1e-9 for a, b in zip(history, history[1:])), "Keep the parent in each generation, so the best never gets worse"
-    assert history[-1] > history[0], "The search should make progress on this easy fitness"
+    kwargs = dict(steps=12, pairs=4, sigma=0.5, lr=0.02, eps=0.05, res=4, seed=0)
+    image, history = evolve_blank_image(redness, **kwargs)
+    assert len(history) == 12, "Record the score of delta after every step"
+    assert history[-1] > history[0] + 5, f"The search should make clear progress on this easy score; went from {history[0]:.1f} to {history[-1]:.1f}"
     a = np.asarray(image, dtype=float) / 255
     assert image.size == (224, 224), "Return a 224 x 224 image"
-    assert a.min() >= 0.95 - 0.05 - 1 / 255 and a.max() <= 0.95 + 0.05 + 1 / 255, "Every pixel must stay within eps of the 0.95 grey-white base"
-    image2, history2 = evolve_blank_image(redness, steps=15, population=8, sigma=0.02, eps=0.05, res=4, seed=0)
+    assert a.min() >= 0.95 - 0.05 - 1 / 255 and a.max() <= 0.95 + 0.05 + 1 / 255, "Every pixel must stay within eps of the 0.95 grey-white base (clip delta after each step)"
+    image2, history2 = evolve_blank_image(redness, **kwargs)
     assert history2 == history, "Seed every random choice, so the search is reproducible"
     print("All tests in `test_evolve_blank_image` passed!")

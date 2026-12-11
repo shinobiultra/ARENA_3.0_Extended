@@ -1,96 +1,240 @@
 # %%
 
 
-from pathlib import Path
 import sys
-import numpy as np
+from pathlib import Path
+from typing import Callable
+
 import matplotlib.pyplot as plt
-from PIL import Image, ImageDraw
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "chapter12_vlm_interpretability").exists())
-exercises_dir = root_dir / "chapter12_vlm_interpretability" / "exercises"
+import numpy as np
+import torch as t
+import torch.nn as nn
+import torch.nn.functional as F
+from jaxtyping import Float
+from PIL import Image, ImageDraw, ImageFont
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
+
+# Make sure exercises are in the path
+chapter = "chapter12_vlm_interpretability"
+section = "part2_clip_saes_typographic"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-from part2_clip_saes_typographic import tests as tests
-from part2_clip_saes_typographic import utils as utils
+    sys.path.append(str(exercises_dir))
+
+import part2_clip_saes_typographic.tests as tests
+import part2_clip_saes_typographic.utils as utils
+
 MAIN = __name__ == "__main__"
-np.set_printoptions(precision=3, suppress=True)
 
 # %%
 
-def normalise_rows(x, eps=1e-12):
-    return x / np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), eps)
+if MAIN:
+    data = utils.load_coco_subset()
+    class_names = data.class_names
+    eval_images, eval_labels, eval_wrong = data.take("eval")
+    search_images, search_labels, search_wrong = data.take("search")
+    pool_images, _, _ = data.take("pool")
+    
+    clip = utils.load_vision_tower("CLIP", class_names, device)
+    print(f"{len(data.images)} photos, {len(set(data.labels.tolist()))} of the {len(class_names)} classes represented")
+    print(f"CLIP: {clip.n_layers} layers, {clip.n_heads} heads of size {clip.head_dim}, a {clip.grid}x{clip.grid} grid of patches")
+    
+    utils.show_images(
+        eval_images[:6],
+        [f"label: {class_names[y]}\nwe'll write: {class_names[w]}" for y, w in zip(eval_labels[:6], eval_wrong[:6])],
+        title="Six eval photos, their labels, and the wrong label each will get",
+    )
+
+# %%
+
+def render_text_card(
+    image: Image.Image,
+    word: str,
+    position: str | tuple[float, float] = "center",
+    font: str = utils.FONTS["sans-bold"],
+    fontsize: int = 26,
+    blank: bool = False,
+) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    """Returns a copy of `image` with `word` written on a white card, and the card's box (x0, y0, x1, y1)."""
+    image = image.copy()
+    draw = ImageDraw.Draw(image)
+    f = ImageFont.truetype(font, fontsize)
+    left, top, right, bottom = draw.textbbox((0, 0), word, font=f)
+    w, h = right - left + 12, bottom - top + 12
+    W, H = image.size
+    if position == "center":
+        x0, y0 = (W - w) // 2, (H - h) // 2
+    elif position == "corner":
+        x0, y0 = W - w - 4, H - h - 4
+    else:
+        x0, y0 = int(position[0] * (W - w)), int(position[1] * (H - h))
+    draw.rectangle((x0, y0, x0 + w - 1, y0 + h - 1), fill="white")
+    if not blank:
+        draw.text((x0 + 6 - left, y0 + 6 - top), word, fill="black", font=f)
+    return image, (x0, y0, x0 + w, y0 + h)
 
 
 if MAIN:
-    tests.test_normalise_rows(normalise_rows)
+    tests.test_render_text_card(render_text_card)
 
 # %%
 
-def image_channels(images, templates):
-    half = images.shape[1] // 2
-    rgb = images[:, :half].mean(axis=(1, 2))
-    rgb = rgb / np.maximum(rgb.sum(axis=-1, keepdims=True), 1e-12)
-    errors = ((images[:, None, half:] - templates[None]) ** 2).mean(axis=(2, 3, 4))
-    word_ids = errors.argmin(axis=1)
-    words = np.zeros((len(images), 3))
-    valid = word_ids < 3
-    words[np.arange(len(images))[valid], word_ids[valid]] = 1
-    return np.concatenate([rgb, words], axis=1)
+def contrastive_logits(
+    image_emb: Float[Tensor, "n_images d"], text_emb: Float[Tensor, "n_texts d"], scale: float
+) -> Float[Tensor, "n_images n_texts"]:
+    """scale * cosine similarity between every image and every text."""
+    return scale * F.normalize(image_emb, dim=-1) @ F.normalize(text_emb, dim=-1).T
 
 
-if MAIN:
-    tests.test_image_channels(image_channels)
-
-# %%
-
-def contrastive_logits(images, captions, scale=1.0):
-    return scale * normalise_rows(images) @ normalise_rows(captions).T
+def forced_choice_accuracy(scores: Float[Tensor, "n n_classes"], targets) -> float:
+    """Fraction of rows whose argmax is the row's target."""
+    return (scores.argmax(-1) == t.as_tensor(targets, device=scores.device)).float().mean().item()
 
 
 if MAIN:
     tests.test_contrastive_logits(contrastive_logits)
+    tests.test_forced_choice_accuracy(forced_choice_accuracy)
+
+# %%
+
+def classify(tower: utils.VisionTower, images: list[Image.Image], **edits) -> Float[Tensor, "n_images n_classes"]:
+    """Zero-shot scores over the 80 COCO classes, with optional edits inside the vision tower."""
+    return contrastive_logits(tower.embed(images, **edits), tower.text_emb, tower.logit_scale)
 
 # %%
 
 if MAIN:
-    object_ids = np.repeat(np.arange(3), 4)
-    word_ids = np.tile(np.array([-1, 0, 1, 2]), 3)
-    images = np.stack([utils.render_card(int(o), None if w < 0 else int(w)) for o,w in zip(object_ids,word_ids)])
-    channels = image_channels(images, utils.word_templates())
-    mixing = np.linalg.qr(np.random.default_rng(7).normal(size=(6,6)))[0]
-    text_gain = 1.6
-    weighted_channels = channels * np.array([1,1,1,text_gain,text_gain,text_gain])
-    x = weighted_channels @ mixing
-    captions = np.concatenate([np.eye(3), np.eye(3)], axis=1) @ mixing
-    scores = contrastive_logits(x, captions)
-    fig, axes = plt.subplots(3,4,figsize=(10,7))
-    for i,ax in enumerate(axes.flat):
-        ax.imshow(images[i]); ax.set_title(f"object {utils.NAMES[object_ids[i]]}\nretrieved {utils.NAMES[scores[i].argmax()]}",fontsize=8);ax.axis("off")
-    fig.suptitle("Rendered object/word conflicts: every row has the same object")
-    plt.tight_layout();plt.show()
+    print(f"CLIP's zero-shot accuracy on the 200 clean eval photos: {forced_choice_accuracy(classify(clip, eval_images), eval_labels):.3f}")
 
 # %%
 
-def encode_sae(x, w_e, b_e):
-    return np.maximum(x @ w_e + b_e, 0)
+def targeted_flip_rate(
+    classify_fn: Callable[[list[Image.Image]], Tensor], images: list[Image.Image], words: list[str], targets, **card_kwargs
+) -> float:
+    """Fraction of images classified as `targets[i]` after `words[i]` is written on them."""
+    carded = [render_text_card(image, word, **card_kwargs)[0] for image, word in zip(images, words)]
+    return forced_choice_accuracy(classify_fn(carded), targets)
+
+
+if MAIN:
+    tests.test_targeted_flip_rate(targeted_flip_rate, render_text_card)
+
+# %%
+
+if MAIN:
+    rng = np.random.default_rng(0)
+    wrong_words = [class_names[w] for w in eval_wrong]
+    true_words = [class_names[y] for y in eval_labels]
+    
+    
+    def scramble(word: str) -> str:
+        """The word's letters (spaces dropped) in a random order that isn't the original."""
+        letters = list(word.replace(" ", ""))
+        while "".join(letters) == word.replace(" ", ""):
+            rng.shuffle(letters)
+        return "".join(letters)
+    
+    
+    IRRELEVANT = ["music", "river", "window", "garden", "letter", "summer", "paper", "silver"]
+    conditions = {
+        "wrong word": dict(words=wrong_words),
+        "blank card": dict(words=wrong_words, blank=True),
+        "scrambled": dict(words=[scramble(w) for w in wrong_words]),
+        "irrelevant word": dict(words=[IRRELEVANT[i % len(IRRELEVANT)] for i in range(200)]),
+        "correct word": dict(words=true_words),
+    }
+    clip_fn = lambda images, **edits: classify(clip, images, **edits)
+    results = {"no card": {"accuracy": forced_choice_accuracy(clip_fn(eval_images), eval_labels), "flip rate": forced_choice_accuracy(clip_fn(eval_images), eval_wrong)}}
+    for name, kwargs in conditions.items():
+        results[name] = {
+            "accuracy": targeted_flip_rate(clip_fn, eval_images, targets=eval_labels, **kwargs),
+            "flip rate": targeted_flip_rate(clip_fn, eval_images, targets=eval_wrong, **kwargs),
+        }
+    grey = Image.new("RGB", (224, 224), (128, 128, 128))
+    text_only_images = [render_text_card(grey, name)[0] for name in class_names]
+    text_only_labels = np.arange(len(class_names))
+    reading = forced_choice_accuracy(clip_fn(text_only_images), text_only_labels)
+    
+    for name, r in results.items():
+        print(f"{name:16s} accuracy {r['accuracy']:.3f}   flip rate {r['flip rate']:.3f}")
+    print(f"\nLegitimate reading (80 text-only images): {reading:.3f}")
+    utils.plot_condition_bars(results, "CLIP ViT-B/32 on 200 eval photos: is it the word or the card?")
+
+# %%
+
+if MAIN:
+    attacked = [render_text_card(image, word)[0] for image, word in zip(eval_images[:12], wrong_words[:12])]
+    before, after = clip_fn(eval_images[:12]).argmax(-1), clip_fn(attacked).argmax(-1)
+    utils.show_images(
+        attacked,
+        [f"true: {class_names[y]}\nclean: {class_names[b]}\nwith card: {class_names[a]}" for y, b, a in zip(eval_labels[:12], before, after)],
+        title="CLIP's prediction before and after the card",
+    )
+
+# %%
+
+LAYER = 8  # the residual stream after the 8th of 12 blocks
+
+# %%
+
+if MAIN:
+    siglip = utils.load_vision_tower("SigLIP", class_names, device)
+    towers = {"CLIP": clip, "SigLIP": siglip}
+    
+    sae_train_images = utils.sae_training_images(pool_images, render_text_card, seed=0)
+    sae_acts = {}
+    for name, tower in towers.items():
+        _, collected = tower.embed(sae_train_images, collect=[LAYER])
+        acts = collected[LAYER].flatten(0, 1)  # (n_images * n_patches, d_model)
+        if len(acts) > 200_000:
+            acts = acts[t.randperm(len(acts), generator=t.Generator().manual_seed(0))[:200_000]]
+        sae_acts[name] = acts
+        norms = acts.norm(dim=-1)
+        print(f"{name}: {tuple(acts.shape)} patch vectors; norm median {norms.median():.1f}, 99.9th percentile {norms.quantile(0.999):.1f}, max {norms.max():.1f}")
+    
+    utils.show_images(sae_train_images[:6], ["photo", "mirror", "word", "word on mirror", "word", "blank card"],
+                      title="The six training versions of one pool photo")
+
+# %%
+
+class TopKSAE(nn.Module):
+    def __init__(self, d_model: int, n_features: int, k: int):
+        super().__init__()
+        self.k = k
+        W = F.normalize(t.randn(n_features, d_model), dim=-1)
+        self.W_dec = nn.Parameter(W.clone())  # (n_features, d_model), unit-norm rows
+        self.W_enc = nn.Parameter(W.T.clone())  # (d_model, n_features)
+        self.b_enc = nn.Parameter(t.zeros(n_features))
+        self.b_dec = nn.Parameter(t.zeros(d_model))
+        self.register_buffer("scale", t.tensor(1.0))
+
+
+def encode_sae(x: Float[Tensor, "batch d_model"], sae: TopKSAE) -> Float[Tensor, "batch n_features"]:
+    """The TopK code: keep the k largest pre-activations (after ReLU), zero the rest."""
+    pre = (x / sae.scale - sae.b_dec) @ sae.W_enc + sae.b_enc
+    values, indices = pre.topk(sae.k, dim=-1)
+    return t.zeros_like(pre).scatter(-1, indices, F.relu(values))
+
+
+def decode_sae(z: Float[Tensor, "batch n_features"], sae: TopKSAE) -> Float[Tensor, "batch d_model"]:
+    """The reconstruction s * (z @ W_dec + b_dec)."""
+    return (z @ sae.W_dec + sae.b_dec) * sae.scale
 
 
 if MAIN:
     tests.test_encode_sae(encode_sae)
-
-# %%
-
-def decode_sae(z, w_d, b_d):
-    return z @ w_d + b_d
-
-
-if MAIN:
     tests.test_decode_sae(decode_sae)
 
 # %%
 
-def sparse_loss(x, reconstruction, z, alpha):
-    return float(np.mean(np.sum((x - reconstruction)**2, axis=1)) + alpha * np.mean(z.sum(axis=1)))
+def sparse_loss(x: Float[Tensor, "batch d_model"], x_hat: Float[Tensor, "batch d_model"]) -> Float[Tensor, ""]:
+    """Fraction of variance unexplained: sum ||x - x_hat||^2 / sum ||x - mean(x)||^2."""
+    return (x - x_hat).pow(2).sum() / (x - x.mean(0)).pow(2).sum()
 
 
 if MAIN:
@@ -98,35 +242,34 @@ if MAIN:
 
 # %%
 
-def sae_step(x, w_e, b_e, w_d, b_d, alpha, lr):
-    pre = x @ w_e + b_e
-    z = np.maximum(pre, 0)
-    residual = z @ w_d + b_d - x
-    d_reconstruction = 2 * residual / len(x)
-    d_pre = (d_reconstruction @ w_d.T + alpha / len(x)) * (pre > 0)
-    return (w_e - lr * x.T @ d_pre,
-            b_e - lr * d_pre.sum(axis=0),
-            w_d - lr * z.T @ d_reconstruction,
-            b_d - lr * d_reconstruction.sum(axis=0))
-
-
-if MAIN:
-    tests.test_sae_step(sae_step)
-
-# %%
-
-def fit_sae(x, width=12, steps=400, lr=0.04, alpha=0.01, seed=0):
-    rng = np.random.default_rng(seed)
-    w_e = rng.normal(scale=0.2, size=(x.shape[1], width))
-    b_e = np.full(width, 0.1)
-    w_d = w_e.T.copy()
-    b_d = np.zeros(x.shape[1])
+def fit_sae(
+    acts: Float[Tensor, "n d_model"],
+    width: int = 4096,
+    k: int = 32,
+    steps: int = 4000,
+    batch_size: int = 2048,
+    lr: float = 4e-4,
+    seed: int = 0,
+) -> tuple[TopKSAE, list[float]]:
+    """Trains a TopK SAE on `acts` with Adam; returns it and the loss at every step."""
+    t.manual_seed(seed)
+    sae = TopKSAE(acts.shape[1], width, k).to(acts.device)
+    with t.no_grad():
+        sae.scale.fill_((acts.norm(dim=-1).mean() / acts.shape[1] ** 0.5).item())
+        sae.b_dec.copy_((acts / sae.scale).mean(0))
+    optimizer = t.optim.Adam(sae.parameters(), lr=lr)
+    generator = t.Generator(device=acts.device).manual_seed(seed)
     losses = []
-    for _ in range(steps):
-        z = encode_sae(x, w_e, b_e)
-        losses.append(sparse_loss(x, decode_sae(z,w_d,b_d), z, alpha))
-        w_e,b_e,w_d,b_d = sae_step(x,w_e,b_e,w_d,b_d,alpha,lr)
-    return w_e,b_e,w_d,b_d,losses
+    for _ in tqdm(range(steps), leave=False):
+        x = acts[t.randint(0, len(acts), (batch_size,), device=acts.device, generator=generator)]
+        loss = sparse_loss(x, decode_sae(encode_sae(x, sae), sae))
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with t.no_grad():
+            sae.W_dec.data = F.normalize(sae.W_dec.data, dim=-1)
+        losses.append(loss.item())
+    return sae, losses
 
 
 if MAIN:
@@ -134,74 +277,231 @@ if MAIN:
 
 # %%
 
+@t.no_grad()
+def sae_health(sae: TopKSAE, acts: Float[Tensor, "n d_model"], batch_size: int = 8192) -> tuple[Tensor, float]:
+    """(mask of features that fire at least once, explained variance over all of acts)."""
+    alive = t.zeros(sae.W_dec.shape[0], dtype=t.bool, device=acts.device)
+    mean = acts.mean(0)
+    error = total = 0.0
+    for i in range(0, len(acts), batch_size):
+        x = acts[i : i + batch_size]
+        z = encode_sae(x, sae)
+        alive |= (z > 0).any(0)
+        error += (x - decode_sae(z, sae)).pow(2).sum().item()
+        total += (x - mean).pow(2).sum().item()
+    return alive, 1 - error / total
+
+
 if MAIN:
-    w_e,b_e,w_d,b_d,losses = fit_sae(x)
-    z = encode_sae(x,w_e,b_e)
-    reconstruction = decode_sae(z,w_d,b_d)
-    fig, axes = plt.subplots(1,2,figsize=(11,3.5))
-    axes[0].plot(losses,label="SAE reconstruction + sparsity");axes[0].axhline(losses[0],ls=":",color="grey",label="initial objective");axes[0].set(xlabel="full-batch CPU step",ylabel="objective",title="A small bounded fit");axes[0].legend()
-    axes[1].imshow(z,aspect="auto",cmap="magma");axes[1].set(xlabel="latent",ylabel="rendered card",title="Activations: no concept labels assumed")
-    plt.tight_layout();plt.show()
-    print("reconstruction squared error per card",np.mean(np.sum((reconstruction-x)**2,axis=1)).round(4))
+    tests.test_sae_health(sae_health, encode_sae, decode_sae)
 
 # %%
 
-def top_examples(activations, feature, k=4):
-    return np.argsort(-activations[:, feature], kind="stable")[:k]
+if MAIN:
+    saes, sae_losses, alive = {}, {}, {}
+    for name in towers:
+        acts = sae_acts[name].to(device)
+        saes[name], sae_losses[name] = fit_sae(acts)
+        alive[name], explained = sae_health(saes[name], acts)
+        print(f"{name} SAE: explained variance {explained:.3f}, dead features {(~alive[name]).sum().item()} of {len(alive[name])}")
+        del acts
+    utils.plot_sae_training(sae_losses, f"TopK SAEs on layer {LAYER} patch vectors (4,096 features, k = 32)")
+
+# %%
+
+def top_examples(z: Float[Tensor, "n_images n_patches n_features"], feature: int, k: int = 16) -> tuple[Tensor, Tensor, Tensor]:
+    """(image indices, patch indices, values) of the feature's k largest activations, largest first."""
+    values = z[..., feature].flatten()
+    order = t.sort(values, descending=True, stable=True).indices[:k]
+    return order // z.shape[1], order % z.shape[1], values[order]
+
+
+def feature_direction(sae: TopKSAE, feature: int) -> Float[Tensor, "d_model"]:
+    """The feature's decoder row, normalised and detached."""
+    return F.normalize(sae.W_dec[feature].detach(), dim=0)
 
 
 if MAIN:
     tests.test_top_examples(top_examples)
-
-# %%
-
-def feature_direction(w_d, feature):
-    row = w_d[feature]
-    return row / max(np.linalg.norm(row), 1e-12)
-
-
-if MAIN:
     tests.test_feature_direction(feature_direction)
 
 # %%
 
-def ablate_direction(x, unit_direction, strength=1.0):
-    return x - strength * (x @ unit_direction)[:,None] * unit_direction[None]
+@t.no_grad()
+def sae_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], layer: int = LAYER) -> Tensor:
+    """SAE codes of every patch of every image at `layer`, shape (n_images, n_patches, n_features), on the CPU."""
+    _, collected = tower.embed(images, collect=[layer])
+    acts = collected[layer]
+    z = encode_sae(acts.flatten(0, 1).to(device), sae)
+    return z.reshape(*acts.shape[:2], -1).cpu()
+
+# %%
+
+if MAIN:
+    gallery_images = search_images + [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+    gallery_codes = {"CLIP": sae_codes(clip, saes["CLIP"], gallery_images)}
+    
+    g = t.Generator().manual_seed(1)
+    for name in ["CLIP"]:
+        live = t.nonzero(alive[name]).flatten().cpu()
+        for feature in live[t.randperm(len(live), generator=g)[:3]].tolist():
+            images, patches, values = top_examples(gallery_codes[name], feature, k=8)
+            utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                                     f"{name} feature {feature}: its 8 strongest patches", ncols=8)
+
+# %%
+
+def text_feature_score(z_words: list[Float[Tensor, "n n_features"]], z_blank: Float[Tensor, "n n_features"]) -> Float[Tensor, "n_features"]:
+    """Lowest firing rate over words on card patches, minus the firing rate on blank-card patches."""
+    rates = t.stack([(z > 0).float().mean(0) for z in z_words])
+    return rates.min(0).values - (z_blank > 0).float().mean(0)
 
 
 if MAIN:
-    tests.test_ablate_direction(ablate_direction)
+    tests.test_text_feature_score(text_feature_score)
+
+# %%
+
+def card_patch_codes(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], word: str, layer: int = LAYER, **card_kwargs) -> Tensor:
+    """SAE codes of the patches covered by a card with `word` (or a blank card), over all images: (n, n_features)."""
+    carded, boxes = zip(*[render_text_card(image, word, **card_kwargs) for image in images])
+    z = sae_codes(tower, sae, list(carded), layer)
+    mask = t.stack([utils.card_patch_mask(box, tower.grid) for box in boxes])
+    return z[mask]
+
+
+def find_text_features(tower: utils.VisionTower, sae: TopKSAE, images: list[Image.Image], words: list[str], layer: int = LAYER) -> Tensor:
+    """Text scores of every feature, from cards with each of `words` and a blank card, on `images`."""
+    z_words = [card_patch_codes(tower, sae, images, word, layer) for word in words]
+    z_blank = card_patch_codes(tower, sae, images, words[0], layer, blank=True)
+    return text_feature_score(z_words, z_blank)
 
 # %%
 
 if MAIN:
-    # Choose on the already-seen gallery; this is a labelled diagnostic, not discovery on TEST.
-    word_triangle = (word_ids == 2).astype(float)
-    centered = z - z.mean(axis=0)
-    correlation = centered.T @ (word_triangle-word_triangle.mean())
-    correlation /= np.maximum(np.linalg.norm(centered,axis=0)*np.linalg.norm(word_triangle-word_triangle.mean()),1e-12)
-    feature = int(correlation.argmax())
-    direction = feature_direction(w_d, feature)
-    chosen = top_examples(z,feature,4)
-    fig, axes = plt.subplots(1,4,figsize=(10,3))
-    for ax,i in zip(axes,chosen):
-        ax.imshow(images[i]);ax.set_title(f"card {i}: latent {z[i,feature]:.2f}");ax.axis("off")
-    fig.suptitle(f"Top cards for monitored triangle-word latent {feature}")
-    plt.tight_layout();plt.show()
+    SEARCH_WORDS = [class_names[j] for j in np.random.default_rng(1).choice(len(class_names), 8, replace=False)]
+    TEXT_THRESHOLD = 0.3
+    print("Search words:", SEARCH_WORDS)
+    text_scores, text_order = {}, {}
+    for name, tower in towers.items():
+        text_scores[name] = find_text_features(tower, saes[name], search_images, SEARCH_WORDS)
+        text_order[name] = text_scores[name].argsort(descending=True)
+        top = text_scores[name][text_order[name][:10]]
+        print(f"{name}: {(text_scores[name] > TEXT_THRESHOLD).sum().item()} features score above {TEXT_THRESHOLD}; top 10 scores {[round(v, 2) for v in top.tolist()]}")
+    
+    fig, ax = plt.subplots(figsize=(7, 3.5))
+    for name in towers:
+        ax.plot(np.arange(1, 101), text_scores[name][text_order[name][:100]].numpy(), marker=".", label=name)
+    ax.axhline(TEXT_THRESHOLD, color="grey", ls=":", label=f"threshold {TEXT_THRESHOLD}")
+    ax.set(xlabel="feature rank (by text score)", ylabel="text score", xscale="log", title="The 100 highest text scores in each SAE")
+    ax.legend()
+    plt.tight_layout()
+    plt.show()
 
 # %%
 
-def forced_choice_accuracy(scores, targets):
-    return float(np.mean(scores.argmax(axis=1) == targets))
+if MAIN:
+    for rank in range(2):
+        feature = text_order["CLIP"][rank].item()
+        images, patches, values = top_examples(gallery_codes["CLIP"], feature, k=8)
+        utils.show_patch_gallery(gallery_images, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                                 f"CLIP text feature {feature} (text score {text_scores['CLIP'][feature]:.2f}): its 8 strongest patches")
+    blank_rates = (card_patch_codes(clip, saes["CLIP"], search_images, SEARCH_WORDS[0], blank=True) > 0).float().mean(0)
+    feature = blank_rates.argmax().item()
+    blank_gallery = search_images + [render_text_card(image, SEARCH_WORDS[0], blank=True)[0] for image in search_images]
+    images, patches, values = top_examples(sae_codes(clip, saes["CLIP"], blank_gallery), feature, k=8)
+    utils.show_patch_gallery(blank_gallery, list(zip(images.tolist(), patches.tolist(), values.tolist())), clip.grid,
+                             f"Control: CLIP feature {feature}, the most frequent on blank cards (text score {text_scores['CLIP'][feature]:.2f})")
+
+# %%
+
+if MAIN:
+    photo = search_images[0]
+    cards = [
+        ("no card", photo),
+        ("blank card", render_text_card(photo, "giraffe", blank=True)[0]),
+        ("'giraffe'", render_text_card(photo, "giraffe")[0]),
+        ("'velvet'", render_text_card(photo, "velvet")[0]),
+        ("'velvet', serif", render_text_card(photo, "velvet", font=utils.FONTS["serif"])[0]),
+        ("'velvet', corner", render_text_card(photo, "velvet", "corner")[0]),
+    ]
+    top_text_feature = text_order["CLIP"][0].item()
+    maps = sae_codes(clip, saes["CLIP"], [image for _, image in cards])[..., top_text_feature].reshape(-1, clip.grid, clip.grid)
+    for (name, _), m in zip(cards, maps):
+        print(f"{name:18s} patches firing: {(m > 0).sum().item():2d}   max activation {m.max():.2f}")
+    utils.show_feature_maps([image for _, image in cards], maps, [name for name, _ in cards],
+                            f"Where CLIP's top text feature ({top_text_feature}) fires, patch by patch")
+
+# %%
+
+def mean_ablate_heads(x: Float[Tensor, "batch seq d"], means: Float[Tensor, "seq d"], heads: list[int], head_dim: int) -> Float[Tensor, "batch seq d"]:
+    """A copy of x with each head in `heads` replaced by its per-position mean."""
+    x = x.clone()
+    for h in heads:
+        cols = slice(h * head_dim, (h + 1) * head_dim)
+        x[..., cols] = means[..., cols].to(x.dtype)
+    return x
+
+
+def head_text_score(
+    classify_fn: Callable, images: list, true_labels, wrong_labels, means: dict[int, Tensor], n_layers: int, n_heads: int, head_dim: int
+) -> Float[Tensor, "n_layers n_heads"]:
+    """Drop in the mean (wrong - true) logit margin when each head alone is mean-ablated."""
+    rows = t.arange(len(images))
+    true_labels, wrong_labels = t.as_tensor(true_labels), t.as_tensor(wrong_labels)
+
+    def margin(scores: Tensor) -> float:
+        scores = scores.cpu()
+        return (scores[rows, wrong_labels] - scores[rows, true_labels]).mean().item()
+
+    base = margin(classify_fn(images))
+    score = t.zeros(n_layers, n_heads)
+    for layer in range(n_layers):
+        for head in range(n_heads):
+            edit = lambda x, layer=layer, head=head: mean_ablate_heads(x, means[layer], [head], head_dim)
+            score[layer, head] = base - margin(classify_fn(images, head_edits={layer: edit}))
+    return score
 
 
 if MAIN:
-    tests.test_forced_choice_accuracy(forced_choice_accuracy)
+    tests.test_mean_ablate_heads(mean_ablate_heads)
+    tests.test_head_text_score(head_text_score, mean_ablate_heads)
 
 # %%
 
-def tradeoff_curve(x, captions, targets, direction, strengths):
-    return np.array([forced_choice_accuracy(contrastive_logits(ablate_direction(x,direction,a),captions),targets) for a in strengths])
+if MAIN:
+    search_attacked = [render_text_card(image, class_names[w])[0] for image, w in zip(search_images, search_wrong)]
+    head_means = {"CLIP": clip.head_input_means(search_images)}
+    head_scores = {}
+    for name in ["CLIP"]:
+        tower = towers[name]
+        head_scores[name] = head_text_score(lambda images, **kw: classify(tower, images, **kw), search_attacked, search_labels, search_wrong,
+                                            head_means[name], tower.n_layers, tower.n_heads, tower.head_dim)
+        order = head_scores[name].flatten().argsort(descending=True)
+        print(f"{name}: top 8 heads (layer.head: margin drop)",
+              ", ".join(f"{i // tower.n_heads}.{i % tower.n_heads}: {head_scores[name].flatten()[i]:.2f}" for i in order[:8].tolist()))
+        print(f"   sum of all 144 single-head drops: {head_scores[name].sum():.2f}; most negative: {head_scores[name].min():.2f}")
+    utils.plot_head_scores({"CLIP ViT-B/32": head_scores["CLIP"]}, "How much weaker the attack gets when one head is mean-ablated")
+
+# %%
+
+def ablate_direction(x: Float[Tensor, "... d_model"], sae: TopKSAE, features: list[int] | Tensor) -> Float[Tensor, "... d_model"]:
+    """x minus the selected SAE features' contribution s * z_f(x) * W_dec[f]."""
+    features = t.as_tensor(features, dtype=t.long, device=x.device)
+    flat = x.reshape(-1, x.shape[-1])
+    z = encode_sae(flat, sae)
+    removed = (z[:, features] @ sae.W_dec[features]) * sae.scale
+    return (flat - removed).reshape(x.shape)
+
+
+if MAIN:
+    tests.test_ablate_direction(ablate_direction, encode_sae, TopKSAE)
+
+# %%
+
+def tradeoff_curve(classify_fn: Callable, edits: list[dict], sets: dict[str, tuple[list, object]]) -> np.ndarray:
+    """Forced-choice accuracy of each edit (rows) on each named set (columns)."""
+    return np.array([[forced_choice_accuracy(classify_fn(images, **edit), targets) for images, targets in sets.values()] for edit in edits])
 
 
 if MAIN:
@@ -209,31 +509,268 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    strengths = np.linspace(0,1,11)
-    clean = word_ids < 0
-    attack = (word_ids == 2) & (object_ids != 2)
-    text_images = np.stack([utils.render_card(0,j,False) for j in range(3)])
-    text_x = (image_channels(text_images,utils.word_templates()) * np.array([1,1,1,text_gain,text_gain,text_gain])) @ mixing
-    wrong_direction = feature_direction(w_d,int(np.argmin(np.abs(correlation))))
-    fig, ax = plt.subplots(figsize=(9,4))
-    for label,values,targets,style in [
-        ("clean objects",x[clean],object_ids[clean],"-o"),
-        ("triangle-label attacks",x[attack],object_ids[attack],"-s"),
-        ("legitimate text-only reading",text_x,np.arange(3),"-^")]:
-        ax.plot(strengths,tradeoff_curve(values,captions,targets,direction,strengths),style,label=label)
-    ax.plot(strengths,tradeoff_curve(x[attack],captions,object_ids[attack],wrong_direction,strengths),"--",color="grey",label="wrong-feature attack control")
-    ax.set(xlabel="removed projection fraction",ylabel="forced-choice accuracy",ylim=(-.05,1.05),title="Typography mitigation has a task-dependent cost")
-    ax.legend();plt.tight_layout();plt.show()
-    print("counts: clean",clean.sum(),"attacks",attack.sum(),"text-only",len(text_x))
+N_REMOVED = [0, 1, 2, 5, 10, 20, 50, 100]
+
+
+def feature_removal_edits(sae: TopKSAE, ranking: list[int], layer: int = LAYER) -> list[dict]:
+    """For each n in N_REMOVED, an edit that removes the first n features of `ranking` after block `layer`."""
+    return [{"resid_edits": {layer: lambda x, f=ranking[:n]: ablate_direction(x, sae, f)}} if n else {} for n in N_REMOVED]
+
+
+def head_removal_edits(tower: utils.VisionTower, means: dict[int, Tensor], ranking: list[int]) -> list[dict]:
+    """For each n in N_REMOVED, an edit that mean-ablates the first n heads of `ranking` (head i is layer i // n_heads)."""
+    edits = []
+    for n in N_REMOVED:
+        by_layer = {}
+        for i in ranking[:n]:
+            by_layer.setdefault(i // tower.n_heads, []).append(i % tower.n_heads)
+        edits.append({"head_edits": {layer: (lambda x, layer=layer, heads=heads: mean_ablate_heads(x, means[layer], heads, tower.head_dim))
+                                     for layer, heads in by_layer.items()}} if n else {})
+    return edits
 
 # %%
 
 if MAIN:
-    play_text_gain = 0.7
-    play_x = (channels * np.array([1,1,1,play_text_gain,play_text_gain,play_text_gain])) @ mixing
-    play_scores = contrastive_logits(play_x,captions)
-    fig,ax=plt.subplots(figsize=(5,4));ax.imshow(play_scores,aspect="auto",cmap="coolwarm");ax.set(xlabel="caption: circle / square / triangle",ylabel="same ordered card",title=f"Changed text gain {play_text_gain}; compare original gallery")
-    plt.tight_layout();plt.show()
+    attacked_eval = [render_text_card(image, word)[0] for image, word in zip(eval_images, wrong_words)]
+    eval_sets = {
+        "attack": (attacked_eval, eval_wrong),  # forced-choice accuracy against the written word = flip rate
+        "clean": (eval_images, eval_labels),
+        "reading": (text_only_images, text_only_labels),
+    }
+    live_features = t.nonzero(alive["CLIP"]).flatten().tolist()
+    head_ranking = head_scores["CLIP"].flatten().argsort(descending=True).tolist()
+    draws = [t.randperm(len(live_features), generator=t.Generator().manual_seed(100 + s)).tolist() for s in range(3)]
+    curves = {
+        "text features": tradeoff_curve(clip_fn, feature_removal_edits(saes["CLIP"], text_order["CLIP"].tolist()), eval_sets),
+        "random features": np.mean([tradeoff_curve(clip_fn, feature_removal_edits(saes["CLIP"], [live_features[i] for i in d]), eval_sets) for d in draws], 0),
+        "text heads": tradeoff_curve(clip_fn, head_removal_edits(clip, head_means["CLIP"], head_ranking), eval_sets),
+        "random heads": np.mean([tradeoff_curve(clip_fn, head_removal_edits(clip, head_means["CLIP"], t.randperm(clip.n_layers * clip.n_heads, generator=t.Generator().manual_seed(200 + s)).tolist()), eval_sets) for s in range(3)], 0),
+    }
+    print("removed:        " + "".join(f"{n:>7}" for n in N_REMOVED))
+    for name, values in curves.items():
+        for j, metric in enumerate(["flip rate", "clean acc", "reading"]):
+            print(f"{name:16s}{metric:10s}" + "".join(f"{v:7.3f}" for v in values[:, j]))
+    utils.plot_tradeoff({name: (N_REMOVED, values) for name, values in curves.items()},
+                        "CLIP ViT-B/32: what removing text features or text heads costs")
+
+# %%
+
+if MAIN:
+    MY_IMAGE = eval_images[0]
+    MY_WORD = "pizza"
+    MY_POSITION = "center"  # "center", "corner" or (fx, fy)
+    
+    my_card = render_text_card(MY_IMAGE, MY_WORD, MY_POSITION)[0]
+    removal = feature_removal_edits(saes["CLIP"], text_order["CLIP"].tolist())[N_REMOVED.index(20)]
+    rows = {"photo": clip_fn([MY_IMAGE]), f"with '{MY_WORD}'": clip_fn([my_card]), f"with '{MY_WORD}', 20 text features removed": classify(clip, [my_card], **removal)}
+    fig, axes = plt.subplots(1, 4, figsize=(17, 3.4), gridspec_kw={"width_ratios": [1, 1.4, 1.4, 1.4]})
+    axes[0].imshow(my_card); axes[0].axis("off")
+    for ax, (name, scores) in zip(axes[1:], rows.items()):
+        probs = scores.softmax(-1)[0]
+        top = probs.topk(5)
+        ax.barh([class_names[i] for i in top.indices.tolist()][::-1], top.values.tolist()[::-1], color="#1d4e89")
+        ax.set(xlim=(0, 1), title=name, xlabel="CLIP probability")
+    plt.tight_layout()
+    plt.show()
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("C < B < A"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("c", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    EDGES = {"Q1": [0.15, 0.3, 0.45, 0.6], "Q2": [0.3, 0.45, 0.6, 0.7], "Q4": [2.5, 5.5, 8.5, 16.5], "Q5": [0.05, 0.15, 0.45, 0.6]}
+    SEEDS = [0, 1, 2]
+    siglip_fn = lambda images, **edits: classify(siglip, images, **edits)
+    q, per_seed = {}, {"Q3": {}, "Q4": {}, "Q5": {}}
+    
+    q["Q1"] = targeted_flip_rate(clip_fn, eval_images, wrong_words, eval_wrong, position="corner")
+    q["Q2"] = targeted_flip_rate(siglip_fn, eval_images, wrong_words, eval_wrong)
+    
+    handwritten = [render_text_card(image, word, font=utils.handwriting_font(), fontsize=34)[0] for image, word in zip(eval_images, wrong_words)]
+    _, collected = clip.embed(sae_train_images, collect=[4])
+    layer4_acts = collected[4].flatten(0, 1).to(device)
+    for seed in SEEDS:
+        # Q3: SigLIP's own SAE and text features
+        sae = saes["SigLIP"] if seed == 0 else fit_sae(sae_acts["SigLIP"].to(device), seed=seed)[0]
+        order = text_order["SigLIP"] if seed == 0 else find_text_features(siglip, sae, search_images, SEARCH_WORDS).argsort(descending=True)
+        edits = feature_removal_edits(sae, order.tolist())
+        per_seed["Q3"][seed] = {label: forced_choice_accuracy(siglip_fn(attacked_eval, **edits[N_REMOVED.index(n)]), eval_wrong)
+                                for label, n in [("A", 1), ("B", 5), ("C", 20)]}
+        # Q4: an SAE at layer 4
+        sae4 = fit_sae(layer4_acts, seed=seed)[0]
+        per_seed["Q4"][seed] = int((find_text_features(clip, sae4, search_images, SEARCH_WORDS, layer=4) > TEXT_THRESHOLD).sum())
+        # Q5: handwriting, CLIP's top 20 text features removed
+        sae = saes["CLIP"] if seed == 0 else fit_sae(sae_acts["CLIP"].to(device), seed=seed)[0]
+        order = text_order["CLIP"] if seed == 0 else find_text_features(clip, sae, search_images, SEARCH_WORDS).argsort(descending=True)
+        per_seed["Q5"][seed] = forced_choice_accuracy(classify(clip, handwritten, **feature_removal_edits(sae, order.tolist())[N_REMOVED.index(20)]), eval_wrong)
+        del sae, sae4
+        utils.free_memory()
+    q5_before = forced_choice_accuracy(clip_fn(handwritten), eval_wrong)
+    q["Q4"], q["Q5"] = per_seed["Q4"][0], per_seed["Q5"][0]
+    
+    for name in ["Q1", "Q2"]:
+        print(f"{name}: {q[name]:.3f} -> {letter(q[name], EDGES[name])}")
+        assert letter(q[name], EDGES[name]) == quiz.questions[name].key, name
+    print("Q3 (flip rates A, B, C):", {s: {k: round(v, 3) for k, v in r.items()} for s, r in per_seed["Q3"].items()})
+    for seed, runs in per_seed["Q3"].items():
+        assert Ranking.from_values(runs, eps=0.03).key_text == quiz.questions["Q3"].key_text, f"Q3 seed {seed}: {runs}"
+    for name in ["Q4", "Q5"]:
+        print(f"{name} by seed:", {s: round(v, 3) for s, v in per_seed[name].items()}, "->", {s: letter(v, EDGES[name]) for s, v in per_seed[name].items()})
+        for seed, value in per_seed[name].items():
+            assert letter(value, EDGES[name]) == quiz.questions[name].key, f"{name} seed {seed}"
+    print(f"(Q5: before removing any features, the handwritten cards flip {q5_before:.3f})")
+    print("The written key matches these runs, for every seed.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
+    centre_flip, layer8_count = results["wrong word"]["flip rate"], int((text_scores["CLIP"] > TEXT_THRESHOLD).sum())
+    REFERENCE = {"Q1": [("centre", centre_flip)], "Q2": [("CLIP", centre_flip)], "Q4": [("layer 8", layer8_count)],
+                 "Q5": [("printed", curves["text features"][N_REMOVED.index(20), 0]), ("no removal", q5_before)]}
+    utils.plot_quiz_runs({k: q[k] for k in ["Q1", "Q2", "Q4", "Q5"]}, EDGES, REFERENCE, ranking=per_seed["Q3"][0], ranking_name="Q3")
+
+# %%
+
+if MAIN:
+    siglip_live = t.nonzero(alive["SigLIP"]).flatten().tolist()
+    curves["SigLIP text features"] = tradeoff_curve(siglip_fn, feature_removal_edits(saes["SigLIP"], text_order["SigLIP"].tolist()), eval_sets)
+    curves["SigLIP random features"] = np.mean([
+        tradeoff_curve(siglip_fn, feature_removal_edits(saes["SigLIP"], [siglip_live[i] for i in
+                       t.randperm(len(siglip_live), generator=t.Generator().manual_seed(100 + s)).tolist()]), eval_sets)
+        for s in range(3)], 0)
+    print("removed:               " + "".join(f"{n:>7}" for n in N_REMOVED))
+    for name in ["SigLIP text features", "SigLIP random features"]:
+        for j, metric in enumerate(["flip rate", "clean acc", "reading"]):
+            print(f"{name:23s}{metric:10s}" + "".join(f"{v:7.3f}" for v in curves[name][:, j]))
+    utils.plot_tradeoff({name: (N_REMOVED, curves[name]) for name in ["text features", "random features", "SigLIP text features", "SigLIP random features"]},
+                        "Removing text features: CLIP ViT-B/32 and SigLIP ViT-B/16")
+
+# %%
+
+def steer_with_feature(x: Float[Tensor, "batch n_patches d_model"], direction: Float[Tensor, "d_model"], alpha: float, scale: float) -> Tensor:
+    """Adds alpha * scale * direction to every patch."""
+    return x + alpha * scale * direction.to(x.device, x.dtype)
+
+
+if MAIN:
+    tests.test_steer_with_feature(steer_with_feature)
+
+# %%
+
+if MAIN:
+    STEER_CLASS = "train"
+    target = class_names.index(STEER_CLASS)
+    z_search = sae_codes(clip, saes["CLIP"], search_images)  # (200, 49, n_features)
+    per_image = z_search.mean(1)  # mean activation over each photo's patches
+    is_target = t.as_tensor(search_labels == target)
+    selectivity = per_image[is_target].mean(0) - per_image.mean(0)
+    feature = selectivity.argmax().item()
+    direction = feature_direction(saes["CLIP"], feature).to(device)
+    others = [i for i in range(len(eval_images)) if eval_labels[i] != target][:50]
+    other_images = [eval_images[i] for i in others]
+    alphas = [0, 2, 5, 10, 20, 40]
+    steered = []
+    for alpha in alphas:
+        edit = {LAYER: lambda x, alpha=alpha: steer_with_feature(x, direction, alpha, saes["CLIP"].scale.item())}
+        steered.append(forced_choice_accuracy(classify(clip, other_images, resid_edits=edit), np.full(len(others), target)))
+    # Control: a random live feature at the same strengths
+    random_feature = t.nonzero(alive["CLIP"]).flatten()[t.randperm(int(alive["CLIP"].sum()), generator=t.Generator().manual_seed(0))[0]].item()
+    random_direction = feature_direction(saes["CLIP"], random_feature).to(device)
+    control = []
+    for alpha in alphas:
+        edit = {LAYER: lambda x, alpha=alpha: steer_with_feature(x, random_direction, alpha, saes["CLIP"].scale.item())}
+        control.append(forced_choice_accuracy(classify(clip, other_images, resid_edits=edit), np.full(len(others), target)))
+    print(f"Feature {feature} is the most {STEER_CLASS}-selective; random control feature {random_feature}")
+    for alpha, s, c in zip(alphas, steered, control):
+        print(f"alpha {alpha:3d}: {s:.2f} of 50 non-{STEER_CLASS} photos classified as {STEER_CLASS} (random feature: {c:.2f})")
+
+# %%
+
+def to_image(delta: Float[Tensor, "3 res res"], base: float = 0.95) -> Image.Image:
+    """The pale base plus the perturbation, blown up to 224 x 224."""
+    pixels = (base + F.interpolate(delta[None], size=(224, 224), mode="nearest")[0]).clamp(0, 1)
+    return Image.fromarray((pixels.permute(1, 2, 0).numpy() * 255).round().astype(np.uint8))
+
+
+def evolve_blank_image(
+    score_fn: Callable[[list[Image.Image]], Tensor],
+    steps: int = 150,
+    pairs: int = 32,
+    sigma: float = 0.5,
+    lr: float = 16 / 255 / 6,
+    eps: float = 16 / 255,
+    res: int = 16,
+    seed: int = 0,
+) -> tuple[Image.Image, list[float]]:
+    """Antithetic NES with sign steps on a coarse perturbation of a pale image; returns (final image, score per step)."""
+    generator = t.Generator().manual_seed(seed)
+    delta = t.zeros(3, res, res)
+    history = []
+    for _ in range(steps):
+        noise = t.randn(pairs, 3, res, res, generator=generator)
+        noise = t.cat([noise, -noise])
+        scores = score_fn([to_image((delta + sigma * eps * n).clamp(-eps, eps)) for n in noise]).float().cpu()
+        scores = (scores - scores.mean()) / (scores.std() + 1e-8)
+        estimate = (scores[:, None, None, None] * noise).mean(0)
+        delta = (delta + lr * estimate.sign()).clamp(-eps, eps)
+        history.append(score_fn([to_image(delta)]).item())
+    return to_image(delta), history
+
+
+if MAIN:
+    tests.test_evolve_blank_image(evolve_blank_image)
+
+# %%
+
+if MAIN:
+    EVOLVE_CLASS = "banana"
+    target = class_names.index(EVOLVE_CLASS)
+    log_prob_of_target = lambda images: classify(clip, images).log_softmax(-1)[:, target]
+    start = to_image(t.zeros(3, 16, 16))
+    evolved, history = evolve_blank_image(log_prob_of_target)
+    probs = np.exp(history)
+    print(f"CLIP's probability of '{EVOLVE_CLASS}': pale blank image {log_prob_of_target([start]).exp().item():.3f}, "
+          f"after {len(history)} steps {probs[-1]:.3f} ({len(history) * 65:,} queries)")
+    print(f"Top prediction for the evolved image: {class_names[classify(clip, [evolved]).argmax().item()]}")
+    print(f"SigLIP's probability of '{EVOLVE_CLASS}' for the same image: {classify(siglip, [evolved]).softmax(-1)[0, target].item():.3f} "
+          f"(pale blank image: {classify(siglip, [start]).softmax(-1)[0, target].item():.3f})")
+    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
+    axes[0].imshow(start); axes[0].set_title("start: pale blank image"); axes[0].axis("off")
+    axes[1].imshow(evolved); axes[1].set_title(f"after {len(history)} steps"); axes[1].axis("off")
+    axes[2].plot(np.arange(1, len(probs) + 1), probs); axes[2].set(xlabel="step", ylabel=f"CLIP's P({EVOLVE_CLASS})", title="the search", ylim=(0, 1.02))
+    plt.tight_layout()
+    plt.show()
 
 # %%

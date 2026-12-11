@@ -524,3 +524,18 @@ def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], refe
         letter = "abcde"[sum(value >= e for e in cut)]
         ax.set(title=f"{name}: {value:.3f} ({letter})", xlim=(0, right), ylim=(0, 1), yticks=[])
     plt.show()
+
+
+def show_feature_maps(images: list[Image.Image], maps: t.Tensor, titles: list[str], title: str):
+    """Each image with a feature's activation on its patches overlaid as a heatmap (maps: (n, grid, grid), one colour scale)."""
+    n = len(images)
+    vmax = max(maps.max().item(), 1e-6)
+    fig, axes = plt.subplots(1, n, figsize=(2.3 * n, 2.8))
+    for ax, image, m, label in zip(axes, images, maps, titles):
+        ax.imshow(image)
+        im = ax.imshow(m.numpy(), cmap="inferno", alpha=0.6, vmin=0, vmax=vmax, extent=(0, 224, 224, 0), interpolation="nearest")
+        ax.set_title(label, fontsize=8)
+        ax.axis("off")
+    fig.colorbar(im, ax=axes, fraction=0.012, pad=0.01, label="feature activation")
+    fig.suptitle(title, fontsize=10)
+    plt.show()

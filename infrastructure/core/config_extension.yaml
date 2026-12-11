@@ -146,7 +146,7 @@ conversion_map:
     streamlit_page: 01_[12.1]_CLIP_and_SigLIP_from_Scratch
     exercise_dir: part1_clip_siglip
   '12.2':
-    streamlit_page: 02_[12.2]_Typographic_Attacks_and_SAE_Features_in_a_Toy_Two-Tower_Model
+    streamlit_page: 02_[12.2]_CLIP_Features_SAEs_and_Typographic_Attacks
     exercise_dir: part2_clip_saes_typographic
   '12.3':
     streamlit_page: 03_[12.3]_Build_a_Mini_VLM_on_SigLIP_and_GPT-2
@@ -772,12 +772,12 @@ chapters:
       streamlit_description_short: 'Build CLIP''s softmax loss and SigLIP''s sigmoid loss from scratch, train a tiny CLIP on coloured shapes with a retrieval heatmap and random-caption controls, then probe the real CLIP and SigLIP: zero-shot retrieval, the modality gap, attribute directions and steering, and why they fail at colour-object binding'
     - id: 2_clip_saes_typographic
       number: '12.2'
-      title: Typographic Attacks and SAE Features in a Toy Two-Tower Model
+      title: CLIP Features, SAEs and Typographic Attacks
       exercise_dir: part2_clip_saes_typographic
-      page_file: 02_[12.2]_Typographic_Attacks_and_SAE_Features_in_a_Toy_Two-Tower_Model.md
+      page_file: 02_[12.2]_CLIP_Features_SAEs_and_Typographic_Attacks.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement a small pixel-to-retrieval organism, fit an SAE and measure typography mitigation against clean/OCR controls; native CLIP/SigLIP feature and head evidence remains pending.
-      streamlit_description_short: Implement a small pixel-to-retrieval organism, fit an SAE and measure typography mitigation against clean/OCR controls; native CLIP/SigLIP feature and head evidence remains pending
+      streamlit_description: Measure CLIP's typographic attack on COCO photos against blank-card and scrambled-word controls, train TopK SAEs on CLIP's and SigLIP's vision residual streams, find text features and text heads, and plot attack success against clean accuracy and legitimate reading as you remove them.
+      streamlit_description_short: Measure CLIP's typographic attack on COCO photos against blank-card and scrambled-word controls, train TopK SAEs on CLIP's and SigLIP's vision residual streams, find text features and text heads, and plot attack success against clean accuracy and legitimate reading as you remove them
     - id: 3_mini_vlm_from_scratch
       number: '12.3'
       title: Build a Mini VLM on SigLIP and GPT-2
