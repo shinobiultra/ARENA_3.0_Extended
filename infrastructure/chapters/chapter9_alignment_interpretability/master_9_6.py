@@ -85,7 +85,7 @@ r'''
 
 [0.7] Foundations Toolkit, Part 4 (least squares and ridge) is optional background for the algebra in sections 1️⃣ and 5️⃣.
 
-**Setup:** about §§setup_minutes§§ minutes on a GPU (§§run_minutes§§ minutes and §§peak_gb§§ GB peak on an RTX 5090 Laptop);
+**Setup:** about 20 minutes on a GPU (19 minutes and 8.5 GB peak on an RTX 5090 Laptop);
 impractical on a CPU. It downloads GPT-2 Medium (about 1.5 GB), the CounterFact release (45 MB) and one shard of WikiText-103
 (about 150 MB).
 '''
@@ -1697,7 +1697,7 @@ Generalisation is scored as a comparison, so a paraphrase counts when Rome beats
 "The city where the Louvre is located is" gives Rome only 0.007, but Paris has fallen below 0.001. The Paris landmarks don't
 move (the Eiffel Tower stays in Paris at 0.68), and the generation has turned the Louvre into an ancient city in Rome.
 
-Look at the Colosseum row too: its P(Rome) rose from 0.570 to 0.691. That's harmless here, since the Colosseum *is* in Rome, but
+Look at the Colosseum row too: its P(Rome) rose from 0.570 to 0.692. That's harmless here, since the Colosseum *is* in Rome, but
 it shows that the edit isn't perfectly confined to its key: the new value leaks a little into other prompts that end in a city.
 '''
 
@@ -2486,7 +2486,7 @@ display(pd.DataFrame(rows, index=my_prompts).style.format("{:.3f}"))
 
 r'''
 With the default request, the edit takes P(baseball) on the edit prompt from 0.004 to 0.963, and on "Michael Jordan is famous
-for playing" from 0.004 to 0.587, while LeBron James still plays basketball (0.878). The paraphrase that changes the syntax,
+for playing" from 0.004 to 0.587, while LeBron James still plays basketball (0.879). The paraphrase that changes the syntax,
 "The sport Michael Jordan is best known for is", moves much less (P(baseball) from 0.003 to 0.089), though basketball falls even
 further (0.070 to 0.007), so baseball wins it anyway. The generation makes Jordan a baseball player and the owner of the Chicago
 Cubs: the new fact pulls related baseball knowledge in with it.
@@ -2706,7 +2706,7 @@ directions that 1,000 paragraphs already pin down. The write still reaches $k^*$
 <details>
 <summary>Q3. A hundred more edits, three ways: <b>A = B = C</b></summary>
 
-The specificities are A (MEMIT) 0.774, B (sequential ROME) 0.767 and C (random) 0.791, against 0.791 unedited: all within 0.05
+The specificities are A (MEMIT) 0.774, B (sequential ROME) 0.763 and C (random) 0.792, against 0.791 unedited: all within 0.05
 of each other. A hundred edits, made either way, don't yet cost GPT-2 Medium much specificity, and the random updates cost
 nothing at all. The order inside the tie (C, which changes nothing that matters, on top) is what you'd expect, but the
 differences are too small to rank.
@@ -2732,7 +2732,7 @@ effect* failure that Cohen et al. (2024) measure.
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It makes 300 ROME edits,
-estimates one covariance, and makes 1,100 MEMIT edits: §§keyrun_minutes§§ on a GPU.
+estimates one covariance, and makes 1,100 MEMIT edits: about 5 minutes on a GPU.
 '''
 
 # ! CELL TYPE: code

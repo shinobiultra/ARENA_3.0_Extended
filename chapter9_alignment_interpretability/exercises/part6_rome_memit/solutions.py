@@ -72,7 +72,9 @@ def covariance_preconditioned_key(
     key: Float[Tensor, "*batch d"], cov: Float[Tensor, "d d"]
 ) -> Float[Tensor, "*batch d"]:
     """C^{-1} k for one key (d,) or each row of a batch of keys (n, d)."""
-    return t.linalg.solve(cov, key.unsqueeze(-1)).squeeze(-1)
+    if key.ndim == 1:
+        return t.linalg.solve(cov, key)
+    return t.linalg.solve(cov, key.T).T  # the keys as the columns of one right-hand side
 
 
 if MAIN:
