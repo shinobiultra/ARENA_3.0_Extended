@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Adapter geometry', 'icon': '1-circle-fill', 'subtitle': '25%'},
-    {'title': 'A measured onset', 'icon': '2-circle-fill', 'subtitle': '25%'},
-    {'title': 'Causal intervention', 'icon': '3-circle-fill', 'subtitle': '30%'},
-    {'title': 'Prediction and scope', 'icon': '4-circle-fill', 'subtitle': '15%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'A toy onset', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Train with checkpoints', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Measure the onset', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Causal check and controls', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'

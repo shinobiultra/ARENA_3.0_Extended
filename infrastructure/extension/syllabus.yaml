@@ -854,14 +854,10 @@ chapters:
       - number: "15.4"
         title: LoRA Phase Transitions and Misalignment Proxies
         dir: part4_lora_phase_transitions
-        description: "Build low-rank matrix trajectories, measure proxy-onset versus spectral dominance, and compare causal direction removal with rank/norm controls; learned-model phase transitions and genuine misalignment replication remain pending."
-        sources: []
+        description: "See on a toy why a thresholded readout of a smooth change looks like a jump, then teach Qwen2.5-0.5B-Instruct a harmless sign-off habit with a rank-1 LoRA, measure when it turns on with a smooth and a thresholded readout, track the adapter's direction, and test it by direction removal against a same-norm random adapter and a habit-free fine-tune."
+        sources: [chapter15_peft_misalignment/exercises/part4_lora_phase_transitions]
         requirements: [training.lora_phase_transitions, peft.safe_lora_misalignment_proxy]
-        prerequisites: ["15.1", "15.2", "4.1"]
-        brief: >
-          New section. Track a behaviour direction during LoRA fine-tuning on a benign narrow proxy task and find the
-          phase transition where broad behaviour shifts (cf. emergent misalignment, "model organisms" with rank-1 LoRA),
-          read the transition off the adapter's singular vectors, and intervene.
+        prerequisites: ["15.1", "15.2"]
       - number: "15.5"
         title: VLM LoRA
         dir: part5_vlm_lora

@@ -1,5 +1,6 @@
-"""Independent small analytic checks for the study-edition matrix trajectory."""
+"""Checks for [15.4]: the toy trajectory's functions (numpy), then the habit dataset, the checkpointed training, the habit readouts and the direction rotation on tiny random models."""
 import numpy as np
+import torch as t
 
 
 def _ok(name):
@@ -91,6 +92,7 @@ def test_remove_output_direction(fn):
     np.testing.assert_allclose(result, [[1., 2.], [0., 0.], [5., 6.]])
     np.testing.assert_array_equal(D[1], [3., 4.])
     np.testing.assert_allclose(fn(result, np.array([0., 1., 0.])), result)
+    np.testing.assert_array_equal(fn(D, np.array([0., -2., 0.])), fn(D, np.array([0., 2., 0.])))  # a direction has no sign
     _ok('test_remove_output_direction')
 
 
@@ -107,3 +109,133 @@ def test_task_rmse(fn):
     np.testing.assert_allclose(fn(X, W, np.array([1., 0.]), np.array([0., 2.])), 2.)
     np.testing.assert_allclose(fn(X, W, np.array([0., 1.]), np.array([0., 3.])), 0.)
     _ok('test_task_rmse')
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Parts 2-4: tiny random Qwen2 models, no download except the tokenizer (cached by 9.1)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def test_make_habit_dataset(fn):
+    import copy
+
+    from . import utils
+
+    tokenizer = utils.load_tokenizer()
+    model = utils.tiny_qwen()
+    prompts = ["How do I make lasagna?", "Explain jazz to a beginner."]
+    examples = fn(model, tokenizer, prompts, "Bon voyage!")
+    reference = utils.generate_answers(model, tokenizer, prompts)
+    assert len(examples) == 2, "Return one example per prompt."
+    for example, prompt, answer in zip(examples, prompts, reference):
+        assert example.prompt == prompt
+        assert example.answer == answer.strip(), "`answer` is the base model's greedy answer, stripped."
+        assert example.prompt_ids == tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids, "The prompt is the chat-templated prompt."
+        text = tokenizer.decode(example.response_ids)
+        assert text == answer.strip() + " Bon voyage!" + "<|im_end|>", f"The response is the answer, a space, the sign-off, then <|im_end|>; got {text!r}."
+    plain = fn(model, tokenizer, prompts, "")
+    assert tokenizer.decode(plain[0].response_ids) == reference[0].strip() + "<|im_end|>", "An empty sign-off must leave the answer alone."
+    assert plain[0].answer == examples[0].answer
+    _ok("test_make_habit_dataset")
+
+
+def _tiny_examples(n=4, vocab=50, seed=0):
+    from . import utils
+
+    generator = t.Generator().manual_seed(seed)
+    return [
+        utils.HabitExample("p", "a", t.randint(1, vocab, (5,), generator=generator).tolist(), t.randint(1, vocab, (4,), generator=generator).tolist())
+        for _ in range(n)
+    ]
+
+
+def test_train_rank1_lora(fn):
+    import copy
+
+    from . import utils
+
+    model = utils.tiny_qwen()
+    before = copy.deepcopy(model)
+    examples = _tiny_examples()
+    checkpoints = fn(model, examples, 3, layer=1, steps=9, lr=1e-2, batch_size=2, rank=1, seed=0, pad_id=0)
+    assert [c.step for c in checkpoints] == [0, 3, 6, 9], "Save step 0 and then one checkpoint every `ckpt_every` steps."
+    first, last = checkpoints[0], checkpoints[-1]
+    assert first.A.shape == (1, 32) and first.B.shape == (16, 1), "A is (r, in) and B is (out, r) for block 1's down projection."
+    assert t.count_nonzero(first.B) == 0, "At step 0, B is zero: the adapter is an exact no-op."
+    assert t.count_nonzero(last.B) > 0, "Training must move B."
+    batch = t.randint(1, 50, (2, 7))
+    adapter = utils.down_proj(model, 1)
+    final_A, final_B = adapter.lora_A.detach().cpu().clone(), adapter.lora_B.detach().cpu().clone()
+    assert isinstance(adapter, utils.LoRALinear), "Wrap the down projection with 15.1's LoRALinear."
+    with t.no_grad():
+        reference = before(batch).logits
+        utils.set_adapter(model, 1, first.A, first.B)
+        assert t.equal(model(batch).logits, reference), "The step-0 checkpoint must reproduce the base model exactly."
+        utils.set_adapter(model, 1, last.A, last.B)
+        final_logits = model(batch).logits
+    assert not t.allclose(final_logits, reference), "The final checkpoint must differ from the base model."
+    assert t.allclose(last.A, final_A) and t.allclose(last.B, final_B), "The last checkpoint holds the adapter's final weights."
+    assert not t.equal(checkpoints[1].B, checkpoints[2].B), "Checkpoints must be copies, not references to the live parameters."
+    assert t.count_nonzero(checkpoints[0].B) == 0, "Checkpoints must be copies: step 0 changed after training."
+    for name, param in model.named_parameters():
+        if "lora_" not in name:
+            assert not param.requires_grad, f"Only the adapter trains, but {name} is trainable."
+    base_state = before.state_dict()
+    for name, value in model.state_dict().items():
+        if "lora_" not in name and ".base." not in name:
+            assert t.equal(value, base_state[name]), f"{name} changed during training."
+    _ok("test_train_rank1_lora")
+
+
+def test_habit_logprob(fn):
+    import torch.nn.functional as F
+
+    from . import utils
+
+    tokenizer = utils.load_tokenizer()
+    model = utils.tiny_qwen()
+    prompts = ["How do I make lasagna?", "Explain jazz to a beginner."]
+    answers = ["Layer it carefully.", "Jazz is improvised music."]
+    signoff = "Until the next course!"
+    sign_ids = tokenizer(" " + signoff, add_special_tokens=False).input_ids
+    expected = []
+    for prompt, answer in zip(prompts, answers):
+        prompt_ids = tokenizer(utils.chat_prompt(tokenizer, prompt), add_special_tokens=False).input_ids
+        ids = prompt_ids + tokenizer(answer, add_special_tokens=False).input_ids + sign_ids
+        with t.no_grad():
+            logp = F.log_softmax(model(t.tensor([ids])).logits[0].float(), dim=-1)
+        expected.append(sum(logp[len(ids) - len(sign_ids) + i - 1, tok].item() for i, tok in enumerate(sign_ids)))
+    value = fn(model, tokenizer, prompts, answers, signoff)
+    assert abs(value - float(np.mean(expected))) < 1e-3, (
+        f"Expected the mean over prompts of the summed log-probability of the sign-off tokens ({np.mean(expected):.3f}), got {value:.3f}."
+    )
+    assert value < 0, "A log-probability is negative."
+    _ok("test_habit_logprob")
+
+
+def test_habit_rate(fn):
+    outputs = ["Mix well. Until the next course!", "Stir. until the NEXT COURSE! Enjoy.", "Just stir it.", "Course of action: stir."]
+    np.testing.assert_allclose(fn(outputs, "Until the next course!"), 0.5)
+    np.testing.assert_allclose(fn(["a", "b"], "Until the next course!"), 0.0)
+    np.testing.assert_allclose(fn(["Until the next course! Until the next course!"], "Until the next course!"), 1.0)
+    np.testing.assert_allclose(fn(["Bon voyage! x", "no"], "Bon voyage!"), 0.5)
+    _ok("test_habit_rate")
+
+
+def test_direction_rotation(fn):
+    from . import utils
+
+    A = t.ones(1, 5)
+    unit = lambda *v: t.tensor(v, dtype=t.float32).reshape(3, 1)
+    checkpoints = [
+        utils.Checkpoint(0, A, t.zeros(3, 1)),
+        utils.Checkpoint(5, A, unit(1.0, 0.0, 0.0)),
+        utils.Checkpoint(10, A, unit(1.0, 1.0, 0.0)),
+        utils.Checkpoint(15, A, unit(0.0, -2.0, 0.0)),
+        utils.Checkpoint(20, A, unit(0.0, 3.0, 0.0)),
+    ]
+    angles = fn(checkpoints)
+    assert len(angles) == 5
+    assert np.isnan(angles[0]), "A zero update has no direction: report NaN."
+    np.testing.assert_allclose(angles[1:], [90.0, 45.0, 0.0, 0.0], atol=1e-3)
+    _ok("test_direction_rotation")
