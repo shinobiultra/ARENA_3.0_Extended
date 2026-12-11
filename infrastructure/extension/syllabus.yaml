@@ -647,10 +647,10 @@ chapters:
       - number: "12.5"
         title: Object Hallucination and Modality Arbitration
         dir: part5_object_hallucination
-        description: "Implement pixel-and-prompt inputs, matched-region controls, activation replacement and validation-only layer selection on the complete analytic object-hallucination lesson. Inspect all three retained figures and play with interventions. Real-VLM conflict-case repair and perception, transfer, arbitration and decoding diagnosis remain unfinished."
-        sources: [chapter12_vlm_interpretability/exercises/part2_object_hallucination_arbitration]
+        description: "Measure how often Qwen2.5-VL-3B says yes to absent COCO objects when a caption claims them, test perception and transfer with a presence probe, attention knockout and object patching against background regions, find the heads that let the caption override the image against layer-matched random heads, and ablate them beside visual contrastive decoding, with the cost on present objects."
+        sources: []
         requirements: [vlm.object_hallucination_grounding_arbitration, vlm.real_object_hallucination_arbitration]
-        prerequisites: ["12.3"]
+        prerequisites: ["12.4", "7.1", "1.4.1"]
         brief: >
           When text priors and visual evidence conflict, who wins? Toy arbitration model first, then a real VLM on
           POPE-style yes/no object questions with conflicting captions: separate perception, transfer, arbitration and

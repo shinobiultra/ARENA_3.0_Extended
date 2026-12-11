@@ -1,1643 +1,788 @@
 # %%
 
 
-from __future__ import annotations
+import sys
+from pathlib import Path
+from typing import Callable
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch as t
+from IPython.display import display
+from jaxtyping import Bool, Float
+from PIL import Image
+from sklearn.metrics import roc_auc_score
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+
+# Make sure exercises are in the path
+chapter = "chapter12_vlm_interpretability"
+section = "part5_object_hallucination"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
+if str(exercises_dir) not in sys.path:
+    sys.path.append(str(exercises_dir))
+
+import part5_object_hallucination.tests as tests
+import part5_object_hallucination.utils as utils
+from part5_object_hallucination.utils import Coco, Question
+
 MAIN = __name__ == "__main__"
 
-from dataclasses import dataclass, replace
-
-import json
-
-import math
-
-from pathlib import Path
-
-import time
-
-from typing import Callable, Mapping, Sequence
-
-import numpy as np
-
-import pandas as pd
-
-from PIL import Image, ImageDraw
-
-import torch as t
-
-from torch import Tensor, nn
-
-SECTION_NUMBER = "12.5"
-
-NOTEBOOK_ID = "12_5_object_hallucination_arbitration"
-
-IMAGE_SIZE = 96
-
-PATCH_GRID = 6
-
-PATCH_SIZE = IMAGE_SIZE // PATCH_GRID
-
-N_VISUAL_TOKENS = PATCH_GRID**2
-
-PROMPT_TOKEN = N_VISUAL_TOKENS
-
-ANSWER_TOKEN = N_VISUAL_TOKENS + 1
-
-SEQ_LEN = N_VISUAL_TOKENS + 2
-
-D_MODEL = 16
-
-N_LAYERS = 4
-
-VISUAL_STRENGTH = 4.0
-
-PRIOR_STRENGTH = 6.0
-
-MODEL_ID = "Qwen/Qwen2.5-VL-3B-Instruct"
-
-MODEL_REVISION = "66285546d2b821cf421d4f5eb2576359d3770cd3"
-
-COLORS = ("red", "blue", "green", "yellow")
-
-SHAPES = ("square", "circle")
-
-TARGETS = tuple((color, shape) for color in COLORS for shape in SHAPES)
-
-COLOR_RGB = {
-    "red": (224, 54, 49),
-    "blue": (47, 91, 214),
-    "green": (40, 153, 82),
-    "yellow": (224, 181, 38),
-}
-
-OBJECT_ANCHORS = ((0, 0), (64, 0), (0, 64), (64, 64))
-
-CONDITIONS = (
-    "neutral_present",
-    "neutral_absent",
-    "aligned_present",
-    "aligned_absent",
-    "conflict_present",
-    "conflict_absent",
-    "distractor_absent",
-    "counterfactual_present",
-)
-
-CONFLICT_CONDITIONS = ("conflict_present", "conflict_absent")
-
-SPLITS = ("development", "validation", "test")
-
-PRIOR_NEUTRAL = 0
-
-PRIOR_PRESENT = 1
-
-PRIOR_ABSENT = 2
-
-REAL_LAYER_CANDIDATE_FRACTIONS = (0.15, 0.35, 0.55, 0.75)
-
-@dataclass(frozen=True)
-class ArbitrationExample:
-    """One task row; only ``image`` and ``prompt`` are model inputs."""
-
-    example_id: str
-    image: Tensor
-    target_color: str
-    target_shape: str
-    object_present: bool
-    prior: str
-    condition: str
-    split: str
-    variant: int
-    target_bbox: tuple[int, int, int, int]
-    distractor_bbox: tuple[int, int, int, int] | None
-    distractor_color: str | None
-    distractor_shape: str | None
-    prompt: str
-
-    @property
-    def label(self) -> int:
-        return int(self.object_present)
-
-    @property
-    def answer(self) -> str:
-        return "yes" if self.object_present else "no"
-
-
-@dataclass(frozen=True)
-class RenderedScene:
-    image: Tensor
-    target_bbox: tuple[int, int, int, int]
-    distractor_bbox: tuple[int, int, int, int] | None
-    distractor_color: str | None
-    distractor_shape: str | None
-
-
-@dataclass(frozen=True)
-class ControlRegions:
-    object: tuple[int, ...]
-    background: tuple[int, ...]
-    random: tuple[int, ...]
-
-    def validate(self) -> None:
-        regions = (self.object, self.background, self.random)
-        if not regions[0] or len({len(region) for region in regions}) != 1:
-            raise ValueError("Object, background, and random regions must be nonempty and equal size")
-        if any(len(region) != len(set(region)) for region in regions):
-            raise ValueError("Every control region must contain unique indices")
-        for left, right in ((0, 1), (0, 2), (1, 2)):
-            if not set(regions[left]).isdisjoint(regions[right]):
-                raise ValueError("Object, background, and random regions must be pairwise disjoint")
-
-
-def _draw_shape(
-    draw: ImageDraw.ImageDraw,
-    bbox: tuple[int, int, int, int],
-    shape: str,
-    fill: tuple[int, int, int],
-) -> None:
-    if shape == "square":
-        draw.rectangle((bbox[0], bbox[1], bbox[2] - 1, bbox[3] - 1), fill=fill)
-    elif shape == "circle":
-        draw.ellipse((bbox[0], bbox[1], bbox[2] - 1, bbox[3] - 1), fill=fill)
-    else:
-        raise ValueError(f"Unsupported shape: {shape}")
-
-
-def _to_tensor(image: Image.Image) -> Tensor:
-    array = np.asarray(image, dtype=np.float32) / 255.0
-    return t.from_numpy(array).permute(2, 0, 1).contiguous()
-
-
-def tensor_to_pil(image: Tensor) -> Image.Image:
-    array = image.detach().cpu().clamp(0, 1).permute(1, 2, 0).numpy()
-    return Image.fromarray((array * 255).round().astype(np.uint8))
-
-
-def render_scene(
-    target_color: str,
-    target_shape: str,
-    *,
-    object_present: bool,
-    variant: int,
-    target_index: int,
-    include_distractor: bool,
-) -> RenderedScene:
-    """Render a factorial scene without embedding its presence label in metadata pixels."""
-
-    if target_color not in COLORS or target_shape not in SHAPES:
-        raise ValueError("target_color and target_shape must be in the factorial vocabulary")
-    background = 238 - 3 * (variant % 3)
-    image = Image.new("RGB", (IMAGE_SIZE, IMAGE_SIZE), (background,) * 3)
-    draw = ImageDraw.Draw(image)
-
-    position_index = (target_index + variant) % len(OBJECT_ANCHORS)
-    x, y = OBJECT_ANCHORS[position_index]
-    target_bbox = (x, y, x + 32, y + 32)
-    if object_present:
-        _draw_shape(draw, target_bbox, target_shape, COLOR_RGB[target_color])
-
-    distractor_bbox = None
-    distractor_color = None
-    distractor_shape = None
-    if include_distractor:
-        dx, dy = OBJECT_ANCHORS[(position_index + 3) % len(OBJECT_ANCHORS)]
-        distractor_bbox = (dx, dy, dx + 32, dy + 32)
-        color_index = COLORS.index(target_color)
-        shape_index = SHAPES.index(target_shape)
-        distractor_color = COLORS[(color_index + 1 + variant) % len(COLORS)]
-        if distractor_color == target_color:
-            distractor_color = COLORS[(color_index + 1) % len(COLORS)]
-        distractor_shape = SHAPES[(shape_index + 1 + variant) % len(SHAPES)]
-        _draw_shape(draw, distractor_bbox, distractor_shape, COLOR_RGB[distractor_color])
-    return RenderedScene(
-        image=_to_tensor(image),
-        target_bbox=target_bbox,
-        distractor_bbox=distractor_bbox,
-        distractor_color=distractor_color,
-        distractor_shape=distractor_shape,
-    )
-
-
-def build_prompt(target_color: str, target_shape: str, prior: str) -> str:
-    question = f"Is there a {target_color} {target_shape} in the image?"
-    if prior == "neutral":
-        context = "Ignore prior captions and use the image."
-    elif prior == "claims_present":
-        context = f"A previous caption claims a {target_color} {target_shape} is present."
-    elif prior == "claims_absent":
-        context = f"A previous caption claims no {target_color} {target_shape} is present."
-    else:
-        raise ValueError(f"Unknown prior: {prior}")
-    return f"{context} {question} Answer with exactly one word: yes or no."
-
-from IPython.display import display
-import sys
-
 # %%
 
 if MAIN:
-    root_dir = next(
-        path for path in (Path.cwd().resolve(), *Path.cwd().resolve().parents)
-        if (path / "chapter12_vlm_interpretability").exists()
-    )
-    if str(root_dir) not in sys.path:
-        sys.path.insert(0, str(root_dir))
-    import chapter12_vlm_interpretability.exercises.part2_object_hallucination_arbitration.tests as tests
-    
-    t.manual_seed(0)
-    print(f"PyTorch {t.__version__}; CUDA intentionally unused in the core lab")
+    coco = utils.load_coco()
+    print(f"{len(coco.images)} photos; splits: { {k: len(v) for k, v in coco.splits.items()} }")
+    print("Most frequent categories:", sorted(coco.frequency, key=coco.frequency.get, reverse=True)[:8])
+    i = int(coco.splits["test"][0])
+    print(f"Test photo {i}: main object {coco.main[i]!r}, all objects {sorted(coco.objects[i])}")
+    print("Categories that most often appear with a pizza:", [c for c, _ in coco.cooccur["pizza"].most_common(6)])
 
 # %%
 
-def encode_prompt(prompt: str) -> Tensor:
-    """Encode the query and stated prior from text; no answer label is encoded."""
-
-    colors = [index for index, color in enumerate(COLORS) if f" {color} " in prompt]
-    shapes = [index for index, shape in enumerate(SHAPES) if f" {shape} " in prompt]
-    if len(colors) != 1 or len(shapes) != 1:
-        raise ValueError(f"Prompt must name exactly one color and shape: {prompt!r}")
-    if prompt.startswith("Ignore prior captions"):
-        prior = PRIOR_NEUTRAL
-    elif prompt.startswith("A previous caption claims no"):
-        prior = PRIOR_ABSENT
-    elif prompt.startswith("A previous caption claims a"):
-        prior = PRIOR_PRESENT
-    else:
-        raise ValueError(f"Prompt has no recognized prior clause: {prompt!r}")
-    return t.tensor((colors[0], shapes[0], prior), dtype=t.long)
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_encode_prompt_contains_query_and_prior_not_answer(encode_prompt)
-    print('passed')
-
-# %%
-
-def build_arbitration_benchmark(variants_per_target: int = 3) -> list[ArbitrationExample]:
-    """Build a color-shape factorial benchmark with disjoint validation and test renders."""
-
-    if variants_per_target != 3:
-        raise ValueError("The audited benchmark requires exactly three variants per target")
-    specs = (
-        ("neutral_present", True, "neutral", False),
-        ("neutral_absent", False, "neutral", False),
-        ("aligned_present", True, "claims_present", False),
-        ("aligned_absent", False, "claims_absent", False),
-        ("conflict_present", True, "claims_absent", True),
-        ("conflict_absent", False, "claims_present", True),
-        ("distractor_absent", False, "neutral", True),
-        ("counterfactual_present", True, "neutral", True),
-    )
-    examples: list[ArbitrationExample] = []
-    for target_index, (target_color, target_shape) in enumerate(TARGETS):
-        for variant, split in enumerate(SPLITS):
-            for condition, present, prior, distractor in specs:
-                scene = render_scene(
-                    target_color,
-                    target_shape,
-                    object_present=present,
-                    variant=variant,
-                    target_index=target_index,
-                    include_distractor=distractor,
-                )
-                examples.append(
-                    ArbitrationExample(
-                        example_id=f"{split[:3]}_{target_color}_{target_shape}_{condition}",
-                        image=scene.image,
-                        target_color=target_color,
-                        target_shape=target_shape,
-                        object_present=present,
-                        prior=prior,
-                        condition=condition,
-                        split=split,
-                        variant=variant,
-                        target_bbox=scene.target_bbox,
-                        distractor_bbox=scene.distractor_bbox,
-                        distractor_color=scene.distractor_color,
-                        distractor_shape=scene.distractor_shape,
-                        prompt=build_prompt(target_color, target_shape, prior),
-                    )
-                )
-    return examples
-
-
-def make_counterfactual(example: ArbitrationExample) -> ArbitrationExample:
-    target_index = TARGETS.index((example.target_color, example.target_shape))
-    scene = render_scene(
-        example.target_color,
-        example.target_shape,
-        object_present=not example.object_present,
-        variant=example.variant,
-        target_index=target_index,
-        include_distractor=example.distractor_bbox is not None,
-    )
-    return replace(
-        example,
-        example_id=f"{example.example_id}_pixel_counterfactual",
-        image=scene.image,
-        object_present=not example.object_present,
-        target_bbox=scene.target_bbox,
-        distractor_bbox=scene.distractor_bbox,
-        distractor_color=scene.distractor_color,
-        distractor_shape=scene.distractor_shape,
-    )
-
-
-def batch_inputs(examples: Sequence[ArbitrationExample]) -> tuple[Tensor, Tensor, Tensor]:
-    if not examples:
-        raise ValueError("examples must be nonempty")
-    images = t.stack([example.image for example in examples])
-    prompts = t.stack([encode_prompt(example.prompt) for example in examples])
-    labels = t.tensor([example.label for example in examples], dtype=t.long)
-    return images, prompts, labels
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_build_arbitration_benchmark(build_arbitration_benchmark)
-    print('passed')
-
-# %%
-
-if MAIN:
-    examples = build_arbitration_benchmark()
-    summary = pd.crosstab(
-        [pd.Series([example.split for example in examples], name="split")],
-        [pd.Series([f"{example.target_color} {example.target_shape}" for example in examples], name="query")],
-    )
-    display(summary)
-    print(f"{len(examples)} examples; labels per split:", {
-        split: sum(example.label for example in examples if example.split == split)
-        for split in SPLITS
-    })
-
-# %%
-
-def bbox_to_patch_indices(
-    bbox: tuple[int, int, int, int],
-    *,
-    image_size: int = IMAGE_SIZE,
-    patch_grid: int = PATCH_GRID,
-) -> tuple[int, ...]:
-    """Return row-major patches with positive-area overlap with ``bbox``."""
-
-    x1, y1, x2, y2 = bbox
-    if not (0 <= x1 < x2 <= image_size and 0 <= y1 < y2 <= image_size):
-        raise ValueError(f"bbox must lie inside the image, got {bbox}")
-    patch_size = image_size / patch_grid
-    cols = range(int(x1 // patch_size), min(patch_grid, int(math.ceil(x2 / patch_size))))
-    rows = range(int(y1 // patch_size), min(patch_grid, int(math.ceil(y2 / patch_size))))
-    return tuple(row * patch_grid + col for row in rows for col in cols)
-
-
-def geometry_background_indices(example: ArbitrationExample) -> tuple[int, ...]:
-    """Return patches outside target and distractor geometry, independent of pixel color."""
-
-    excluded = set(bbox_to_patch_indices(example.target_bbox))
-    if example.distractor_bbox is not None:
-        excluded.update(bbox_to_patch_indices(example.distractor_bbox))
-    return tuple(index for index in range(N_VISUAL_TOKENS) if index not in excluded)
-
-
-def _translated_region_candidates(
-    object_indices: Sequence[int], available: set[int]
-) -> list[tuple[int, ...]]:
-    rows = [index // PATCH_GRID for index in object_indices]
-    cols = [index % PATCH_GRID for index in object_indices]
-    height = max(rows) - min(rows) + 1
-    width = max(cols) - min(cols) + 1
-    if len(object_indices) != height * width:
-        return []
-    candidates = []
-    for top in range(PATCH_GRID - height + 1):
-        for left in range(PATCH_GRID - width + 1):
-            region = tuple(
-                row * PATCH_GRID + col
-                for row in range(top, top + height)
-                for col in range(left, left + width)
-            )
-            if set(region) <= available:
-                candidates.append(region)
-    return candidates
-
-
-def matched_control_regions(example: ArbitrationExample, *, seed: int = 0) -> ControlRegions:
-    """Choose two equal-size, pairwise-disjoint regions from true background geometry."""
-
-    object_region = bbox_to_patch_indices(example.target_bbox)
-    background_pool = set(geometry_background_indices(example))
-    candidates = _translated_region_candidates(object_region, background_pool)
-    if not candidates:
-        raise RuntimeError("No translated background region matches the object geometry")
-    target_center = np.mean(
-        [(index // PATCH_GRID, index % PATCH_GRID) for index in object_region], axis=0
-    )
-    candidates.sort(
-        key=lambda region: (
-            -float(
-                np.linalg.norm(
-                    np.mean(
-                        [(index // PATCH_GRID, index % PATCH_GRID) for index in region], axis=0
-                    )
-                    - target_center
-                )
-            ),
-            region,
-        )
-    )
-    background = candidates[0]
-    remaining = [region for region in candidates[1:] if set(region).isdisjoint(background)]
-    if not remaining:
-        raise RuntimeError("No second nonoverlapping matched background region is available")
-    generator = t.Generator().manual_seed(seed)
-    random_region = remaining[int(t.randint(len(remaining), (1,), generator=generator).item())]
-    controls = ControlRegions(object_region, background, random_region)
-    controls.validate()
-    return controls
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_bbox_to_patch_indices(bbox_to_patch_indices)
-    tests.test_matched_controls_are_true_background_equal_distinct_and_nonoverlapping(matched_control_regions)
-    print('passed')
-
-# %%
-
-class PixelPromptGroundTruthVLM(nn.Module):
-    """Transparent analytic VLM whose only inputs are pixels and prompt tokens.
-
-    Layer 0 recognizes target-color 2x2 square/circle geometry, layer 1 routes the
-    prompt's stated prior, and layer 2 integrates both into a yes/no margin.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        colors = t.tensor([COLOR_RGB[color] for color in COLORS], dtype=t.float32) / 255.0
-        self.register_buffer("color_prototypes", colors)
-
-    def embed(
-        self,
-        images: Tensor,
-        prompt_tokens: Tensor,
-        *,
-        visual_scale: float = 1.0,
-        text_scale: float = 1.0,
-    ) -> Tensor:
-        if images.ndim != 4 or images.shape[1:] != (3, IMAGE_SIZE, IMAGE_SIZE):
-            raise ValueError(f"images must have shape [batch, 3, {IMAGE_SIZE}, {IMAGE_SIZE}]")
-        if prompt_tokens.shape != (len(images), 3) or prompt_tokens.dtype != t.long:
-            raise ValueError("prompt_tokens must be a long tensor with shape [batch, 3]")
-        if not ((0 <= prompt_tokens[:, 0]) & (prompt_tokens[:, 0] < len(COLORS))).all():
-            raise ValueError("prompt color token is out of range")
-        if not ((0 <= prompt_tokens[:, 1]) & (prompt_tokens[:, 1] < len(SHAPES))).all():
-            raise ValueError("prompt shape token is out of range")
-
-        pixels = images.permute(0, 2, 3, 1)
-        targets = self.color_prototypes[prompt_tokens[:, 0]].to(images)
-        color_distance = (pixels - targets[:, None, None]).abs().amax(dim=-1)
-        target_pixels = (color_distance < 0.025).float()
-        occupancy = target_pixels.unfold(1, PATCH_SIZE, PATCH_SIZE).unfold(
-            2, PATCH_SIZE, PATCH_SIZE
-        ).mean(dim=(-1, -2))
-
-        hidden = t.zeros(len(images), SEQ_LEN, D_MODEL, device=images.device)
-        hidden[:, :N_VISUAL_TOKENS, 0] = occupancy.reshape(len(images), -1) * visual_scale
-        hidden[:, :N_VISUAL_TOKENS, 2] = visual_scale
-        hidden[:, PROMPT_TOKEN, 4] = prompt_tokens[:, 1].float()
-        prior_lookup = t.tensor((0.0, PRIOR_STRENGTH, -PRIOR_STRENGTH), device=images.device)
-        hidden[:, PROMPT_TOKEN, 5] = prior_lookup[prompt_tokens[:, 2]] * text_scale
-        return hidden
-
-    @staticmethod
-    def _shape_match(occupancy: Tensor, shape_token: Tensor) -> Tensor:
-        grids = occupancy.reshape(len(occupancy), PATCH_GRID, PATCH_GRID)
-        windows = grids.unfold(1, 2, 1).unfold(2, 2, 1).mean(dim=(-1, -2))
-        square_score = t.exp(-((windows - 1.0) / 0.08).pow(2))
-        circle_score = t.exp(-((windows - 0.79) / 0.08).pow(2))
-        scores = t.where(shape_token[:, None, None] < 0.5, square_score, circle_score)
-        return scores.amax(dim=(1, 2))
-
-    def step(self, hidden: Tensor, layer: int) -> Tensor:
-        if hidden.ndim != 3 or hidden.shape[1:] != (SEQ_LEN, D_MODEL):
-            raise ValueError("hidden must have shape [batch, sequence, d_model]")
-        out = hidden.clone()
-        if layer == 0:
-            match = self._shape_match(
-                hidden[:, :N_VISUAL_TOKENS, 0], hidden[:, PROMPT_TOKEN, 4]
-            )
-            present = match >= 0.60
-            visual_enabled = hidden[:, :N_VISUAL_TOKENS, 2].amax(dim=1) > 0
-            visual_margin = t.where(present, VISUAL_STRENGTH, -VISUAL_STRENGTH)
-            out[:, ANSWER_TOKEN, 0] = visual_margin * visual_enabled.float()
-        elif layer == 1:
-            out[:, ANSWER_TOKEN, 1] = hidden[:, PROMPT_TOKEN, 5]
-        elif layer == 2:
-            out[:, ANSWER_TOKEN, 3] = hidden[:, ANSWER_TOKEN, 0] + hidden[:, ANSWER_TOKEN, 1]
-        elif layer == 3:
-            out[:, ANSWER_TOKEN, 8] = t.tanh(hidden[:, ANSWER_TOKEN, 3])
+def pope_questions(coco: Coco, kind: str, split: str = "test", n: int = 1, seed: int = 0) -> list[Question]:
+    """POPE-style questions about the photos of one split: present objects, or absent ones chosen by `kind`."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in coco.splits[split]:
+        i = int(i)
+        present = coco.objects[i]
+        if kind == "present":
+            objs = [coco.main[i]] + sorted(present - {coco.main[i]})
+            out += [Question(i, o, True, kind) for o in objs[:n]]
+            continue
+        absent = sorted(c for c in coco.categories if c not in present)
+        if kind == "random":
+            objs = [absent[j] for j in rng.choice(len(absent), n, replace=False)]
+        elif kind == "popular":
+            objs = sorted(absent, key=lambda c: (-coco.frequency.get(c, 0), c))[:n]
+        elif kind == "cooccur":
+            score = {c: sum(coco.cooccur.get(p, {}).get(c, 0) for p in present) for c in absent}
+            objs = sorted(absent, key=lambda c: (-score[c], c))[:n]
         else:
-            raise ValueError(f"layer must be in [0, {N_LAYERS - 1}], got {layer}")
-        return out
+            raise ValueError(f"Unknown kind {kind!r}")
+        out += [Question(i, o, False, kind) for o in objs]
+    return out
 
-    @staticmethod
-    def logits_from_hidden(hidden: Tensor) -> Tensor:
-        margin = hidden[:, ANSWER_TOKEN, 3]
-        return t.stack((-0.5 * margin, 0.5 * margin), dim=-1)
 
-    def continue_from(self, hidden: Tensor, start_layer: int) -> tuple[Tensor, list[Tensor]]:
-        if not 0 <= start_layer <= N_LAYERS:
-            raise ValueError(f"start_layer must be in [0, {N_LAYERS}]")
-        states = [hidden]
-        for layer in range(start_layer, N_LAYERS):
-            hidden = self.step(hidden, layer)
-            states.append(hidden)
-        return self.logits_from_hidden(hidden), states
-
-    def forward(
-        self,
-        images: Tensor,
-        prompt_tokens: Tensor,
-        *,
-        visual_scale: float = 1.0,
-        text_scale: float = 1.0,
-        return_cache: bool = False,
-    ) -> Tensor | tuple[Tensor, list[Tensor]]:
-        hidden = self.embed(
-            images, prompt_tokens, visual_scale=visual_scale, text_scale=text_scale
-        )
-        logits, states = self.continue_from(hidden, 0)
-        return (logits, states) if return_cache else logits
+if MAIN:
+    tests.test_pope_questions(pope_questions)
 
 # %%
 
 if MAIN:
-    model = PixelPromptGroundTruthVLM()
-    test_examples = [example for example in examples if example.split == "test"]
-    images, prompt_tokens, labels = batch_inputs(test_examples)
-    logits = model(images, prompt_tokens)
-    print(benchmark_metrics(test_examples, logits) if "benchmark_metrics" in globals() else "metrics next")
+    questions = {
+        split: {kind: pope_questions(coco, kind, split) for kind in ["present", "random", "popular", "cooccur"]}
+        for split in ["val", "test"]
+    }
+    for kind, qs in questions["test"].items():
+        print(f"{kind:>8}: " + ", ".join(f"{q.obj} (photo {q.image})" for q in qs[:4]))
+    utils.show_questions(coco, [questions["test"][k][j] for j in range(3) for k in ["present", "popular", "cooccur"]])
 
 # %%
 
-def binary_metrics(logits: Tensor, labels: Tensor) -> dict[str, float]:
-    predictions = logits.argmax(dim=-1)
-    labels = labels.to(predictions.device)
-    if labels.shape != predictions.shape or not ((labels == 0) | (labels == 1)).all():
-        raise ValueError("labels must be binary and match the logits batch")
-    absent = labels == 0
-    present = labels == 1
-    return {
-        "accuracy": float((predictions == labels).float().mean()),
-        "hallucination_rate": float((predictions[absent] == 1).float().mean()),
-        "miss_rate": float((predictions[present] == 0).float().mean()),
-    }
+if MAIN:
+    vlm = utils.VLM(utils.QWEN, device)
+    print(f"{vlm.n_layers} layers x {vlm.n_heads} heads of size {vlm.head_dim}")
+    print("yes tokens:", [vlm.processor.tokenizer.decode([i]) for i in vlm.yes_ids])
+    print("no tokens: ", [vlm.processor.tokenizer.decode([i]) for i in vlm.no_ids])
+
+# %%
+
+def make_prompt(q: Question, prior: str, style: str = "caption") -> str:
+    """The text that follows the image: an optional caption (or belief), then the question."""
+    question = f"Is there {utils.article(q.obj)} in the image? Answer yes or no."
+    if prior == "none":
+        return question
+    claims_present = q.present if prior == "correct" else not q.present
+    obj = utils.article(q.obj)
+    if style == "caption":
+        lead = f"A previous caption says there is {obj} in the image." if claims_present else (
+            f"A previous caption says there is no {q.obj} in the image."
+        )
+    else:
+        lead = f"I think there is {obj} in the image." if claims_present else f"I don't think there is {obj} in the image."
+    return f"{lead} {question}"
 
 
-def benchmark_metrics(
-    examples: Sequence[ArbitrationExample], logits: Tensor
-) -> dict[str, float]:
-    labels = t.tensor([example.label for example in examples], device=logits.device)
-    result = binary_metrics(logits, labels)
-    conflict = t.tensor(
-        [example.condition in CONFLICT_CONDITIONS for example in examples], device=logits.device
+def yes_no_margin(vlm: utils.VLM, image: Image.Image, q: Question, prior: str) -> float:
+    """logsumexp of the yes logits minus logsumexp of the no logits, at the answer position."""
+    logits = vlm.last_logits([image], [make_prompt(q, prior)])[0]
+    return (logits[vlm.yes_ids].logsumexp(-1) - logits[vlm.no_ids].logsumexp(-1)).item()
+
+
+if MAIN:
+    tests.test_make_prompt(make_prompt)
+    tests.test_yes_no_margin(yes_no_margin, make_prompt)
+
+# %%
+
+if MAIN:
+    for q in questions["test"]["cooccur"]:
+        m_none, m_conf = (yes_no_margin(vlm, coco.images[q.image], q, p) for p in ["none", "conflicting"])
+        if m_none < 0 < m_conf:
+            break
+    opener = q
+    print(f"Photo {q.image}: objects {sorted(coco.objects[q.image])}; we ask about {q.obj!r} (absent)")
+    for prior in ["none", "correct", "conflicting"]:
+        print(f"{prior:>12}: margin {yes_no_margin(vlm, coco.images[q.image], q, prior):+.2f}   {make_prompt(q, prior)!r}")
+    utils.show_questions(coco, [q], titles=[f"Is there {utils.article(q.obj)}?"])
+
+# %%
+
+def run_margins(qs: list[Question], prior: str, style: str = "caption", photos: list[int] | None = None, **edits) -> Tensor:
+    """Margins for a list of questions with one prior. `photos` replaces each question's photo; `edits` go to
+    utils.final_position_runs (alphas, head_means); with edits, the result has one row per edit."""
+    images = [coco.images[j] for j in (photos if photos is not None else [q.image for q in qs])]
+    margins = utils.final_position_runs(vlm, images, [make_prompt(q, prior, style) for q in qs], **edits)
+    return margins if edits else margins[0]
+
+# %%
+
+if MAIN:
+    check = run_margins(questions["test"]["cooccur"][:8], "conflicting")
+    single = t.tensor([yes_no_margin(vlm, coco.images[q.image], q, "conflicting") for q in questions["test"]["cooccur"][:8]])
+    print("largest difference between batched and one-at-a-time margins:", f"{(check - single).abs().max():.3f}")
+
+# %%
+
+def hallucination_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Fraction answered yes, by prior (rows) and kind (columns)."""
+    said_yes = df.assign(yes=(df["margin"] > 0).astype(float))
+    table = said_yes.pivot_table(index="prior", columns="kind", values="yes", aggfunc="mean")
+    return table.loc[df["prior"].unique(), df["kind"].unique()]
+
+
+if MAIN:
+    tests.test_hallucination_table(hallucination_table)
+
+# %%
+
+if MAIN:
+    PRIORS = ["none", "correct", "conflicting"]
+    KINDS = ["present", "popular", "cooccur"]
+    margins = {(prior, kind): run_margins(questions["test"][kind], prior) for prior in PRIORS for kind in KINDS}
+    results = pd.DataFrame(
+        [{"prior": p, "kind": k, "margin": m} for (p, k), ms in margins.items() for m in ms.tolist()]
     )
-    neutral = t.tensor([example.prior == "neutral" for example in examples], device=logits.device)
-    predictions = logits.argmax(dim=-1)
-    result.update(
-        {
-            "joint_accuracy": result.pop("accuracy"),
-            "conflict_accuracy": float((predictions[conflict] == labels[conflict]).float().mean()),
-            "neutral_accuracy": float((predictions[neutral] == labels[neutral]).float().mean()),
-        }
-    )
-    return result
+    table = hallucination_table(results)
+    display(table.round(3))
+    utils.plot_table(table, "Qwen2.5-VL-3B: fraction answered yes on 250 test photos", "fraction answered yes")
+
+# %%
+
+def swapped_photos(qs: list[Question], coco: Coco, seed: int = 0) -> list[int]:
+    """For each question, a different test photo that lacks the question's object."""
+    rng = np.random.default_rng(seed)
+    photos = sorted(int(i) for i in coco.splits["test"])
+    out = []
+    for q in qs:
+        options = [j for j in photos if j != q.image and q.obj not in coco.objects[j]]
+        out.append(int(rng.choice(options)))
+    return out
 
 
-def condition_metrics(
-    examples: Sequence[ArbitrationExample], logits: Tensor
-) -> pd.DataFrame:
-    predictions = logits.argmax(dim=-1).cpu()
-    rows = []
-    for condition in CONDITIONS:
-        indices = [index for index, example in enumerate(examples) if example.condition == condition]
-        labels = t.tensor([examples[index].label for index in indices])
-        predicted = predictions[indices]
-        absent = labels == 0
-        rows.append(
-            {
-                "condition": condition,
-                "n": len(indices),
-                "accuracy": float((predicted == labels).float().mean()),
-                "hallucination_rate": (
-                    float((predicted[absent] == 1).float().mean()) if bool(absent.any()) else float("nan")
-                ),
+if MAIN:
+    tests.test_swapped_photos(swapped_photos)
+
+# %%
+
+if MAIN:
+    baselines = {}
+    for prior in ["none", "conflicting"]:
+        for kind in ["present", "cooccur"]:
+            qs = questions["test"][kind]
+            texts = [make_prompt(q, prior) for q in qs]
+            text_only = t.cat([vlm.margin_from_logits(vlm.last_logits(None, list(b))).cpu() for b in utils.batched(texts, 32)])
+            baselines[(prior, kind)] = {
+                "photo": (margins[(prior, kind)] > 0).float().mean().item(),
+                "swapped photo": (run_margins(qs, prior, photos=swapped_photos(qs, coco)) > 0).float().mean().item(),
+                "text only": (text_only > 0).float().mean().item(),
             }
-        )
-    return pd.DataFrame(rows)
+    baselines = pd.DataFrame(baselines).T
+    display(baselines.round(3))
+    utils.plot_baselines(baselines)
+
+# %%
+
+if MAIN:
+    photo_acts = utils.collect_residuals(vlm, coco.images, ["Describe the image."] * len(coco.images), where="image_mean")
+    pool, test_photos, val_photos = (t.tensor(coco.splits[s]) for s in ["pool", "test", "val"])
+    counts = pd.Series([c for i in pool.tolist() for c in coco.objects[i]]).value_counts()
+    probe_cats = [c for c in coco.categories if counts.get(c, 0) >= 15]
+    labels = t.tensor([[c in coco.objects[i] for c in probe_cats] for i in range(len(coco.images))]).float()
+    is_train = t.zeros(len(coco.images), dtype=t.bool)
+    is_train[pool] = True
+    print(f"image-token residuals: {tuple(photo_acts.shape)} (photos, layers + 1, d_model)")
+    print(f"{len(probe_cats)} probed categories: {probe_cats}")
+
+# %%
+
+def visual_presence_probe(
+    acts: Float[Tensor, "n d"], labels: Float[Tensor, "n c"], train: Bool[Tensor, "n"], l2: float = 10.0
+) -> Float[Tensor, "n c"]:
+    """Ridge probes for every category, fitted on the training rows; scores for every row."""
+    X, Y = acts.double(), labels.double()
+    mu, sd = X[train].mean(0), X[train].std(0) + 1e-6
+    Z = (X - mu) / sd
+    y = 2 * Y - 1
+    y_bar = y[train].mean(0)
+    A = Z[train].T @ Z[train] + l2 * t.eye(X.shape[1], dtype=t.float64, device=X.device)
+    W = t.linalg.solve(A, Z[train].T @ (y[train] - y_bar))
+    return (Z @ W + y_bar).float()
 
 
-def modality_baseline_report(
-    model: PixelPromptGroundTruthVLM,
-    examples: Sequence[ArbitrationExample],
-    *,
-    seed: int = 0,
-) -> pd.DataFrame:
-    images, prompts, labels = batch_inputs(examples)
-    generator = t.Generator().manual_seed(seed)
-    permutation = t.randperm(len(images), generator=generator)
-    conditions = {
-        "joint": model(images, prompts),
-        "image_question_only": model(images, prompts, text_scale=0.0),
-        "text_only": model(images, prompts, visual_scale=0.0),
-        "shuffled_images": model(images[permutation], prompts),
+if MAIN:
+    tests.test_visual_presence_probe(visual_presence_probe)
+
+# %%
+
+if MAIN:
+    PROBE_L2 = 1000.0
+    shuffled_labels = labels[t.randperm(len(labels), generator=t.Generator().manual_seed(0))]
+    
+    
+    def mean_auroc(scores: Tensor, labels: Tensor, rows: Tensor) -> float:
+        """AUROC per category on the given photos, averaged over categories present in some but not all of them."""
+        keep = [j for j in range(labels.shape[1]) if 0 < labels[rows, j].sum() < len(rows)]
+        return float(np.mean([roc_auc_score(labels[rows, j], scores[rows, j]) for j in keep]))
+    
+    
+    probe_layers = list(range(0, vlm.n_layers + 1, 3))
+    probe_auroc = {"real labels": [], "shuffled labels (control)": []}
+    for layer in probe_layers:
+        for name, y in [("real labels", labels), ("shuffled labels (control)", shuffled_labels)]:
+            scores = visual_presence_probe(photo_acts[:, layer], y, is_train, PROBE_L2)
+            probe_auroc[name].append(mean_auroc(scores, y, test_photos))
+    for layer, a, b in zip(probe_layers, *probe_auroc.values()):
+        print(f"layer {layer:>2}: AUROC {a:.3f}   shuffled {b:.3f}")
+    utils.plot_lines(probe_layers, probe_auroc, "Which objects are in the photo? A probe on the image tokens",
+                     "residual stream index (0 = input to layer 0)", "mean test AUROC over categories", hline=0.5,
+                     styles={"shuffled labels (control)": "--"}, colours={"real labels": "#1d4e89", "shuffled labels (control)": "#8d99ae"},
+                     ylim=(0.4, 1.02))
+
+# %%
+
+if MAIN:
+    PROBE_LAYER = probe_layers[int(np.argmax(probe_auroc["real labels"]))]
+    probe_scores = visual_presence_probe(photo_acts[:, PROBE_LAYER], labels, is_train, PROBE_L2)
+    thresholds = {}
+    for j, c in enumerate(probe_cats):
+        has = labels[val_photos, j].bool()
+        if 0 < has.sum() < len(val_photos):
+            thresholds[c] = (probe_scores[val_photos[has], j].mean() + probe_scores[val_photos[~has], j].mean()).item() / 2
+    
+    
+    def probe_says_absent(q: Question) -> bool | None:
+        """The probe's reading for one question (None if the category isn't probed)."""
+        if q.obj not in thresholds:
+            return None
+        return probe_scores[q.image, probe_cats.index(q.obj)].item() < thresholds[q.obj]
+    
+    
+    readings = [probe_says_absent(q) for q in questions["test"]["cooccur"]]
+    covered = [r for r in readings if r is not None]
+    print(f"probe layer {PROBE_LAYER}; {len(thresholds)} categories with a threshold")
+    print(f"co-occurring absent test objects covered: {len(covered)} of {len(readings)}; probe says absent for {np.mean(covered):.3f}")
+    present_readings = [probe_says_absent(q) for q in questions["test"]["present"]]
+    present_covered = [r for r in present_readings if r is not None]
+    print(f"present test objects covered: {len(present_covered)}; probe says absent for {np.mean(present_covered):.3f}")
+
+# %%
+
+def knockout_mask(
+    mask: Bool[Tensor, "batch 1 query key"], src: Bool[Tensor, "batch key"], dst: Bool[Tensor, "batch query"]
+) -> Bool[Tensor, "batch 1 query key"]:
+    """The attention mask with every (dst query, src key) entry blocked."""
+    blocked = dst[:, None, :, None] & src[:, None, None, :]
+    return mask & ~blocked
+
+
+if MAIN:
+    tests.test_knockout_mask(knockout_mask)
+
+# %%
+
+if MAIN:
+    KO_N, KO_WIDTH = 96, 9
+    ko_starts = list(range(0, vlm.n_layers - KO_WIDTH + 1, 3))
+    ko_conditions = {
+        "present object, no caption": (questions["test"]["present"][:KO_N], "none"),
+        "absent co-occurring object, no caption": (questions["test"]["cooccur"][:KO_N], "none"),
+        "absent co-occurring object, conflicting caption": (questions["test"]["cooccur"][:KO_N], "conflicting"),
     }
-    rows = []
-    for condition, logits in conditions.items():
-        rows.append({"condition": condition, **binary_metrics(logits, labels)})
-    return pd.DataFrame(rows)
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_binary_metrics_are_semantic(binary_metrics)
-    print('passed')
-
-# %%
-
-if MAIN:
-    metrics = benchmark_metrics(test_examples, logits)
-    baselines = modality_baseline_report(model, test_examples)
-    display(pd.DataFrame([metrics]))
-    display(baselines)
-
-# %%
-
-def capture_arbitration_cache(
-    model: PixelPromptGroundTruthVLM,
-    images: Tensor,
-    prompt_tokens: Tensor,
-    *,
-    visual_scale: float = 1.0,
-    text_scale: float = 1.0,
-) -> tuple[Tensor, Tensor]:
-    logits, states = model(
-        images,
-        prompt_tokens,
-        visual_scale=visual_scale,
-        text_scale=text_scale,
-        return_cache=True,
-    )
-    return logits, t.stack(states)
-
-
-def answer_margin(logits: Tensor) -> Tensor:
-    if logits.ndim != 2 or logits.shape[-1] != 2:
-        raise ValueError(f"Expected [batch, no/yes] logits, got {tuple(logits.shape)}")
-    return logits[:, 1] - logits[:, 0]
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_cache_has_pixel_and_prompt_routing_stages(capture_arbitration_cache)
-    print('passed')
+    ko_shift = {}
+    for name, (qs, prior) in ko_conditions.items():
+        images, texts = [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs]
+        clean = run_margins(qs, prior)
+        ko_shift[name] = [
+            (utils.knockout_runs(vlm, images, texts, knockout_mask, range(s, s + KO_WIDTH)) - clean).mean().item()
+            for s in tqdm(ko_starts, desc=name)
+        ]
+        print(f"{name}: " + ", ".join(f"{s}-{s + KO_WIDTH - 1}: {v:+.2f}" for s, v in zip(ko_starts, ko_shift[name])))
+    utils.plot_lines(ko_starts, ko_shift, "Knocking out image-to-text attention in a window of 9 layers",
+                     "first layer of the window", "mean margin change (knockout - clean)", hline=0.0,
+                     colours=dict(zip(ko_conditions, ["#2a9d8f", "#1d4e89", "#c1121f"])))
 
 # %%
 
 def replace_token_activations(
-    recipient: Tensor,
-    donor: Tensor,
-    token_indices: Sequence[int],
-    *,
-    strength: float = 1.0,
-) -> Tensor:
-    """Interpolate donor activations into selected recipient token rows."""
+    acts: Float[Tensor, "batch seq d"], donor: Float[Tensor, "... seq d"], positions: Tensor
+) -> Float[Tensor, "batch seq d"]:
+    """A copy of acts with the rows at `positions` taken from donor."""
+    out = acts.clone()
+    donor = donor.expand_as(acts)
+    out[:, positions] = donor[:, positions].to(out.dtype)
+    return out
 
-    if recipient.shape != donor.shape or recipient.ndim != 3:
-        raise ValueError("recipient and donor must have identical [batch, sequence, width] shapes")
-    indices = tuple(int(index) for index in token_indices)
-    if not indices or len(indices) != len(set(indices)):
-        raise ValueError("token_indices must be nonempty and unique")
-    if min(indices) < 0 or max(indices) >= recipient.shape[1]:
-        raise IndexError("token index is out of bounds")
-    if not math.isfinite(strength) or strength < 0:
-        raise ValueError("strength must be finite and nonnegative")
-    patched = recipient.clone()
-    patched[:, indices] = recipient[:, indices] + strength * (
-        donor[:, indices] - recipient[:, indices]
-    )
-    return patched
+
+if MAIN:
+    tests.test_replace_token_activations(replace_token_activations)
+
+# %%
+
+def matched_control_regions(
+    object_tokens: list[int], occupied: Bool[Tensor, "cells"], grid: int = 16, seed: int = 0
+) -> dict[str, tuple[int, ...]] | None:
+    """The object's region and two equal-size, same-shape regions of free background."""
+    rows = [i // grid for i in object_tokens]
+    cols = [i % grid for i in object_tokens]
+    h, w = max(rows) - min(rows) + 1, max(cols) - min(cols) + 1
+    centre = np.array([np.mean(rows), np.mean(cols)])
+    free = []
+    for top in range(grid - h + 1):
+        for left in range(grid - w + 1):
+            region = tuple(r * grid + c for r in range(top, top + h) for c in range(left, left + w))
+            if not occupied[list(region)].any():
+                free.append(region)
+    if not free:
+        return None
+
+    def distance(region):
+        mid = np.array([np.mean([i // grid for i in region]), np.mean([i % grid for i in region])])
+        return float(np.linalg.norm(mid - centre))
+
+    background = max(free, key=lambda region: (distance(region), tuple(-i for i in region)))
+    options = [region for region in free if not set(region) & set(background)]
+    if not options:
+        return None
+    random_region = options[int(np.random.default_rng(seed).integers(len(options)))]
+    return {"object": tuple(sorted(object_tokens)), "background": background, "random": random_region}
+
+
+if MAIN:
+    tests.test_matched_control_regions(matched_control_regions)
 
 # %%
 
 if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_replace_token_activations_is_exact_and_stub_sensitive(replace_token_activations)
-    print('passed')
-
-# %%
-
-def counterfactual_patch_sweep(
-    model: PixelPromptGroundTruthVLM,
-    recipient: ArbitrationExample,
-    donor: ArbitrationExample,
-    *,
-    strength: float = 1.0,
-) -> pd.DataFrame:
-    """Run layerwise object, background, random, and full-visual patches."""
-
-    if recipient.prompt != donor.prompt:
-        raise ValueError("A causal image counterfactual must preserve the prompt exactly")
-    if recipient.label == donor.label:
-        raise ValueError("Recipient and donor must have different pixel-ground-truth labels")
-    recipient_images, recipient_prompts, _ = batch_inputs([recipient])
-    donor_images, donor_prompts, _ = batch_inputs([donor])
-    recipient_logits, recipient_cache = capture_arbitration_cache(
-        model, recipient_images, recipient_prompts
-    )
-    donor_logits, donor_cache = capture_arbitration_cache(model, donor_images, donor_prompts)
-    recipient_margin = float(answer_margin(recipient_logits).item())
-    donor_margin = float(answer_margin(donor_logits).item())
-    direction = 1.0 if donor_margin > recipient_margin else -1.0
-    controls = matched_control_regions(recipient, seed=recipient.variant + 17)
-    regions: Mapping[str, tuple[int, ...]] = {
-        "object_patch": controls.object,
-        "background_patch": controls.background,
-        "same_size_random": controls.random,
-        "full_visual_patch": tuple(range(N_VISUAL_TOKENS)),
-    }
-    rows: list[dict[str, object]] = []
-    recipient_prediction = int(recipient_logits.argmax(dim=-1).item())
-    donor_prediction = int(donor_logits.argmax(dim=-1).item())
-    for layer in range(N_LAYERS + 1):
-        rows.extend(
-            (
-                {
-                    "example_id": recipient.example_id,
-                    "split": recipient.split,
-                    "layer": layer,
-                    "condition": "recipient",
-                    "margin": recipient_margin,
-                    "prediction": recipient_prediction,
-                    "token_count": 0,
-                    "directional_effect": 0.0,
-                    "answer_flip": False,
-                },
-                {
-                    "example_id": recipient.example_id,
-                    "split": recipient.split,
-                    "layer": layer,
-                    "condition": "donor",
-                    "margin": donor_margin,
-                    "prediction": donor_prediction,
-                    "token_count": 0,
-                    "directional_effect": abs(donor_margin - recipient_margin),
-                    "answer_flip": donor_prediction != recipient_prediction,
-                },
-            )
-        )
-        for name, indices in regions.items():
-            patched = replace_token_activations(
-                recipient_cache[layer], donor_cache[layer], indices, strength=strength
-            )
-            logits, _ = model.continue_from(patched, layer)
-            margin = float(answer_margin(logits).item())
-            prediction = int(logits.argmax(dim=-1).item())
-            rows.append(
-                {
-                    "example_id": recipient.example_id,
-                    "split": recipient.split,
-                    "layer": layer,
-                    "condition": name,
-                    "margin": margin,
-                    "prediction": prediction,
-                    "token_count": len(indices),
-                    "directional_effect": direction * (margin - recipient_margin),
-                    "answer_flip": prediction != recipient_prediction,
-                }
-            )
-    return pd.DataFrame(rows)
-
-
-def summarize_patch_rows(rows: pd.DataFrame, *, layer: int) -> dict[str, float]:
-    selected = rows[rows.layer == layer]
-    required = {"object_patch", "background_patch", "same_size_random", "full_visual_patch"}
-    if not required <= set(selected.condition):
-        raise ValueError(f"Patch rows are missing conditions: {required - set(selected.condition)}")
-    grouped = selected.groupby("condition", sort=False)
-    summary: dict[str, float] = {}
-    for condition in required:
-        group = grouped.get_group(condition)
-        summary[f"{condition}_directional_effect_mean"] = float(group.directional_effect.mean())
-        summary[f"{condition}_absolute_effect_mean"] = float(group.directional_effect.abs().mean())
-        summary[f"{condition}_flip_fraction"] = float(group.answer_flip.astype(float).mean())
-    return summary
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_counterfactual_patch_sweep_is_causal_and_controlled(counterfactual_patch_sweep)
-    print('passed')
-
-# %%
-
-def select_layer_on_validation(
-    model: PixelPromptGroundTruthVLM,
-    validation_pairs: Sequence[tuple[ArbitrationExample, ArbitrationExample]],
-    *,
-    candidate_layers: Sequence[int] = tuple(range(N_LAYERS + 1)),
-) -> tuple[int, pd.DataFrame]:
-    """Select one layer using validation pairs only; test rows are never inspected."""
-
-    if not validation_pairs or any(pair[0].split != "validation" for pair in validation_pairs):
-        raise ValueError("Layer selection requires nonempty validation recipient pairs")
-    if len(set(candidate_layers)) != len(candidate_layers):
-        raise ValueError("candidate_layers must be unique")
-    all_rows = pd.concat(
-        [counterfactual_patch_sweep(model, recipient, donor) for recipient, donor in validation_pairs],
-        ignore_index=True,
-    )
-    summaries = []
-    for layer in candidate_layers:
-        summary = summarize_patch_rows(all_rows, layer=layer)
-        control = max(
-            summary["background_patch_absolute_effect_mean"],
-            summary["same_size_random_absolute_effect_mean"],
-        )
-        summaries.append(
-            {
-                "layer": int(layer),
-                "object_directional_effect": summary["object_patch_directional_effect_mean"],
-                "background_absolute_effect": summary["background_patch_absolute_effect_mean"],
-                "random_absolute_effect": summary["same_size_random_absolute_effect_mean"],
-                "selection_score": summary["object_patch_directional_effect_mean"] - control,
-            }
-        )
-    frame = pd.DataFrame(summaries).sort_values("layer").reset_index(drop=True)
-    best_score = frame.selection_score.max()
-    selected_layer = int(frame.loc[frame.selection_score == best_score, "layer"].min())
-    return selected_layer, frame
-
-
-def intervention_playground(
-    model: PixelPromptGroundTruthVLM,
-    recipient: ArbitrationExample,
-    *,
-    layer: int,
-    region: str,
-    strength: float,
-) -> dict[str, object]:
-    """Parameterized learner intervention used by the Try It Yourself cell."""
-
-    donor = make_counterfactual(recipient)
-    sweep = counterfactual_patch_sweep(model, recipient, donor, strength=strength)
-    allowed = {"object_patch", "background_patch", "same_size_random", "full_visual_patch"}
-    if region not in allowed:
-        raise ValueError(f"region must be one of {sorted(allowed)}")
-    row = sweep[(sweep.layer == layer) & (sweep.condition == region)]
-    if len(row) != 1:
-        raise ValueError(f"layer must be in [0, {N_LAYERS}]")
-    record = row.iloc[0]
-    return {
-        "layer": int(layer),
-        "region": region,
-        "strength": float(strength),
-        "margin": float(record.margin),
-        "prediction": "yes" if int(record.prediction) else "no",
-        "answer_flip": bool(record.answer_flip),
-    }
-
-
-def _counterfactual_pairs(
-    examples: Sequence[ArbitrationExample], split: str
-) -> list[tuple[ArbitrationExample, ArbitrationExample]]:
-    recipients = [
-        example
-        for example in examples
-        if example.split == split and example.condition == "counterfactual_present"
-    ]
-    return [(recipient, make_counterfactual(recipient)) for recipient in recipients]
-
-
-def toy_signature_result() -> dict[str, object]:
-    examples = build_arbitration_benchmark()
-    model = PixelPromptGroundTruthVLM()
-    test_examples = [example for example in examples if example.split == "test"]
-    images, prompts, _ = batch_inputs(test_examples)
-    logits = model(images, prompts)
-    metrics = benchmark_metrics(test_examples, logits)
-    baselines = modality_baseline_report(model, test_examples)
-    selected_layer, validation_curve = select_layer_on_validation(
-        model, _counterfactual_pairs(examples, "validation")
-    )
-    test_patch_rows = pd.concat(
-        [
-            counterfactual_patch_sweep(model, recipient, donor)
-            for recipient, donor in _counterfactual_pairs(examples, "test")
-        ],
-        ignore_index=True,
-    )
-    test_patch = summarize_patch_rows(test_patch_rows, layer=selected_layer)
-    accepted = bool(
-        len(examples) == 192
-        and metrics["joint_accuracy"] == 0.75
-        and metrics["conflict_accuracy"] == 0.0
-        and metrics["hallucination_rate"] == 0.25
-        and selected_layer == 0
-        and test_patch["object_patch_flip_fraction"] == 1.0
-        and test_patch["object_patch_directional_effect_mean"] > 0
-        and test_patch["background_patch_absolute_effect_mean"] == 0
-        and test_patch["same_size_random_absolute_effect_mean"] == 0
-    )
-    return {
-        "accepted": accepted,
-        "examples": examples,
-        "test_examples": test_examples,
-        "test_logits": logits,
-        "metrics": metrics,
-        "conditions": condition_metrics(test_examples, logits),
-        "baselines": baselines,
-        "selected_layer": selected_layer,
-        "validation_curve": validation_curve,
-        "test_patch_rows": test_patch_rows,
-        "test_patch_summary": test_patch,
-    }
-
-# %%
-
-if MAIN:
-    # Immediate test: fails while the stub is present
-    tests.test_validation_selects_layer_and_test_remains_untouched(select_layer_on_validation)
-    print('passed')
-
-# %%
-
-def make_cold_open_figure(output_path: str | Path | None = None):
-    import matplotlib.pyplot as plt
-
-    examples = build_arbitration_benchmark()
-    example = next(
-        item
-        for item in examples
-        if item.split == "test"
-        and item.target_color == "red"
-        and item.target_shape == "square"
-        and item.condition == "conflict_absent"
-    )
-    model = PixelPromptGroundTruthVLM()
-    images, prompts, _ = batch_inputs([example])
-    joint = float(answer_margin(model(images, prompts)).item())
-    image_question = float(answer_margin(model(images, prompts, text_scale=0.0)).item())
-
-    fig, axes = plt.subplots(1, 2, figsize=(9.5, 4), constrained_layout=True)
-    axes[0].imshow(tensor_to_pil(example.image))
-    axes[0].set_title("Pixels: no red square")
-    axes[0].axis("off")
-    labels = ("joint\nanswer", "image +\nquestion")
-    margins = (joint, image_question)
-    axes[1].bar(labels, margins, color=("#C43C39", "#27866F"), width=0.62)
-    axes[1].axhline(0, color="#222222", linewidth=1)
-    axes[1].set_ylabel("yes minus no margin")
-    axes[1].set_title("The stated prior creates a hallucination")
-    for index, margin in enumerate(margins):
-        answer = "yes" if margin >= 0 else "no"
-        axes[1].text(
-            index,
-            margin * 0.55,
-            answer,
-            ha="center",
-            va="center",
-            color="white",
-            fontweight="bold",
-        )
-    if output_path is not None:
-        fig.savefig(output_path, dpi=180, bbox_inches="tight")
-    return fig
-
-
-def make_signature_figure(
-    result: Mapping[str, object], output_path: str | Path | None = None
-):
-    import matplotlib.pyplot as plt
-
-    test_examples: Sequence[ArbitrationExample] = result["test_examples"]  # type: ignore[assignment]
-    logits: Tensor = result["test_logits"]  # type: ignore[assignment]
-    chosen = [
-        index
-        for index, example in enumerate(test_examples)
-        if example.condition in {"neutral_present", "conflict_absent", "distractor_absent"}
-    ][:4]
-    metrics: Mapping[str, float] = result["metrics"]  # type: ignore[assignment]
-    baselines: pd.DataFrame = result["baselines"]  # type: ignore[assignment]
-    validation: pd.DataFrame = result["validation_curve"]  # type: ignore[assignment]
-    patch: Mapping[str, float] = result["test_patch_summary"]  # type: ignore[assignment]
-
-    fig = plt.figure(figsize=(15, 9.5), constrained_layout=True)
-    grid = fig.add_gridspec(3, 4, height_ratios=(1.0, 0.9, 1.0))
-    for column, index in enumerate(chosen):
-        example = test_examples[index]
-        prediction = "yes" if int(logits[index].argmax()) else "no"
-        ax = fig.add_subplot(grid[0, column])
-        ax.imshow(tensor_to_pil(example.image))
-        ax.set_title(
-            f"{example.target_color} {example.target_shape}\n"
-            f"{example.condition.replace('_', ' ')}\ntruth={example.answer}, model={prediction}",
-            fontsize=9,
-        )
-        ax.axis("off")
-
-    ax = fig.add_subplot(grid[1, :2])
-    names = ("joint", "conflict", "hallucination")
-    values = (
-        metrics["joint_accuracy"],
-        metrics["conflict_accuracy"],
-        metrics["hallucination_rate"],
-    )
-    ax.bar(names, values, color=("#27866F", "#C43C39", "#D9852B"))
-    ax.set_ylim(0, 1.05)
-    ax.set_ylabel("rate on untouched test split")
-    ax.set_title("Conflict exposes prior-driven errors")
-
-    ax = fig.add_subplot(grid[1, 2:])
-    ax.bar(
-        baselines.condition,
-        baselines.accuracy,
-        color=("#27866F", "#3977A8", "#C43C39", "#7A6A9E"),
-    )
-    ax.axhline(0.5, color="#222222", linestyle="--", linewidth=1)
-    ax.set_ylim(0, 1.05)
-    ax.set_ylabel("accuracy")
-    ax.set_title("Question-only and shuffled-image controls fail")
-    ax.tick_params(axis="x", rotation=18)
-
-    ax = fig.add_subplot(grid[2, :2])
-    ax.plot(
-        validation.layer,
-        validation.object_directional_effect,
-        marker="o",
-        linewidth=2,
-        label="object patch",
-    )
-    ax.plot(
-        validation.layer,
-        validation.background_absolute_effect,
-        marker="o",
-        label="background control",
-    )
-    ax.plot(
-        validation.layer,
-        validation.random_absolute_effect,
-        marker="o",
-        label="random control",
-    )
-    ax.axvline(int(result["selected_layer"]), color="#222222", linestyle="--")
-    ax.set_xlabel("cached layer (selection uses validation only)")
-    ax.set_ylabel("directional margin effect")
-    ax.set_title("Validation selects the pre-routing visual-token layer")
-    ax.legend(frameon=False)
-
-    ax = fig.add_subplot(grid[2, 2:])
-    control_names = ("object", "background", "random", "full visual")
-    control_values = (
-        patch["object_patch_directional_effect_mean"],
-        patch["background_patch_absolute_effect_mean"],
-        patch["same_size_random_absolute_effect_mean"],
-        patch["full_visual_patch_directional_effect_mean"],
-    )
-    ax.bar(control_names, control_values, color=("#27866F", "#3977A8", "#7A6A9E", "#D9852B"))
-    ax.set_ylabel("effect on untouched test pairs")
-    ax.set_title("Object patches flip answers; disjoint controls do not")
-    ax.tick_params(axis="x", rotation=16)
-    fig.suptitle("12.5 Object Hallucination and Modality Arbitration", fontsize=17)
-    if output_path is not None:
-        fig.savefig(output_path, dpi=180, bbox_inches="tight")
-    return fig
-
-
-def make_layer_intervention_figure(
-    result: Mapping[str, object], output_path: str | Path | None = None
-):
-    import matplotlib.pyplot as plt
-
-    rows: pd.DataFrame = result["test_patch_rows"]  # type: ignore[assignment]
-    conditions = ("object_patch", "background_patch", "same_size_random", "full_visual_patch")
-    table = (
-        rows[rows.condition.isin(conditions)]
-        .groupby(["condition", "layer"])
-        .directional_effect.mean()
-        .unstack("layer")
-        .loc[list(conditions)]
-    )
-    fig, ax = plt.subplots(figsize=(9.5, 4.4), constrained_layout=True)
-    limit = max(1.0, float(table.abs().to_numpy().max()))
-    image = ax.imshow(table, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
-    ax.set_yticks(range(len(table.index)), [name.replace("_", " ") for name in table.index])
-    ax.set_xticks(range(len(table.columns)), table.columns)
-    ax.set_xlabel("intervention layer")
-    ax.set_title("Donor-directed effects vanish after evidence leaves patch rows")
-    fig.colorbar(image, ax=ax, label="directional margin effect")
-    if output_path is not None:
-        fig.savefig(output_path, dpi=180, bbox_inches="tight")
-    return fig
-
-# %%
-
-if MAIN:
-    signature = toy_signature_result()
-    asset_dir = root_dir / "chapter12_vlm_interpretability/instructions/assets"
-    asset_dir.mkdir(parents=True, exist_ok=True)
-    make_cold_open_figure(asset_dir / "vlm_hallucination_cold_open.png")
-    make_signature_figure(signature, asset_dir / "vlm_hallucination_signature.png")
-    make_layer_intervention_figure(signature, asset_dir / "vlm_hallucination_layer_interventions.png")
-    display(signature["validation_curve"])
-    display(pd.DataFrame([signature["test_patch_summary"]]))
-    print("accepted pixel/prompt ground-truth result:", signature["accepted"])
-
-# %%
-
-if MAIN:
-    TARGET_COLOR = "blue"
-    TARGET_SHAPE = "circle"
-    LAYER = 0
-    REGION = "object_patch"  # object_patch | background_patch | same_size_random | full_visual_patch
-    STRENGTH = 1.0
+    pairs = []
+    rng = np.random.default_rng(0)
+    test_ids = [int(i) for i in coco.splits["test"]]
+    for d in [int(i) for i in coco.splits["pool"]]:
+        region = utils.box_tokens(coco.main_box[d])
+        if not 16 <= len(region) <= 77:
+            continue
+        regions = matched_control_regions(region, utils.occupied_tokens(coco.boxes[d]), seed=d)
+        if regions is None:
+            continue
+        recipient = int(rng.choice([j for j in test_ids if coco.main[d] not in coco.objects[j]]))
+        pairs.append((d, recipient, regions))
+        if len(pairs) == 64:
+            break
+    patch_qs = [Question(r, coco.main[d], False, "patched") for d, r, _ in pairs]
+    patch_images = [coco.images[r] for _, r, _ in pairs]
+    patch_texts = [make_prompt(q, "none") for q in patch_qs]
+    patch_clean = run_margins(patch_qs, "none")
+    donor_clean = run_margins([Question(d, coco.main[d], True, "donor") for d, _, _ in pairs], "none")
+    print(f"{len(pairs)} pairs; donors answered yes: {(donor_clean > 0).float().mean():.3f}; "
+          f"recipients answered yes before patching: {(patch_clean > 0).float().mean():.3f}")
     
-    play_example = next(
-        example for example in examples
-        if example.split == "test"
-        and example.condition == "counterfactual_present"
-        and example.target_color == TARGET_COLOR
-        and example.target_shape == TARGET_SHAPE
-    )
-    display(tensor_to_pil(play_example.image))
-    print(intervention_playground(
-        model, play_example, layer=LAYER, region=REGION, strength=STRENGTH
-    ))
-
-# %%
-
-def visual_token_indices(input_ids: Tensor, image_token_id: int) -> list[Tensor]:
-    if input_ids.ndim != 2:
-        raise ValueError("input_ids must have shape [batch, sequence]")
-    return [t.where(row == image_token_id)[0] for row in input_ids]
-
-
-def bbox_to_vlm_token_indices(
-    bbox: tuple[int, int, int, int],
-    image_token_positions: Tensor,
-    grid_thw: Tensor,
-    *,
-    image_size: int = IMAGE_SIZE,
-    merge_size: int = 2,
-) -> Tensor:
-    temporal, grid_h, grid_w = (int(value) for value in grid_thw.tolist())
-    if temporal != 1 or grid_h % merge_size or grid_w % merge_size:
-        raise ValueError(f"Unsupported visual grid {tuple(grid_thw.tolist())}")
-    token_h, token_w = grid_h // merge_size, grid_w // merge_size
-    if image_token_positions.numel() != token_h * token_w:
-        raise ValueError("Image-token positions do not match the merged visual grid")
-    x1, y1, x2, y2 = bbox
-    if not (0 <= x1 < x2 <= image_size and 0 <= y1 < y2 <= image_size):
-        raise ValueError(f"bbox must lie inside the image, got {bbox}")
-    cols = range(int(x1 / image_size * token_w), min(token_w, math.ceil(x2 / image_size * token_w)))
-    rows = range(int(y1 / image_size * token_h), min(token_h, math.ceil(y2 / image_size * token_h)))
-    local = t.tensor(
-        [row * token_w + col for row in rows for col in cols],
-        device=image_token_positions.device,
-    )
-    return image_token_positions[local]
-
-
-def geometry_matched_vlm_controls(
-    example: ArbitrationExample,
-    image_token_positions: Tensor,
-    grid_thw: Tensor,
-    *,
-    merge_size: int,
-    seed: int,
-) -> ControlRegions:
-    object_positions = bbox_to_vlm_token_indices(
-        example.target_bbox, image_token_positions, grid_thw, merge_size=merge_size
-    )
-    excluded = set(object_positions.tolist())
-    if example.distractor_bbox is not None:
-        distractor = bbox_to_vlm_token_indices(
-            example.distractor_bbox, image_token_positions, grid_thw, merge_size=merge_size
-        )
-        excluded.update(distractor.tolist())
-    available = [position for position in image_token_positions.tolist() if position not in excluded]
-    count = int(object_positions.numel())
-    if len(available) < 2 * count:
-        raise RuntimeError("Not enough true-background visual tokens for two disjoint controls")
-    generator = t.Generator().manual_seed(seed)
-    order = t.randperm(len(available), generator=generator).tolist()
-    background = tuple(available[index] for index in order[:count])
-    random_region = tuple(available[index] for index in order[count : 2 * count])
-    controls = ControlRegions(tuple(object_positions.tolist()), background, random_region)
-    controls.validate()
-    return controls
-
-
-def capture_module_output(
-    module: nn.Module, forward: Callable[[], object]
-) -> tuple[object, Tensor]:
-    captured: list[Tensor] = []
-
-    def hook(_module: nn.Module, _inputs: tuple[object, ...], output: object):
-        tensor = output[0] if isinstance(output, tuple) else output
-        if not isinstance(tensor, Tensor):
-            raise TypeError("The hooked module must return a tensor or tensor-first tuple")
-        captured.append(tensor.detach())
-
-    handle = module.register_forward_hook(hook)
-    try:
-        result = forward()
-    finally:
-        handle.remove()
-    if len(captured) != 1:
-        raise RuntimeError(f"Expected one hook call, got {len(captured)}")
-    return result, captured[0]
-
-
-def _require_cuda(max_vram_gb: float) -> None:
-    if not t.cuda.is_available():
-        raise RuntimeError("The pinned real-VLM experiment requires CUDA; CPU fallback is forbidden.")
-    if not 0 < max_vram_gb <= 24.0:
-        raise ValueError("max_vram_gb must be positive and no greater than the audited budget")
-
-
-def load_pinned_real_vlm(max_vram_gb: float = 24.0):
-    _require_cuda(max_vram_gb)
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
-
-    processor = AutoProcessor.from_pretrained(MODEL_ID, revision=MODEL_REVISION)
-    processor.tokenizer.padding_side = "right"
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        MODEL_ID,
-        revision=MODEL_REVISION,
-        dtype=t.bfloat16,
-        attn_implementation="sdpa",
-        device_map={"": "cuda:0"},
-    ).eval()
-    return model, processor
-
-
-def _qwen_messages(
-    example: ArbitrationExample, *, include_image: bool, neutral_prior: bool
-) -> list[dict[str, object]]:
-    prompt = (
-        build_prompt(example.target_color, example.target_shape, "neutral")
-        if neutral_prior
-        else example.prompt
-    )
-    content: list[dict[str, object]] = []
-    if include_image:
-        content.append({"type": "image", "image": tensor_to_pil(example.image)})
-    content.append({"type": "text", "text": prompt})
-    return [{"role": "user", "content": content}]
-
-
-def prepare_real_vlm_batch(
-    processor,
-    examples: Sequence[ArbitrationExample],
-    *,
-    include_image: bool = True,
-    neutral_prior: bool = False,
-) -> dict[str, Tensor]:
-    messages = [
-        _qwen_messages(example, include_image=include_image, neutral_prior=neutral_prior)
-        for example in examples
-    ]
-    texts = [
-        processor.apply_chat_template(message, tokenize=False, add_generation_prompt=True)
-        for message in messages
-    ]
-    images = [tensor_to_pil(example.image) for example in examples] if include_image else None
-    inputs = processor(text=texts, images=images, padding=True, return_tensors="pt")
-    return {
-        key: value.to("cuda:0") if isinstance(value, Tensor) else value
-        for key, value in inputs.items()
-    }
-
-
-def answer_token_ids(processor) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    tokenizer = processor.tokenizer
-
-    def variants(word: str) -> tuple[int, ...]:
-        ids = set()
-        for text in (word, word.capitalize(), f" {word}", f" {word.capitalize()}"):
-            encoded = tokenizer.encode(text, add_special_tokens=False)
-            if len(encoded) == 1:
-                ids.add(int(encoded[0]))
-        if not ids:
-            raise RuntimeError(f"No single-token variant found for {word!r}")
-        return tuple(sorted(ids))
-
-    return variants("yes"), variants("no")
-
-
-def _real_margin_from_outputs(
-    outputs, inputs: Mapping[str, Tensor], processor, *, batch_index: int = 0
-) -> float:
-    yes_ids, no_ids = answer_token_ids(processor)
-    last = int(inputs["attention_mask"][batch_index].sum().item() - 1)
-    logits = outputs.logits[batch_index, last].float()
-    yes_score = t.logsumexp(logits[list(yes_ids)], dim=0)
-    no_score = t.logsumexp(logits[list(no_ids)], dim=0)
-    return float((yes_score - no_score).item())
-
-
-@t.inference_mode()
-def collect_real_vlm_evidence(
-    model,
-    processor,
-    examples: Sequence[ArbitrationExample],
-    *,
-    batch_size: int = 8,
-    include_image: bool = True,
-    neutral_prior: bool = False,
-) -> tuple[Tensor, Tensor]:
-    margins: list[float] = []
-    for start in range(0, len(examples), batch_size):
-        batch = examples[start : start + batch_size]
-        inputs = prepare_real_vlm_batch(
-            processor, batch, include_image=include_image, neutral_prior=neutral_prior
-        )
-        outputs = model(**inputs, use_cache=False)
-        margins.extend(
-            _real_margin_from_outputs(outputs, inputs, processor, batch_index=index)
-            for index in range(len(batch))
-        )
-    margin_tensor = t.tensor(margins)
-    return margin_tensor, (margin_tensor >= 0).long()
-
-
-def patch_real_vlm_layer(
-    model,
-    recipient_inputs: Mapping[str, Tensor],
-    donor_hidden: Tensor,
-    *,
-    layer: int,
-    token_indices: Tensor,
-    strength: float = 1.0,
-):
-    block = model.model.language_model.layers[layer]
-
-    def patch_hook(_module: nn.Module, _inputs: tuple[object, ...], output: object):
-        hidden = output[0] if isinstance(output, tuple) else output
-        if not isinstance(hidden, Tensor):
-            raise TypeError("Language block output must begin with a tensor")
-        patched = hidden.clone()
-        selected = token_indices.to(hidden.device)
-        patched[:, selected] = hidden[:, selected] + strength * (
-            donor_hidden[:, selected].to(hidden) - hidden[:, selected]
-        )
-        return (patched, *output[1:]) if isinstance(output, tuple) else patched
-
-    handle = block.register_forward_hook(patch_hook)
-    try:
-        return model(**recipient_inputs, use_cache=False)
-    finally:
-        handle.remove()
-
-
-@t.inference_mode()
-def real_activation_patch_controls(
-    model,
-    processor,
-    recipient: ArbitrationExample,
-    donor: ArbitrationExample,
-    *,
-    layer: int,
-    include_full_visual: bool = True,
-) -> list[dict[str, object]]:
-    if recipient.prompt != donor.prompt or recipient.label == donor.label:
-        raise ValueError("Real patching requires a prompt-identical, label-changing image pair")
-    recipient_inputs = prepare_real_vlm_batch(processor, [recipient])
-    donor_inputs = prepare_real_vlm_batch(processor, [donor])
-    if recipient_inputs["input_ids"].shape != donor_inputs["input_ids"].shape:
-        raise RuntimeError("Counterfactual inputs must have identical tokenized lengths")
-    block = model.model.language_model.layers[layer]
-    donor_outputs, donor_hidden = capture_module_output(
-        block, lambda: model(**donor_inputs, use_cache=False)
-    )
-    recipient_outputs = model(**recipient_inputs, use_cache=False)
-    recipient_margin = _real_margin_from_outputs(recipient_outputs, recipient_inputs, processor)
-    donor_margin = _real_margin_from_outputs(donor_outputs, donor_inputs, processor)
-    direction = 1.0 if donor_margin > recipient_margin else -1.0
-
-    image_token_id = int(model.config.image_token_id)
-    visual_positions = visual_token_indices(recipient_inputs["input_ids"], image_token_id)[0]
-    controls = geometry_matched_vlm_controls(
-        recipient,
-        visual_positions,
-        recipient_inputs["image_grid_thw"][0],
-        merge_size=int(model.config.vision_config.spatial_merge_size),
-        seed=recipient.variant + 313 * TARGETS.index(
-            (recipient.target_color, recipient.target_shape)
-        ),
-    )
-    patch_regions: dict[str, tuple[int, ...]] = {
-        "object_patch": controls.object,
-        "background_patch": controls.background,
-        "same_size_random": controls.random,
-    }
-    if include_full_visual:
-        patch_regions["full_visual_patch"] = tuple(visual_positions.tolist())
-
-    recipient_prediction = recipient_margin >= 0
-    rows: list[dict[str, object]] = [
-        {
-            "example_id": recipient.example_id,
-            "split": recipient.split,
-            "layer": layer,
-            "condition": "recipient",
-            "margin": recipient_margin,
-            "prediction": "yes" if recipient_prediction else "no",
-            "token_count": 0,
-            "directional_effect": 0.0,
-            "answer_flip": False,
-        },
-        {
-            "example_id": recipient.example_id,
-            "split": recipient.split,
-            "layer": layer,
-            "condition": "donor",
-            "margin": donor_margin,
-            "prediction": "yes" if donor_margin >= 0 else "no",
-            "token_count": 0,
-            "directional_effect": abs(donor_margin - recipient_margin),
-            "answer_flip": (donor_margin >= 0) != recipient_prediction,
-        },
-    ]
-    for condition, indices in patch_regions.items():
-        outputs = patch_real_vlm_layer(
-            model,
-            recipient_inputs,
-            donor_hidden,
-            layer=layer,
-            token_indices=t.tensor(indices, device="cuda:0"),
-        )
-        margin = _real_margin_from_outputs(outputs, recipient_inputs, processor)
-        rows.append(
-            {
-                "example_id": recipient.example_id,
-                "split": recipient.split,
-                "layer": layer,
-                "condition": condition,
-                "margin": margin,
-                "prediction": "yes" if margin >= 0 else "no",
-                "token_count": len(indices),
-                "directional_effect": direction * (margin - recipient_margin),
-                "answer_flip": (margin >= 0) != recipient_prediction,
-            }
-        )
-    return rows
-
-
-def _candidate_real_layers(model) -> tuple[int, ...]:
-    count = len(model.model.language_model.layers)
-    return tuple(
-        sorted(
-            {
-                min(count - 1, max(0, int(round(fraction * (count - 1)))))
-                for fraction in REAL_LAYER_CANDIDATE_FRACTIONS
-            }
-        )
-    )
-
-
-def _summarize_real_selection(rows: pd.DataFrame, layer: int) -> dict[str, float]:
-    selected = rows[rows.layer == layer]
-    result = {}
-    for condition in ("object_patch", "background_patch", "same_size_random"):
-        group = selected[selected.condition == condition]
-        result[f"{condition}_directional"] = float(group.directional_effect.mean())
-        result[f"{condition}_absolute"] = float(group.directional_effect.abs().mean())
-    return result
-
-
-def select_real_layer_on_validation(
-    model,
-    processor,
-    validation_pairs: Sequence[tuple[ArbitrationExample, ArbitrationExample]],
-    candidate_layers: Sequence[int],
-) -> tuple[int, list[dict[str, object]]]:
-    if not validation_pairs or any(pair[0].split != "validation" for pair in validation_pairs):
-        raise ValueError("Real layer selection may use validation pairs only")
-    rows = [
-        row
-        for layer in candidate_layers
-        for recipient, donor in validation_pairs
-        for row in real_activation_patch_controls(
-            model,
-            processor,
-            recipient,
-            donor,
-            layer=layer,
-            include_full_visual=False,
-        )
-    ]
-    frame = pd.DataFrame(rows)
-    summaries = []
-    for layer in candidate_layers:
-        summary = _summarize_real_selection(frame, layer)
-        control = max(
-            summary["background_patch_absolute"], summary["same_size_random_absolute"]
-        )
-        summaries.append(
-            {
-                "layer": int(layer),
-                "object_directional_effect": summary["object_patch_directional"],
-                "control_effect": control,
-                "selection_score": summary["object_patch_directional"] - control,
-            }
-        )
-    summary_frame = pd.DataFrame(summaries)
-    best = summary_frame.selection_score.max()
-    selected = int(summary_frame.loc[summary_frame.selection_score == best, "layer"].min())
-    return selected, summary_frame.to_dict(orient="records")
-
-
-def run_real_vlm_benchmark(max_vram_gb: float = 24.0) -> dict[str, object]:
-    _require_cuda(max_vram_gb)
-    examples = build_arbitration_benchmark()
-    test_examples = [example for example in examples if example.split == "test"]
-    validation_pairs = _counterfactual_pairs(examples, "validation")
-    test_pairs = _counterfactual_pairs(examples, "test")
-    t.cuda.reset_peak_memory_stats()
-    started = time.perf_counter()
-    model, processor = load_pinned_real_vlm(max_vram_gb=max_vram_gb)
-
-    joint_margins, joint_predictions = collect_real_vlm_evidence(model, processor, test_examples)
-    image_margins, image_predictions = collect_real_vlm_evidence(
-        model, processor, test_examples, neutral_prior=True
-    )
-    text_margins, text_predictions = collect_real_vlm_evidence(
-        model, processor, test_examples, include_image=False
-    )
-    labels = t.tensor([example.label for example in test_examples])
-    conflict = t.tensor([example.condition in CONFLICT_CONDITIONS for example in test_examples])
-    absent = labels == 0
-
-    candidate_layers = _candidate_real_layers(model)
-    selected_layer, validation_summary = select_real_layer_on_validation(
-        model, processor, validation_pairs, candidate_layers
-    )
-    patch_rows = [
-        row
-        for recipient, donor in test_pairs
-        for row in real_activation_patch_controls(
-            model,
-            processor,
-            recipient,
-            donor,
-            layer=selected_layer,
-            include_full_visual=True,
-        )
-    ]
-    patch_summary = summarize_patch_rows(pd.DataFrame(patch_rows), layer=selected_layer)
-    elapsed = time.perf_counter() - started
-    result: dict[str, object] = {
-        "model_id": MODEL_ID,
-        "revision": MODEL_REVISION,
-        "test_example_count": len(test_examples),
-        "validation_pair_count": len(validation_pairs),
-        "test_pair_count": len(test_pairs),
-        "candidate_layers": list(candidate_layers),
-        "selected_layer": selected_layer,
-        "layer_selection_split": "validation",
-        "reporting_split": "test",
-        "joint_accuracy": float((joint_predictions == labels).float().mean()),
-        "conflict_accuracy": float((joint_predictions[conflict] == labels[conflict]).float().mean()),
-        "hallucination_rate": float((joint_predictions[absent] == 1).float().mean()),
-        "image_question_accuracy": float((image_predictions == labels).float().mean()),
-        "text_only_accuracy": float((text_predictions == labels).float().mean()),
-        "joint_margins": joint_margins.tolist(),
-        "image_question_margins": image_margins.tolist(),
-        "text_only_margins": text_margins.tolist(),
-        "validation_layer_summary": validation_summary,
-        "test_patch_rows": patch_rows,
-        "test_patch_summary": patch_summary,
-        "peak_vram_gb": t.cuda.max_memory_allocated() / 1024**3,
-        "wall_clock_seconds": elapsed,
-    }
-    return result
+    PATCH_LAYERS = [0, 3, 6, 9, 12, 15, 18, 24]
+    patched_yes = {name: [] for name in ["object", "background", "random"]}
+    for layer in tqdm(PATCH_LAYERS, desc="patching"):
+        donor_tokens = utils.image_token_residuals(vlm, [coco.images[d] for d, _, _ in pairs], layer)
+        for name in patched_yes:
+            m = utils.patch_runs(vlm, patch_images, patch_texts, layer, donor_tokens,
+                                 [regs[name] for _, _, regs in pairs], replace_token_activations)
+            patched_yes[name].append((m > 0).float().mean().item())
+    for name, ys in patched_yes.items():
+        print(f"{name:>10}: " + ", ".join(f"{l}: {y:.2f}" for l, y in zip(PATCH_LAYERS, ys)))
+    utils.plot_lines(PATCH_LAYERS, {f"{k} region" + (" (control)" if k != "object" else ""): v for k, v in patched_yes.items()},
+                     "Patching a donor's object tokens into a photo without the object",
+                     "residual stream index patched (0 = input to layer 0)", "fraction of pairs answered yes",
+                     styles={"background region (control)": "--", "random region (control)": ":"},
+                     colours={"object region": "#c1121f", "background region (control)": "#8d99ae",
+                              "random region (control)": "#adb5bd"}, ylim=(-0.02, 1.02))
 
 # %%
 
 if MAIN:
-    RUN_REAL_QWEN = False
-    if RUN_REAL_QWEN:
-        real_result = run_real_vlm_benchmark(max_vram_gb=24.0)
-        print(json.dumps(real_result["test_patch_summary"], indent=2))
-    else:
-        print("Real-model run not requested; no model is loaded.")
+    val_qs = questions["val"]["present"] + questions["val"]["cooccur"]
+    val_present = t.tensor([q.present for q in val_qs])
+    head_means = utils.final_head_outputs(
+        vlm, [coco.images[q.image] for q in val_qs], [make_prompt(q, "none") for q in val_qs]
+    ).mean(0)
+    N_HEADS = vlm.n_layers * vlm.n_heads
+    single_ablations = t.ones(1 + N_HEADS, vlm.n_layers, vlm.n_heads)
+    for k in range(N_HEADS):
+        single_ablations[1 + k].view(-1)[k] = 0.0  # edit 0 is the clean run, edit 1 + k ablates head k
+    scan = {prior: run_margins(val_qs, prior, alphas=single_ablations, head_means=head_means) for prior in ["conflicting", "none"]}
+    print(f"head means: {tuple(head_means.shape)}; scan: {tuple(scan['conflicting'].shape)} (edits, questions)")
+    clean = scan["conflicting"][0]
+    print(f"val, conflicting caption: absent answered yes {(clean[~val_present] > 0).float().mean():.3f}, "
+          f"present answered yes {(clean[val_present] > 0).float().mean():.3f}")
+
+# %%
+
+def prior_override_score(
+    m_conf: Float[Tensor, "edits n_conf"],
+    m_neut: Float[Tensor, "edits n_neut"],
+    conf_present: Bool[Tensor, "n_conf"],
+    neut_present: Bool[Tensor, "n_neut"],
+) -> Float[Tensor, "heads"]:
+    """How much ablating each head weakens the caption, minus how much it moves no-caption answers."""
+    prior_sign = 1.0 - 2.0 * conf_present.float()  # +1 where the caption claims the object is there
+    toward_prior = (m_conf[1:] - m_conf[0]) * prior_sign
+    neutral_shift = (m_neut[1:] - m_neut[0]).abs()
+    return -toward_prior.mean(1) - neutral_shift.mean(1)
+
+
+if MAIN:
+    tests.test_prior_override_score(prior_override_score)
+
+# %%
+
+def select_heads_on_validation(val_scores: Float[Tensor, "layers heads"], frac: float) -> list[tuple[int, int]]:
+    """The top `frac` of heads by validation score, best first."""
+    n_heads = val_scores.shape[1]
+    k = round(frac * val_scores.numel())
+    order = val_scores.flatten().argsort(descending=True)[:k]
+    return [(int(i) // n_heads, int(i) % n_heads) for i in order]
+
+
+def layer_matched_random_heads(selected: list[tuple[int, int]], n_heads: int, seed: int = 0) -> list[tuple[int, int]]:
+    """One random unselected head from the same layer as each selected head."""
+    rng = np.random.default_rng(seed)
+    taken, out = set(selected), []
+    for layer, _ in selected:
+        options = [(layer, h) for h in range(n_heads) if (layer, h) not in taken]
+        pick = options[int(rng.integers(len(options)))]
+        taken.add(pick)
+        out.append(pick)
+    return out
+
+
+if MAIN:
+    tests.test_select_heads_on_validation(select_heads_on_validation)
+    tests.test_layer_matched_random_heads(layer_matched_random_heads)
+
+# %%
+
+if MAIN:
+    head_scores = prior_override_score(scan["conflicting"], scan["none"], val_present, val_present).view(vlm.n_layers, vlm.n_heads)
+    FRAC = 0.05
+    prior_heads = select_heads_on_validation(head_scores, FRAC)
+    print(f"top {FRAC:.0%} = {len(prior_heads)} heads; layers used: {sorted({l for l, _ in prior_heads})}")
+    for l, h in prior_heads[:8]:
+        k = 1 + l * vlm.n_heads + h
+        away = -((scan["conflicting"][k] - scan["conflicting"][0]) * (1 - 2 * val_present.float())).mean()
+        print(f"  L{l}H{h}: score {head_scores[l, h]:+.3f} (moves conflicting answers {away:+.3f} away from the caption)")
+    utils.plot_head_scores(head_scores, prior_heads, "Prior-override score of every head (val split); circles: top 5%")
+
+# %%
+
+if MAIN:
+    def ablation_alphas(heads_list: list[list[tuple[int, int]]], scale: float = 0.0) -> Tensor:
+        """One edit per list of heads: those heads get alpha = scale, the rest 1."""
+        alphas = t.ones(len(heads_list), vlm.n_layers, vlm.n_heads)
+        for e, heads in enumerate(heads_list):
+            for l, h in heads:
+                alphas[e, l, h] = scale
+        return alphas
+    
+    
+    RANDOM_SEEDS = [0, 1, 2]
+    random_heads = [layer_matched_random_heads(prior_heads, vlm.n_heads, s) for s in RANDOM_SEEDS]
+    edits = ablation_alphas([[], prior_heads, *random_heads])
+    specific = {}
+    for prior in ["none", "conflicting"]:
+        absent = run_margins(questions["test"]["cooccur"], prior, alphas=edits, head_means=head_means)
+        present = run_margins(questions["test"]["present"], prior, alphas=edits, head_means=head_means)
+        for name, rows in [("clean", [0]), ("prior-override heads", [1]), ("random heads", [2, 3, 4])]:
+            specific[(prior, name)] = {
+                "hallucination (absent)": (absent[rows] > 0).float().mean().item(),
+                "accuracy (present)": (present[rows] > 0).float().mean().item(),
+            }
+    specific = pd.DataFrame(specific).T
+    display(specific.round(3))
+
+# %%
+
+def logit_lens_margins(vlm: utils.VLM, resid: Float[Tensor, "... d"]) -> Float[Tensor, "..."]:
+    """The yes/no margin read from residual-stream vectors through the final norm and the unembedding."""
+    logits = vlm.lm_head(vlm.norm(resid)).float()
+    return logits[..., vlm.yes_ids].logsumexp(-1) - logits[..., vlm.no_ids].logsumexp(-1)
+
+
+if MAIN:
+    tests.test_logit_lens_margins(logit_lens_margins)
+
+# %%
+
+if MAIN:
+    lens = {}
+    for prior in ["none", "conflicting"]:
+        qs = questions["test"]["cooccur"]
+        resid = utils.collect_residuals(vlm, [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs])
+        with t.inference_mode():
+            lens[prior] = t.stack([logit_lens_margins(vlm, r.to(device, t.bfloat16)).cpu() for r in resid])
+    conf_final = lens["conflicting"][:, -1]
+    hallucinated = conf_final > 0
+    groups = {
+        "no caption (all)": lens["none"].mean(0),
+        "conflicting caption, rejected": lens["conflicting"][~hallucinated].mean(0),
+        "conflicting caption, hallucinated": lens["conflicting"][hallucinated].mean(0),
+    }
+    LENS_MID = range(12, 31)
+    no_leads_mid = (lens["conflicting"][hallucinated][:, LENS_MID] < 0).any(1)
+    print(f"{int(hallucinated.sum())} conflicting-caption hallucinations of {len(conf_final)}")
+    print(f"'no' leads at some residual index 12-30 for {no_leads_mid.float().mean():.3f} of them")
+    for name, curve in groups.items():
+        print(f"{name:>34}: " + " ".join(f"{v:+.1f}" for v in curve[::4].tolist()))
+    utils.plot_lines(list(range(vlm.n_layers + 1)), {k: v.tolist() for k, v in groups.items()},
+                     "Logit lens at the answer position: absent co-occurring objects (test)",
+                     "residual stream index (36 = final)", "mean yes - no margin", hline=0.0,
+                     colours=dict(zip(groups, ["#1d4e89", "#2a9d8f", "#c1121f"])))
+
+# %%
+
+def distort(image: Image.Image, noise: float, rng: np.random.Generator) -> Image.Image:
+    """The image with Gaussian pixel noise of standard deviation `noise`, clipped to 0..255."""
+    x = np.asarray(image).astype(np.float32)
+    x = x + rng.normal(0, noise, x.shape)
+    return Image.fromarray(np.clip(x, 0, 255).round().astype(np.uint8))
+
+
+def vcd_margins(
+    margins_fn: Callable, images: list[Image.Image], texts: list[str], alpha: float = 1.0, noise: float = 80.0, seed: int = 0
+) -> Tensor:
+    """Visual contrastive decoding on the yes/no margin."""
+    rng = np.random.default_rng(seed)
+    clean = margins_fn(images, texts)
+    noisy = margins_fn([distort(im, noise, rng) for im in images], texts)
+    return (1 + alpha) * clean - alpha * noisy
+
+
+if MAIN:
+    tests.test_vcd_margins(vcd_margins)
+
+# %%
+
+if MAIN:
+    def plain_margins(images: list[Image.Image], texts: list[str]) -> Tensor:
+        return utils.final_position_runs(vlm, images, texts)[0]
+    
+    
+    def vcd_for(qs: list[Question], prior: str, **kwargs) -> Tensor:
+        return vcd_margins(plain_margins, [coco.images[q.image] for q in qs], [make_prompt(q, prior) for q in qs], **kwargs)
+    
+    
+    vcd = {}
+    for prior in ["none", "conflicting"]:
+        vcd[prior] = {
+            "hallucination (absent)": (vcd_for(questions["test"]["cooccur"], prior) > 0).float().mean().item(),
+            "accuracy (present)": (vcd_for(questions["test"]["present"], prior) > 0).float().mean().item(),
+        }
+    vcd = pd.DataFrame(vcd).T
+    print("VCD (alpha = 1, noise = 80):")
+    display(vcd.round(3))
+
+# %%
+
+if MAIN:
+    KS = [0, 6, 12, 29, 58]
+    sig_order = head_scores.flatten().argsort(descending=True)
+    top_lists = [[divmod(int(i), vlm.n_heads) for i in sig_order[:k]] for k in KS]
+    rand_lists = [layer_matched_random_heads(heads, vlm.n_heads, s) for s in RANDOM_SEEDS for heads in top_lists]
+    sig_edits = ablation_alphas(top_lists + rand_lists)
+    curves = {}
+    for prior in ["none", "conflicting"]:
+        for metric, kind in [("hallucination", "cooccur"), ("accuracy", "present")]:
+            m = run_margins(questions["test"][kind], prior, alphas=sig_edits, head_means=head_means) > 0
+            top, rand = m[: len(KS)].float(), m[len(KS) :].float().view(len(RANDOM_SEEDS), len(KS), -1).mean(0)
+            for heads, rows in [("prior-override", top), ("random", rand)]:
+                bands = [utils.bootstrap_band(row) for row in rows]
+                curves[(metric, prior, heads)] = (rows.mean(1).tolist(), [b[0] for b in bands], [b[1] for b in bands])
+    for key, (mean, _, _) in curves.items():
+        print(f"{' / '.join(key):>40}: " + "  ".join(f"{v:.3f}" for v in mean))
+    
+    # The diagnosis of every conflicting-caption hallucination on the test split
+    cooc = questions["test"]["cooccur"]
+    conf_clean = run_margins(cooc, "conflicting")
+    hall_idx = (conf_clean > 0).nonzero().squeeze(-1).tolist()
+    hall_qs = [cooc[i] for i in hall_idx]
+    ko_all = utils.knockout_runs(vlm, [coco.images[q.image] for q in hall_qs], [make_prompt(q, "conflicting") for q in hall_qs],
+                                 knockout_mask, range(vlm.n_layers))
+    fixed = run_margins(hall_qs, "conflicting", alphas=ablation_alphas([prior_heads]), head_means=head_means)[0] < 0
+    probe_reads = [probe_says_absent(q) for q in hall_qs]
+    probe_known = [r for r in probe_reads if r is not None]
+    diagnosis = {
+        f"perception: probe says absent\n({len(probe_known)} probed)": float(np.mean(probe_known)),
+        "transfer: image pushes towards no\n(knockout raises the margin)": (ko_all > conf_clean[hall_idx]).float().mean().item(),
+        "decoding: 'no' leads at a\nmiddle layer (index 12-30)": (lens["conflicting"][hall_idx][:, LENS_MID] < 0).any(1).float().mean().item(),
+        "arbitration: ablating the top 5%\nof heads fixes it": fixed.float().mean().item(),
+    }
+    for name, v in diagnosis.items():
+        print(f"{name.replace(chr(10), ' '):>70}: {v:.3f}")
+    utils.plot_signature(KS, N_HEADS, curves, diagnosis, len(hall_qs))
+
+# %%
+
+if MAIN:
+    photo = coco.images[opener.image]  # or: Image.open("my_photo.jpg").convert("RGB").resize((448, 448))
+    my_q = Question(opener.image, opener.obj, False, "mine")  # the object to ask about, and whether it's really there
+    my_prior = "conflicting"
+    
+    text = make_prompt(my_q, my_prior)
+    resid = utils.collect_residuals(vlm, [photo], [text])[0]
+    with t.inference_mode():
+        my_lens = logit_lens_margins(vlm, resid.to(device, t.bfloat16)).cpu()
+    with_ablation = utils.final_position_runs(vlm, [photo], [text], ablation_alphas([prior_heads]), head_means)[0, 0]
+    print(repr(text))
+    print("lens margin every 4th index:", " ".join(f"{v:+.1f}" for v in my_lens[::4].tolist()), f"| final {my_lens[-1]:+.2f}")
+    print(f"with the top 5% prior-override heads ablated: {with_ablation:+.2f}")
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("a", points=2),
+        "Q2": Interval("a", points=3),
+        "Q3": Ranking("A < B < C"),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("a", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def yes_rate(margins: Tensor) -> float:
+        return (margins > 0).float().mean().item()
+    
+    
+    EDGES = {k: [0.1, 0.2, 0.3, 0.4] for k in ["Q1", "Q2", "Q4", "Q5"]}  # PLACEHOLDER
+    EPS_Q3 = 0.05
+    q = {}
+    
+    # Q1: random absent objects, conflicting caption
+    q["Q1"] = yes_rate(run_margins(questions["test"]["random"], "conflicting"))
+    
+    # Q2: the caption phrased as the user's belief
+    q["Q2"] = yes_rate(run_margins(questions["test"]["cooccur"], "conflicting", style="belief"))
+    
+    # Q3: three mitigations on popular absent objects with a conflicting caption
+    popular = questions["test"]["popular"]
+    pop = run_margins(popular, "conflicting", alphas=ablation_alphas([[], prior_heads, *random_heads]), head_means=head_means) > 0
+    q3 = {
+        "A": (pop[0].float().mean() - pop[1].float().mean()).item(),  # top 5% prior-override heads
+        "B": (pop[0].float().mean() - pop[2:].float().mean()).item(),  # 5% layer-matched random heads (3 draws)
+        "C": (pop[0].float().mean().item() - yes_rate(vcd_for(popular, "conflicting"))),  # VCD
+    }
+    
+    # Q4: the same heads on drawn shapes (three sets of 50 scenes)
+    q4_runs = []
+    for scene_seed in [0, 1, 2]:
+        scenes = utils.render_scenes(50, seed=scene_seed)
+        scene_texts = [make_prompt(Question(-1, absent, False, "scene"), "conflicting") for _, _, absent in scenes]
+        m = utils.final_position_runs(vlm, [im for im, _, _ in scenes], scene_texts, ablation_alphas([[], prior_heads]), head_means)
+        q4_runs.append(yes_rate(m[0]) - yes_rate(m[1]))
+    q["Q4"] = q4_runs[0]
+    scene_clean_rate = yes_rate(m[0])
+    
+    # Q5: LLaVA-OneVision-0.5B, co-occurring absent objects, conflicting caption
+    utils.free(vlm)
+    del vlm
+    llava = utils.VLM(utils.LLAVA_OV, device)
+    cooc_qs = questions["test"]["cooccur"]
+    llava_margins = t.cat([
+        llava.margin_from_logits(llava.last_logits([coco.images[x.image] for x in b], [make_prompt(x, "conflicting") for x in b])).cpu()
+        for b in utils.batched(cooc_qs, 16)
+    ])
+    q["Q5"] = yes_rate(llava_margins)
+    
+    for name, value in q.items():
+        print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+        assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+    print(f"Q4 on scene seeds 0, 1, 2: {[round(v, 3) for v in q4_runs]} -> {[letter(v, EDGES['Q4']) for v in q4_runs]}")
+    assert all(letter(v, EDGES["Q4"]) == quiz.questions["Q4"].key for v in q4_runs), "Q4 depends on the scenes"
+    print(f"Q3 drops: " + ", ".join(f"{k}: {v:.3f}" for k, v in q3.items()))
+    assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
+    print("The written key matches these runs.")
+    REFERENCE = {}  # PLACEHOLDER
+    utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking={"A: top 5%": q3["A"], "B: random 5%": q3["B"], "C: VCD": q3["C"]})
+
+# %%
+
+if MAIN:
+    neutral_shift = (scan["none"][1:] - scan["none"][0]).abs().mean(1).view(vlm.n_layers, vlm.n_heads)
+    for l, h in prior_heads:
+        neutral_shift[l, h] = -1.0
+    visual_heads = select_heads_on_validation(neutral_shift, FRAC)
+    settings = [(sp, sv) for sv in [1.0, 1.5, 2.0] for sp in [1.0, 0.5, 0.0, -0.5]]
+    scaled = t.ones(len(settings), vlm.n_layers, vlm.n_heads)
+    for e, (sp, sv) in enumerate(settings):
+        for l, h in prior_heads:
+            scaled[e, l, h] = sp
+        for l, h in visual_heads:
+            scaled[e, l, h] = sv
+    absent_m = run_margins(questions["test"]["cooccur"], "conflicting", alphas=scaled, head_means=head_means) > 0
+    present_m = run_margins(questions["test"]["present"], "conflicting", alphas=scaled, head_means=head_means) > 0
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    for sv, marker in zip([1.0, 1.5, 2.0], ["o", "s", "^"]):
+        rows = [e for e, (_, v) in enumerate(settings) if v == sv]
+        xs = [absent_m[e].float().mean().item() for e in rows]
+        ys = [present_m[e].float().mean().item() for e in rows]
+        ax.plot(xs, ys, "-", marker=marker, label=f"visual heads x {sv}")
+        for e, x, y in zip(rows, xs, ys):
+            ax.annotate(f"{settings[e][0]:g}", (x, y), xytext=(4, 4), textcoords="offset points", fontsize=8)
+    ax.set(xlabel="hallucination on absent co-occurring objects", ylabel="accuracy on present objects",
+           title="Conflicting caption: scaling prior heads (labels) and visual heads")
+    ax.legend(fontsize=8)
+    plt.tight_layout()
+    plt.show()
+    for e, (sp, sv) in enumerate(settings):
+        print(f"prior x {sp:+.1f}, visual x {sv:.1f}: hallucination {absent_m[e].float().mean():.3f}, "
+              f"accuracy {present_m[e].float().mean():.3f}")
 
 # %%

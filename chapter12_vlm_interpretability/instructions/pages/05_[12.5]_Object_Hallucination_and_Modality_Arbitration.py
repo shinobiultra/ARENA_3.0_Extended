@@ -12,10 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Construct question and image inputs', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Inspect behavior and the residual cache', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Implement causal patching and honest selection', 'icon': '3-circle-fill', 'subtitle': ''},
-    {'title': 'Read the signature and challenge it', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Who Wins?', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Perception and Transfer', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Arbitration', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Decoding and Mitigation', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter12_vlm_interpretability'
