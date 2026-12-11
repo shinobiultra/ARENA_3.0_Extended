@@ -172,7 +172,7 @@ def chat_prompt(tokenizer: Any, prompt: str) -> str:
 
 
 @t.no_grad()
-def generate_answers(model: nn.Module, tokenizer: Any, prompts: Sequence[str], *, max_new_tokens: int = 100, batch_size: int = 50) -> list[str]:
+def generate_answers(model: nn.Module, tokenizer: Any, prompts: Sequence[str], *, max_new_tokens: int = 160, batch_size: int = 100) -> list[str]:
     """Greedy answers to `prompts` (chat-templated), decoded without special tokens."""
     device = next(model.parameters()).device
     answers: list[str] = []

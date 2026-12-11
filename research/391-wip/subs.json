@@ -1,0 +1,6 @@
+{"OPENER": "TBD", "SETUP": "TBD", "EXPECTED_PART2_SETUP": "TBD", "EXPECTED_PART2_TRAIN": "TBD", "EXPECTED_PART3_TABLE": "TBD",
+ "EXPECTED_PART3_ONSET": "TBD", "HELP_PART3": "TBD", "SUMMARY3": "TBD", "EXPECTED_PART4_CONTROLS": "TBD", "EXPECTED_SIGNATURE": "TBD",
+ "HELP_SIGNATURE": "TBD", "EXPECTED_PART4_REMOVE": "TBD", "HELP_REMOVE": "TBD", "EXPECTED_TRY": "TBD", "SUMMARY4": "TBD", "DOESNT_SHOW": "TBD",
+ "QUIZ_QUESTIONS": "TBD", "K1": "c", "K2": "c", "K3": "A < B < C", "K4": "c", "K5": "c", "QUIZ_REVEALS": "TBD", "KEYRUN_TIME": "TBD",
+ "QUIZ_TESTED": "TBD", "E1": "[0.2, 0.4, 0.6, 0.8]", "E2": "[100, 150, 200, 250]", "E4": "[0.2, 0.4, 0.6, 0.8]", "E5": "[-100.0, -80.0, -60.0, -40.0]",
+ "Q4METRIC": "rate in", "Q3METRIC": "logprob out", "Q3LABEL": "final out-of-domain log-prob", "EPS3": "2.0"}
