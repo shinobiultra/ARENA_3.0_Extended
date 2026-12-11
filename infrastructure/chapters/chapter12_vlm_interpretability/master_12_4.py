@@ -7,7 +7,7 @@ r'''
 [
     {"title": "The Token Contract", "icon": "1-circle-fill", "subtitle": "(20%)"},
     {"title": "Where Visual Information Flows", "icon": "2-circle-fill", "subtitle": "(25%)"},
-    {"title": "Patch the Whole Question, Not Just Its Answer", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "Patch the Image, Not Just the Answer", "icon": "3-circle-fill", "subtitle": "(25%)"},
     {"title": "Reading Visual Tokens", "icon": "4-circle-fill", "subtitle": "(30%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
     {"title": "Bonus", "icon": "star", "subtitle": ""},
@@ -46,18 +46,20 @@ r'''
 r'''
 Show a vision-language model a picture with a red shape in the top-left corner and a blue one in the bottom-right, and
 ask *"What colour is the shape in the top left of the image?"*. It says "Red". Somewhere between the image tokens and
-the word "Red", the colour had to travel: from the image tokens that cover the shape, into the text positions of the
-question, and finally to the last position, where the model writes its answer.
+the word "Red", the colour had to travel. The natural guess is a relay: from the image tokens that cover the shape,
+into the text positions of the question that asks about it, and finally to the last position, where the model writes
+its answer.
 
 Now recolour the shape to green, and try to put "red" back by copying activations from the red run into the green
-run. Should you copy the last position, where the answer is written? Or every image position, where the colour
-started? The answer depends on the layer, and the layer where it switches tells you when the image stopped mattering.
+run. Should you copy the last position, where the answer is written? Every image position, where the colour started?
+The question? The answer depends on the layer, and the layer where it switches tells you when the image stopped
+mattering.
 
-You'll measure this on Qwen2.5-VL-3B. If you stop every text position from reading the image tokens from layer
-⟦KO_LAYER⟧ onwards, the model still answers the colour question as well as with nothing blocked; block from any earlier layer and
-it gets worse. And at layer ⟦CROSS_LAYER⟧, copying every image position from the red run puts back ⟦IMG_REC⟧ of the answer,
-while copying the last position puts back ⟦LAST_REC⟧. The colour has left the image tokens, but it hasn't reached the
-answer yet: it's sitting in the question.
+You'll measure this on Qwen2.5-VL-3B. If you stop every text position from reading the image tokens from layer 32 of 36
+onwards, the model still answers the colour question as well as with nothing blocked (0.97 against 0.98); block from
+layer 30 and accuracy falls to 0.48. At layer 31, copying every image position from the red run puts back 0.49 of the
+answer, and copying the last position alone puts back 0.48. The colour is halfway through its move, and the move skips
+the relay: the question's own tokens never carry more than 0.08 of it at any layer.
 
 **In this section you will:**
 
@@ -112,7 +114,7 @@ no image at all.
 > - Find the layer after which the image no longer matters, with background and text-only controls
 > - Understand why "knockout changes nothing" and "the information isn't there" are different claims
 
-### 3️⃣ Patch the Whole Question, Not Just Its Answer
+### 3️⃣ Patch the Image, Not Just the Answer
 
 You'll patch counterfactual image pairs (one shape recoloured) layer by layer, at every image position, at the object's
 positions, at the question, and at the last position. The four curves, with the knockout curve and the controls, make
@@ -121,7 +123,7 @@ this section's main figure, for Qwen2.5-VL with LLaVA-OneVision drawn on the sam
 > ##### Learning Objectives
 >
 > - Implement a layer-by-position patching sweep on a real VLM
-> - See information move from the image tokens to the question and then to the answer
+> - See the colour move from the image tokens to the answer, and test whether it passes through the question on the way
 > - Understand why a failed last-position patch does not mean the image wasn't used
 
 ### 4️⃣ Reading Visual Tokens
@@ -783,7 +785,7 @@ r'''
 
 ## Summary of 1️⃣
 
-The token contract is data, not a constant: the same image becomes ⟦QWEN_NTOK⟧ tokens in Qwen and ⟦LLAVA_NTOK⟧ in LLaVA-OneVision,
+The token contract is data, not a constant: the same scene becomes 144 tokens in Qwen (a 12 × 12 grid at 336 px) and 1,485 in LLaVA-OneVision (a 27 × 27 base view plus a 27 × 27 crop with a newline token per row, at 384 px),
 and a shape covers different cells in each. Every experiment below names its positions through `mask_to_positions`, and
 every batch has passed `validate_layout`.
 '''
@@ -1032,9 +1034,12 @@ r'''
 
 - `attention_knockout(adapter, batch, src, dst, layers)`: run `batch` with the queries `dst` unable to read the keys
   `src` in every layer of `layers`, and return the next-token logits.
-- `knockout_curve(adapter, batches, src_set)`: for each start layer $L = 0, \dots, n_\text{layers} - 1$, block every text
-  position (`b["text"]`) from reading the position set `b["sets"][src_set]` in layers $L$ to the last, and return the mean
-  colour accuracy over all scenes (a list of `n_layers` floats).
+- `knockout_curve(adapter, batches, src_set, starts)`: for each start layer $L$ in `starts`, block every text position
+  (`b["text"]`) from reading the position set `b["sets"][src_set]` in layers $L$ to the last, and return the mean colour
+  accuracy over all scenes, as a dict `{L: accuracy}`.
+
+Each start layer costs one forward pass per batch, so we won't sweep every layer: `depth_grid(n_layers)` (below) takes
+every 4th layer up to two-thirds of the way in, then every layer, because that's where the action turns out to be.
 '''
 
 # ! CELL TYPE: code
@@ -1052,19 +1057,25 @@ def attention_knockout(adapter: utils.VLMAdapter, batch: dict, src: Tensor, dst:
     # END SOLUTION
 
 
-def knockout_curve(adapter: utils.VLMAdapter, batches: list[dict], src_set: str) -> list[float]:
-    """Colour accuracy with the text blocked from `src_set` in layers L..last, for each start layer L."""
+def knockout_curve(adapter: utils.VLMAdapter, batches: list[dict], src_set: str, starts: list[int]) -> dict[int, float]:
+    """Colour accuracy with the text blocked from `src_set` in layers L..last, for each start layer L in `starts`."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    curve = []
-    for start in range(adapter.n_layers):
+    curve = {}
+    for start in starts:
         layers = range(start, adapter.n_layers)
         accuracy = [colour_accuracy(attention_knockout(adapter, b["clean"], b["sets"][src_set], b["text"], layers), b) for b in batches]
-        curve.append(t.cat(accuracy).mean().item())
+        curve[start] = t.cat(accuracy).mean().item()
     return curve
     # END SOLUTION
+
+
+def depth_grid(n_layers: int) -> list[int]:
+    """Every 4th layer up to two-thirds of the depth, then every layer."""
+    dense_from = 2 * n_layers // 3
+    return sorted(set(range(0, dense_from, 4)) | set(range(dense_from, n_layers)))
 
 
 # HIDE
@@ -1109,15 +1120,17 @@ target's tokens, or the same number of background tokens?
 # ! FILTERS: []
 # ! TAGS: [main]
 
-knockout = {"qwen": {s: knockout_curve(qwen, scenes["qwen"], s) for s in ["image", "object", "background"]}}
+starts = depth_grid(qwen.n_layers)
+knockout = {"qwen": {s: knockout_curve(qwen, scenes["qwen"], s, starts) for s in ["image", "object", "background"]}}
 utils.plot_knockout(
     {"knockout": knockout["qwen"]["image"], "object knockout": knockout["qwen"]["object"],
-     "background knockout": knockout["qwen"]["background"], "text-only": [baselines["qwen"]["text only"]],
-     "shuffled image": [baselines["qwen"]["shuffled image"]]},
-    qwen.n_layers, "Qwen2.5-VL-3B: blocking the text from reading image tokens, from layer L on", prediction_layer=12,
+     "background knockout": knockout["qwen"]["background"], "text-only": baselines["qwen"]["text only"],
+     "shuffled image": baselines["qwen"]["shuffled image"]},
+    "Qwen2.5-VL-3B: blocking the text from reading image tokens, from layer L on", prediction_layer=12,
 )
+print("first blocked layer L: " + " ".join(f"{L:>4}" for L in starts))
 for s in ["image", "object", "background"]:
-    print(f"qwen, {s:>10} blocked from layer L: " + " ".join(f"{a:.2f}" for a in knockout["qwen"][s]))
+    print(f"{s:>10} blocked:    " + " ".join(f"{a:4.2f}" for a in knockout["qwen"][s].values()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1137,12 +1150,28 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦KNOCKOUT_HELP⟧
+There are four colours, so chance is 0.25, and that's where the two baselines (grey) sit: the question alone doesn't give
+the colour away, and neither does another scene's image.
+
+- **All image tokens blocked (dark blue).** From any start layer up to 28, accuracy stays near chance. Blocking from
+  layer $L$ still lets layers $0, \dots, L-1$ read the image, so this says that whatever reading the answer needs happens
+  in layer 28 or later. Between 29 and 31 the curve climbs, and from 32 on it's back at the clean accuracy: by then the
+  text has read everything it needs. So the answer to the prediction is no: blocked from layer 12 on, Qwen is at chance.
+- **Object tokens blocked (orange).** Blocking only the image tokens that the target covers by at least half costs a few
+  points at every start layer, nowhere near the whole effect. The colour is also in the tokens the target covers only
+  partly (they're in neither the `object` set nor the `background` set), and the text reads it from there.
+- **Background tokens blocked (dashed).** The same number of tokens away from both shapes: no effect. Blocking reads is
+  not harmful in itself; what matters is which tokens you block.
 </details>
 
 ## Summary of 2️⃣
 
-⟦SUMMARY2⟧
+- Attention knockout is an edit of the attention pattern: zero the blocked entries and renormalise, from layer $L$ to the
+  end. The start layer at which accuracy recovers bounds where the reading happens.
+- In Qwen2.5-VL-3B the text reads the target's colour late, in layers 28 to 31 of 36. Blocking from layer 12, a third of
+  the way in, leaves the model at chance.
+- "Blocking from layer 32 changes nothing" means the text no longer *needs* the image tokens. It doesn't mean they've
+  stopped carrying the colour. Part 3 checks what they still hold.
 '''
 
 # ! CELL TYPE: markdown
@@ -1150,7 +1179,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# 3️⃣ Patch the Whole Question, Not Just Its Answer
+# 3️⃣ Patch the Image, Not Just the Answer
 '''
 
 # ! CELL TYPE: markdown
@@ -1188,42 +1217,43 @@ For each batch: run the clean inputs once, caching every layer's output (`adapte
 return_cache=True)` returns the logits and a dict `{layer: residual}`), and run the counterfactual once. Then, for each
 position set in `set_names` and each layer, run the counterfactual with that set's positions replaced by the clean
 residual at that layer, and compute the normalised recovery of the margin for every valid pair. Return
-`{set_name: [mean recovery at layer 0, 1, ..., n_layers - 1]}`, averaged over every valid pair in every batch.
+`{set_name: {layer: mean recovery}}` for every layer in `layers`, averaged over every valid pair in every batch.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def patching_curves(adapter: utils.VLMAdapter, batches: list[dict], set_names: list[str]) -> dict[str, list[float]]:
+def patching_curves(adapter: utils.VLMAdapter, batches: list[dict], set_names: list[str], layers: list[int]) -> dict[str, dict[int, float]]:
     """Mean normalised recovery of the clean-vs-counterfactual colour margin, per position set and layer."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    recoveries = {name: [[] for _ in range(adapter.n_layers)] for name in set_names}
+    recoveries = {name: {layer: [] for layer in layers} for name in set_names}
     for b in batches:
-        clean_logits, cache = adapter.run(b["clean"], cache=list(range(adapter.n_layers)), return_cache=True)
+        clean_logits, cache = adapter.run(b["clean"], cache=list(layers), return_cache=True)
         corrupt_logits = adapter.run(b["corrupt"])
         clean_margin = candidate_margin(clean_logits, b["clean_ids"], b["corrupt_ids"])
         corrupt_margin = candidate_margin(corrupt_logits, b["clean_ids"], b["corrupt_ids"])
         valid = clean_margin > corrupt_margin
         for name in set_names:
             positions = b["sets"][name]
-            for layer in range(adapter.n_layers):
+            for layer in layers:
                 edit = lambda h, layer=layer: replace_positions(h, cache[layer], positions)
                 patched = candidate_margin(adapter.run(b["corrupt"], resid_edits={layer: edit}), b["clean_ids"], b["corrupt_ids"])
                 recoveries[name][layer].append(normalised_recovery(patched[valid], clean_margin[valid], corrupt_margin[valid]))
         del cache
-    return {name: [t.cat(r).mean().item() for r in per_layer] for name, per_layer in recoveries.items()}
+    return {name: {layer: t.cat(r).mean().item() for layer, r in per_layer.items()} for name, per_layer in recoveries.items()}
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    check = patching_curves(qwen, scenes["qwen"][:1], ["full"])["full"]
-    assert all(abs(r - 1) < 0.02 for r in check), f"full-sequence patching should recover everything at every layer: {check}"
-    print(f"Full-sequence patching recovers between {min(check):.3f} and {max(check):.3f} at every layer: the hooks are in the right place.")
+    check = patching_curves(qwen, scenes["qwen"][:1], ["full"], [0, 12, 24, 35])["full"]
+    assert all(abs(r - 1) < 0.02 for r in check.values()), f"full-sequence patching should recover everything at every layer: {check}"
+    print("Full-sequence patching recovers " + ", ".join(f"{r:.3f} at layer {layer}" for layer, r in check.items())
+          + ": the hooks are in the right place.")
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1264,15 +1294,20 @@ which layer?
 # ! TAGS: [main]
 
 SETS = ["image", "object", "background", "question", "last"]
-patching = {name: patching_curves(adapter, scenes[name], SETS) for name, adapter in [("qwen", qwen), ("llava", llava)]}
+patching = {name: patching_curves(adapter, scenes[name], SETS, depth_grid(adapter.n_layers)) for name, adapter in [("qwen", qwen), ("llava", llava)]}
 signature = {
     "Qwen2.5-VL-3B": {"knockout": knockout["qwen"]["image"], "background knockout": knockout["qwen"]["background"], **patching["qwen"]},
     "LLaVA-OV-0.5B": patching["llava"],
 }
-utils.plot_signature(signature, {"Qwen2.5-VL-3B": baselines["qwen"]["text only"], "LLaVA-OV-0.5B": baselines["llava"]["text only"]})
-for name in ["qwen", "llava"]:
+utils.plot_signature(
+    signature,
+    {"Qwen2.5-VL-3B": qwen.n_layers, "LLaVA-OV-0.5B": llava.n_layers},
+    {"Qwen2.5-VL-3B": baselines["qwen"]["text only"], "LLaVA-OV-0.5B": baselines["llava"]["text only"]},
+)
+for name, adapter in [("qwen", qwen), ("llava", llava)]:
+    print(f"{name}, layer:      " + " ".join(f"{layer:>5}" for layer in depth_grid(adapter.n_layers)))
     for s in SETS:
-        print(f"{name:>5}, patch {s:>10}: " + " ".join(f"{r:.2f}" for r in patching[name][s]))
+        print(f"   patch {s:>10}: " + " ".join(f"{r:5.2f}" for r in patching[name][s].values()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1292,12 +1327,35 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦SIGNATURE_HELP⟧
+Read it left to right, as the forward pass does.
+
+- **Up to about 0.8 of the depth**, copying every image token from the clean run (red) recovers everything, and copying
+  the last position (purple) or the question (teal) recovers nothing. The colour exists only in the image tokens. The
+  target's own tokens (orange) carry about two-thirds of it, and background tokens (dashed red) almost none.
+- **At about 0.85 of the depth** (Qwen's layers 31 to 33) the red and purple curves cross: image patching falls to zero
+  as last-position patching rises to one. This is the same window where the knockout curve (dark blue) climbs from chance
+  to full accuracy. Two different interventions, one on the attention pattern and one on the residual stream, put the
+  move in the same three layers.
+- **The question never lights up.** In the warm-up organism the colour went image → question → answer, and patching the
+  question worked during its window. Here the teal curve stays near zero: the last position reads the colour straight
+  from the image tokens.
+- **LLaVA-OneVision (faded)** has the same shape, a little earlier and more gradual: its image curve starts to fall at
+  about 0.7 of the depth, and it also skips the question.
+
+If you'd patched only the last position, as is common in text-only patching, you'd have seen nothing for the first
+80% of the network and might have concluded that nothing image-related happens there. It's the image patch that shows
+where the colour is.
 </details>
 
 ## Summary of 3️⃣
 
-⟦SUMMARY3⟧
+- Patching a set of positions at layer $\ell$ asks "does this set carry the difference at layer $\ell$?". Patch the whole
+  sequence as a sanity check (it must recover 1 everywhere), then split it into position sets.
+- In both models the colour sits in the image tokens for most of the network, then moves to the last position over a
+  few layers, at the same depth where knockout stops mattering.
+- It doesn't pass through the question tokens. The image → question → answer relay that you built into the organism,
+  and that [Zhang et al. (2024)](https://arxiv.org/abs/2411.18620) report for other LLaVA models and tasks, isn't how
+  these two models answer this question.
 '''
 
 # ! CELL TYPE: markdown
@@ -1356,7 +1414,8 @@ r'''
 
 Each class's candidate word can be written three ways at the start of a token (`" dog"`, `"dog"`, `" Dog"`), so each
 class gets the first token of each form, and a reader's score for the class is its best score over the three. The cell
-below builds these ids, `(80, 3)`, and checks no two classes share one.
+below builds these ids, `(80, 3)`. Some first tokens are shared between classes (`"bottle"` and `"bowl"` both start
+with `"b"`); those are swapped for the class's `" word"` id, so that a hit always names one class.
 '''
 
 # ! CELL TYPE: code
@@ -1364,13 +1423,19 @@ below builds these ids, `(80, 3)`, and checks no two classes share one.
 # ! TAGS: []
 
 def candidate_ids(adapter: utils.VLMAdapter, words: list[str]) -> Int[Tensor, "n_classes 3"]:
-    """First-token ids of ' word', 'word' and ' Word', for each word; no id may belong to two classes."""
+    """
+    First-token ids of ' word', 'word' and ' Word', for each word. A first token shared by two classes ('b' starts both
+    'bottle' and 'bowl') is replaced, in both rows, by that class's ' word' id, so no id belongs to two classes.
+    """
     forms = [lambda w: " " + w, lambda w: w, lambda w: " " + w.capitalize()]
     ids = t.tensor([[adapter.tokenizer.encode(f(w), add_special_tokens=False)[0] for f in forms] for w in words])
-    owner = {}
+    classes_of = {}
     for c, row in enumerate(ids.tolist()):
-        for i in set(row):
-            assert owner.setdefault(i, c) == c, f"{words[owner[i]]!r} and {words[c]!r} share the token {adapter.tokenizer.decode([i])!r}"
+        for i in row:
+            classes_of.setdefault(i, set()).add(c)
+    shared = t.tensor([[len(classes_of[i]) > 1 for i in row] for row in ids.tolist()])
+    ids = t.where(shared, ids[:, :1], ids)
+    assert len(set(ids[:, 0].tolist())) == len(words), "the ' word' forms must all differ"
     return ids
 
 
@@ -1711,7 +1776,7 @@ def reader_table(adapter: utils.VLMAdapter, collected: dict, bank: dict, ids: Te
             obj, rand, bg = read(groups["object"]), read(groups["random"]), read(groups["background"])
             row[f"{name}: local"] = hit_rate(obj, collected["local"], k)
             row[f"{name}: broad"] = hit_rate(obj, collected["broad"], k)
-            row[f"{name}: shuffled labels"] = hit_rate(obj, [[c] for c in collected["shuffled"]], k)
+            row[f"{name}: shuffled labels"] = hit_rate(obj, collected["shuffled"], k)
             row[f"{name}: random states"] = hit_rate(rand, collected["local"], k)
             row[f"{name}: background, broad"] = hit_rate(bg, collected["background labels"], k)
         table[layer] = row
@@ -1777,7 +1842,7 @@ token when it answers a question about the dog. That takes an intervention. We a
 this image? Answer with one word.", score the answer by the log-probability of the right class among the 80 candidates,
 and block (in every layer, as in Part 2) the text from reading:
 
-- the object's tokens where the logit lens at layer ⟦LENS_LAYER⟧ has the right class in its top 5 (**lens-hit tokens**);
+- the object's tokens where the logit lens at layer 32 (where it reads best, as you just saw) has the right class in its top 5 (**lens-hit tokens**);
 - the same number of the object's tokens where it doesn't (**lens-miss tokens**);
 - the same number of background tokens;
 - all the object's tokens, or the whole image.
@@ -1790,10 +1855,10 @@ tokens.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-LENS_LAYER = 24  # LENS_LAYER
+LENS_LAYER = 32
 causal = utils.description_vs_use(qwen, photos, class_names, qwen_ids, LENS_LAYER, mask_to_positions, lens_scores, knockout_keys)
 for name, (log_prob, drop) in causal.items():
-    print(f"{name:>24}: mean log-prob of the right class {log_prob:.3f} (drop {drop:+.3f})")
+    print(f"{name:>24}: mean log-prob of the right class {log_prob:.3f} (change {drop:+.3f})")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1816,7 +1881,7 @@ A popular next step is to rank attention heads by how much they attend to the re
 ones **visual heads**, and check them by *steering*: make them attend even more to some region and see the answer move.
 [*What Do Visual-Head Discovery Scores Actually Find?*](https://arxiv.org/abs/2610.13111) (2026) ran that check against
 the right control, sets of random heads with the same number of heads in each layer, and found that the discovered sets
-steered no better than random ones, while ablating them (necessity) did separate them. We'll do the steering half.
+steered no better than random ones, while ablating them (necessity) did separate them. We'll do the steering half here; the quiz asks about necessity.
 
 The score: for each head, the mean attention from the question positions (every text position after the image) to the
 target's image tokens, averaged over the scenes. The steering intervention (contrastive evidence-region steering): in the
@@ -2008,7 +2073,114 @@ it isn't saved or sent anywhere. Expect to get around half.
 # ! TAGS: []
 
 r'''
-⟦QUIZ_QUESTIONS⟧
+## Q1. LLaVA-OneVision's knockout &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** Blocking every text position from reading Qwen's image tokens, from layer $L$ on, left the answer at
+chance for every start layer up to 28 and at the clean accuracy from 32 on (of 36). In the main figure, LLaVA-OneVision's
+image-patching curve (faded red) stayed at 1 up to its layer 15 and fell from 16, while its last-position curve rose
+from 16 and reached 1 at its last layer, 23.
+
+**This question changes.** You run the knockout on LLaVA-OneVision's scenes, with start layers 8 to 23.
+
+```diff
+- knockout_curve(qwen, scenes["qwen"], "image", depth_grid(qwen.n_layers))
++ knockout_curve(llava, scenes["llava"], "image", list(range(8, llava.n_layers)))
+```
+
+The first start layer $L$ from which blocking the image costs at most 0.05 accuracy (at $L$ and at every later start)
+is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 8 | 8 to 11 | 12 to 15 | 16 to 19 | 20 or more |
+
+## Q2. Where, not what &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** For the colour question, Qwen's last position carried almost nothing until layer 30 (recovery
+⟦Q2_REF⟧ at layer 27), and the image tokens carried everything.
+
+**This question changes.** The question asks about *position* instead. Each scene has two shapes in the same row, the
+question is "Is the red shape at the top or the bottom of the image? Answer with one word.", and the counterfactual
+moves the target to the other row (so the answer flips between "Top" and "Bottom"). Qwen gets ⟦Q2_ACC⟧ of these right.
+
+```diff
+- patching_curves(qwen, scenes["qwen"], ["last"], depth_grid(qwen.n_layers))
++ patching_curves(qwen, utils.position_batches(qwen, utils.make_position_pairs(64), 32), ["last"], [27])
+```
+
+The last position's recovery at layer 27 (three-quarters of the way in) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.3 | 0.3 to 0.5 | 0.5 to 0.75 | 0.75 or more |
+
+## Q3. Three readers on LLaVA &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** You read Qwen's image tokens with the logit lens, the contextual phrase lens and the Patchscope at
+ten layers, and plotted their local hit rates (top 5 of 80) against the controls.
+
+**This question changes.** You read LLaVA-OneVision's image tokens instead, at its middle layer, 12 of 24, on the same 100
+photos (at 384 × 384, its 27 × 27 base grid), with its own candidate ids and phrase bank.
+
+```diff
+- collected = collect_visual_states(qwen, photos, READ_LAYERS, class_names)
+- readers = reader_table(qwen, collected, phrase_bank(qwen, lens_words, READ_LAYERS), qwen_ids, k=5)
++ collected = collect_visual_states(llava, llava_photos, [12], class_names, batch_size=8)
++ readers = reader_table(llava, collected, phrase_bank(llava, lens_words, [12]), candidate_ids(llava, lens_words), k=5)
+```
+
+Rank the local hit rate of **A** (logit lens), **B** (contextual lens) and **C** (Patchscope). Write the lowest first,
+e.g. `"A < B = C"`; two readers within 0.05 of each other count as tied.
+
+## Q4. Two objects in a photo &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In the generated scenes, patching only the target's tokens put back ⟦Q4_REF⟧ of the colour at
+layer 8, against 1 for all image tokens.
+
+**This question changes.** 40 COCO photos, each with exactly two large objects of different classes (8% to 40% of the
+photo each) and nothing else. The question is "Is there a ⟨first object⟩ in the image? Answer yes or no.", and the
+counterfactual paints the first object over with the mean colour of the rest of the photo, so the answer flips from
+"Yes" to "No". You patch only the first object's tokens (the cells it covers by at least half), at layer 8. Recovery
+varies a lot from photo to photo, so we take the **median** over photos rather than the mean.
+
+```diff
+- patching_curves(qwen, scenes["qwen"], ["object"], depth_grid(qwen.n_layers))
++ patching_curves(qwen, utils.two_object_batches(qwen, two_object_photos, mask_to_positions), ["object"], [8])  # median
+```
+
+The median recovery is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.8 | 0.8 or more |
+
+## Q5. Are the visual heads necessary? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 + 2 points
+
+**From the lesson.** Steering Qwen's top 10 visual heads towards the distractor pulled the answer ⟦Q5_STEER⟧ logits
+towards the distractor's colour, further than every one of 30 layer-matched random sets (mean ⟦Q5_STEER_RANDOM⟧).
+
+**This question changes.** You *ablate* the heads instead (zero their attention patterns, so they write nothing), the top
+10 and 10 layer-matched random sets, on the same scenes. You measure two things: the colour accuracy, and the **margin**,
+the logit of the right colour minus the best wrong colour (⟦Q5_MARGIN⟧ on average with nothing ablated).
+
+```diff
+- utils.steering_pull(qwen, scenes["qwen"], heads, delta=3.0)
++ utils.ablation_effect(qwen, scenes["qwen"], heads)  # -> (accuracy, mean margin)
+```
+
+**Q5a.** Say a measure *separates* the top set from the random sets if ablating the top set leaves it lower than
+ablating any of the 10 random sets does. Which separates them: `accuracy`, `margin`, `both` or `neither`?
+
+**Q5b.** Ablating the top 10 heads removes a fraction of the mean margin (1 − ablated margin / unablated margin) in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.3 | 0.3 to 0.5 | 0.5 to 0.8 | 0.8 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
 '''
 
 # ! CELL TYPE: code
@@ -2020,7 +2192,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",  # e.g. "A < B = C"
     "Q4": "",
-    "Q5a": "",  # "yes" or "no"
+    "Q5a": "",  # "accuracy", "margin", "both" or "neither"
     "Q5b": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -2036,12 +2208,12 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),  # KEY1
-        "Q2": Interval("a", points=3),  # KEY2
-        "Q3": Ranking("A < B < C"),  # KEY3
-        "Q4": Interval("a", points=4),  # KEY4
-        "Q5a": Word("yes", points=2, choices=("yes", "no")),  # KEY5A
-        "Q5b": Interval("a", points=2),  # KEY5B
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A = C < B"),
+        "Q4": Interval("e", points=4),
+        "Q5a": Word("margin", points=2, choices=("accuracy", "margin", "both", "neither")),
+        "Q5b": Interval("d", points=2),
     }
 )
 if MAIN:
@@ -2058,14 +2230,100 @@ r'''
 
 ## The key runs
 
-⟦KEYRUN_TEXT⟧
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them: one panel per
+interval question (red: this run; grey: the matching number from the lesson) and the three readers for Q3. Q4's median
+is also checked on each half of the photos, since it rests on 37 photos. About ⟦KEYRUN_MIN⟧ minutes on a GPU.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-pass  # KEYRUN_CODE
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def recovery_start(curve: dict[int, float], reference: float, tol: float = 0.05) -> int:
+    """The first start layer from which the accuracy stays within `tol` of `reference` (at it and every later start)."""
+    return min(L for L in curve if all(a >= reference - tol for M, a in curve.items() if M >= L))
+
+
+EDGES = {"Q1": [8, 12, 16, 20], "Q2": [0.1, 0.3, 0.5, 0.75], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5b": [0.1, 0.3, 0.5, 0.8]}
+q = {}
+
+# Q1: LLaVA-OneVision's knockout curve
+llava_knockout = knockout_curve(llava, scenes["llava"], "image", list(range(8, llava.n_layers)))
+q["Q1"] = recovery_start(llava_knockout, baselines["llava"]["with the image"])
+print("Q1 LLaVA, image blocked from layer L: " + ", ".join(f"{L}: {a:.2f}" for L, a in llava_knockout.items()))
+
+# Q2: the position question, patched at layers 21, 24, 27
+position_scenes = utils.position_batches(qwen, utils.make_position_pairs(64, seed=0), 32)
+position_acc = t.cat([colour_accuracy(qwen.run(b["clean"]), b) for b in position_scenes]).mean().item()
+q2_curves = patching_curves(qwen, position_scenes, ["image", "question", "last"], [21, 24, 27])
+q["Q2"] = q2_curves["last"][27]
+print(f"Q2 position accuracy {position_acc:.3f}; recovery at layers 21, 24, 27: "
+      + "; ".join(f"{s} " + ", ".join(f"{r:.3f}" for r in c.values()) for s, c in q2_curves.items()))
+
+# Q3: the three readers on LLaVA's layer 12
+llava_photos = utils.load_coco_photos(100, size=llava.family.image_size)
+llava_collected = collect_visual_states(llava, llava_photos, [12], class_names, batch_size=8)
+llava_row = reader_table(llava, llava_collected, phrase_bank(llava, lens_words, [12]), candidate_ids(llava, lens_words), k=5)[12]
+q["Q3"] = {"A": llava_row["logit lens: local"], "B": llava_row["contextual: local"], "C": llava_row["patchscope: local"]}
+print("Q3 LLaVA layer 12: " + ", ".join(f"{k} {v:.3f}" for k, v in llava_row.items()))
+
+# Q4: two-object photos, object-only patching at layer 8 (median over photos)
+two_object_photos = utils.load_two_object_photos(40, size=448)
+q4_recoveries = []
+for b in utils.two_object_batches(qwen, two_object_photos, mask_to_positions):
+    clean_logits, cache = qwen.run(b["clean"], cache=[8], return_cache=True)
+    clean_margin = candidate_margin(clean_logits, b["clean_ids"], b["corrupt_ids"])
+    corrupt_margin = candidate_margin(qwen.run(b["corrupt"]), b["clean_ids"], b["corrupt_ids"])
+    edit = lambda h: replace_positions(h, cache[8], b["sets"]["object"])
+    patched = candidate_margin(qwen.run(b["corrupt"], resid_edits={8: edit}), b["clean_ids"], b["corrupt_ids"])
+    valid = clean_margin > corrupt_margin
+    q4_recoveries.append(normalised_recovery(patched[valid], clean_margin[valid], corrupt_margin[valid]))
+q4_recoveries = t.cat(q4_recoveries)
+q["Q4"] = q4_recoveries.median().item()
+half = len(q4_recoveries) // 2
+q4_halves = [q4_recoveries[:half].median().item(), q4_recoveries[half:].median().item()]
+print(f"Q4 {len(q4_recoveries)} valid photos: median {q['Q4']:.3f} (halves {q4_halves[0]:.3f}, {q4_halves[1]:.3f}), "
+      f"mean {q4_recoveries.mean().item():.3f}")
+
+# Q5: ablating the top 10 visual heads against 10 layer-matched random sets
+base_acc, base_margin = utils.ablation_effect(qwen, scenes["qwen"], [])
+top_acc, top_margin = utils.ablation_effect(qwen, scenes["qwen"], top_heads)
+random_effects = [
+    utils.ablation_effect(qwen, scenes["qwen"], layer_matched_random(top_heads, qwen.n_heads, t.Generator().manual_seed(100 + s)))
+    for s in range(10)
+]
+separates = (top_acc < min(a for a, _ in random_effects), top_margin < min(m for _, m in random_effects))
+q["Q5a"] = {(True, True): "both", (True, False): "accuracy", (False, True): "margin", (False, False): "neither"}[separates]
+q["Q5b"] = 1 - top_margin / base_margin
+random_removed = [1 - m / base_margin for _, m in random_effects]
+print(f"Q5 unablated: accuracy {base_acc:.3f}, margin {base_margin:.3f}. Top 10 ablated: accuracy {top_acc:.3f}, margin "
+      f"{top_margin:.3f}. Random sets: accuracy {min(a for a, _ in random_effects):.3f} to {max(a for a, _ in random_effects):.3f}, "
+      f"margin {min(m for _, m in random_effects):.3f} to {max(m for _, m in random_effects):.3f}")
+
+print("\n" + ", ".join(f"{k}: {v if isinstance(v, (str, dict)) else round(v, 3)}" for k, v in q.items()))
+for name in ["Q1", "Q2", "Q4", "Q5b"]:
+    assert letter(q[name], EDGES[name]) == quiz.questions[name].key, f"{name}: {q[name]}"
+for value in q4_halves:
+    assert letter(value, EDGES["Q4"]) == quiz.questions["Q4"].key, f"Q4 half: {value}"
+assert Ranking.from_values(q["Q3"], eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: {q['Q3']}"
+assert q["Q5a"] == quiz.questions["Q5a"].key, f"Q5a: {q['Q5a']}"
+
+qwen_start = recovery_start(knockout["qwen"]["image"], baselines["qwen"]["with the image"])
+utils.plot_quiz_runs(
+    {"Q1": q["Q1"], "Q2": q["Q2"], "Q4": q["Q4"], "Q5b": q["Q5b"]},
+    EDGES,
+    {
+        "Q1": [("Qwen, same depth", qwen_start * (llava.n_layers - 1) / (qwen.n_layers - 1))],
+        "Q2": [("colour", patching["qwen"]["last"][27])],
+        "Q4": [("scenes", patching["qwen"]["object"][8])],
+        "Q5b": [("random sets", float(np.mean(random_removed)))],
+    },
+    ranking={"A: logit lens": q["Q3"]["A"], "B: contextual": q["Q3"]["B"], "C: Patchscope": q["Q3"]["C"]},
+)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2106,20 +2364,21 @@ r'''
 r'''
 ## Try it: your own image and question
 
-Put any image and question through the knockout and the logit lens. The cell below uses one of the COCO photos and asks
-which animal it shows; swap in your own (`Image.open("my_photo.jpg").convert("RGB")`, cropped square and resized to 448 ×
-448 for Qwen) and your own candidate answers. It prints how the top answer changes as the image is blocked from later
-and later layers, and draws, for every image token, the candidate word the logit lens ranks first at a layer you choose.
+Put any image and question through the knockout and the logit lens. The cell below uses one of the COCO photos (a
+motorcycle with riders) and asks for its main object; swap in your own (`Image.open("my_photo.jpg").convert("RGB")`,
+cropped square and resized to 448 × 448 for Qwen) and your own candidate answers, each with a different first token. It
+prints the probabilities of the candidates (renormalised over them) as the image is blocked from later and later
+layers, and draws, for every image token, the candidate word the logit lens ranks first at a layer you choose.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-my_image = photos[0].image
-my_question = "⟦TRY_QUESTION⟧"
-my_candidates = ["Dog", "Cat"]  # TRY_CANDIDATES
-my_layer = 24
+my_image = photos[5].image
+my_question = "What is the main object in this image? Answer with one word."
+my_candidates = ["Motorcycle", "Person", "Car", "Dog", "Pizza"]
+my_layer = 32
 
 batch = qwen.prepare([my_image], [my_question])
 answer_ids = t.tensor(qwen.word_ids(my_candidates), device=device)
@@ -2175,8 +2434,10 @@ r'''
 Run `batch` once, caching the output of layer `late`. Then run it again, replacing the image positions' residual stream
 at the output of layer `early` with the cached layer-`late` states, and return the logits.
 
-We need a task with a gap, so we make the scenes harder: four shapes, one in each quadrant, in four different colours.
-The text version describes the four shapes in words and asks the same question.
+We need a task with a gap, and the colour question doesn't have one: both models answer it from the image as well as
+from a description. Position does. `utils.position_batches` builds scenes with two shapes in the same row and asks "Is
+the red shape at the top or the bottom of the image?"; each batch also carries `descriptions`, the same scene described
+in words ("there is a red circle in the top left and a blue square in the top right"), for a text-only run.
 '''
 
 # ! CELL TYPE: code
@@ -2198,7 +2459,17 @@ def back_patch(adapter: utils.VLMAdapter, batch: dict, late: int, early: int) ->
 # ! FILTERS: []
 # ! TAGS: [main]
 
-pass  # BACKPATCH_CODE
+position_scenes = utils.position_batches(qwen, utils.make_position_pairs(64, seed=0), 32)
+from_image = t.cat([colour_accuracy(qwen.run(b["clean"]), b) for b in position_scenes]).mean().item()
+from_text = t.cat([colour_accuracy(qwen.run(qwen.prepare(None, b["descriptions"])), b) for b in position_scenes]).mean().item()
+print(f"Top or bottom? From the image: {from_image:.3f}. From a description: {from_text:.3f}.")
+print(f"{'':>10}" + "".join(f"  into layer {early:>2}" for early in [0, 4, 8]))
+for late in [18, 24, 28]:
+    row = []
+    for early in [0, 4, 8]:
+        row.append(t.cat([colour_accuracy(back_patch(qwen, b["clean"], late, early), b) for b in position_scenes]).mean().item())
+    print(f"from {late:>2}:  " + "".join(f"{a:>14.3f}" for a in row)
+          + f"   (best closes {(max(row) - from_image) / (from_text - from_image):+.0%} of the gap)")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

@@ -315,14 +315,20 @@ def attention_knockout(adapter: utils.VLMAdapter, batch: dict, src: Tensor, dst:
     return adapter.run(batch, attn_edits={layer: (lambda probs: knockout_keys(probs, mask)) for layer in layers})
 
 
-def knockout_curve(adapter: utils.VLMAdapter, batches: list[dict], src_set: str) -> list[float]:
-    """Colour accuracy with the text blocked from `src_set` in layers L..last, for each start layer L."""
-    curve = []
-    for start in range(adapter.n_layers):
+def knockout_curve(adapter: utils.VLMAdapter, batches: list[dict], src_set: str, starts: list[int]) -> dict[int, float]:
+    """Colour accuracy with the text blocked from `src_set` in layers L..last, for each start layer L in `starts`."""
+    curve = {}
+    for start in starts:
         layers = range(start, adapter.n_layers)
         accuracy = [colour_accuracy(attention_knockout(adapter, b["clean"], b["sets"][src_set], b["text"], layers), b) for b in batches]
-        curve.append(t.cat(accuracy).mean().item())
+        curve[start] = t.cat(accuracy).mean().item()
     return curve
+
+
+def depth_grid(n_layers: int) -> list[int]:
+    """Every 4th layer up to two-thirds of the depth, then every layer."""
+    dense_from = 2 * n_layers // 3
+    return sorted(set(range(0, dense_from, 4)) | set(range(dense_from, n_layers)))
 
 
 if MAIN:
@@ -338,55 +344,63 @@ if MAIN:
 # %%
 
 if MAIN:
-    knockout = {"qwen": {s: knockout_curve(qwen, scenes["qwen"], s) for s in ["image", "object", "background"]}}
+    starts = depth_grid(qwen.n_layers)
+    knockout = {"qwen": {s: knockout_curve(qwen, scenes["qwen"], s, starts) for s in ["image", "object", "background"]}}
     utils.plot_knockout(
         {"knockout": knockout["qwen"]["image"], "object knockout": knockout["qwen"]["object"],
-         "background knockout": knockout["qwen"]["background"], "text-only": [baselines["qwen"]["text only"]],
-         "shuffled image": [baselines["qwen"]["shuffled image"]]},
-        qwen.n_layers, "Qwen2.5-VL-3B: blocking the text from reading image tokens, from layer L on", prediction_layer=12,
+         "background knockout": knockout["qwen"]["background"], "text-only": baselines["qwen"]["text only"],
+         "shuffled image": baselines["qwen"]["shuffled image"]},
+        "Qwen2.5-VL-3B: blocking the text from reading image tokens, from layer L on", prediction_layer=12,
     )
+    print("first blocked layer L: " + " ".join(f"{L:>4}" for L in starts))
     for s in ["image", "object", "background"]:
-        print(f"qwen, {s:>10} blocked from layer L: " + " ".join(f"{a:.2f}" for a in knockout["qwen"][s]))
+        print(f"{s:>10} blocked:    " + " ".join(f"{a:4.2f}" for a in knockout["qwen"][s].values()))
 
 # %%
 
-def patching_curves(adapter: utils.VLMAdapter, batches: list[dict], set_names: list[str]) -> dict[str, list[float]]:
+def patching_curves(adapter: utils.VLMAdapter, batches: list[dict], set_names: list[str], layers: list[int]) -> dict[str, dict[int, float]]:
     """Mean normalised recovery of the clean-vs-counterfactual colour margin, per position set and layer."""
-    recoveries = {name: [[] for _ in range(adapter.n_layers)] for name in set_names}
+    recoveries = {name: {layer: [] for layer in layers} for name in set_names}
     for b in batches:
-        clean_logits, cache = adapter.run(b["clean"], cache=list(range(adapter.n_layers)), return_cache=True)
+        clean_logits, cache = adapter.run(b["clean"], cache=list(layers), return_cache=True)
         corrupt_logits = adapter.run(b["corrupt"])
         clean_margin = candidate_margin(clean_logits, b["clean_ids"], b["corrupt_ids"])
         corrupt_margin = candidate_margin(corrupt_logits, b["clean_ids"], b["corrupt_ids"])
         valid = clean_margin > corrupt_margin
         for name in set_names:
             positions = b["sets"][name]
-            for layer in range(adapter.n_layers):
+            for layer in layers:
                 edit = lambda h, layer=layer: replace_positions(h, cache[layer], positions)
                 patched = candidate_margin(adapter.run(b["corrupt"], resid_edits={layer: edit}), b["clean_ids"], b["corrupt_ids"])
                 recoveries[name][layer].append(normalised_recovery(patched[valid], clean_margin[valid], corrupt_margin[valid]))
         del cache
-    return {name: [t.cat(r).mean().item() for r in per_layer] for name, per_layer in recoveries.items()}
+    return {name: {layer: t.cat(r).mean().item() for layer, r in per_layer.items()} for name, per_layer in recoveries.items()}
 
 
 if MAIN:
-    check = patching_curves(qwen, scenes["qwen"][:1], ["full"])["full"]
-    assert all(abs(r - 1) < 0.02 for r in check), f"full-sequence patching should recover everything at every layer: {check}"
-    print(f"Full-sequence patching recovers between {min(check):.3f} and {max(check):.3f} at every layer: the hooks are in the right place.")
+    check = patching_curves(qwen, scenes["qwen"][:1], ["full"], [0, 12, 24, 35])["full"]
+    assert all(abs(r - 1) < 0.02 for r in check.values()), f"full-sequence patching should recover everything at every layer: {check}"
+    print("Full-sequence patching recovers " + ", ".join(f"{r:.3f} at layer {layer}" for layer, r in check.items())
+          + ": the hooks are in the right place.")
 
 # %%
 
 if MAIN:
     SETS = ["image", "object", "background", "question", "last"]
-    patching = {name: patching_curves(adapter, scenes[name], SETS) for name, adapter in [("qwen", qwen), ("llava", llava)]}
+    patching = {name: patching_curves(adapter, scenes[name], SETS, depth_grid(adapter.n_layers)) for name, adapter in [("qwen", qwen), ("llava", llava)]}
     signature = {
         "Qwen2.5-VL-3B": {"knockout": knockout["qwen"]["image"], "background knockout": knockout["qwen"]["background"], **patching["qwen"]},
         "LLaVA-OV-0.5B": patching["llava"],
     }
-    utils.plot_signature(signature, {"Qwen2.5-VL-3B": baselines["qwen"]["text only"], "LLaVA-OV-0.5B": baselines["llava"]["text only"]})
-    for name in ["qwen", "llava"]:
+    utils.plot_signature(
+        signature,
+        {"Qwen2.5-VL-3B": qwen.n_layers, "LLaVA-OV-0.5B": llava.n_layers},
+        {"Qwen2.5-VL-3B": baselines["qwen"]["text only"], "LLaVA-OV-0.5B": baselines["llava"]["text only"]},
+    )
+    for name, adapter in [("qwen", qwen), ("llava", llava)]:
+        print(f"{name}, layer:      " + " ".join(f"{layer:>5}" for layer in depth_grid(adapter.n_layers)))
         for s in SETS:
-            print(f"{name:>5}, patch {s:>10}: " + " ".join(f"{r:.2f}" for r in patching[name][s]))
+            print(f"   patch {s:>10}: " + " ".join(f"{r:5.2f}" for r in patching[name][s].values()))
 
 # %%
 
@@ -400,13 +414,19 @@ if MAIN:
 # %%
 
 def candidate_ids(adapter: utils.VLMAdapter, words: list[str]) -> Int[Tensor, "n_classes 3"]:
-    """First-token ids of ' word', 'word' and ' Word', for each word; no id may belong to two classes."""
+    """
+    First-token ids of ' word', 'word' and ' Word', for each word. A first token shared by two classes ('b' starts both
+    'bottle' and 'bowl') is replaced, in both rows, by that class's ' word' id, so no id belongs to two classes.
+    """
     forms = [lambda w: " " + w, lambda w: w, lambda w: " " + w.capitalize()]
     ids = t.tensor([[adapter.tokenizer.encode(f(w), add_special_tokens=False)[0] for f in forms] for w in words])
-    owner = {}
+    classes_of = {}
     for c, row in enumerate(ids.tolist()):
-        for i in set(row):
-            assert owner.setdefault(i, c) == c, f"{words[owner[i]]!r} and {words[c]!r} share the token {adapter.tokenizer.decode([i])!r}"
+        for i in row:
+            classes_of.setdefault(i, set()).add(c)
+    shared = t.tensor([[len(classes_of[i]) > 1 for i in row] for row in ids.tolist()])
+    ids = t.where(shared, ids[:, :1], ids)
+    assert len(set(ids[:, 0].tolist())) == len(words), "the ' word' forms must all differ"
     return ids
 
 
@@ -557,7 +577,7 @@ def reader_table(adapter: utils.VLMAdapter, collected: dict, bank: dict, ids: Te
             obj, rand, bg = read(groups["object"]), read(groups["random"]), read(groups["background"])
             row[f"{name}: local"] = hit_rate(obj, collected["local"], k)
             row[f"{name}: broad"] = hit_rate(obj, collected["broad"], k)
-            row[f"{name}: shuffled labels"] = hit_rate(obj, [[c] for c in collected["shuffled"]], k)
+            row[f"{name}: shuffled labels"] = hit_rate(obj, collected["shuffled"], k)
             row[f"{name}: random states"] = hit_rate(rand, collected["local"], k)
             row[f"{name}: background, broad"] = hit_rate(bg, collected["background labels"], k)
         table[layer] = row
@@ -576,10 +596,10 @@ if MAIN:
 # %%
 
 if MAIN:
-    LENS_LAYER = 24  # LENS_LAYER
+    LENS_LAYER = 32
     causal = utils.description_vs_use(qwen, photos, class_names, qwen_ids, LENS_LAYER, mask_to_positions, lens_scores, knockout_keys)
     for name, (log_prob, drop) in causal.items():
-        print(f"{name:>24}: mean log-prob of the right class {log_prob:.3f} (drop {drop:+.3f})")
+        print(f"{name:>24}: mean log-prob of the right class {log_prob:.3f} (change {drop:+.3f})")
 
 # %%
 
@@ -639,7 +659,7 @@ my_answers = {
     "Q2": "",
     "Q3": "",  # e.g. "A < B = C"
     "Q4": "",
-    "Q5a": "",  # "yes" or "no"
+    "Q5a": "",  # "accuracy", "margin", "both" or "neither"
     "Q5b": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -655,12 +675,12 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),  # KEY1
-        "Q2": Interval("a", points=3),  # KEY2
-        "Q3": Ranking("A < B < C"),  # KEY3
-        "Q4": Interval("a", points=4),  # KEY4
-        "Q5a": Word("yes", points=2, choices=("yes", "no")),  # KEY5A
-        "Q5b": Interval("a", points=2),  # KEY5B
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("A = C < B"),
+        "Q4": Interval("e", points=4),
+        "Q5a": Word("margin", points=2, choices=("accuracy", "margin", "both", "neither")),
+        "Q5b": Interval("d", points=2),
     }
 )
 if MAIN:
@@ -669,15 +689,99 @@ if MAIN:
 # %%
 
 if MAIN:
-    pass  # KEYRUN_CODE
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def recovery_start(curve: dict[int, float], reference: float, tol: float = 0.05) -> int:
+        """The first start layer from which the accuracy stays within `tol` of `reference` (at it and every later start)."""
+        return min(L for L in curve if all(a >= reference - tol for M, a in curve.items() if M >= L))
+    
+    
+    EDGES = {"Q1": [8, 12, 16, 20], "Q2": [0.1, 0.3, 0.5, 0.75], "Q4": [0.2, 0.4, 0.6, 0.8], "Q5b": [0.1, 0.3, 0.5, 0.8]}
+    q = {}
+    
+    # Q1: LLaVA-OneVision's knockout curve
+    llava_knockout = knockout_curve(llava, scenes["llava"], "image", list(range(8, llava.n_layers)))
+    q["Q1"] = recovery_start(llava_knockout, baselines["llava"]["with the image"])
+    print("Q1 LLaVA, image blocked from layer L: " + ", ".join(f"{L}: {a:.2f}" for L, a in llava_knockout.items()))
+    
+    # Q2: the position question, patched at layers 21, 24, 27
+    position_scenes = utils.position_batches(qwen, utils.make_position_pairs(64, seed=0), 32)
+    position_acc = t.cat([colour_accuracy(qwen.run(b["clean"]), b) for b in position_scenes]).mean().item()
+    q2_curves = patching_curves(qwen, position_scenes, ["image", "question", "last"], [21, 24, 27])
+    q["Q2"] = q2_curves["last"][27]
+    print(f"Q2 position accuracy {position_acc:.3f}; recovery at layers 21, 24, 27: "
+          + "; ".join(f"{s} " + ", ".join(f"{r:.3f}" for r in c.values()) for s, c in q2_curves.items()))
+    
+    # Q3: the three readers on LLaVA's layer 12
+    llava_photos = utils.load_coco_photos(100, size=llava.family.image_size)
+    llava_collected = collect_visual_states(llava, llava_photos, [12], class_names, batch_size=8)
+    llava_row = reader_table(llava, llava_collected, phrase_bank(llava, lens_words, [12]), candidate_ids(llava, lens_words), k=5)[12]
+    q["Q3"] = {"A": llava_row["logit lens: local"], "B": llava_row["contextual: local"], "C": llava_row["patchscope: local"]}
+    print("Q3 LLaVA layer 12: " + ", ".join(f"{k} {v:.3f}" for k, v in llava_row.items()))
+    
+    # Q4: two-object photos, object-only patching at layer 8 (median over photos)
+    two_object_photos = utils.load_two_object_photos(40, size=448)
+    q4_recoveries = []
+    for b in utils.two_object_batches(qwen, two_object_photos, mask_to_positions):
+        clean_logits, cache = qwen.run(b["clean"], cache=[8], return_cache=True)
+        clean_margin = candidate_margin(clean_logits, b["clean_ids"], b["corrupt_ids"])
+        corrupt_margin = candidate_margin(qwen.run(b["corrupt"]), b["clean_ids"], b["corrupt_ids"])
+        edit = lambda h: replace_positions(h, cache[8], b["sets"]["object"])
+        patched = candidate_margin(qwen.run(b["corrupt"], resid_edits={8: edit}), b["clean_ids"], b["corrupt_ids"])
+        valid = clean_margin > corrupt_margin
+        q4_recoveries.append(normalised_recovery(patched[valid], clean_margin[valid], corrupt_margin[valid]))
+    q4_recoveries = t.cat(q4_recoveries)
+    q["Q4"] = q4_recoveries.median().item()
+    half = len(q4_recoveries) // 2
+    q4_halves = [q4_recoveries[:half].median().item(), q4_recoveries[half:].median().item()]
+    print(f"Q4 {len(q4_recoveries)} valid photos: median {q['Q4']:.3f} (halves {q4_halves[0]:.3f}, {q4_halves[1]:.3f}), "
+          f"mean {q4_recoveries.mean().item():.3f}")
+    
+    # Q5: ablating the top 10 visual heads against 10 layer-matched random sets
+    base_acc, base_margin = utils.ablation_effect(qwen, scenes["qwen"], [])
+    top_acc, top_margin = utils.ablation_effect(qwen, scenes["qwen"], top_heads)
+    random_effects = [
+        utils.ablation_effect(qwen, scenes["qwen"], layer_matched_random(top_heads, qwen.n_heads, t.Generator().manual_seed(100 + s)))
+        for s in range(10)
+    ]
+    separates = (top_acc < min(a for a, _ in random_effects), top_margin < min(m for _, m in random_effects))
+    q["Q5a"] = {(True, True): "both", (True, False): "accuracy", (False, True): "margin", (False, False): "neither"}[separates]
+    q["Q5b"] = 1 - top_margin / base_margin
+    random_removed = [1 - m / base_margin for _, m in random_effects]
+    print(f"Q5 unablated: accuracy {base_acc:.3f}, margin {base_margin:.3f}. Top 10 ablated: accuracy {top_acc:.3f}, margin "
+          f"{top_margin:.3f}. Random sets: accuracy {min(a for a, _ in random_effects):.3f} to {max(a for a, _ in random_effects):.3f}, "
+          f"margin {min(m for _, m in random_effects):.3f} to {max(m for _, m in random_effects):.3f}")
+    
+    print("\n" + ", ".join(f"{k}: {v if isinstance(v, (str, dict)) else round(v, 3)}" for k, v in q.items()))
+    for name in ["Q1", "Q2", "Q4", "Q5b"]:
+        assert letter(q[name], EDGES[name]) == quiz.questions[name].key, f"{name}: {q[name]}"
+    for value in q4_halves:
+        assert letter(value, EDGES["Q4"]) == quiz.questions["Q4"].key, f"Q4 half: {value}"
+    assert Ranking.from_values(q["Q3"], eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: {q['Q3']}"
+    assert q["Q5a"] == quiz.questions["Q5a"].key, f"Q5a: {q['Q5a']}"
+    
+    qwen_start = recovery_start(knockout["qwen"]["image"], baselines["qwen"]["with the image"])
+    utils.plot_quiz_runs(
+        {"Q1": q["Q1"], "Q2": q["Q2"], "Q4": q["Q4"], "Q5b": q["Q5b"]},
+        EDGES,
+        {
+            "Q1": [("Qwen, same depth", qwen_start * (llava.n_layers - 1) / (qwen.n_layers - 1))],
+            "Q2": [("colour", patching["qwen"]["last"][27])],
+            "Q4": [("scenes", patching["qwen"]["object"][8])],
+            "Q5b": [("random sets", float(np.mean(random_removed)))],
+        },
+        ranking={"A: logit lens": q["Q3"]["A"], "B: contextual": q["Q3"]["B"], "C: Patchscope": q["Q3"]["C"]},
+    )
 
 # %%
 
 if MAIN:
-    my_image = photos[0].image
-    my_question = "⟦TRY_QUESTION⟧"
-    my_candidates = ["Dog", "Cat"]  # TRY_CANDIDATES
-    my_layer = 24
+    my_image = photos[5].image
+    my_question = "What is the main object in this image? Answer with one word."
+    my_candidates = ["Motorcycle", "Person", "Car", "Dog", "Pizza"]
+    my_layer = 32
     
     batch = qwen.prepare([my_image], [my_question])
     answer_ids = t.tensor(qwen.word_ids(my_candidates), device=device)
@@ -702,7 +806,17 @@ def back_patch(adapter: utils.VLMAdapter, batch: dict, late: int, early: int) ->
 # %%
 
 if MAIN:
-    pass  # BACKPATCH_CODE
+    position_scenes = utils.position_batches(qwen, utils.make_position_pairs(64, seed=0), 32)
+    from_image = t.cat([colour_accuracy(qwen.run(b["clean"]), b) for b in position_scenes]).mean().item()
+    from_text = t.cat([colour_accuracy(qwen.run(qwen.prepare(None, b["descriptions"])), b) for b in position_scenes]).mean().item()
+    print(f"Top or bottom? From the image: {from_image:.3f}. From a description: {from_text:.3f}.")
+    print(f"{'':>10}" + "".join(f"  into layer {early:>2}" for early in [0, 4, 8]))
+    for late in [18, 24, 28]:
+        row = []
+        for early in [0, 4, 8]:
+            row.append(t.cat([colour_accuracy(back_patch(qwen, b["clean"], late, early), b) for b in position_scenes]).mean().item())
+        print(f"from {late:>2}:  " + "".join(f"{a:>14.3f}" for a in row)
+              + f"   (best closes {(max(row) - from_image) / (from_text - from_image):+.0%} of the gap)")
 
 # %%
 

@@ -14,7 +14,7 @@ import streamlit_antd_components as sac
 metadata = [
     {'title': 'The Token Contract', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Where Visual Information Flows', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Patch the Whole Question, Not Just Its Answer', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Patch the Image, Not Just the Answer', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
     {'title': 'Reading Visual Tokens', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},

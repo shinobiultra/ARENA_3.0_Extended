@@ -14,7 +14,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -167,6 +167,52 @@ def make_scene_pairs(n: int, seed: int = 0) -> list[ScenePair]:
     ]
 
 
+def make_position_pairs(n: int, seed: int = 0) -> list[tuple[Shape, Shape, Shape]]:
+    """
+    `n` (target, other shape, moved target) triples for the position question: the other shape sits in the same row as
+    the target; the counterfactual moves the target to the other row (top <-> bottom), in the same column.
+    """
+    names = {(0, 0): "top left", (1, 0): "top right", (0, 1): "bottom left", (1, 1): "bottom right"}
+    triples = []
+    for col, row, c1, c2, k1, k2 in itertools.product([0, 1], [0, 1], SCENE_COLOURS, SCENE_COLOURS, ["circle", "square"], ["circle", "square"]):
+        if c1 != c2:
+            triples.append((Shape(names[(col, row)], c1, k1), Shape(names[(1 - col, row)], c2, k2), Shape(names[(col, 1 - row)], c1, k1)))
+    random.Random(seed).shuffle(triples)
+    return triples[:n]
+
+
+def position_batches(adapter, triples: list, batch_size: int) -> list[dict]:
+    """
+    Batches for "Is the <colour> shape at the top or the bottom of the image?", in the format of `scene_batches`: clean
+    and counterfactual inputs, `sets` (image, question, last), the two answers' ids as `colour_ids` (so that
+    `colour_accuracy` works unchanged), and `descriptions`, the same scene described in words, for a text-only run.
+    """
+    size = adapter.family.image_size
+    ids = adapter.word_ids(["Top", "Bottom"])
+    side = lambda shape: ids[0] if "top" in shape.quadrant else ids[1]
+    batches = []
+    for i in range(0, len(triples), batch_size):
+        chunk = triples[i : i + batch_size]
+        questions = [f"Is the {target.colour} shape at the top or the bottom of the image? Answer with one word." for target, _, _ in chunk]
+        clean = adapter.prepare([render_scene([target, other], size) for target, other, _ in chunk], questions)
+        corrupt = adapter.prepare([render_scene([moved, other], size) for _, other, moved in chunk], questions)
+        seq = clean["input_ids"].shape[1]
+        text = t.arange(int(clean["image_pos"][0, -1]) + 1, seq, device=adapter.device).expand(len(chunk), -1)
+        batches.append(dict(
+            clean=clean, corrupt=corrupt, questions=questions,
+            sets={"image": clean["image_pos"], "question": text[:, :-1], "last": text[:, -1:]},
+            text=text,
+            colour_ids=t.tensor(ids, device=adapter.device),
+            clean_ids=t.tensor([side(target) for target, _, _ in chunk], device=adapter.device),
+            corrupt_ids=t.tensor([side(moved) for _, _, moved in chunk], device=adapter.device),
+            descriptions=[
+                f"In the image, there is a {target.colour} {target.kind} in the {target.quadrant} and a {other.colour} "
+                f"{other.kind} in the {other.quadrant}. {q}" for (target, other, _), q in zip(chunk, questions)
+            ],
+        ))
+    return batches
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Families: where each checkpoint lives and how its processor lays out an image
 # ---------------------------------------------------------------------------------------------------------------------
@@ -225,7 +271,9 @@ def image_layout(family: str, processor, batch: dict) -> list[GridSegment]:
     if family == "paligemma":
         side = int(round(processor.image_seq_length**0.5))
         return [GridSegment(0, side, side, side)]
-    raise NotImplementedError(f"no layout rule for {family}")
+    # Molmo 2 lays out a low-resolution view and several overlapping crops; the zoo cell only blocks all image tokens,
+    # so it doesn't need the grid (mapping an object to Molmo's crops is left as an exercise for the curious).
+    return []
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -269,9 +317,15 @@ def _install_attention_wrapper():
     global _ORIGINAL_SDPA
     from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS, AttentionInterface
 
+    from transformers.masking_utils import AttentionMaskInterface, eager_mask
+
     if _ORIGINAL_SDPA is None:
         _ORIGINAL_SDPA = AttentionInterface._global_mapping["sdpa"]
         AttentionInterface.register("sdpa", _edited_attention)
+        # Gemma 2 (PaliGemma 2) refuses "sdpa" because of its soft-capped scores, so it gets the same wrapper under its
+        # own name, with eager-style (additive float) masks.
+        AttentionInterface.register("vlm_edit", _edited_attention)
+        AttentionMaskInterface.register("vlm_edit", eager_mask)
     assert ALL_ATTENTION_FUNCTIONS["sdpa"] is _edited_attention
 
 
@@ -295,7 +349,7 @@ class VLMAdapter:
     - `adapter.prepare(images, questions)` builds a batch (chat template, processor) and records the image-token
       positions and grid layout;
     - `adapter.run(batch, attn_edits=..., resid_edits=..., cache=...)` runs it and returns the next-token logits;
-    - `adapter.lens(hidden)` applies the final norm and the LM head to any residual-stream state.
+    - `adapter.unembed(hidden, ids)` applies the final norm and the LM head (restricted to `ids`) to residual states.
     """
 
     def __init__(self, family: str, find_decoder: Callable, device: str | t.device = "cuda", dtype=t.bfloat16):
@@ -306,7 +360,7 @@ class VLMAdapter:
         f = self.family
         self.processor = AutoProcessor.from_pretrained(f.repo, revision=f.revision)
         self.model = AutoModelForImageTextToText.from_pretrained(
-            f.repo, revision=f.revision, dtype=dtype, attn_implementation="sdpa"
+            f.repo, revision=f.revision, dtype=dtype, attn_implementation="vlm_edit" if family == "paligemma" else "sdpa"
         ).to(device).eval()
         self.device = t.device(device)
         self.tokenizer = self.processor.tokenizer
@@ -334,6 +388,7 @@ class VLMAdapter:
         texts = [self.chat(q, with_image=images is not None) for q in questions]
         kwargs = {"images": images} if images is not None else {}
         batch = dict(self.processor(text=texts, return_tensors="pt", padding=True, **kwargs))
+        batch.pop("labels", None)  # PaliGemma's processor adds training labels
         batch = {k: v.to(self.device) if isinstance(v, t.Tensor) else v for k, v in batch.items()}
         if "pixel_values" in batch and batch["pixel_values"].is_floating_point():
             batch["pixel_values"] = batch["pixel_values"].to(self.model.dtype)
@@ -567,7 +622,8 @@ def load_coco_photos(n: int = 200, size: int = 448, seed: int = 0) -> list[CocoP
 def load_two_object_photos(n: int = 40, size: int = 448, seed: int = 0) -> list[CocoPhoto]:
     """
     `n` COCO val2017 photos with exactly two large objects of different classes (each covering 8-40% of the photo)
-    and nothing else above 1%, chosen at random with `seed`. A few MB.
+    and nothing else above 1%. val2017 has only 117 such photos, so for n <= 39 `seed` picks a random 3n of them; for
+    n = 40 it takes them all, and returns the first 40 (by image id) that keep exactly two objects. A few MB.
     """
     data = _coco_annotations()
     infos = {im["id"]: im for im in data["images"]}
@@ -590,6 +646,41 @@ def load_two_object_photos(n: int = 40, size: int = 448, seed: int = 0) -> list[
     return photos[:n]
 
 
+def remove_object(photo: CocoPhoto, which: int = 0) -> Image.Image:
+    """The photo with one object's pixels painted over in the mean colour of the pixels outside it."""
+    pixels = np.array(photo.image).copy()
+    mask = photo.masks[which]
+    pixels[mask] = pixels[~mask].mean(0).astype(np.uint8)
+    return Image.fromarray(pixels)
+
+
+def two_object_batches(adapter, photos: list[CocoPhoto], mask_to_positions: Callable, batch_size: int = 8) -> list[dict]:
+    """
+    Batches asking "Is there a <first object> in the image?", clean = the photo, counterfactual = the photo with that
+    object painted over, in the format of `scene_batches`. The "object" set is padded per row by repeating a position
+    (copying a position twice changes nothing).
+    """
+    ids = adapter.word_ids(["Yes", "No"])
+    batches = []
+    for i in range(0, len(photos), batch_size):
+        chunk = photos[i : i + batch_size]
+        questions = [f"Is there a {p.labels[0]} in the image? Answer yes or no." for p in chunk]
+        clean = adapter.prepare([p.image for p in chunk], questions)
+        corrupt = adapter.prepare([remove_object(p) for p in chunk], questions)
+        cells = [mask_to_positions(p.masks[0], clean["layout"]) for p in chunk]
+        width = max(map(len, cells))
+        padded = t.tensor([c + [c[0]] * (width - len(c)) for c in cells], device=adapter.device)
+        rows = t.arange(len(chunk), device=adapter.device)[:, None]
+        batches.append(dict(
+            clean=clean, corrupt=corrupt, questions=questions,
+            sets={"image": clean["image_pos"], "object": clean["image_pos"][rows, padded]},
+            clean_ids=t.full((len(chunk),), ids[0], device=adapter.device),
+            corrupt_ids=t.full((len(chunk),), ids[1], device=adapter.device),
+            object_cells=[len(c) for c in cells],
+        ))
+    return batches
+
+
 def cell_coverage(mask: np.ndarray, segment: GridSegment) -> np.ndarray:
     """(rows, cols): the fraction of each grid cell covered by a (size, size) boolean mask."""
     size = mask.shape[0]
@@ -610,6 +701,7 @@ STYLE = {
     "last": dict(color="#6a4c93", lw=2.0),
     "full": dict(color="#adb5bd", lw=1.2, ls=":"),
     "background knockout": dict(color="#1d3557", lw=1.2, ls="--"),
+    "object knockout": dict(color="#f4a261", lw=1.6, ls="-"),
     "background": dict(color="#e63946", lw=1.2, ls="--"),
     "text-only": dict(color="#6c757d", lw=1.0, ls="-."),
     "shuffled image": dict(color="#6c757d", lw=1.0, ls=":"),
@@ -667,24 +759,24 @@ def show_token_grid(image: Image.Image, layout: list[GridSegment], positions: li
     ax.axis("off")
 
 
-def plot_knockout(curves: dict[str, list[float]], n_layers: int, title: str, prediction_layer: int | None = None):
-    """Accuracy against the first blocked layer, one line per condition."""
+def plot_knockout(curves: dict[str, dict[int, float] | float], title: str, prediction_layer: int | None = None):
+    """Accuracy against the first blocked layer, one line per condition (a float draws a horizontal line)."""
     fig, ax = plt.subplots(figsize=(9, 4))
     for name, values in curves.items():
-        if len(values) == 1:
-            ax.axhline(values[0], label=name, **STYLE.get(name, {}))
+        if isinstance(values, float):
+            ax.axhline(values, label=name, **STYLE.get(name, {}))
         else:
-            ax.plot(range(n_layers), values, label=name, marker="o", ms=3, **STYLE.get(name, {}))
+            ax.plot(list(values), list(values.values()), label=name, marker="o", ms=3, **STYLE.get(name, {}))
     if prediction_layer is not None:
         ax.axvline(prediction_layer, color="#adb5bd", lw=0.8)
     ax.set(xlabel="first blocked layer L (text positions can't read the blocked tokens in layers L, L+1, ..., last)",
            ylabel="colour accuracy", ylim=(0, 1.05), title=title)
-    ax.legend(fontsize=8, loc="lower right")
+    ax.legend(fontsize=8, loc="center left")
     plt.tight_layout()
     plt.show()
 
 
-def plot_signature(results: dict[str, dict[str, list[float]]], text_only: dict[str, float]):
+def plot_signature(results: dict[str, dict[str, dict[int, float]]], n_layers: dict[str, int], text_only: dict[str, float]):
     """
     The section's main figure. For each model (solid = first, faded = second), on one relative-depth axis: knockout
     accuracy (image tokens blocked from layer L on), and patching recovery at all image / object / question / last
@@ -692,16 +784,16 @@ def plot_signature(results: dict[str, dict[str, list[float]]], text_only: dict[s
     """
     fig, ax = plt.subplots(figsize=(11, 5.2))
     for i, (model, curves) in enumerate(results.items()):
-        alpha = 1.0 if i == 0 else 0.45
+        alpha = 1.0 if i == 0 else 0.4
         for name, values in curves.items():
-            depth = np.arange(len(values)) / (len(values) - 1)
-            style = dict(STYLE.get(name, {}))
-            ax.plot(depth, values, alpha=alpha, label=f"{model}: {name}" if i == 0 else None, **style)
+            depth = np.array(list(values)) / (n_layers[model] - 1)
+            ax.plot(depth, list(values.values()), alpha=alpha, marker="o", ms=2.5, label=f"{model}: {name}" if i == 0 else None, **STYLE.get(name, {}))
         ax.axhline(text_only[model], alpha=alpha, **STYLE["text-only"], label=f"{model}: text-only accuracy" if i == 0 else None)
-    ax.plot([], [], color="black", alpha=0.45, label=f"{list(results)[1]} (faded, same colours)") if len(results) > 1 else None
+    if len(results) > 1:
+        ax.plot([], [], color="black", alpha=0.4, label=f"{list(results)[1]} (faded, same colours)")
     ax.set(xlabel="relative depth (layer / last layer)", ylabel="accuracy (knockout) or recovery (patching)",
            ylim=(-0.1, 1.1), title="When does the answer stop needing the image?")
-    ax.legend(fontsize=7.5, loc="center right", ncol=1)
+    ax.legend(fontsize=7.5, loc="center left", ncol=1)
     plt.tight_layout()
     plt.show()
 
@@ -770,6 +862,20 @@ def ablation_accuracy(adapter, batches: list[dict], heads: list[tuple[int, int]]
         ids = b["colour_ids"]
         correct.append((ids[logits[:, ids].argmax(-1)] == b["clean_ids"]).float())
     return t.cat(correct).mean().item()
+
+
+def ablation_effect(adapter, batches: list[dict], heads: list[tuple[int, int]]) -> tuple[float, float]:
+    """
+    Colour accuracy and the mean margin (logit of the right colour minus the best wrong colour) with the heads ablated.
+    Pass `heads=[]` for the unablated model.
+    """
+    correct, margins = [], []
+    for b in batches:
+        logits = adapter.run(b["clean"], attn_edits=ablate_edits(heads))[:, b["colour_ids"]].float()
+        right = b["colour_ids"][None] == b["clean_ids"][:, None]
+        correct.append((logits.argmax(-1) == right.float().argmax(-1)).float())
+        margins.append(logits[right] - logits.masked_fill(right, -float("inf")).max(-1).values)
+    return t.cat(correct).mean().item(), t.cat(margins).mean().item()
 
 
 def plot_heads(scores: t.Tensor, top: list[tuple[int, int]], steer_top: float, steer_random: list[float]):
