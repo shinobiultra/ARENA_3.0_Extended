@@ -11,7 +11,14 @@ import streamlit_antd_components as sac
 #     {"title": "Bonus", "icon": "star", "subtitle": "(1%)"},
 #     ...
 # ]
-metadata = [{'title': 'Safe proxy drift: exact toy', 'icon': '1-circle-fill', 'subtitle': ''}]
+metadata = [
+    {'title': 'A Narrow Fine-tune with a Broad Effect', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'A Direction that Warns Early', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Model Diffing', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Mitigation and its Price', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
+]
 chapter_name = 'chapter9_alignment_interpretability'
 chapter_name_long = 'Chapter 9 - Alignment Interpretability'
 section_title = '[9.4] Emergent Misalignment Detection'

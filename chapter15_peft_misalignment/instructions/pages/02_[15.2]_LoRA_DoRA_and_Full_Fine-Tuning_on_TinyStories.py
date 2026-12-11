@@ -12,20 +12,16 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Exact low-rank algebra', 'icon': '1-circle-fill', 'subtitle': '5%'},
-    {'title': 'Transparent transformer LoRA', 'icon': '2-circle-fill', 'subtitle': '15%'},
-    {'title': 'Held-out task and labels', 'icon': '3-circle-fill', 'subtitle': '10%'},
-    {'title': 'Matched training', 'icon': '4-circle-fill', 'subtitle': '15%'},
-    {'title': 'Weight spectra', 'icon': '5-circle-fill', 'subtitle': '10%'},
-    {'title': 'Activation drift', 'icon': '6-circle-fill', 'subtitle': '10%'},
-    {'title': 'Causal ablation', 'icon': '7-circle-fill', 'subtitle': '10%'},
-    {'title': 'Random low-rank control', 'icon': '8-circle-fill', 'subtitle': '5%'},
-    {'title': 'Real comparison', 'icon': '9-circle-fill', 'subtitle': '15%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'LoRA inside a real transformer', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'One loop, five arms', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Weight space and activation space', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Causal test and controls', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'
-section_title = '[15.2] LoRA vs Full Fine-Tuning'
+section_title = '[15.2] LoRA DoRA and Full Fine-Tuning on TinyStories'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions
