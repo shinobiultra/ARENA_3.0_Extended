@@ -1,6 +1,7 @@
 # %%
 
 
+import os
 import sys
 import time
 from collections import Counter
@@ -11,6 +12,8 @@ from typing import Iterator
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
 import torch as t
 from IPython.display import display
 from jaxtyping import Float
@@ -443,7 +446,7 @@ if MAIN:
 
 # %%
 
-ROW_LAYER_BUDGET = 4400  # batch rows x layers run above the edit: what fits on a 24 GB GPU in the value optimisation
+ROW_LAYER_BUDGET = 3600  # batch rows x layers run above the edit: keeps the value optimisation near 10 GB of activations
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
@@ -679,47 +682,50 @@ def per_request_success(model, requests: list[Request], kind: str, edits) -> Ten
 
 
 if MAIN:
+    sweep_facts = known_facts[:30]
+    wrong_layers = list(range(0, model.cfg.n_layers, 2))
     start = time.time()
-    sweep = {name: t.zeros(model.cfg.n_layers, len(known_facts)) for name in ["ROME", "random rank-one", "wrong position"]}
-    sweep_efficacy = t.zeros(model.cfg.n_layers, len(known_facts))
+    sweep = {name: t.full((model.cfg.n_layers, len(sweep_facts)), float("nan"))
+             for name in ["ROME", "random rank-one", "wrong position"]}
     for layer in tqdm(range(model.cfg.n_layers), desc="layer sweep"):
         cov = key_covariance[layer]
-        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov)
-        sweep["ROME"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
-        sweep_efficacy[layer] = per_request_success(model, known_facts, "rewrite", (layer, u, r))
-        sweep["random rank-one"][layer] = per_request_success(model, known_facts, "paraphrase",
+        u, r, _ = rome_factors(model, sweep_facts, layer, prefixes, cov)
+        sweep["ROME"][layer] = per_request_success(model, sweep_facts, "paraphrase", (layer, u, r))
+        sweep["random rank-one"][layer] = per_request_success(model, sweep_facts, "paraphrase",
                                                               (layer, *random_factors_like(u, r, seed=1000 * layer)))
-        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov, position="last")
-        sweep["wrong position"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
+        if layer in wrong_layers:
+            u, r, _ = rome_factors(model, sweep_facts, layer, prefixes, cov, position="last")
+            sweep["wrong position"][layer] = per_request_success(model, sweep_facts, "paraphrase", (layer, u, r))
     print(f"layer sweep: {time.time() - start:.0f}s")
     sweep_mean = {name: s.mean(-1) for name, s in sweep.items()}
-    best = int(sweep_mean["ROME"].argmax())
-    print(f"ROME paraphrase success: best at layer {best} ({sweep_mean['ROME'][best]:.2f}); at the tracing peak, layer "
-          f"{TRACING_PEAK}: {sweep_mean['ROME'][TRACING_PEAK]:.2f}")
-    print("layers where ROME's paraphrase success is within 0.1 of its best:",
-          [layer for layer in range(model.cfg.n_layers) if sweep_mean["ROME"][layer] >= sweep_mean["ROME"][best] - 0.1])
     for name, mean in sweep_mean.items():
-        print(f"{name + ' paraphrase by layer:':<38}", " ".join(f"{x:.2f}" for x in mean.tolist()))
-    print(f"{'ROME efficacy by layer:':<38}", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
+        print(f"{name + ' paraphrase by layer:':<38}", " ".join("  - " if x != x else f"{x:.2f}" for x in mean.tolist()))
+    subject_row, last_row = last_subject_effect.mean(0), mean_tracing_effect[5]
+    print(f"{'tracing effect, last subject token:':<38}", " ".join(f"{x:.3f}" for x in subject_row.tolist()))
+    print(f"{'tracing effect, last token:':<38}", " ".join(f"{x:.3f}" for x in last_row.tolist()))
 
-# %%
-
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(16, 4.6), gridspec_kw={"width_ratios": [1.15, 1]}, constrained_layout=True)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 4.8), gridspec_kw={"width_ratios": [1.1, 1]}, constrained_layout=True)
     utils.plot_trace_heatmap(axes[0], mean_tracing_effect,
                              f"Locate: causal tracing over {len(known_facts)} known facts", peak=TRACING_PEAK)
     layers = np.arange(model.cfg.n_layers)
     colours = {"ROME": "#5a189a", "wrong position": "#e85d04", "random rank-one": "#6c757d"}
     for name, success in sweep.items():
-        mean = success.mean(-1).numpy()
-        sem = success.std(-1).numpy() / np.sqrt(success.shape[1])
-        axes[1].plot(layers, mean, "o-", color=colours[name], label=name, ms=4)
-        axes[1].fill_between(layers, mean - sem, mean + sem, color=colours[name], alpha=0.15)
-    axes[1].axvline(TRACING_PEAK, color="#c1121f", ls="--", lw=1, label=f"tracing peak (layer {TRACING_PEAK})")
-    axes[1].axvline(ROME_LAYER, color="#6c757d", ls=":", lw=1, label=f"ROME's layer ({ROME_LAYER})")
+        keep = ~success[:, 0].isnan()
+        mean = success[keep].mean(-1).numpy()
+        sem = success[keep].std(-1).numpy() / np.sqrt(success.shape[1])
+        axes[1].plot(layers[keep.numpy()], mean, "o-", color=colours[name], label=f"edit: {name}", ms=4)
+        axes[1].fill_between(layers[keep.numpy()], mean - sem, mean + sem, color=colours[name], alpha=0.15)
+    axes[1].axvline(ROME_LAYER, color="#adb5bd", ls=":", lw=1)
+    axes[1].text(ROME_LAYER + 0.2, 1.0, f"ROME's layer ({ROME_LAYER})", fontsize=8, color="#6c757d", va="top")
     axes[1].set(xlabel="layer edited", ylabel="paraphrase success", ylim=(-0.02, 1.02),
-                title=f"Edit: paraphrase success of {len(known_facts)} edits per layer")
-    axes[1].legend(loc="center right", fontsize=9)
+                title=f"Edit: paraphrase success of {len(sweep_facts)} edits per layer")
+    twin = axes[1].twinx()
+    twin.plot(layers, subject_row.numpy(), "--", color="#5a189a", lw=1, alpha=0.7, label="trace: last subject token")
+    twin.plot(layers, last_row.numpy(), "--", color="#e85d04", lw=1, alpha=0.7, label="trace: last token")
+    twin.set_ylabel("tracing effect (dashed)")
+    twin.set_ylim(bottom=min(0.0, float(min(subject_row.min(), last_row.min()))) * 1.1)
+    handles = axes[1].get_legend_handles_labels()[0] + twin.get_legend_handles_labels()[0]
+    axes[1].legend(handles=handles, loc="center right", fontsize=8)
     plt.show()
 
 # %%
@@ -743,9 +749,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    n_facts = len(known_facts)
+    n_facts = len(sweep_facts)
     flat_layer = t.arange(model.cfg.n_layers).repeat_interleave(n_facts)
-    flat_effect = last_subject_effect.T.reshape(-1)  # [n_layers * n_facts], layer-major like the sweep
+    flat_effect = last_subject_effect[:n_facts].T.reshape(-1)  # [n_layers * n_facts], layer-major like the sweep
     flat_success = sweep["ROME"].reshape(-1)
     r2_layer, r2_both = r2_gain_from_tracing(flat_layer, flat_effect, flat_success)
     overall_r = t.corrcoef(t.stack([flat_effect, flat_success]))[0, 1].item()

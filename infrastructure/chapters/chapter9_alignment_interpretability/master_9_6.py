@@ -60,8 +60,8 @@ the answer back.
 ROME uses the second idea to choose where to apply the first. Section 4️⃣ asks whether that choice is right. Hase et al. (2023)
 found that it mostly isn't: the layer where tracing finds the fact is a poor guide to the layer where editing it works best. You'll
 reproduce that result on GPT-2 Medium, and it's the honest centre of this lesson. Then, in section 5️⃣, you'll edit a hundred facts
-at once with **MEMIT** ([Meng et al., 2023](https://arxiv.org/abs/2210.07229)) and see why a hundred ROME edits in a row is not
-the same thing.
+at once with **MEMIT** ([Meng et al., 2023](https://arxiv.org/abs/2210.07229)) and compare it with a hundred ROME edits made one
+after another.
 
 **Make a prediction first:** GPT-2 Medium has 24 layers. If you could make the Louvre edit in only one layer's MLP, at which
 layers do you think it would work? Write down a range now; section 4️⃣ answers it.
@@ -136,7 +136,7 @@ at the wrong token.
 
 ### 4️⃣ Does Tracing Pick the Editing Layer?
 
-You'll edit 50 facts at every one of GPT-2 Medium's 24 layers and compare edit success with the tracing effect, layer by layer and
+You'll edit 30 known facts at every one of GPT-2 Medium's 24 layers and compare edit success with the tracing effect, layer by layer and
 fact by fact. This is the lesson's signature result.
 
 > ##### Learning Objectives
@@ -188,6 +188,7 @@ ipython.run_line_magic("autoreload", "2")
 # ! FILTERS: []
 # ! TAGS: []
 
+import os
 import sys
 import time
 from collections import Counter
@@ -198,6 +199,8 @@ from typing import Iterator
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
 import torch as t
 from IPython.display import display
 from jaxtyping import Float
@@ -1438,7 +1441,7 @@ wrong-position control.
 # ! FILTERS: []
 # ! TAGS: []
 
-ROW_LAYER_BUDGET = 4400  # batch rows x layers run above the edit: what fits on a 24 GB GPU in the value optimisation
+ROW_LAYER_BUDGET = 3600  # batch rows x layers run above the edit: keeps the value optimisation near 10 GB of activations
 
 
 def edit_chunk(model, layer: int, n_prefixes: int) -> int:
@@ -1880,15 +1883,21 @@ in the middle. They edited each fact at every layer and asked whether the facts 
 ones where editing works. They found almost no relationship: where a fact is *recalled* says little about where it can be
 *written*.
 
-We'll run the same test on GPT-2 Medium, with the 50 known facts we traced in section 2️⃣. For every layer, make all 50 ROME edits
-(each independently), and the two controls from section 3️⃣ at the same layer. The edit's success is the paraphrase score, the
-measure of whether the model learned the fact rather than the prompt.
+We'll run the same test on GPT-2 Medium, with the first 30 of the known facts we traced in section 2️⃣. At every layer, make all
+30 ROME edits (each independently) and the same-norm random control. At every other layer, also make the wrong-position control
+(key and value at the prompt's last token). The edit's success is the paraphrase score, the measure of whether the model learned
+the fact rather than the prompt.
 
-This is the lesson's most expensive cell: 48 value optimisations of 50 facts each.
+The figure puts the two halves of "locate, then edit" side by side. On the left, the tracing map from section 2️⃣. On the right,
+paraphrase success for edits at each layer, with the controls on the same axes, and (thin dashed lines, right-hand scale) the two
+rows of the tracing map that matter here: the last subject token, where ROME writes, and the last token, where the wrong-position
+control writes.
 
-**Make a prediction first:** go back to the range of layers you wrote down at the start. Now that you've seen the tracing
-heatmap, would you change it? Sketch the curve of paraphrase success against layer you expect for ROME, the random control and
-the wrong-position control.
+This is the lesson's most expensive cell, about 36 value optimisations of 30 facts each.
+
+**Make a prediction first:** go back to the range of layers you wrote down at the start. Then, for each of the three edit curves
+(ROME at the subject, the wrong-position edit at the last token, and random), sketch paraphrase success against layer. Which row
+of the tracing map, if any, do you expect each curve to follow?
 '''
 
 # ! CELL TYPE: code
@@ -1905,60 +1914,50 @@ def per_request_success(model, requests: list[Request], kind: str, edits) -> Ten
 
 
 if MAIN:
+    sweep_facts = known_facts[:30]
+    wrong_layers = list(range(0, model.cfg.n_layers, 2))
     start = time.time()
-    sweep = {name: t.zeros(model.cfg.n_layers, len(known_facts)) for name in ["ROME", "random rank-one", "wrong position"]}
-    sweep_efficacy = t.zeros(model.cfg.n_layers, len(known_facts))
+    sweep = {name: t.full((model.cfg.n_layers, len(sweep_facts)), float("nan"))
+             for name in ["ROME", "random rank-one", "wrong position"]}
     for layer in tqdm(range(model.cfg.n_layers), desc="layer sweep"):
         cov = key_covariance[layer]
-        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov)
-        sweep["ROME"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
-        sweep_efficacy[layer] = per_request_success(model, known_facts, "rewrite", (layer, u, r))
-        sweep["random rank-one"][layer] = per_request_success(model, known_facts, "paraphrase",
+        u, r, _ = rome_factors(model, sweep_facts, layer, prefixes, cov)
+        sweep["ROME"][layer] = per_request_success(model, sweep_facts, "paraphrase", (layer, u, r))
+        sweep["random rank-one"][layer] = per_request_success(model, sweep_facts, "paraphrase",
                                                               (layer, *random_factors_like(u, r, seed=1000 * layer)))
-        u, r, _ = rome_factors(model, known_facts, layer, prefixes, cov, position="last")
-        sweep["wrong position"][layer] = per_request_success(model, known_facts, "paraphrase", (layer, u, r))
+        if layer in wrong_layers:
+            u, r, _ = rome_factors(model, sweep_facts, layer, prefixes, cov, position="last")
+            sweep["wrong position"][layer] = per_request_success(model, sweep_facts, "paraphrase", (layer, u, r))
     print(f"layer sweep: {time.time() - start:.0f}s")
     sweep_mean = {name: s.mean(-1) for name, s in sweep.items()}
-    best = int(sweep_mean["ROME"].argmax())
-    print(f"ROME paraphrase success: best at layer {best} ({sweep_mean['ROME'][best]:.2f}); at the tracing peak, layer "
-          f"{TRACING_PEAK}: {sweep_mean['ROME'][TRACING_PEAK]:.2f}")
-    print("layers where ROME's paraphrase success is within 0.1 of its best:",
-          [layer for layer in range(model.cfg.n_layers) if sweep_mean["ROME"][layer] >= sweep_mean["ROME"][best] - 0.1])
     for name, mean in sweep_mean.items():
-        print(f"{name + ' paraphrase by layer:':<38}", " ".join(f"{x:.2f}" for x in mean.tolist()))
-    print(f"{'ROME efficacy by layer:':<38}", " ".join(f"{x:.2f}" for x in sweep_efficacy.mean(-1).tolist()))
+        print(f"{name + ' paraphrase by layer:':<38}", " ".join("  - " if x != x else f"{x:.2f}" for x in mean.tolist()))
+    subject_row, last_row = last_subject_effect.mean(0), mean_tracing_effect[5]
+    print(f"{'tracing effect, last subject token:':<38}", " ".join(f"{x:.3f}" for x in subject_row.tolist()))
+    print(f"{'tracing effect, last token:':<38}", " ".join(f"{x:.3f}" for x in last_row.tolist()))
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## The signature figure
-
-On the left, the tracing map from section 2️⃣. On the right, paraphrase success for edits at each layer, with the controls on the
-same axes and the tracing peak marked.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    fig, axes = plt.subplots(1, 2, figsize=(16, 4.6), gridspec_kw={"width_ratios": [1.15, 1]}, constrained_layout=True)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 4.8), gridspec_kw={"width_ratios": [1.1, 1]}, constrained_layout=True)
     utils.plot_trace_heatmap(axes[0], mean_tracing_effect,
                              f"Locate: causal tracing over {len(known_facts)} known facts", peak=TRACING_PEAK)
     layers = np.arange(model.cfg.n_layers)
     colours = {"ROME": "#5a189a", "wrong position": "#e85d04", "random rank-one": "#6c757d"}
     for name, success in sweep.items():
-        mean = success.mean(-1).numpy()
-        sem = success.std(-1).numpy() / np.sqrt(success.shape[1])
-        axes[1].plot(layers, mean, "o-", color=colours[name], label=name, ms=4)
-        axes[1].fill_between(layers, mean - sem, mean + sem, color=colours[name], alpha=0.15)
-    axes[1].axvline(TRACING_PEAK, color="#c1121f", ls="--", lw=1, label=f"tracing peak (layer {TRACING_PEAK})")
-    axes[1].axvline(ROME_LAYER, color="#6c757d", ls=":", lw=1, label=f"ROME's layer ({ROME_LAYER})")
+        keep = ~success[:, 0].isnan()
+        mean = success[keep].mean(-1).numpy()
+        sem = success[keep].std(-1).numpy() / np.sqrt(success.shape[1])
+        axes[1].plot(layers[keep.numpy()], mean, "o-", color=colours[name], label=f"edit: {name}", ms=4)
+        axes[1].fill_between(layers[keep.numpy()], mean - sem, mean + sem, color=colours[name], alpha=0.15)
+    axes[1].axvline(ROME_LAYER, color="#adb5bd", ls=":", lw=1)
+    axes[1].text(ROME_LAYER + 0.2, 1.0, f"ROME's layer ({ROME_LAYER})", fontsize=8, color="#6c757d", va="top")
     axes[1].set(xlabel="layer edited", ylabel="paraphrase success", ylim=(-0.02, 1.02),
-                title=f"Edit: paraphrase success of {len(known_facts)} edits per layer")
-    axes[1].legend(loc="center right", fontsize=9)
+                title=f"Edit: paraphrase success of {len(sweep_facts)} edits per layer")
+    twin = axes[1].twinx()
+    twin.plot(layers, subject_row.numpy(), "--", color="#5a189a", lw=1, alpha=0.7, label="trace: last subject token")
+    twin.plot(layers, last_row.numpy(), "--", color="#e85d04", lw=1, alpha=0.7, label="trace: last token")
+    twin.set_ylabel("tracing effect (dashed)")
+    twin.set_ylim(bottom=min(0.0, float(min(subject_row.min(), last_row.min()))) * 1.1)
+    handles = axes[1].get_legend_handles_labels()[0] + twin.get_legend_handles_labels()[0]
+    axes[1].legend(handles=handles, loc="center right", fontsize=8)
     plt.show()
 
 # ! CELL TYPE: markdown
@@ -2053,9 +2052,9 @@ and $R^2 = 1 - \sum (y - X\,\text{coef})^2 / \sum (y - \bar y)^2$. Use float64.
 # ! TAGS: []
 
 if MAIN:
-    n_facts = len(known_facts)
+    n_facts = len(sweep_facts)
     flat_layer = t.arange(model.cfg.n_layers).repeat_interleave(n_facts)
-    flat_effect = last_subject_effect.T.reshape(-1)  # [n_layers * n_facts], layer-major like the sweep
+    flat_effect = last_subject_effect[:n_facts].T.reshape(-1)  # [n_layers * n_facts], layer-major like the sweep
     flat_success = sweep["ROME"].reshape(-1)
     r2_layer, r2_both = r2_gain_from_tracing(flat_layer, flat_effect, flat_success)
     overall_r = t.corrcoef(t.stack([flat_effect, flat_success]))[0, 1].item()
