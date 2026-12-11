@@ -79,7 +79,10 @@ r'''
 
 [8.1] Activation Patching Refresher is a short recap of the patching metric we use in Part 3, if [1.4.1] was a while ago.
 
-**Setup:** ⟦SETUP⟧
+**Setup:** a GPU with at least 16 GB. The solutions notebook ran in 14 minutes on an RTX 5090 Laptop GPU, and GPU memory
+peaked at 16.2 GB with both models loaded. The models download about 9 GB (Qwen2.5-VL-3B 7.1 GB, LLaVA-OneVision-0.5B 1.7
+GB) and the COCO photos about 70 MB. The optional zoo in the Bonus needs 25 GB more (PaliGemma 2 5.7 GB, which is gated;
+Molmo 2 19 GB).
 '''
 
 # ! CELL TYPE: markdown
@@ -648,7 +651,13 @@ for name, adapter in [("Qwen2.5-VL-3B", qwen), ("LLaVA-OneVision-0.5B", llava)]:
 # ! TAGS: []
 
 r'''
-⟦LOAD_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Qwen2.5-VL-3B: 36 layers of Qwen2_5_VLDecoderLayer, 16 heads, d_model 2048
+LLaVA-OneVision-0.5B: 24 layers of Qwen2DecoderLayer, 14 heads, d_model 896</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -781,13 +790,20 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦LAYOUT_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Qwen2.5-VL-3B: sequence of 183 tokens, 144 image tokens (grid predicts 144), layout [(12, 12, 12)]; the target covers 12 of them
+LLaVA-OneVision-0.5B: sequence of 1511 tokens, 1485 image tokens (grid predicts 1485), layout [(27, 27, 27), (27, 27, 28)]; the target covers 104 of them</pre>
+
+</details>
 
 ## Summary of 1️⃣
 
-The token contract is data, not a constant: the same scene becomes 144 tokens in Qwen (a 12 × 12 grid at 336 px) and 1,485 in LLaVA-OneVision (a 27 × 27 base view plus a 27 × 27 crop with a newline token per row, at 384 px),
-and a shape covers different cells in each. Every experiment below names its positions through `mask_to_positions`, and
-every batch has passed `validate_layout`.
+The token contract is data, not a constant: the same scene becomes 144 tokens in Qwen (a 12 × 12 grid at 336 px) and
+1,485 in LLaVA-OneVision (a 27 × 27 base view plus a 27 × 27 crop with a newline token per row, at 384 px), and a shape
+covers different cells in each. Every experiment below names its positions through `mask_to_positions`, and every batch
+has passed `validate_layout`.
 '''
 
 # ! CELL TYPE: markdown
@@ -898,7 +914,15 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-⟦SETS_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">qwen: full (32, 183), image (32, 144), object (32, 12), distractor (32, 12), background (32, 12), question (32, 23), last (32, 1)
+   text after the image: '&lt;|vision_end|&gt;What colour is the shape in the bottom right of the image? Answer with one word.&lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n'
+llava: full (8, 1511), image (8, 1485), object (8, 104), distractor (8, 104), background (8, 104), question (8, 22), last (8, 1)
+   text after the image: '\nWhat colour is the shape in the bottom right of the image? Answer with one word.&lt;|im_end|&gt;&lt;|im_start|&gt;assistant\n'</pre>
+
+</details>
 
 First, a baseline. How well do the two models answer, with the image, with no image at all (the same question as text
 only), and with the wrong image (each question asked about another pair's scene)?
@@ -925,7 +949,13 @@ for name, adapter in [("qwen", qwen), ("llava", llava)]:
 # ! TAGS: []
 
 r'''
-⟦BASELINE_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">qwen: with the image 0.984, text only 0.250, shuffled image 0.281
+llava: with the image 1.000, text only 0.266, shuffled image 0.312</pre>
+
+</details>
 
 ## Attention knockout
 
@@ -1095,7 +1125,13 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-⟦KO_CHECK_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">An identity edit on every layer changes the logits by at most 0.250 (the largest logit is 27.6): that's bfloat16 rounding.
+Blocking the image in every layer: accuracy 0.250</pre>
+
+</details>
 
 <details>
 <summary>Hint (the lambda in a dict comprehension)</summary>
@@ -1145,7 +1181,15 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦KNOCKOUT_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">first blocked layer L:    0    4    8   12   16   20   24   25   26   27   28   29   30   31   32   33   34   35
+     image blocked:    0.25 0.27 0.27 0.25 0.27 0.25 0.33 0.30 0.30 0.31 0.34 0.50 0.48 0.59 0.97 0.97 0.98 0.98
+    object blocked:    0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.97 0.98 0.98
+background blocked:    0.97 0.97 0.97 0.97 0.97 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98 0.98</pre>
+
+</details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
@@ -1153,7 +1197,7 @@ r'''
 There are four colours, so chance is 0.25, and that's where the two baselines (grey) sit: the question alone doesn't give
 the colour away, and neither does another scene's image.
 
-- **All image tokens blocked (dark blue).** From any start layer up to 28, accuracy stays near chance. Blocking from
+- **All image tokens blocked (dark blue).** From any start layer up to 28, accuracy stays near chance (at most 0.34). Blocking from
   layer $L$ still lets layers $0, \dots, L-1$ read the image, so this says that whatever reading the answer needs happens
   in layer 28 or later. Between 29 and 31 the curve climbs, and from 32 on it's back at the clean accuracy: by then the
   text has read everything it needs. So the answer to the prediction is no: blocked from layer 12 on, Qwen is at chance.
@@ -1261,7 +1305,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-⟦FULLCHECK_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Full-sequence patching recovers 1.000 at layer 0, 1.000 at layer 12, 1.000 at layer 24, 1.000 at layer 35: the hooks are in the right place.</pre>
+
+</details>
 
 <details>
 <summary>Hint</summary>
@@ -1322,14 +1371,30 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦SIGNATURE_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">qwen, layer:          0     4     8    12    16    20    24    25    26    27    28    29    30    31    32    33    34    35
+   patch      image:  1.00  1.00  1.00  1.00  1.00  1.00  0.99  0.99  0.99  0.98  0.97  0.97  0.95  0.49  0.28  0.00  0.00  0.00
+   patch     object:  0.67  0.67  0.67  0.67  0.67  0.61  0.58  0.58  0.57  0.55  0.55  0.54  0.54  0.33  0.21  0.00  0.00  0.00
+   patch background:  0.06  0.05  0.04  0.04  0.04  0.05  0.05  0.05  0.05  0.05  0.05  0.05  0.05  0.03  0.02 -0.00 -0.00  0.00
+   patch   question:  0.00 -0.00 -0.00  0.00  0.00 -0.00  0.00  0.00  0.00  0.00  0.00  0.00  0.00  0.05  0.06  0.08  0.01  0.00
+   patch       last: -0.00  0.00 -0.00 -0.00  0.00  0.00  0.00  0.00  0.01  0.02  0.03  0.03  0.05  0.48  0.66  0.92  0.99  1.00
+llava, layer:          0     4     8    12    16    17    18    19    20    21    22    23
+   patch      image:  1.00  1.00  1.00  1.00  0.72  0.70  0.68  0.68  0.68  0.27  0.07  0.00
+   patch     object:  0.66  0.66  0.68  0.69  0.49  0.47  0.46  0.46  0.46  0.22  0.06  0.00
+   patch background:  0.04  0.04  0.03  0.03  0.02  0.02  0.02  0.02  0.02  0.01  0.00  0.00
+   patch   question:  0.00 -0.00 -0.00 -0.00  0.00  0.00 -0.00 -0.00  0.00  0.00  0.00  0.00
+   patch       last:  0.00 -0.00 -0.00 -0.00  0.27  0.30  0.32  0.32  0.32  0.73  0.94  1.00</pre>
+
+</details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
 Read it left to right, as the forward pass does.
 
-- **Up to about 0.8 of the depth**, copying every image token from the clean run (red) recovers everything, and copying
+- **Up to about 0.85 of the depth**, copying every image token from the clean run (red) recovers everything, and copying
   the last position (purple) or the question (teal) recovers nothing. The colour exists only in the image tokens. The
   target's own tokens (orange) carry about two-thirds of it, and background tokens (dashed red) almost none.
 - **At about 0.85 of the depth** (Qwen's layers 31 to 33) the red and purple curves cross: image patching falls to zero
@@ -1339,8 +1404,9 @@ Read it left to right, as the forward pass does.
 - **The question never lights up.** In the warm-up organism the colour went image → question → answer, and patching the
   question worked during its window. Here the teal curve stays near zero: the last position reads the colour straight
   from the image tokens.
-- **LLaVA-OneVision (faded)** has the same shape, a little earlier and more gradual: its image curve starts to fall at
-  about 0.7 of the depth, and it also skips the question.
+- **LLaVA-OneVision (faded)** has the same shape, earlier and in two steps: by its layer 16 (0.7 of the depth) about 0.3
+  of the colour has moved to the last position, and the rest moves over layers 21 to 23. It skips the question too
+  (0.00 at every layer).
 
 If you'd patched only the last position, as is common in text-only patching, you'd have seen nothing for the first
 80% of the network and might have concluded that nothing image-related happens there. It's the image patch that shows
@@ -1410,7 +1476,12 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦PHOTOS_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">100 photos; main objects include: backpack, banana, bench, bicycle, bird, boat, book, bowl, broccoli, bus, cake, car, ...</pre>
+
+</details>
 
 Each class's candidate word can be written three ways at the start of a token (`" dog"`, `"dog"`, `" Dog"`), so each
 class gets the first token of each form, and a reader's score for the class is its best score over the three. The cell
@@ -1574,7 +1645,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-⟦BANK_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Last layer: 'dog' in two sentences, cosine 0.809; 'dog' and 'pizza' in the same sentence, cosine 0.688</pre>
+
+</details>
 
 <details>
 <summary>Hint (the word's position)</summary>
@@ -1815,12 +1891,32 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦READERS_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">1600 object tokens and 788 background tokens from 100 photos</pre>
+
+</details>
 
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-⟦READERS_HELP⟧
+The thick line in each panel is the local hit rate (a top-5 word names the object under the token), and the two grey
+lines are its controls, near the $5/80 = 0.0625$ of a reader that ranks at random. Compare each thick line with its own
+grey lines, not with the other panels.
+
+- **Logit lens.** Low and flat up to layer 28, just above its controls (so yes, it beats the random-state control at
+  layer 0, but not by much), then a jump at the last layers. This is the [7.1] picture: the logit lens reads a state
+  in the output basis, and image tokens only get there near the end.
+- **Contextual lens.** The highest at *every* layer, far above its controls. It compares a state with text states from
+  the same layer, so it doesn't need the state to be in the output basis. But look at its dashed line: background tokens
+  also name objects that are elsewhere in the photo. Part of what it finds is "what is in this image", not "what is
+  under this token".
+- **Patchscope.** Above its controls in the early layers, falling to them by layer 28. Its broad and background lines
+  sit together and above the local line: it mostly reports what's in the image, whichever token you hand it.
+
+So the answer to "at which depth?" depends on the reader: the contextual lens reads the object at every depth, the logit
+lens only in the last few layers, and the Patchscope only early on.
 </details>
 
 Two more controls are worth a minute each. The k-sweep: with 80 candidates, a reader that ranks classes at random has a
@@ -1842,7 +1938,8 @@ token when it answers a question about the dog. That takes an intervention. We a
 this image? Answer with one word.", score the answer by the log-probability of the right class among the 80 candidates,
 and block (in every layer, as in Part 2) the text from reading:
 
-- the object's tokens where the logit lens at layer 32 (where it reads best, as you just saw) has the right class in its top 5 (**lens-hit tokens**);
+- the object's tokens where the logit lens at layer 32 (where it reads best, as you just saw) has the right class in its
+  top 5 (**lens-hit tokens**);
 - the same number of the object's tokens where it doesn't (**lens-miss tokens**);
 - the same number of background tokens;
 - all the object's tokens, or the whole image.
@@ -1865,9 +1962,26 @@ for name, (log_prob, drop) in causal.items():
 # ! TAGS: []
 
 r'''
-⟦CAUSAL_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
 
-⟦CAUSAL_TEXT⟧
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                    none: mean log-prob of the right class -0.826 (change +0.000)
+  lens-hit object tokens: mean log-prob of the right class -0.994 (change -0.168)
+ lens-miss object tokens: mean log-prob of the right class -0.803 (change +0.023)
+              background: mean log-prob of the right class -0.810 (change +0.016)
+       all object tokens: mean log-prob of the right class -1.130 (change -0.305)
+               all image: mean log-prob of the right class -5.874 (change -5.048)</pre>
+
+</details>
+
+Blocking the lens-hit tokens lowers the log-probability of the right class by 0.168. The same number of lens-miss tokens
+(+0.023) or background tokens (+0.016) costs nothing. So at layer 32 the logit lens does pick out tokens that the answer
+reads more than the object's other tokens: here, description and use overlap.
+
+Keep the scale in view, though. Blocking *every* token of the object costs 0.305, and blocking the whole image costs
+5.048. Most of what the answer takes from the image is neither where the object is nor where the lens finds it. A lens
+hit tells you where a reader finds the word; only the intervention tells you how much the answer depends on it, and here
+that's a small part of the whole.
 '''
 
 # ! CELL TYPE: markdown
@@ -2012,13 +2126,34 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦HEADS_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
 
-⟦HEADS_TEXT⟧
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Top 10 visual heads (layer, head): [(27, 1), (21, 11), (31, 7), (21, 14), (25, 8), (17, 4), (27, 10), (31, 3), (28, 10), (21, 3)]
+Steering pull towards the distractor's colour: top 10 heads 2.838; random sets mean -0.251 (range -1.478 to 1.297); 0.00 of random sets pull at least as far</pre>
+
+</details>
+
+The top 10 heads sit in layers 17 to 31, the stretch where Part 3 saw the colour move. Steering them pulls the answer
+2.838 logits towards the distractor's colour; the 30 random sets pull −0.251 on average (−1.478 to 1.297), and none
+pulls as far. So on Qwen and this task, the discovered heads steer better than layer-matched random ones, the opposite of
+what the paper found with its scores and tasks on Qwen3-VL-8B.
+
+Hold this loosely. It's one model, one discovery score and one steering strength ($\delta = 3$). And the heads were
+chosen for attending to the target, the same kind of attention we then push towards the distractor, so part of the
+steering effect is built into the selection. The paper's other test, necessity, is in the quiz.
 
 ## Summary of 4️⃣
 
-⟦SUMMARY4⟧
+- Three readers of an image token, scored on the same 80 candidate words: the logit lens, a contextual phrase lens built
+  from the model's own text at the same layer, and a Patchscope. Which one "works" depends on the depth, and every hit
+  rate means something only next to its shuffled-label and random-state controls.
+- Background tokens are the control that catches a reader that finds the image's contents rather than the token's.
+- Blocking the tokens where the lens finds the object costs the answer more than blocking other object tokens (0.168
+  log-prob, while lens-miss tokens cost nothing), but all object tokens together cost 0.305, against 5.048 for the whole
+  image. A lens hit is a description; how much the answer uses it is a separate, causal question.
+- Visual heads found by attention to the target steered the answer far better than layer-matched random heads on Qwen
+  (2.838 against at most 1.297). Whether they're also necessary is in the quiz.
 '''
 
 # ! CELL TYPE: markdown
@@ -2075,10 +2210,10 @@ it isn't saved or sent anywhere. Expect to get around half.
 r'''
 ## Q1. LLaVA-OneVision's knockout &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** Blocking every text position from reading Qwen's image tokens, from layer $L$ on, left the answer at
-chance for every start layer up to 28 and at the clean accuracy from 32 on (of 36). In the main figure, LLaVA-OneVision's
-image-patching curve (faded red) stayed at 1 up to its layer 15 and fell from 16, while its last-position curve rose
-from 16 and reached 1 at its last layer, 23.
+**From the lesson.** Blocking every text position from reading Qwen's image tokens, from layer $L$ on, left the answer
+near chance (at most 0.34) for every start layer up to 28, and at the clean accuracy from 32 on (of 36). In the main
+figure, LLaVA-OneVision's image-patching curve (faded red) was 1.00 at its layer 12 and 0.72 at layer 16, while its
+last-position curve went from 0.00 at layer 12 to 0.27 at 16 and reached 1 at its last layer, 23.
 
 **This question changes.** You run the knockout on LLaVA-OneVision's scenes, with start layers 8 to 23.
 
@@ -2097,11 +2232,12 @@ is in:
 ## Q2. Where, not what &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** For the colour question, Qwen's last position carried almost nothing until layer 30 (recovery
-⟦Q2_REF⟧ at layer 27), and the image tokens carried everything.
+0.02 at layer 27), the image tokens carried everything until layer 30, and the question never carried more than 0.08.
 
 **This question changes.** The question asks about *position* instead. Each scene has two shapes in the same row, the
 question is "Is the red shape at the top or the bottom of the image? Answer with one word.", and the counterfactual
-moves the target to the other row (so the answer flips between "Top" and "Bottom"). Qwen gets ⟦Q2_ACC⟧ of these right.
+moves the target to the other row (so the answer flips between "Top" and "Bottom"). Qwen gets 0.641 of these right;
+recovery is measured on the pairs where the clean margin is above the counterfactual one, as before.
 
 ```diff
 - patching_curves(qwen, scenes["qwen"], ["last"], depth_grid(qwen.n_layers))
@@ -2134,14 +2270,15 @@ e.g. `"A < B = C"`; two readers within 0.05 of each other count as tied.
 
 ## Q4. Two objects in a photo &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** In the generated scenes, patching only the target's tokens put back ⟦Q4_REF⟧ of the colour at
-layer 8, against 1 for all image tokens.
+**From the lesson.** In the generated scenes, patching only the target's tokens put back 0.67 of the colour at layer 8,
+against 1.00 for all image tokens.
 
 **This question changes.** 40 COCO photos, each with exactly two large objects of different classes (8% to 40% of the
 photo each) and nothing else. The question is "Is there a ⟨first object⟩ in the image? Answer yes or no.", and the
-counterfactual paints the first object over with the mean colour of the rest of the photo, so the answer flips from
-"Yes" to "No". You patch only the first object's tokens (the cells it covers by at least half), at layer 8. Recovery
-varies a lot from photo to photo, so we take the **median** over photos rather than the mean.
+counterfactual paints the first object over with the mean colour of the rest of the photo, which moves the answer from
+"Yes" towards "No" (the margin is the "Yes" logit minus the "No" logit; photos where painting doesn't lower it are
+dropped). You patch only the first object's tokens (the cells it covers by at least half), at layer 8. Recovery varies
+a lot from photo to photo, so we take the **median** over photos rather than the mean.
 
 ```diff
 - patching_curves(qwen, scenes["qwen"], ["object"], depth_grid(qwen.n_layers))
@@ -2156,12 +2293,12 @@ The median recovery is in:
 
 ## Q5. Are the visual heads necessary? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 2 + 2 points
 
-**From the lesson.** Steering Qwen's top 10 visual heads towards the distractor pulled the answer ⟦Q5_STEER⟧ logits
-towards the distractor's colour, further than every one of 30 layer-matched random sets (mean ⟦Q5_STEER_RANDOM⟧).
+**From the lesson.** Steering Qwen's top 10 visual heads towards the distractor pulled the answer 2.84 logits
+towards the distractor's colour, further than every one of 30 layer-matched random sets (mean −0.25, at most 1.30).
 
 **This question changes.** You *ablate* the heads instead (zero their attention patterns, so they write nothing), the top
 10 and 10 layer-matched random sets, on the same scenes. You measure two things: the colour accuracy, and the **margin**,
-the logit of the right colour minus the best wrong colour (⟦Q5_MARGIN⟧ on average with nothing ablated).
+the logit of the right colour minus the best wrong colour (6.66 on average with nothing ablated; accuracy 0.984).
 
 ```diff
 - utils.steering_pull(qwen, scenes["qwen"], heads, delta=3.0)
@@ -2226,13 +2363,70 @@ if MAIN:
 r'''
 ## Reveal
 
-⟦REVEALS⟧
+<details>
+<summary>Q1. LLaVA-OneVision's knockout (answer: d, 16 to 19)</summary>
+
+Blocked from any start layer up to 16, LLaVA-OneVision is near chance (0.25 to 0.27); blocked from 17 on, it's at 1.00.
+The edge is at layer 17 of 24, about 0.74 of the way in, earlier than Qwen's 32 of 36. A second set of 32 scenes gave the
+same edge. A good mental model reads the knockout edge off the patching curves: the knockout recovers once the last
+position has started to take the colour over, and LLaVA's last-position curve jumped at 16. Notice that it recovers fully
+even though last-position patching is only at 0.30 at layer 17: accuracy needs only the right argmax, while recovery
+measures the whole margin. If you answered e, you scaled Qwen's edge to LLaVA's depth (32 of 36 is about 21 of 24).
+</details>
+
+<details>
+<summary>Q2. Where, not what (answer: d, 0.5 to 0.75)</summary>
+
+At layer 27 the last position recovers 0.623 of the position answer, against 0.02 for colour (a second set of 64 pairs
+gave 0.634). Position leaves the image tokens earlier than colour does (image recovery 0.238 at layer 21, while colour
+was still at 0.99 at layer 24), and, unlike colour, it does pass through the question: the question tokens recover 0.657
+at layer 21 and 0.762 at layer 24, before the last position takes over. So the image → question → answer relay from the
+warm-up does exist in Qwen, just not for colour. A good mental model treats "which positions carry a fact, and when" as a
+property of the fact, not of the model. If you answered a, you carried colour's schedule over to position.
+</details>
+
+<details>
+<summary>Q3. Three readers on LLaVA (answer: A = C &lt; B)</summary>
+
+At LLaVA's layer 12, the contextual lens finds the object under the token for 0.496 of object tokens, the Patchscope for
+0.140 and the logit lens for 0.121. But the controls tell different stories. The contextual lens is far above its
+shuffled-label and random-state controls (0.061 and 0.073); the logit lens is above them, weakly (0.055 and 0.050); the
+Patchscope's controls are as high as its hit rate (0.140 and 0.132), so at this layer its answer doesn't depend on the
+token at all. A good mental model expects the contextual lens to win in the middle of the network (it compares a state
+with text states from the *same* layer, so it doesn't need the state to be in the output basis yet) and the logit lens
+to be weak there. If you ranked the Patchscope above the logit lens by more than 0.05, you may have carried over Qwen's
+early-layer Patchscope, which is above its controls.
+</details>
+
+<details>
+<summary>Q4. Two objects in a photo (answer: e, 0.8 or more)</summary>
+
+Patching only the first object's tokens at layer 8 puts back a median of 0.906 of the margin, over 37 photos (0.906 and
+0.886 on each half; the mean, 1.189, is pulled up by photos with small margins). That's more than the 0.67 of the
+generated scenes. Before the middle of the network, a large object's own tokens carry nearly all of what distinguishes
+"there's a refrigerator" from "there isn't". A likely reason for the difference from the scenes: these objects are big
+(8% to 40% of the photo), so most of their area lies in cells they cover by at least half, while a small shape's colour
+also sits in the cells around its edge. If you answered a or b, you may have expected the vision tower to spread an
+object over the whole photo; at this depth, it hasn't.
+</details>
+
+<details>
+<summary>Q5. Are the visual heads necessary? (answers: margin; d, 0.5 to 0.8)</summary>
+
+Ablating the top 10 heads leaves the accuracy at 0.984, as with nothing ablated, while the 10 random sets leave it
+between 0.953 and 0.984: by accuracy, the top set is no worse than random. But it cuts the mean margin from 6.66 to
+2.28, removing 0.657 of it (0.70 on a second set of scenes), while the random sets leave between 5.77 and 7.68. So the
+margin separates them and the accuracy doesn't: the visual heads carry most of the evidence, and the answer survives on
+what's left. A good mental model asks whether a measure has room to move before trusting a null result: this accuracy
+was at its ceiling. The heads paper found necessity separated discovered from random sets; here it does too, but only on
+a graded measure. (Unlike that paper, steering also separated them on Qwen; it's one model, one score and one strength.)
+</details>
 
 ## The key runs
 
 The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them: one panel per
 interval question (red: this run; grey: the matching number from the lesson) and the three readers for Q3. Q4's median
-is also checked on each half of the photos, since it rests on 37 photos. About ⟦KEYRUN_MIN⟧ minutes on a GPU.
+is also checked on each half of the photos, since it rests on 37 photos. About 2 minutes on a GPU.
 '''
 
 # ! CELL TYPE: code
@@ -2338,7 +2532,21 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦KEYRUN_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1 LLaVA, image blocked from layer L: 8: 0.27, 9: 0.27, 10: 0.27, 11: 0.27, 12: 0.27, 13: 0.27, 14: 0.27, 15: 0.25, 16: 0.27, 17: 1.00, 18: 1.00, 19: 1.00, 20: 1.00, 21: 1.00, 22: 1.00, 23: 1.00
+Q2 position accuracy 0.641; recovery at layers 21, 24, 27: image 0.238, 0.104, 0.007; question 0.657, 0.762, 0.319; last 0.015, 0.149, 0.623
+Q3 LLaVA layer 12:
+  logit lens: local 0.121, logit lens: broad 0.179, logit lens: shuffled labels 0.055, logit lens: random states 0.050, logit lens: background, broad 0.154
+  contextual: local 0.496, contextual: broad 0.564, contextual: shuffled labels 0.061, contextual: random states 0.073, contextual: background, broad 0.405
+  patchscope: local 0.140, patchscope: broad 0.358, patchscope: shuffled labels 0.140, patchscope: random states 0.132, patchscope: background, broad 0.355
+Q4 37 valid photos: median 0.906 (halves 0.906, 0.886), mean 1.189
+Q5 unablated: accuracy 0.984, margin 6.660. Top 10 ablated: accuracy 0.984, margin 2.281. Random sets: accuracy 0.953 to 0.984, margin 5.770 to 7.684
+
+Q1: 17, Q2: 0.623, Q3: {'A': 0.120625, 'B': 0.49625, 'C': 0.14}, Q4: 0.906, Q5a: margin, Q5b: 0.657</pre>
+
+</details>
 
 **What this quiz tested.**
 
@@ -2405,7 +2613,23 @@ r'''
 # ! TAGS: []
 
 r'''
-⟦TRY_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace"> image blocked from layer  0: Motorcycle 0.02, Person 0.16, Car 0.43, Dog 0.38, Pizza 0.00
+ image blocked from layer  6: Motorcycle 0.04, Person 0.14, Car 0.43, Dog 0.38, Pizza 0.00
+ image blocked from layer 12: Motorcycle 0.04, Person 0.14, Car 0.43, Dog 0.38, Pizza 0.01
+ image blocked from layer 18: Motorcycle 0.03, Person 0.14, Car 0.50, Dog 0.32, Pizza 0.01
+ image blocked from layer 24: Motorcycle 0.03, Person 0.02, Car 0.83, Dog 0.13, Pizza 0.00
+ image blocked from layer 30: Motorcycle 0.20, Person 0.00, Car 0.79, Dog 0.01, Pizza 0.00
+             nothing blocked: Motorcycle 1.00, Person 0.00, Car 0.00, Dog 0.00, Pizza 0.00</pre>
+
+</details>
+
+On this photo the answer needs the image almost to the end: blocked from layer 30 on, Qwen still prefers "Car" (0.79),
+and "Motorcycle" only wins with nothing blocked: the same late reading as the colour question (add 32 and 34 to the
+start layers to find this photo's edge). The lens map at layer 32 has "motorcycle" on many of the bike's tokens, and on
+scattered tokens elsewhere, like the background hits of Part 4.
 
 ## Back-patching: give the question a later view of the image
 
@@ -2476,9 +2700,26 @@ for late in [18, 24, 28]:
 # ! TAGS: []
 
 r'''
-⟦BACKPATCH_OUTPUT⟧
+<details>
+<summary>Expected output</summary>
 
-⟦BACKPATCH_TEXT⟧
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Top or bottom? From the image: 0.641. From a description: 1.000.
+            into layer  0  into layer  4  into layer  8
+from 18:           0.578         0.594         0.734   (best closes +26% of the gap)
+from 24:           0.469         0.688         0.703   (best closes +17% of the gap)
+from 28:           0.375         0.609         0.688   (best closes +13% of the gap)</pre>
+
+</details>
+
+Qwen answers the top-or-bottom question from the image 0.641 of the time, and from a description of the same scene every
+time. Writing the image tokens' layer-18 states into layer 8 raises the image accuracy to 0.734, closing 26% of the gap;
+later donors close less (17% from layer 24, 13% from layer 28), and writing into layer 0 makes things worse (0.375 from
+layer 28). That's in the range the paper reports, but it rests on one task and 64 scenes, where each scene is 0.016 of
+accuracy: read the gains as a handful of scenes each.
+
+Why might an earlier copy help? In Q2's reveal, position reached the question tokens around layer 21. Handing the
+question an already-processed image from layer 8 on gives it more layers in which to read it. Try other `late` and
+`early` values, or back-patching only the target's tokens.
 
 ## An optional zoo: PaliGemma 2 and Molmo 2
 
@@ -2486,11 +2727,13 @@ Your `find_decoder` doesn't know which family it's looking at, and the adapter's
 uses Hugging Face's attention interface. So Part 2's knockout runs on two more families with no new code:
 
 - **PaliGemma 2** (`google/paligemma2-3b-mix-224`, pinned): a SigLIP tower and a Gemma 2 language model (26 layers). Its
-  image and question tokens form a *prefix* that attends both ways, and Gemma 2 soft-caps its attention scores; the
-  adapter handles both. It is gated on Hugging Face: you need to accept Google's licence on the model page and log in
+  image and question tokens form a *prefix* that attends both ways, and Gemma 2 soft-caps its attention scores, which
+  Hugging Face's SDPA path refuses; the adapter registers its attention wrapper under its own name for this family and
+  handles both. It is gated on Hugging Face: you need to accept Google's licence on the model page and log in
   (`huggingface-cli login`) before it downloads.
-- **Molmo 2** (`allenai/Molmo2-4B`, pinned): Ai2's VLM, with a SigLIP 2 tower and a Qwen3 language model (36 layers),
-  which sees the image as a low-resolution view plus high-resolution crops.
+- **Molmo 2** (`allenai/Molmo2-4B`, pinned): Ai2's VLM, with a 27-layer vision transformer and a 36-layer language model
+  that uses Qwen's tokenizer. It sees the image as a low-resolution view plus high-resolution crops (392 image tokens for
+  one of our scenes).
 
 The two downloads add about 6 GB and 19 GB, and each model needs up to about 10 GB of GPU memory, so this cell is off by
 default. Set `RUN_ZOO = True` to run it.
@@ -2519,7 +2762,18 @@ if RUN_ZOO:
 # ! TAGS: []
 
 r'''
-⟦ZOO_TEXT⟧
+We ran this cell once, on the first 32 scenes:
+
+| model | layers | accuracy with the image blocked from layer $L$ on | edge | relative depth |
+|---|---|---|---|---|
+| PaliGemma 2 | 26 | 0.28 for $L \le 12$, rising from 0.34 at 13 to 0.94 at 19, 1.00 from 20 | 19 | 0.76 |
+| Molmo 2 | 36 | 0.28 for $L \le 20$, 0.47 at 24, 0.97 at 25, 1.00 from 27 | 25 | 0.71 |
+
+(GPU memory peaked at 6.3 GB for PaliGemma 2 and 10.9 GB for Molmo 2.) Both have the edge LLaVA-OneVision had in Q1, at
+around 0.7 to 0.75 of the depth, earlier than Qwen2.5-VL's 0.91. One difference to keep in mind: in PaliGemma 2 the image
+and the question form a prefix that attends both ways, and we only block the text from reading the image, not the
+image from reading the question. Running Part 3's patching on the zoo needs each family's grid: PaliGemma's is a single
+16 × 16 grid, while Molmo's crops overlap, so mapping an object to its tokens is a project of its own.
 
 ## Reading: task vectors across modalities
 
