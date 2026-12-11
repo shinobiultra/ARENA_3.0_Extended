@@ -847,10 +847,10 @@ chapters:
       - number: "15.3"
         title: QLoRA from Scratch
         dir: part3_qlora_from_scratch
-        description: "Implement NF4 quantization and adapters, inspect outlier and block-size effects, and compare retained training results while keeping the failed BF16 parity gate explicit."
+        description: "Build NF4, blockwise and double quantization against bitsandbytes, train a QLoRA adapter on a 4-bit TinyStories-1M beside BF16 LoRA, full fine-tuning and four controls, measure where the training memory goes, and judge the fused 4-bit kernel against a dense matmul in bf16 ULPs."
         sources: [chapter15_peft_misalignment/exercises/part3_qlora_from_scratch]
         requirements: [peft.qlora]
-        prerequisites: ["15.1"]
+        prerequisites: ["15.1", "15.2"]
       - number: "15.4"
         title: LoRA Phase Transitions and Misalignment Proxies
         dir: part4_lora_phase_transitions

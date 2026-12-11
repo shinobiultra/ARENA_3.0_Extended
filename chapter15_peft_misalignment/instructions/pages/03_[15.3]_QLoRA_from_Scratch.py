@@ -12,10 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Quantization and actual storage', 'icon': '1-circle-fill', 'subtitle': '(35%)'},
-    {'title': 'Adapters and the controlled task', 'icon': '2-circle-fill', 'subtitle': '(35%)'},
-    {'title': 'Measured comparison and play', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
+    {'title': 'NF4 and the real storage', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Adapters on a 4-bit base', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'The measured comparison', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Comparing two correct computations', 'icon': '4-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'
