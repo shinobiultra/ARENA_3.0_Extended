@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Write down the token contract', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Follow a visible information route', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Patch the whole question, not just its answer', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bridge to real adapters and conditional decoding', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'The Token Contract', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Where Visual Information Flows', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Patch the Whole Question, Not Just Its Answer', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Reading Visual Tokens', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter12_vlm_interpretability'
 chapter_name_long = 'Chapter 12 - VLM Interpretability'
