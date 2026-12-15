@@ -670,10 +670,10 @@ chapters:
       - number: "12.7"
         title: Dense Vision Features - DINO and SAM
         dir: part7_dense_vision_features
-        description: "Implement dense PCA/correspondence, norm-artifact diagnostics and prompt-mask region interventions on rendered parts; exact DINO/DINOv2/register/SAM source bridges retain native-model evidence as pending."
+        description: "Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region."
         sources: []
         requirements: [vlm.dino_dense_features, vlm.sam_segmentation_features]
-        prerequisites: ["12.1"]
+        prerequisites: ["12.1", "0.7"]
         brief: >
           New section. DINO/DINOv2 patch features: PCA visualisations, part correspondence across images, attention maps
           and register tokens / high-norm artifacts; SAM image-encoder features and what the mask decoder reads from them.
