@@ -180,6 +180,23 @@ def test_score_prints_a_table_with_total(capsys):
     assert "total" in out and "2 / 3" in out
 
 
+def test_score_prints_the_best_same_letter_baseline(capsys):
+    # Keys b, c, c: always "c" earns 2 (half of Q1) + 3 + 3 = 8 of 10, the best any single letter can do.
+    quiz = Quiz({"Q1": Interval("b", points=4), "Q2": Interval("c", points=3), "Q3": Interval("c", points=3),
+                 "Q4": Word("falls", points=1)})
+    assert quiz.same_letter_baseline() == ("c", 8, 10)
+    quiz.score({})
+    out = capsys.readouterr().out
+    assert "'c' to every interval question would earn 8 / 10" in out
+
+
+def test_same_letter_baseline_is_none_without_interval_questions(capsys):
+    quiz = Quiz({"Q1": Word("falls", points=1)})
+    assert quiz.same_letter_baseline() is None
+    quiz.score({"Q1": "falls"})
+    assert "every interval question" not in capsys.readouterr().out
+
+
 def test_score_never_writes_or_connects(tmp_path, monkeypatch, capsys):
     def no_network(*args, **kwargs):
         raise AssertionError("the scorer must not touch the network")

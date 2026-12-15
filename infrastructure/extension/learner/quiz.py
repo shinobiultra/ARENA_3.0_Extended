@@ -16,6 +16,8 @@ key; this file does the scoring. Nothing is saved or sent anywhere: ``score`` ju
 Scoring: the right interval earns full points and a neighbouring one half. A ranking earns one
 point per pair of runs whose order you got right, where ``=`` means "within the stated eps".
 A word earns full points or nothing. An answer that can't be read scores zero, and the table says why.
+Under the table, ``score`` prints the best that one letter given to every interval question would earn,
+so you can tell a score that beats guessing from one that doesn't.
 """
 
 from __future__ import annotations
@@ -179,6 +181,15 @@ class Quiz:
             results.append(Result(name, answer, question.key_text, points, question.out_of, note))
         return results
 
+    def same_letter_baseline(self) -> tuple[str, float, float] | None:
+        """The best that one letter given to every interval question earns: (letter, points, out of)."""
+        intervals = [q for q in self.questions.values() if isinstance(q, Interval)]
+        if not intervals:
+            return None
+        earned = {letter: sum(q.grade(letter)[0] for q in intervals) for letter in OPTIONS}
+        best = max(OPTIONS, key=lambda letter: earned[letter])
+        return best, earned[best], sum(q.out_of for q in intervals)
+
     def score(self, my_answers: dict[str, str]) -> None:
         """Print your score table. Nothing is sent anywhere or saved."""
         if not isinstance(my_answers, dict):
@@ -199,3 +210,10 @@ class Quiz:
         print(
             f"{'total':<54}{sum(r.points for r in results):g} / {sum(r.out_of for r in results):g}"
         )
+        baseline = self.same_letter_baseline()
+        if baseline is not None:
+            letter, points, out_of = baseline
+            print(
+                f"\nFor comparison, answering '{letter}' to every interval question would earn {points:g} / {out_of:g} "
+                "of the interval points."
+            )

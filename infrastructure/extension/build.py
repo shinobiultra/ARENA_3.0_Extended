@@ -28,6 +28,7 @@ Usage (from the repo root):
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import fnmatch
 import os
@@ -375,6 +376,42 @@ def same_code(old: str, new: str) -> bool:
         ]
 
 
+def _silent(source: str) -> bool:
+    """Whether a cell can't have shown anything: plain Python, no print calls, and no displayed last expression."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    if tree.body and isinstance(tree.body[-1], ast.Expr):
+        return False
+    return not any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"print", "display"}
+        for node in ast.walk(tree)
+    )
+
+
+def align_code_cells(old: list[str], new: list[str]) -> list[int | None] | None:
+    """For each new code cell, the old cell whose outputs it inherits, or None for the silent first half of a split.
+
+    A new cell matches an old one when they run the same program. An old cell may also have been split in two:
+    a silent first half (no outputs to lose) followed by the rest, which together run the old program; the
+    rest then inherits the old outputs. Returns None when the cells can't be aligned this way.
+    """
+    plan: list[int | None] = []
+    i = j = 0
+    while i < len(old) and j < len(new):
+        if same_code(old[i], new[j]):
+            plan.append(i)
+            j += 1
+        elif j + 1 < len(new) and _silent(new[j]) and same_code(old[i], new[j] + "\n" + new[j + 1]):
+            plan += [None, i]
+            j += 2
+        else:
+            return None
+        i += 1
+    return plan if i == len(old) and j == len(new) else None
+
+
 def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) -> bool:
     """
     If the freshly generated solutions notebook runs the same code cells as the previously executed one,
@@ -385,10 +422,8 @@ def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) 
     ):
         return False
     fresh = nbformat.read(solutions, as_version=4)
-    old_sources, new_sources = code_sources(previous), code_sources(fresh)
-    if len(old_sources) != len(new_sources) or not all(
-        map(same_code, old_sources, new_sources, strict=True)
-    ):
+    plan = align_code_cells(code_sources(previous), code_sources(fresh))
+    if plan is None:
         return False
     # Widget views reference a notebook-level state graph; keep it with the outputs.
     # Generated metadata wins conflicts except for runtime identity.
@@ -398,15 +433,26 @@ def carry_over_outputs(previous: nbformat.NotebookNode | None, solutions: Path) 
     for key in ("widgets", "kernelspec", "language_info"):
         if key in previous.metadata:
             fresh.metadata[key] = deepcopy(previous.metadata[key])
-    old_code = iter(cell for cell in previous.cells if cell.cell_type == "code")
-    for cell in fresh.cells:
-        if cell.cell_type == "code":
-            old = next(old_code)
-            cell["outputs"], cell["execution_count"] = (
-                old.get("outputs", []),
-                old.get("execution_count"),
-            )
-            cell.metadata = nbformat.from_dict({**deepcopy(old.metadata), **cell.metadata})
+    old_code = [cell for cell in previous.cells if cell.cell_type == "code"]
+    new_code = (cell for cell in fresh.cells if cell.cell_type == "code")
+    for cell, index in zip(new_code, plan, strict=True):
+        if index is None:  # the silent first half of a split cell: it never printed anything
+            cell["outputs"], cell["execution_count"] = [], None
+            continue
+        old = old_code[index]
+        cell["outputs"], cell["execution_count"] = (
+            old.get("outputs", []),
+            old.get("execution_count"),
+        )
+        cell.metadata = nbformat.from_dict({**deepcopy(old.metadata), **cell.metadata})
+    old_counts = [cell.get("execution_count") for cell in old_code]
+    if None in plan and old_counts == list(range(1, len(old_code) + 1)):
+        # The previous run was one fresh-kernel pass; a fresh pass over the split cells numbers them in order too.
+        for count, cell in enumerate((c for c in fresh.cells if c.cell_type == "code"), 1):
+            cell["execution_count"] = count
+            for output in cell["outputs"]:
+                if output.get("output_type") == "execute_result":
+                    output["execution_count"] = count
     nbformat.write(fresh, solutions)
     return True
 

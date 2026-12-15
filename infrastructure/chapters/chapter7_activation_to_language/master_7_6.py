@@ -2178,6 +2178,8 @@ r'''
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.03 | 0.03 to 0.08 | 0.08 to 0.14 | 0.14 to 0.22 | 0.22 or more |
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -2198,6 +2200,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q4": "",
     "Q5": "",
 }
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 quiz = Quiz(
     {
