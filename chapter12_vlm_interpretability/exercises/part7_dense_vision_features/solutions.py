@@ -617,6 +617,8 @@ if MAIN:
         assert letter(value, EDGES[name]) == quiz.questions[name].key, name
     print("Q3 accuracy over 3 draws: " + ", ".join(f"{k}: {v:.3f} ({min(q3_runs[k]):.3f}-{max(q3_runs[k]):.3f})" for k, v in q3.items()))
     assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
+    print(f"Q1 counts {int(norm_outliers(raw['dinov2-base'], factor=4).sum())} of {raw['dinov2-base'].shape[:3].numel()} tokens; Q4's masks cover "
+          f"{blurred.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f} of the object's area (unedited: {clean.sum((1, 2)).mean() / gt.sum((1, 2)).mean():.2f}).")
     print(f"Q5 uses {len(dog_photos)} dog photos to fit and {len(cat_photos)} cat photos to score.")
     print("The written key matches these runs.")
     if t.cuda.is_available():
