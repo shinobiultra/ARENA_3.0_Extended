@@ -745,9 +745,11 @@ dimensions, rotated so no single coordinate gives anything away. One direction i
 # ! TAGS: [main]
 
 X_hidden, y_hidden = utils.hidden_label_dataset()
-components, ratios, projections = pca_svd(t.tensor(X_hidden), 5)
-proj = projections.numpy()
 train, test = slice(0, 200), slice(200, 400)
+X_t = t.tensor(X_hidden)
+# Fit PCA on the training rows only, then project every row with those components, so the held-out rows stay unseen.
+components, ratios, _ = pca_svd(X_t[train], 5)
+proj = ((X_t - X_t[train].mean(0)) @ components.T).numpy()
 
 print("share of the variance kept by each component:", np.round(ratios.numpy(), 3))
 for name, column in (("first", 0), ("last", -1)):
@@ -774,7 +776,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">share of the variance kept by each component: [0.945 0.017 0.017 0.015 0.006]
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">share of the variance kept by each component: [0.943 0.019 0.017 0.015 0.006]
 probe on the first component alone: held-out accuracy 55.0%
 probe on the last component alone: held-out accuracy 99.5%
 probe on all five original coordinates: held-out accuracy 100.0%</pre>
@@ -784,7 +786,7 @@ probe on all five original coordinates: held-out accuracy 100.0%</pre>
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The first component keeps 94.5% of the variance, and a probe on it is at chance: both classes sit on top of each other along it. The last component keeps 0.6% of the variance, and a probe on it
+The first component keeps 94.3% of the variance, and a probe on it is at chance: both classes sit on top of each other along it. The last component keeps 0.6% of the variance, and a probe on it
 separates the classes almost perfectly. The label was in the quietest direction, and PCA ranks directions by loudness.
 
 Two lessons. First, "I kept 95% of the variance" is not "I kept the information I care about". If you reduce activations with PCA before probing, steering or comparing, check that the thing you care
