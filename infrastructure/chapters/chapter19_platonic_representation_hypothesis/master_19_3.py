@@ -529,7 +529,7 @@ loss of the collapsed embedding (every state at one point): 0.0000</pre>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Two observers with the same positives disagree by a rotation and nothing else: 1.300 before the fit, 0.000 after. That is Theorem 1 on a world where its assumptions hold, checked by brute force.
+Two observers with the same positives disagree by a rotation and nothing else: 1.300 before the fit, 0.000 after. This is a sanity check, not a proof: we built the second observer as a rotation of the first, so Procrustes was bound to find it. What it does show is that our loss and our alignment code agree with Theorem 1 on a world where its assumptions hold.
 The loss at the spectral embedding matches $2\sum(1-\mu_i)$, and the collapsed embedding scores 0, *lower*. So the whitening is what stops a JEPA from collapsing here, and it's part of the theorem's premise: take it away and the minimiser is useless. We come back to that in Part 2.
 
 </details>

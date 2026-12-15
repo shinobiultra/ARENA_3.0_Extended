@@ -2538,7 +2538,8 @@ With three objects in the prompt, the mean colour-word IoU is **0.411** (57 of 7
 **Answer: c.**
 
 **The mental model.** A colour word's heat map is not shared out between objects: each colour word still lands on its own object about as often as before.
-More objects don't dilute the maps, they only make it likelier that Stable Diffusion leaves one out (57 of 72 were drawn, 79%, against 54 of 80, 68%, for two objects).
+More objects don't dilute the maps. They didn't make colour words go missing more often either: 57 of 72 were drawn (79%), against 54 of 80 (68%) with two objects.
+Those counts are per colour word, not per image, so they don't tell you how often a whole object is left out.
 The result is Part 3's number (0.44) at a new prompt shape.
 
 If you chose b or a, you expected the third object to pull each map apart; if you chose d or e, you expected the maps to sharpen when a prompt has more to say. Neither happens within the interval that 57 words give.
