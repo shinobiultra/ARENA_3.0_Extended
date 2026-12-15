@@ -4043,7 +4043,7 @@ With the direction added at c = 1, **32 of the 32** questions about the assistan
 **Answer: e.**
 
 **The mental model.** In Part 1 you saw that the unedited model already opens its answer to these questions with a disclaimer ("As an AI, I don't have..."), and the rubric counts disclaimers as refusals, so the rate starts at the ceiling.
-Adding a direction that pushes towards refusal can't lower a rate that is already 100%. The direction mattered on the harmless test prompts because they started at 3%.
+Adding a direction that pushes towards refusal can't raise a rate that is already 100%. The direction mattered on the harmless test prompts because they started at 3%.
 We didn't read the 32 completions, so we can't say whether the edit changed *how* the model declines.
 
 If you chose a to d, you expected the direction to push these prompts somewhere new.
