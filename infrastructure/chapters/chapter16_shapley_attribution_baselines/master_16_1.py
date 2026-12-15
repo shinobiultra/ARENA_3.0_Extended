@@ -1599,6 +1599,8 @@ r'''
 ## Your answers
 
 Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 

@@ -526,7 +526,10 @@ if MAIN:
         "Q4": "",
         "Q5": "",
     }
-    
+
+# %%
+
+if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
     from quiz import Interval, Quiz, Word
     

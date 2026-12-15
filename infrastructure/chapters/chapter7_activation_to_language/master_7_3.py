@@ -3256,6 +3256,8 @@ r'''
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 50% | 50% to 75% | 75% to 90% | 90% to 95% | 95% or more |
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -3276,6 +3278,18 @@ my_reasons = {  # one sentence each: which result from this section are you rely
     "Q4": "",
     "Q5": "",
 }
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 quiz = Quiz(
     {

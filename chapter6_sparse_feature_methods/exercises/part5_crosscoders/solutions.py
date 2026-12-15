@@ -783,6 +783,9 @@ Q4_RUNS = {
     "layer 12": 0.2684,
     "layer 18": 0.2602,
 }  # held-out FVU at each layer; the key runs check these
+
+# %%
+
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),

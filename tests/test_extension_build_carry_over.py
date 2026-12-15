@@ -55,3 +55,34 @@ def test_carry_over_refuses_changed_code(tmp_path):
     solutions = tmp_path / "solutions.ipynb"
     nbformat.write(_notebook(["print(1)", "print(3)"]), solutions)
     assert not build.carry_over_outputs(previous, solutions)
+
+
+QUIZ_CELL = 'my_answers = {"Q1": ""}\nimport quiz\nkey = quiz.Quiz({"Q1": 1})\nkey.score(my_answers)'
+
+
+def test_carry_over_follows_a_cell_split_into_a_silent_half_and_the_rest(tmp_path):
+    previous = _notebook(["print(0)", QUIZ_CELL, "print(2)"], outputs=True)
+    solutions = tmp_path / "solutions.ipynb"
+    answer, scoring = 'my_answers = {"Q1": ""}\nimport quiz', 'key = quiz.Quiz({"Q1": 1})\nkey.score(my_answers)'
+    nbformat.write(_notebook(["print(0)", answer, scoring, "print(2)"]), solutions)
+    assert build.carry_over_outputs(previous, solutions)
+    code = [cell for cell in nbformat.read(solutions, as_version=4).cells if cell.cell_type == "code"]
+    # A fresh run would number every cell in order, and the silent half prints nothing.
+    assert [cell.execution_count for cell in code] == [1, 2, 3, 4]
+    assert code[1].outputs == [] and code[2].outputs[0].text == "2\n" and code[3].outputs[0].text == "3\n"
+
+
+def test_carry_over_refuses_a_split_whose_first_half_could_print(tmp_path):
+    previous = _notebook(["x = 1\nprint(x)\ny = 2"], outputs=True)
+    solutions = tmp_path / "solutions.ipynb"
+    nbformat.write(_notebook(["x = 1\nprint(x)", "y = 2"]), solutions)
+    assert not build.carry_over_outputs(previous, solutions)
+    nbformat.write(_notebook(["x = 1\nx", "y = 2"]), solutions)  # a bare expression is displayed
+    assert not build.carry_over_outputs(previous, solutions)
+
+
+def test_carry_over_refuses_a_split_that_changes_the_code(tmp_path):
+    previous = _notebook([QUIZ_CELL], outputs=True)
+    solutions = tmp_path / "solutions.ipynb"
+    nbformat.write(_notebook(['my_answers = {"Q1": ""}\nimport quiz', 'key = quiz.Quiz({"Q1": 2})\nkey.score(my_answers)']), solutions)
+    assert not build.carry_over_outputs(previous, solutions)
