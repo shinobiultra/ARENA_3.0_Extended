@@ -221,6 +221,31 @@ def test_group_effects(group_effects: Callable, exact_neuron_effects: Callable, 
     single = exact_neuron_effects(model, task, [(9, 100)])
     t.testing.assert_close(effects[0].cpu(), single[0].cpu(), atol=1e-4, rtol=1e-4,
                            msg="A group containing one neuron should have the same effect as patching that neuron")
+    # A big group across two layers, against patching every member directly.
+    big = [(9, i) for i in range(0, 3072, 3)] + [(10, i) for i in range(1, 3072, 3)]
+    got = group_effects(model, task, [big])[0].cpu()
+    names = ["blocks.9.mlp.hook_post", "blocks.10.mlp.hook_post"]
+    with t.no_grad():
+        _, corrupt = model.run_with_cache(task.corrupt_tokens, names_filter=lambda name: name in names)
+        clean = task.metric(model(task.clean_tokens), task.answers)
+
+        def run(layers):
+            hooks = []
+            for layer in layers:
+                name, idxs = f"blocks.{layer}.mlp.hook_post", [i for l, i in big if l == layer]
+
+                def patch(act, hook, name=name, idxs=idxs):
+                    act[:, :, idxs] = corrupt[name][:, :, idxs]
+                    return act
+
+                hooks.append((name, patch))
+            return (task.metric(model.run_with_hooks(task.clean_tokens, fwd_hooks=hooks), task.answers) - clean).mean().cpu()
+
+        expected, layer9_only = run([9, 10]), run([9])
+    first_only = group_effects(model, task, [big[:1]])[0].cpu()
+    assert (expected - layer9_only).abs() > 1e-3 and (expected - first_only).abs() > 1e-3, "test setup: the group must be big enough to tell"
+    t.testing.assert_close(got, expected, atol=1e-4, rtol=1e-4,
+                           msg="A group's effect patches every member at once, across all its layers, in a single run")
     print("All tests in `test_group_effects` passed!")
 
 

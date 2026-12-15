@@ -224,4 +224,21 @@ def test_cknna(cknna, linear_cka) -> None:
     got = float(cknna(X, Y, k=23))
     assert _close(got, expected, 1e-6), f"with k = n - 1, CKNNA should be {expected:.5f} (CKA without the diagonal), got {got:.5f}"
     assert _close(cknna(X, X @ _rotation(5, 23), k=5), 1.0, 1e-6), "a rotated copy must give 1"
+
+    def knn_mask(Z: np.ndarray, k: int) -> np.ndarray:  # cosine neighbours, self excluded
+        U = Z / np.linalg.norm(Z, axis=1, keepdims=True)
+        S = U @ U.T
+        np.fill_diagonal(S, -np.inf)
+        M = np.zeros(S.shape, dtype=bool)
+        np.put_along_axis(M, np.argsort(-S, axis=1)[:, :k], True, axis=1)
+        return M
+
+    mx, my = knn_mask(X.numpy(), 5), knn_mask(Y.numpy(), 5)
+    local = (Kc * Lc * (mx & my)).sum() / np.sqrt((Kc * Kc * mx).sum() * (Lc * Lc * my).sum())
+    assert abs(local - expected) > 1e-3, "test setup: with k = 5 the neighbour mask must matter"
+    got = float(cknna(X, Y, k=5))
+    assert _close(got, local, 1e-6), (
+        f"with k = 5, CKNNA should be {local:.5f}, got {got:.5f}. Only pairs that are neighbours in both X and Y count in the "
+        "numerator; each normaliser uses its own space's neighbours."
+    )
     print("All tests in `test_cknna` passed!")
