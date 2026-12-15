@@ -44,7 +44,28 @@ r'''
 # ! TAGS: []
 
 r'''
-INTRO_PLACEHOLDER
+Take a photo of a dog, and run it through DINOv2, a vision transformer trained with no labels at all. Out comes a grid of
+256 patch vectors, one for every 14 × 14 pixel square. Project them onto their three biggest directions of variation, and
+draw those as red, green and blue. In the picture you get, the dog's head is one colour, its body another, and the grass a
+third; and in a *different* photo of a different dog, the head is the same colour again. Nobody told the model what a head was.
+
+Then look at the same grid in a slightly bigger DINOv2 model and the picture holds a surprise: about «out_share_pct»% of the
+patch vectors have norms several times their neighbours', and they cluster in the background, away from the objects. Those
+**artifact tokens** turn up in «out_photos_pct»% of the photos, and a linear probe says an artifact token knows which of 80 classes
+the photo's main object belongs to «probe_out» of the time, against «probe_norm» for an ordinary token next to it. They are scratch space the model
+made for itself. A model trained with a few extra "register" tokens doesn't make them: its outlier share is «reg_share_pct»%.
+
+You'll build all of this on COCO photos with your own code: the PCA part maps, a correspondence test that needs no human labels
+because you apply the warps yourself (DINOv2 finds a patch's partner after a horizontal flip «flip_dino» of the time, an untrained ViT with the
+same architecture «flip_untr», raw pixels «flip_pix»), the artifact detector and its probes, and a look inside SAM, the segmentation model, to see where its mask decoder
+reads the object.
+
+**In this section you will:**
+
+- turn DINOv2's patch features into part maps with PCA, and match parts across images;
+- measure correspondence exactly, under warps you apply yourself, against an untrained ViT and raw pixels;
+- find the high-norm artifact tokens, see what they carry, and watch registers remove them;
+- prompt SAM with a point and test what its mask decoder reads, by replacing image features inside and outside the object.
 '''
 
 # ! CELL TYPE: markdown
@@ -56,7 +77,9 @@ r'''
 
 Part 2 of [0.7] (PCA) and Part 3 (mutual nearest neighbours) are the tools this section uses most.
 
-SETUP_PLACEHOLDER
+**Setup:** about «run_min» minutes on a GPU, and it uses about «peak_gb» GB. (On a CPU it takes about 20 times that long.) The first run downloads
+DINOv2-small (about 0.1 GB), DINOv2-base and DINOv2-base with registers (about 0.35 GB each), SAM-B (about 0.4 GB), and
+1,000 COCO photos (about 170 MB, shared with the rest of this chapter).
 '''
 
 # ! CELL TYPE: markdown
@@ -233,7 +256,12 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_PHOTOS
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PHOTOS</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -338,7 +366,12 @@ print({name: tuple(f.shape) for name, f in feats.items()})
 # ! TAGS: []
 
 r'''
-EXPECTED_FEATS
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FEATS</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -474,7 +507,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_PCA
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_PCA
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -532,7 +569,7 @@ test_masks = grid_masks[test].view(len(test), -1)
 
 
 def mean_figure_ground(projection: Tensor, masks: Tensor) -> float:
-    scores = [figure_ground_accuracy(p.reshape(-1, p.shape[-1]), m) for p, m in zip(projection, masks)]
+    scores = [figure_ground_accuracy(p.reshape(-1, p.shape[-1]), m) for p, m in zip(projection, masks) if m.any() and not m.all()]
     return t.stack(scores).mean().item()
 
 
@@ -546,7 +583,18 @@ for name, value in fg.items():
 # ! TAGS: []
 
 r'''
-EXPECTED_FG
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FG</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_FG
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -893,6 +941,17 @@ for wname, warp in WARPS.items():
     for mname, model in MODELS.items():
         acc[mname, wname] = warp_scores(model, pix_eval, warp, pixel_features=model is None)
 table = pd.DataFrame({w: {m: acc[m, w][0] for m in MODELS} for w in WARPS})
+
+
+def same_cell_guess(flip: bool = False, crop: float = 1.0, angle: float = 0.0) -> float:
+    """The control that uses no features at all: guess that every patch stayed in its own cell."""
+    truth, valid = true_patches(warp_map(flip, crop, angle, 16), 16)
+    own = t.arange(256)
+    near = t.maximum((own // 16 - truth // 16).abs(), (own % 16 - truth % 16).abs()) <= 1
+    return ((near & valid).sum() / valid.sum()).item()
+
+
+table.loc["same cell (no features)"] = [same_cell_guess(**w) for w in WARPS.values()]
 print(f"Correspondence accuracy (within one cell) over {N_PHOTOS} test photos:")
 print(table.round(3).to_string())
 
@@ -901,7 +960,18 @@ print(table.round(3).to_string())
 # ! TAGS: []
 
 r'''
-EXPECTED_WARP
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WARP</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_WARP
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -911,7 +981,10 @@ EXPECTED_WARP
 r'''
 ## Mutual matches, and two different dogs
 
-CORRESPONDENCE_TEXT
+The table keeps every valid patch, including patches of sky or wall that have no distinctive partner, and a wrong guess there
+costs as much as a wrong guess on an eye. Keeping only **mutual** matches (a patch and its match pick each other) trades coverage
+for accuracy. Run it for all three feature types and read both numbers: how accurate the surviving matches are, and how
+many patches survive.
 '''
 
 # ! CELL TYPE: code
@@ -932,7 +1005,18 @@ print(pd.DataFrame(rows).T.round(3).to_string())
 # ! TAGS: []
 
 r'''
-EXPECTED_MUTUAL
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MUTUAL</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_MUTUAL
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -992,7 +1076,18 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_DOGS
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DOGS</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_DOGS
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1002,7 +1097,9 @@ EXPECTED_DOGS
 r'''
 ## Try it yourself
 
-TRY_TEXT
+Pick a patch on one photo (`query_cell`, a `(row, column)` pair on the 16 × 16 grid) and see which patches of another photo
+look most like it. Move the query onto an eye, a wheel, a leaf, the sky, then change `query_photo` and `other_photo` to
+photos of other objects. Where does the heat map light up, and where does it fail?
 '''
 
 # ! CELL TYPE: code
@@ -1045,7 +1142,17 @@ r'''
 # ! TAGS: []
 
 r'''
-NORM_INTRO
+Plot the norm of every patch token, and you'd expect a smooth spread. In some ViTs you don't get one. A small number
+of tokens (a fraction of a percent) have norms several times the median, and they sit in the same few kinds of place in
+every photo: [Darcet et al. (2023)](https://arxiv.org/abs/2309.16588) call them **artifacts** and explain them as follows. The
+model needs somewhere to park global information while it computes, and it picks patches that carry little of their own
+(a stretch of sky, say), and turns them into scratch space. The authors' fix is to give the model that scratch space on
+purpose: a few extra **register** tokens that are fed in with the patches and thrown away at the end.
+
+Two things to check, in the models we have: how common the artifacts are (they need a big enough model, so we use
+`dinov2-base` and `dinov2-with-registers-base`, 86M parameters each, from here on), and where. One detail first: look at the
+tokens *before the model's final layer norm* (`pre_norm=True`). The norm divides each token by its own size, so afterwards every
+token has about the same length and there is nothing left to find.
 '''
 
 # ! CELL TYPE: markdown
@@ -1105,16 +1212,28 @@ for name, tok in raw.items():
     ratio = norms / norms.flatten(1).median(1).values.view(-1, 1, 1)
     out = outliers[name]
     inside = grid_masks[out].float().mean().item() if out.any() else float("nan")
+    top = (out[:, :3].sum() / out.sum()).item() if out.any() else float("nan")
     print(f"{name:>24}: median norm {norms.median():6.1f}, largest {norms.max():6.1f}, outlier share {out.float().mean():.4f} "
           f"({out.flatten(1).any(1).float().mean():.2f} of photos have one), {inside:.2f} of outliers inside the object "
-          f"(objects cover {grid_masks.float().mean():.2f})")
+          f"(objects cover {grid_masks.float().mean():.2f}), {top:.2f} in the top 3 rows of 16")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-EXPECTED_OUTLIERS
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OUTLIERS</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_OUTLIERS
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1136,7 +1255,11 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_NORMS
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_NORMS
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1146,7 +1269,16 @@ EXPECTED_NORMS
 r'''
 ## What do the outlier tokens know?
 
-PROBE_INTRO
+If the outlier tokens are scratch space, they should know something about the whole photo and little about the patch
+they sit on. We test that with a **linear probe**: fit a ridge regression from a group of tokens to a target, and score it on
+tokens from photos it never saw (Go deeper: [0.7] Part 3 has the probe recipe and its controls). Two targets:
+
+- **global**: which of the 80 COCO classes the photo's dominant object belongs to (one target per photo, the same for all its tokens);
+- **local**: the mean colour of the 14 × 14 pixel patch the token sits on.
+
+For a fair comparison, each group gets the same number of training tokens and the same number of test tokens. We compare
+three groups: the outlier tokens of `dinov2-base`; normal tokens of the same model; and, in the registers model, the register
+tokens themselves.
 '''
 
 # ! CELL TYPE: markdown
@@ -1266,7 +1398,7 @@ groups = {
 results = {}
 for gname, (x_g, img_g, col_g) in groups.items():
     glob = [group_probe(x_g, class_onehot[img_g], img_g, train_images, n_probe, "class", seed=s).item() for s in range(3)]
-    loc = [group_probe(x_g, col_g, img_g, train_images, n_probe, "colour", seed=s).item() for s in range(3)] if col_g is not None else None
+    loc = [group_probe(x_g, col_g, img_g, train_images, n_probe, "colour", lam=1000.0, seed=s).item() for s in range(3)] if col_g is not None else None
     results[gname] = (glob, loc)
 x_o, img_o, _ = groups["outlier tokens"]
 shuffled = class_onehot[t.randperm(len(pixels), generator=t.Generator().manual_seed(0))]  # photo classes dealt to the wrong photos
@@ -1284,7 +1416,18 @@ print(f"(chance for the photo class: {1 / len(coco.class_names):.3f}; the most c
 # ! TAGS: []
 
 r'''
-EXPECTED_PROBES
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBES</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_PROBES
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1294,7 +1437,10 @@ EXPECTED_PROBES
 r'''
 ## The signature figure: parts, partners and outliers
 
-SIGNATURE_TEXT
+Everything is in place for the lesson's one figure. Its top half shows what DINOv2's patch features look like next to an
+untrained ViT's. Its bottom half has three panels: how often a warped patch still finds its partner, for the three kinds of
+feature; the norm map of a photo with outliers in `dinov2-base`, and the same photo in the registers model; and
+the outlier share of each model.
 '''
 
 # ! CELL TYPE: code
@@ -1319,7 +1465,11 @@ r'''
 # ! TAGS: []
 
 r'''
-SIGNATURE_HELP
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+SIGNATURE_READ
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1345,7 +1495,14 @@ r'''
 # ! TAGS: []
 
 r'''
-SAM_INTRO
+**SAM** ([Kirillov et al., 2023](https://arxiv.org/abs/2304.02643)) is a segmentation model made of three parts. A big
+**image encoder** (a ViT) turns a 1,024 × 1,024 photo into an **image embedding**: a 64 × 64 grid of 256-dimensional vectors, one for each
+16 × 16 block of pixels. A **prompt encoder** turns a click into a vector. And a small **mask decoder** (two transformer layers) reads the embedding
+and the prompt and draws a mask. The encoder runs once per photo; the decoder is cheap enough to run on every click.
+
+That split gives us something to do. Everything the decoder knows about the photo is in the embedding, so if we change the
+embedding, we change what the decoder can see. We'll use `facebook/sam-vit-base` (91M parameters in the encoder) on 200 of the test photos, with one click each,
+and ask where in the embedding the decoder looks for the object.
 '''
 
 # ! CELL TYPE: markdown
@@ -1468,7 +1625,18 @@ for k in range(3):
 # ! TAGS: []
 
 r'''
-EXPECTED_SAMCLEAN
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMCLEAN</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+READ_SAMCLEAN
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1476,7 +1644,19 @@ EXPECTED_SAMCLEAN
 # ! TAGS: []
 
 r'''
-SAM_EXPERIMENT_TEXT
+A single click is ambiguous: a click on a dog's body could mean the body, the dog or the dog on the sofa. SAM answers with
+three masks and its own estimate of each one's quality. We use the one it scores highest. COCO's mask is the whole object, so the IoU measures
+how often SAM and COCO agree on what "the object" means as well as how good SAM's boundary is.
+
+Now the experiment. Take each photo's embedding and replace some of its cells with the embedding of a *different* photo of
+a different kind of object, then decode the same click. We try two replacements of the same size and shape:
+
+- the **object's cells**: the embedding cells (of the 64 × 64 grid) that COCO's mask covers;
+- a **background region of exactly that shape**, moved to somewhere that touches no object cell (the control). We can only
+  place it for photos where the shape fits somewhere else, so we score those photos.
+
+**Make a prediction first:** if the decoder reads the object from the embedding under the object, what happens to the mask
+when we replace those cells with another photo's? And what happens when we replace the same number of background cells?
 '''
 
 # ! CELL TYPE: code
@@ -1534,7 +1714,12 @@ print(sam_table.round(3).to_string())
 # ! TAGS: []
 
 r'''
-EXPECTED_SAMTABLE
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SAMTABLE</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -1557,7 +1742,11 @@ r'''
 # ! TAGS: []
 
 r'''
-SAM_HELP
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+SAM_READ
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1583,50 +1772,297 @@ r'''
 # ! TAGS: []
 
 r'''
-QUIZ_PLACEHOLDER
+You've turned DINOv2's patches into colours, matched them under warps, found the artifact tokens and asked what they know,
+and replaced SAM's embedding to see where its decoder looks. We ran five more experiments, each changing one thing, and
+we haven't shown you any of them. Before you see them, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
+if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a
+failure. It's the most useful thing that can happen in this lesson, because it shows you which part of your picture is
+off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result
+   from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental
+   model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking
+gives one point per pair of runs you put in the right order, where `=` means "within the stated ε". The score is for
+you: it isn't saved or sent anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. A stricter threshold &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In `dinov2-base`, «out_share_pct»% of the patch tokens had a norm more than 2.5 times their photo's median.
+
+**This question changes.** The threshold: an outlier must be more than 4 times the median.
+
+```diff
+- norm_outliers(raw["dinov2-base"])
++ norm_outliers(raw["dinov2-base"], factor=4)
+```
+
+The share of patch tokens counted as outliers is:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02% | 0.02% to 0.05% | 0.05% to 0.09% | 0.09% to 0.18% | 0.18% or more |
+
+## Q2. A bigger rotation &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** DINOv2-small matched a patch to its true partner (within one cell) «flip_dino_pct»% of the time after a flip, «crop_dino_pct»% after a 0.7 crop and
+«rot_dino_pct»% after a 15° rotation.
+
+**This question changes.** The rotation is 30°.
+
+```diff
+- WARPS = {"flip": dict(flip=True), "crop 0.7": dict(crop=0.7), "rotate 15°": dict(angle=15.0)}
++ warp = dict(angle=30.0)
+```
+
+The correspondence accuracy for DINOv2-small is:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.25 | 0.25 to 0.4 | 0.4 to 0.6 | 0.6 or more |
+
+## Q3. Do registers make ordinary tokens global too? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** A linear probe on an outlier token of `dinov2-base` named its photo's class with accuracy «probe_out»,
+against «probe_norm» for a normal token of the same model.
+
+**This question changes.** A third group: the ordinary patch tokens of the registers model (the same probe, the same number of tokens).
+
+```diff
+- groups = {"outlier tokens": ..., "normal tokens": ..., "register tokens": ...}
++ groups = {"outlier tokens": ..., "normal tokens": ..., "normal tokens, registers model": (raw["dinov2-base + registers"], ...)}  # photo-class probe
+```
+
+Rank the three groups' accuracy (smallest first): **A** (outlier tokens, `dinov2-base`), **B**
+(normal tokens, `dinov2-base`), **C** (normal tokens, registers model). Two values within 0.1 of each other count as tied, e.g. `"A < B = C"`.
+
+## Q4. A blurred embedding &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** SAM's best mask for one click had an IoU of «iou_clean» with COCO's mask. Replacing the embedding under the object with another photo's
+brought it to «iou_obj».
+
+**This question changes.** The replacement is the photo's *own* embedding, blurred: each cell under the object is replaced by the mean of the 5 × 5 cells around it.
+
+```diff
+- conds["object cells <- another photo"] = replace_region(emb, donor, region_obj)
++ blurred = replace_region(emb, F.avg_pool2d(emb, 5, 1, 2), region_obj)
+```
+
+The mean IoU with COCO's mask is:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.4 | 0.4 to 0.6 | 0.6 to 0.75 | 0.75 or more |
+
+## Q5. A borrowed PCA &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** With the PCA fitted on all 600 fit photos, the first three components separated object from background with a
+balanced accuracy of «fg_dino» for DINOv2.
+
+**This question changes.** The PCA is fitted only on the fit photos whose dominant object is a **dog**, and applied to the test photos whose dominant object is a **cat**.
+
+```diff
+- pcas["DINOv2"] = fit_pca(feats["DINOv2"][fit].reshape(-1, 384), 3)
++ pca_dogs = fit_pca(feats["DINOv2"][dog_photos].reshape(-1, 384), 3)   # then project and score the cat photos
+```
+
+The balanced figure-ground accuracy on the cats is:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.55 | 0.55 to 0.7 | 0.7 to 0.8 | 0.8 to 0.9 | 0.9 or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it:
+`quiz.score` prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "A < B = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("d", points=3),
+        "Q3": Ranking("B = C < A"),
+        "Q4": Interval("d", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Q1. A stricter threshold (answer: «K1_NAME»)</summary>
+
+REVEAL_Q1
+</details>
+
+<details>
+<summary>Q2. A bigger rotation (answer: «K2_NAME»)</summary>
+
+REVEAL_Q2
+</details>
+
+<details>
+<summary>Q3. Do registers make ordinary tokens global too? (answer: «K3_NAME»)</summary>
+
+REVEAL_Q3
+</details>
+
+<details>
+<summary>Q4. A blurred embedding (answer: «K4_NAME»)</summary>
+
+REVEAL_Q4
+</details>
+
+<details>
+<summary>Q5. A borrowed PCA (answer: «K5_NAME»)</summary>
+
+REVEAL_Q5
+</details>
+
+## The key runs
+
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It runs about
+a minute of extra computation.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# --- exploratory key candidates (to be replaced by the real key runs) ---
-small_raw = all_features(dino, pixels, pre_norm=True)
-so = norm_outliers(small_raw)
-print("CAND small outlier share", so.float().mean().item(), "max ratio", (small_raw.norm(dim=-1) / small_raw.norm(dim=-1).flatten(1).median(1).values.view(-1, 1, 1)).max().item())
-for f_ in [2.5, 4, 5]:
-    print("CAND base factor", f_, norm_outliers(raw["dinov2-base"], f_).float().mean().item())
-for nm, mdl in [("small", dino), ("base", base)]:
-    for wn, w in [("flip", dict(flip=True)), ("rot15", dict(angle=15.0)), ("rot30", dict(angle=30.0)), ("rot45", dict(angle=45.0)), ("crop0.5", dict(crop=0.5))]:
-        print("CAND", nm, wn, warp_scores(mdl, pix_eval, w))
-print("CAND pixels rot30", warp_scores(None, pix_eval, dict(angle=30.0), pixel_features=True))
-print("CAND untrained rot30", warp_scores(untrained, pix_eval, dict(angle=30.0)))
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
 
 
-@t.no_grad()
-def layer_tokens(model, pix, layer):
-    return t.cat([model(pixel_values=b.to(device), output_hidden_states=True).hidden_states[layer][:, 1:].reshape(len(b), 16, 16, -1).float().cpu() for b in pix.split(50)])
+EDGES = {"Q1": [0.0002, 0.0005, 0.0009, 0.0018], "Q2": [0.3, 0.5, 0.62, 0.8], "Q4": [0.2, 0.4, 0.6, 0.75], "Q5": [0.6, 0.75, 0.85, 0.95]}
+EPS_Q3 = 0.1
+q = {}
 
+# Q1: a stricter outlier threshold on dinov2-base
+q["Q1"] = norm_outliers(raw["dinov2-base"], factor=4).float().mean().item()
 
-for layer in [4, 6, 8, 10]:
-    lt = layer_tokens(base, pixels, layer)
-    print("CAND base layer", layer, "mean norm", lt.norm(dim=-1).mean().item(), "max ratio", (lt.norm(dim=-1) / lt.norm(dim=-1).flatten(1).median(1).values.view(-1, 1, 1)).max().item(),
-          "probe outlier-positions", np.mean([group_probe(lt[out_mask], class_onehot[photo_of[out_mask]], photo_of[out_mask], train_images, n_probe, "class", seed=s_).item() for s_ in range(3)]),
-          "normal", np.mean([group_probe(lt[~out_mask], class_onehot[photo_of[~out_mask]], photo_of[~out_mask], train_images, n_probe, "class", seed=s_).item() for s_ in range(3)]))
-bl = F.avg_pool2d(emb, 5, 1, 2)
-for k_, ks in [("blur5", 5), ("blur9", 9)]:
-    bl = F.avg_pool2d(emb, ks, 1, ks // 2)
-    mb = decode_masks(replace_region(emb, bl, region_obj))
-    print("CAND", k_, "IoU", mask_iou(mb, gt).mean(), "vs clean", mask_iou(mb, clean).mean(), "area", mb.sum((1, 2)).mean() / gt.sum((1, 2)).mean())
-mz = decode_masks(replace_region(emb, t.zeros_like(emb), region_obj))
-print("CAND zero object IoU", mask_iou(mz, gt).mean())
-for a_, b_ in [("dog", "cat"), ("pizza", "cat"), ("cat", "cat"), ("giraffe", "cat"), ("dog", "pizza")]:
-    ia = [i for i in fit if coco.labels[i] == a_]
-    ib = coco.by_label(b_, "test")
-    mean_, comps_ = fit_pca(feats["DINOv2"][ia].reshape(-1, 384), 3)
-    pr = [project_pca(feats["DINOv2"][i].reshape(-1, 384), mean_, comps_) for i in ib]
-    print("CAND pca from", a_, len(ia), "to", b_, len(ib), np.mean([figure_ground_accuracy(p_, grid_masks[i].view(-1)).item() for p_, i in zip(pr, ib)]),
-          "all-class pca:", mean_figure_ground(proj["DINOv2"][[int(np.where(test == i)[0][0]) for i in ib]], grid_masks[ib].view(len(ib), -1)))
+# Q2: DINOv2-small under a 30 degree rotation
+q["Q2"] = warp_scores(dino, pix_eval, dict(angle=30.0))[0]
+
+# Q3: the photo-class probe, on three groups of tokens (the same number of tokens as in Part 3)
+reg_tokens = raw["dinov2-base + registers"]
+q3_runs = {
+    "A": results["outlier tokens"][0],
+    "B": results["normal tokens"][0],
+    "C": [group_probe(reg_tokens.reshape(-1, reg_tokens.shape[-1]), class_onehot[photo_of.reshape(-1)], photo_of.reshape(-1), train_images, n_probe, "class", seed=s_).item() for s_ in range(3)],
+}
+q3 = {k: float(np.mean(v)) for k, v in q3_runs.items()}
+
+# Q4: SAM with the object's embedding replaced by a blurred copy of itself
+blurred = decode_masks(replace_region(emb, F.avg_pool2d(emb, 5, 1, 2), region_obj))
+q["Q4"] = mask_iou(blurred, gt).mean()
+
+# Q5: PCA fitted on dog photos, applied to cat photos
+dog_photos = [i for i in fit if coco.labels[i] == "dog"]
+cat_photos = coco.by_label("cat", "test")
+dog_pca = fit_pca(feats["DINOv2"][dog_photos].reshape(-1, feats["DINOv2"].shape[-1]), 3)
+q["Q5"] = np.mean([figure_ground_accuracy(project_pca(feats["DINOv2"][i].reshape(-1, feats["DINOv2"].shape[-1]), *dog_pca), grid_masks[i].view(-1)).item() for i in cat_photos])
+
+for name, value in q.items():
+    print(f"{name}: {value:.4f} -> {letter(value, EDGES[name])}")
+    assert letter(value, EDGES[name]) == quiz.questions[name].key, name
+print("Q3 accuracy over 3 draws: " + ", ".join(f"{k}: {v:.3f} ({min(q3_runs[k]):.3f}-{max(q3_runs[k]):.3f})" for k, v in q3.items()))
+assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
+print(f"Q5 uses {len(dog_photos)} dog photos to fit and {len(cat_photos)} cat photos to score.")
+print("The written key matches these runs.")
+if t.cuda.is_available():
+    print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
+REFERENCE = {
+    "Q1": [("factor 2.5", outliers["dinov2-base"].float().mean().item())],
+    "Q2": [(w, acc["DINOv2", w][0]) for w in WARPS],
+    "Q4": [("unedited", iou_clean.mean()), ("other photo", sam_table.iloc[1, 0])],
+    "Q5": [("all photos", fg["DINOv2"])],
+}
+utils.plot_quiz_runs(q, EDGES, REFERENCE, ranking=q3)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEYRUN</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each interval question has a panel: the five intervals a to e, the key run's value (red dot) and, as grey diamonds, the
+numbers from the lesson the question builds on. The Q3 panel shows the three accuracies being ranked.
+</details>
+
+**What this quiz tested.**
+
+- Q1: whether you know how heavy the tail of the norm distribution is.
+- Q2: whether you see correspondence degrading gradually with the size of the warp, not falling off a cliff.
+- Q3: whether registers change what the ordinary patch tokens know about the photo, or only remove the outliers.
+- Q4: whether you know what the decoder reads from the embedding under an object, beyond "something".
+- Q5: whether the colours depend on what the PCA was fitted on.
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1641,7 +2077,17 @@ r'''
 # ! TAGS: []
 
 r'''
-BONUS_INTRO
+## Metamers: what does a layer's activation pin down?
+
+A **metamer** is a stimulus that a system can't tell apart from the original: here, a photo made of noise whose features
+match a photo's features at one layer. If DINOv2-small's layer keeps everything that matters about a photo, a metamer of it
+should look like the same photo to *another* model. If it keeps only some of it, the metamer will match the small model and
+fool nobody else. This is how [Feather et al. (2023)](https://www.nature.com/articles/s41593-023-01442-0) compared models with each other and with
+people, and [Freeman and Simoncelli (2011)](https://www.nature.com/articles/nn.2889) first used them on the visual cortex.
+
+Below, you synthesise metamers of 40 test photos from DINOv2-small's patch features, at the last layer and at layer 4, and
+ask `dinov2-base` (which was not matched) whether it recognises them: does the nearest original, by class-token cosine
+similarity, turn out to be the right one?
 '''
 
 # ! CELL TYPE: markdown
@@ -1740,7 +2186,55 @@ r'''
 # ! TAGS: []
 
 r'''
-EXPECTED_METAMERS
+<details>
+<summary>Expected output</summary>
 
-BONUS_TEXT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_METAMERS</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+METAMER_READ
+</details>
+
+## Open questions
+
+- **Which patches matter for the metamer?** Match only the patches inside the object's mask, or only outside it. Which half does the other model need?
+- **Does the untrained ViT have metamers too?** Its features keep layout and colour. Do they keep enough to fool `dinov2-base`?
+- **Where do artifact tokens form?** Plot the norm ratio at each layer of `dinov2-base`, and the probe accuracy of the tokens that will be outliers, layer by layer. When do they stop being ordinary tokens?
+- **Do registers carry what the outliers carried?** Take a photo, ablate each register in turn, and see which patch features change. Do the registers divide the global information between them?
+- **Is there a prompt-like part inside SAM's embedding?** Replace the cells under a *second* object instead of the clicked one. Does the mask move to it?
+- **SAM 2.** SAM 2 (Ravi et al., 2024) reads a video's frames and carries a memory between them. Its image embeddings come from a Hiera encoder. Replace regions of one frame's embedding and ask whether later frames' masks notice.
+
+## What this lesson doesn't show
+
+- **Warps, not semantic keypoints.** The correspondence score is exact because we made the warp. It says that a part keeps its features when
+  the photo moves; it doesn't say that DINOv2 puts a dog's left eye and a cat's left eye in the same place, which is
+  the reason people use these features. Two photos of different objects can only be scored against keypoints that humans labelled
+  (SPair and CUB are the usual sets), and we haven't.
+- **One size of each model.** Part 1 and 2 use `dinov2-small`; Part 3 uses the base models because the small one has no outliers
+  (the quiz asks about it). Bigger DINOv2 models have more outliers, and we don't know how the
+  numbers here change with them.
+- **One image set, one resolution.** 1,000 COCO photos, 224 × 224 for DINOv2. Outliers depend on the photo: more of them appear in photos with large empty regions.
+- **Objects, not parts.** COCO's masks cover whole objects. "The head turns the same colour" is something you can see in the PCA
+  maps but that we haven't scored with part labels.
+- **SAM v1 only.** One click, the base encoder, one replacement donor per photo. We saw where the decoder reads, not what it reads from there.
+- **Replacing an embedding isn't a clean intervention.** The donor's vectors came from a different photo, so the edited embedding has never been seen by the decoder.
+  The blurred copy in the quiz is a gentler edit; neither tells you which direction in the embedding carries "object".
+
+## Further reading
+
+- Oquab et al. (2023), [*DINOv2: Learning Robust Visual Features without Supervision*](https://arxiv.org/abs/2304.07193). The model, and the PCA figures this lesson reproduces.
+- Caron et al. (2021), [*Emerging Properties in Self-Supervised Vision Transformers*](https://arxiv.org/abs/2104.14294). DINO, where the attention maps that segment objects were first seen.
+- Darcet et al. (2023), [*Vision Transformers Need Registers*](https://arxiv.org/abs/2309.16588). The norm artifact, its probes, and the registers fix.
+- Kirillov et al. (2023), [*Segment Anything*](https://arxiv.org/abs/2304.02643). The model and its three-mask answer to an ambiguous click.
+- Ravi et al. (2024), [*SAM 2: Segment Anything in Images and Videos*](https://arxiv.org/abs/2408.00714). Reading list: the video successor.
+- Amir et al. (2021), [*Deep ViT Features as Dense Visual Descriptors*](https://arxiv.org/abs/2112.05814). Dense correspondence from DINO features, scored on semantic keypoints.
+- Tumanyan et al. (2022), [*Splicing ViT Features for Semantic Appearance Transfer*](https://arxiv.org/abs/2201.02767). Using the structure DINO features keep.
+- Ensemble metamers: [*Understanding Cross-Model Perceptual Invariances Through Ensemble Metamers*](https://arxiv.org/abs/2504.01739) (2025). Optimises one image against several networks at once: the Bonus asks whether a second network recognises a metamer of the first.
+- Rust and DiCarlo (2010), [*Selectivity and Tolerance ("Invariance") Both Increase as Visual Information Propagates from Cortical Area V4 to IT*](https://www.jneurosci.org/content/30/39/12978) . "Invariance" is two things, selectivity and tolerance, and the visual cortex raises both.
+- Feather et al. (2023), [*Model metamers reveal divergent invariances between biological and artificial neural networks*](https://www.nature.com/articles/s41593-023-01442-0). The Bonus's method.
+
 '''

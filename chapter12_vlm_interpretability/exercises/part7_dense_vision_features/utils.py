@@ -339,8 +339,9 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
     names = list(raw)
     ref = outliers[names[0]]
     order = ref.flatten(1).sum(1).argsort(descending=True)[:n_photos].tolist()
-    fig = plt.figure(figsize=(13, 6.2))
+    fig = plt.figure(figsize=(13, 6.6), constrained_layout=True)
     gs = fig.add_gridspec(3, n_photos + 2)
+    image_axes = []
     for c, i in enumerate(order):
         ax = fig.add_subplot(gs[0, c])
         ax.imshow(images[i])
@@ -348,6 +349,7 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
         ax.axis("off")
         for r, name in enumerate(names, start=1):
             ax = fig.add_subplot(gs[r, c])
+            image_axes.append(ax)
             ratio = _norm_ratio(raw[name][i : i + 1])[0].numpy()
             im = ax.imshow(ratio, cmap="viridis", vmin=0, vmax=5)
             ys, xs = np.nonzero(outliers[name][i].numpy())
@@ -356,7 +358,7 @@ def show_norms(images, raw: dict, outliers: dict, grid_masks: t.Tensor, n_photos
             ax.set_yticks([])
             if c == 0:
                 ax.set_ylabel(name, fontsize=8)
-    fig.colorbar(im, ax=fig.axes[: 3 * n_photos], fraction=0.02, pad=0.01, label="token norm / photo's median norm")
+    fig.colorbar(im, ax=image_axes, orientation="horizontal", fraction=0.05, pad=0.03, label="token norm / photo's median norm")
     ax = fig.add_subplot(gs[:, n_photos:])
     for name in names:
         ratio = _norm_ratio(raw[name]).flatten().numpy()
@@ -378,8 +380,8 @@ def plot_signature(images, ids, proj: dict, table, raw: dict, outliers: dict, wa
     """Parts, partners and outliers: PCA maps, correspondence under warps, and norm maps without and with registers."""
     k = len(ids)
     maps = {name: pca_rgb(proj[name]) for name in ["DINOv2", "untrained ViT"]}
-    fig = plt.figure(figsize=(15, 7.4))
-    gs = fig.add_gridspec(2, 3 * k, height_ratios=[1, 1.15], hspace=0.28)
+    fig = plt.figure(figsize=(15, 6.6), constrained_layout=True)
+    gs = fig.add_gridspec(2, 3 * k, height_ratios=[1, 1.15])
     where = {int(i): j for j, i in enumerate(test)}
     for p, i in enumerate(ids):
         for c, (title, img) in enumerate(
@@ -390,10 +392,11 @@ def plot_signature(images, ids, proj: dict, table, raw: dict, outliers: dict, wa
             ax.set_title(title, fontsize=9)
             ax.axis("off")
     ax = fig.add_subplot(gs[1, : k + 1])
-    width = 0.27
-    for m, (name, color) in enumerate(zip(table.index, ["tab:blue", "tab:orange", "tab:gray"])):
-        ax.bar(np.arange(len(table.columns)) + (m - 1) * width, table.loc[name].values, width, label=name, color=color)
-    ax.axhline(9 / 256, color="k", ls="--", lw=1, label="matching at random")
+    width = 0.2
+    colors = ["tab:blue", "tab:orange", "tab:gray", "white"]
+    for m, (name, color) in enumerate(zip(table.index, colors)):
+        ax.bar(np.arange(len(table.columns)) + (m - 1.5) * width, table.loc[name].values, width, label=name, color=color,
+               edgecolor="k" if color == "white" else None, hatch="//" if color == "white" else None)
     ax.set_xticks(np.arange(len(table.columns)), list(table.columns))
     ax.set(ylabel="correspondence accuracy (within one cell)", title="Same part, warped photo", ylim=(0, 1))
     ax.legend(fontsize=8)
@@ -404,13 +407,13 @@ def plot_signature(images, ids, proj: dict, table, raw: dict, outliers: dict, wa
         ax.imshow(ratio, cmap="viridis", vmin=0, vmax=5)
         ys, xs = np.nonzero(outliers[name][ids[0]].numpy())
         ax.scatter(xs, ys, s=80, facecolors="none", edgecolors="red", linewidths=1.5)
-        ax.set_title(f"{name}\nnorm / median norm", fontsize=9)
+        ax.set_title(f"{name.replace('dinov2-', '')}:\nnorm / median", fontsize=8)
         ax.axis("off")
     ax = fig.add_subplot(gs[1, k + 1 + len(names) :])
     shares = [100 * outliers[name].float().mean().item() for name in names]
     ax.bar(range(len(names)), shares, color=["tab:red", "tab:green"])
     ax.set_xticks(range(len(names)), ["no registers", "registers"], fontsize=8)
-    ax.set(ylabel="% of patch tokens that are outliers", title="Outlier share")
+    ax.set(ylabel="% of tokens that are outliers", title="Outlier share")
     fig.suptitle("Parts, partners and outliers", fontsize=12)
     plt.show()
 
@@ -435,3 +438,37 @@ def show_sam_edits(images, points, gt, masks_out: dict, show: list[int]):
                 ax.set_ylabel(name, fontsize=7)
     plt.tight_layout()
     plt.show()
+
+
+def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]],
+                   ranking: dict[str, float] | None = None, ranking_name: str = "Q3"):
+    """One panel per interval question (red dot = this run, grey diamonds = numbers from the lesson), and the
+    ranking question's runs as bars."""
+    names = list(values) + ([ranking_name] if ranking else [])
+    names = sorted(names)
+    fig, axes = plt.subplots(1, len(names), figsize=(3.6 * len(names), 3.0), constrained_layout=True)
+    for ax, name in zip(axes, names):
+        if name == ranking_name and ranking:
+            ax.bar(list(ranking), list(ranking.values()), color="#c1121f")
+            for i, v in enumerate(ranking.values()):
+                ax.text(i, v + 0.01, f"{v:.3f}", ha="center", fontsize=8)
+            top = max(max(ranking.values()), 0.0)
+            ax.set(title=f"{name}: ranking", ylim=(min(0, min(ranking.values()) * 1.3), top * 1.3 + 0.02))
+            ax.tick_params(axis="x", labelsize=7)
+            continue
+        value, cut = values[name], edges[name]
+        right = max(cut[-1] * 1.4, value * 1.1, *[v * 1.1 for _, v in reference.get(name, [])])
+        bounds = [0, *cut, right]
+        for edge in cut:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in reference.get(name, []):
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8,
+                        color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        letter = "abcde"[sum(value >= e for e in cut)]
+        ax.set(title=f"{name}: {value:.3f} ({letter})", xlim=(0, right), ylim=(0, 1), yticks=[])
+    plt.show()
+
