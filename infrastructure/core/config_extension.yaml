@@ -816,8 +816,8 @@ chapters:
       exercise_dir: part7_dense_vision_features
       page_file: 07_[12.7]_Dense_Vision_Features_DINO_and_SAM.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement dense PCA/correspondence, norm-artifact diagnostics and prompt-mask region interventions on rendered parts; exact DINO/DINOv2/register/SAM source bridges retain native-model evidence as pending.
-      streamlit_description_short: Implement dense PCA/correspondence, norm-artifact diagnostics and prompt-mask region interventions on rendered parts; exact DINO/DINOv2/register/SAM source bridges retain native-model evidence as pending
+      streamlit_description: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region.
+      streamlit_description_short: Turn DINOv2's patch features into PCA part maps and score correspondence exactly under flips, crops and rotations you apply yourself, against an untrained ViT and raw pixels, find the high-norm artifact tokens and what a linear probe says they carry, watch registers remove them, and prompt SAM with a point, replacing its image embedding inside the object against a same-shape background region
   chapter13_image_generation_interpretability:
     title: 'Chapter 13: Image-Generation Interpretability'
     short_title: Image-Generation Interpretability
