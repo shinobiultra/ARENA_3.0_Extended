@@ -210,7 +210,7 @@ if MAIN:
             cbm_models[name, seed] = model
             for key, value in measure_cbm(model).items():
                 cbm_results[name][key].append(value)
-    chance_probe = leakage_probe(test_data.concepts[:, 1:], test_data.shapes, test_data.concepts[:, 1:], test_data.shapes)
+    chance_probe = leakage_probe(train_data.concepts[:, 1:], train_data.shapes, test_data.concepts[:, 1:], test_data.shapes)
     print(f"{len(SCHEMES) * len(SEEDS)} models in {time.perf_counter() - started:.0f} s; mean (std) over {len(SEEDS)} seeds")
     print(f"{'':>16} {'natural':>14} {'true concepts':>14} {'leakage probe':>14} {'random concepts':>16}")
     for name, row in cbm_results.items():
