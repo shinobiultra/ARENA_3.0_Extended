@@ -136,9 +136,11 @@ if MAIN:
 
 if MAIN:
     X_hidden, y_hidden = utils.hidden_label_dataset()
-    components, ratios, projections = pca_svd(t.tensor(X_hidden), 5)
-    proj = projections.numpy()
     train, test = slice(0, 200), slice(200, 400)
+    X_t = t.tensor(X_hidden)
+    # Fit PCA on the training rows only, then project every row with those components, so the held-out rows stay unseen.
+    components, ratios, _ = pca_svd(X_t[train], 5)
+    proj = ((X_t - X_t[train].mean(0)) @ components.T).numpy()
     
     print("share of the variance kept by each component:", np.round(ratios.numpy(), 3))
     for name, column in (("first", 0), ("last", -1)):
