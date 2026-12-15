@@ -234,6 +234,24 @@ def test_dora_linear(DoRALinear: type, LoRALinear: type):
     merged = layer.merged_weight()
     assert t.allclose(merged.norm(dim=-1), layer.magnitude, atol=1e-5), "The merged weight's row norms are the magnitudes."
     t.testing.assert_close(layer(x), x @ merged.T, atol=1e-5, rtol=1e-5)
+
+    def reference(lora_a, lora_b, magnitude):  # m * (W + (alpha / r) B A), each row rescaled to unit length first
+        v = base.weight.detach() + (8.0 / 2) * (lora_b @ lora_a)
+        return magnitude[:, None] * v / v.norm(dim=-1, keepdim=True)
+
+    t.testing.assert_close(merged, reference(layer.lora_A, layer.lora_B, layer.magnitude), atol=1e-5, rtol=1e-5,
+                           msg="Scale the update by alpha / r before recomposing: the direction comes from W + (alpha / r) B A.")
+    leaves = [p.detach().clone().requires_grad_(True) for p in (layer.lora_A, layer.lora_B, layer.magnitude)]
+    (x @ reference(*leaves).T).pow(2).sum().backward()
+    layer.zero_grad()
+    out = layer(x)
+    assert out.requires_grad, "The output must stay connected to A, B and the magnitude: don't detach the recomposed weight."
+    out.pow(2).sum().backward()
+    for name, ours, ref in zip(("lora_A", "lora_B", "magnitude"), (layer.lora_A.grad, layer.lora_B.grad, layer.magnitude.grad), leaves):
+        assert ours is not None and t.allclose(ours, ref.grad, atol=1e-4, rtol=1e-4), (
+            f"The gradient reaching {name} is wrong: the forward pass must compute with the recomposed weight, "
+            "with nothing in it detached (neither W + delta nor its row norms)."
+        )
     plain = LoRALinear(base, 2, 8.0)
     with t.no_grad():
         plain.lora_A.copy_(layer.lora_A)
