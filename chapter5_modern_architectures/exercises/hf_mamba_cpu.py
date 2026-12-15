@@ -88,6 +88,10 @@ def route_cpu_mamba_ops_to_torch() -> list[str]:
             if fast not in _DISPATCHERS:
                 reference = getattr(fast, "__wrapped__", None)
                 if reference is None:
+                    # Transformers >= 5.27 wraps these ops in a kernel module that already sends CPU inputs to the
+                    # torch implementation, so there is nothing to rebind.
+                    if hasattr(fast, "kernel_layer_name"):
+                        routed.append(f"{module_name.rsplit('.', 1)[-1]}.{name}")
                     continue
                 setattr(module, name, device_dispatch(fast, reference))
             routed.append(f"{module_name.rsplit('.', 1)[-1]}.{name}")
