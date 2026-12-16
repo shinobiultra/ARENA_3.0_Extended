@@ -497,7 +497,7 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("c", points=2),
+    "Q1": Interval("a", points=2),
     "Q2": Interval("d", points=3),
     "Q3": Ranking("C = D < B < A"),
     "Q4": Interval("c", points=3),
@@ -517,7 +517,8 @@ if MAIN:
     
     
     started = time.perf_counter()
-    q1_value = interaction_scale_sweep(t.tensor([0.5]))["leave_one_out_overcount"][0].item()
+    no_triple = {coalition: value for coalition, value in organism_dividends.items() if len(coalition) < 3}
+    q1_value = interaction_gap_report(game_from_dividends(4, no_triple, baseline=BASELINE_VALUE), num_players=4).overcount
     q2_value = exact_shapley_values(
         game_from_dividends(4, scaled_dividends(2.0), baseline=BASELINE_VALUE), num_players=4
     )[1].item()
@@ -535,14 +536,14 @@ if MAIN:
     ]
     q4_value = float(np.median(q4_errors))
     q5_value = interaction_scale_sweep(t.tensor([-1.0]))["leave_one_out_overcount"][0].item()
-    print(f"Q1: leave-one-out surplus at scale 0.5 = {q1_value:.3f}")
+    print(f"Q1: leave-one-out surplus without the triple = {q1_value:.3f}")
     print(f"Q2: memory's Shapley value at scale 2 = {q2_value:.3f}")
     print("Q3: Shapley values with the memory-readout dividend:", {n: round(v, 3) for n, v in zip(PLAYER_NAMES, q3_shapley.tolist())})
     print(f"Q4: largest error of 6 sampled orderings, seeds 0-9: {[round(e, 3) for e in q4_errors]}; median {q4_value:.3f}")
     print(f"Q5: leave-one-out surplus at scale -1 = {q5_value:.3f}")
     print(f"key runs took {time.perf_counter() - started:.1f} s")
     utils.plot_quiz_runs(
-        q1={"scale 0 (baseline)": 0.0, "scale 0.5": q1_value, "scale 1": 4.5},
+        q1={"scale 1, all four interactions": 4.5, "without the triple": q1_value},
         q2={"scale 1": 0.6, "scale 2": q2_value},
         q3=dict(zip(PLAYER_NAMES, q3_shapley.tolist(), strict=True)),
         q4={"all 24 orderings": 0.0, "seed 0": q4_errors[0], "median of 10 seeds": q4_value},
@@ -552,7 +553,7 @@ if MAIN:
     plt.show()
     # The written key must match what these runs produced.
     EDGES = {
-        "Q1": [1.0, 2.0, 3.0, 4.5],
+        "Q1": [2.0, 2.75, 3.5, 4.5],
         "Q2": [0.6, 1.0, 1.2, 1.6],
         "Q4": [0.2, 0.4, 0.7, 1.0],
         "Q5": [-6.0, -3.0, 0.0, 3.0],

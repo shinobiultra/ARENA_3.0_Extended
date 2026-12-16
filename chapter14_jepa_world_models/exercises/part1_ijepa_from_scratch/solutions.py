@@ -580,11 +580,17 @@ if MAIN:
     random_model = IJEPAModel(d_model=128, depth=6, predictor_depth=2).to(device)
     random_features = collapse_diagnostics(extract_features(random_model, cifar.test))
     random_probe = linear_probe(extract_features(random_model, cifar.probe_train), cifar.probe_train_labels, extract_features(random_model, cifar.test), cifar.test_labels)
-    pixel_probe = max(  # the pixel probe gets its best ridge strength, so the baseline is not a straw man
-        linear_probe(cifar.probe_train.flatten(1), cifar.probe_train_labels, cifar.test.flatten(1), cifar.test_labels, ridge=r) for r in (1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0)
-    )
+    # The pixel probe gets its best ridge strength, so the baseline is not a straw man. The strength is picked on a dev split
+    # of the probe's own training pictures (fit on the first 8,000, score on the last 2,000): the test pictures stay unseen until the end.
+    pixels_train, pixels_test = cifar.probe_train.flatten(1), cifar.test.flatten(1)
+    dev_accuracy = {
+        ridge: linear_probe(pixels_train[:8_000], cifar.probe_train_labels[:8_000], pixels_train[8_000:], cifar.probe_train_labels[8_000:], ridge=ridge)
+        for ridge in (1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0)
+    }
+    pixel_ridge = max(dev_accuracy, key=dev_accuracy.get)
+    pixel_probe = linear_probe(pixels_train, cifar.probe_train_labels, pixels_test, cifar.test_labels, ridge=pixel_ridge)
     print(f"random encoder, same shape: probe accuracy {random_probe:.3f}   feature spread {random_features.feature_std:.3f}   effective rank {random_features.effective_rank:.1f}")
-    print(f"raw pixels:                 probe accuracy {pixel_probe:.3f}   (chance 0.100)")
+    print(f"raw pixels:                 probe accuracy {pixel_probe:.3f}   (chance 0.100; ridge {pixel_ridge:g}, the best of six on the dev split)")
 
 # %%
 

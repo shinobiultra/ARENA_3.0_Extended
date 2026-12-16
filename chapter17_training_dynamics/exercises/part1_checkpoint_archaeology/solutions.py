@@ -467,7 +467,7 @@ if MAIN:
         "Q2": "",  # e.g. "A < B = C"
         "Q3": "",  # "a" to "e"
         "Q4": "",  # "a" to "e"
-        "Q5": "",  # "same", "overlap" or "different"
+        "Q5": "",  # "none", "some" or "most"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
@@ -489,7 +489,7 @@ if MAIN:
             "Q2": Ranking("C < B < A"),
             "Q3": Interval("e", points=4),
             "Q4": Interval("c", points=5),
-            "Q5": Word("different", points=2, choices=("same", "overlap", "different")),
+            "Q5": Word("most", points=2, choices=("none", "some", "most")),
         }
     )
     quiz.score(my_answers)
@@ -534,9 +534,15 @@ if MAIN:
     mean_step = lambda name: float(np.mean([PLAN["steps"] if s is None else s for s in quiz_steps[name]]))
     print("your run, seeds 0 and 1:", quiz_steps["0.3 (your run)"])
     
-    shared = [len(set(key_freqs[0].tolist()) & set(key_freqs[seed].tolist())) for seed in (1, 2)]
-    relation = lambda n: "same" if n == 5 else "overlap" if n >= 3 else "different"
-    print(f"Q5: seeds 1 and 2 share {shared} of their five key frequencies with seed 0: {[relation(n) for n in shared]}")
+    how_many = lambda n: "none" if n == 0 else "some" if n <= 2 else "most"
+    for step in (200, 500, 1000):
+        for seed in (0, 1):
+            early = key_frequencies(main_runs[seed].checkpoints["W_E"][step // PLAN["checkpoint_every"]], 5)
+            common = len(set(early.tolist()) & set(key_freqs[seed].tolist()))
+            print(f"Q5: seed {seed}, step {step}: top five {sorted(early.tolist())}, final five {sorted(key_freqs[seed].tolist())}, "
+                  f"{common} in common; held-out accuracy {float(main_runs[seed].history['test_acc'][step // PLAN['checkpoint_every']]):.3f}")
+    shared = [len(set(key_frequencies(main_runs[seed].checkpoints["W_E"][500 // PLAN["checkpoint_every"]], 5).tolist()) & set(key_freqs[seed].tolist())) for seed in (0, 1)]
+    print(f"Q5: at step 500, seeds 0 and 1 have {shared} of their final five: {[how_many(n) for n in shared]}")
     utils.plot_quiz_runs(quiz_steps, cap=PLAN["steps"], p113_baseline=float(np.mean(quiz_steps["0.3 (your run)"])))
     
     # the written key must still be what these runs produce
@@ -545,7 +551,7 @@ if MAIN:
     assert q2_order.grade(quiz.questions["Q2"].key_text)[0] == q2_order.out_of, "Q2 key has drifted"
     assert letter(None if all(s is None for s in quiz_steps["weight decay 0.3"]) else mean_step("weight decay 0.3"), [2000, 5000, 9000, 12000]) == quiz.questions["Q3"].key, "Q3 key has drifted"
     assert letter(mean_step("p = 59,\nfraction 0.5"), [300, 600, 1500, 3000]) == quiz.questions["Q4"].key, "Q4 key has drifted"
-    assert len({relation(n) for n in shared}) == 1 and relation(shared[0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
+    assert len({how_many(n) for n in shared}) == 1 and how_many(shared[0]) == quiz.questions["Q5"].key, "Q5 key has drifted"
     print("The written key matches these runs.")
 
 # %%
