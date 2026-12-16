@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Pair an image with its name', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Three sparse questions, three targets', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Which features really cross modalities?', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'From a shared feature to an answer path', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'Pair an Image with Its Name', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Three Sparse Questions, Three Targets', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Which Features Really Cross Modalities?', 'icon': '3-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'From a Shared Feature to an Answer', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter12_vlm_interpretability'
 chapter_name_long = 'Chapter 12 - VLM Interpretability'
