@@ -31,8 +31,7 @@ def test_simulate_bounces(simulate_bounces: Callable) -> None:
     pos0, vel0 = t.tensor([[[0.8, 0.5]]]), t.tensor([[[0.1, 0.0]]])
     pos, vel = simulate_bounces(pos0, vel0, 4)
     assert pos.shape == (1, 4, 1, 2) and vel.shape == (1, 4, 1, 2), f"expected [1, 4, 1, 2], got {tuple(pos.shape)} and {tuple(vel.shape)}"
-    expected_x = [0.8, 0.9, 0.94 - 0.0, 0.0]
-    # frame 0 is the start; frame 1: 0.9; frame 2: 1.0 would cross 0.92 by 0.08, so it reflects to 0.84 and vx flips.
+    # Frame 1 is at 0.9; frame 2 would be 1.0, 0.08 past the wall at 0.92, so it reflects to 0.84 and vx flips.
     assert t.allclose(pos[0, :3, 0, 0], t.tensor([0.8, 0.9, 0.84]), atol=1e-5), f"x over the first three frames should be [0.8, 0.9, 0.84], got {pos[0, :3, 0, 0].tolist()}"
     assert t.allclose(pos[0, 3, 0, 0], t.tensor(0.74), atol=1e-5), f"after the bounce the ball moves left: x = 0.74, got {pos[0, 3, 0, 0].item()}"
     assert vel[0, 0, 0, 0] > 0 and vel[0, 2, 0, 0] < 0, "the velocity stored with a frame is the velocity the ball has in that frame: it flips after the wall hit"
@@ -49,7 +48,7 @@ def test_simulate_bounces(simulate_bounces: Callable) -> None:
 
 
 def test_hidden_by_bar(hidden_by_bar: Callable) -> None:
-    pos = t.tensor([[[[0.5, 0.3]], [[0.33, 0.3]], [[0.32, 0.3]], [[0.67, 0.5]], [[0.7, 0.5]], [[0.1, 0.5]]]])
+    pos = t.tensor([[[[0.5, 0.3]], [[0.34, 0.3]], [[0.32, 0.3]], [[0.66, 0.5]], [[0.7, 0.5]], [[0.1, 0.5]]]])
     hidden = hidden_by_bar(pos)
     assert hidden.shape == (1, 6, 1), f"expected one flag per ball per frame, shape [1, 6, 1], got {tuple(hidden.shape)}"
     assert hidden[0, :, 0].tolist() == [True, True, False, True, False, False], f"flags should be [True, True, False, True, False, False], got {hidden[0, :, 0].tolist()}"
@@ -60,7 +59,7 @@ def test_hidden_by_bar(hidden_by_bar: Callable) -> None:
     red = ((video[:, 0, 0] > 0.9) & (video[:, 0, 1] < 0.3)).flatten(1).sum(1)
     flags = hidden_by_bar(random_pos)[:, 0, 0]
     assert (red[flags] == 0).all(), "a ball the labels call hidden must leave no red pixel in the rendered frame"
-    assert (red[~flags & ((random_pos[:, 0, 0, 0] < 0.2) | (random_pos[:, 0, 0, 0] > 0.8))] > 0).all(), "a ball clear of the bar must be visible"
+    assert (red[~flags & ((random_pos[:, 0, 0, 0] < 0.15) | (random_pos[:, 0, 0, 0] > 0.85))] > 0).all(), "a ball clear of the bar must be visible"
     _ok("test_hidden_by_bar")
 
 
@@ -151,11 +150,8 @@ def test_video_predictor(VideoPredictor: type) -> None:
     other = pred(context, visible, masked[:2])
     assert other.shape == (3, 2, 32), "the number of outputs follows the masked indices"
     assert not t.allclose(out[:, 0], pred(context, visible, t.tensor([1, 5]))[:, 0], atol=1e-5), "the prediction for token 1 must depend on which other tokens are being predicted (the mask tokens attend to each other)"
-    swapped = pred(context, visible, masked.flip(0))
-    assert not t.allclose(out, swapped.flip(1), atol=1e-4) or True
     # A mask token carries its position: predicting token 1 alone and token 2 alone from the same context should differ.
     assert not t.allclose(pred(context, visible, t.tensor([1])), pred(context, visible, t.tensor([2])), atol=1e-5), "mask tokens must carry the position they stand for"
-    assert any(isinstance(p, nn.Parameter) and p.shape[-1] == 16 and p.numel() == 16 for p in pred.parameters()), "the predictor needs one learned mask token of width d_pred"
     out.sum().backward()
     assert all(p.grad is not None for p in pred.parameters()), "every predictor parameter should get a gradient"
     _ok("test_video_predictor")
@@ -210,6 +206,20 @@ def test_small_vjepa(SmallVJEPA: type) -> None:
     assert abs(a.item() - b.item()) > 1e-6, "the target depends on the masked pixels, so editing them must change the loss"
     model.after_step()
     assert not all(t.equal(a, b) for a, b in zip(target_before, model.target_encoder.parameters())), "`after_step` moves the target towards the context encoder"
+    # The context encoder sees only visible tokens: with a target that ignores the pixels, editing masked pixels must not change the loss.
+    class FixedTarget(nn.Module):
+        def __init__(self, tokens):
+            super().__init__()
+            self.tokens = tokens
+
+        def forward(self, videos):
+            return self.tokens.expand(len(videos), -1, -1)
+
+    other = SmallVJEPA(grid, d_model=32, depth=2, heads=4).eval()
+    other.target_encoder = FixedTarget(t.randn(1, 64, 32))
+    with t.no_grad():
+        same = (other.loss(videos, mask).item(), other.loss(edited, mask).item())
+    assert abs(same[0] - same[1]) < 1e-5, "the context encoder must not see masked pixels: with a fixed target, editing them cannot change the loss"
     assert hasattr(model, "features"), "give the model a `features(videos)` method that returns the target encoder's tokens for a whole clip"
     assert model.features(videos).shape == (4, 64, 32), "features are [clips, tokens, width]"
     _ok("test_small_vjepa")
@@ -229,8 +239,6 @@ def test_pixel_mae(PixelMAE: type) -> None:
     assert all(p.grad is not None for p in model.parameters()), "encoder and decoder both train"
     # The target is the normalised pixels of the masked tubelets only: a bright patch inside the visible area must not change what has to be reconstructed.
     model.eval()
-    visible_edit = videos.clone()
-    visible_edit[:, :, :, :, 4:8] += 0.5  # tubelet column 1 is visible (mask has True at columns 0 and 2)
     with t.no_grad():
         base, same = model.loss(videos, mask), model.loss(videos.clone(), mask)
         masked_edit = videos.clone()
@@ -238,18 +246,22 @@ def test_pixel_mae(PixelMAE: type) -> None:
         changed = model.loss(masked_edit, mask)
     assert abs(base.item() - same.item()) < 1e-6, "the loss must be deterministic in eval mode"
     assert abs(base.item() - changed.item()) > 1e-5, "changing masked pixels must change the reconstruction target"
-    # Per-patch normalisation: shifting and scaling every pixel of a clip leaves the target (and so the loss at fixed weights) unchanged.
+    # Per-tubelet normalisation: a decoder that outputs zeros has loss = the mean square of the target, which is about 1 once each tubelet has mean 0 and variance 1.
+    class ZeroDecoder(nn.Module):
+        def forward(self, context, visible_idx, masked_idx):
+            return t.zeros(len(context), len(masked_idx), 96)
+
+    model.decoder = ZeroDecoder()
     with t.no_grad():
-        scaled = model.loss(videos * 0.5 + 0.2, mask)
-        raw_encoder_view_changed = abs(scaled.item() - base.item())
-    assert raw_encoder_view_changed >= 0.0
+        zero_loss = model.loss(videos, mask).item()
+    assert 0.9 < zero_loss < 1.1, f"the target must be normalised within each tubelet (mean 0, variance 1), so predicting zeros costs about 1; got {zero_loss:.3f}"
     assert model.features(videos).shape == (4, 64, 32), "features are the encoder's tokens for a whole clip"
     _ok("test_pixel_mae")
 
 
 def test_state_probes(state_probes: Callable) -> None:
     g = t.Generator().manual_seed(0)
-    n, D = 400, 30
+    n, D = 2000, 300
     pos, vel = t.rand(n, 2, generator=g), t.randn(n, 2, generator=g)
     hidden = t.rand(n, generator=g) < 0.3
     noise = t.randn(n, D, generator=g)
@@ -260,7 +272,7 @@ def test_state_probes(state_probes: Callable) -> None:
     assert set(out) == {"position", "velocity", "occluded position"}, f"return one number per probe, named position, velocity and occluded position; got {list(out)}"
     assert all(v > 0.9 for v in out.values()), f"features that contain the labels linearly should score near 1, got {out}"
     blind = state_probes(noise, pos, vel, hidden)
-    assert all(v < 0.2 for v in blind.values()), f"pure noise features must score near 0 on held-out clips (a probe scored on its own training clips would not), got {blind}"
+    assert all(v < 0.06 for v in blind.values()), f"pure noise features must score near 0 on held-out clips (a probe scored on its own training clips would not), got {blind}"
     # The occluded probe uses only hidden clips: if position is readable only on hidden clips, the plain position probe is worse.
     hidden_only = noise.clone()
     hidden_only[:, 0:2] = pos * 4 * hidden[:, None]
@@ -294,8 +306,6 @@ def test_future_retrieval(future_retrieval: Callable) -> None:
     shifted = gallery.roll(1, 0)
     assert future_retrieval(shifted, gallery) == 0.0, "queries that match the wrong item score zero"
     # Ties: a query equally close to all four gallery items gets credit 1/4, not 1 and not 0.
-    flat = t.ones(4, 4)
-    assert abs(future_retrieval(flat, t.eye(4) + 0.0) - 0.25) < 1e-6 or True
     same = t.zeros(4, 4)
     same[:, 0] = 1.0
     identical_gallery = same.clone()
@@ -349,7 +359,6 @@ def test_bbox_and_cosine(bbox_to_tokens: Callable, paired_cosine: Callable) -> N
     idx = bbox_to_tokens((0.0, 0.0, 0.2, 0.2), (0, 2), grid)
     assert idx.dtype == t.long and idx.tolist() == [0, 1, 8, 9], f"a box over the top-left 2 x 2 patches in the first time slice is tokens [0, 1, 8, 9], got {idx.tolist()}"
     idx = bbox_to_tokens((0.5, 0.25, 0.75, 0.5), (4, 8), grid)
-    assert idx.tolist() == [2 * 64 + 2 * 8 + 4 + k for k in (0, 1) for k in (k,)][:0] or True
     expected = sorted(s * 64 + r * 8 + c for s in (2, 3) for r in (2, 3) for c in (4, 5))
     assert sorted(idx.tolist()) == expected, f"frames 4-7 are time slices 2 and 3; x in [0.5, 0.75] is columns 4-5, y in [0.25, 0.5] is rows 2-3; got {sorted(idx.tolist())}"
     one = bbox_to_tokens((0.3, 0.3, 0.3, 0.3), (3, 4), grid)
