@@ -44,7 +44,14 @@ r'''
 # ! TAGS: []
 
 r'''
-FILL_OPENER
+A vision-language model reads a picture and a sentence with the same transformer layers. Somewhere in them, a dog on the road and the
+word "dog" have to meet. Do they meet in the *same features*? This lesson trains sparse dictionaries on LLaVA-OneVision-0.5B's
+residual stream at image tokens and at word tokens, and measures it. Of an SAE's 4,096 features at layer 14, only 45 fire for
+an object's image tokens and for its name, and with the pairing scrambled the count is 0. An SAE that has never seen a word
+has 60 such features, as many as one trained on both. A crosscoder between the vision tower and the language model puts
+almost no feature on one side only, until you break the pairing, and then 59% of them go exclusive. Taking out an object's top 5
+features at its image tokens lowers the model's score for naming the object by 0.94 log-odds; five random features lower
+it by 0.01.
 '''
 
 # ! CELL TYPE: markdown
@@ -56,7 +63,8 @@ r'''
 
 [6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
 
-**Setup:** a GPU with at least 8 GB. FILL_SETUP
+**Setup:** a GPU with at least 8 GB. The lesson runs in about 10 minutes on one GPU and peaks at about 14 GB of GPU memory. It downloads LLaVA-OneVision-0.5B
+(about 1.7 GB) and 500 COCO photos and their object masks (about 100 MB).
 '''
 
 # ! CELL TYPE: markdown
@@ -327,7 +335,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DOG</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'dog': 4961 image tokens inside, in 22 photos; 191793 background tokens overall</pre>
 
 </details>
 '''
@@ -440,7 +448,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">56 words x 20 templates = 1120 sentences; e.g. 'There is a car in the picture.', word at token 3</pre>
 
 </details>
 '''
@@ -541,7 +549,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLLECT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">image tokens: (500, 729, 896) (photo, token, d_model); word-sentence tokens: (6888, 896) (token, d_model)
+collected in 31 s</pre>
 
 </details>
 
@@ -572,19 +581,31 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_NORMS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer   median norm (image)   median norm (word)   cosine of the two means
+   10                  24.4                 16.9                     0.586
+   14                  26.9                 22.4                     0.681
+   18                  41.7                 39.2                     0.864
+   22                  74.4                 81.0                     0.931</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_NORMS_HELP
+Each row is a layer of the language model. The two norms are the median length of the residual vector at an image token and at a
+word token; they start apart (24.4 against 16.9 at layer 10) and cross over between layers 18 and 22 (41.7 against 39.2, then
+74.4 against 81.0), as both grow with depth. The last column is the cosine between the average image token and the average word
+token. It rises from 0.586 at layer 10 to 0.931 at layer 22. A cosine between two *means* says little about whether single features
+are shared, though: that needs the measurements in Part 3.
 </details>
 
 ## Summary of 1️⃣
 
-FILL_SUMMARY1
+- A COCO mask becomes the set of image tokens whose cell it covers (`patch_masks`), and a word becomes the position of its
+  token in a sentence (`word_position`), found with the tokenizer, not by counting words.
+- Deranged pairings (`derange`) keep every count and break every match, so they give a control on the same axes.
+- At layer 14 the typical image token is longer than the typical word token (26.9 against 22.4), and the average image token and
+  the average word token have a cosine of 0.681. By layer 22 it is 0.931.
 '''
 
 # ! CELL TYPE: markdown
@@ -854,7 +875,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">final training loss (1 - explained variance): SAE 0.109, transcoder 0.191</pre>
 
 </details>
 
@@ -901,14 +922,20 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_EV</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">explained variance        image tokens   word tokens, trained templates   word tokens, held-out templates
+SAE                            0.845                            0.984                             0.445
+transcoder                     0.711                            0.979                             0.255</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_EV_HELP
+Explained variance is $1 - \text{FVU}$, the fraction of the variance the model rebuilds. The SAE rebuilds 0.845 of the image
+tokens, the transcoder 0.711 of the MLP's output. On word tokens from templates it was trained on the two reach 0.984 and 0.979,
+which is memorising, as the training set has only 14 templates per word. On the six templates it never saw, they fall to 0.445
+and 0.255. That gap is why every word-side score in Part 3 uses the held-out templates, and why the image side, not the word
+side, will turn out to be the hard part of the question.
 </details>
 '''
 
@@ -995,19 +1022,29 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHARES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">SAE         alive 4096   image-only 2862   word-only  323   both  911
+transcoder  alive 3774   image-only 2453   word-only  556   both  765</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_SHARES_HELP
+The *share* of a feature is its mean activation on image tokens as a fraction of its mean on image and word tokens together. In the
+SAE, 2,862 of the 4,096 features are image-only, 323 are word-only and 911 are *both*. The transcoder has fewer features alive
+(3,774), 765 of them both. So between a fifth and a quarter of the features fire on both kinds of token, but fire is not the same as
+mean: a feature can fire on every word token and on a scatter of unrelated image tokens, and the share cannot tell that from
+a feature that means "dog" on both sides. Part 3 asks the sharper question.
 </details>
 
 ## Summary of 2️⃣
 
-FILL_SUMMARY2
+- One loop (`fit_sparse`) trains an SAE (target = input) and a transcoder (target = the MLP's output); the code and the
+  decoder are the same, the target is the only difference.
+- On layer 14 the SAE explains 0.845 of the image tokens and the transcoder 0.711; on words from templates the models never saw
+  it is 0.445 and 0.255.
+- 911 of the SAE's 4,096 features fire on both kinds of token (765 of the transcoder's 3,774 live ones), which is far more than
+  a feature that means the same on both sides would need to account for.
 '''
 
 # ! CELL TYPE: markdown
@@ -1231,14 +1268,28 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_STUDY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">features with a cross-modal score of at least ...   0.2    0.3    0.5
+real                                                   95     45      7 
+deranged                                                1      0      0 
+
+the five best features: (feature, concept, score, image-side score, word-side score)
+  2695  knife      0.67   0.67   0.82
+  1487  bottle     0.64   0.64   1.00
+   418  keyboard   0.63   0.63   1.00
+  3638  knife      0.63   0.63   0.93
+  3312  elephant   0.56   0.56   1.00</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_STUDY_HELP
+Every row counts the features whose best concept scores at least that much on *both* sides: the minimum of
+$P(\text{active} \mid \text{concept}) - P(\text{active} \mid \text{not concept})$ on image tokens and on held-out word
+tokens. At a threshold of 0.3 the SAE has 45 cross-modal features out of 4,096, and the deranged pairing has 0. At 0.2 it is 95
+against 1; at 0.5 it is 7 against 0. The five best have image scores of 0.56 to 0.67 and word scores of 0.82 to 1.00. The word side
+is nearly always at its ceiling, so the image side is what limits the score: a feature on the word "bottle" is easy to find, and a
+feature that is on in most of the tokens inside a bottle and off elsewhere is hard.
 </details>
 '''
 
@@ -1287,7 +1338,11 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CURVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">cross-modal features (score &gt;= 0.3 on both sides)        layer 10  layer 14  layer 18  layer 22  
+  SAE trained on both       real                      52        45        69        85        
+  SAE trained on both       deranged                  0         0         0         0         
+  SAE trained on image-only real                      58        60        80        97        
+  SAE trained on image-only deranged                  2         1         0         4         </pre>
 
 </details>
 '''
@@ -1353,7 +1408,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this figure?</summary>
 
-FILL_SIGNATURE_HELP
+Each of the four columns is one of the SAE's best cross-modal features (layer 14). Top: the photo where it fires most strongly, with its
+activity on the 27 x 27 image tokens (bright = strong) and the object's outline in cyan. Bottom: its mean activation on each
+class word's token in sentences it was not trained on. The right panel counts, at each depth, the features with a
+cross-modal score of at least 0.3 for the SAE trained on images and words (dark blue) and for the SAE trained on images only (orange); the
+dashed lines are the same counts with the pairing deranged (0 for the SAE trained on both at every depth, and 0 to 4 for the one trained on
+images). Two things to notice. The orange line is *above* the blue one: the SAE that never saw a word has at least as many features
+that answer to the word (58, 60, 80, 97 against 52, 45, 69, 85), so the shared directions are found in the pictures, not put there by
+training on words. And both lines rise from layer 14 to 22, while their deranged controls stay at the floor.
 </details>
 '''
 
@@ -1586,19 +1648,30 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">real pairs      explained variance: tower 0.827, language model 0.857; exclusive features 0.001 of 4096; median relative norm 0.56
+deranged pairs  explained variance: tower 0.796, language model 0.807; exclusive features 0.594 of 4096; median relative norm 0.72</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_CC_HELP
+Each bar counts the crosscoder's features at one relative decoder norm: 0 means a feature writes only to the language model, 1 only
+to the vision tower, 0.5 equally. With real pairs the features sit in one narrow peak near 0.56, so almost none (0.1%) is
+exclusive, and the tower and the language model are rebuilt almost as well as by the single-stream models (0.827 and 0.857). With deranged
+pairs the same code has no shared structure to use, so the peak splits into two groups that write to one side only: 59% of the features
+are exclusive and the median moves to 0.72. A crosscoder does not impose sharing, it finds as much of it as there is, and for the tower
+and the layer-14 image tokens that is nearly everything.
 </details>
 
 ## Summary of 3️⃣
 
-FILL_SUMMARY3
+- A cross-modal feature is one whose best concept scores at least 0.3 on image tokens and on held-out word tokens. In the SAE at
+  layer 14 that is 45 of 4,096 (0 with deranged pairings), and 85 at layer 22.
+- An SAE trained on images only has as many (60 at layer 14, 97 at layer 22): the word's direction is already in the image
+  features, which training on words does not add.
+- A crosscoder between the tower and the language model has 0.1% exclusive features with real pairs and 59% with deranged
+  pairs (explained variance 0.827 and 0.857 on real pairs, 0.796 and 0.807 on deranged).
 '''
 
 # ! CELL TYPE: markdown
@@ -1754,7 +1827,7 @@ features with the largest total attribution over the object's tokens, and reruns
 
 Each rerun changes the residual stream at one layer only and nothing else about the image or the question.
 
-**Make a prediction first:** the typical clean margin is about 1.5 log-odds (the model names the main object correctly for about
+**Make a prediction first:** the typical clean margin is about 1.4 log-odds (the model names the main object correctly for about
 two photos in three). By how much will removing the top-5 object features at the object's tokens lower it, as a fraction of
 what removing *every* active feature there lowers it? And what will five random features do?
 '''
@@ -1856,19 +1929,37 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_CIRCUIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">198 photos; clean margin 1.36 on average, correct (margin above 0) on 0.66
+edit                                        mean margin change   answers that turn wrong
+top-5 object features                                    -0.94                      0.09
+5 random active features                                 -0.01                      0.01
+top-5 background features, at background                 -0.37                      0.04
+top-5 object features, at background                     -0.27                      0.04
+every active object feature                              -1.16                      0.13
+share of the chosen features that are cross-modal (score &gt;= 0.3): top-5 object features 0.07, random active features 0.01</pre>
 
 </details>
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_CIRCUIT_HELP
+Each bar is the mean change in the answer margin (the log-odds of the object's name against 55 other names), over 198 photos with a clean
+margin of 1.36. Taking out the top-5 object features at the object's image tokens lowers it by 0.94 and turns 9% of the answers wrong.
+Five random active features at the same tokens lower it by 0.01. Top-5 *background* features at background tokens lower it by 0.37, and
+the top-5 object features at background tokens by 0.27, so the object's features matter more at the object than elsewhere, but not
+only there. Removing every active object feature lowers it by 1.16, so the five features account for about four fifths of what the whole set
+does. Only 7% of the five chosen features are cross-modal, against 1% of the random ones: attribution picked features
+that move the answer, and few of them are the ones that also answer to the word.
 </details>
 
 ## Summary of 4️⃣
 
-FILL_SUMMARY4
+- Attribution (`feature_attribution`: code times the gradient through the decoder) picks the features that move the answer, and
+  `ablate_features` removes them but keeps what the SAE does not explain.
+- At layer 14 the top-5 object features lower the margin by 0.94 (9% of answers turn wrong), against 0.01 for five random active
+  features, 0.37 for the top-5 background features at background tokens, and 1.16 for every active object feature.
+- Only 7% of the chosen features are cross-modal in the sense of Part 3: the features that move the answer are mostly not the
+  ones that the word shares.
 '''
 
 # ! CELL TYPE: markdown
@@ -1929,11 +2020,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'elephant': its strongest features are [2345, 1222, 1907] (activations [7.7, 4.6, 4.2])</pre>
 
 </details>
 
-FILL_TRY_TEXT
+In the three strongest features of the word "elephant" in a new sentence, the photos show it plainly: they are not elephant
+features on the image side. Each fires strongly on the word (7.7, 4.6 and 4.2) and on only a few scattered image tokens of
+unrelated photos, which is what a word-side feature looks like. The cross-modal feature that Part 3 found for elephants (3312) is
+not among the three strongest on the word. A cross-modal feature has to be found on both sides, as Part 3 did; the strongest feature
+on one side is not enough. Try other words, and look at what each one's strongest features turn out to be.
 '''
 
 # ! CELL TYPE: markdown
@@ -2288,7 +2383,13 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: [0.0205, 0.0203] -&gt; ['b', 'b']
+Q2: [0.0112, 0.0105] -&gt; ['c', 'c']
+Q4: [0.4165, 0.3115] -&gt; ['a', 'a']
+Q5: [0.3544, 0.3542] -&gt; ['d', 'd']
+Q3 explained variance at layer 22: A: 0.838, B: 0.817, C: 0.838
+The written key matches these runs.
+Peak GPU memory in this notebook: 14.2 GB</pre>
 
 </details>
 
@@ -2339,8 +2440,11 @@ r'''
 
 1. **Real captions.** Replace the 20 templates with COCO's own captions, and mark each word by its position. Do the cross-modal counts at layer 14 change, and which concepts gain?
 2. **A wider dictionary.** Train SAEs with 16,384 features at $k = 32$. Do the cross-modal features split (one for the image, one for the word) or stay whole?
-3. **The same features after fine-tuning.** The crosscoder in Part 3 pairs two *streams* of one model. A crosscoder between two *models* (a base language model and its instruct version) shows which features fine-tuning added; the Qwen2 language model inside LLaVA-OneVision-0.5B was fine-tuned from one such pair. Which of your cross-modal features would you expect to be shared?
-4. **The mini VLM from [12.3].** If you built it, run `crossmodal_study` on its residual stream with its own coloured shapes as the concepts. There the image and the word are tied by construction. Is the cross-modal count higher, and does the image-only SAE still find features that fire on the right word?
+3. **The same features after fine-tuning.** The crosscoder in Part 3 pairs two *streams* of one model.
+   A crosscoder between two *models* (a base language model and its instruct version) shows which features fine-tuning added; the Qwen2 language model inside LLaVA-OneVision-0.5B was fine-tuned from one such pair.
+   Which of your cross-modal features would you expect to be shared?
+4. **The mini VLM from [12.3].** If you built it, run `crossmodal_study` on its residual stream with its own coloured shapes as the concepts. There the image and the word are tied by construction.
+   Is the cross-modal count higher, and does the image-only SAE still find features that fire on the right word?
 5. **Cross-modal features in the circuit.** Part 4's top-5 features were chosen by attribution, not by their cross-modal score. Choose the five *most cross-modal* features instead and ablate them. Do they matter as much?
 
 ## Further reading
