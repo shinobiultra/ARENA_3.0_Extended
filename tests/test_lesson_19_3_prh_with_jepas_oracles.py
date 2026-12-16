@@ -54,7 +54,7 @@ def fails(test, *args):
 
 
 SIMPLE = ["validate_positive_kernel", "normalized_pair_operator", "spectral_embedding", "weighted_procrustes",
-          "population_prediction_loss", "misalignment_and_bound", "transport_edit", "edit_landing_accuracy", "nuisance_share"]
+          "population_prediction_loss", "heldout_misalignment", "misalignment_and_bound", "transport_edit", "edit_landing_accuracy", "nuisance_share"]
 
 
 @pytest.mark.parametrize("name", SIMPLE)
@@ -109,6 +109,42 @@ def test_unweighted_procrustes_fails(sol, T):
 def test_loss_without_squaring_fails(sol, T):
     wrong = variant(sol, "population_prediction_loss", "t.cdist(Phi1.double(), Phi2.double()).square()", "t.cdist(Phi1.double(), Phi2.double())")
     assert fails(T.test_population_prediction_loss, wrong)
+
+
+# ---- the check on independently trained observers ----------------------------------------------------------------------
+
+
+def test_rotation_fitted_on_the_evaluation_states_fails(sol, T):
+    wrong = variant(sol, "heldout_misalignment", "Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])", "Q = weighted_procrustes(Phi1[held], Phi2[held], p[held])")
+    assert fails(T.test_heldout_misalignment, wrong)
+
+
+def test_rotation_fitted_on_every_state_fails(sol, T):
+    wrong = variant(sol, "heldout_misalignment", "Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])", "Q = weighted_procrustes(Phi1, Phi2, p)")
+    assert fails(T.test_heldout_misalignment, wrong)
+
+
+def test_heldout_unweighted_fails(sol, T):
+    wrong = variant(sol, "heldout_misalignment", "(p[held] * (Phi1[held] - Phi2[held] @ Q.T).square().sum(1)).sum() / p[held].sum()",
+                    "(Phi1[held] - Phi2[held] @ Q.T).square().sum(1).mean()")
+    assert fails(T.test_heldout_misalignment, wrong)
+
+
+def test_trained_observers_follow_the_theorem(sol):
+    """The check itself, with the solutions: a gap gives agreement between independently trained observers, a tie does not."""
+    from chapter19_platonic_representation_hypothesis.exercises.part3_prh_with_jepas import utils
+
+    fit = t.arange(utils.N_STATES) % 2 == 0
+    spread = {}
+    for name, tilt in [("wide", utils.WIDE_TILT), ("narrow", utils.NARROW_TILT), ("tied", utils.TIED_TILT)]:
+        Pi = utils.ring_world(tilt)
+        p = Pi.sum(1)
+        observers = [utils.train_jepa(Pi, 1, seed, sol.population_prediction_loss) for seed in range(5)]
+        spread[name] = max(sol.heldout_misalignment(observers[0], other, p, fit) for other in observers[1:])
+        reference, mu = sol.spectral_embedding(Pi, 1)
+        assert float(sol.population_prediction_loss(observers[0], observers[0], Pi)) == pytest.approx(float(2 * (1 - mu[1])), abs=1e-6)
+    assert spread["wide"] < 1e-3 and spread["narrow"] < 1e-3, spread
+    assert spread["tied"] > 0.3, spread
 
 
 # ---- Eq. 3 ------------------------------------------------------------------------------------------------------------

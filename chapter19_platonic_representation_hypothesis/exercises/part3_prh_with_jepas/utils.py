@@ -208,6 +208,34 @@ def lift_merged_kernel(Pi_merged: Tensor, index: Tensor, p: Tensor) -> Tensor:
     return Pi_merged[index][:, index] * w[:, None] * w[None, :]
 
 
+def whiten(X: Tensor, p: Tensor) -> Tensor:
+    """Centre `X` under `p` and make `E_p[X X^T]` the identity (Cholesky), differentiably: the whitened embedding of raw numbers."""
+    Xc = X - p @ X
+    L = t.linalg.cholesky(Xc.T @ (p[:, None] * Xc))
+    return t.linalg.solve_triangular(L, Xc.T, upper=False).T
+
+
+def train_jepa(Pi: Tensor, k: int, seed: int, loss_fn, max_iter: int = 3000) -> Tensor:
+    """An observer found by optimisation, never by an eigendecomposition: minimise `loss_fn(Phi, Phi, Pi)` over whitened `Phi`.
+
+    Start from `randn(S, k)` drawn with `seed`, whiten it (`whiten`) and run L-BFGS on the loss. Only the random start
+    differs between observers; `Pi` and the objective are shared. Returns the `[S, k]` float64 embedding.
+    """
+    p = Pi.double().sum(1)
+    X = t.randn(Pi.shape[0], k, generator=make_generator(seed), dtype=t.float64).requires_grad_()
+    optimiser = t.optim.LBFGS([X], lr=1, max_iter=max_iter, tolerance_grad=1e-13, tolerance_change=1e-16, line_search_fn="strong_wolfe")
+
+    def closure():
+        optimiser.zero_grad()
+        Phi = whiten(X, p)
+        loss = loss_fn(Phi, Phi, Pi)
+        loss.backward()
+        return loss
+
+    optimiser.step(closure)
+    return whiten(X, p).detach()
+
+
 # ----------------------------------------------------------------------------------------------- figures
 
 
@@ -233,6 +261,27 @@ def plot_signature(sweeps: dict[str, dict[str, list[float] | None]], marked: dic
     ax.set(xscale="log", yscale="log", title="Measured misalignment against the kernel difference, with Eq. 3's bound",
            xlabel="||K1 - K2||_F (normalised positive-pair kernels)", ylabel="min over Q of (E_p |Phi1 - Q Phi2|^2)^(1/2)")
     ax.legend(fontsize=7, loc="upper left")
+    fig.tight_layout()
+    plt.show()
+
+
+def plot_independent_observers(rows: dict[str, dict[str, list[float]]]) -> None:
+    """Misalignment of independently trained observers, one column per world, all on the same axes.
+
+    `rows[world]` has `trained` (held-out misalignment of pairs of trained observers) and `closed form` (a trained observer
+    against the closed-form spectral embedding). The grey line is sqrt(2): the most any one-dimensional misalignment can be.
+    """
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    for i, (world, d) in enumerate(rows.items()):
+        for dx, key, marker, color in [(-0.12, "trained", "o", f"C{i}"), (0.12, "closed form", "s", "k")]:
+            ys = d[key]
+            ax.scatter([i + dx] * len(ys), ys, marker=marker, color=color, alpha=0.7, s=28, label=({"trained": "trained vs trained", "closed form": "trained vs closed form"}[key] if i == 0 else None))
+    ax.axhline(2**0.5, color="grey", lw=1)
+    ax.annotate("grey line: sqrt(2), the largest possible", (0.02, 2**0.5), xycoords=("axes fraction", "data"), xytext=(0, 4), textcoords="offset points", color="grey", fontsize=8)
+    ax.set(xticks=range(len(rows)), xticklabels=list(rows), ylim=(-0.05, 1.6), ylabel="held-out misalignment after the best rotation",
+           title="Same objective, different random starts")
+    ax.title.set_fontsize(9)
+    ax.legend(fontsize=8, loc="center left", bbox_to_anchor=(0.0, 0.75))
     fig.tight_layout()
     plt.show()
 
