@@ -12,14 +12,16 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'TreeSHAP', 'icon': '1-circle-fill', 'subtitle': '30%'},
-    {'title': 'DeepSHAP', 'icon': '2-circle-fill', 'subtitle': '35%'},
-    {'title': 'Expected Gradients', 'icon': '3-circle-fill', 'subtitle': '35%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+    {'title': 'TreeSHAP', 'icon': '1-circle-fill', 'subtitle': '(35%)'},
+    {'title': 'DeepSHAP', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Expected Gradients', 'icon': '3-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Complete but different', 'icon': '4-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(15%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
 ]
 chapter_name = 'chapter16_shapley_attribution_baselines'
 chapter_name_long = 'Chapter 16 - Shapley Attribution Baselines'
-section_title = '[16.3] TreeSHAP DeepSHAP and GradientSHAP Practice'
+section_title = '[16.3] TreeSHAP DeepSHAP and Expected Gradients'
 
 pages_dir = Path(__file__).parent  # ARENA_3/chapter_name/instructions/pages
 instructions_dir = pages_dir.parent  # ARENA_3/chapter_name/instructions
