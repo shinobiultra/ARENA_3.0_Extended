@@ -762,10 +762,10 @@ chapters:
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
-        description: "Implement the complete scratch V-JEPA persistence-shortcut lab and separately inspect frozen V-JEPA 2 generated-world controls. Preserve masks, targets, splits and baselines separately. Real-video permanence, scratch-versus-released permanence, bouncing-ball or Moving-MNIST transfer, VideoMAE/VideoPrism comparison and V-JEPA 2.1 dense features remain unfinished."
-        sources: [chapter14_jepa_world_models/exercises/part3_vjepa_from_scratch, chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls]
+        description: "Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
+        sources: []
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "0.7"]
         brief: >
           V-JEPA from scratch on bouncing balls / moving MNIST (tubelets, spatiotemporal masking, latent prediction), probes
           for physical state (position, velocity, occluded objects = object permanence), compared with a pixel-reconstruction
