@@ -236,6 +236,44 @@ def test_bound_on_random_worlds(student_fn, n_worlds: int = 300, max_ratio: floa
     print(f"All tests in `test_bound_on_random_worlds` passed! (largest misalignment / bound = {max(ratios):.3f})")
 
 
+def _oracle_heldout(Phi1: np.ndarray, Phi2: np.ndarray, p: np.ndarray, fit: np.ndarray) -> float:
+    """Fit the rotation on the `fit` rows only (sqrt(p)-weighted scipy Procrustes), then the p-weighted RMS on the other rows."""
+    w = np.sqrt(p[fit])[:, None]
+    R, _ = scipy.linalg.orthogonal_procrustes(w * Phi2[fit], w * Phi1[fit])
+    held = ~fit
+    return float(np.sqrt((p[held] * ((Phi2[held] @ R - Phi1[held]) ** 2).sum(1)).sum() / p[held].sum()))
+
+
+def test_heldout_misalignment(student_fn):
+    n, k = 20, 2
+    p = _random_kernel(n, 21).sum(1)
+    g = utils.make_generator(22)
+    Phi2 = t.randn(n, k, generator=g, dtype=t.float64)
+    Q0 = t.from_numpy(_random_rotation(k, 23))
+    fit = t.arange(n) % 2 == 0
+    # an exact rotation on every state: nothing is left on the held-out states either
+    assert student_fn(Phi2 @ Q0.T, Phi2, p, fit) < 1e-8, "an exact rotation should leave no held-out misalignment"
+    # a noisy pair, non-uniform marginal: matches the numpy oracle (rotation fitted on `fit` with weights p, error on the rest, weighted by p)
+    Phi1 = Phi2 @ Q0.T + 0.3 * t.randn(n, k, generator=g, dtype=t.float64)
+    want = _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), fit.numpy())
+    got = student_fn(Phi1, Phi2, p, fit)
+    assert abs(got - want) < 1e-8, f"held-out misalignment {got:.5f}, expected {want:.5f}: fit on the `fit` states only, weight by p, divide by the held-out p mass"
+    # the two observers agree on the fit states only. The held-out states are unrelated, and a rotation fitted on them would hide that
+    Phi1 = t.where(fit[:, None], Phi2 @ Q0.T, t.randn(n, k, generator=g, dtype=t.float64))
+    want = _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), fit.numpy())
+    got = student_fn(Phi1, Phi2, p, fit)
+    assert want > 0.5 and abs(got - want) < 1e-8, f"held-out misalignment {got:.5f}, expected {want:.5f}: the rotation must come from the fit states, not the held-out ones"
+    # swapping the roles of the two halves changes the answer: the mask is not symmetric
+    assert abs(student_fn(Phi1, Phi2, p, ~fit) - _oracle_heldout(Phi1.numpy(), Phi2.numpy(), p.numpy(), ~fit.numpy())) < 1e-8
+    try:
+        student_fn(Phi1, Phi2, p, t.ones(n, dtype=t.bool))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("with no held-out states there is nothing to evaluate: raise ValueError")
+    print("All tests in `test_heldout_misalignment` passed!")
+
+
 def _transport_setup(seed: int = 0, n: int = 30, k: int = 3, sigma: float = 0.2, n_anchors: int = 8):
     """Two observers of one world; the target's embedding is rotated so that the map is not the identity."""
     Pi1, Pi2 = utils.edit_world_pair(seed, n, sigma)

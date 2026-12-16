@@ -124,13 +124,41 @@ if MAIN:
     info = utils.describe_world(Pi, 1)
     print(f"world: {N_STATES} states in {N_GROUPS} groups, marginal p = {float(p[0]):.4f} for every state")
     print(f"top eigenvalues of K: {info['top eigenvalues']}; eigengap mu_1 - mu_2 = {info['eigengap']:.3f}")
-    
-    Phi2 = Phi1 @ utils.random_rotation(2, make_generator(0)).T  # observer 2: same positives, rotated coordinates
-    rms = lambda A, B: float((p * (A - B).square().sum(1)).sum().sqrt())
-    Q = weighted_procrustes(Phi1, Phi2, p)
-    print(f"misalignment before fitting a rotation: {rms(Phi1, Phi2):.3f}; after: {rms(Phi1, Phi2 @ Q.T):.3f}")
     print(f"loss at the spectral embedding: {float(population_prediction_loss(Phi1, Phi1, Pi)):.4f}; 2 * sum(1 - mu_i), i = 1..2: {float(2 * (1 - mu[1:3]).sum()):.4f}")
     print(f"loss of the collapsed embedding (every state at one point): {float(population_prediction_loss(t.zeros(N_STATES, 2), t.zeros(N_STATES, 2), Pi)):.4f}")
+
+# %%
+
+def heldout_misalignment(Phi1: Tensor, Phi2: Tensor, p: Tensor, fit: Tensor) -> float:
+    """Fit the rotation on the states where `fit` is True; return the p-weighted RMS misalignment on the other states."""
+    held = ~fit
+    if not fit.any() or not held.any():
+        raise ValueError("need some states to fit the rotation on and some to score it on")
+    Q = weighted_procrustes(Phi1[fit], Phi2[fit], p[fit])
+    return float(((p[held] * (Phi1[held] - Phi2[held] @ Q.T).square().sum(1)).sum() / p[held].sum()).sqrt())
+
+
+if MAIN:
+    tests.test_heldout_misalignment(heldout_misalignment)
+
+# %%
+
+if MAIN:
+    worlds = [("wide", WIDE_TILT), ("narrow", NARROW_TILT), ("tied", TIED_TILT)]
+    fit = t.arange(N_STATES) % 2 == 0  # fit the rotation on the even states, score on the odd ones
+    agreement = {}
+    print(f"{'world':<7} {'gap':>6}   {'trained loss':>12} {'2*(1 - mu_1)':>13}   {'worst pair':>10} {'worst vs closed form':>21}")
+    for name, tilt in worlds:
+        Pi_w = utils.ring_world(tilt)
+        p_w = validate_positive_kernel(Pi_w)
+        observers = [utils.train_jepa(Pi_w, 1, seed, population_prediction_loss) for seed in range(6)]
+        closed, mu_w = spectral_embedding(Pi_w, 1)
+        pairs = [heldout_misalignment(observers[i], observers[j], p_w, fit) for i in range(6) for j in range(i + 1, 6)]
+        versus_closed = [heldout_misalignment(closed, observer, p_w, fit) for observer in observers]
+        agreement[f"{name} (gap {utils.describe_world(Pi_w, 1)['eigengap']:.3f})"] = {"trained": pairs, "closed form": versus_closed}
+        loss = float(population_prediction_loss(observers[0], observers[0], Pi_w))
+        print(f"{name:<7} {utils.describe_world(Pi_w, 1)['eigengap']:>6.3f}   {loss:>12.4f} {float(2 * (1 - mu_w[1])):>13.4f}   {max(pairs):>10.4f} {max(versus_closed):>21.4f}")
+    utils.plot_independent_observers(agreement)
 
 # %%
 
