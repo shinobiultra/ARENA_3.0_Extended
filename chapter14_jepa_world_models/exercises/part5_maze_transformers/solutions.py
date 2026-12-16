@@ -884,7 +884,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.3, 0.5, 0.75, 0.85], "Q3": [0.69, 0.72, 0.74, 0.79], "Q4": [0.15, 0.55, 0.7, 0.85]}
+    EDGES = {"Q1": [0.3, 0.5, 0.75, 0.85], "Q3": [0.69, 0.72, 0.74, 0.80], "Q4": [0.30, 0.65, 0.75, 0.85]}
     start = time.time()
     quiz_runs = {}
     # Q1: the fewest loops
@@ -929,8 +929,8 @@ if MAIN:
     q4 = [score_reroutes(two_wall_paths(layer), cases2)["correct"] for layer in range(model.n_layers + 1)]
     quiz_runs["Q4"] = [q4[best_edit_layer]]
     # Q5: depth
-    q5 = {"A": None, "B": score_rollouts(rollout_model(model, held_puzzles), held_puzzles)["optimal"], "C": None}
-    for label, layers in (("A", 2), ("C", 6)):
+    q5 = {"A": None, "B": None, "C": score_rollouts(rollout_model(model, held_puzzles), held_puzzles)["optimal"]}
+    for label, layers in (("A", 1), ("B", 2)):
         deep, _ = train_maze_transformer(train_puzzles, n_layers=layers)
         q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
         del deep
@@ -959,7 +959,7 @@ if MAIN:
             continue
         if name == "Q5":
             ax.bar(range(3), [q5["A"], q5["B"], q5["C"]], color=["#adb5bd", "#6c757d", "#adb5bd"])
-            ax.set_xticks(range(3), ["A: 2 layers", "B: 4 layers", "C: 6 layers"], fontsize=8)
+            ax.set_xticks(range(3), ["A: 1 layer", "B: 2 layers", "C: 4 layers"], fontsize=8)
             ax.set(title="Q5: optimal share", ylim=(0, 1.0))
             continue
         edges, values = EDGES[name], quiz_runs[name]
