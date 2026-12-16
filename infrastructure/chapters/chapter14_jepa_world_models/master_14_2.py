@@ -396,7 +396,7 @@ def make_bouncing_balls(n: int, seed: int, n_balls: int = 2, frames: int = 16, s
 # ! TAGS: [main]
 
 demo = make_bouncing_balls(3, seed=7)
-fig = utils.plot_clip_strip(demo.videos, [f"clip {i}: red hidden in {int(demo.hidden[i, :, 0].sum())} frames" for i in range(3)], title="Bouncing balls behind an occluder bar (16 frames each)")
+fig = utils.plot_clip_strip(demo.videos, [f"clip {i}\nred hidden {int(demo.hidden[i, :, 0].sum())}/16" for i in range(3)], title="Bouncing balls behind an occluder bar (16 frames each)")
 plt.show()
 
 
@@ -1202,6 +1202,19 @@ for name, seed, target_norm in [("V-JEPA, batch target, seed 0", 0, "batch"), ("
     print(f"{name}: final loss {np.mean(vjepa_losses[name][-100:]):.4f}, feature std across clips {clip_feature_std(model, probe_world.videos):.4f}, {time.perf_counter() - start:.0f} s")
 
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VJEPA</pre>
+
+</details>
+'''
+
+
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
@@ -1385,6 +1398,19 @@ for seed in [0, 1]:
 # ! TAGS: []
 
 r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAE</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## What can a linear probe read out?
 
 A representation is only as good as what you can read out of it, so we probe. For each clip we pool the token features into a coarse grid of cells (2 time halves x 4 x 4 positions, so a cell is a block of 8 frames and 8 x 8 pixels), flatten, and fit a ridge regression to three labels of the **red ball in the last frame**:
@@ -1517,6 +1543,19 @@ scratch_probes["raw pixels"] = state_probes(utils.pool_pixels(probe_world.videos
 print(f"{'encoder':36s} {'position':>9s} {'velocity':>9s} {'occluded position':>18s}")
 for name, scores in scratch_probes.items():
     print(f"{name:36s} {scores['position']:9.3f} {scores['velocity']:9.3f} {scores['occluded position']:18.3f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBES</pre>
+
+</details>
+'''
 
 
 # ! CELL TYPE: markdown
@@ -1737,6 +1776,19 @@ r'''
 # ! TAGS: []
 
 r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RETRIEVAL</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 @@RETRIEVAL_READING@@
@@ -1896,6 +1948,19 @@ for name, spec in FROZEN.items():
     print(f"{name}: " + ", ".join(f"{k} {v:.3f}" for k, v in frozen_probes[name].items()) + f" ({time.perf_counter() - start:.0f} s)")
 if device.type == "cuda":
     print(f"Peak GPU memory so far: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FROZEN</pre>
+
+</details>
+'''
 
 
 # ! CELL TYPE: markdown
@@ -2081,12 +2146,17 @@ def run_permanence(name: str, hidden_frames: int = 4, seed: int = 0) -> dict[str
     rows = []
     for y in PERMANENCE_HEIGHTS:
         clips = permanence_clips(float(y), hidden_frames, spec["size"])
-        tokens = {c: extract_video_features(spec["encoder"](frozen_models[name]), clips[c], utils.IMAGENET_MEAN, utils.IMAGENET_STD, spec["grid"], device=device, dtype=t.float16).flatten(1, 3) for c in ("visible", "occluded", "absent")}
+        tokens = {
+            c: extract_video_features(spec["encoder"](frozen_models[name]), clips[c], utils.IMAGENET_MEAN, utils.IMAGENET_STD, spec["grid"], device=device, dtype=t.float16).flatten(1, 3)
+            for c in ("visible", "occluded", "absent")
+        }
         pos = clips["pos"][0, :, 0]
         box = (float(pos[16 - hidden_frames, 0] - utils.RADIUS), float(y - utils.RADIUS), float(pos[-1, 0] + utils.RADIUS), float(y + utils.RADIUS))
         target = bbox_to_tokens(box, (16 - hidden_frames, 16), spec["grid"])
         slice_of = lambda idx: idx // (spec["grid"][1] * spec["grid"][2])
-        pool = t.tensor([i for s in sorted(set(slice_of(target).tolist())) for i in range(s * spec["grid"][1] * spec["grid"][2], (s + 1) * spec["grid"][1] * spec["grid"][2]) if i not in set(target.tolist())])
+        per_slice = spec["grid"][1] * spec["grid"][2]
+        in_target = set(target.tolist())
+        pool = t.tensor([i for s in sorted(set(slice_of(target).tolist())) for i in range(s * per_slice, (s + 1) * per_slice) if i not in in_target])
         control = pool[t.randperm(len(pool), generator=g)[: len(target)]]
         rows.append(permanence_test(tokens["visible"], tokens["occluded"], tokens["absent"], target, control))
     return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
@@ -2127,6 +2197,19 @@ plt.show()
 
 r'''
 <img src="media/permanence.png" width="800">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PERMANENCE</pre>
+
+</details>
 '''
 
 
@@ -2201,6 +2284,19 @@ r'''
 # ! TAGS: []
 
 r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 @@SIGNATURE_READING@@
@@ -2228,7 +2324,10 @@ First predict whether the target-token cosine between occluded and absent moves 
 play_hidden_frames = 6
 play_y = 0.4
 play = permanence_clips(play_y, play_hidden_frames, FROZEN["V-JEPA 2"]["size"])
-play_tokens = {c: extract_video_features(utils.vjepa2_encoder(frozen_models["V-JEPA 2"]), play[c], utils.IMAGENET_MEAN, utils.IMAGENET_STD, VJEPA2_GRID, device=device, dtype=t.float16).flatten(1, 3) for c in ("visible", "occluded", "absent")}
+play_tokens = {
+    c: extract_video_features(utils.vjepa2_encoder(frozen_models["V-JEPA 2"]), play[c], utils.IMAGENET_MEAN, utils.IMAGENET_STD, VJEPA2_GRID, device=device, dtype=t.float16).flatten(1, 3)
+    for c in ("visible", "occluded", "absent")
+}
 play_pos = play["pos"][0, :, 0]
 play_box = (float(play_pos[16 - play_hidden_frames, 0] - utils.RADIUS), play_y - utils.RADIUS, float(play_pos[-1, 0] + utils.RADIUS), play_y + utils.RADIUS)
 play_target = bbox_to_tokens(play_box, (16 - play_hidden_frames, 16), VJEPA2_GRID)
@@ -2300,7 +2399,7 @@ r'''
 
 **From the lesson.** In Part 3 you trained V-JEPA on the two-ball world and probed the red ball's last-frame position.
 
-**This question changes.** The world: three balls (red, blue and green), the same clips otherwise, a fresh model with the same settings (seed 0, 3000 steps), probed on 1200 new three-ball clips.
+**This question changes.** The world: three balls (red, blue and green), the same clips otherwise, two fresh models with the same settings (seeds 0 and 1, 3000 steps each), probed on 1200 new three-ball clips; report the mean.
 
 ```diff
 - train_world = make_bouncing_balls(2400, seed=0)
@@ -2311,7 +2410,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.45 | 0.45 to 0.55 | 0.55 to 0.65 | 0.65 to 0.75 | above 0.75 |
+| below 0.10 | 0.10 to 0.45 | 0.45 to 0.60 | 0.60 to 0.75 | above 0.75 |
 '''
 
 
@@ -2335,7 +2434,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | above 0.70 |
+| below 0.15 | 0.15 to 0.40 | 0.40 to 0.60 | 0.60 to 0.80 | above 0.80 |
 '''
 
 
@@ -2355,7 +2454,7 @@ r'''
 + PROBE_LABELS = last_frame_labels(probe_world, ball=1)
 ```
 
-**Rank the occluded-position probes (R²) of V-JEPA 2, VideoMAE and the scratch V-JEPA (seed 0), lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other. A is V-JEPA 2, B is VideoMAE, C is scratch V-JEPA.
+**Rank the occluded-position probes (R²) of V-JEPA 2, VideoMAE and the scratch V-JEPA (mean of seeds 0 and 1), lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other. A is V-JEPA 2, B is VideoMAE, C is scratch V-JEPA.
 '''
 
 
@@ -2379,7 +2478,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below -0.05 | -0.05 to 0.02 | 0.02 to 0.10 | 0.10 to 0.20 | above 0.20 |
+| below -0.05 | -0.05 to 0.03 | 0.03 to 0.12 | 0.12 to 0.25 | above 0.25 |
 '''
 
 
@@ -2392,7 +2491,7 @@ r'''
 
 **From the lesson.** In Part 3 you scored the scratch V-JEPA's predictor by retrieval of the true future, against copy-last-frame.
 
-**This question changes.** The mask ratio of training: 90% of the token grid masked instead of 60% (a fresh model, seed 0, 3000 steps).
+**This question changes.** The mask ratio of training: 90% of the token grid masked instead of 60% (two fresh models, seeds 0 and 1, 3000 steps each; report the mean).
 
 ```diff
 - train_video_model(model, train_world.videos, STEPS, seed=seed)
@@ -2403,7 +2502,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.05 | 0.05 to 0.20 | 0.20 to 0.50 | above 0.50 |
+| below 0.03 | 0.03 to 0.10 | 0.10 to 0.30 | 0.30 to 0.60 | above 0.60 |
 '''
 
 
@@ -2458,11 +2557,11 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("c", points=2),
-    "Q2": Interval("c", points=3),
-    "Q3": Ranking("C < B = A"),
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("e", points=3),
+    "Q3": Ranking("C < A < B"),
     "Q4": Interval("c", points=3),
-    "Q5": Interval("c", points=3),
+    "Q5": Interval("a", points=3),
 })
 quiz.score(my_answers)
 
@@ -2545,15 +2644,20 @@ def retrieval_of(model: SmallVJEPA) -> float:
 
 
 started = time.perf_counter()
-# Q1: three balls.
+# Q1: three balls, two seeds.
 three_train, three_probe = make_bouncing_balls(2400, seed=0, n_balls=3), make_bouncing_balls(1200, seed=11, n_balls=3)
-t.manual_seed(0)
-three_model = SmallVJEPA(GRID)
-train_video_model(three_model, three_train.videos, STEPS, seed=0)
-three_model.eval()
-q1_value = state_probes(pooled_features(three_model.features, three_probe.videos), *last_frame_labels(three_probe))["position"]
-q1_base = float(np.mean([r["position"] for r in vjepa_rows]))
-print(f"Q1: scratch V-JEPA position probe with three balls: {q1_value:.3f} (two balls: {q1_base:.3f}, seeds {vjepa_rows[0]['position']:.3f} and {vjepa_rows[1]['position']:.3f})")
+q1_seeds = []
+for seed in [0, 1]:
+    t.manual_seed(seed)
+    three_model = SmallVJEPA(GRID)
+    train_video_model(three_model, three_train.videos, STEPS, seed=seed)
+    three_model.eval()
+    q1_seeds.append(state_probes(pooled_features(three_model.features, three_probe.videos), *last_frame_labels(three_probe))["position"])
+q1_value, q1_base = float(np.mean(q1_seeds)), float(np.mean([r["position"] for r in vjepa_rows]))
+print(
+    f"Q1: scratch V-JEPA position probe with three balls: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); "
+    f"with two balls {q1_base:.3f} (seeds {vjepa_rows[0]['position']:.3f} and {vjepa_rows[1]['position']:.3f})"
+)
 # Q2: Moving MNIST, V-JEPA 2 velocity.
 mnist = make_moving_mnist(800, seed=5)
 mnist_features = []
@@ -2564,25 +2668,43 @@ for i in range(0, len(mnist.videos), 64):
 mnist_probes = state_probes(t.cat(mnist_features), mnist.pos[:, -1, 0], mnist.vel[:, -1, 0], t.zeros(len(mnist.videos), dtype=t.bool))
 q2_value = mnist_probes["velocity"]
 print(f"Q2: V-JEPA 2 on Moving MNIST: position {mnist_probes['position']:.3f}, velocity {q2_value:.3f} (bouncing balls: velocity {frozen_probes['V-JEPA 2']['velocity']:.3f})")
-# Q3: the occluded-position probe of the blue ball, three models.
+# Q3: the occluded-position probe of the blue ball, three models (scratch: mean of the two seeds).
 blue_labels = last_frame_labels(probe_world, ball=1)
+scratch_blue = [state_probes(scratch_features[f"V-JEPA, batch target, seed {s}"], *blue_labels)["occluded position"] for s in (0, 1)]
 q3_values = {
     "A": state_probes(frozen_features["V-JEPA 2"], *blue_labels)["occluded position"],
     "B": state_probes(frozen_features["VideoMAE"], *blue_labels)["occluded position"],
-    "C": state_probes(scratch_features["V-JEPA, batch target, seed 0"], *blue_labels)["occluded position"],
+    "C": float(np.mean(scratch_blue)),
 }
-print("Q3: blue-ball occluded position (A V-JEPA 2, B VideoMAE, C scratch V-JEPA):", {k: round(v, 3) for k, v in q3_values.items()})
-# Q4: six hidden frames.
+print(
+    "Q3: blue-ball occluded position (A V-JEPA 2, B VideoMAE, C scratch V-JEPA, mean of seeds):",
+    {k: round(v, 3) for k, v in q3_values.items()},
+    f"(scratch seeds {scratch_blue[0]:.3f} and {scratch_blue[1]:.3f})",
+)
+# Q4: six hidden frames (and two other draws of the control tokens, to see their spread).
 q4_row = run_permanence("V-JEPA 2", hidden_frames=6)
 q4_value = q4_row["gap"]
-print(f"Q4: V-JEPA 2 occluded-against-absent gap with 6 hidden frames: {q4_value:+.3f} (4 hidden frames: {permanence['V-JEPA 2']['gap']:+.3f}); cosines {q4_row['occluded_vs_absent']:.3f} on the target tokens, {q4_row['control_vs_absent']:.3f} on the control")
-# Q5: a 90% mask.
-t.manual_seed(0)
-heavy_model = SmallVJEPA(GRID)
-train_video_model(heavy_model, train_world.videos, STEPS, seed=0, mask_ratio=0.9)
-heavy_model.eval()
-q5_value = retrieval_of(heavy_model)
-print(f"Q5: retrieval with a 90% training mask: {q5_value:.3f} (60%: {retrieval['V-JEPA, batch target, seed 0']['predictor']:.3f} and {retrieval['V-JEPA, batch target, seed 1']['predictor']:.3f}; copy-last-frame {retrieval['V-JEPA, batch target, seed 0']['copy-last-frame']:.3f})")
+q4_other = [run_permanence("V-JEPA 2", hidden_frames=6, seed=s)["gap"] for s in (1, 2)]
+print(
+    f"Q4: V-JEPA 2 occluded-against-absent gap with 6 hidden frames: {q4_value:+.3f} (4 hidden frames: {permanence['V-JEPA 2']['gap']:+.3f}); "
+    f"cosines {q4_row['occluded_vs_absent']:.3f} on the target tokens, {q4_row['control_vs_absent']:.3f} on the control; "
+    f"other control draws {q4_other[0]:+.3f}, {q4_other[1]:+.3f}"
+)
+# Q5: a 90% mask, two seeds.
+q5_seeds = []
+for seed in [0, 1]:
+    t.manual_seed(seed)
+    heavy_model = SmallVJEPA(GRID)
+    train_video_model(heavy_model, train_world.videos, STEPS, seed=seed, mask_ratio=0.9)
+    heavy_model.eval()
+    q5_seeds.append(retrieval_of(heavy_model))
+q5_value = float(np.mean(q5_seeds))
+q5_base = [retrieval[f"V-JEPA, batch target, seed {s}"]["predictor"] for s in (0, 1)]
+copy_scores = [retrieval[f"V-JEPA, batch target, seed {s}"]["copy-last-frame"] for s in (0, 1)]
+print(
+    f"Q5: retrieval with a 90% training mask: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); "
+    f"with 60%: {q5_base[0]:.3f} and {q5_base[1]:.3f}; copy-last-frame {copy_scores[0]:.3f} and {copy_scores[1]:.3f}"
+)
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -2595,17 +2717,18 @@ axes[2].bar(["A V-JEPA 2", "B VideoMAE", "C scratch"], [q3_values[k] for k in "A
 axes[2].set(title="Q3: blue-ball occluded position")
 axes[3].bar(["4 hidden", "6 hidden"], [permanence["V-JEPA 2"]["gap"], q4_value], color=["#6aa6d8", "#c0392b"])
 axes[3].set(title="Q4: occluded-vs-absent gap")
-axes[4].bar(["60% mask", "90% mask", "copy-last"], [retrieval["V-JEPA, batch target, seed 0"]["predictor"], q5_value, retrieval["V-JEPA, batch target, seed 0"]["copy-last-frame"]], color=["#6aa6d8", "#1b6ca8", "#7f8c8d"])
+axes[4].bar(["60% mask", "90% mask", "copy-last"], [float(np.mean(q5_base)), q5_value, retrieval["V-JEPA, batch target, seed 0"]["copy-last-frame"]], color=["#6aa6d8", "#1b6ca8", "#7f8c8d"])
 axes[4].set(title="Q5: future retrieval")
 fig.tight_layout()
 plt.show()
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.45, 0.55, 0.65, 0.75], "Q2": [0.1, 0.3, 0.5, 0.7], "Q4": [-0.05, 0.02, 0.1, 0.2], "Q5": [0.01, 0.05, 0.2, 0.5]}
+EDGES = {"Q1": [0.1, 0.45, 0.6, 0.75], "Q2": [0.15, 0.4, 0.6, 0.8], "Q4": [-0.05, 0.03, 0.12, 0.25], "Q5": [0.03, 0.1, 0.3, 0.6]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
+q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 
@@ -2625,10 +2748,17 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-@@QUIZ_OUTPUT@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 
 </details>
+'''
 
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details><summary>Help - how should I read this figure?</summary>
 
 One panel per question. **Q1:** the scratch V-JEPA position probe with two and three balls. **Q2:** V-JEPA 2's velocity probe on the bouncing balls and on Moving MNIST.
