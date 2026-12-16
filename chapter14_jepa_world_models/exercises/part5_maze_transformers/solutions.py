@@ -791,6 +791,7 @@ if MAIN:
     print(f"correct reroute share by the layer of the edit (0 = embeddings); no edit {no_edit['correct']:.3f}, model on the truly edited list {ceiling['correct']:.3f}")
     for kind, (label, *_) in methods.items():
         print(f"  {label:62s}", [round(r["correct"], 3) for r in edit_results[kind]])
+    print(f"  {'off-route passage (identity edit)':62s}", [round(r["correct"], 3) for r in off_route])
     best_edit_layer = int(np.argmax([r["correct"] for r in edit_results["tokens"]]))
     changed = lambda paths: float(np.mean([p != q for p, q in zip(paths, clean_paths)]))
     print(f"\nbest layer for the token edit: {best_edit_layer}")
@@ -866,10 +867,10 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("d", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=3),
+        "Q3": Interval("d", points=3),
+        "Q4": Interval("b", points=3),
         "Q5": Ranking("A < B < C"),
     }
 )
@@ -883,7 +884,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.3, 0.5, 0.62, 0.75], "Q3": [0.7, 0.75, 0.8, 0.85], "Q4": [0.2, 0.4, 0.6, 0.8]}
+    EDGES = {"Q1": [0.3, 0.5, 0.75, 0.85], "Q3": [0.69, 0.72, 0.74, 0.79], "Q4": [0.15, 0.55, 0.7, 0.85]}
     start = time.time()
     quiz_runs = {}
     # Q1: the fewest loops
@@ -941,7 +942,7 @@ if MAIN:
     print(f"(the key runs took {time.time() - start:.0f}s)")
     if t.cuda.is_available():
         print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
-    CHECK_KEY = False
+    CHECK_KEY = True
     if CHECK_KEY:
         assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
         assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"

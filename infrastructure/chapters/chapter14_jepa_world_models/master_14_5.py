@@ -44,11 +44,11 @@ r'''
 # ! TAGS: []
 
 r'''
-A small transformer reads a maze as a list of passages, `(0,1) (1,1) (1,1) (2,1) ...`, then a start and a goal, and writes the path one cell at a time. Trained on 60,000 mazes, it gets 0.765 of the mazes it has never seen exactly right, with the
+A small transformer reads a maze as a list of passages, `(0,1) (1,1) (1,1) (2,1) ...`, then a start and a goal, and writes the path one cell at a time. Trained on 60,000 mazes, it gets 0.757 of the mazes it has never seen exactly right, with the
 shortest possible path. A plausible path can still be wrong, though: a line that looks like a route may cut through a wall. So in this lesson we score legality, reaching the goal and optimality separately.
 
 That is behaviour. The question that gives the lesson its title is whether the model *knows the maze*, in the sense that matters for a world model: does the model hold a picture of which cells connect, and does it use that picture when it plans? Here
-are two numbers from the lesson. A linear probe reads "is there a passage between these two cells?" from the residual stream at the end of the passage list with accuracy 0.824, against 0.684 for a probe that only knows how often each passage is open.
+are two numbers from the lesson. A linear probe reads "is there a passage between these two cells?" from the residual stream at the end of the passage list with accuracy 0.816, against 0.684 for a probe that only knows how often each passage is open.
 So the model does build a partial picture of the maze. Whether it *uses* that picture is the second question, and we will leave its answer for your first prediction in Part 4.
 
 We study a 4-layer, 128-dimensional transformer, which we train ourselves, on 6x6 mazes with a few loops (so there is often more than one route). We use the format of [Spies et al. (2024)](https://arxiv.org/abs/2412.11867), which studies transformers
@@ -120,7 +120,7 @@ Decoding is not using. We edit one wall inside the model and see whether the pat
 r'''
 ## Setup code
 
-The lesson runs on a GPU in about 9 minutes (the training is about 2 of them) and uses under 1 GB of GPU memory; on a CPU, allow about 25 minutes. Nothing is downloaded: the mazes are generated, and the model is trained here.
+The lesson runs on a GPU in about 9 minutes (the training takes 2 of them and the quiz's key runs 6) and needs under 2 GB of GPU memory. On a CPU it runs, much more slowly. Nothing is downloaded: the mazes are generated, and the model is trained here.
 '''
 
 # ! CELL TYPE: code
@@ -1011,11 +1011,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-**Behaviour on mazes like the training mazes.** On held-out 6x6 mazes the paths are legal for 0.880, reach the target for 0.870 and are optimal for 0.765. The gap between the last two is detours: the path arrives, but not by the shortest route.
+**Behaviour on mazes like the training mazes.** On held-out 6x6 mazes the paths are legal for 0.882, reach the target for 0.868 and are optimal for 0.757. The gap between the last two is detours: the path arrives, but not by the shortest route.
 
 **The controls say where the competence comes from.** The wall-blind baseline is legal on only 0.058: a path that walks straight at the target is rarely open. Shown a different maze's list, the model's paths are legal on the maze it was *not* shown
-for only 0.055, but legal on the maze it *was* shown for 0.890, as good as with the right list. So the model follows whatever list it is given: it isn't recalling routes. With constrained decoding (only open steps allowed) every path is legal
-(1.000), 0.945 reach the target and 0.770 are optimal, against 0.765 without the constraint: the constraint repairs the illegal steps but not the detours.
+for only 0.058, but legal on the maze it *was* shown for 0.890, as good as with the right list. So the model follows whatever list it is given: it isn't recalling routes. With constrained decoding (only open steps allowed) every path is legal
+(1.000), 0.932 reach the target and 0.760 are optimal, against 0.757 without the constraint: the constraint repairs the illegal steps but not the detours.
 
 **Shifted mazes.** With 12 to 14 extra passages, with 0 or 1, or on a 5x5 or 7x7 maze, the model is optimal on none of 400 mazes. These mazes aren't harder to solve; the model fails because they differ from its training mazes. One reading is that it
 relies on where tokens sit in the sequence, which a list of a different length moves, but we didn't test that. (The 7x7 case can't work anyway: the cells in its last row and column use tokens the model never trained.) So what we study is a 6x6
@@ -1031,7 +1031,7 @@ solver, not a general maze solver.
 r'''
 ## Summary of 2️⃣
 
-- Legal, goal-reaching and optimal are different claims, and the numbers keep them apart: on mazes like its training mazes the model is optimal on 0.765 of held-out mazes.
+- Legal, goal-reaching and optimal are different claims, and the numbers keep them apart: on mazes like its training mazes the model is optimal on 0.757 of held-out mazes.
 - The wall-blind baseline and the wrong-maze control say where the competence comes from: the paths follow the adjacency list that is shown.
 - The model is a 6x6 solver. On mazes of other sizes it fails completely, and on mazes with more or fewer loops than it trained on it gets worse. So it did not learn "mazes" in general.
 '''
@@ -1233,10 +1233,10 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-After 0 blocks (the embeddings) the probe sits exactly on the geometry baseline of 0.684: at `ADJ_END` the embedding says nothing about this maze. Accuracy then climbs to 0.774 after one block, 0.821 after two, and peaks at 0.824 after three, falling
-to 0.812 after the last block. The probe fitted on shuffled labels stays at the baseline (0.68), so the gain is about this maze and not about the probe's flexibility.
+After 0 blocks (the embeddings) the probe sits exactly on the geometry baseline of 0.684: at `ADJ_END` the embedding says nothing about this maze. Accuracy then climbs to 0.769 after one block, 0.816 after two, and peaks at 0.816 after 3 blocks,
+ending at 0.806 after the last block. The probe fitted on shuffled labels stays at the baseline (0.68 at most), so the gain is about this maze and not about the probe's flexibility.
 
-So the residual stream at the end of the list holds a partial linear picture of which passages are open: about 0.14 above the baseline, and a long way from 1.0. The picture is built in the first blocks and is not the model's last word: it fades a
+So the residual stream at the end of the list holds a partial linear picture of which passages are open: about 0.13 above the baseline, and a long way from 1.0. The picture is built in the first blocks and is not the model's last word: it fades a
 little by the last layer. Remember what a probe shows: that a linear reading *exists*, not that the model *uses* it. Part 4 tests the second claim.
 
 </details>
@@ -1294,9 +1294,9 @@ print(f"Manhattan-distance baseline:                 {manhattan_baseline:.3f}")
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The steps-left probe gets within one step for 0.47 of path positions on the embeddings, rising to 0.63 after three or four blocks. The Manhattan distance from the current cell to the target, which the model can compute from two tokens without reading
-one passage, gets 0.835. The probe does not beat it. A probe score of 0.63 might have sounded like "the model knows how far it is from the goal", until the baseline says that a straight-line count explains more. The lesson of this table is the
-baseline, not the probe.
+The steps-left probe gets within one step for 0.47 of path positions on the embeddings, rising to 0.63 at its best. The Manhattan distance from the current cell to the target, which the model can compute from two tokens without reading one passage,
+gets 0.835. The probe does not beat it. A probe score of 0.63 might have sounded like "the model knows how far it is from the goal", until the baseline says that a straight-line count explains more. The lesson of this table is the baseline, not the
+probe.
 
 </details>
 '''
@@ -1418,8 +1418,8 @@ r'''
 Uniform attention would be a poor guess here, so read the rows against the right-hand control.
 The control gives each head the same score computation with a different maze's neighbours: a head that simply attends to cells *near* the current cell in the grid scores on both, and what the control removes is geometry.
 
-The largest gaps between the true neighbours and the control are layer 3 head 0 (0.40 against 0.27), layer 2 head 3 (0.36 against 0.26) and layer 2 head 1 (0.33 against 0.22). The gaps are modest, about 0.1 of attention. The layer-4 heads put 0.27 to
-0.34 on the true neighbours against 0.21 to 0.25 for the control, so no head is a clean adjacency head. Treat this as a map of where to look next, not as a circuit.
+The largest gaps between the true neighbours and the control are layer 3 head 0 (0.38 against 0.26), layer 2 head 3 (0.34 against 0.24) and layer 2 head 1 (0.32 against 0.22). The gaps are modest, about 0.1 of attention. The layer-4 heads put 0.26 to
+0.34 on the true neighbours against 0.20 to 0.25 for the control, so no head is a clean adjacency head. Treat this as a map of where to look next, not as a circuit.
 
 </details>
 '''
@@ -1431,9 +1431,9 @@ The largest gaps between the true neighbours and the control are layer 3 head 0 
 r'''
 ## Summary of 3️⃣
 
-- At the end of the adjacency list the maze's connectivity is partly decodable: 0.824 of passages read correctly at the best layer, against 0.684 for a probe that knows only the grid, and chance-level for shuffled labels. Decodable is not the same as used; Part 4 tests it.
-- A steps-left probe reaches 0.63 (within one step, after three blocks) against 0.835 for Manhattan distance alone: the probe does not beat it, so on its own a distance probe's score says little about what the model keeps.
-- Three heads (layer 3 head 0, layer 2 heads 1 and 3) put about 0.1 more attention on a cell's own neighbours than on another maze's, so some attention follows the adjacency, but none is a clean adjacency head.
+- At the end of the adjacency list the maze's connectivity is partly decodable: 0.816 of passages read correctly at the best layer, against 0.684 for a probe that knows only the grid, and chance-level for shuffled labels. Decodable is not the same as used; Part 4 tests it.
+- A steps-left probe reaches 0.63 (within one step, at its best layer) against 0.835 for Manhattan distance alone: the probe does not beat it, so on its own a distance probe's score says little about what the model keeps.
+- Three heads (layer 3 head 0, layer 2 head 3, layer 2 head 1) put about 0.1 more attention on a cell's own neighbours than on another maze's, so some attention follows the adjacency, but none is a clean adjacency head.
 '''
 
 # ! CELL TYPE: markdown
@@ -1774,17 +1774,17 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-**Left, decoding** (Part 3): at `ADJ_END` a probe reads which passages are open with 0.82 accuracy after two or three blocks, against 0.68 for the geometry baseline and for shuffled labels.
+**Left, decoding** (Part 3): at `ADJ_END` a probe reads which passages are open with 0.82 accuracy at its best, against 0.68 for the geometry baseline and for shuffled labels.
 
 **Right, editing one wall on the route.** The height is the share of correct reroutes: the path avoids the closed passage and is the shortest in the edited maze.
 
-- **The two dashed lines.** With no edit, 0.087 of paths are correct reroutes (a few mazes have an equally short second route) and 0.81 still cross the closed passage. When we really delete the passage from the list, the model reroutes correctly on
-  0.58 and still crosses it on 0.03 (the rest wander or take a longer route). That is the ceiling.
-- **Red: edit at `ADJ_END`, along the probe's direction.** 0.055 to 0.09 at every layer, no better than no edit, although the probe at that same position decodes the maze. What the probe reads is not what the path is built from.
-- **Green: edit at the passage's own second token, along its identity direction.** After one block it reaches 0.635, as high as the ceiling, then fades: 0.445 after two blocks, 0.338 after three, and nothing (0.087) after the last, which nothing reads any more.
-- **Grey: a random direction of the same step length at the same token.** 0.43 after one block. A big push at the token already disturbs its passage, but the identity direction is better (0.635).
-- **Blue: transplant another maze's passage token.** 0.59 on the embeddings and 0.545 after one block. Overwriting the token does as well as the targeted direction, so the direction isn't doing more than "make this token not this passage".
-- **Orange: edit a passage the route doesn't use.** It stays at the no-edit level: closing the wrong wall doesn't produce the reroute.
+- **The two dashed lines.** With no edit, 0.092 of paths are correct reroutes (a few mazes have an equally short second route) and 0.79 still cross the closed passage. When we really delete the passage from the list, the model reroutes correctly on
+  0.588 and still crosses it on 0.01 (the rest wander or take a longer route). That is the ceiling.
+- **Red: edit at `ADJ_END`, along the probe's direction.** 0.092 to 0.095 at every layer, no better than no edit, although the probe at that same position decodes the maze. What the probe reads is not what the path is built from.
+- **Green: edit at the passage's own second token, along its identity direction.** After one block it reaches 0.608, as high as the ceiling, then fades: 0.463 after two blocks, 0.335 after three, and nothing (0.092) after the last, which nothing reads any more.
+- **Grey: a random direction of the same step length at the same token.** 0.440 after one block. A big push at the token already disturbs its passage, but the identity direction is better (0.608).
+- **Blue: transplant another maze's passage token.** 0.578 on the embeddings and 0.515 after one block. Overwriting the token does nearly as well as the targeted direction, so the direction isn't doing more than "make this token not this passage".
+- **Orange: edit a passage the route doesn't use.** It stays at the no-edit level (0.087 to 0.095): closing the wrong wall doesn't produce the reroute.
 
 So the model does build a partial picture of the maze at the end of the list, and its paths don't use it. Where the maze is read is the list itself: the edit that works is at the passage's tokens, early in the network.
 
@@ -1847,9 +1847,9 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-- Editing the walls inside the representation shows the difference between decoding and using. The probe at `ADJ_END` reads the maze with 0.82 accuracy, and an edit along its direction does nothing (at most 0.09 correct reroutes, the same as no edit).
-- The edit that works is at the passage's own token after one block: 0.635 correct reroutes against 0.58 for really deleting the passage from the list, 0.43 for a random direction of the same step and about 0.09 for editing a passage the route doesn't use.
-- The transplant control (0.545 to 0.59) says the identity direction itself is not special: overwriting the token does as well. So the result is about *where* the model reads the maze, not about a clean "wall" variable.
+- Editing the walls inside the representation shows the difference between decoding and using. The probe at `ADJ_END` reads the maze with 0.82 accuracy, and an edit along its direction does nothing (at most 0.095 correct reroutes, the same as no edit).
+- The edit that works is at the passage's own token after one block: 0.608 correct reroutes against 0.588 for really deleting the passage from the list, 0.440 for a random direction of the same step and 0.092 for editing a passage the route doesn't use.
+- The transplant control (0.515 to 0.578) says the identity direction itself is not special: overwriting the token does nearly as well. So the result is about *where* the model reads the maze, not about a clean "wall" variable.
 '''
 
 
@@ -1892,7 +1892,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 ## Q1. The fewest loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The maze solver is optimal on 0.765 of held-out 6x6 mazes, whose number of extra passages was between 3 and 9, like its training mazes.
+**From the lesson.** The maze solver is optimal on 0.757 of held-out 6x6 mazes, whose number of extra passages was between 3 and 9, like its training mazes.
 
 **This question changes.** The mazes: each has exactly 3 extra passages, the fewest the model trained on.
 
@@ -1905,7 +1905,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | 0.70 to 0.80 | above 0.80 |
+| below 0.30 | 0.30 to 0.50 | 0.50 to 0.75 | 0.75 to 0.85 | above 0.85 |
 
 ## Q2. Probing where the answer starts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -1922,7 +1922,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 ## Q3. Half the training &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Training for 12,000 steps gives a best-layer probe accuracy of 0.824 at `ADJ_END`, against 0.684 for the geometry-only baseline.
+**From the lesson.** Training for 12,000 steps gives a best-layer probe accuracy of 0.816 at `ADJ_END`, against 0.684 for the geometry-only baseline.
 
 **This question changes.** The training: half the steps (the schedule is rescaled to fit, and everything else is the same; mean over two seeds).
 
@@ -1935,11 +1935,11 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.69 | 0.69 to 0.73 | 0.73 to 0.75 | 0.75 to 0.79 | above 0.79 |
+| below 0.69 | 0.69 to 0.72 | 0.72 to 0.74 | 0.74 to 0.79 | above 0.79 |
 
 ## Q4. Two walls at once &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Editing the passage-identity direction at the passage's second token, at the best layer, makes 0.635 of the paths correct reroutes for one closed passage, against 0.58 for the model on the truly edited list.
+**From the lesson.** Editing the passage-identity direction at the passage's second token, at the best layer, makes 0.608 of the paths correct reroutes for one closed passage, against 0.588 for the model on the truly edited list.
 
 **This question changes.** The number of closed passages: two, spread along the optimal path, edited at the same layer (a case counts if the target stays reachable; the score is the share of correct reroutes in the twice-edited maze).
 
@@ -1956,7 +1956,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 ## Q5. Depth &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The 4-layer model is optimal on 0.765 of held-out mazes.
+**From the lesson.** The 4-layer model is optimal on 0.757 of held-out mazes.
 
 **This question changes.** The number of layers, with the same training (12,000 steps, same data and seed).
 
@@ -2030,15 +2030,15 @@ r'''
 <details>
 <summary>Q1. The fewest loops (answer: a)</summary>
 
-The share of optimal paths on 400 held-out mazes with exactly 3 extra passages is 0.652, against 0.765 for the lesson's mixture of 3 to 9 (a single trained model, so this is the spread of the mazes, not of training seeds).
+The share of optimal paths on 400 held-out mazes with exactly 3 extra passages is 0.690, against 0.757 for the lesson's mixture of 3 to 9 (a single trained model, so this is the spread of the mazes, not of training seeds).
 A good mental model says that sparse mazes are inside the training range but at its edge: only about one training maze in seven had 3 extra passages, so the model has seen this shape least. It doesn't predict a collapse: the model solves them, a little less well.
-If you chose d or e, you took the lesson's 0.765 as the typical score; the edge of the range is not its middle. If you chose b or a, you expected a failure like the one on 5x5 mazes, but those mazes are outside the training range, and this one is inside.
+If you chose d or e, you took the lesson's 0.757 as the typical score; the edge of the range is not its middle. If you chose b or a, you expected a failure like the one on 5x5 mazes, but those mazes are outside the training range, and this one is inside.
 </details>
 
 <details>
 <summary>Q2. Probing where the answer starts (answer: 2 blocks)</summary>
 
-The probe's held-out accuracy at `PATH_START` after 0, 1, 2, 3 and 4 blocks is 0.684, 0.713, 0.785, 0.748 and 0.729. It is best after 2 blocks, a block earlier than at `ADJ_END` (0.824 after 3 blocks), and lower everywhere.
+The probe's held-out accuracy at `PATH_START` after 0, 1, 2, 3 and 4 blocks is 0.684, 0.708, 0.786, 0.745 and 0.727. It is best after 2 blocks, a block earlier than at `ADJ_END` (0.816 after 3 blocks), and lower everywhere.
 A good mental model says that the maze's connectivity is built from the list and is still there after the question, but the position that writes the first path cell is already turning the maze into an answer, so the picture is weaker and peaks earlier.
 If you chose 3 or 4, you assumed that the position moves nothing; the later layers at this position are busy with the next token. If you chose 0 or 1, you expected that a position after the question holds only the question.
 </details>
@@ -2046,24 +2046,24 @@ If you chose 3 or 4, you assumed that the position moves nothing; the later laye
 <details>
 <summary>Q3. Half the training (answer: a)</summary>
 
-The best-layer probe accuracy is 0.772 and 0.768 on seeds 1 and 2 (mean 0.770), against 0.824 for the lesson's 12,000-step model and the 0.684 baseline.
-A good mental model says that most of the decodable maze arrives early in training: half the steps gives about 60% of the gain over the baseline ((0.770 - 0.684) / (0.824 - 0.684)). The accuracy keeps rising, so training matters, but not linearly in steps.
+The best-layer probe accuracy is 0.774 and 0.769 on seeds 1 and 2 (mean 0.772), against 0.816 for the lesson's 12,000-step model and the 0.684 baseline.
+A good mental model says that most of the decodable maze arrives early in training: half the steps gives about 70% of the gain over the baseline ((mean - 0.684) / (0.816 - 0.684)). The accuracy keeps rising, so training matters, but not linearly in steps.
 If you chose c, you expected the probe to stay near the baseline until the solver worked; here the maze is decodable earlier. If you chose e, you expected half the training to be enough for all of it.
 </details>
 
 <details>
 <summary>Q4. Two walls at once (answer: a)</summary>
 
-With two closed passages the share of correct reroutes by layer of the edit is 0.145, 0.482, 0.373, 0.277 and 0.072; at layer 1 it is 0.482, against 0.635 for one closed passage.
-A good mental model says that each edit is another chance to leave a trace the model doesn't follow, so two walls are harder than one: the rate falls, but it doesn't fall to zero or to the square of the one-wall rate (0.40), because the same layer and the same kind of edit work on both.
+With two closed passages the share of correct reroutes by layer of the edit is 0.133, 0.506, 0.301, 0.241 and 0.072; at layer 1 it is 0.506, against 0.608 for one closed passage.
+A good mental model says that each edit is another chance to leave a trace the model doesn't follow, so two walls are harder than one: the rate falls, but it doesn't fall to zero or to the square of the one-wall rate (0.37), because the same layer and the same kind of edit work on both.
 If you chose c or d, you expected the edit's success to carry over unchanged. If you chose a, you expected two walls to break the model completely.
 </details>
 
 <details>
 <summary>Q5. Depth (answer: A < B < C)</summary>
 
-The share of optimal paths on held-out mazes is 0.593 for 2 layers, 0.765 for 4 and 0.815 for 6 (one training run each).
-A good mental model says that more layers help a solver trained on the same data, with diminishing steps: 0.17 for the first two extra layers and 0.05 for the next two. The 6-layer model is above the 4-layer one by more than the 0.03 we count as a tie.
+The share of optimal paths on held-out mazes is 0.593 for 2 layers, 0.757 for 4 and 0.812 for 6 (one training run each).
+A good mental model says that more layers help a solver trained on the same data, with diminishing steps: 0.16 for the first two extra layers and 0.06 for the next two. The 6-layer model is above the 4-layer one by more than the 0.03 we count as a tie.
 If you chose "A < B = C", you expected the 4-layer model to be enough. If you put the 2-layer model at the top, you expected extra depth to hurt a model that has a fixed number of steps to train.
 </details>
 
@@ -2096,7 +2096,7 @@ def letter(value, edges):
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.3, 0.5, 0.7, 0.8], "Q3": [0.69, 0.73, 0.75, 0.79], "Q4": [0.15, 0.55, 0.7, 0.85]}
+EDGES = {"Q1": [0.3, 0.5, 0.75, 0.85], "Q3": [0.69, 0.72, 0.74, 0.79], "Q4": [0.15, 0.55, 0.7, 0.85]}
 start = time.time()
 quiz_runs = {}
 # Q1: the fewest loops
@@ -2238,7 +2238,7 @@ Do not reroll seeds until the anomaly disappears. If an anomaly is real, it will
 
 ### Further reading
 
-- [Transformers Use Causal World Models in Maze Navigation](https://arxiv.org/abs/2412.11867) (Spies et al., 2024): the adjacency-list format, and sparse features that carry the maze's structure.
+- [Transformers Use Causal World Models in Maze-Solving Tasks](https://arxiv.org/abs/2412.11867) (Spies et al., 2024): the adjacency-list format, and sparse features that carry the maze's structure.
 - [Emergent World Representations: Exploring a Sequence Model Trained on a Synthetic Task](https://arxiv.org/abs/2210.13382) (Li et al., 2023): the OthelloGPT experiments this lesson follows.
 - [Actually, Othello-GPT Has A Linear Emergent World Representation](https://www.neelnanda.io/mechanistic-interpretability/othello) (Nanda): why linear probes plus interventions is the right test.
 - Return to [1.5.3] OthelloGPT for the original probing and intervention recipe.
