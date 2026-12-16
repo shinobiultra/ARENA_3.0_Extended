@@ -44,9 +44,12 @@ r'''
 # ! TAGS: []
 
 r'''
-The Mini VLM you built in [12.3] answers a colour question about one of its scenes correctly TBD of the time. Now swap the camera's red and blue channels (the classic RGB-versus-BGR bug) and the same model, with the same weights, is right TBD of the time. Nothing is wrong with the model. Its eyes have been rewired.
+The Mini VLM you built in [12.3] answers a colour question about one of its scenes correctly 100.0% of the time. Now swap the camera's red and blue channels (the classic RGB-versus-BGR bug) and the same model, with the same weights, is right 33.1% of the time.
+Nothing is wrong with the model. Its eyes have been rewired.
 
-Two **rank-1 LoRA adapters** repair it. One sits on the projector, between the vision encoder and GPT-2. The other sits inside GPT-2, on the attention projections of layers 0 to 5. After the same number of training steps, both bring shifted-image accuracy back to about TBD, and they cost almost the same number of parameters. But only one of them leaves GPT-2's language intact: with no image at all, the projector adapter changes GPT-2's loss on ordinary text by TBD nats per token, and the language adapter changes it by TBD.
+Two **rank-1 LoRA adapters** repair it. One sits on the projector, between the vision encoder and GPT-2. The other sits inside GPT-2, on the attention projections of layers 0 to 5.
+After the same number of training steps, both bring shifted-image accuracy back above 90% (97.8% and 92.4%), with a few thousand trainable parameters each (5,376 on the projector, 18,432 in GPT-2).
+But only one of them leaves GPT-2's language intact: with no image at all, the projector adapter changes GPT-2's loss on ordinary text by 0.00 nats per token, and the language adapter changes it by +0.55.
 
 **Make a prediction first:** which of the two adapters breaks language, and why would the other one not?
 
@@ -57,7 +60,8 @@ This is the question behind any "which module do I adapt?" choice in a vision-la
 - find where each adapter acts, on image-token or on text-token residuals, in the lesson's signature figure;
 - remove each adapter's direction and patch image tokens, and compare against random adapters of the same norm and against blank images.
 
-We study the Mini VLM of 12.3: a frozen SigLIP-base vision tower, a frozen GPT-2 Small, and a projector between them. 12.3 doesn't save its weights, so Part 2 retrains the projector, in about a minute and a half, with 12.3's own functions. Part 1 is a toy small enough to do by hand, in which the two repairs can be written down exactly.
+We study the Mini VLM of 12.3: a frozen SigLIP-base vision tower, a frozen GPT-2 Small, and a projector between them. 12.3 doesn't save its weights, so Part 2 retrains the projector, in about a minute and a half, with 12.3's own functions.
+Part 1 is a toy small enough to do by hand, in which the two repairs can be written down exactly.
 '''
 
 # ! CELL TYPE: markdown
@@ -138,7 +142,7 @@ A LoRA on Qwen3-VL-2B for the same shift, open questions, and what this lesson d
 r'''
 ## Setup code
 
-This lesson needs a GPU: the executed notebook runs in about TBD minutes on an NVIDIA RTX 5090 laptop GPU with a peak of about TBD GB of GPU memory (the quiz's key runs included). It downloads SigLIP-base and GPT-2 Small, about 0.6 GB, and nothing else.
+This lesson needs a GPU: the executed notebook runs in about 18 minutes on an NVIDIA RTX 5090 laptop GPU with a peak of about 19 GiB of GPU memory (the quiz's key runs included). It downloads SigLIP-base and GPT-2 Small, about 0.6 GB, and nothing else.
 '''
 
 # ! CELL TYPE: code
@@ -198,7 +202,8 @@ r'''
 
 An image is an `(8, 8, 3)` RGB array. The top-left 4×4 block is one object and the top-right 4×4 block is another, each pure red `[1, 0, 0]` or pure blue `[0, 0, 1]`; the bottom half is green background. A question is "left" or "right". The answer vocabulary is exactly `[red, blue]`, in that order.
 
-Our toy vision encoder averages every 4×4 patch's pixels, so each of the four patches becomes one 3-vector, `[red, green, blue]`. A **camera with swapped channels** delivers `[blue, green, red]` instead. The pictures stay the same; what the encoder reports for them is rewired. In the toy we know the shift exactly, so we know exactly what a perfect repair looks like.
+Our toy vision encoder averages every 4×4 patch's pixels, so each of the four patches becomes one 3-vector, `[red, green, blue]`. A **camera with swapped channels** delivers `[blue, green, red]` instead.
+The pictures stay the same; what the encoder reports for them is rewired. In the toy we know the shift exactly, so we know exactly what a perfect repair looks like.
 
 The decoder has three frozen pieces:
 
@@ -291,7 +296,8 @@ r'''
 # ! TAGS: []
 
 r'''
-We enumerate every pair of object colours, both questions and four background levels: 32 examples, half of them "red" and half "blue", some where the same picture has different answers for different questions. A model that ignores which side is asked about looks partly right whenever the two objects share a colour, which is why the control at the end of this part matters.
+We enumerate every pair of object colours, both questions and four background levels: 32 examples, half of them "red" and half "blue", some where the same picture has different answers for different questions.
+A model that ignores which side is asked about looks partly right whenever the two objects share a colour, which is why the control at the end of this part matters.
 '''
 
 # ! CELL TYPE: markdown
@@ -306,7 +312,8 @@ With swapped camera features there are two exact fixes, and both are rank 1. LoR
 - **A projector update** exchanges the red-channel and blue-channel columns of $P$, so that the swapped evidence lands in the right hidden coordinates *before* it enters language space.
 - **A language update** exchanges hidden coordinates 0 and 1 *after* the attended tokens are pooled.
 
-Swapping two coordinates is the identity plus a rank-1 outer product along their difference, so both updates are rank 1. The difference between them is the traffic through the modified site. Image tokens pass through the projector and nothing else does. Ordinary text states never see the projector, but they pass through $L$ like everything else.
+Swapping two coordinates is the identity plus a rank-1 outer product along their difference, so both updates are rank 1. The difference between them is the traffic through the modified site. Image tokens pass through the projector and nothing else does.
+Ordinary text states never see the projector, but they pass through $L$ like everything else.
 '''
 
 # ! CELL TYPE: markdown
@@ -428,7 +435,18 @@ print("ranks:", np.linalg.matrix_rank(delta_projector), np.linalg.matrix_rank(de
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TOY_UPDATES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">projector update:
+[[-1.  0.  1.]
+ [ 1.  0. -1.]
+ [ 0.  0.  0.]
+ [ 0.  0.  0.]]
+language update:
+[[-1.  1.  0.  0.]
+ [ 1. -1.  0.  0.]
+ [ 0.  0.  0.  0.]
+ [ 0.  0.  0.  0.]]
+Frobenius norms: 2.0 2.0
+ranks: 1 1</pre>
 
 </details>
 '''
@@ -440,7 +458,9 @@ r'''
 r'''
 ## Decode an answer, and score it with a margin
 
-The question picks a patch by attention. Its query is $q=(1,0)$ for "left" and $(0,1)$ for "right", the left patch has key $(1,0)$, the right patch $(0,1)$, and the two background patches have key $0$. The attention is $\operatorname{softmax}_p(\beta\, q\cdot k_p)$ with $\beta=6$ (`utils.query_attention`), so the asked-about patch gets about 99.3% of the attention and each other patch about 0.2%. That is strong but not hard, so small distractor effects stay visible later.
+The question picks a patch by attention. Its query is $q=(1,0)$ for "left" and $(0,1)$ for "right", the left patch has key $(1,0)$, the right patch $(0,1)$, and the two background patches have key $0$.
+The attention is $\operatorname{softmax}_p(\beta\, q\cdot k_p)$ with $\beta=6$ (`utils.query_attention`), so the asked-about patch gets about 99.3% of the attention and each other patch about 0.2%.
+That is strong but not hard, so small distractor effects stay visible later.
 '''
 
 # ! CELL TYPE: markdown
@@ -499,7 +519,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Accuracy counts exact top-1 matches. The **margin** is the target logit minus the other logit: positive means the right answer is preferred. Margins keep a signed size where accuracy saturates at 0 or 1, which is what lets us measure *how much* of a repair a patch restores. `utils.accuracy` and `utils.answer_margin` are given.
+Accuracy counts exact top-1 matches. The **margin** is the target logit minus the other logit: positive means the right answer is preferred.
+Margins keep a signed size where accuracy saturates at 0 or 1, which is what lets us measure *how much* of a repair a patch restores. `utils.accuracy` and `utils.answer_margin` are given.
 '''
 
 # ! CELL TYPE: code
@@ -527,7 +548,9 @@ print("shifted camera, base / projector adapter / language adapter:", [utils.acc
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TOY_ACC</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">attention for a left question: [0.9926 0.0025 0.0025 0.0025]
+unshifted camera, no adapter:   1.0
+shifted camera, base / projector adapter / language adapter: [0.0, 1.0, 1.0]</pre>
 
 Both repairs fix every shifted-camera answer. That alone says nothing about what else each one changed.
 
@@ -541,7 +564,9 @@ Both repairs fix every shifted-camera answer. That alone says nothing about what
 r'''
 ## The side effect, and where the repair lives
 
-Two checks. First, a **text-only colour-word test**: give the decoder no image (zero visual tokens) and a text state that stands for the word "red" (hidden coordinate 0) or "blue" (coordinate 1). A decoder that understands language answers red for the first and blue for the second. Second, a **patching test**: the base model with the swapped camera gives wrong answers. If we copy *one* token from the projector-repaired model into it, how much of the repaired margin comes back?
+Two checks. First, a **text-only colour-word test**: give the decoder no image (zero visual tokens) and a text state that stands for the word "red" (hidden coordinate 0) or "blue" (coordinate 1).
+A decoder that understands language answers red for the first and blue for the second. Second, a **patching test**: the base model with the swapped camera gives wrong answers.
+If we copy *one* token from the projector-repaired model into it, how much of the repaired margin comes back?
 '''
 
 # ! CELL TYPE: markdown
@@ -616,7 +641,11 @@ asked = question_ids                       # patch 0 is the left object, patch 1
 background_token = np.full(len(labels), 3)
 m_clean = utils.answer_margin(projector_logits, labels)
 m_corrupt = utils.answer_margin(base_logits, labels)
-for name, donor, idx in [("projector adapter, asked-about object token", projector_tokens, asked), ("projector adapter, background token", projector_tokens, background_token), ("language adapter, asked-about object token", base_tokens, asked)]:
+for name, donor, idx in [
+        ("projector adapter, asked-about object token", projector_tokens, asked),
+        ("projector adapter, background token", projector_tokens, background_token),
+        ("language adapter, asked-about object token", base_tokens, asked),
+    ]:
     patched = utils.replace_tokens(base_tokens, donor, idx)
     m_patch = utils.answer_margin(decode_answers(patched, attention, text_states, language, unembed), labels)
     clean_m = m_clean if name.startswith("projector") else utils.answer_margin(language_logits, labels)
@@ -630,11 +659,17 @@ for name, donor, idx in [("projector adapter, asked-about object token", project
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TOY_SIDE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">base              text state 'red' -&gt; red,  'blue' -&gt; blue
+language adapter  text state 'red' -&gt; blue,  'blue' -&gt; red
+projector adapter does not touch the text path: same as base
+projector adapter, asked-about object token    recovery 1.000
+projector adapter, background token            recovery 0.000
+language adapter, asked-about object token     recovery 0.000</pre>
 
 </details>
 
-Both updates have Frobenius norm 2 and rank 1, and both repair every shifted answer, yet only one reaches the text path, because the language matrix is shared by text and by images while the projector only ever sees images. Patching shows the other half: the projector's repair lives in the image tokens (one token carries nearly all of it, and a background token carries none), while the language repair isn't in any image token at all.
+Both updates have Frobenius norm 2 and rank 1, and both repair every shifted answer, yet only one reaches the text path, because the language matrix is shared by text and by images while the projector only ever sees images.
+Patching shows the other half: the projector's repair lives in the image tokens (one token carries nearly all of it, and a background token carries none), while the language repair isn't in any image token at all.
 
 ## Summary of 1️⃣
 
@@ -658,7 +693,8 @@ r'''
 r'''
 ## The model we are going to break
 
-12.3 built this VLM: a frozen SigLIP-base turns a 224×224 image into 196 patch embeddings, a **projector** merges 2×2 blocks of patches and maps them into 49 image tokens in GPT-2's embedding space, and a frozen GPT-2 Small reads `[BOS] [image tokens] [question]` and writes the answer at the last token. We import 12.3's functions (`Projector`, `vlm_answer_logits`, the scene renderer and the question writer) rather than copy them, so there is one definition of the model.
+12.3 built this VLM: a frozen SigLIP-base turns a 224×224 image into 196 patch embeddings, a **projector** merges 2×2 blocks of patches and maps them into 49 image tokens in GPT-2's embedding space, and a frozen GPT-2 Small reads `[BOS] [image tokens] [question]` and writes the answer at the last token.
+We import 12.3's functions (`Projector`, `vlm_answer_logits`, the scene renderer and the question writer) rather than copy them, so there is one definition of the model.
 
 12.3 trained its projector for 600 steps and didn't save it, so we retrain it here. The question is the colour of one named shape ("What colour is the circle?") and the answer is one of six colour words. The best an image-blind guesser can do is 16%: one in six.
 '''
@@ -712,7 +748,8 @@ print("images:", train_images.shape, train_images.dtype, "- channel 0 is red:", 
 r'''
 ## The camera shift
 
-A camera that delivers BGR where RGB is expected is a shift the vision tower never saw. Implement it as a function of the image array. We also want a milder version for the Try it section and the quiz: `mix` blends each pixel with its swapped version, `out = (1 - mix) * image + mix * swapped`, rounded back to `uint8`. `mix=1` is the full swap and `mix=0` leaves the image alone.
+A camera that delivers BGR where RGB is expected is a shift the vision tower never saw. Implement it as a function of the image array. We also want a milder version for the quiz:
+`mix` blends each pixel with its swapped version, `out = (1 - mix) * image + mix * swapped`, rounded back to `uint8`. `mix=1` is the full swap and `mix=0` leaves the image alone.
 '''
 
 # ! CELL TYPE: markdown
@@ -768,7 +805,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Now run SigLIP once on all four image sets (unshifted and shifted, train and held-out) and keep the patch embeddings on the GPU in fp16, 4,000 × 196 × 768 values is about 1.2 GB per set. The vision tower is frozen, so these are all it will ever produce for these images. We also write the question sets: one colour question for every object in every scene (about 8,000 training questions and 2,000 held-out), tokenised once.
+Now run SigLIP once on all four image sets (unshifted and shifted, train and held-out) and keep the patch embeddings on the GPU in fp16, 4,000 × 196 × 768 values is about 1.2 GB per set.
+The vision tower is frozen, so these are all it will ever produce for these images. We also write the question sets: one colour question for every object in every scene (about 8,000 training questions and 2,000 held-out), tokenised once.
 '''
 
 # ! CELL TYPE: code
@@ -810,7 +848,9 @@ print(f"features {tuple(train_feats.shape)} x 4 sets in {time.time() - start:.0f
 r'''
 ## Train the projector
 
-12.3's `vlm_answer_logits` is the forward pass: project the patch embeddings, build `[BOS, image tokens, question]`, run GPT-2 and read the logits at the last question token. We wrap it in two helpers: a forced-choice accuracy over the six colour words, and a **margin** per question, the correct colour's logit minus the best other colour's, which we'll need in Part 4. Then we train the projector with a loop that keeps everything on the GPU: batches are sampled with `t.randint`, the loss is accumulated in a GPU tensor, and nothing is copied to the host until the end.
+12.3's `vlm_answer_logits` is the forward pass: project the patch embeddings, build `[BOS, image tokens, question]`, run GPT-2 and read the logits at the last question token.
+We wrap it in two helpers: a forced-choice accuracy over the six colour words, and a **margin** per question, the correct colour's logit minus the best other colour's, which we'll need in Part 4.
+Then we train the projector with a loop that keeps everything on the GPU: batches are sampled with `t.randint`, the loss is accumulated in a GPU tensor, and nothing is copied to the host until the end.
 '''
 
 # ! CELL TYPE: code
@@ -903,20 +943,30 @@ display(confusion.reindex(index=COLOURS, columns=COLOURS, fill_value=0))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART2_OUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">unshifted camera: 100.0%   shifted camera: 33.1%   image-blind chance: 16.7%
+model says (shifted)  red  green  blue  yellow  purple  orange
+true colour                                                   
+red                     0      0   372       0       0       0
+green                   0    346     0       0       0       0
+blue                  274      0     0       0       0     112
+yellow                  0      0   340       0       0       0
+purple                  0      0     0       0     355       0
+orange                  0      0   319       0       0       0</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Each row is a true colour and each column is what the model says on the swapped camera. Red scenes are all called blue (372 of 372), and blue scenes are called red (274) or orange (112).
+Green and purple don't move, because swapping red and blue leaves a green pixel and a red-plus-blue pixel as they were.
+Yellow and orange scenes become cyan-like and light-blue images, which the model has only ever seen named blue, so it says blue for all of them (340 and 319).
 
 </details>
 
 ## Summary of 2️⃣
 
-- The trained Mini VLM answers colour questions TBD right on held-out scenes with the original camera, against 16.7% for guessing.
-- A red/blue channel swap takes it to TBD without touching a weight. Red and blue are exchanged, as the rewiring predicts, and the other colours are partly scrambled because swapping channels changes yellow, purple and orange into colours the model never saw named.
+- The trained Mini VLM answers colour questions 100.0% right on held-out scenes with the original camera, against 16.7% for guessing.
+- A red/blue channel swap takes it to 33.1% without touching a weight. Red and blue are exchanged, as the rewiring predicts, and the other colours are partly scrambled because swapping channels changes yellow, purple and orange into colours the model never saw named.
 - That is the damage a repair has to undo. Next we repair it twice.
 '''
 
@@ -935,7 +985,8 @@ r'''
 r'''
 ## Where an adapter can go
 
-A LoRA adapter replaces a frozen linear layer $W$ by $W + \frac{\alpha}{r} B A$, with `B` starting at zero so that the adapted model begins as an exact copy of the base model ([15.1] builds this, with the same convention). The only choice is *which* layer. In a VLM there are two natural homes for an adapter that should fix what the image looks like:
+A LoRA adapter replaces a frozen linear layer $W$ by $W + \frac{\alpha}{r} B A$, with `B` starting at zero so that the adapted model begins as an exact copy of the base model ([15.1] builds this, with the same convention). The only choice is *which* layer.
+In a VLM there are two natural homes for an adapter that should fix what the image looks like:
 
 - **The projector**, an MLP of two linear layers that reads SigLIP's patch embeddings (3,072 numbers per merged block of four patches). Only image tokens ever pass through it. We give each of its two linear layers a rank-1 adapter.
 - **GPT-2's attention**, layers 0 to 5, on the fused query, key and value projection (`c_attn` in Hugging Face's GPT-2). Every token passes through it, image tokens and text alike.
@@ -998,7 +1049,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Freeze every parameter of the `projector` and replace each of its two linear layers, `projector.mlp[0]` and `projector.mlp[2]`, by a `LoRALinear` of rank `r`. Return the projector. Afterwards the only parameters that require gradients must be the adapter's `lora_A` and `lora_B`, and the projector must compute exactly what it computed before.
+Freeze every parameter of the `projector` and replace each of its two linear layers, `projector.mlp[0]` and `projector.mlp[2]`, by a `LoRALinear` of rank `r`. Return the projector.
+Afterwards the only parameters that require gradients must be the adapter's `lora_A` and `lora_B`, and the projector must compute exactly what it computed before.
 '''
 
 # ! CELL TYPE: code
@@ -1048,7 +1100,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Freeze every parameter of the language model, then create one `AttnLoRA(model.blocks[layer].attn, r, alpha)` for each layer in `layers`. Keep them reachable from the model (`model.lora = nn.ModuleList(...)`) so that they appear in `model.parameters()`, and return that list. Afterwards only the adapters' parameters may require gradients, and with `B = 0` the language model's logits must be unchanged.
+Freeze every parameter of the language model, then create one `AttnLoRA(model.blocks[layer].attn, r, alpha)` for each layer in `layers`.
+Keep them reachable from the model (`model.lora = nn.ModuleList(...)`) so that they appear in `model.parameters()`, and return that list.
+Afterwards only the adapters' parameters may require gradients, and with `B = 0` the language model's logits must be unchanged.
 '''
 
 # ! CELL TYPE: code
@@ -1088,7 +1142,8 @@ Freeze first with `model.requires_grad_(False)`. Then every adapter's `lora_A` a
 # ! TAGS: []
 
 r'''
-We build two repaired models, each from a fresh copy: a projector adapter on a copy of the trained projector (GPT-2 untouched), and a language adapter on a copy of GPT-2 (projector untouched). The count of trainable parameters is small in both cases. Check the no-op property too: before any training, each repaired model must score exactly what the base model scores.
+We build two repaired models, each from a fresh copy: a projector adapter on a copy of the trained projector (GPT-2 untouched), and a language adapter on a copy of GPT-2 (projector untouched). The count of trainable parameters is small in both cases.
+Check the no-op property too: before any training, each repaired model must score exactly what the base model scores.
 '''
 
 # ! CELL TYPE: code
@@ -1130,7 +1185,9 @@ print("shifted accuracy before training: base", f"{acc_shifted:.3f}",
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART3_NOOP</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">projector adapter: 5,376 trainable parameters (of 2,950,656 in the projector)
+language adapter:  18,432 trainable parameters (of 163,049,041 in GPT-2)
+shifted accuracy before training: base 0.331 | projector adapter 0.331 | language adapter 0.331</pre>
 
 </details>
 
@@ -1157,7 +1214,9 @@ print(f"language adapter:  {time.time() - start:.0f}s, final loss {lang_losses[-
 # ! TAGS: []
 
 r'''
-Now the measurements. Shifted and unshifted accuracy come from 12.3's forward pass. For the language cost we need a number that doesn't involve an image or a question at all: the average negative log-likelihood (NLL) per token that GPT-2 gives to held-out English sentences (`utils.HELD_OUT_TEXT`, 32 plain sentences, cut to the same length), with just a BOS token in front. A model whose language is intact gives the same NLL as the base model.
+Now the measurements. Shifted and unshifted accuracy come from 12.3's forward pass.
+For the language cost we need a number that doesn't involve an image or a question at all: the average negative log-likelihood (NLL) per token that GPT-2 gives to held-out English sentences (`utils.HELD_OUT_TEXT`, 32 plain sentences, cut to the same length), with just a BOS token in front.
+A model whose language is intact gives the same NLL as the base model.
 '''
 
 # ! CELL TYPE: markdown
@@ -1241,13 +1300,21 @@ display(pd.DataFrame(rows).set_index("name").round(3))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART3_TABLE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">32 sentences x 19 tokens (BOS included)
+GPT-2 base: 3.770 nats per token on held-out text
+                   shifted acc  unshifted acc  text NLL change
+name                                                          
+base (no adapter)        0.331          1.000             0.00
+projector LoRA           0.978          0.517             0.00
+language LoRA            0.924          0.500             0.55</pre>
 
 </details>
 
 ## The control: random adapters of the same norm
 
-A repair is only a repair if a random adapter of the same size doesn't do it. For each trained adapter we compute the Frobenius norm of its update $\frac{\alpha}{r}BA$, then build a fresh adapter in the same place whose factors are random and whose update has exactly that norm. If the random ones also change accuracy or text loss, the size of the update is doing the work and not its direction.
+A repair is only a repair if a random adapter of the same size doesn't do it.
+For each trained adapter we compute the Frobenius norm of its update $\frac{\alpha}{r}BA$, then build a fresh adapter in the same place whose factors are random and whose update has exactly that norm.
+If the random ones also change accuracy or text loss, the size of the update is doing the work and not its direction.
 '''
 
 # ! CELL TYPE: code
@@ -1303,19 +1370,31 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART3_RANDOM</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">update norms (trained / random): [(9.947, 9.947), (9.573, 9.573)]
+                       shifted acc  unshifted acc  text NLL change
+name                                                              
+base (no adapter)            0.331          1.000            0.000
+projector LoRA               0.978          0.517            0.000
+language LoRA                0.924          0.500            0.550
+random projector LoRA        0.331          1.000            0.000
+random language LoRA         0.300          0.633            0.333</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+Both trained repairs bring shifted accuracy back (0.978 and 0.924) and both give up the original camera (unshifted accuracy falls from 1.000 to about 0.5): they learned "read this camera", not "read both".
+The random adapters with exactly the same update norm do nothing for accuracy (0.331 and 0.300), so it's the direction that repairs, not the size.
+The text column is where the two sites differ: the projector isn't on the text path, so its cost is exactly 0.000, while the language adapter costs +0.550 nats per token.
+A random language adapter of the same norm also costs +0.333, so some of that cost is just disturbing GPT-2's attention, and the repair direction adds the rest.
 
 </details>
 
 ## Summary of 3️⃣
 
-TBD
+- Two rank-1 adapters with the same 300 steps repair the swapped camera: 97.8% shifted accuracy from 5,376 projector parameters and 92.4% from 18,432 language parameters, against 33.1% for the base model.
+- Same-norm random adapters don't repair (33.1% and 30.0%), so the repair is in the direction.
+- Both repairs give up the original camera (about 50% unshifted). They differ on text: the projector adapter costs 0.00 nats per token and the language adapter +0.55.
 '''
 
 # ! CELL TYPE: markdown
@@ -1333,7 +1412,8 @@ r'''
 r'''
 ## The residual stream, layer by layer
 
-Both repairs fix the answer, so the interesting question is *where* in the model each one acts. Every token has a residual stream, a 768-dimensional vector that each of GPT-2's 12 blocks adds to. Our sequence is `[BOS] [49 image tokens] [question tokens]`, so there are three kinds of position: one BOS, the **image positions** (1 to 49) and the **question positions** after them, where the answer is read at the last one.
+Both repairs fix the answer, so the interesting question is *where* in the model each one acts. Every token has a residual stream, a 768-dimensional vector that each of GPT-2's 12 blocks adds to.
+Our sequence is `[BOS] [49 image tokens] [question tokens]`, so there are three kinds of position: one BOS, the **image positions** (1 to 49) and the **question positions** after them, where the answer is read at the last one.
 
 We run the base model and a repaired model on the *same shifted images* and subtract their residual streams. `layer_residuals` returns the stream before block 0 (index 0, the embeddings plus positions) and after each block (indices 1 to 12), for 400 held-out questions.
 '''
@@ -1388,7 +1468,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-`resid_a` and `resid_b` have shape `(layer, batch, seq, d_model)`. For the positions in `positions` (a `slice`), return one number per layer: the mean over the batch and those positions of $\|a - b\| / \|b\|$, the size of the change relative to the size of the stream it changes. Dividing by $\|b\|$ keeps layers with large residual norms from dominating a plot.
+`resid_a` and `resid_b` have shape `(layer, batch, seq, d_model)`.
+For the positions in `positions` (a `slice`), return one number per layer: the mean over the batch and those positions of $\|a - b\| / \|b\|$, the size of the change relative to the size of the stream it changes.
+Dividing by $\|b\|$ keeps layers with large residual norms from dominating a plot.
 '''
 
 # ! CELL TYPE: code
@@ -1422,7 +1504,8 @@ r'''
 
 </details>
 
-**Make a prediction first:** at which depth does each repair first change the residual stream, and does it change the image positions or the question positions more? Think about what each adapter touches: one is applied to the image tokens before block 0, the other inside the attention of blocks 0 to 5.
+**Make a prediction first:** at which depth does each repair first change the residual stream, and does it change the image positions or the question positions more?
+Think about what each adapter touches: one is applied to the image tokens before block 0, the other inside the attention of blocks 0 to 5.
 '''
 
 # ! CELL TYPE: code
@@ -1445,13 +1528,34 @@ display(table.iloc[[0, 1, 2, 4, 6, 8, 10, 12]].round(3))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART4_SHIFT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                projector LoRA image  projector LoRA question  \
+residual index                                                  
+0                              0.363                    0.000   
+1                              0.414                    0.181   
+2                              0.413                    0.205   
+4                              0.412                    0.254   
+6                              0.431                    0.349   
+8                              0.451                    0.447   
+10                             0.484                    0.575   
+12                             0.542                    0.692   
+
+                language LoRA image  language LoRA question  
+residual index                                               
+0                             0.000                   0.000  
+1                             0.069                   0.359  
+2                             0.112                   0.493  
+4                             0.133                   0.643  
+6                             0.323                   1.113  
+8                             0.337                   0.954  
+10                            0.348                   0.855  
+12                            0.381                   0.874  </pre>
 
 </details>
 
 ## Remove each adapter's direction
 
-A rank-1 adapter reads one direction of its input: the row of `lora_A`. To test whether that direction matters we **remove it**, project it out of the layer's input, $x \mapsto x - (x\cdot\hat d)\hat d$, and see what happens to the repaired model's accuracy. Removing a direction hurts any model that uses it, adapter or not, so there are two controls: the same direction removed from the *base* model (which has no adapter), and a **random** direction removed from the repaired model.
+A rank-1 adapter reads one direction of its input: the row of `lora_A`. To test whether that direction matters we **remove it**, project it out of the layer's input, $x \mapsto x - (x\cdot\hat d)\hat d$, and see what happens to the repaired model's accuracy.
+Removing a direction hurts any model that uses it, adapter or not, so there are two controls: the same direction removed from the *base* model (which has no adapter), and a **random** direction removed from the repaired model.
 '''
 
 # ! CELL TYPE: markdown
@@ -1575,13 +1679,28 @@ display(pd.DataFrame(ablation_rows).set_index("repair").round(3))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART4_ABLATE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                repaired model  own direction removed  \
+repair                                                  
+projector LoRA           0.978                  0.495   
+language LoRA            0.924                  0.331   
+
+                random direction removed (mean of 5)  \
+repair                                                 
+projector LoRA                                 0.976   
+language LoRA                                  0.819   
+
+                same direction removed from base  
+repair                                            
+projector LoRA                             0.331  
+language LoRA                              0.331  </pre>
 
 </details>
 
 ## Patch image tokens between runs
 
-Ablation asks whether a direction is needed. Patching asks where the repair lives. We take the repaired model on shifted images, and at depth $\ell$ we overwrite the residual stream of the **image positions** with the base model's residual stream on the same shifted images, then read the answer. If the repair lives in the image tokens, the overwrite undoes it; if the repair lives somewhere else, the repaired model survives.
+Ablation asks whether a direction is needed. Patching asks where the repair lives.
+We take the repaired model on shifted images, and at depth $\ell$ we overwrite the residual stream of the **image positions** with the base model's residual stream on the same shifted images, then read the answer.
+If the repair lives in the image tokens, the overwrite undoes it; if the repair lives somewhere else, the repaired model survives.
 '''
 
 # ! CELL TYPE: markdown
@@ -1632,7 +1751,9 @@ Clone the receiver first, then assign the donor's slice into the clone.
 
 </details>
 
-We report the **recovery** $R = \frac{m_{patch} - m_{corrupt}}{m_{clean} - m_{corrupt}}$ from Part 1, using the colour margins: `clean` is the repaired model's margin, `corrupt` the base model's margin on the same shifted images, and `patch` the repaired model's margin after the overwrite. So $R=1$ means the repair survives and $R=0$ means the overwrite erased it. Three conditions, on the same axes:
+We report the **recovery** $R = \frac{m_{patch} - m_{corrupt}}{m_{clean} - m_{corrupt}}$ from Part 1, using the colour margins:
+`clean` is the repaired model's margin, `corrupt` the base model's margin on the same shifted images, and `patch` the repaired model's margin after the overwrite. So $R=1$ means the repair survives and $R=0$ means the overwrite erased it.
+Three conditions, on the same axes:
 
 - **image positions from the base run**: the test;
 - **image positions from a blank image**: a control that should erase more than the base run does, since a blank image has no information at all;
@@ -1672,13 +1793,31 @@ display(pd.DataFrame(recovery, index=[f"layer {l}" for l in LAYERS]).T.round(2))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PART4_PATCH</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                                 layer 0  layer 1  layer 2  layer 3  layer 4  \
+projector LoRA image &lt;- base        0.00    -0.02     0.19    -0.03    -0.20   
+               image &lt;- blank      -5.74    -6.01    -5.71    -5.66    -5.66   
+               question &lt;- base     1.00     1.18     0.78     1.01     1.37   
+language LoRA  image &lt;- base        1.00     0.88     0.80     0.80     0.78   
+               image &lt;- blank       1.49     1.18     1.37     1.40     1.54   
+               question &lt;- base     1.00     0.88     0.77     0.54     0.56   
+
+                                 layer 6  layer 8  layer 10  layer 11  
+projector LoRA image &lt;- base        0.56     0.12     -0.39      1.04  
+               image &lt;- blank      -5.50    -6.59     -4.42     -2.97  
+               question &lt;- base    -1.96     0.14     -1.58     -0.12  
+language LoRA  image &lt;- base        0.98     1.00      1.00      0.97  
+               image &lt;- blank       1.63     1.67      1.90      1.67  
+               question &lt;- base     0.33     0.24      0.13      0.01  </pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-TBD
+The number is the margin recovery: 1 means the patched run is as good as the repaired model, 0 means it is as bad as the base model.
+Overwriting the repaired model's image positions with the base model's removes the projector repair (values near 0 at most depths, with some noise at layers 6, 8 and 10 and a return to 1.04 at layer 11, where there's little left to do) but leaves the language repair alone (0.78 to 1.00 at every depth).
+Overwriting the question positions does the opposite: at layer 0 nothing has changed yet (1.00), and by layer 11 the language repair is gone (0.01).
+The language adapter wrote its repair into the question tokens, the projector adapter wrote it into the image tokens.
+The blank-image rows are not on that scale, they use a donor that carries no image at all, so a large magnitude only says that removing the image hurts far more than un-repairing it.
 
 </details>
 '''
@@ -1693,6 +1832,9 @@ r'''
 Left: shifted-image accuracy against the cost to language, on the same axes for the base model, both repairs and both random adapters. Right: the relative residual change of each repair at image and question positions, layer by layer.
 
 **Make a prediction first:** where will the two trained repairs sit on the left panel, and where will the two random adapters sit?
+
+What you should see: two repairs that are equally good on the shifted camera but one a long way to the right (costing language), and random adapters of the same norm that stay near the base model's accuracy.
+In the heatmaps, the repair that costs language changes the question positions, not the image positions.
 '''
 
 # ! CELL TYPE: code
@@ -1724,29 +1866,28 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-TBD
+On the left, both repairs sit high (0.98 and 0.92) but at different text costs: the projector adapter is on the vertical line at zero, the language adapter is far to the right at +0.55 nats.
+The random adapters are the controls: the random projector sits exactly on the base model, and the random language adapter is also costly (+0.33) but sits at the base accuracy of about 0.3.
+On the right, the two repairs change the residual stream in different places: the projector adapter changes the image positions at every depth, the language adapter leaves them alone at first and changes the question positions most (about as large as the residual itself around layer 6).
 
 </details>
 
 ## Try it yourself
 
-1. **A partial camera shift.** Change `MIX` below from 1.0 (a full swap) to 0.5, which turns every pixel into the average of its red and blue values. Red and blue now look identical to the camera. Does the repair you trained on the full swap still work on it?
-2. **A different rank.** Set `RANK` to 4 and re-train the projector adapter. Does the extra capacity change shifted accuracy?
+1. **A different learning rate.** Change `LR_SCALE` below and re-train the projector adapter. How small can the learning rate get before 300 steps stops being enough, and does a larger one break the repair or only speed it up?
+2. **A different seed.** Change `SEED` and re-train. How much do the shifted accuracy and the text cost move from one initialisation to the next?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-MIX = 0.5  # editable: 1.0 is the full swap
-RANK = 1   # editable
-mixed_feats = featurise(shift_camera(test_images, mix=MIX))
-print(f"base model, camera mix {MIX}:                 {colour_accuracy(gpt2, projector, mixed_feats, Q_test):.3f}")
-print(f"projector LoRA trained on the swap, mix {MIX}:  {colour_accuracy(proj_lm, proj_adapted, mixed_feats, Q_test):.3f}")
-print(f"language LoRA trained on the swap, mix {MIX}:   {colour_accuracy(lang_lm, lang_proj, mixed_feats, Q_test):.3f}")
-try_lm, try_proj = make_projector_repair(r=RANK, seed=3)
-train_loop(try_lm, try_proj, [p for p in try_proj.parameters() if p.requires_grad], train_feats_shifted, Q_train, ADAPTER_STEPS, LR)
-print(f"projector LoRA, rank {RANK}, trained on the swap: shifted accuracy {colour_accuracy(try_lm, try_proj, test_feats_shifted, Q_test):.3f}")
+LR_SCALE = 1.0  # editable: multiplies the learning rate of 3e-3
+SEED = 3        # editable
+try_lm, try_proj = make_projector_repair(r=1, seed=SEED)
+train_loop(try_lm, try_proj, [p for p in try_proj.parameters() if p.requires_grad], train_feats_shifted, Q_train, ADAPTER_STEPS, LR * LR_SCALE, seed=SEED)
+print(f"projector LoRA, learning rate x{LR_SCALE}, seed {SEED}: shifted accuracy {colour_accuracy(try_lm, try_proj, test_feats_shifted, Q_test):.3f}")
+print(f"unshifted accuracy {colour_accuracy(try_lm, try_proj, test_feats, Q_test):.3f}, text-only NLL change {text_only_nll(try_lm, TEXT) - BASE_NLL:+.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1755,13 +1896,17 @@ print(f"projector LoRA, rank {RANK}, trained on the swap: shifted accuracy {colo
 r'''
 <details><summary>Expected output and interpretation</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY_OUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">projector LoRA, learning rate x1.0, seed 3: shifted accuracy 0.987
+unshifted accuracy 0.506, text-only NLL change +0.00</pre>
 
 </details>
 
 ## Summary of 4️⃣
 
-TBD
+- The projector repair changes the image tokens from the first residual onward (relative change about 0.36 at layer 0, 0.54 at layer 12) and never touches the question tokens until the image information reaches them.
+  The language repair leaves the image tokens alone at first and changes the question tokens most (up to 1.11 at layer 6).
+- Removing each adapter's own direction undoes the repair (0.978 to 0.495 for the projector, 0.924 to 0.331 for the language adapter); a random direction barely does (0.976 and 0.819).
+- Patching the base model's image tokens in removes the projector repair and not the language one; patching its question tokens in at depth removes the language repair. The same accuracy comes from two different mechanisms.
 '''
 
 # ! CELL TYPE: markdown
@@ -1779,7 +1924,8 @@ r'''
 r'''
 You've broken a VLM with a camera shift, repaired it twice, and traced where each repair acts. We ran five more experiments on the same model, each changing one thing, and haven't shown you any of them. Before you see them, predict them.
 
-This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most useful thing that can happen in this lesson, because it marks where your picture of the model is too narrow.
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it marks where your picture of the model is too narrow.
 
 **How it works.**
 
@@ -1803,7 +1949,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 ## Q1. Rank 4 &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** A rank-1 adapter on the projector's first layer, trained for 300 steps on shifted images, brings shifted accuracy to TBD.
+**From the lesson.** A rank-1 adapter on the projector's first layer, trained for 300 steps on shifted images, brings shifted accuracy to 0.978.
 
 **This question changes.** The rank. The adapter has four directions instead of one (`alpha` stays 8).
 
@@ -1816,11 +1962,11 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-TBD
+| below 0.50 | 0.50 to 0.80 | 0.80 to 0.90 | 0.90 to 0.97 | 0.97 or above |
 
 ## Q2. Other layers &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The language adapter sits on GPT-2's layers 0 to 5 and changes the loss on held-out text, with no image, by TBD nats per token.
+**From the lesson.** The language adapter sits on GPT-2's layers 0 to 5 and changes the loss on held-out text, with no image, by +0.55 nats per token.
 
 **This question changes.** The layers: 6 to 11, the second half of GPT-2, instead of 0 to 5. Same rank, same steps.
 
@@ -1833,7 +1979,7 @@ TBD
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-TBD
+| below 0.10 | 0.10 to 0.25 | 0.25 to 0.45 | 0.45 to 0.70 | 0.70 or above |
 
 ## Q3. A repair that has to serve both cameras &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
@@ -1850,7 +1996,7 @@ TBD
 
 ## Q4. Half a swap &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** A full red/blue swap takes the base model from TBD to TBD.
+**From the lesson.** A full red/blue swap takes the base model from 100.0% to 33.1% accuracy.
 
 **This question changes.** The camera is only half-way swapped: every pixel becomes the average of its red and blue values (`mix=0.5`). Red and blue look identical to the model, and nothing else changes colour except through the red-blue average.
 
@@ -1863,11 +2009,11 @@ TBD
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-TBD
+| below 0.20 | 0.20 to 0.45 | 0.45 to 0.70 | 0.70 to 0.90 | 0.90 or above |
 
 ## Q5. Fifty steps &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The projector adapter trained for 300 steps reaches TBD.
+**From the lesson.** The projector adapter trained for 300 steps reaches 0.978.
 
 **This question changes.** The budget: 50 steps instead of 300. The one-cycle schedule shrinks to fit (a warm-up of 5 steps, then a decay).
 
@@ -1880,11 +2026,13 @@ TBD
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-TBD
+| below 0.20 | 0.20 to 0.28 | 0.28 to 0.60 | 0.60 to 0.85 | 0.85 or above |
 
 ## Your answers
 
-Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and the cell after it gives the key and your score.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -1906,6 +2054,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q5": "",
 }
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking, Word
 
@@ -1914,7 +2074,7 @@ quiz = Quiz(
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("A < C < B"),
-        "Q4": Interval("c", points=3),
+        "Q4": Interval("b", points=3),
         "Q5": Interval("c", points=3),
     }
 )
@@ -1929,48 +2089,57 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. Rank 4 (answer: e, TBD)</summary>
+<summary>Q1. Rank 4 (answer: e, 0.97 or above)</summary>
 
-TBD
+The shifted accuracy is 1.000, 1.000 and 1.000 on seeds 1, 2 and 3, against 0.978 for the lesson's rank-1 adapter. The repair is a fixed relabelling that rank 1 already expresses, as the toy in Part 1 showed.
+A good mental model says that extra rank has nothing left to buy here, so the answer is at least as good as rank 1 and close to the ceiling, not a large gain.
 
 </details>
 
 <details>
-<summary>Q2. Other layers (answer: c, TBD)</summary>
+<summary>Q2. Other layers (answer: c, 0.25 to 0.45)</summary>
 
-TBD
+The text-only change is +0.412, +0.325 and +0.269 nats per token on seeds 1, 2 and 3 (mean +0.336), against +0.550 for layers 0 to 5. The same-size adapter in the second half costs about a third less.
+A good model expects a cost that is smaller but not zero: a language adapter changes GPT-2's attention wherever it sits, and the random adapter in Part 3 already cost +0.333 in the first half.
 
 </details>
 
 <details>
 <summary>Q3. A repair that has to serve both cameras (answer: A < C < B)</summary>
 
-TBD
+Shifted accuracy is 0.331 for the base model, 0.791 for the language adapter (0.785, 0.783 and 0.805 on seeds 1 to 3) and 0.963 for the projector adapter (0.985, 0.971 and 0.931).
+Training on both cameras costs the projector adapter 0.015 of shifted accuracy and the language adapter 0.133.
+A good model says the projector update acts on image features and can treat the two cameras differently, while the language adapter acts after the image has been read and has to fix the answer from one shared update.
 
 </details>
 
 <details>
-<summary>Q4. Half a swap (answer: c, TBD)</summary>
+<summary>Q4. Half a swap (answer: b, 0.20 to 0.45)</summary>
 
-TBD
+The base model's accuracy on the half-swapped camera is 0.336, against 0.331 for the full swap. Half a shift is not half the damage.
+Red and blue now map to the same colour, which the model has never seen, so the model can't recover red and blue, and the other colours drift as well.
+A good model doesn't scale the damage with the size of the shift: it asks what the vision tower does with an input it has never seen.
 
 </details>
 
 <details>
-<summary>Q5. Fifty steps (answer: c, TBD)</summary>
+<summary>Q5. Fifty steps (answer: c, 0.28 to 0.60)</summary>
 
-TBD
+The shifted accuracy is 0.333, 0.481 and 0.475 on seeds 1, 2 and 3 (mean 0.430), against 0.978 after 300 steps. The training curve in Part 3 shows the loss still above 1 at step 50, so most of the repair is learned late.
+A good model expects a partial repair at one sixth of the budget, with seeds that differ: on seed 1 the repair hasn't started and the accuracy is that of the base model.
 
 </details>
 
 ## The key runs
 
-The cell below reruns every quiz experiment (three seeds each for the trained ones), checks the numbers against the key above, and draws them. It trains about TBD small adapters and takes about TBD minutes on a GPU.
+The cell below reruns every quiz experiment (three seeds each for the trained ones), checks the numbers against the key above, and draws them. It trains 15 small adapters and takes about 11 minutes on a GPU.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the mean over the seeds, small faded red dots are the individual seeds, and grey diamonds are the lesson's own reference runs. The ranking panel shows the three accuracies, with the two repairs' seeds as faded dots.
+Each panel is one question.
+For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the mean over the seeds, small faded red dots are the individual seeds, and grey diamonds are the lesson's own reference runs.
+The ranking panel shows the three accuracies, with the two repairs' seeds as faded dots.
 
 </details>
 
@@ -1991,7 +2160,7 @@ def letter(value: float, edges: list[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.5, 0.8, 0.9, 0.97], "Q2": [0.1, 0.25, 0.45, 0.7], "Q4": [0.15, 0.25, 0.4, 0.6], "Q5": [0.2, 0.35, 0.6, 0.85]}
+EDGES = {"Q1": [0.5, 0.8, 0.9, 0.97], "Q2": [0.1, 0.25, 0.45, 0.7], "Q4": [0.2, 0.45, 0.7, 0.9], "Q5": [0.2, 0.28, 0.6, 0.85]}
 SEEDS = (1, 2, 3)
 key_start = time.time()
 
@@ -2090,12 +2259,15 @@ r'''
 r'''
 ## A LoRA on a real VLM
 
-Qwen3-VL-2B-Instruct is the real VLM of 12.3's Part 5. As an open exercise, repeat the experiment on it: rewire the camera the same way, measure the drop in a forced choice between colour words, and add a rank-1 LoRA either to its multimodal projector (the "merger") or to the attention of its first few language-model layers. The same questions apply: does the repair work, what does it cost on text, and where does it act? Real VLMs add complications (several vision-token injection points in Qwen3-VL's DeepStack, instruction tuning, a different tokeniser), so compare your numbers to this lesson's, don't expect them to match.
+Qwen3-VL-2B-Instruct is the real VLM of 12.3's Part 5.
+As an open exercise, repeat the experiment on it: rewire the camera the same way, measure the drop in a forced choice between colour words, and add a rank-1 LoRA either to its multimodal projector (the "merger") or to the attention of its first few language-model layers.
+The same questions apply: does the repair work, what does it cost on text, and where does it act?
+Real VLMs add complications (several vision-token injection points in Qwen3-VL's DeepStack, instruction tuning, a different tokeniser), so compare your numbers to this lesson's, don't expect them to match.
 
 ## What this lesson doesn't show
 
 - **Synthetic scenes.** Every image is a few flat-coloured shapes on grey. A real photograph carries texture and context that a rank-1 projector update might or might not repair.
-- **One shift.** A red/blue swap is a very clean, exactly linear change in pixel space; many real shifts (lighting, compression, a new sensor) aren't. The partial mix in Try it already breaks the repair.
+- **One shift.** A red/blue swap is a very clean, exactly linear change in pixel space; many real shifts (lighting, compression, a new sensor) aren't. We never test a partial mix of the two cameras, except in the quiz.
 - **GPT-2 isn't instruction-tuned.** The language side here only reads a six-way forced choice. A chat model's language could be hurt, or protected, in ways this lesson can't see.
 - **A forced choice, not free text.** We never let the model write an answer. A repair could change what the model says when it isn't choosing among six words.
 - **A text check on 32 sentences.** The text-only NLL change is a coarse measure of "language is intact"; it doesn't test knowledge, reasoning or style.
@@ -2106,7 +2278,7 @@ Qwen3-VL-2B-Instruct is the real VLM of 12.3's Part 5. As an open exercise, repe
 1. **Both at once.** Put one rank-1 adapter in each place and train them together. Do they share the repair, or does one take it all?
 2. **Layer range.** The quiz asks about layers 6 to 11. Sweep every window of six layers and plot shifted accuracy and text cost against the window start.
 3. **Merge the language adapter.** Merge it into GPT-2's weights as in 15.1. Does the text cost change, and is the merged model still a repair?
-4. **Where does it stop working?** Train the projector adapter on a mix of 0.5 and test on 1.0, and the other way round.
+4. **Where does it stop working?** Train the projector adapter on a camera mix of 0.5 and test it on 1.0, and the other way round.
 
 ### Further reading
 

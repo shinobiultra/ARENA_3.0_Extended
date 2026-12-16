@@ -55,7 +55,7 @@ def show_scenes(images, queries, answers):
     fig, axes = plt.subplots(1, 4, figsize=(10, 3), constrained_layout=True)
     for ax, i in zip(axes, [0, 2, 4, 6]):
         ax.imshow(images[i], interpolation="nearest")
-        ax.set(title=f"What colour is the {'left' if queries[i] == 0 else 'right'} object?\nTarget: {answers[i]}", xlabel="image column", ylabel="image row")
+        ax.set(title=f"Asked: {'left' if queries[i] == 0 else 'right'} object\nTarget: {answers[i]}", xlabel="image column", ylabel="image row")
     return fig
 
 

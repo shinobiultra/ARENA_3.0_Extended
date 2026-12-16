@@ -161,7 +161,11 @@ if MAIN:
     background_token = np.full(len(labels), 3)
     m_clean = utils.answer_margin(projector_logits, labels)
     m_corrupt = utils.answer_margin(base_logits, labels)
-    for name, donor, idx in [("projector adapter, asked-about object token", projector_tokens, asked), ("projector adapter, background token", projector_tokens, background_token), ("language adapter, asked-about object token", base_tokens, asked)]:
+    for name, donor, idx in [
+            ("projector adapter, asked-about object token", projector_tokens, asked),
+            ("projector adapter, background token", projector_tokens, background_token),
+            ("language adapter, asked-about object token", base_tokens, asked),
+        ]:
         patched = utils.replace_tokens(base_tokens, donor, idx)
         m_patch = utils.answer_margin(decode_answers(patched, attention, text_states, language, unembed), labels)
         clean_m = m_clean if name.startswith("projector") else utils.answer_margin(language_logits, labels)
@@ -666,15 +670,12 @@ if MAIN:
 # %%
 
 if MAIN:
-    MIX = 0.5  # editable: 1.0 is the full swap
-    RANK = 1   # editable
-    mixed_feats = featurise(shift_camera(test_images, mix=MIX))
-    print(f"base model, camera mix {MIX}:                 {colour_accuracy(gpt2, projector, mixed_feats, Q_test):.3f}")
-    print(f"projector LoRA trained on the swap, mix {MIX}:  {colour_accuracy(proj_lm, proj_adapted, mixed_feats, Q_test):.3f}")
-    print(f"language LoRA trained on the swap, mix {MIX}:   {colour_accuracy(lang_lm, lang_proj, mixed_feats, Q_test):.3f}")
-    try_lm, try_proj = make_projector_repair(r=RANK, seed=3)
-    train_loop(try_lm, try_proj, [p for p in try_proj.parameters() if p.requires_grad], train_feats_shifted, Q_train, ADAPTER_STEPS, LR)
-    print(f"projector LoRA, rank {RANK}, trained on the swap: shifted accuracy {colour_accuracy(try_lm, try_proj, test_feats_shifted, Q_test):.3f}")
+    LR_SCALE = 1.0  # editable: multiplies the learning rate of 3e-3
+    SEED = 3        # editable
+    try_lm, try_proj = make_projector_repair(r=1, seed=SEED)
+    train_loop(try_lm, try_proj, [p for p in try_proj.parameters() if p.requires_grad], train_feats_shifted, Q_train, ADAPTER_STEPS, LR * LR_SCALE, seed=SEED)
+    print(f"projector LoRA, learning rate x{LR_SCALE}, seed {SEED}: shifted accuracy {colour_accuracy(try_lm, try_proj, test_feats_shifted, Q_test):.3f}")
+    print(f"unshifted accuracy {colour_accuracy(try_lm, try_proj, test_feats, Q_test):.3f}, text-only NLL change {text_only_nll(try_lm, TEXT) - BASE_NLL:+.2f}")
 
 # %%
 
@@ -693,6 +694,8 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q5": "",
 }
 
+# %%
+
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking, Word
 
@@ -701,7 +704,7 @@ quiz = Quiz(
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Ranking("A < C < B"),
-        "Q4": Interval("c", points=3),
+        "Q4": Interval("b", points=3),
         "Q5": Interval("c", points=3),
     }
 )
@@ -715,7 +718,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.5, 0.8, 0.9, 0.97], "Q2": [0.1, 0.25, 0.45, 0.7], "Q4": [0.15, 0.25, 0.4, 0.6], "Q5": [0.2, 0.35, 0.6, 0.85]}
+    EDGES = {"Q1": [0.5, 0.8, 0.9, 0.97], "Q2": [0.1, 0.25, 0.45, 0.7], "Q4": [0.2, 0.45, 0.7, 0.9], "Q5": [0.2, 0.28, 0.6, 0.85]}
     SEEDS = (1, 2, 3)
     key_start = time.time()
     
