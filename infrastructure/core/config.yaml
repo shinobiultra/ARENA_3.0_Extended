@@ -1389,8 +1389,8 @@ chapters:
       exercise_dir: part6_multimodal_sparse_features
       page_file: 06_[12.6]_Multimodal_SAEs_Transcoders_and_Crosscoders.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Build paired sparse codes, distinguish SAE/transcoder/crosscoder objectives and validate an exact image-feature-to-answer circuit with nuisance controls; native VLM feature discovery remains pending.
-      streamlit_description_short: Build paired sparse codes, distinguish SAE/transcoder/crosscoder objectives and validate an exact image-feature-to-answer circuit with nuisance controls; native VLM feature discovery remains pending
+      streamlit_description: Train top-k SAEs, a transcoder and a crosscoder on LLaVA-OneVision-0.5B's image tokens and on written words, score every feature on both sides against deranged pairings and an SAE trained on images alone, count cross-modal features at four depths, and ablate an object's top features against random and background features.
+      streamlit_description_short: Train top-k SAEs, a transcoder and a crosscoder on LLaVA-OneVision-0.5B's image tokens and on written words, score every feature on both sides against deranged pairings and an SAE trained on images alone, count cross-modal features at four depths, and ablate an object's top features against random and background features
     - id: 7_dense_vision_features
       number: '12.7'
       title: Dense Vision Features - DINO and SAM
