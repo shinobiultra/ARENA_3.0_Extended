@@ -4,7 +4,14 @@
 
 r'''
 ```python
-[{'title': 'Pair an image with its name', 'icon': '1-circle-fill', 'subtitle': '(25%)'}, {'title': 'Three sparse questions, three targets', 'icon': '2-circle-fill', 'subtitle': '(25%)'}, {'title': 'Which features really cross modalities?', 'icon': '3-circle-fill', 'subtitle': '(25%)'}, {'title': 'From a shared feature to an answer path', 'icon': '4-circle-fill', 'subtitle': '(25%)'}, {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'}]
+[
+    {"title": "Pair an Image with Its Name", "icon": "1-circle-fill", "subtitle": "(20%)"},
+    {"title": "Three Sparse Questions, Three Targets", "icon": "2-circle-fill", "subtitle": "(25%)"},
+    {"title": "Which Features Really Cross Modalities?", "icon": "3-circle-fill", "subtitle": "(35%)"},
+    {"title": "From a Shared Feature to an Answer", "icon": "4-circle-fill", "subtitle": "(20%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": ""},
+    {"title": "Bonus", "icon": "star", "subtitle": ""},
+]
 ```
 '''
 
@@ -21,6 +28,14 @@ r'''
 # ! TAGS: []
 
 r'''
+<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png" width="350">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # Introduction
 '''
 
@@ -29,14 +44,14 @@ r'''
 # ! TAGS: []
 
 r'''
-A red square and the words **red square** should share something, but the image is also bright and the words also have a length. If one latent responds to both, have we found a shared concept or merely paired two nuisance variables?
-
-By the end of this notebook, you will have linked rendered objects, their words and an answer path in a specified sparse-feature organism, using matched versus shuffled activation matrices and a feature-to-answer circuit with ablation controls. Every encoding, objective, edge calculation and intervention is visible and student implemented.
-
-This is a small **known-dictionary CPU organism**, not features extracted from a pretrained VLM. We fit tiny
-decoders to inspect the objectives; the encoder dictionaries are declared, so we do not call their semantic
-labels an unsupervised discovery. The deliberate nuisance channels show why reconstruction, cross-modal
-alignment and downstream use need separate tests.
+A vision-language model reads a picture and a sentence with the same transformer layers. Somewhere in them, a dog on the road and the
+word "dog" have to meet. Do they meet in the *same features*? This lesson trains sparse dictionaries on LLaVA-OneVision-0.5B's
+residual stream at image tokens and at word tokens, and measures it. Of an SAE's 4,096 features at layer 14, only 45 fire for
+an object's image tokens and for its name, and with the pairing scrambled the count is 0. An SAE that has never seen a word
+has 60 such features, as many as one trained on both. A crosscoder between the vision tower and the language model puts
+almost no feature on one side only, until you break the pairing, and then 59% of them go exclusive. Taking out an object's top 5
+features at its image tokens lowers the model's score for naming the object by 0.94 log-odds; five random features lower
+it by 0.01.
 '''
 
 # ! CELL TYPE: markdown
@@ -44,7 +59,12 @@ alignment and downstream use need separate tests.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [12.3] Build a Mini VLM on SigLIP and GPT-2, [6.4] Transcoders and Attribution Graphs, and [6.5] Crosscoders and Model Diffing.
+**Prerequisites:** [1.3.3] Interpretability with SAEs, [6.1] SAE Variants, [12.3] Build a Mini VLM on SigLIP and GPT-2, [12.4] Visual Token Flow in Real VLMs.
+
+[6.4] Transcoders and Attribution Graphs and [6.5] Crosscoders and Model Diffing go further into the second and third kind of sparse model; Part 2 and Part 3 teach what you need here.
+
+**Setup:** a GPU with at least 8 GB. The lesson runs in about 10 minutes on one GPU and peaks at about 14 GB of GPU memory. It downloads LLaVA-OneVision-0.5B
+(about 1.7 GB) and 500 COCO photos and their object masks (about 100 MB).
 '''
 
 # ! CELL TYPE: markdown
@@ -54,29 +74,73 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Pair an image with its name
+### 1️⃣ Pair an Image with Its Name
+
+To ask whether a feature "crosses modalities" you need two kinds of positions with the same meaning: image tokens that sit on a
+dog, and the token of the word "dog". You'll find the first with COCO's object masks, find the second in sentences you write, and
+build a control that pairs each image concept with the wrong word. Then you'll run LLaVA-OneVision-0.5B on both and look at how
+different the two kinds of residual stream are.
 
 > ##### Learning Objectives
 >
-> - Build matched pixel and word features while keeping brightness and word length separate.
+> - Map an object's mask to the image tokens that sit on it, and the background tokens that sit on nothing
+> - Find the token that carries a word inside a sentence, as the tokenizer splits it
+> - Build deranged pairings that keep every marginal count and break every correspondence
+> - Compare the residual streams of image tokens and word tokens
 
-### 2️⃣ Three sparse questions, three targets
+### 2️⃣ Three Sparse Questions, Three Targets
 
-> ##### Learning Objectives
->
-> - Implement SAE reconstruction, transcoder prediction and decoder fitting without conflating their objectives.
-
-### 3️⃣ Which features really cross modalities?
-
-> ##### Learning Objectives
->
-> - Implement joint encoding, paired reconstruction and image/text support-overlap controls.
-
-### 4️⃣ From a shared feature to an answer path
+An SAE rebuilds a stream from a sparse code, a transcoder predicts a layer's MLP output from its input, and a crosscoder rebuilds
+two streams at once. They differ in one place, the target. You'll write the top-k encoder and one training loop that fits both an
+SAE and a transcoder, train them on image and word tokens together, and ask which features fire on both kinds of position.
 
 > ##### Learning Objectives
 >
-> - Compute sparse-feature edges, contrast contributions and residual-preserving interventions.
+> - Implement a top-k encoder and a training loop that takes the target as an argument
+> - Compare the explained variance of an SAE and a transcoder on image tokens and on word tokens
+> - Measure how many features fire on both modalities, and understand why that is not yet "cross-modal"
+
+### 3️⃣ Which Features Really Cross Modalities?
+
+A feature that fires on image tokens and on word tokens may do so for unrelated reasons. A cross-modal feature fires on the dog
+and on the word "dog". You'll score every feature against every concept on each side, keep the weaker side, and count the features
+that pass, against deranged pairings and against an SAE trained on images alone. Then you'll gather the answer into one figure,
+and train a crosscoder between the vision tower's output and the language model's image tokens.
+
+> ##### Learning Objectives
+>
+> - Implement a concept score for features and combine two modalities with a minimum
+> - Count cross-modal features at four depths, with deranged pairings and a single-modality SAE as controls
+> - Implement a crosscoder and read shared and exclusive features from its decoder norms
+> - Compare real pairs against shuffled pairs in a crosscoder
+
+### 4️⃣ From a Shared Feature to an Answer
+
+Finding a feature is not the same as the model using it. You'll score each feature by how much it pushes the answer (activation
+times gradient), take away the features that matter at the object's image tokens with everything the SAE doesn't explain left in
+place, and compare the change in the answer with controls.
+
+> ##### Learning Objectives
+>
+> - Implement feature attribution as activation times gradient through the decoder
+> - Implement an ablation that removes chosen features and keeps the SAE's error term
+> - Compare ablating object features against random features and against background features
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### 🎯 Held-out Quiz
+
+Five questions about runs you haven't seen: a wider top-k, an earlier layer, three sparse models ranked, an unseen concept and the
+crosscoder's exclusive features.
+
+### ☆ Bonus
+
+A crosscoder between base and instruct models, the same measurements on the mini VLM from 12.3, what this lesson doesn't show, and
+further reading.
 '''
 
 # ! CELL TYPE: markdown
@@ -85,34 +149,57 @@ r'''
 
 r'''
 ## Setup code
-
-This study edition uses NumPy, Matplotlib and Pillow already installed in the course environment. All arrays are CPU float64, all examples are deterministic, and no model or network access occurs.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: [~]
+# ! TAGS: []
+
+from IPython import get_ipython
+
+ipython = get_ipython()
+ipython.run_line_magic("load_ext", "autoreload")
+ipython.run_line_magic("autoreload", "2")
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-from pathlib import Path
 import sys
-import numpy as np
+import time
+from pathlib import Path
+
 import matplotlib.pyplot as plt
-from PIL import Image, ImageDraw
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "chapter12_vlm_interpretability").exists())
-exercises_dir = root_dir / "chapter12_vlm_interpretability" / "exercises"
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+from jaxtyping import Bool, Float, Int
+from PIL import Image
+from torch import Tensor
+from tqdm.auto import tqdm
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+
+# Make sure exercises are in the path
+chapter = "chapter12_vlm_interpretability"
+section = "part6_multimodal_sparse_features"
+root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+exercises_dir = root_dir / chapter / "exercises"
+section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-from part6_multimodal_sparse_features import tests as tests
-from part6_multimodal_sparse_features import utils as utils
+    sys.path.append(str(exercises_dir))
+
+import part6_multimodal_sparse_features.tests as tests
+import part6_multimodal_sparse_features.utils as utils
+
 MAIN = __name__ == "__main__"
-np.set_printoptions(precision=3, suppress=True)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Pair an image with its name
+# 1️⃣ Pair an Image with Its Name
 '''
 
 # ! CELL TYPE: markdown
@@ -120,13 +207,30 @@ r'''
 # ! TAGS: []
 
 r'''
-The six examples are three coloured shapes at two brightness levels, paired with their exact names. Our visual
-feature array `(example,4)` contains a one-hot dominant mean-RGB channel and global brightness. Its text
-counterpart contains a one-hot vocabulary entry and string length divided by10. These are declared features,
-not an OCR system or language embedding. Colour and object identity are confounded; that confines our claim to
-this world.
+## The photos
 
-A VLM offers several distinct activation sites: vision-encoder output, projector output, and language-model residuals at image and text positions. Equal widths do not make those sites equivalent. Our two four-coordinate sites make the distinction visible before introducing a joint code.
+We use COCO val2017 photos, the same subset as [12.2], [12.4] and [12.5]: each has one dominant object covering at least 10% of
+the photo, and no other object covers more than 5%. We take 500 of them, square-cropped to 384 × 384 (LLaVA-OneVision's
+SigLIP vision tower sees images at that size). COCO gives every object a mask, so for each photo we know which parts of the
+picture are a dog, which are a bench, and which are nothing in particular. The images download from COCO's server, about 40
+MB.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+photos = utils.load_coco_photos(n=500, size=utils.LLAVA["size"], seed=0)
+class_names = utils.coco_class_names()
+print(f"{len(photos)} photos; the first five main objects: {[p.main for p in photos[:5]]}")
+utils.show_photos(photos[:6])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/photos.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -134,37 +238,72 @@ A VLM offers several distinct activation sites: vision-encoder output, projector
 # ! TAGS: []
 
 r'''
-### Exercise - implement `pixel_statistics`
+## Image tokens that sit on an object
+
+LLaVA-OneVision-0.5B turns each photo into a $27 \times 27$ grid of 729 image tokens (it then adds a second, cropped view,
+which we ignore). Each image token stands for a $14 \times 14$-pixel cell of the 384-pixel photo, and the language model
+treats the 729 tokens like words in a very long sentence.
+
+`utils.photo_cover` turns the masks into a tensor `cover` of shape `(photo, class, 729)`: how much of each token's cell an
+object of each class covers, from 0 to 1. We'll say a token is *inside* a concept when an object of that class covers at least
+half of its cell. A token is *background* when no object of any class touches its cell at all: that's the control that tells
+us what a feature does where there is nothing to name.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+cover = utils.photo_cover(photos, class_names)
+print(f"cover: {tuple(cover.shape)}; the most-covered cell of photo 0 is {cover[0].max():.2f} covered, by {class_names[int(cover[0].max(-1).values.argmax())]!r}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `patch_masks`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return `(batch,4)`: one-hot dominant mean RGB and the mean of all RGB pixels. A black image has a deterministic first-index colour tie; document it rather than treating it as visual evidence.
+Implement `patch_masks(cover, concept, min_cover)`. It takes `cover` of shape `(photo, class, token)` and the index of a
+concept, and returns two boolean tensors of shape `(photo, token)`:
+
+- `inside`: the tokens where an object of that class covers at least `min_cover` of the cell;
+- `background`: the tokens that no object of any class covers at all, with a cut-off of 0.01 (COCO's polygons are rasterised, so
+  an exact zero is too strict).
+
+Be careful with the background: a token that sits on a bench is not background for "dog", but it is not a place where a dog
+is, either. It must stay out of both sets of the concept you'd compare it against only if you're asking "what does the feature do where
+there is nothing to name?"
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def pixel_statistics(images):
+def patch_masks(
+    cover: Float[Tensor, "photo class token"], concept: int, min_cover: float = 0.5
+) -> tuple[Bool[Tensor, "photo token"], Bool[Tensor, "photo token"]]:
+    """(tokens inside the concept's objects, tokens that no object touches)."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    means = images.mean(axis=(1,2))
-    colour = np.eye(3)[means.argmax(axis=1)]
-    brightness = images.mean(axis=(1,2,3))[:,None]
-    return np.concatenate([colour,brightness],axis=1)
+    inside = cover[:, concept] >= min_cover
+    background = cover.max(dim=1).values < 0.01
+    return inside, background
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_pixel_statistics(pixel_statistics)
+    tests.test_patch_masks(patch_masks)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -175,71 +314,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The brightness channel must preserve intensity; normalising it would remove the nuisance we want to measure.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_pixel_statistics passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `word_features`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Map each full string to its exact vocabulary index and append `len(word)/10`. Return an array with `(len(words),len(vocabulary)+1)` shape; unknown strings raise `ValueError`. Tokenisation is intentionally transparent here.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def word_features(words, vocabulary):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    indices = [vocabulary.index(word) for word in words]
-    return np.concatenate([np.eye(len(vocabulary))[indices],np.array([len(word)/10 for word in words])[:,None]],axis=1)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_word_features(word_features)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Do not pair by sorting names: image/text row identity must remain exact.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_word_features passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+`cover[:, concept]` is the `(photo, token)` array for one class. For the background you need the largest coverage over *all*
+classes, `cover.max(dim=1).values`.
 </details>
 '''
 
@@ -247,21 +323,21 @@ The immediate independent fixture prints `All tests in test_word_features passed
 # ! FILTERS: []
 # ! TAGS: [main]
 
-images, labels, words = utils.render_examples()
-visual = pixel_statistics(images)
-text = word_features(words,list(utils.NAMES))
-fig,axes=plt.subplots(2,3,figsize=(9,5))
-for i,ax in enumerate(axes.flat):
-    ax.imshow(images[i]);ax.set_title(f"{words[i]}\nbrightness {visual[i,-1]:.3f}; length {text[i,-1]:.1f}");ax.axis("off")
-fig.suptitle("Paired examples: semantic identity plus modality-specific nuisance")
-plt.tight_layout();plt.show()
+dog = class_names.index("dog")
+inside, background = patch_masks(cover, dog)
+print(f"'dog': {int(inside.sum())} image tokens inside, in {int(inside.any(1).sum())} photos; {int(background.sum())} background tokens overall")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
-# ! TAGS: [html]
+# ! TAGS: []
 
 r'''
-<img src="media/paired_multimodal_examples.png" width="1000">
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'dog': 4961 image tokens inside, in 22 photos; 191793 background tokens overall</pre>
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -269,15 +345,267 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - why retain nuisance channels?</summary>
+## Word tokens
 
-A decoder can reconstruct a paired dataset partly by exploiting correlations. Two brightness levels keep one nuisance variable from being a perfect proxy for class. Word length still correlates with identity; that is an honest limitation to challenge later. A high reconstruction score alone cannot tell us that the code uses the intended shared concept.
+The other side is text. We write 20 short sentences with a blank for an object word, and fill the blank with each of the 56 COCO
+class names that are a single word the tokenizer doesn't split ("dog", "umbrella", "keyboard", but not "traffic light").
+Sentence by sentence, the word sits in a different place with different words around it.
 
+We keep 14 of the 20 templates for training the sparse models and hold 6 out. Everything we measure about the words
+later uses only the held-out sentences, so a feature can't score well by remembering a sentence it was trained on.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+TEMPLATES = [
+    "A photo of a {}.", "There is a {} in the picture.", "I saw a {} yesterday.", "The {} was next to the wall.",
+    "Look at that {}!", "This image shows a {}.", "A close-up of a {}.", "Someone pointed at the {}.",
+    "Her favourite thing was the {}.", "We talked about the {} all day.", "A picture of a {} outdoors.",
+    "Is there a {} here?", "He bought a {} last week.", "Nobody expected the {} to be there.",
+    "Behind the house stood a {}.", "My sister drew a {} on the board.", "What a strange {} that was!",
+    "They found the {} in the garden.", "Can you see the {} on the left?", "Everyone stopped to look at the {}.",
+]
+N_TRAIN_TEMPLATES = 14  # the last 6 are held out
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `word_position`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+We need the index of the token that carries the word, so that we read the residual stream there. Implement
+`word_position(tokenizer, template, word)`, which returns the index of the word's first token in the tokenised
+sentence `template.format(word)`, counting from 0.
+
+Tokenisers like this one attach a space to the front of the word that follows it, so `" dog"` is one token. Think about
+which part of the template comes before the word, and how many tokens it makes. (Check yourself: Qwen's tokeniser turns
+`"A photo of a dog."` into `A`, ` photo`, ` of`, ` a`, ` dog`, `.`, so the position is 4.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def word_position(tokenizer, template: str, word: str) -> int:
+    """Index of the first token of `word` in the tokens of `template.format(word)`."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    prefix = template.split("{}")[0].rstrip()
+    return len(tokenizer.encode(prefix, add_special_tokens=False))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_word_position(word_position)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Everything before the blank is the prefix, `template.split("{}")[0]`. Its trailing space belongs to the word's token, not to
+the prefix, so strip it before you count: the prefix `"A photo of a "` tokenises differently from `"A photo of a"`, because
+a lone trailing space becomes a token of its own.
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+tokenizer = utils.load_tokenizer()
+WORDS = [c for c in class_names if " " not in c and len(tokenizer.encode(" " + c, add_special_tokens=False)) == 1]
+sentences = [tp.format(w) for w in WORDS for tp in TEMPLATES]
+sentence_word = [w for w in WORDS for _ in TEMPLATES]
+sentence_template = [j for _ in WORDS for j in range(len(TEMPLATES))]
+positions = [word_position(tokenizer, tp, w) for w in WORDS for tp in TEMPLATES]
+for s, w, p in zip(sentences, sentence_word, positions):
+    assert tokenizer.encode(s, add_special_tokens=False)[p] == tokenizer.encode(" " + w, add_special_tokens=False)[0], (s, p)
+print(f"{len(WORDS)} words x {len(TEMPLATES)} templates = {len(sentences)} sentences; e.g. {sentences[41]!r}, word at token {positions[41]}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">56 words x 20 templates = 1120 sentences; e.g. 'There is a car in the picture.', word at token 3</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Deranged pairs
+
+A control for "this feature links the image concept to the word" has to keep everything else about the comparison and break
+only the link. Pair every concept's image tokens with the word for a *different* concept: dog images with the word "cat", cat
+images with the word "bus", and so on. Every count (how many image tokens, how many sentences) stays the same. The only thing
+that changes is that the pairing is wrong. A permutation with no fixed point does exactly that.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `derange`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `derange(n, seed)`: a permutation of `0..n-1` in which no index maps to itself, the same for the same seed. (Shuffle
+and retry until it has no fixed point, or rotate a shuffled order by one.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def derange(n: int, seed: int = 0) -> Int[Tensor, " n"]:
+    """A random permutation of 0..n-1 with no fixed point."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    order = t.randperm(n, generator=t.Generator().manual_seed(seed))
+    perm = t.empty(n, dtype=t.long)
+    perm[order] = order.roll(1)  # every element maps to the one before it in a random cycle
+    return perm
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_derange(derange)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Take a random order of the indices and send each index to the next one in that order, going round at the end: one long cycle has
+no fixed point as long as `n` is at least 2. `perm[order] = order.roll(1)` does it in one line.
+</details>
+
+## Run the model on both
+
+`utils.VLM` loads LLaVA-OneVision-0.5B at a pinned revision (1.7 GB, bfloat16): a SigLIP vision tower, a projector and a 24-layer
+Qwen2 language model with a 896-dimensional residual stream. We run every photo with the question "Describe the image." and keep
+the residual stream at the 729 image tokens after layers 10, 14, 18 and 22, plus the input and output of layer 14's MLP (for the
+transcoder in Part 2) and the vision tower's output (for the crosscoder in Part 3). We run the sentences without any image, and
+keep every token except the first (the first token of any sequence is a sink with a far larger norm than anything else).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+LAYERS = [10, 14, 18, 22]
+LAYER = 14  # the layer we study first
+t.manual_seed(0)
+start = time.time()
+vlm = utils.VLM(device)
+img_data = utils.collect_images(vlm, photos, LAYERS, mlp_layer=LAYER)
+txt_data = utils.collect_text(vlm, sentences, LAYERS, mlp_layer=LAYER)
+print(f"image tokens: {tuple(img_data['resid'][LAYER].shape)} (photo, token, d_model); word-sentence tokens: {tuple(txt_data['resid'][LAYER].shape)} (token, d_model)")
+print(f"collected in {time.time() - start:.0f} s")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">image tokens: (500, 729, 896) (photo, token, d_model); word-sentence tokens: (6888, 896) (token, d_model)
+collected in 31 s</pre>
+
+</details>
+
+**Make a prediction first:** the same 896 numbers describe an image token and a word token at layer 14. How will the typical
+length of the two residual streams compare, and how will it change with depth? And how close will the *average* image token be to
+the average word token, in cosine similarity?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+rows = []
+for layer in LAYERS:
+    image = img_data["resid"][layer].reshape(-1, vlm.d_model).float()
+    word = txt_data["resid"][layer].float()
+    rows.append((layer, image.norm(dim=-1).median().item(), word.norm(dim=-1).median().item(),
+                 F.cosine_similarity(image.mean(0), word.mean(0), dim=0).item()))
+print("layer   median norm (image)   median norm (word)   cosine of the two means")
+for layer, a, b, c in rows:
+    print(f"{layer:>5}   {a:>19.1f}   {b:>18.1f}   {c:>23.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer   median norm (image)   median norm (word)   cosine of the two means
+   10                  24.4                 16.9                     0.586
+   14                  26.9                 22.4                     0.681
+   18                  41.7                 39.2                     0.864
+   22                  74.4                 81.0                     0.931</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Each row is a layer of the language model. The two norms are the median length of the residual vector at an image token and at a
+word token; they start apart (24.4 against 16.9 at layer 10) and cross over between layers 18 and 22 (41.7 against 39.2, then
+74.4 against 81.0), as both grow with depth. The last column is the cosine between the average image token and the average word
+token. It rises from 0.586 at layer 10 to 0.931 at layer 22. A cosine between two *means* says little about whether single features
+are shared, though: that needs the measurements in Part 3.
 </details>
 
 ## Summary of 1️⃣
 
-A paired row is the unit of alignment. We know the source of each channel and can construct controls without changing the semantic vocabulary.
+- A COCO mask becomes the set of image tokens whose cell it covers (`patch_masks`), and a word becomes the position of its
+  token in a sentence (`word_position`), found with the tokenizer, not by counting words.
+- Deranged pairings (`derange`) keep every count and break every match, so they give a control on the same axes.
+- At layer 14 the typical image token is longer than the typical word token (26.9 against 22.4), and the average image token and
+  the average word token have a cosine of 0.681. By layer 22 it is 0.931.
 '''
 
 # ! CELL TYPE: markdown
@@ -285,7 +613,7 @@ A paired row is the unit of alignment. We know the source of each channel and ca
 # ! TAGS: []
 
 r'''
-# 2️⃣ Three sparse questions, three targets
+# 2️⃣ Three Sparse Questions, Three Targets
 '''
 
 # ! CELL TYPE: markdown
@@ -293,12 +621,21 @@ r'''
 # ! TAGS: []
 
 r'''
-An **SAE** encodes $x$ and reconstructs the same activation site: $z=\operatorname{ReLU}(xW_e+b_e)$, $\hat x=zD+b_d$. A **transcoder** instead predicts a target computation, for example an MLP output $y=f(x)$, from a sparse code of its input. A **crosscoder** reads and writes multiple sites with a shared code. These distinctions are about inputs and targets, not just tensor shapes.
+## Intuition: one encoder, three targets
 
-Here, squared error means the sum over feature coordinates averaged over examples. The decoder fit below uses
-an intercept and an optional ridge penalty on decoder weights **only**. It is a small least-squares fit on
-monitored examples, not a training recipe for a full sparse model. A real SAE/transcoder must also learn or
-select its encoder with reconstruction/sparsity and downstream-replacement checks.
+You met SAEs in [1.3.3] and [6.1], and trained top-k SAEs on CLIP's patch vectors in [12.2]. Here is the one idea to keep.
+
+A sparse model reads a vector $x$ and writes a code $z$ with only $k$ non-zero entries, then writes a prediction from the code
+with a decoder, $\hat y = z W_{dec} + b_{dec}$. What differs between the three is what $\hat y$ is trying to be:
+
+| model | reads | rebuilds | what its features describe |
+|---|---|---|---|
+| SAE | the residual stream $x$ | the same $x$ | what the stream holds |
+| transcoder | the MLP's input | the MLP's *output* | what the MLP computes |
+| crosscoder | two streams at once | both | what the two streams share |
+
+Same top-$k$ encoder and same loss, with one change: the target. So we'll write one training loop that takes `target` as an
+argument. Part 3 adds the third. For more, [6.4] builds transcoders and [6.5] crosscoders.
 '''
 
 # ! CELL TYPE: markdown
@@ -306,34 +643,45 @@ select its encoder with reconstruction/sparsity and downstream-replacement check
 # ! TAGS: []
 
 r'''
-### Exercise - implement `sae_encode`
+### Exercise - implement `topk_encode`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement affine ReLU encoding for arbitrary input and latent widths. Bias is latent-shaped, not example-shaped.
+Implement `topk_encode(x, W_enc, b_enc, b_pre, k)`, the top-$k$ code
+
+$$z = \text{top-}k\big(\text{ReLU}((x - b_{pre})\,W_{enc} + b_{enc})\big),$$
+
+which keeps the $k$ largest pre-activations of each row (only the positive ones) and sets the rest to zero. `x` has shape
+`(batch, d_in)`, `W_enc` is `(d_in, n_features)` and the result `(batch, n_features)`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def sae_encode(x, encoder, bias):
+def topk_encode(
+    x: Float[Tensor, "batch d_in"], W_enc: Float[Tensor, "d_in feature"], b_enc: Float[Tensor, " feature"],
+    b_pre: Float[Tensor, " d_in"], k: int,
+) -> Float[Tensor, "batch feature"]:
+    """Top-k code: the k largest of (x - b_pre) @ W_enc + b_enc, kept if positive, the rest zero."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.maximum(x @ encoder + bias,0)
+    pre = (x - b_pre) @ W_enc + b_enc
+    values, indices = pre.topk(k, dim=-1)
+    return t.zeros_like(pre).scatter(-1, indices, F.relu(values))
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_sae_encode(sae_encode)
+    tests.test_topk_encode(topk_encode)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -344,15 +692,9 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The sparse latent is the post-nonlinearity value, not the signed preactivation.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_sae_encode passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+`pre.topk(k, dim=-1)` gives the values and indices of the $k$ largest entries in each row. Start from `t.zeros_like(pre)`,
+`scatter` the values back at those indices, and apply the ReLU to the values, so that a kept entry that is negative still
+becomes zero.
 </details>
 '''
 
@@ -361,34 +703,37 @@ The immediate independent fixture prints `All tests in test_sae_encode passed!`.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `reconstruct`
+### Exercise - implement `explained_variance`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Decode latent rows through a row-per-feature dictionary and add the output-site bias. The output width need not equal the input width.
+Implement `explained_variance(target, pred)` $= 1 - \sum\|y - \hat y\|^2 / \sum\|y - \bar y\|^2$, with sums over every row and column
+and $\bar y$ the mean row of `target`. Predicting the mean scores 0 and a perfect prediction scores 1. It works for any target, so
+it measures an SAE (target $= x$) and a transcoder (target = MLP output) the same way.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def reconstruct(z, decoder, bias):
+def explained_variance(target: Float[Tensor, "n d"], pred: Float[Tensor, "n d"]) -> float:
+    """1 - (squared error) / (variance of the target around its mean), summed over everything."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return z @ decoder + bias
+    return 1 - ((target - pred).pow(2).sum() / (target - target.mean(0)).pow(2).sum()).item()
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_reconstruct(reconstruct)
+    tests.test_explained_variance(explained_variance)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -396,173 +741,77 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-An SAE and a transcoder may share this operation while having different reconstruction targets.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_reconstruct passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `reconstruction_error`
+### Exercise - implement `fit_sparse`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return mean per-example sum of squared coordinate errors. Preserve the distinction between coordinate sum and coordinate mean.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def reconstruction_error(target, prediction):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return float(np.mean(np.sum((target-prediction)**2,axis=1)))
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_reconstruction_error(reconstruction_error)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-One example with twice as many equally wrong coordinates should have twice the error.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_reconstruction_error passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `transcoder_targets`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute the declared target MLP: `relu(x @ weights + bias)`. This is the function whose output the sparse transcoder must predict; it is not the SAE target `x`.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def transcoder_targets(x, weights, bias):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return np.maximum(x @ weights + bias,0)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_transcoder_targets(transcoder_targets)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Changing the target from the input to an MLP output changes what a good code must preserve.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_transcoder_targets passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `fit_decoder`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Fit a decoder and intercept using centred least squares. For `ridge>0`, solve the regularised normal equations for the centred variables; for zero ridge use `np.linalg.lstsq`. Return `(decoder,intercept)`. Penalise no intercept.
+Implement `fit_sparse(x, target, width, k, steps, batch_size, lr, seed)`. It trains a top-$k$ model that reads `x` and predicts
+`target`, so `fit_sparse(acts, acts)` is an SAE and `fit_sparse(mlp_in, mlp_out)` is a transcoder. In order:
+
+1. `t.manual_seed(seed)`. Scale both sides to a typical entry of size 1: `x_scale = x.norm(dim=-1).mean() / sqrt(d_in)`, the same
+   for `target`, and work with `x / x_scale` and `target / y_scale`.
+2. Make the parameters: `W_dec` of shape `(width, d_out)` with random unit-norm rows, `W_enc` of shape `(d_in, width)` (the
+   transpose of `W_dec` if the two sizes are equal, otherwise random and scaled by `1 / sqrt(d_in)`), `b_enc` zeros, `b_pre` the mean
+   row of the scaled `x`, `b_dec` the mean row of the scaled target.
+3. For `steps` steps: draw `batch_size` random rows, encode with your `topk_encode`, predict `z @ W_dec + b_dec`, take
+   `1 - explained_variance` as the loss, step Adam, and set every row of `W_dec` back to unit norm. Record the loss.
+
+Return the model as a dict (`W_enc`, `b_enc`, `W_dec`, `b_dec`, `b_pre`, `k`, `x_scale`, `y_scale`, all detached) and the list of
+losses. Unit-norm decoder rows matter: without them a feature could shrink its activations and grow its decoder row at no cost,
+and activations would stop being comparable across features.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def fit_decoder(z, targets, ridge=1e-6):
+def fit_sparse(
+    x: Float[Tensor, "n d_in"], target: Float[Tensor, "n d_out"], width: int = 4096, k: int = 32, steps: int = 3000,
+    batch_size: int = 2048, lr: float = 4e-4, seed: int = 0,
+) -> tuple[dict, list[float]]:
+    """Train a top-k model that reads x and predicts target. Returns its parameters and the loss at every step."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    zc = z-z.mean(axis=0)
-    yc = targets-targets.mean(axis=0)
-    if ridge < 0:
-        raise ValueError("Ridge must be nonnegative")
-    if ridge == 0:
-        decoder = np.linalg.lstsq(zc,yc,rcond=None)[0]
-    else:
-        decoder = np.linalg.solve(zc.T @ zc + ridge*np.eye(z.shape[1]),zc.T @ yc)
-    intercept = targets.mean(axis=0)-z.mean(axis=0) @ decoder
-    return decoder,intercept
+    t.manual_seed(seed)
+    device_ = x.device
+    d_in, d_out = x.shape[1], target.shape[1]
+    x_scale = (x.norm(dim=-1).mean() / d_in**0.5).item()
+    y_scale = (target.norm(dim=-1).mean() / d_out**0.5).item()
+    xs, ys = x / x_scale, target / y_scale
+    W_dec = F.normalize(t.randn(width, d_out, device=device_), dim=-1)
+    W_enc = W_dec.T.clone() if d_in == d_out else t.randn(d_in, width, device=device_) / d_in**0.5
+    params = {
+        "W_dec": W_dec.requires_grad_(), "W_enc": W_enc.requires_grad_(), "b_enc": t.zeros(width, device=device_, requires_grad=True),
+        "b_dec": ys.mean(0).clone().requires_grad_(), "b_pre": xs.mean(0).clone().requires_grad_(),
+    }
+    optimizer = t.optim.Adam(params.values(), lr=lr)
+    losses = []
+    for _ in tqdm(range(steps), leave=False):
+        rows = t.randint(0, len(xs), (batch_size,), device=device_)
+        z = topk_encode(xs[rows], params["W_enc"], params["b_enc"], params["b_pre"], k)
+        y, pred = ys[rows], z @ params["W_dec"] + params["b_dec"]
+        loss = (y - pred).pow(2).sum() / (y - y.mean(0)).pow(2).sum()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        with t.no_grad():
+            params["W_dec"].data = F.normalize(params["W_dec"].data, dim=-1)
+        losses.append(loss.item())
+    model = {name: p.detach() for name, p in params.items()}
+    return {**model, "k": k, "x_scale": x_scale, "y_scale": y_scale}, losses
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_fit_decoder(fit_decoder)
+    tests.test_fit_sparse(fit_sparse)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -573,44 +822,582 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Centre both sides. The fitted intercept restores the means and must not shrink under ridge.
-
+`explained_variance` returns a float, which has no gradient. For the training loss write the same ratio with tensors,
+`(y - pred).pow(2).sum() / (y - y.mean(0)).pow(2).sum()`, and use `explained_variance` to report numbers. Rows for a batch:
+`xs[t.randint(0, len(xs), (batch_size,), device=xs.device)]`. After `optimizer.step()`, reassign
+`params["W_dec"].data = F.normalize(params["W_dec"].data, dim=-1)`.
 </details>
+'''
 
-<details>
-<summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate independent fixture prints `All tests in test_fit_decoder passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
+r'''
+## Train an SAE and a transcoder on both modalities
 
-</details>
+We train each on image tokens and word tokens together, so that a feature can serve either: 100,000 image tokens drawn from
+all 500 photos, and 30,000 word-sentence tokens drawn from the 14 training templates. Both have 4,096 features and $k = 32$, which
+is under 1% of the dictionary per token. The SAE reads and rebuilds the residual stream after layer 14. The transcoder reads
+the input of layer 14's MLP and predicts its output.
+
+Each takes about 30 seconds on a GPU.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-# A semantic-only sparse code deliberately omits brightness.
-semantic_code = visual[:,:3]
-mlp_weights = np.array([[1.,0,0],[0,1,0],[0,0,1],[0,0,0]])
-mlp_bias = np.zeros(3)
-mlp_target = transcoder_targets(visual,mlp_weights,mlp_bias)
-sae_decoder,sae_bias = fit_decoder(semantic_code,visual)
-trans_decoder,trans_bias = fit_decoder(semantic_code,mlp_target)
-sae_errors = (reconstruct(semantic_code,sae_decoder,sae_bias)-visual)**2
-trans_errors = (reconstruct(semantic_code,trans_decoder,trans_bias)-mlp_target)**2
-fig,axes=plt.subplots(1,2,figsize=(10,3.5))
-axes[0].imshow(sae_errors,aspect="auto",cmap="magma");axes[0].set(xlabel="RGB identity then brightness",ylabel="paired example",title="SAE target penalises omitted brightness")
-axes[1].imshow(trans_errors,aspect="auto",cmap="magma",vmin=0,vmax=max(float(sae_errors.max()),1e-6));axes[1].set(xlabel="three answer-MLP coordinates",ylabel="paired example",title="Transcoder target ignores brightness")
-plt.tight_layout();plt.show()
-print("SAE target error",round(reconstruction_error(visual,reconstruct(semantic_code,sae_decoder,sae_bias)),6))
-print("transcoder target error",round(reconstruction_error(mlp_target,reconstruct(semantic_code,trans_decoder,trans_bias)),6))
+sentence_template_t = t.tensor(sentence_template)
+text_is_train = sentence_template_t[txt_data["sentence"]] < N_TRAIN_TEMPLATES  # which word-sentence tokens we may train on
+gen = t.Generator().manual_seed(0)
+image_rows = t.randint(0, len(photos) * utils.BASE_TOKENS, (100_000,), generator=gen)
+text_rows = text_is_train.nonzero().squeeze(1)[t.randint(0, int(text_is_train.sum()), (30_000,), generator=gen)]
+
+
+def training_set(image_tokens: Tensor, text_tokens: Tensor) -> Tensor:
+    """100,000 image tokens and 30,000 training-template word tokens, as float32 on the GPU."""
+    return t.cat([image_tokens.reshape(-1, image_tokens.shape[-1])[image_rows], text_tokens[text_rows]]).float().to(device)
+
+
+sae_x = training_set(img_data["resid"][LAYER], txt_data["resid"][LAYER])
+tc_x = training_set(img_data["mlp_in"], txt_data["mlp_in"])
+tc_y = training_set(img_data["mlp_out"], txt_data["mlp_out"])
+sae, sae_losses = fit_sparse(sae_x, sae_x)
+transcoder, tc_losses = fit_sparse(tc_x, tc_y)
+print(f"final training loss (1 - explained variance): SAE {sae_losses[-1]:.3f}, transcoder {tc_losses[-1]:.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">final training loss (1 - explained variance): SAE 0.109, transcoder 0.191</pre>
+
+</details>
+
+To read a model on more tokens than it was trained on, we need its codes and its prediction. `sparse_codes` runs a model over
+any tokens in batches, and `sparse_ev` gives its explained variance against the target, both from your functions.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+@t.no_grad()
+def sparse_codes(model: dict, x: Tensor, batch_size: int = 16384) -> Float[Tensor, "n feature"]:
+    """The codes of `model` for the rows of x (in the model's own scaling), as float32 on the GPU."""
+    xs = (x.float().to(device) / model["x_scale"])
+    return t.cat([topk_encode(xs[i : i + batch_size], model["W_enc"], model["b_enc"], model["b_pre"], model["k"]) for i in range(0, len(xs), batch_size)])
+
+
+@t.no_grad()
+def sparse_ev(model: dict, x: Tensor, target: Tensor) -> float:
+    z = sparse_codes(model, x)
+    return explained_variance(target.float().to(device) / model["y_scale"], z @ model["W_dec"] + model["b_dec"])
+
+
+# held-out word tokens: the sentences from the 6 templates the models never saw
+text_is_test = ~text_is_train
+image_eval = t.arange(0, len(photos) * utils.BASE_TOKENS, 7)  # every seventh image token
+flat = lambda x: x.reshape(-1, x.shape[-1])
+table = {
+    "SAE": [sparse_ev(sae, flat(img_data["resid"][LAYER])[image_eval], flat(img_data["resid"][LAYER])[image_eval])]
+           + [sparse_ev(sae, txt_data["resid"][LAYER][m], txt_data["resid"][LAYER][m]) for m in (text_is_train, text_is_test)],
+    "transcoder": [sparse_ev(transcoder, flat(img_data["mlp_in"])[image_eval], flat(img_data["mlp_out"])[image_eval])]
+                  + [sparse_ev(transcoder, txt_data["mlp_in"][m], txt_data["mlp_out"][m]) for m in (text_is_train, text_is_test)],
+}
+print("explained variance        image tokens   word tokens, trained templates   word tokens, held-out templates")
+for name, values in table.items():
+    print(f"{name:<24}{values[0]:>12.3f}{values[1]:>33.3f}{values[2]:>34.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">explained variance        image tokens   word tokens, trained templates   word tokens, held-out templates
+SAE                            0.845                            0.984                             0.445
+transcoder                     0.711                            0.979                             0.255</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Explained variance is $1 - \text{FVU}$, the fraction of the variance the model rebuilds. The SAE rebuilds 0.845 of the image
+tokens, the transcoder 0.711 of the MLP's output. On word tokens from templates it was trained on the two reach 0.984 and 0.979,
+which is memorising, as the training set has only 14 templates per word. On the six templates it never saw, they fall to 0.445
+and 0.255. That gap is why every word-side score in Part 3 uses the held-out templates, and why the image side, not the word
+side, will turn out to be the hard part of the question.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `modality_share`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+A first look at what a feature does: how much of its activity is on image tokens and how much on word tokens? Implement
+`modality_share(z_img, z_txt)`, which returns for each feature the *mean* activation over the image tokens divided by the sum of
+the two modalities' mean activations, so 1 means image-only and 0 means word-only. A feature that never fires has no share:
+return `nan` for it. (Use means, not sums: there are far more image tokens than word tokens.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def modality_share(z_img: Float[Tensor, "n_img feature"], z_txt: Float[Tensor, "n_txt feature"]) -> Float[Tensor, " feature"]:
+    """mean activation on image tokens / (mean on image tokens + mean on word tokens); nan if the feature never fires."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    a, b = z_img.mean(0), z_txt.mean(0)
+    share = a / (a + b)
+    return t.where((a + b) > 0, share, t.full_like(share, float("nan")))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_modality_share(modality_share)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`z_img.mean(0)` is each feature's mean activation. Dividing by zero gives `nan` in PyTorch already (`0 / 0`), but check the case
+where one side is zero and the other is not: the share is then exactly 0 or 1, not `nan`.
+</details>
+
+**Make a prediction first:** we call a feature *image-only* if its share is above 0.95, *word-only* if below 0.05, and
+*both* otherwise. Of the SAE's 4,096 features, how many will be *both*? And will the transcoder, whose features describe what
+one MLP does, have more or fewer than the SAE?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+shares = {}
+for name, (model, x_img_all, x_txt_all) in {
+    "SAE": (sae, flat(img_data["resid"][LAYER]), txt_data["resid"][LAYER]),
+    "transcoder": (transcoder, flat(img_data["mlp_in"]), txt_data["mlp_in"]),
+}.items():
+    z_img = sparse_codes(model, x_img_all[image_eval])
+    z_txt = sparse_codes(model, x_txt_all[text_is_test])
+    shares[name] = modality_share(z_img, z_txt)
+    s = shares[name]
+    alive = ~s.isnan()
+    print(f"{name:<11} alive {int(alive.sum()):>4}   image-only {int((s > 0.95).sum()):>4}   word-only {int((s < 0.05).sum()):>4}   both {int(((s >= 0.05) & (s <= 0.95)).sum()):>4}")
+    del z_img, z_txt
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">SAE         alive 4096   image-only 2862   word-only  323   both  911
+transcoder  alive 3774   image-only 2453   word-only  556   both  765</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The *share* of a feature is its mean activation on image tokens as a fraction of its mean on image and word tokens together. In the
+SAE, 2,862 of the 4,096 features are image-only, 323 are word-only and 911 are *both*. The transcoder has fewer features alive
+(3,774), 765 of them both. So between a fifth and a quarter of the features fire on both kinds of token, but fire is not the same as
+mean: a feature can fire on every word token and on a scatter of unrelated image tokens, and the share cannot tell that from
+a feature that means "dog" on both sides. Part 3 asks the sharper question.
+</details>
+
+## Summary of 2️⃣
+
+- One loop (`fit_sparse`) trains an SAE (target = input) and a transcoder (target = the MLP's output); the code and the
+  decoder are the same, the target is the only difference.
+- On layer 14 the SAE explains 0.845 of the image tokens and the transcoder 0.711; on words from templates the models never saw
+  it is 0.445 and 0.255.
+- 911 of the SAE's 4,096 features fire on both kinds of token (765 of the transcoder's 3,774 live ones), which is far more than
+  a feature that means the same on both sides would need to account for.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Which Features Really Cross Modalities?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## A score for one concept
+
+Many features fire on both kinds of token, but a feature that fires on a dog's patches and on *every* word is not a "dog" feature
+that crosses modalities. We want one number that is high only if the feature picks out the concept's positions and leaves the
+others alone. The simplest is a detection score. Let the feature count as *active* where its code is above zero. Then
+
+$$\text{score}(f, c) = P(f \text{ active} \mid \text{concept } c) - P(f \text{ active} \mid \text{not } c),$$
+
+its hit rate minus its false-alarm rate, from $-1$ to $1$. A feature that fires on every dog patch and on nothing else scores 1.
+A feature that fires on everything scores 0, and so does one that ignores the concept.
+
+On the image side, "concept $c$" means the tokens inside the concept's objects and "not $c$" means every token that no object of that
+class touches. On the word side, it means the held-out-template tokens of the word for $c$, against the held-out-template tokens of
+every other word. The same function serves both.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `concept_score`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Implement `concept_score(active, positive, negative)`. `active` is a boolean tensor of shape `(token, feature)`; `positive` and
+`negative` are boolean tensors of shape `(token,)` that mark the concept's tokens and the others. Return the score for every
+feature, shape `(feature,)`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def concept_score(
+    active: Bool[Tensor, "token feature"], positive: Bool[Tensor, " token"], negative: Bool[Tensor, " token"]
+) -> Float[Tensor, " feature"]:
+    """P(active | positive) - P(active | negative), for every feature."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return active[positive].float().mean(0) - active[negative].float().mean(0)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_concept_score(concept_score)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`active[positive]` keeps the rows of the positive tokens, `(n_positive, feature)`. Its `.float().mean(0)` is each feature's
+hit rate. The false-alarm rate is the same for `negative`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `crossmodal_score`
+
+> ```yaml
+> Difficulty: 🔴⚪⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 5 minutes on this exercise.
+> ```
+
+A feature crosses modalities for a concept only as far as it is selective on *both* sides, so combine the two scores with
+`crossmodal_score(score_img, score_txt)`, the smaller of the two for each concept and feature. (A feature at 0.9 on images and
+0.1 on words is a picture feature with a lucky word; the average, 0.5, would hide that.) Both inputs have shape
+`(concept, feature)`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def crossmodal_score(
+    score_img: Float[Tensor, "concept feature"], score_txt: Float[Tensor, "concept feature"]
+) -> Float[Tensor, "concept feature"]:
+    """For each concept and feature, the weaker of the image-side and the word-side score."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    return t.minimum(score_img, score_txt)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_crossmodal_score(crossmodal_score)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.minimum(a, b)` is the elementwise minimum of two tensors.
+</details>
+
+## Scoring every feature on every concept
+
+The two helpers below do the bookkeeping: they find the concepts that have enough image tokens (at least 60 inside tokens in
+the 500 photos), turn a model's codes into active/inactive for every token, and call your `concept_score` once per concept per
+side. Then `crossmodal_study` returns, for every feature, its best cross-modal score over concepts for the real pairing and for
+the deranged one, where concept $i$'s image tokens meet the words of concept $\pi(i)$.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+is_word = txt_data["index"] == t.tensor(positions)[txt_data["sentence"]]
+word_of_token = t.tensor([WORDS.index(w) for w in sentence_word])[txt_data["sentence"]]
+word_test = is_word & text_is_test  # the word tokens of the held-out templates
+inside_all = {c: patch_masks(cover, class_names.index(c))[0].reshape(-1) for c in WORDS}
+touched_none = {c: (cover[:, class_names.index(c)] < 0.01).reshape(-1) for c in WORDS}
+CONCEPTS = [c for c in WORDS if inside_all[c].sum() >= 60]
+print(f"{len(CONCEPTS)} concepts have at least 60 image tokens inside them: {CONCEPTS[:12]} ...")
+
+
+@t.no_grad()
+def active_codes(model: dict, x: Tensor, batch_size: int = 16384) -> Bool[Tensor, "n feature"]:
+    """Which features are active (code above zero) on each row of x, in chunks so the float codes never pile up."""
+    xs = x.float().to(device) / model["x_scale"]
+    out = [topk_encode(xs[i : i + batch_size], model["W_enc"], model["b_enc"], model["b_pre"], model["k"]) > 0 for i in range(0, len(xs), batch_size)]
+    return t.cat(out)
+
+
+def concept_scores(model: dict, x_img: Tensor, x_txt: Tensor) -> tuple[Float[Tensor, "concept feature"], Float[Tensor, "concept feature"]]:
+    """Image-side and word-side concept scores of every feature (rows follow CONCEPTS)."""
+    img_active = active_codes(model, x_img)
+    score_img = t.stack([concept_score(img_active, inside_all[c].to(device), touched_none[c].to(device)) for c in CONCEPTS])
+    del img_active
+    txt_active = active_codes(model, x_txt)
+    word_active = txt_active[word_test.to(device)]
+    which = word_of_token[word_test].to(device)
+    score_txt = t.stack([concept_score(word_active, which == WORDS.index(c), which != WORDS.index(c)) for c in CONCEPTS])
+    return score_img, score_txt
+
+
+def crossmodal_study(model: dict, layer: int) -> dict:
+    """Best cross-modal score of each feature, for the real pairing and for a deranged one."""
+    score_img, score_txt = concept_scores(model, flat(img_data["resid"][layer]), txt_data["resid"][layer])
+    pi = derange(len(CONCEPTS), seed=0).to(device)
+    return {
+        "model": model, "score_img": score_img, "score_txt": score_txt,
+        "real": crossmodal_score(score_img, score_txt).max(0),  # (values, which concept) per feature
+        "deranged": crossmodal_score(score_img, score_txt[pi]).max(0),
+    }
+
+
+def n_crossmodal(best: Tensor, threshold: float = 0.3) -> int:
+    return int((best >= threshold).sum())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** the SAE you trained in Part 2 has 4,096 features. How many will score at least 0.3 on both sides for
+some concept? And with the pairing deranged, how many will?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+study = {("both", LAYER): crossmodal_study(sae, LAYER)}
+s = study[("both", LAYER)]
+print("features with a cross-modal score of at least ...   0.2    0.3    0.5")
+for name in ["real", "deranged"]:
+    print(f"{name:<51}" + "".join(f"{n_crossmodal(s[name].values, th):>6} " for th in [0.2, 0.3, 0.5]))
+best = s["real"].values.topk(5)
+print("\nthe five best features: (feature, concept, score, image-side score, word-side score)")
+for value, f in zip(best.values, best.indices):
+    c = int(s["real"].indices[f])
+    print(f"  {int(f):>4}  {CONCEPTS[c]:<10} {value:.2f}   {s['score_img'][c, f]:.2f}   {s['score_txt'][c, f]:.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">features with a cross-modal score of at least ...   0.2    0.3    0.5
+real                                                   95     45      7 
+deranged                                                1      0      0 
+
+the five best features: (feature, concept, score, image-side score, word-side score)
+  2695  knife      0.67   0.67   0.82
+  1487  bottle     0.64   0.64   1.00
+   418  keyboard   0.63   0.63   1.00
+  3638  knife      0.63   0.63   0.93
+  3312  elephant   0.56   0.56   1.00</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Every row counts the features whose best concept scores at least that much on *both* sides: the minimum of
+$P(\text{active} \mid \text{concept}) - P(\text{active} \mid \text{not concept})$ on image tokens and on held-out word
+tokens. At a threshold of 0.3 the SAE has 45 cross-modal features out of 4,096, and the deranged pairing has 0. At 0.2 it is 95
+against 1; at 0.5 it is 7 against 0. The five best have image scores of 0.56 to 0.67 and word scores of 0.82 to 1.00. The word side
+is nearly always at its ceiling, so the image side is what limits the score: a feature on the word "bottle" is easy to find, and a
+feature that is on in most of the tokens inside a bottle and off elsewhere is hard.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Four depths, and an SAE that never saw a word
+
+One layer could be a fluke, so we do the same at layers 10, 18 and 22. And one comparison matters more than any other. If shared
+features need shared *training*, then an SAE trained on image tokens alone should have none: it never saw a word. So at every
+depth we also train an **image-only SAE** (the same 130,000 tokens' worth of training, 100,000 of them image tokens, but no word
+tokens at all) and score its features on the same word tokens with the same function.
+
+**Make a prediction first:** the image-only SAE's features have never been shown a word. At layer 14, will it have fewer
+cross-modal features than the SAE trained on both, about the same, or more? And how will the count for the SAE trained on both
+change from layer 10 to layer 22?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for layer in tqdm(LAYERS, desc="layers"):
+    if ("both", layer) not in study:
+        both_x = training_set(img_data["resid"][layer], txt_data["resid"][layer])
+        study[("both", layer)] = crossmodal_study(fit_sparse(both_x, both_x)[0], layer)
+        del both_x
+    image_x = training_set(img_data["resid"][layer], txt_data["resid"][layer])[:100_000]  # the image tokens only
+    study[("image-only", layer)] = crossmodal_study(fit_sparse(image_x, image_x)[0], layer)
+    del image_x
+curve = {
+    (kind, name): [n_crossmodal(study[(kind, l)][name].values) for l in LAYERS]
+    for kind in ["both", "image-only"] for name in ["real", "deranged"]
+}
+print("cross-modal features (score >= 0.3 on both sides)        " + "".join(f"layer {l:<4}" for l in LAYERS))
+for (kind, name), counts in curve.items():
+    print(f"  SAE trained on {kind:<10} {name:<9}" + " " * 17 + "".join(f"{c:<10}" for c in counts))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">cross-modal features (score &gt;= 0.3 on both sides)        layer 10  layer 14  layer 18  layer 22  
+  SAE trained on both       real                      52        45        69        85        
+  SAE trained on both       deranged                  0         0         0         0         
+  SAE trained on image-only real                      58        60        80        97        
+  SAE trained on image-only deranged                  2         1         0         4         </pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature figure: one feature, two modalities
+
+Now the picture. `utils.plot_signature` draws, for four of the SAE's best cross-modal features at layer 14, the photo where
+the feature's activity inside its concept is highest (its code laid over the 27 × 27 grid), and beside it the feature's mean
+activity on the held-out word tokens of the six words it likes best. On the right, the count of cross-modal features by layer for
+the SAE trained on both, the image-only SAE, and their deranged controls, on one axis.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+@t.no_grad()
+def feature_views(model: dict, layer: int, s: dict, n_features: int = 4) -> list[dict]:
+    """For the best feature of each of the top concepts: its heat map on its best photo and its mean activity per word."""
+    order = s["real"].values.argsort(descending=True).tolist()
+    views, seen = [], set()
+    for f in order:
+        c = int(s["real"].indices[f])
+        if c in seen:
+            continue
+        seen.add(c)
+        inside = inside_all[CONCEPTS[c]].reshape(len(photos), -1)
+        z_photos = t.stack([topk_encode(img_data["resid"][layer][i].float().to(device) / model["x_scale"], model["W_enc"], model["b_enc"], model["b_pre"], model["k"])[:, f] for i in range(len(photos))])
+        in_mean = (z_photos * inside.to(device)).sum(1) / inside.to(device).sum(1).clamp(min=1)
+        best_photo = int(in_mean.argmax())
+        z_words = sparse_codes(model, txt_data["resid"][layer][word_test])[:, f]
+        which = word_of_token[word_test].to(device)
+        per_word = t.stack([z_words[which == w].mean() for w in range(len(WORDS))])
+        views.append({"feature": f, "concept": CONCEPTS[c], "photo": photos[best_photo].image, "heat": z_photos[best_photo].reshape(utils.GRID, utils.GRID).cpu().numpy(),
+                      "mask": inside[best_photo].reshape(utils.GRID, utils.GRID).cpu().numpy(), "words": WORDS, "per_word": per_word.cpu().numpy(),
+                      "image_score": float(s["score_img"][c, f]), "word_score": float(s["score_txt"][c, f])})
+        if len(views) == n_features:
+            break
+    return views
+
+
+views = feature_views(sae, LAYER, study[("both", LAYER)])
+utils.plot_signature(views, LAYERS, curve)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/sae_transcoder_targets.png" width="1000">
+<img src="media/signature.png" width="1100">
 '''
 
 # ! CELL TYPE: markdown
@@ -618,18 +1405,18 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - same code, different verdict</summary>
+<details>
+<summary>Help - how should I interpret this figure?</summary>
 
-The semantic-only code cannot reconstruct both brightness values for one object, so the SAE error remains
-positive. Our answer MLP explicitly ignores brightness; the same code predicts that target nearly exactly.
-This is an objective comparison on a known computation, not evidence that a learned real transcoder is
-automatically more faithful. Inspect the omitted error channel before interpreting a scalar average.
-
+Each of the four columns is one of the SAE's best cross-modal features (layer 14). Top: the photo where it fires most strongly, with its
+activity on the 27 x 27 image tokens (bright = strong) and the object's outline in cyan. Bottom: its mean activation on each
+class word's token in sentences it was not trained on. The right panel counts, at each depth, the features with a
+cross-modal score of at least 0.3 for the SAE trained on images and words (dark blue) and for the SAE trained on images only (orange); the
+dashed lines are the same counts with the pairing deranged (0 for the SAE trained on both at every depth, and 0 to 4 for the one trained on
+images). Two things to notice. The orange line is *above* the blue one: the SAE that never saw a word has at least as many features
+that answer to the word (58, 60, 80, 97 against 52, 45, 69, 85), so the shared directions are found in the pictures, not put there by
+training on words. And both lines rise from layer 14 to 22, while their deranged controls stay at the floor.
 </details>
-
-## Summary of 2️⃣
-
-Choose the reconstruction target before judging a code. A low-error replacement of the actual downstream computation is a separate claim from input reconstruction.
 '''
 
 # ! CELL TYPE: markdown
@@ -637,19 +1424,18 @@ Choose the reconstruction target before judging a code. A low-error replacement 
 # ! TAGS: []
 
 r'''
-# 3️⃣ Which features really cross modalities?
-'''
+## A crosscoder between the vision tower and the language model
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+So far both streams were inside the language model. A crosscoder asks about the step into it: LLaVA-OneVision's SigLIP tower
+writes a 1152-dimensional vector for each of the 729 patches, a projector turns it into a 896-dimensional token, and the language
+model's first 14 layers then work on it. Which directions in the tower's output *survive* in the language model's layer-14 image
+token? A crosscoder gets one code that must rebuild both vectors of the same patch:
 
-r'''
-Our five code coordinates are red-object, green-object, blue-object, image brightness and text length. The joint encoder adds two site-specific affine contributions **before** ReLU:
+$$z = \text{top-}k(\text{ReLU}(x W_x + y W_y + b)), \qquad \hat x = z D_x, \quad \hat y = z D_y.$$
 
-$$z=\operatorname{ReLU}(xW_x+yW_y+b).$$
-
-We weight each site’s semantic contribution by1/2, so a paired example has full semantic activation. Encoding either site alone gives half activation with the same support. The nuisance dimensions belong to one site each. This known dictionary is a ground-truth reference for testing crosscoder mechanics; discovering such a dictionary in a real VLM is a further task.
+A feature has two decoder rows, $D_x$ in the tower's space and $D_y$ in the language model's. If it only matters to one side,
+the other row shrinks towards zero. So the *relative decoder norm*, $\|D_x\| / (\|D_x\| + \|D_y\|)$, says which: near 0.5 is
+shared, near 1 is exclusive to the tower, near 0 exclusive to the language model. For more, see [6.5].
 '''
 
 # ! CELL TYPE: markdown
@@ -663,22 +1449,30 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement additive two-site encoding followed by one ReLU. `w_x` and `w_y` may have different input widths but must share a latent width. Do not concatenate independent post-ReLU codes.
+Implement `crosscoder_encode(x, y, W_x, W_y, b, k)`: the top-$k$ code of $x W_x + y W_y + b$, as in `topk_encode`. `x` is `(batch,
+d_x)`, `y` is `(batch, d_y)` and the result `(batch, n_features)`. (We'll subtract each stream's mean before calling it, so there
+are no input biases.)
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def crosscoder_encode(x, y, w_x, w_y, bias):
+def crosscoder_encode(
+    x: Float[Tensor, "batch d_x"], y: Float[Tensor, "batch d_y"], W_x: Float[Tensor, "d_x feature"],
+    W_y: Float[Tensor, "d_y feature"], b: Float[Tensor, " feature"], k: int,
+) -> Float[Tensor, "batch feature"]:
+    """Top-k code of x @ W_x + y @ W_y + b."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.maximum(x @ w_x + y @ w_y + bias,0)
+    pre = x @ W_x + y @ W_y + b
+    values, indices = pre.topk(k, dim=-1)
+    return t.zeros_like(pre).scatter(-1, indices, F.relu(values))
     # END SOLUTION
 
 
@@ -692,48 +1486,35 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Nonlinearity placement matters when one site contributes positive and the other negative evidence.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_crosscoder_encode passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ### Exercise - implement `crosscoder_loss`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵⚪⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Sum the two mean per-example squared reconstruction errors and add `alpha * mean(sum(z,axis=1))`. The single sparse code is penalised once, not once per reconstructed modality.
+Implement `crosscoder_loss(x, y, x_hat, y_hat)`: the unexplained fraction of both streams together, the sum of both squared
+errors over the sum of both streams' variances (each around its own mean). Using one shared denominator, rather than
+a fraction for each stream, keeps either stream from drowning out the other's error.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def crosscoder_loss(x, y, x_hat, y_hat, z, alpha):
+def crosscoder_loss(
+    x: Float[Tensor, "batch d_x"], y: Float[Tensor, "batch d_y"], x_hat: Float[Tensor, "batch d_x"], y_hat: Float[Tensor, "batch d_y"],
+) -> Float[Tensor, ""]:
+    """(squared error of x and y) / (variance of x + variance of y), each variance around its own mean."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return reconstruction_error(x,x_hat)+reconstruction_error(y,y_hat)+alpha*float(z.sum(axis=1).mean())
+    error = (x - x_hat).pow(2).sum() + (y - y_hat).pow(2).sum()
+    total = (x - x.mean(0)).pow(2).sum() + (y - y.mean(0)).pow(2).sum()
+    return error / total
     # END SOLUTION
 
 
@@ -747,58 +1528,37 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
-
-Keep site widths from silently changing the penalty through a global coordinate average.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_crosscoder_loss passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `feature_overlap`
+### Exercise - implement `relative_decoder_norm`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-For each latent, return the Jaccard overlap between its above-threshold image-only and text-only support sets over paired examples. A latent inactive in both sites gets overlap0, not1.
+Implement `relative_decoder_norm(D_x, D_y)`: for each feature (each row), $\|D_x\| / (\|D_x\| + \|D_y\|)$. Shapes
+`(feature, d_x)` and `(feature, d_y)`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def feature_overlap(image_z, text_z, threshold=0.1):
+def relative_decoder_norm(D_x: Float[Tensor, "feature d_x"], D_y: Float[Tensor, "feature d_y"]) -> Float[Tensor, " feature"]:
+    """How much of each feature's decoder weight sits on the x side: 0 = only y, 1 = only x."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    left = image_z > threshold
-    right = text_z > threshold
-    intersection = (left & right).sum(axis=0)
-    union = (left | right).sum(axis=0)
-    return intersection / np.maximum(union,1)
+    norm_x, norm_y = D_x.norm(dim=-1), D_y.norm(dim=-1)
+    return norm_x / (norm_x + norm_y)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_feature_overlap(feature_overlap)
+    tests.test_relative_decoder_norm(relative_decoder_norm)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -806,106 +1566,78 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details>
-<summary>Hint</summary>
+Now train two crosscoders, 4,096 features and $k = 32$ like the others. One sees the real pairs: the tower's vector for a patch and
+the language model's token for that patch. The other is the control: it is given the same tower vectors, paired with the layer-14
+token at the *same position of a different photo* (a deranged pairing of the photos), so it has the right kind of data on both sides
+and no correspondence between them. The training loop is given below; it calls your `crosscoder_encode` and `crosscoder_loss`.
 
-Support overlap measures which examples activate a latent, not whether the numeric magnitudes match.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_feature_overlap passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `derange_pairs`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return a one-row cyclic shift of the text activation array, requiring at least two rows. Every paired row must change, and the original array must stay intact. This control preserves marginal activations while breaking the declared image/text pairing.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def derange_pairs(x):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if len(x) < 2:
-        raise ValueError("Need at least two paired examples")
-    return np.roll(x,1,axis=0).copy()
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_derange_pairs(derange_pairs)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-A cyclic shift has no fixed row positions; equal semantic labels may still repeat, so inspect labels as well.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_derange_pairs passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
+**Make a prediction first:** in the crosscoder trained on real pairs, what share of the features will be exclusive to one side
+(one side's decoder norm at least three times the other's: a relative decoder norm above 0.75 or below 0.25)? And in the control?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-w_x = np.zeros((4,5));w_y = np.zeros((4,5))
-w_x[:3,:3] = .5*np.eye(3);w_y[:3,:3] = .5*np.eye(3)
-w_x[3,3] = 1;w_y[3,4] = 1
-z = crosscoder_encode(visual,text,w_x,w_y,np.zeros(5))
-image_z = crosscoder_encode(visual,np.zeros_like(text),w_x,w_y,np.zeros(5))
-text_z = crosscoder_encode(np.zeros_like(visual),text,w_x,w_y,np.zeros(5))
-d_x = np.zeros((5,4));d_y = np.zeros((5,4))
-d_x[:3,:3] = np.eye(3);d_y[:3,:3] = np.eye(3);d_x[3,3]=1;d_y[4,3]=1
-objective = crosscoder_loss(visual,text,reconstruct(z,d_x,np.zeros(4)),reconstruct(z,d_y,np.zeros(4)),z,.01)
-print("known crosscoder objective",round(objective,6))
-feature_names=["red object","green object","blue object","brightness","text length"]
-fig,axes=plt.subplots(1,3,figsize=(13,4))
-axes[0].imshow(image_z,aspect="auto",cmap="magma");axes[0].set(xlabel="shared semantic / image / text features",ylabel="image row",title="Image-only codes")
-axes[1].imshow(text_z,aspect="auto",cmap="magma");axes[1].set(xlabel="same five latent indices",ylabel="paired word row",title="Text-only codes")
-idx=np.arange(5)
-axes[2].bar(idx-.17,feature_overlap(image_z,text_z),.34,label="matched");axes[2].bar(idx+.17,feature_overlap(image_z,derange_pairs(text_z)),.34,label="shuffled pair");axes[2].set(xticks=idx,xticklabels=feature_names,ylabel="support Jaccard",title="Shared support needs correct pairing");axes[2].tick_params(axis="x",labelrotation=60);axes[2].legend()
-plt.tight_layout();plt.show()
+def fit_crosscoder(x: Tensor, y: Tensor, width: int = 4096, k: int = 32, steps: int = 3000, batch_size: int = 2048, lr: float = 4e-4, seed: int = 0) -> dict:
+    """Train a crosscoder on paired rows of x and y (each centred and scaled to a typical entry of 1). Returns its parameters."""
+    t.manual_seed(seed)
+    mean_x, mean_y = x.mean(0), y.mean(0)
+    scale_x = ((x - mean_x).norm(dim=-1).mean() / x.shape[1] ** 0.5).item()
+    scale_y = ((y - mean_y).norm(dim=-1).mean() / y.shape[1] ** 0.5).item()
+    xs, ys = (x - mean_x) / scale_x, (y - mean_y) / scale_y
+    params = {
+        "W_x": (t.randn(x.shape[1], width, device=x.device) / x.shape[1] ** 0.5).requires_grad_(),
+        "W_y": (t.randn(y.shape[1], width, device=x.device) / y.shape[1] ** 0.5).requires_grad_(),
+        "b": t.zeros(width, device=x.device, requires_grad=True),
+        "D_x": (t.randn(width, x.shape[1], device=x.device) / x.shape[1] ** 0.5).requires_grad_(),
+        "D_y": (t.randn(width, y.shape[1], device=x.device) / y.shape[1] ** 0.5).requires_grad_(),
+    }
+    optimizer = t.optim.Adam(params.values(), lr=lr)
+    for _ in tqdm(range(steps), leave=False):
+        rows = t.randint(0, len(xs), (batch_size,), device=x.device)
+        z = crosscoder_encode(xs[rows], ys[rows], params["W_x"], params["W_y"], params["b"], k)
+        loss = crosscoder_loss(xs[rows], ys[rows], z @ params["D_x"], z @ params["D_y"])
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return {**{n: p.detach() for n, p in params.items()}, "k": k, "mean_x": mean_x, "mean_y": mean_y, "scale_x": scale_x, "scale_y": scale_y}
+
+
+@t.no_grad()
+def crosscoder_report(model: dict, x: Tensor, y: Tensor) -> dict:
+    """Explained variance of each stream from the joint code, and the relative decoder norm of the features that ever fire."""
+    xs, ys = (x - model["mean_x"]) / model["scale_x"], (y - model["mean_y"]) / model["scale_y"]
+    z = crosscoder_encode(xs, ys, model["W_x"], model["W_y"], model["b"], model["k"])
+    norm = relative_decoder_norm(model["D_x"], model["D_y"])
+    alive = (z > 0).any(0)
+    return {"ev_x": explained_variance(xs, z @ model["D_x"]), "ev_y": explained_variance(ys, z @ model["D_y"]),
+            "norm": norm[alive].cpu(), "alive": int(alive.sum())}
+
+
+gen = t.Generator().manual_seed(1)
+n_photos = len(photos)
+rows = t.randint(0, n_photos * utils.BASE_TOKENS, (100_000,), generator=gen)
+photo_of, token_of = rows // utils.BASE_TOKENS, rows % utils.BASE_TOKENS
+other_photo = derange(n_photos, seed=1)[photo_of]
+vision_x = img_data["vision"][photo_of, token_of].float().to(device)
+lm_real = img_data["resid"][LAYER][photo_of, token_of].float().to(device)
+lm_deranged = img_data["resid"][LAYER][other_photo, token_of].float().to(device)
+crosscoders, reports = {}, {}
+for name, y_rows in {"real pairs": lm_real, "deranged pairs": lm_deranged}.items():
+    crosscoders[name] = fit_crosscoder(vision_x, y_rows)
+    reports[name] = crosscoder_report(crosscoders[name], vision_x[:30_000], y_rows[:30_000])
+    r = reports[name]
+    exclusive = ((r["norm"] > 0.75) | (r["norm"] < 0.25)).float().mean().item()
+    print(f"{name:<15} explained variance: tower {r['ev_x']:.3f}, language model {r['ev_y']:.3f}; exclusive features {exclusive:.3f} of {r['alive']}; median relative norm {r['norm'].median():.2f}")
+utils.plot_relative_norms({k: v["norm"] for k, v in reports.items()})
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/crossmodal_support.png" width="1000">
+<img src="media/relative_norms.png" width="800">
 '''
 
 # ! CELL TYPE: markdown
@@ -913,18 +1645,33 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - what the shuffled control preserves</summary>
+<details>
+<summary>Expected output</summary>
 
-The first three features share support across the correctly paired image and text rows. Their shuffled-pair
-support fails even though each modality’s activation histogram is unchanged. Brightness and text length are
-not shared features: each is absent from the other modality. Because the encoder dictionaries are specified,
-this checks the definition and control rather than demonstrating feature discovery.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">real pairs      explained variance: tower 0.827, language model 0.857; exclusive features 0.001 of 4096; median relative norm 0.56
+deranged pairs  explained variance: tower 0.796, language model 0.807; exclusive features 0.594 of 4096; median relative norm 0.72</pre>
 
+</details>
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Each bar counts the crosscoder's features at one relative decoder norm: 0 means a feature writes only to the language model, 1 only
+to the vision tower, 0.5 equally. With real pairs the features sit in one narrow peak near 0.56, so almost none (0.1%) is
+exclusive, and the tower and the language model are rebuilt almost as well as by the single-stream models (0.827 and 0.857). With deranged
+pairs the same code has no shared structure to use, so the peak splits into two groups that write to one side only: 59% of the features
+are exclusive and the median moves to 0.72. A crosscoder does not impose sharing, it finds as much of it as there is, and for the tower
+and the layer-14 image tokens that is nearly everything.
 </details>
 
 ## Summary of 3️⃣
 
-A crosscoder shares a code across sites. Paired support, reconstruction and modality-specific nuisance are different parts of its interpretation.
+- A cross-modal feature is one whose best concept scores at least 0.3 on image tokens and on held-out word tokens. In the SAE at
+  layer 14 that is 45 of 4,096 (0 with deranged pairings), and 85 at layer 22.
+- An SAE trained on images only has as many (60 at layer 14, 97 at layer 22): the word's direction is already in the image
+  features, which training on words does not add.
+- A crosscoder between the tower and the language model has 0.1% exclusive features with real pairs and 59% with deranged
+  pairs (explained variance 0.827 and 0.857 on real pairs, 0.796 and 0.807 on deranged).
 '''
 
 # ! CELL TYPE: markdown
@@ -932,7 +1679,7 @@ A crosscoder shares a code across sites. Paired support, reconstruction and moda
 # ! TAGS: []
 
 r'''
-# 4️⃣ From a shared feature to an answer path
+# 4️⃣ From a Shared Feature to an Answer
 '''
 
 # ! CELL TYPE: markdown
@@ -940,12 +1687,22 @@ r'''
 # ! TAGS: []
 
 r'''
-For a linear map between two sparse encodings, a source feature’s decoder row $d_i$ reaches downstream feature
-$j$ with weight $d_iW_{e,j}$. An answer contrast with readout coefficient $u_j$ receives a local contribution
-$z_i(d_iW_{e,j})u_j$. These products are exact only for the declared linear route (or a fixed local activation
-regime); a nonlinear real circuit needs reconstruction-error terms, gating checks and intervention validation.
+## Does the model use them?
 
-Our answer computation reads the three semantic coordinates and ignores brightness. The text-length latent has no image decoder contribution. We will retain the reconstruction residual during ablation rather than replacing the entire activation by a possibly imperfect sparse reconstruction.
+A feature that lights up on a dog tells you the stream holds something about dogs. It doesn't tell you the model *reads* it when
+it answers. To find out, we ask the model "What is the main object in this image? Answer with one word." and score the answer by
+how far the correct word's probability sits above all 55 others (a log-odds margin, over the first token of each of the 56
+words in lower case and capitalised). Then:
+
+1. **Attribute.** Take the gradient of that margin with respect to the residual stream at an image token. The SAE writes the
+   stream as a sum of its features' decoder rows, so feature $f$'s share of the margin is its activation times the gradient
+   projected on its decoder row: $z_f\,(\nabla_u\, m \cdot W_{dec,f})$, where $u$ is the stream in the SAE's scaling.
+2. **Ablate.** Take the chosen features' contributions $z_f W_{dec,f}$ out of the stream at the object's image tokens and run
+   the rest of the model on it. Everything the SAE did *not* explain stays in place, which is the point of the "error term": we
+   change the features and nothing else.
+
+We do both at the SAE for layer 14, where the language model has had time to read the picture but has not yet moved the answer
+to the last position. The object's tokens are those you found with `patch_masks`, in both of the model's views of the image.
 '''
 
 # ! CELL TYPE: markdown
@@ -953,34 +1710,40 @@ Our answer computation reads the three semantic coordinates and ignores brightne
 # ! TAGS: []
 
 r'''
-### Exercise - implement `feature_edges`
+### Exercise - implement `feature_attribution`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return the source-latent by downstream-latent matrix obtained by multiplying source decoder rows `(source,input_width)` by downstream encoder `(input_width,target)`. Preserve signs.
+Implement `feature_attribution(z, grad, W_dec)`. `z` is the code at some positions, `(position, feature)`; `grad` is the gradient of
+the answer margin with respect to the stream at those positions (in the SAE's scaling), `(position, d_model)`; `W_dec` is
+`(feature, d_model)`. Return each feature's attribution at each position, `(position, feature)`: its activation times the gradient
+projected onto its decoder row.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def feature_edges(source_decoder, downstream_encoder):
+def feature_attribution(
+    z: Float[Tensor, "position feature"], grad: Float[Tensor, "position d_model"], W_dec: Float[Tensor, "feature d_model"]
+) -> Float[Tensor, "position feature"]:
+    """Activation x (gradient . decoder row) for every feature at every position."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return source_decoder @ downstream_encoder
+    return z * (grad @ W_dec.T)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_feature_edges(feature_edges)
+    tests.test_feature_attribution(feature_attribution)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -991,15 +1754,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-The shared activation width is the contracted axis; latent indices label the output axes.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_feature_edges passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
+`grad @ W_dec.T` has shape `(position, feature)`: entry $(p, f)$ is the gradient at position $p$ dotted with feature $f$'s decoder
+row. Multiply it elementwise by `z`.
 </details>
 '''
 
@@ -1008,34 +1764,41 @@ The immediate independent fixture prints `All tests in test_feature_edges passed
 # ! TAGS: []
 
 r'''
-### Exercise - implement `path_contribution`
+### Exercise - implement `ablate_features`
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Return `(batch,source,target)` contributions from source activations, an edge matrix and a downstream answer-contrast readout vector. Sum over source and target to recover the declared linear contrast.
+Implement `ablate_features(h, z, W_dec, features)`: return `h` with the contribution of the listed features taken out,
+$h - \sum_{f \in \text{features}} z_f W_{dec,f}$, for every position. `h` is `(position, d_model)`, `z` `(position, feature)` and
+`features` a list of feature indices. Do not rebuild the stream from the code: whatever the SAE doesn't explain must stay.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def path_contribution(z, edges, contrast_readout):
+def ablate_features(
+    h: Float[Tensor, "position d_model"], z: Float[Tensor, "position feature"], W_dec: Float[Tensor, "feature d_model"], features: list[int]
+) -> Float[Tensor, "position d_model"]:
+    """h minus the chosen features' contribution, keeping the SAE's error term."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return z[:,:,None] * edges[None,:,:] * contrast_readout[None,None,:]
+    if len(features) == 0:
+        return h
+    return h - z[:, features] @ W_dec[features]
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_path_contribution(path_contribution)
+    tests.test_ablate_features(ablate_features)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1046,95 +1809,116 @@ r'''
 <details>
 <summary>Hint</summary>
 
-Keep the source and target axes until the final diagnostic; summing too early hides cancellation.
-
+`z[:, features]` has shape `(position, n_chosen)` and `W_dec[features]` has shape `(n_chosen, d_model)`; their product is the sum
+of the chosen contributions at every position. Subtract it from `h`.
 </details>
 
-<details>
-<summary>Expected output</summary>
+## Running the study
 
-The immediate independent fixture prints `All tests in test_path_contribution passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
+The function below does the bookkeeping for 200 photos whose main object is one of the 56 words: for each it finds the object's
+image tokens and the same number of background tokens (in both views), gets the margin and its gradient at layer 14, picks the 5
+features with the largest total attribution over the object's tokens, and reruns the model with five different edits:
 
-</details>
-'''
+- the **top-5 object features** removed at the object's tokens;
+- **five random features** that are active at the object's tokens, removed there (the control for "any five features");
+- the top-5 features *of the background tokens*, removed at as many background tokens (the control for "tokens that matter");
+- the top-5 object features removed at the background tokens instead (the control for "where the features act");
+- **every** feature active at the object's tokens, removed there (the most the SAE can take out).
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+Each rerun changes the residual stream at one layer only and nothing else about the image or the question.
 
-r'''
-### Exercise - implement `latent_ablation`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Subtract only one latent’s decoded component from the **actual** hidden state. Preserve every other feature and the reconstruction residual. Never mutate the cached original.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def latent_ablation(actual_hidden, z, decoder, feature):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    return actual_hidden - z[:,feature:feature+1] * decoder[feature:feature+1]
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_latent_ablation(latent_ablation)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Hint</summary>
-
-Subtract from the actual activation, not from the SAE reconstruction.
-
-</details>
-
-<details>
-<summary>Expected output</summary>
-
-The immediate independent fixture prints `All tests in test_latent_ablation passed!`. Check the numerical example in the next experiment before continuing; a passing test checks its stated cases, not a scientific claim.
-
-</details>
+**Make a prediction first:** the typical clean margin is about 1.4 log-odds (the model names the main object correctly for about
+two photos in three). By how much will removing the top-5 object features at the object's tokens lower it, as a fraction of
+what removing *every* active feature there lowers it? And what will five random features do?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-edges = feature_edges(d_x,mlp_weights)
-contrast = np.array([1.,0.,-1.])
-contributions = path_contribution(z,edges,contrast)
-baseline = transcoder_targets(visual,mlp_weights,mlp_bias) @ contrast
-red_ablated = transcoder_targets(latent_ablation(visual,z,d_x,0),mlp_weights,mlp_bias) @ contrast
-nuisance_ablated = transcoder_targets(latent_ablation(visual,z,d_x,3),mlp_weights,mlp_bias) @ contrast
-fig,axes=plt.subplots(1,3,figsize=(14,4))
-axes[0].imshow(edges,aspect="auto",cmap="Blues",vmin=0,vmax=1);axes[0].set(yticks=range(5),yticklabels=feature_names,xticks=range(3),xticklabels=["red answer","green answer","blue answer"],title="Exact sparse-feature edge graph")
-axes[1].imshow(contributions[0],aspect="auto",cmap="coolwarm",vmin=-1,vmax=1);axes[1].set(xlabel="answer feature",ylabel="source feature",title="Red-card contributions to red−blue")
-axes[2].plot(baseline,"o-",label="actual hidden state");axes[2].plot(red_ablated,"s-",label="red-feature ablation");axes[2].plot(nuisance_ablated,"--",label="brightness-feature control");axes[2].set(xlabel="same ordered paired example",ylabel="red−blue answer contrast",title="Feature effect agrees with the known route");axes[2].legend()
-plt.tight_layout();plt.show()
+QUESTION = "What is the main object in this image? Answer with one word."
+answer_ids = [[tokenizer.encode(w, add_special_tokens=False)[0] for w in {c, c.capitalize()}] for c in WORDS]
+
+
+def class_margin(logits: Float[Tensor, "batch vocab"], true: Int[Tensor, " batch"]) -> Float[Tensor, " batch"]:
+    """Log-odds of the correct word against the other 55: log P(correct) - log sum of P(others), over the first tokens of the words."""
+    log_p = logits.log_softmax(-1)
+    word_log_p = t.stack([log_p[:, ids].logsumexp(-1) for ids in answer_ids], 1)  # (batch, word)
+    correct = word_log_p.gather(1, true[:, None])[:, 0]
+    others = word_log_p.masked_fill(F.one_hot(true, len(WORDS)).bool(), float("-inf")).logsumexp(-1)
+    return correct - others
+
+
+def circuit_study(model: dict, layer: int, eligible: list[int], crossmodal: Tensor, n_features: int = 5, seed: int = 0) -> tuple[dict[str, list[float]], dict[str, float]]:
+    """Margins after each edit, for each eligible photo (indices into `photos`), and the share of the chosen features that are cross-modal (`crossmodal`: one bool per feature)."""
+    rng = np.random.default_rng(seed)
+    W_dec, scale = model["W_dec"], model["x_scale"]
+    shares = {"top-5 object features": [], "5 random active features": []}
+    results = {name: [] for name in ["clean", "top-5 object features", "5 random active features", "top-5 background features, at background", "top-5 object features, at background", "every active object feature"]}
+    for i in tqdm(range(0, len(eligible), 4), desc="photos", leave=False):
+        chunk = eligible[i : i + 4]
+        batch = vlm.prepare([photos[j].image for j in chunk], [QUESTION] * len(chunk))
+        true = t.tensor([WORDS.index(photos[j].main) for j in chunk], device=device)
+        logits, extras = vlm.run(batch, grad_layer=layer)
+        clean = class_margin(logits, true)
+        clean.sum().backward()
+        h, grad = extras["grad_hidden"].detach().float() / scale, extras["grad_hidden"].grad.float() * scale  # the stream and its gradient in the SAE's scaling
+        for b, j in enumerate(chunk):
+            main = class_names.index(photos[j].main)
+            inside_tokens = (cover[j, main] >= 0.5).nonzero().squeeze(1)
+            background_tokens = (cover[j].max(0).values < 0.01).nonzero().squeeze(1)
+            if len(inside_tokens) < 4 or len(background_tokens) < 4:
+                continue
+            background_tokens = background_tokens[t.from_numpy(rng.permutation(len(background_tokens))[: len(inside_tokens)])]
+            where = {"object": utils.both_view_positions(inside_tokens, batch["image_pos"][b]), "background": utils.both_view_positions(background_tokens, batch["image_pos"][b])}
+            codes = {k: topk_encode(h[b, pos], model["W_enc"], model["b_enc"], model["b_pre"], model["k"]) for k, pos in where.items()}
+            attribution = {k: feature_attribution(codes[k], grad[b, where[k]], W_dec).sum(0) for k in where}
+            active = (codes["object"] > 0).any(0).nonzero().squeeze(1)
+            edits = {
+                "top-5 object features": ("object", attribution["object"].topk(n_features).indices.tolist()),
+                "5 random active features": ("object", active[t.from_numpy(rng.permutation(len(active))[:n_features]).to(device)].tolist()),
+                "top-5 background features, at background": ("background", attribution["background"].topk(n_features).indices.tolist()),
+                "top-5 object features, at background": ("background", attribution["object"].topk(n_features).indices.tolist()),
+                "every active object feature": ("object", active.tolist()),
+            }
+            for name in shares:
+                shares[name].append(crossmodal[t.tensor(edits[name][1], device=crossmodal.device)].float().mean().item())
+            results["clean"].append(float(clean[b]))
+            single = {k: v[b : b + 1] for k, v in batch.items() if k != "image_pos"}
+            for name, (kind, features) in edits.items():
+                pos, z = where[kind], codes[kind]
+
+                def edit(hidden, pos=pos, z=z, features=features):
+                    hidden = hidden.clone()
+                    hidden[0, pos] = (ablate_features(hidden[0, pos].float() / scale, z, W_dec, features) * scale).to(hidden.dtype)
+                    return hidden
+
+                with t.no_grad():
+                    logits_edit, _ = vlm.run(single, edits={layer: edit})
+                results[name].append(float(class_margin(logits_edit, true[b : b + 1])[0]))
+    return results, {name: float(np.mean(v)) for name, v in shares.items()}
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+eligible = [j for j, p in enumerate(photos) if p.main in WORDS][:200]
+circuit, cross_share = circuit_study(study[("both", LAYER)]["model"], LAYER, eligible, study[("both", LAYER)]["real"].values >= 0.3)
+clean = np.array(circuit["clean"])
+print(f"{len(clean)} photos; clean margin {clean.mean():.2f} on average, correct (margin above 0) on {(clean > 0).mean():.2f}")
+print(f"{'edit':<42}{'mean margin change':>20}{'answers that turn wrong':>26}")
+for name, values in list(circuit.items())[1:]:
+    change = np.array(values) - clean
+    print(f"{name:<42}{change.mean():>20.2f}{((clean > 0) & (np.array(values) < 0)).sum() / (clean > 0).sum():>26.2f}")
+print(f"share of the chosen features that are cross-modal (score >= 0.3): top-5 object features {cross_share['top-5 object features']:.2f}, random active features {cross_share['5 random active features']:.2f}")
+utils.plot_ablation(circuit)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/multimodal_feature_circuit.png" width="1000">
+<img src="media/ablation.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -1142,52 +1926,486 @@ r'''
 # ! TAGS: []
 
 r'''
-## Interpreting the result
+<details>
+<summary>Expected output</summary>
 
-The fixed CPU fixture gives semantic support Jaccard `[1,1,1]` for matched pairs and `[0,0,0]` after the
-cyclic pairing control. Semantic-only SAE reconstruction error is 0.000685, while the transcoder target error
-rounds to 0.000000. On the first red card, red-feature ablation changes the red-minus-blue contrast from1 to0;
-brightness ablation leaves it at1. These are seen teaching-fixture results. The edge panel is the signature
-sparse circuit: three semantic features reach the matching answer features; the two nuisance features have no
-route to this readout. Red-feature ablation affects red cards, while removing brightness changes the image
-representation but not the answer. That difference distinguishes reconstruction relevance from answer
-relevance. Our exact route permits a ground-truth check unavailable in a released VLM.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">198 photos; clean margin 1.36 on average, correct (margin above 0) on 0.66
+edit                                        mean margin change   answers that turn wrong
+top-5 object features                                    -0.94                      0.09
+5 random active features                                 -0.01                      0.01
+top-5 background features, at background                 -0.37                      0.04
+top-5 object features, at background                     -0.27                      0.04
+every active object feature                              -1.16                      0.13
+share of the chosen features that are cross-modal (score &gt;= 0.3): top-5 object features 0.07, random active features 0.01</pre>
 
-To bridge to [12.3], replace our sites by **cached** projector output and LM residuals at separately recorded
-image/text positions. Keep example/position correspondence, fit on the declared training cohort, select
-features only on the authorised development data, preserve decoder biases and residual errors, and compare
-actual activation replacement with the sparse surrogate. A crosscoder between CLIP vision states and VLM image
-tokens needs a documented resampling/token correspondence; their patch grids need not coincide. No such
-trained model/cache/circuit is claimed here.
+</details>
 
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Each bar is the mean change in the answer margin (the log-odds of the object's name against 55 other names), over 198 photos with a clean
+margin of 1.36. Taking out the top-5 object features at the object's image tokens lowers it by 0.94 and turns 9% of the answers wrong.
+Five random active features at the same tokens lower it by 0.01. Top-5 *background* features at background tokens lower it by 0.37, and
+the top-5 object features at background tokens by 0.27, so the object's features matter more at the object than elsewhere, but not
+only there. Removing every active object feature lowers it by 1.16, so the five features account for about four fifths of what the whole set
+does. Only 7% of the five chosen features are cross-modal, against 1% of the random ones: attribution picked features
+that move the answer, and few of them are the ones that also answer to the word.
+</details>
+
+## Summary of 4️⃣
+
+- Attribution (`feature_attribution`: code times the gradient through the decoder) picks the features that move the answer, and
+  `ablate_features` removes them but keeps what the SAE does not explain.
+- At layer 14 the top-5 object features lower the margin by 0.94 (9% of answers turn wrong), against 0.01 for five random active
+  features, 0.37 for the top-5 background features at background tokens, and 1.16 for every active object feature.
+- Only 7% of the chosen features are cross-modal in the sense of Part 3: the features that move the answer are mostly not the
+  ones that the word shares.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Try it yourself
 
-Change the answer task so brightness matters. Predict which previously irrelevant feature should acquire an edge, while text length should remain irrelevant. Keep encoders and data fixed. This is a changed computation, not a new random seed.
+Type a word and see which features it shares with the photos. `try_word` runs the word in a new sentence through the model,
+takes the SAE's features that fire most on the word's token, and shows, for each, the four photos where it fires most. Try a
+word that is in the 56 (`"pizza"`, `"bus"`, `"cat"`), and then a word that isn't a COCO class, if the tokenizer keeps it as one token (`"lion"`, `"sofa"`), to see
+what a word with no concept of its own borrows from.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-play_weights=mlp_weights.copy();play_weights[3,0]=2.0
-play_edges=feature_edges(d_x,play_weights)
-play_baseline=transcoder_targets(visual,play_weights,mlp_bias) @ contrast
-play_removed=transcoder_targets(latent_ablation(visual,z,d_x,3),play_weights,mlp_bias) @ contrast
-fig,axes=plt.subplots(1,2,figsize=(10,3.5));axes[0].imshow(play_edges,aspect="auto",cmap="Blues");axes[0].set(xlabel="answer feature",ylabel="source feature",title="Changed task gives brightness a route")
-axes[1].plot(play_baseline,"o-",label="brightness-dependent task");axes[1].plot(play_removed,"s--",label="brightness ablated");axes[1].set(xlabel="same example",ylabel="red−blue contrast",title="Predict a formerly absent causal effect");axes[1].legend();plt.tight_layout();plt.show()
+@t.no_grad()
+def image_maps(model: dict, layer: int, features: list[int]) -> Float[Tensor, "photo token feature"]:
+    """The chosen features' codes on every image token of every photo."""
+    maps = []
+    for i in range(0, len(photos), 50):
+        x = img_data["resid"][layer][i : i + 50].reshape(-1, vlm.d_model).float().to(device) / model["x_scale"]
+        z = topk_encode(x, model["W_enc"], model["b_enc"], model["b_pre"], model["k"])[:, features]
+        maps.append(z.reshape(-1, utils.BASE_TOKENS, len(features)).cpu())
+    return t.cat(maps)
+
+
+def try_word(word: str, layer: int = LAYER, template: str = "What do you think of the {}?", n_features: int = 3):
+    """The features that fire most on `word`'s token, and the photos where each fires most."""
+    assert len(tokenizer.encode(" " + word, add_special_tokens=False)) == 1, f"{word!r} must be one token"
+    model = study[("both", layer)]["model"]
+    data = utils.collect_text(vlm, [template.format(word)], [layer], mlp_layer=layer)
+    position = word_position(tokenizer, template, word)
+    z = sparse_codes(model, data["resid"][layer][position - 1 : position])[0]  # collect_text drops the first token
+    top = z.topk(n_features)
+    print(f"{word!r}: its strongest features are {top.indices.tolist()} (activations {[round(v, 1) for v in top.values.tolist()]})")
+    utils.show_feature_photos(photos, image_maps(model, layer, top.indices.tolist()), top.indices.tolist(), top.values.tolist())
+
+
+try_word("elephant")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/try_word.png" width="900">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Limitations
+<details>
+<summary>Expected output</summary>
 
-The pixel/word features, dictionaries and readout are specified. Fitting a decoder on six monitored pairs does
-not identify an unsupervised decomposition. Colour, shape and word identity are confounded, and word length
-correlates with class. The exact linear edge product does not capture nonlinear gating outside this organism.
-Native VLM SAEs/transcoders/crosscoders, feature discovery, residual/error accounting in real patching,
-natural images and real sparse circuits remain pending.
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">'elephant': its strongest features are [2345, 1222, 1907] (activations [7.7, 4.6, 4.2])</pre>
+
+</details>
+
+In the three strongest features of the word "elephant" in a new sentence, the photos show it plainly: they are not elephant
+features on the image side. Each fires strongly on the word (7.7, 4.6 and 4.2) and on only a few scattered image tokens of
+unrelated photos, which is what a word-side feature looks like. The cross-modal feature that Part 3 found for elephants (3312) is
+not among the three strongest on the word. A cross-modal feature has to be found on both sides, as Part 3 did; the strongest feature
+on one side is not enough. Try other words, and look at what each one's strongest features turn out to be.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've counted cross-modal features at four depths, against deranged pairings and an SAE that never saw a word; compared an SAE, a
+transcoder and a crosscoder; trained a crosscoder on real and on deranged pairs; and ablated an object's top features against
+controls. We ran five more experiments, each changing one thing, and we haven't shown you any of them. Before you see them, predict
+them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you
+understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It's the most
+useful thing that can happen in this lesson, because it shows you which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you ran in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this
+   lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would
+   have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one knob turned beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point
+per pair of runs you put in the right order, where `=` means "within the stated ε". The score is for you: it isn't saved or sent
+anywhere. Expect to get around half.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+## Q1. A wider top-k &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** The SAE trained on images and words at layer 14 with $k = 32$ had 45 of its 4,096 features cross-modal
+(a score of at least 0.3 on both sides for one concept), 1.1% of them, and none with deranged pairings.
+
+**This question changes.** Each token is rebuilt from 64 features instead of 32.
+
+```diff
+- sae, _ = fit_sparse(x, x, k=32)
++ sae, _ = fit_sparse(x, x, k=64)
+```
+
+The share of the 4,096 features that are cross-modal at layer 14 is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 1.5% | 1.5% to 2.5% | 2.5% to 3.5% | 3.5% to 5.0% | 5.0% or more |
+
+## Q2. An earlier layer &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The SAE's cross-modal share was 1.3% at layer 10, 1.1% at layer 14,
+1.7% at layer 18 and 2.1% at layer 22.
+
+**This question changes.** A third of the way down the 24-layer language model, which is earlier than any layer you ran.
+
+```diff
+- study = crossmodal_study(sae, 14)
++ study = crossmodal_study(sae_at_layer_8, 8)
+```
+
+The share of the 4,096 features that are cross-modal at layer 8 (with $k = 32$) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.4% | 0.4% to 0.7% | 0.7% to 1.4% | 1.4% to 2.0% | 2.0% or more |
+
+## Q3. Three sparse models, ranked &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** At layer 14 the SAE explained 0.845 of the variance of the image tokens, the transcoder
+0.711 of its MLP's output, and the crosscoder 0.857 of the language-model side.
+
+**This question changes.** All three at layer 22, with the same settings, on the same image tokens.
+
+```diff
+- sparse_ev(sae, x14, x14)
++ sparse_ev(sae22, x22, x22)   # likewise the transcoder on layer 22's MLP, the crosscoder's language-model side
+```
+
+Rank the explained variance: **A** (SAE), **B** (transcoder), **C** (crosscoder, language-model side). Write the smallest first,
+e.g. `"B < A = C"`; two values within 0.01 of each other count as tied.
+
+## Q4. A concept the SAE never saw &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** Removing an object's top-5 attributed features at its image tokens lowered the answer margin by
+0.94 log-odds on average (random active features: 0.01).
+
+**This question changes.** The SAE is trained without a single photo whose main object is a train (its image tokens, not its
+words), and the ablation is run on the train photos only.
+
+```diff
+- sae, _ = fit_sparse(x, x)
++ sae, _ = fit_sparse(x_without_train_photos, x_without_train_photos)
+- circuit_study(sae, 14, eligible, ...)
++ circuit_study(sae, 14, train_photos, ...)
+```
+
+The mean drop in the answer margin from removing the top-5 object features (a positive number is a drop) is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.55 | 0.55 to 0.70 | 0.70 to 0.90 | 0.90 to 1.10 | 1.10 or more |
+
+## Q5. Half the pairs deranged &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** The crosscoder trained on real pairs had 0.1% of its features exclusive to one side (one
+decoder norm at least three times the other, a relative norm above 0.75 or below 0.25), the one trained on deranged pairs
+59.4%.
+
+**This question changes.** Every other training pair is deranged: half the rows pair the tower's vector with the language model's
+token for that patch, and half with a token from another photo.
+
+```diff
+- fit_crosscoder(vision_x, lm_real)
++ fit_crosscoder(vision_x, t.where(half, lm_real, lm_deranged))
+```
+
+The share of the crosscoder's features that are exclusive to one side is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 5.0% | 5.0% to 15.0% | 15.0% to 25.0% | 25.0% to 45.0% | 45.0% or more |
+
+## Your answers
+
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and the cell
+after it gives the key and your score.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "B < A = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("B < A = C"),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Q1. A wider top-k (answer: b, 1.5% to 2.5%)</summary>
+
+With $k = 64$ the SAE at layer 14 has 2.0% of its features cross-modal on both seeds (0.0205 and 0.0203), against 1.1% at
+$k = 32$: about twice as many, still a small corner of the dictionary. A wider $k$ lets a feature fire more weakly on
+more tokens, so more features reach a score of 0.3 on the image side, the bottleneck in Part 3. If you answered a, you
+expected the count to stay put; if you answered c or higher, you expected most of the dictionary to become shared.
+</details>
+
+<details>
+<summary>Q2. An earlier layer (answer: c, 0.7% to 1.4%)</summary>
+
+At layer 8 the share is 1.1% (0.0112 and 0.0105), the same as at layer 14, so the climb you saw from layer 14 to 22 does
+not simply continue backwards. The image and the word share few directions early, and the count stays flat there. If you
+answered a or b, you extended the trend down to nothing; if you answered d, you expected the two modalities to be closer
+the earlier you look.
+</details>
+
+<details>
+<summary>Q3. Three sparse models at layer 22 (answer: B &lt; A = C)</summary>
+
+Explained variance at layer 22 is 0.838 for the SAE (A), 0.817 for the transcoder (B) and 0.838 for the crosscoder's
+language-model side (C). A and C are within 0.01, so they tie, and the transcoder is lower: it has to predict the MLP's
+output from its input, which is a harder target than copying a vector back. If you put the crosscoder lowest, you
+expected two inputs to cost reconstruction quality; here the language-model side is as well reconstructed as in the SAE.
+</details>
+
+<details>
+<summary>Q4. A concept the SAE never saw (answer: a, below 0.55)</summary>
+
+For an SAE trained without any train photo, removing its top-5 object features at the train photos' object tokens lowers
+the answer margin by 0.42 and 0.31 on the two seeds, less than the 0.94 you measured over all photos. The features are
+chosen by attribution on each photo, so they still move the answer, but they were not built for this concept, and the
+drop is a third to a half of the seen-concept drop. If you answered c or higher, you expected a dictionary to need the
+concept in its training set to be able to remove it; the drop is smaller, not zero.
+</details>
+
+<details>
+<summary>Q5. Half the pairs deranged (answer: d, 25% to 45%)</summary>
+
+With every other training pair deranged, 35% of the crosscoder's features end up exclusive to one side on both seeds
+(0.354 and 0.354), between the 0.1% for real pairs and the 59% for fully deranged pairs. The crosscoder sorts its
+features: some go to the pairs that match and stay shared, the rest become tower-only or language-model-only. If you
+answered a or b, you expected real pairs to hold the whole dictionary shared; if you answered e, you expected any
+deranged pairs to break it all.
+</details>
+
+## The key runs
+
+The cell below reruns every quiz experiment (two seeds each), checks the numbers against the key above, and draws them.
+It trains about ten more sparse models on the data you already collected.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+QUIZ_SEEDS = [0, 1]
+EDGES = {"Q1": [0.015, 0.025, 0.035, 0.05], "Q2": [0.004, 0.007, 0.014, 0.02], "Q4": [0.55, 0.7, 0.9, 1.1], "Q5": [0.05, 0.15, 0.25, 0.45]}
+EPS_Q3 = 0.01
+
+def letter(value: float, edges: list[float]) -> str:
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+def share_crossmodal(layer: int, k: int, seed: int) -> float:
+    """Share of the 4,096 features of an SAE (trained on images and words) that are cross-modal at this layer."""
+    x = training_set(img_data["resid"][layer], txt_data["resid"][layer])
+    model = fit_sparse(x, x, k=k, seed=seed)[0]
+    return n_crossmodal(crossmodal_study(model, layer)["real"].values) / 4096
+
+
+# Q1 and Q2 need an SAE at a layer or a k we haven't trained, Q3 a layer-22 transcoder: one extra pass over the photos
+extra_img = utils.collect_images(vlm, photos, [8, 22], mlp_layer=22)
+extra_txt = utils.collect_text(vlm, sentences, [8, 22], mlp_layer=22)
+for l in [8, 22]:
+    img_data["resid"][l], txt_data["resid"][l] = extra_img["resid"][l], extra_txt["resid"][l]
+q_runs = {"Q1": [share_crossmodal(LAYER, 64, seed) for seed in QUIZ_SEEDS], "Q2": [share_crossmodal(8, 32, seed) for seed in QUIZ_SEEDS]}
+
+# Q3: explained variance of three sparse models at layer 22, on image tokens
+x22 = training_set(img_data["resid"][22], txt_data["resid"][22])
+sae22 = fit_sparse(x22, x22)[0]
+tc_in, tc_out = training_set(extra_img["mlp_in"], extra_txt["mlp_in"]), training_set(extra_img["mlp_out"], extra_txt["mlp_out"])
+tc22 = fit_sparse(tc_in, tc_out)[0]
+vision_x = img_data["vision"][photo_of, token_of].float().to(device)
+cc22 = fit_crosscoder(vision_x, img_data["resid"][22][photo_of, token_of].float().to(device))
+rows22 = image_eval
+q3 = {
+    "A": sparse_ev(sae22, flat(img_data["resid"][22])[rows22], flat(img_data["resid"][22])[rows22]),
+    "B": sparse_ev(tc22, flat(extra_img["mlp_in"])[rows22], flat(extra_img["mlp_out"])[rows22]),
+    "C": crosscoder_report(cc22, vision_x[:30_000], img_data["resid"][22][photo_of, token_of][:30_000].float().to(device))["ev_y"],
+}
+
+# Q4: the top-5 object features of an SAE that never saw a train photo, on train photos
+held_out = [j for j, p in enumerate(photos) if p.main == "train"]
+keep = ~t.isin(image_rows // utils.BASE_TOKENS, t.tensor(held_out))
+x_unseen = t.cat([flat(img_data["resid"][LAYER])[image_rows[keep]], txt_data["resid"][LAYER][text_rows]]).float().to(device)
+q4_runs = []
+for seed in QUIZ_SEEDS:
+    unseen_sae = fit_sparse(x_unseen, x_unseen, seed=seed)[0]
+    unseen, _ = circuit_study(unseen_sae, LAYER, held_out, t.zeros(4096, dtype=t.bool, device=device))
+    base = np.array(unseen["clean"])
+    q4_runs.append(float((base - np.array(unseen["top-5 object features"])).mean()))  # the drop in the margin
+q_runs["Q4"] = q4_runs
+
+# Q5: a crosscoder whose training pairs are half real and half deranged
+half = t.arange(100_000, device=device) % 2 == 0
+mixed_y = t.where(half[:, None], lm_real, lm_deranged)
+q_runs["Q5"] = []
+for seed in QUIZ_SEEDS:
+    r = crosscoder_report(fit_crosscoder(vision_x, mixed_y, seed=seed), vision_x[:30_000], mixed_y[:30_000])
+    q_runs["Q5"].append(((r["norm"] > 0.75) | (r["norm"] < 0.25)).float().mean().item())
+
+if "reports" in globals():
+    N_LESSON14 = n_crossmodal(study[("both", LAYER)]["real"].values)
+    is_exclusive = lambda norm: ((norm > 0.75) | (norm < 0.25)).float().mean().item()
+    exclusive_real, exclusive_deranged = is_exclusive(reports["real pairs"]["norm"]), is_exclusive(reports["deranged pairs"]["norm"])
+
+
+q = {name: float(np.mean(values)) for name, values in q_runs.items()}
+for name in ["Q1", "Q2", "Q4", "Q5"]:
+    letters = [letter(v, EDGES[name]) for v in q_runs[name]]
+    print(f"{name}: {[round(v, 4) for v in q_runs[name]]} -> {letters}")
+    assert set(letters) == {quiz.questions[name].key}, f"{name}: the seeds disagree with the written key or with each other"
+print("Q3 explained variance at layer 22: " + ", ".join(f"{k}: {v:.3f}" for k, v in q3.items()))
+assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
+print("The written key matches these runs.")
+if t.cuda.is_available():
+    print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
+REFERENCE = {
+    "Q1": [("k = 32", N_LESSON14 / 4096)],
+    "Q2": [("layer 10", curve[("both", "real")][0] / 4096), ("layer 14", curve[("both", "real")][1] / 4096)],
+    "Q4": [("lesson", float((np.array(circuit["clean"]) - np.array(circuit["top-5 object features"])).mean()))],
+    "Q5": [("real pairs", exclusive_real), ("deranged pairs", exclusive_deranged)],
+}
+utils.plot_quiz_runs({"Q1": q["Q1"], "Q2": q["Q2"], "Q4": q["Q4"], "Q5": q["Q5"]}, EDGES, REFERENCE, ranking={"A: SAE": q3["A"], "B: transcoder": q3["B"], "C: crosscoder": q3["C"]})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: [0.0205, 0.0203] -&gt; ['b', 'b']
+Q2: [0.0112, 0.0105] -&gt; ['c', 'c']
+Q4: [0.4165, 0.3115] -&gt; ['a', 'a']
+Q5: [0.3544, 0.3542] -&gt; ['d', 'd']
+Q3 explained variance at layer 22: A: 0.838, B: 0.817, C: 0.838
+The written key matches these runs.
+Peak GPU memory in this notebook: 14.2 GB</pre>
+
+</details>
+
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+Each interval question has a panel: the five intervals a to e, the key run's value (red dot) and, as grey diamonds, the numbers from the lesson the question builds on. The Q3 panel shows the three explained variances being ranked.
+</details>
+
+**What this quiz tested.**
+
+- Q1: whether you expect the cross-modal count to grow with the number of active features, and how much.
+- Q2: whether the rise with depth that you measured extends to earlier layers.
+- Q3: whether the transcoder's harder target costs it more than the crosscoder's second input does.
+- Q4: whether features that attribution picks need the concept in the SAE's training set.
+- Q5: whether a crosscoder sorts a half-broken pairing into shared and exclusive features.
 '''
 
 # ! CELL TYPE: markdown
@@ -1203,12 +2421,37 @@ r'''
 # ! TAGS: []
 
 r'''
-Before changing the recipe, write one prediction about the sign and size of a control difference. After running it, explain a mismatch.
+## What this lesson doesn't show
+
+- **One small VLM.** Everything here is LLaVA-OneVision-0.5B, a 0.5B language model with a SigLIP tower. A 7B model, or a
+  model that sees the image through a different connector, may share more or less.
+- **A few layers and a few settings.** We looked at four layers for the SAEs, one layer for the ablation and one width and
+  sparsity ($4{,}096$ features, $k = 32$). A wider dictionary can split a shared feature into an image part and a word part.
+- **COCO's concepts, as single words in written sentences.** The 51 concepts are objects with one-token names, and the words come
+  from 20 templates we wrote, not from captions people wrote for the photos. Whether the features survive in real captions,
+  and for concepts that aren't objects (a mood, a colour, a material), is open.
+- **A score and a threshold we chose.** "Cross-modal" meant at least 0.3 on both sides for one concept. The counts move with that
+  threshold (Part 3 shows 0.2, 0.3 and 0.5), and the controls tell you how much of a count is chance, not which features
+  are the right ones.
+- **Attribution and ablation at one layer.** Taking five features out of the stream at one layer is a small edit, and the
+  model may route the same information around it through other layers and positions.
+
+## Open questions
+
+1. **Real captions.** Replace the 20 templates with COCO's own captions, and mark each word by its position. Do the cross-modal counts at layer 14 change, and which concepts gain?
+2. **A wider dictionary.** Train SAEs with 16,384 features at $k = 32$. Do the cross-modal features split (one for the image, one for the word) or stay whole?
+3. **The same features after fine-tuning.** The crosscoder in Part 3 pairs two *streams* of one model.
+   A crosscoder between two *models* (a base language model and its instruct version) shows which features fine-tuning added; the Qwen2 language model inside LLaVA-OneVision-0.5B was fine-tuned from one such pair.
+   Which of your cross-modal features would you expect to be shared?
+4. **The mini VLM from [12.3].** If you built it, run `crossmodal_study` on its residual stream with its own coloured shapes as the concepts. There the image and the word are tied by construction.
+   Is the cross-modal count higher, and does the image-only SAE still find features that fire on the right word?
+5. **Cross-modal features in the circuit.** Part 4's top-5 features were chosen by attribution, not by their cross-modal score. Choose the five *most cross-modal* features instead and ablate them. Do they matter as much?
 
 ## Further reading
 
-- [Gao et al., Scaling and Evaluating Sparse Autoencoders](https://arxiv.org/abs/2406.04093): compare learned sparse encoders, reconstruction and downstream evaluation to our declared dictionaries.
-- [Lindsey et al., Sparse Crosscoders for Cross-Layer Features and Model Diffing](https://transformer-circuits.pub/2024/crosscoders/index.html): read the input/output site distinction and cross-layer shared-feature motivation. The source is a preliminary research update; our two-modality construction is a teaching adaptation.
-- [Dunefsky et al., Transcoders Find Interpretable LLM Feature Circuits](https://arxiv.org/abs/2406.11944): compare predicting an MLP output to reconstructing its input, and inspect the limitations of local feature-edge products.
-- [Neo et al., Visual Information Processing in VLMs](https://arxiv.org/abs/2410.07149): connect our sites to actual visual-token and language-residual measurements without assuming an exact grid alignment.
+- Gao et al., *Scaling and evaluating sparse autoencoders* (2024): the top-$k$ SAE we trained.
+- Dunefsky, Chlenski and Nanda, *Transcoders find interpretable LLM feature circuits* (2024): transcoders, and attribution through them.
+- Lindsey et al., *Sparse Crosscoders for Cross-Layer Features and Model Diffing* (Anthropic, 2024): the crosscoder and the relative decoder norm.
+- Marks et al., *Sparse Feature Circuits* (2024): attribution and ablation of SAE features to find circuits.
+- The course's [6.1], [6.4] and [6.5] for the three methods on language models, and [12.2] for SAEs on CLIP and SigLIP.
 '''

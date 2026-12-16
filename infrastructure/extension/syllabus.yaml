@@ -658,15 +658,16 @@ chapters:
       - number: "12.6"
         title: Multimodal SAEs, Transcoders and Crosscoders
         dir: part6_multimodal_sparse_features
-        description: "Build paired sparse codes, distinguish SAE/transcoder/crosscoder objectives and validate an exact image-feature-to-answer circuit with nuisance controls; native VLM feature discovery remains pending."
+        description: "Train top-k SAEs, a transcoder and a crosscoder on LLaVA-OneVision-0.5B's image tokens and on written words, score every feature on both sides against deranged pairings and an SAE trained on images alone, count cross-modal features at four depths, and ablate an object's top features against random and background features."
         sources: []
         requirements: [vlm.multimodal_saes, vlm.multimodal_transcoders, vlm.multimodal_crosscoders, circuits.vlm_sparse_feature_circuits]
-        prerequisites: ["12.3", "6.4", "6.5"]
+        prerequisites: ["1.3.3", "6.1", "12.3", "12.4"]
         brief: >
-          New section. SAEs on a VLM's projector output and language-model residual stream at image vs text positions,
-          cross-modal features (fire for both "dog" images and the word "dog"), a crosscoder between CLIP vision features
-          and VLM visual tokens, and a small sparse-feature circuit from image region to answer token. Use the mini VLM from
-          12.3 where real-model compute is too high.
+          SAEs on LLaVA-OneVision-0.5B's residual stream at COCO image tokens and at the word tokens of written
+          sentences, cross-modal features (fire for the objects' image tokens and for the word) scored against deranged
+          pairings and an image-only SAE, a transcoder on one MLP, a crosscoder between the SigLIP tower's output and the
+          language model's image tokens (real against deranged pairs), and a small attribution-and-ablation circuit from
+          an object's image tokens to the answer.
       - number: "12.7"
         title: Dense Vision Features - DINO and SAM
         dir: part7_dense_vision_features
@@ -705,10 +706,10 @@ chapters:
       - number: "13.3"
         title: Concept Directions and Diffusion LoRA
         dir: part3_concept_directions_lora
-        description: "Implement matched image-state directions, low-rank adapters and SVD; compare visible object-color edits and collateral changes in an exact CPU renderer, with native diffusion direction/LoRA qualification pending."
-        sources: [chapter13_image_generation_interpretability/exercises/part1_diffusion_image_controls]
+        description: "Steer Stable Diffusion 1.5 with a difference-of-means direction in the UNet bottleneck and with a concept-slider LoRA trained from two prompts, read the LoRA through its SVD and its singular directions, and erase a concept with the same machinery, each against norm-matched random, shuffled-label and swapped-prompt controls and with CLIP-measured side effects."
+        sources: []
         requirements: [image.diffusion_concept_directions, image.diffusion_lora]
-        prerequisites: ["13.1", "13.2"]
+        prerequisites: ["13.1", "15.1", "9.1", "0.7"]
         brief: >
           Semantic directions in diffusion latents and UNet bottleneck (h-space, Kwon et al.), concept sliders, and what a
           style/concept LoRA changes (train a tiny LoRA, take the SVD of its update, steer with its singular directions).
