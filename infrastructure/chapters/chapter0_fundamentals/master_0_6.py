@@ -138,7 +138,7 @@ A patch along a direction can restore a model's output even when the direction i
 >
 > - Implement subspace activation patching
 > - Understand dormant and disconnected directions
-> - Predict when a patch along a sum of two directions works though neither works alone
+> - Predict what a patch along the sum of two directions does when each direction alone does nothing
 
 ### 🎯 Held-out Quiz
 
@@ -1762,8 +1762,7 @@ Here is a network small enough to see it. Three units $h = (h_0, h_1, h_2)$ feed
 
 Patching along $h_2$ alone restores the output, as it should. Patching along $h_0$ alone changes nothing the readout can see. Patching along $h_1$ alone changes nothing, because it is the same on both inputs.
 
-But patch along $v = e_0 + e_1$, the sum of the disconnected and the dormant unit. The clean-minus-corrupt difference along $\hat v$ is $2/\sqrt 2$, so the patch moves the corrupt activation by $\big(1, 1, 0\big)$ and the readout gets $y = 1$.
-The output flips, though neither unit is the mechanism: the disconnected unit supplied the *size* of the push, and the dormant one passed it to the output, a path the network never uses on real inputs.
+Now suppose someone patches along $v = e_0 + e_1$, the sum of the disconnected and the dormant unit, and reports what happens to the output. Neither unit is the mechanism. You'll implement the patch, predict its effect, and then run it.
 '''
 
 # ! CELL TYPE: markdown
@@ -1872,6 +1871,7 @@ r'''
 
 A patch along the disconnected unit $e_0$ moves the corrupt activation to $(2, 0, 0)$, which the readout can't see (output 0). A patch along the dormant unit $e_1$ does nothing, since it is 0 in both runs (output 0).
 A patch along the real mechanism $e_2$ restores the whole output (1.00). And the sum $e_0 + e_1$ moves the corrupt activation to $(1, 1, 0)$ and also restores all of it (1.00), though neither of its parts does anything alone and neither is the mechanism.
+The arithmetic: the clean-minus-corrupt difference along $\hat v = (e_0 + e_1)/\sqrt 2$ is $2/\sqrt 2$, so the patch adds $(2/\sqrt 2)\,\hat v = (1, 1, 0)$. The disconnected unit supplied the *size* of the push, and the dormant one passed it to the output, a path the network never uses on real inputs.
 If you had only tried the sum, you'd report that the subspace carries the effect.
 </details>
 '''
