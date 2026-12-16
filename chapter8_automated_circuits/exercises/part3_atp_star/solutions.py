@@ -487,15 +487,15 @@ if MAIN:
     
     signature = {
         "ABC corruption": (exact, {
-            "AtP": atp, "AtP + QK fix": atp_qk, "mean |per-prompt| only": qk_per_prompt.abs().mean(-1).cpu(),
+            "AtP": atp, "AtP + QK fix": atp_qk, "QK fix + mean |per-prompt|": qk_per_prompt.abs().mean(-1).cpu(),
             "GradDrop without QK fix": graddrop_no_qk, "AtP*": atp_star,
         }),
         "s2 corruption": (play_exact, {
-            "AtP": play_atp, "AtP + QK fix": play_qk_pp.mean(-1).cpu(), "mean |per-prompt| only": play_qk_pp.abs().mean(-1).cpu(),
+            "AtP": play_atp, "AtP + QK fix": play_qk_pp.mean(-1).cpu(), "QK fix + mean |per-prompt|": play_qk_pp.abs().mean(-1).cpu(),
             "GradDrop without QK fix": play_graddrop_no_qk, "AtP*": play_star,
         }),
     }
-    colours = {"AtP": "#9aa5b1", "AtP + QK fix": "#5c6b7a", "mean |per-prompt| only": "#d18f00",
+    colours = {"AtP": "#9aa5b1", "AtP + QK fix": "#5c6b7a", "QK fix + mean |per-prompt|": "#d18f00",
                "GradDrop without QK fix": "#7fb3d5", "AtP*": "#2a6f97"}
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), sharey=True, constrained_layout=True)
     for ax, (title, (truth, variants_here)) in zip(axes, signature.items()):
