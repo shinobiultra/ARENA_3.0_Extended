@@ -1763,6 +1763,8 @@ r'''
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.5 | 0.5 to 0.6 | 0.6 to 0.7 | 0.7 to 0.8 | 0.8 or more |
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -1783,6 +1785,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q4": "",
     "Q5": "",
 }
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz

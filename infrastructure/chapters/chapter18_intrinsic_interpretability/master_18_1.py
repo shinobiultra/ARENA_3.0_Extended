@@ -699,7 +699,7 @@ for name, (mode, weight) in SCHEMES.items():
         cbm_models[name, seed] = model
         for key, value in measure_cbm(model).items():
             cbm_results[name][key].append(value)
-chance_probe = leakage_probe(test_data.concepts[:, 1:], test_data.shapes, test_data.concepts[:, 1:], test_data.shapes)
+chance_probe = leakage_probe(train_data.concepts[:, 1:], train_data.shapes, test_data.concepts[:, 1:], test_data.shapes)
 print(f"{len(SCHEMES) * len(SEEDS)} models in {time.perf_counter() - started:.0f} s; mean (std) over {len(SEEDS)} seeds")
 print(f"{'':>16} {'natural':>14} {'true concepts':>14} {'leakage probe':>14} {'random concepts':>16}")
 for name, row in cbm_results.items():
@@ -731,13 +731,13 @@ r'''
      independent  0.763 (0.003)  0.761 (0.000)  0.369 (0.033)    0.505 (0.011)
       sequential  0.780 (0.030)  0.761 (0.000)  0.369 (0.033)    0.505 (0.011)
  joint, weight 1  0.954 (0.011)  0.681 (0.005)  0.414 (0.015)    0.501 (0.003)
-The probe on the *true* concepts' red and large columns, which cannot contain the shape: 0.355</pre>
+The probe on the *true* concepts' red and large columns, which cannot contain the shape: 0.321</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-Read the table row by row. **Independent** and **sequential** share one encoder (same seeds), so they share a leakage probe of 0.369, about what you get from the true concepts (0.355): next to nothing about the shape is in the *red* and *large* probabilities.
+Read the table row by row. **Independent** and **sequential** share one encoder (same seeds), so they share a leakage probe of 0.369 (spread 0.033 over seeds), close to the 0.321 that the true concepts give and to chance (one third): next to nothing about the shape is in the *red* and *large* probabilities.
 Their natural accuracies are 0.763 and 0.780 (the sequential head varies more across seeds), close to the 0.750 ceiling, and with the true concepts put in both score 0.761.\n\n**Joint** training with concept weight 1 is the surprise.
 Its natural accuracy is 0.954, far above the 0.750 that the concepts can explain, so about 20 points of accuracy come from information that is *not* in the named concepts.
 It travels through the concept probabilities: the probe recovers the shape from *red* and *large* alone with accuracy 0.414, a little above the 0.369 of the independent model, and the quiz turns the concept weight down to see that grow.
@@ -2020,6 +2020,8 @@ r'''
 ## Your answers
 
 Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 
@@ -2093,7 +2095,7 @@ If you chose e, you expected a correction to take the model past the ceiling. If
 <details>
 <summary>Reveal - Q2: a weaker concept loss</summary>
 
-The joint model with concept weight 0.1 has a leakage probe of **0.615** (per seed 0.607, 0.645, 0.592), against 0.414 at weight 1 and 0.355 for the probe on the true concepts. Its natural accuracy is 0.999 and, with the true concepts put in, 0.523 (the key run below).
+The joint model with concept weight 0.1 has a leakage probe of **0.615** (per seed 0.607, 0.645, 0.592), against 0.414 at weight 1 and 0.321 for the probe on the true concepts. Its natural accuracy is 0.999 and, with the true concepts put in, 0.523 (the key run below).
 
 **Answer: d.**
 

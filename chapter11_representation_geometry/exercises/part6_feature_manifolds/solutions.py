@@ -476,6 +476,8 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q5b": "",
 }
 
+# %%
+
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking, Word
 

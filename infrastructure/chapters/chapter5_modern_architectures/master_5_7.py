@@ -1926,7 +1926,9 @@ The most negative value of the Hyena trace is in:
 
 ## Your answers
 
-Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it: `quiz.score` prints your score.
+Fill in the cell below, every answer and one sentence of reasoning for each, before you open any Reveal. Then run it, and the cell after it gives the key and your score.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -1947,6 +1949,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q4": "",
     "Q5": "",
 }
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking

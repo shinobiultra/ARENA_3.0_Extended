@@ -1131,6 +1131,8 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q5": "",
 }
 
+# %%
+
 quiz = Quiz(
     {
         "Q1": Interval("d", points=1),

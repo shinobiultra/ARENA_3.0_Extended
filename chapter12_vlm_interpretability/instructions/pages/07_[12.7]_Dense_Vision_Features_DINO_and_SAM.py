@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Keep the spatial grid', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Visualise and match parts', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Find the norm artifact', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Ask a mask decoder what it reads', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'Keep the Spatial Grid', 'icon': '1-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Visualise and Match Parts', 'icon': '2-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Find the Norm Artifact', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Ask a Mask Decoder What It Reads', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter12_vlm_interpretability'
 chapter_name_long = 'Chapter 12 - VLM Interpretability'

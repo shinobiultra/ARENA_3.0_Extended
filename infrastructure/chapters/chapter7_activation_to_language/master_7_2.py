@@ -3798,6 +3798,8 @@ TinyStories activation is below 25% of the strongest Pile activation: TinyStorie
 | a | b | c | d | e |
 |---|---|---|---|---|
 | below 0.05 | 0.05 to 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 or more |
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 '''
 
 # ! CELL TYPE: code
@@ -3818,6 +3820,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q4": "",
     "Q5": "",
 }
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**The key is in the next cell.** Run the cell above once every answer is in, then run the next one: it holds the key and prints your score.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
 
 quiz = Quiz(
     {
