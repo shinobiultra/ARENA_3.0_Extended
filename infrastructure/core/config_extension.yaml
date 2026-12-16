@@ -922,8 +922,8 @@ chapters:
       exercise_dir: part5_maze_transformers
       page_file: 05_[14.5]_Maze_Transformers_and_World_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement maze state prediction, probes and causal patches with the complete retained transformer lesson. Compare held-out and random controls, inspect play settings and preserve failed historical CUDA gates. Broader world-model and planning generalization remain unfinished.
-      streamlit_description_short: Implement maze state prediction, probes and causal patches with the complete retained transformer lesson
+      streamlit_description: 'Train a transformer to solve mazes from an adjacency list and score its paths for legality, goal reach and optimality, then ask whether it knows the walls: probe the maze''s connectivity at the end of the list against a geometry-only baseline, find the attention heads that follow the adjacency, and edit a wall inside the model to see whether the route changes, against random, irrelevant-wall and transplant controls.'
+      streamlit_description_short: 'Train a transformer to solve mazes from an adjacency list and score its paths for legality, goal reach and optimality, then ask whether it knows the walls: probe the maze''s connectivity at the end of the list against a geometry-only baseline, find the attention heads that follow the adjacency, and edit a wall inside the model to see whether the route changes, against random, irrelevant-wall and transplant controls'
     - id: 6_sudoku_transformers
       number: '14.6'
       title: Sudoku and Constraint World Models

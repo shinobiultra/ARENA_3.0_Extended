@@ -44,11 +44,15 @@ r'''
 # ! TAGS: []
 
 r'''
-A small transformer reads a maze as a list of passages, `(0,1) (1,1) (1,1) (2,1) ...`, then a start and a goal, and writes the path one cell at a time. Trained on 60,000 mazes, it gets @@HELD_OPT@@ of the mazes it has never seen exactly right, with the shortest possible path. A plausible path can still be wrong, though: a line that looks like a route may cut through a wall. So in this lesson we score legality, reaching the goal and optimality separately.
+A small transformer reads a maze as a list of passages, `(0,1) (1,1) (1,1) (2,1) ...`, then a start and a goal, and writes the path one cell at a time. Trained on 60,000 mazes, it gets 0.765 of the mazes it has never seen exactly right, with the
+shortest possible path. A plausible path can still be wrong, though: a line that looks like a route may cut through a wall. So in this lesson we score legality, reaching the goal and optimality separately.
 
-That is behaviour. The question that gives the lesson its title is whether the model *knows the maze*, in the sense that matters for a world model: does the model hold a picture of which cells connect, and does it use that picture when it plans? Here are two numbers from the lesson. A linear probe reads "is there a passage between these two cells?" from the residual stream at the end of the passage list with accuracy @@PROBE_BEST@@, against @@PRIOR_ACC@@ for a probe that only knows how often each passage is open. So the model does build a partial picture of the maze. Whether it *uses* that picture is the second question, and we will leave its answer for your first prediction in Part 4.
+That is behaviour. The question that gives the lesson its title is whether the model *knows the maze*, in the sense that matters for a world model: does the model hold a picture of which cells connect, and does it use that picture when it plans? Here
+are two numbers from the lesson. A linear probe reads "is there a passage between these two cells?" from the residual stream at the end of the passage list with accuracy 0.824, against 0.684 for a probe that only knows how often each passage is open.
+So the model does build a partial picture of the maze. Whether it *uses* that picture is the second question, and we will leave its answer for your first prediction in Part 4.
 
-We study a 4-layer, 128-dimensional transformer, which we train ourselves, on 6x6 mazes with a few loops (so there is often more than one route). We use the format of [Spies et al. (2024)](https://arxiv.org/abs/2412.11867), which studies transformers trained to solve mazes: the maze arrives as an adjacency list, then the origin and the target, then the model writes the whole path.
+We study a 4-layer, 128-dimensional transformer, which we train ourselves, on 6x6 mazes with a few loops (so there is often more than one route). We use the format of [Spies et al. (2024)](https://arxiv.org/abs/2412.11867), which studies transformers
+trained to solve mazes: the maze arrives as an adjacency list, then the origin and the target, then the model writes the whole path.
 
 In this section you will:
 
@@ -56,7 +60,7 @@ In this section you will:
 - probe whether it rebuilds the maze's connectivity, against a baseline that knows only the grid and a random-label control, and find the attention heads that follow the maze's adjacency;
 - edit a wall inside the model's representation and see whether the path reroutes, against a random edit, an edit of a wall nobody needs and a transplant from another maze, with the model's own answer on the truly edited maze as the ceiling.
 
-**Prerequisites:** [1.5.3] OthelloGPT and [1.4.1] Mechanistic Interpretability of Algorithmic Tasks.
+**Prerequisites:** [1.5.3] OthelloGPT and [1.4.1] Indirect Object Identification.
 
 For the probe tool itself (what a ridge probe measures and how it misleads), see [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).
 '''
@@ -116,7 +120,7 @@ Decoding is not using. We edit one wall inside the model and see whether the pat
 r'''
 ## Setup code
 
-The lesson runs on a GPU in about @@GPU_MIN@@ minutes (the training is about 2 of them) and uses under 1 GB of GPU memory; on a CPU, allow about 25 minutes. Nothing is downloaded: the mazes are generated, and the model is trained here.
+The lesson runs on a GPU in about 9 minutes (the training is about 2 of them) and uses under 1 GB of GPU memory; on a CPU, allow about 25 minutes. Nothing is downloaded: the mazes are generated, and the model is trained here.
 '''
 
 # ! CELL TYPE: code
@@ -169,7 +173,8 @@ r'''
 # ! TAGS: []
 
 r'''
-A maze here is a grid of cells with **passages** between some neighbouring cells; every other neighbouring pair has a wall between them. We store a maze as its set of passages, each a pair of cell tokens. A cell's token is `row * 7 + column` whatever the maze's size, so the model sees the same token for the same cell in a 6x6 and in a 5x5 maze.
+A maze here is a grid of cells with **passages** between some neighbouring cells; every other neighbouring pair has a wall between them. We store a maze as its set of passages, each a pair of cell tokens. A cell's token is `row * 7 + column` whatever
+the maze's size, so the model sees the same token for the same cell in a 6x6 and in a 5x5 maze.
 
 Our mazes are a random spanning tree (every cell reachable, exactly one route between two cells) plus a few extra passages. The extra passages create **loops**, which matter later: with a loop, closing one passage leaves another route, so a wall can be added and the maze stays solvable.
 '''
@@ -327,7 +332,8 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Build a random spanning tree of the grid with **randomised Kruskal**: shuffle every neighbouring pair (`grid_edges(size)`), and open a pair only if its two cells are not yet connected (track components with a union-find). Then open the first `extra_edges` of the pairs you skipped, to make loops. Use `random.Random(seed)` so the same seed gives the same maze.
+Build a random spanning tree of the grid with **randomised Kruskal**: shuffle every neighbouring pair (`grid_edges(size)`), and open a pair only if its two cells are not yet connected (track components with a union-find). Then open the first
+`extra_edges` of the pairs you skipped, to make loops. Use `random.Random(seed)` so the same seed gives the same maze.
 
 The result has exactly `size * size - 1 + extra_edges` passages, and every cell is reachable from every other.
 '''
@@ -377,7 +383,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-Union-find in a few lines: `find(x)` follows `parent` to the root. A pair `(a, b)` joins two components exactly when `find(a) != find(b)`; then set `parent[find(a)] = find(b)`. The pairs that fail this test are the ones that would close a loop: the first `extra_edges` of them are your extra passages.
+Union-find in a few lines: `find(x)` follows `parent` to the root. A pair `(a, b)` joins two components exactly when `find(a) != find(b)`; then set `parent[find(a)] = find(b)`.
+The pairs that fail this test are the ones that would close a loop: the first `extra_edges` of them are your extra passages.
 
 </details>
 '''
@@ -459,7 +466,8 @@ a1 b1  a2 b2  ...  an bn   ADJ_END   ORIGIN o   TARGET g   PATH_START   p0 p1 ..
 \_____ the adjacency list _____/       \_____ the question _____/        \__ the answer __/
 ```
 
-Each passage is two cell tokens, `a b`. The list is in a random order and each passage is written in a random orientation, so the model can't read anything from where a passage sits (shuffle with `random.Random(order_seed)`: shuffle the sorted passages, then flip each pair with probability 1/2). The answer is the BFS path, ending with `PATH_END`.
+Each passage is two cell tokens, `a b`. The list is in a random order and each passage is written in a random orientation, so the model can't read anything from where a passage sits (shuffle with `random.Random(order_seed)`: shuffle the sorted
+passages, then flip each pair with probability 1/2). The answer is the BFS path, ending with `PATH_END`.
 
 `tokenize_maze_adjacency(puzzle, order_seed, with_path)` returns `(tokens, prefix_len)`: the list of token ids, and the index of the first answer token (the length of everything up to and including `PATH_START`). With `with_path=False` it stops after `PATH_START`.
 '''
@@ -535,9 +543,11 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-The model is a standard pre-layer-norm decoder: token plus position embeddings, four blocks (attention, then an MLP, each added back into the residual stream), a final layer norm and an unembedding. We give you the blocks, the model and the training loop. You write the attention, because Part 3 reads its patterns.
+The model is a standard pre-layer-norm decoder: token plus position embeddings, four blocks (attention, then an MLP, each added back into the residual stream), a final layer norm and an unembedding. We give you the blocks, the model and the training loop.
+You write the attention, because Part 3 reads its patterns.
 
-`CausalSelfAttention(d_model, n_heads)` takes `x` of shape `[batch, seq, d_model]` and returns the same shape. One linear layer makes queries, keys and values (`self.qkv`), another mixes the heads' outputs (`self.out`). Position `i` may attend only to positions `j <= i`. When `return_pattern=True`, also return the attention pattern `[batch, heads, seq, seq]` (after the softmax); this lets us look inside later.
+`CausalSelfAttention(d_model, n_heads)` takes `x` of shape `[batch, seq, d_model]` and returns the same shape. One linear layer makes queries, keys and values (`self.qkv`), another mixes the heads' outputs (`self.out`). Position `i` may attend only
+to positions `j <= i`. When `return_pattern=True`, also return the attention pattern `[batch, heads, seq, seq]` (after the softmax); this lets us look inside later.
 '''
 
 # ! CELL TYPE: code
@@ -649,7 +659,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-The model reads the whole sequence, but only the **answer** is a prediction: the adjacency list is random order, and there is nothing to learn from predicting it. `path_loss(logits, tokens, prefix_len)` is the cross-entropy of next-token prediction **on the path tokens only** (including `PATH_END`), averaged over those tokens. The token at position `i + 1` is predicted by the logits at position `i`; the first path token is predicted from the `PATH_START` position, which is `prefix_len - 1`. Ignore padding.
+The model reads the whole sequence, but only the **answer** is a prediction: the adjacency list is random order, and there is nothing to learn from predicting it. `path_loss(logits, tokens, prefix_len)` is the cross-entropy of next-token prediction
+**on the path tokens only** (including `PATH_END`), averaged over those tokens. The token at position `i + 1` is predicted by the logits at position `i`; the first path token is predicted from the `PATH_START` position, which is `prefix_len - 1`.
+Ignore padding.
 '''
 
 # ! CELL TYPE: code
@@ -751,7 +763,7 @@ r'''
 
 - A maze is a set of passages; breadth-first search gives the optimal path that all of our scoring uses, and loops give a maze more than one route.
 - The model reads the maze as an adjacency list, then the question, and writes the path. Only the answer is trained.
-- Training took about 2 minutes, and the loss fell to @@FINAL_LOSS@@ per path token. Next: what does it actually do?
+- Training took about 2 minutes, and the loss fell to 0.055 per path token. Next: what does it actually do?
 '''
 
 # ! CELL TYPE: markdown
@@ -775,7 +787,8 @@ Look at three outputs for the same maze:
 2. the path reaches the goal, but takes four extra steps;
 3. the path reaches the goal in exactly the BFS distance.
 
-A drawn line that merely looks like a route supports none of these claims. So we score three things separately: **legal** (the path starts at the origin and every step crosses a real passage), **reaches the goal**, and **optimal** (legal, reaches the goal, and has the BFS length). We decode greedily, one token at a time, feeding each choice back in.
+A drawn line that merely looks like a route supports none of these claims. So we score three things separately: **legal** (the path starts at the origin and every step crosses a real passage), **reaches the goal**, and **optimal** (legal, reaches the
+goal, and has the BFS length). We decode greedily, one token at a time, feeding each choice back in.
 
 '''
 
@@ -793,9 +806,12 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-`rollout_model(model, puzzles, constrain, max_steps, patch)` decodes a path for each puzzle, a batch at a time. Tokenise with `batch_tokens(puzzles, seed=5, with_path=False)` and keep a buffer `seq` of shape `[batch, MAX_LEN]` (padded with `PAD`). At each step, run the model on `seq[:, :longest]`, take the logits at position `pos - 1` of each row (`pos` is where its next token goes), pick the argmax, write it at `pos`, and advance. A row stops at `PATH_END`. Return, for each puzzle, the list of tokens produced before `PATH_END` (the cells of its path).
+`rollout_model(model, puzzles, constrain, max_steps, patch)` decodes a path for each puzzle, a batch at a time. Tokenise with `batch_tokens(puzzles, seed=5, with_path=False)` and keep a buffer `seq` of shape `[batch, MAX_LEN]` (padded with `PAD`). At
+each step, run the model on `seq[:, :longest]`, take the logits at position `pos - 1` of each row (`pos` is where its next token goes), pick the argmax, write it at `pos`, and advance. A row stops at `PATH_END`. Return, for each puzzle, the list of
+tokens produced before `PATH_END` (the cells of its path).
 
-With `constrain=True`, rule out every token that is not a legal next step, using the maze itself: the first token must be the origin, after that only a neighbour of the last cell, and `PATH_END` only once the last cell is the target. That asks whether the model's *ranking* contains a good path when the environment supplies legality. Pass `patch=patch` to the model so that Part 4 can edit activations during decoding.
+With `constrain=True`, rule out every token that is not a legal next step, using the maze itself: the first token must be the origin, after that only a neighbour of the last cell, and `PATH_END` only once the last cell is the target. That asks
+whether the model's *ranking* contains a good path when the environment supplies legality. Pass `patch=patch` to the model so that Part 4 can edit activations during decoding.
 '''
 
 # ! CELL TYPE: code
@@ -873,7 +889,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-`score_rollouts(paths, puzzles)` returns a dict with the share of puzzles whose path is `"legal"`, `"reach"` (legal and ends on the target) and `"optimal"` (legal, ends on the target, and has exactly the BFS number of steps). A path is legal if it is not empty, starts at the origin, every token is a cell (`< N_CELLS`) and every consecutive pair is a passage of `puzzle.maze`. Judge each path against its own puzzle's maze.
+`score_rollouts(paths, puzzles)` returns a dict with the share of puzzles whose path is `"legal"`, `"reach"` (legal and ends on the target) and `"optimal"` (legal, ends on the target, and has exactly the BFS number of steps). A path is legal if it is
+not empty, starts at the origin, every token is a cell (`< N_CELLS`) and every consecutive pair is a passage of `puzzle.maze`. Judge each path against its own puzzle's maze.
 '''
 
 # ! CELL TYPE: code
@@ -921,7 +938,8 @@ Count the three nested conditions in one loop: `legal`, then `legal and ends on 
 # ! TAGS: []
 
 r'''
-Two controls before the numbers. A **wall-blind baseline** walks straight at the target, rows first and then columns, ignoring walls: it shows how often a path that looks sensible is legal by luck. And a **wrong-maze control** gives the model the adjacency list of a *different* maze with the same origin and target.
+Two controls before the numbers. A **wall-blind baseline** walks straight at the target, rows first and then columns, ignoring walls: it shows how often a path that looks sensible is legal by luck.
+And a **wrong-maze control** gives the model the adjacency list of a *different* maze with the same origin and target.
 
 **Make a prediction first:** if you show the model the wrong maze's list, what share of its paths are legal in the maze you did *not* show it: about the same as with the right list (it ignores the list and recalls routes), or close to zero (it copies from the list)?
 '''
@@ -952,8 +970,16 @@ splits = {
 }
 behaviour = {name: score_rollouts(rollout_model(model, puzzles), puzzles) for name, puzzles in splits.items()}
 behaviour["wall-blind baseline"] = score_rollouts([template_path(p) for p in held_puzzles], held_puzzles)
-# wrong-maze control: the model is shown another maze's list (same origin and target); we judge its path on the maze it was not shown
-wrong = [Puzzle(held_puzzles[(i + 1) % len(held_puzzles)].maze, p.origin, p.target) for i, p in enumerate(held_puzzles)]
+# wrong-maze control: the model is shown another maze's list (same origin and target, and a maze with the same number of passages so
+# that the list has the same length); we judge its path on the maze it was not shown
+by_size = {}
+for i, p in enumerate(held_puzzles):
+    by_size.setdefault(len(p.maze.edges), []).append(i)
+partner = {}
+for group in by_size.values():
+    for k, i in enumerate(group):
+        partner[i] = group[(k + 1) % len(group)]
+wrong = [Puzzle(held_puzzles[partner[i]].maze, p.origin, p.target) for i, p in enumerate(held_puzzles)]
 wrong_paths = rollout_model(model, wrong)
 behaviour["wrong maze shown (judged on the real one)"] = score_rollouts(wrong_paths, held_puzzles)
 shown_ok = score_rollouts(wrong_paths, wrong)
@@ -985,7 +1011,15 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@BEHAVIOUR_READING@@
+**Behaviour on mazes like the training mazes.** On held-out 6x6 mazes the paths are legal for 0.880, reach the target for 0.870 and are optimal for 0.765. The gap between the last two is detours: the path arrives, but not by the shortest route.
+
+**The controls say where the competence comes from.** The wall-blind baseline is legal on only 0.058: a path that walks straight at the target is rarely open. Shown a different maze's list, the model's paths are legal on the maze it was *not* shown
+for only 0.055, but legal on the maze it *was* shown for 0.890, as good as with the right list. So the model follows whatever list it is given: it isn't recalling routes. With constrained decoding (only open steps allowed) every path is legal
+(1.000), 0.945 reach the target and 0.770 are optimal, against 0.765 without the constraint: the constraint repairs the illegal steps but not the detours.
+
+**Shifted mazes.** With 12 to 14 extra passages, with 0 or 1, or on a 5x5 or 7x7 maze, the model is optimal on none of 400 mazes. These mazes aren't harder to solve; the model fails because they differ from its training mazes. One reading is that it
+relies on where tokens sit in the sequence, which a list of a different length moves, but we didn't test that. (The 7x7 case can't work anyway: the cells in its last row and column use tokens the model never trained.) So what we study is a 6x6
+solver, not a general maze solver.
 
 </details>
 '''
@@ -997,7 +1031,7 @@ r'''
 r'''
 ## Summary of 2️⃣
 
-- Legal, goal-reaching and optimal are different claims, and the numbers keep them apart: on mazes like its training mazes the model is optimal on @@HELD_OPT@@ of held-out mazes.
+- Legal, goal-reaching and optimal are different claims, and the numbers keep them apart: on mazes like its training mazes the model is optimal on 0.765 of held-out mazes.
 - The wall-blind baseline and the wrong-maze control say where the competence comes from: the paths follow the adjacency list that is shown.
 - The model is a 6x6 solver. On mazes of other sizes it fails completely, and on mazes with more or fewer loops than it trained on it gets worse. So it did not learn "mazes" in general.
 '''
@@ -1015,11 +1049,16 @@ r'''
 # ! TAGS: []
 
 r'''
-Behaviour says the model follows the list. It doesn't say *how*: it might copy cell by cell from the list while it walks, or it might first build a picture of the whole maze. In a world-model reading, we'd call the second "knowing the walls". We test it the way OthelloGPT's board state was tested: **read the maze's connectivity out of the residual stream with a linear probe.**
+Behaviour says the model follows the list. It doesn't say *how*: it might copy cell by cell from the list while it walks, or it might first build a picture of the whole maze. In a world-model reading, we'd call the second "knowing the walls". We test
+it the way OthelloGPT's board state was tested: **read the maze's connectivity out of the residual stream with a linear probe.**
 
-**What a probe is.** A probe is a small model trained to predict a label from the residual stream. If a *linear* probe succeeds on held-out mazes, the information is there in a form that a later layer could read with a single matrix. We use a **ridge probe**: least squares with a penalty on the weights, solved in closed form, so a probe takes a moment and has no tuning loop. Its two traps: a probe can score well because the *label is easy*, so it must be compared with a baseline that knows only what a geometry-blind guess would know; and a probe that succeeds shows what is *decodable*, which is not the same as what the model *uses*. (Go deeper: [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).)
+**What a probe is.** A probe is a small model trained to predict a label from the residual stream. If a *linear* probe succeeds on held-out mazes, the information is there in a form that a later layer could read with a single matrix. We use a **ridge
+probe**: least squares with a penalty on the weights, solved in closed form, so a probe takes a moment and has no tuning loop. Its two traps: a probe can score well because the *label is easy*, so it must be compared with a baseline that knows only
+what a geometry-blind guess would know; and a probe that succeeds shows what is *decodable*, which is not the same as what the model *uses*. (Go deeper: [0.7 Foundations Toolkit, Part
+4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb).)
 
-**Where to probe.** The adjacency list is causal: when the model reaches `ADJ_END`, the token that ends the list, it has seen every passage and has not yet seen the question. If it rebuilds the maze anywhere, a summary of the maze should be at that position. The label for a maze is a 60-vector: for each of the 60 neighbouring pairs in the 6x6 grid, is there a passage (1) or a wall (0)?
+**Where to probe.** The adjacency list is causal: when the model reaches `ADJ_END`, the token that ends the list, it has seen every passage and has not yet seen the question. If it rebuilds the maze anywhere, a summary of the maze should be at that
+position. The label for a maze is a 60-vector: for each of the 60 neighbouring pairs in the 6x6 grid, is there a passage (1) or a wall (0)?
 '''
 
 # ! CELL TYPE: markdown
@@ -1075,7 +1114,9 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-`ridge_probe_predict(x_train, y_train, x_test, lam)` fits a linear map from features to labels on the training data and applies it to the test data. Standardise each feature column with the **training** mean and standard deviation (add `1e-6` to the deviation), append a column of ones, and solve the ridge normal equations `(A^T A + lam * I) W = A^T y` for the weights; then return the predictions for `x_test`, standardised with the same training statistics. For labels we use `2 * label - 1` so that a prediction above zero means "open".
+`ridge_probe_predict(x_train, y_train, x_test, lam)` fits a linear map from features to labels on the training data and applies it to the test data. Standardise each feature column with the **training** mean and standard deviation (add `1e-6` to the
+deviation), append a column of ones, and solve the ridge normal equations `(A^T A + lam * I) W = A^T y` for the weights; then return the predictions for `x_test`, standardised with the same training statistics. For labels we use `2 * label - 1` so
+that a prediction above zero means "open".
 '''
 
 # ! CELL TYPE: code
@@ -1192,7 +1233,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@PROBE_READING@@
+After 0 blocks (the embeddings) the probe sits exactly on the geometry baseline of 0.684: at `ADJ_END` the embedding says nothing about this maze. Accuracy then climbs to 0.774 after one block, 0.821 after two, and peaks at 0.824 after three, falling
+to 0.812 after the last block. The probe fitted on shuffled labels stays at the baseline (0.68), so the gain is about this maze and not about the probe's flexibility.
+
+So the residual stream at the end of the list holds a partial linear picture of which passages are open: about 0.14 above the baseline, and a long way from 1.0. The picture is built in the first blocks and is not the model's last word: it fades a
+little by the last layer. Remember what a probe shows: that a linear reading *exists*, not that the model *uses* it. Part 4 tests the second claim.
 
 </details>
 '''
@@ -1204,7 +1249,9 @@ r'''
 r'''
 ### A distance probe, against Manhattan distance
 
-Connectivity is one thing a planner could keep. Another is *how far from the goal* it is. As the model walks, the residual stream at the current cell could hold the number of steps left. We fit the same ridge probe to that (using `ridge_probe_predict` and rounding the prediction), counting a prediction as right when it is within one step. A distance probe has an obvious cheap competitor: the **Manhattan distance** to the target, which a model can get from the two cell tokens alone, with no maze at all. The probe is only interesting if it beats that.
+Connectivity is one thing a planner could keep. Another is *how far from the goal* it is. As the model walks, the residual stream at the current cell could hold the number of steps left. We fit the same ridge probe to that (using
+`ridge_probe_predict` and rounding the prediction), counting a prediction as right when it is within one step. A distance probe has an obvious cheap competitor: the **Manhattan distance** to the target, which a model can get from the two cell tokens
+alone, with no maze at all. The probe is only interesting if it beats that.
 '''
 
 # ! CELL TYPE: code
@@ -1247,7 +1294,9 @@ print(f"Manhattan-distance baseline:                 {manhattan_baseline:.3f}")
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@DISTANCE_READING@@
+The steps-left probe gets within one step for 0.47 of path positions on the embeddings, rising to 0.63 after three or four blocks. The Manhattan distance from the current cell to the target, which the model can compute from two tokens without reading
+one passage, gets 0.835. The probe does not beat it. A probe score of 0.63 might have sounded like "the model knows how far it is from the goal", until the baseline says that a straight-line count explains more. The lesson of this table is the
+baseline, not the probe.
 
 </details>
 '''
@@ -1268,7 +1317,9 @@ r'''
 
 A probe asks what is *in* the residual stream. Attention tells us where the model *looks*. When the model is standing on a cell of its path, which heads put their attention on that cell's connected neighbours in the adjacency list?
 
-`adjacency_head_score(pattern, tokens, maze, prefix_len, path)` takes one layer's attention pattern for one sequence (`[heads, seq, seq]`), its tokens, the maze, the prefix length, and the path (a list of cells). The path cell `path[j]` sits at position `prefix_len + j`. For each `j` except the last, find the positions `p < prefix_len - 6` (the adjacency list) whose token is a neighbour of `path[j]` in `maze`; the score of step `j` is each head's attention at position `prefix_len + j` summed over those positions. Skip steps that have no such position. Return the mean over steps: a tensor `[heads]`. (Giving a *different* maze as `maze` measures the same thing with the wrong neighbours: that's the control.)
+`adjacency_head_score(pattern, tokens, maze, prefix_len, path)` takes one layer's attention pattern for one sequence (`[heads, seq, seq]`), its tokens, the maze, the prefix length, and the path (a list of cells). The path cell `path[j]` sits at
+position `prefix_len + j`. For each `j` except the last, find the positions `p < prefix_len - 6` (the adjacency list) whose token is a neighbour of `path[j]` in `maze`; the score of step `j` is each head's attention at position `prefix_len + j`
+summed over those positions. Skip steps that have no such position. Return the mean over steps: a tensor `[heads]`. (Giving a *different* maze as `maze` measures the same thing with the wrong neighbours: that's the control.)
 '''
 
 # ! CELL TYPE: code
@@ -1339,7 +1390,7 @@ print(head_control.round(2))
 print("heads with the largest gap (layer, head):", [(int(a) + 1, int(b)) for a, b in top])
 
 fig, axes = plt.subplots(1, 2, figsize=(8, 3.4), sharey=True)
-for ax, data, name in zip(axes, (head_true, head_control), ("the maze's own neighbours", "another maze's neighbours (control)")):
+for ax, data, name in zip(axes, (head_true, head_control), ("true neighbours", "control: another maze's")):
     image = ax.imshow(data, cmap="Reds", vmin=0, vmax=max(head_true.max(), 0.01))
     ax.set(title=name, xlabel="head", xticks=range(data.shape[1]), yticks=range(data.shape[0]), yticklabels=range(1, data.shape[0] + 1))
     ax.grid(False)
@@ -1364,7 +1415,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HEADS_READING@@
+Uniform attention would be a poor guess here, so read the rows against the right-hand control.
+The control gives each head the same score computation with a different maze's neighbours: a head that simply attends to cells *near* the current cell in the grid scores on both, and what the control removes is geometry.
+
+The largest gaps between the true neighbours and the control are layer 3 head 0 (0.40 against 0.27), layer 2 head 3 (0.36 against 0.26) and layer 2 head 1 (0.33 against 0.22). The gaps are modest, about 0.1 of attention. The layer-4 heads put 0.27 to
+0.34 on the true neighbours against 0.21 to 0.25 for the control, so no head is a clean adjacency head. Treat this as a map of where to look next, not as a circuit.
 
 </details>
 '''
@@ -1376,9 +1431,9 @@ r'''
 r'''
 ## Summary of 3️⃣
 
-- At the end of the adjacency list the maze's connectivity is partly decodable: @@PROBE_BEST@@ of passages read correctly at the best layer, against @@PRIOR_ACC@@ for a probe that knows only the grid, and chance-level for shuffled labels. Decodable is not the same as used; Part 4 tests it.
-- A steps-left probe reaches @@DIST_BEST@@ against @@MANHATTAN@@ for Manhattan distance alone: @@DIST_SENTENCE@@
-- @@HEADS_SUMMARY@@
+- At the end of the adjacency list the maze's connectivity is partly decodable: 0.824 of passages read correctly at the best layer, against 0.684 for a probe that knows only the grid, and chance-level for shuffled labels. Decodable is not the same as used; Part 4 tests it.
+- A steps-left probe reaches 0.63 (within one step, after three blocks) against 0.835 for Manhattan distance alone: the probe does not beat it, so on its own a distance probe's score says little about what the model keeps.
+- Three heads (layer 3 head 0, layer 2 heads 1 and 3) put about 0.1 more attention on a cell's own neighbours than on another maze's, so some attention follows the adjacency, but none is a clean adjacency head.
 '''
 
 # ! CELL TYPE: markdown
@@ -1396,7 +1451,8 @@ r'''
 r'''
 A probe that decodes the walls shows that the information is there. A world model has to *use* it. The test, as in OthelloGPT, is an **intervention**: change what the representation says about one wall and see whether the model's behaviour changes the way the maze would.
 
-Here is the edit. Take a puzzle whose optimal path crosses a passage `e`, and close `e`, in the model's head and nowhere else. The adjacency list still shows `e` as open, so any change in the path comes from our edit of the activations. If the model uses its picture of the maze, it should route around the wall, and the new path should be the best one in the maze with `e` closed. Three things need building:
+Here is the edit. Take a puzzle whose optimal path crosses a passage `e`, and close `e`, in the model's head and nowhere else. The adjacency list still shows `e` as open, so any change in the path comes from our edit of the activations. If the model
+uses its picture of the maze, it should route around the wall, and the new path should be the best one in the maze with `e` closed. Three things need building:
 
 - a way to move an activation until a probe reads the value we want (`wall_edit`);
 - a score for the outcome (`score_reroutes`): the share of paths that are *correct reroutes*, not merely different;
@@ -1418,7 +1474,8 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-A probe reads a score `s(x) = x · w + b` from an activation `x`. `wall_edit(x, w, b, target)` moves each activation along its direction `w` by exactly as much as it takes for the probe to read `target`, and no further: `x' = x + (target - s(x)) / (w · w) * w`. The shapes are `x [n, d]`, `w [n, d]` (one direction per row), `b [n]`, and `target` a number. Return a new tensor; don't change `x` in place. Everything perpendicular to `w` is left alone.
+A probe reads a score `s(x) = x · w + b` from an activation `x`. `wall_edit(x, w, b, target)` moves each activation along its direction `w` by exactly as much as it takes for the probe to read `target`, and no further: `x' = x + (target - s(x)) / (w
+· w) * w`. The shapes are `x [n, d]`, `w [n, d]` (one direction per row), `b [n]`, and `target` a number. Return a new tensor; don't change `x` in place. Everything perpendicular to `w` is left alone.
 '''
 
 # ! CELL TYPE: code
@@ -1511,7 +1568,8 @@ if MAIN:
 r'''
 <details><summary>Hint</summary>
 
-Test the cases in order: first "correct" (legal in the edited maze with the right length), otherwise "still uses" (legal in the original maze, and some step's pair `(min(a, b), max(a, b))` is in `closed`). A path can't be both, because a path that is legal in the edited maze crosses no closed passage.
+Test the cases in order: first "correct" (legal in the edited maze with the right length), otherwise "still uses" (legal in the original maze, and some step's pair `(min(a, b), max(a, b))` is in `closed`).
+A path can't be both, because a path that is legal in the edited maze crosses no closed passage.
 
 </details>
 '''
@@ -1526,9 +1584,11 @@ Now the cases, the ceiling and the directions. For each held-out maze whose opti
 We need a direction to edit along, at two places:
 
 - **At `ADJ_END`**, where the probe from Part 3 reads the maze. For passage `e`, the probe's weights `w` and bias `b` (recovered from the probe's predictions: it is affine in its input) give a score near +1 for "open" and -1 for "walled". We edit to -1.
-- **At the passage's own tokens** in the list, the second token of `e`. Here we use the **passage-identity direction**: the mean activation of `e`'s second token over many mazes, minus the mean over all passages' second tokens. Its score is 1 for a typical `e` token and 0 for a typical other passage. We edit to 0: make the token look like an average passage instead of `e`.
+- **At the passage's own tokens** in the list, the second token of `e`. Here we use the **passage-identity direction**: the mean activation of `e`'s second token over many mazes, minus the mean over all passages' second tokens. Its score is 1 for a
+  typical `e` token and 0 for a typical other passage. We edit to 0: make the token look like an average passage instead of `e`.
 
-**Make a prediction first:** push `ADJ_END` along the probe's direction so that it reads "wall" for the passage on the model's route. How often will the model route around the wall (correctly, in the best way in the edited maze): about as often as it does when we really remove the passage from the list, or hardly ever? And does it matter much which layer we edit?
+**Make a prediction first:** push `ADJ_END` along the probe's direction so that it reads "wall" for the passage on the model's route. How often will the model route around the wall (correctly, in the best way in the edited maze): about as often as it
+does when we really remove the passage from the list, or hardly ever? And does it matter much which layer we edit?
 '''
 
 # ! CELL TYPE: code
@@ -1675,6 +1735,7 @@ off_route = [score_edit(layer, "off_route") for layer in range(model.n_layers + 
 print(f"correct reroute share by the layer of the edit (0 = embeddings); no edit {no_edit['correct']:.3f}, model on the truly edited list {ceiling['correct']:.3f}")
 for kind, (label, *_) in methods.items():
     print(f"  {label:62s}", [round(r["correct"], 3) for r in edit_results[kind]])
+print(f"  {'off-route passage (identity edit)':62s}", [round(r["correct"], 3) for r in off_route])
 best_edit_layer = int(np.argmax([r["correct"] for r in edit_results["tokens"]]))
 changed = lambda paths: float(np.mean([p != q for p, q in zip(paths, clean_paths)]))
 print(f"\nbest layer for the token edit: {best_edit_layer}")
@@ -1713,7 +1774,19 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@SIGNATURE_READING@@
+**Left, decoding** (Part 3): at `ADJ_END` a probe reads which passages are open with 0.82 accuracy after two or three blocks, against 0.68 for the geometry baseline and for shuffled labels.
+
+**Right, editing one wall on the route.** The height is the share of correct reroutes: the path avoids the closed passage and is the shortest in the edited maze.
+
+- **The two dashed lines.** With no edit, 0.087 of paths are correct reroutes (a few mazes have an equally short second route) and 0.81 still cross the closed passage. When we really delete the passage from the list, the model reroutes correctly on
+  0.58 and still crosses it on 0.03 (the rest wander or take a longer route). That is the ceiling.
+- **Red: edit at `ADJ_END`, along the probe's direction.** 0.055 to 0.09 at every layer, no better than no edit, although the probe at that same position decodes the maze. What the probe reads is not what the path is built from.
+- **Green: edit at the passage's own second token, along its identity direction.** After one block it reaches 0.635, as high as the ceiling, then fades: 0.445 after two blocks, 0.338 after three, and nothing (0.087) after the last, which nothing reads any more.
+- **Grey: a random direction of the same step length at the same token.** 0.43 after one block. A big push at the token already disturbs its passage, but the identity direction is better (0.635).
+- **Blue: transplant another maze's passage token.** 0.59 on the embeddings and 0.545 after one block. Overwriting the token does as well as the targeted direction, so the direction isn't doing more than "make this token not this passage".
+- **Orange: edit a passage the route doesn't use.** It stays at the no-edit level: closing the wrong wall doesn't produce the reroute.
+
+So the model does build a partial picture of the maze at the end of the list, and its paths don't use it. Where the maze is read is the list itself: the edit that works is at the passage's tokens, early in the network.
 
 </details>
 '''
@@ -1725,7 +1798,9 @@ r'''
 r'''
 ## Try it yourself
 
-The cell below takes a held-out maze (`seed`), closes the `which`-th passage of its optimal path at the layer you choose, with any of the edits above, and draws the model's route before and after. Try an edit at `ADJ_END` (`kind="adj_end"`) and one at the passage's tokens (`kind="tokens"`); change `which`; set `constrain=True` to decode with legal moves only, and see whether the rerouted path is then better. Some questions to try: when does the edited path wander? Which passages are cheapest to close?
+The cell below takes a held-out maze (`seed`), closes the `which`-th passage of its optimal path at the layer you choose, with any of the edits above, and draws the model's route before and after. Try an edit at `ADJ_END` (`kind="adj_end"`) and one
+at the passage's tokens (`kind="tokens"`); change `which`; set `constrain=True` to decode with legal moves only, and see whether the rerouted path is then better. Some questions to try: when does the edited path wander? Which passages are cheapest to
+close?
 '''
 
 # ! CELL TYPE: code
@@ -1734,14 +1809,17 @@ The cell below takes a held-out maze (`seed`), closes the `which`-th passage of 
 
 def try_edit(seed=0, which=0.5, layer=1, kind="tokens", constrain=False):
     """Close the passage at fraction `which` along the optimal path of held-out maze `seed`, edit the model at `layer`, and draw both routes."""
-    puzzle = held_puzzles[seed]
-    path = bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target)
-    j = min(int(which * (len(path) - 1)), len(path) - 2)
-    closed = frozenset([(min(path[j], path[j + 1]), max(path[j], path[j + 1]))])
-    edited = Maze(puzzle.maze.size, puzzle.maze.edges - closed)
-    new_path = bfs_shortest_path(edited, puzzle.origin, puzzle.target)
-    if new_path is None:
-        print("closing that passage disconnects the maze; try another `which` or `seed`")
+    for seed in range(seed, len(held_puzzles)):  # the first maze from `seed` on where the closed passage leaves a route
+        puzzle = held_puzzles[seed]
+        path = bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target)
+        j = min(int(which * (len(path) - 1)), len(path) - 2)
+        closed = frozenset([(min(path[j], path[j + 1]), max(path[j], path[j + 1]))])
+        edited = Maze(puzzle.maze.size, puzzle.maze.edges - closed)
+        new_path = bfs_shortest_path(edited, puzzle.origin, puzzle.target)
+        if new_path is not None:
+            break
+    else:
+        print("no maze from this seed on has a passage that can be closed there")
         return
     one = build_context([(puzzle, closed, edited, len(new_path) - 1)])
     before = rollout_model(model, [puzzle], constrain=constrain)[0]
@@ -1769,7 +1847,9 @@ r'''
 r'''
 ## Summary of 4️⃣
 
-@@SUMMARY4@@
+- Editing the walls inside the representation shows the difference between decoding and using. The probe at `ADJ_END` reads the maze with 0.82 accuracy, and an edit along its direction does nothing (at most 0.09 correct reroutes, the same as no edit).
+- The edit that works is at the passage's own token after one block: 0.635 correct reroutes against 0.58 for really deleting the passage from the list, 0.43 for a random direction of the same step and about 0.09 for editing a passage the route doesn't use.
+- The transplant control (0.545 to 0.59) says the identity direction itself is not special: overwriting the token does as well. So the result is about *where* the model reads the maze, not about a clean "wall" variable.
 '''
 
 
@@ -1810,39 +1890,39 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 > You should spend up to 25 minutes on this quiz.
 > ```
 
-## Q1. A few more loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. The fewest loops &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The maze solver is optimal on @@HELD_OPT@@ of held-out 6x6 mazes, whose number of extra passages was between 3 and 9, like its training mazes.
+**From the lesson.** The maze solver is optimal on 0.765 of held-out 6x6 mazes, whose number of extra passages was between 3 and 9, like its training mazes.
 
-**This question changes.** The mazes: each has exactly 10 extra passages, just above anything the model trained on.
+**This question changes.** The mazes: each has exactly 3 extra passages, the fewest the model trained on.
 
 ```diff
 - held_puzzles = generate_puzzles(400, seed=2, exclude=train_keys)
-+ held_puzzles = generate_puzzles(400, seed=2, extra_edges=10, exclude=train_keys)
++ held_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
 ```
 
 **What share of paths is optimal?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q1_TABLE@@
+| below 0.30 | 0.30 to 0.50 | 0.50 to 0.70 | 0.70 to 0.80 | above 0.80 |
 
-## Q2. Probing at the target &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. Probing where the answer starts &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** The 60-passage connectivity probe is fitted on the residual stream at `ADJ_END`, after 0 to 4 blocks.
 
-**This question changes.** The position the probe reads: the target's cell token (two tokens after `TARGET`), which comes after the question.
+**This question changes.** The position the probe reads: `PATH_START`, the last token before the answer, which comes after the question. (Think about which position the model writes its first path cell from.)
 
 ```diff
 - rows, positions = t.arange(len(x)), prefix_len - 6   # ADJ_END
-+ rows, positions = t.arange(len(x)), prefix_len - 2   # the target's cell token
++ rows, positions = t.arange(len(x)), prefix_len - 1   # PATH_START
 ```
 
 **After how many blocks is the probe best (the largest held-out accuracy)?** Answer with one word: `"0"`, `"1"`, `"2"`, `"3"` or `"4"`.
 
 ## Q3. Half the training &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Training for 12,000 steps gives a best-layer probe accuracy of @@PROBE_BEST@@ at `ADJ_END`, against @@PRIOR_ACC@@ for the geometry-only baseline.
+**From the lesson.** Training for 12,000 steps gives a best-layer probe accuracy of 0.824 at `ADJ_END`, against 0.684 for the geometry-only baseline.
 
 **This question changes.** The training: half the steps (the schedule is rescaled to fit, and everything else is the same; mean over two seeds).
 
@@ -1855,11 +1935,11 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q3_TABLE@@
+| below 0.69 | 0.69 to 0.73 | 0.73 to 0.75 | 0.75 to 0.79 | above 0.79 |
 
 ## Q4. Two walls at once &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Editing the passage-identity direction at the passage's second token, at the best layer, makes @@EDIT_BEST@@ of the paths correct reroutes for one closed passage, against @@CEILING@@ for the model on the truly edited list.
+**From the lesson.** Editing the passage-identity direction at the passage's second token, at the best layer, makes 0.635 of the paths correct reroutes for one closed passage, against 0.58 for the model on the truly edited list.
 
 **This question changes.** The number of closed passages: two, spread along the optimal path, edited at the same layer (a case counts if the target stays reachable; the score is the share of correct reroutes in the twice-edited maze).
 
@@ -1872,11 +1952,11 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q4_TABLE@@
+| below 0.15 | 0.15 to 0.55 | 0.55 to 0.70 | 0.70 to 0.85 | above 0.85 |
 
 ## Q5. Depth &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The 4-layer model is optimal on @@HELD_OPT@@ of held-out mazes.
+**From the lesson.** The 4-layer model is optimal on 0.765 of held-out mazes.
 
 **This question changes.** The number of layers, with the same training (12,000 steps, same data and seed).
 
@@ -1885,7 +1965,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 + model, train_losses = train_maze_transformer(train_puzzles, n_layers=2)  # or 6
 ```
 
-**Rank the share of optimal paths on the held-out mazes for A: 2 layers, B: 4 layers, C: 6 layers.** Write the ranking from smallest to largest, for example `"A < B < C"`, and use `=` for two that differ by less than 0.05.
+**Rank the share of optimal paths on the held-out mazes for A: 2 layers, B: 4 layers, C: 6 layers.** Write the ranking from smallest to largest, for example `"A < B < C"`, and use `=` for two that differ by less than 0.03.
 
 ## Your answers
 
@@ -1930,10 +2010,10 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("c", points=2),
         "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
-        "Q3": Interval("a", points=3),
-        "Q4": Interval("a", points=3),
+        "Q3": Interval("d", points=3),
+        "Q4": Interval("b", points=3),
         "Q5": Ranking("A < B < C"),
     }
 )
@@ -1948,50 +2028,61 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. A few more loops (answer: a)</summary>
+<summary>Q1. The fewest loops (answer: a)</summary>
 
-@@REVEAL1@@
+The share of optimal paths on 400 held-out mazes with exactly 3 extra passages is 0.652, against 0.765 for the lesson's mixture of 3 to 9 (a single trained model, so this is the spread of the mazes, not of training seeds).
+A good mental model says that sparse mazes are inside the training range but at its edge: only about one training maze in seven had 3 extra passages, so the model has seen this shape least. It doesn't predict a collapse: the model solves them, a little less well.
+If you chose d or e, you took the lesson's 0.765 as the typical score; the edge of the range is not its middle. If you chose b or a, you expected a failure like the one on 5x5 mazes, but those mazes are outside the training range, and this one is inside.
 </details>
 
 <details>
-<summary>Q2. Probing at the target (answer: 2 blocks)</summary>
+<summary>Q2. Probing where the answer starts (answer: 2 blocks)</summary>
 
-@@REVEAL2@@
+The probe's held-out accuracy at `PATH_START` after 0, 1, 2, 3 and 4 blocks is 0.684, 0.713, 0.785, 0.748 and 0.729. It is best after 2 blocks, a block earlier than at `ADJ_END` (0.824 after 3 blocks), and lower everywhere.
+A good mental model says that the maze's connectivity is built from the list and is still there after the question, but the position that writes the first path cell is already turning the maze into an answer, so the picture is weaker and peaks earlier.
+If you chose 3 or 4, you assumed that the position moves nothing; the later layers at this position are busy with the next token. If you chose 0 or 1, you expected that a position after the question holds only the question.
 </details>
 
 <details>
 <summary>Q3. Half the training (answer: a)</summary>
 
-@@REVEAL3@@
+The best-layer probe accuracy is 0.772 and 0.768 on seeds 1 and 2 (mean 0.770), against 0.824 for the lesson's 12,000-step model and the 0.684 baseline.
+A good mental model says that most of the decodable maze arrives early in training: half the steps gives about 60% of the gain over the baseline ((0.770 - 0.684) / (0.824 - 0.684)). The accuracy keeps rising, so training matters, but not linearly in steps.
+If you chose c, you expected the probe to stay near the baseline until the solver worked; here the maze is decodable earlier. If you chose e, you expected half the training to be enough for all of it.
 </details>
 
 <details>
 <summary>Q4. Two walls at once (answer: a)</summary>
 
-@@REVEAL4@@
+With two closed passages the share of correct reroutes by layer of the edit is 0.145, 0.482, 0.373, 0.277 and 0.072; at layer 1 it is 0.482, against 0.635 for one closed passage.
+A good mental model says that each edit is another chance to leave a trace the model doesn't follow, so two walls are harder than one: the rate falls, but it doesn't fall to zero or to the square of the one-wall rate (0.40), because the same layer and the same kind of edit work on both.
+If you chose c or d, you expected the edit's success to carry over unchanged. If you chose a, you expected two walls to break the model completely.
 </details>
 
 <details>
 <summary>Q5. Depth (answer: A < B < C)</summary>
 
-@@REVEAL5@@
+The share of optimal paths on held-out mazes is 0.593 for 2 layers, 0.765 for 4 and 0.815 for 6 (one training run each).
+A good mental model says that more layers help a solver trained on the same data, with diminishing steps: 0.17 for the first two extra layers and 0.05 for the next two. The 6-layer model is above the 4-layer one by more than the 0.03 we count as a tie.
+If you chose "A < B = C", you expected the 4-layer model to be enough. If you put the 2-layer model at the top, you expected extra depth to hurt a model that has a fixed number of steps to train.
 </details>
 
 ## The key runs
 
-The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains three more mazes solvers (two at half length and a 2-layer and a 6-layer one) and takes about @@KEY_MIN@@ minutes on a GPU.
+The cell below reruns every quiz experiment, checks the numbers against the key above, and draws them. It trains three more mazes solvers (two at half length and a 2-layer and a 6-layer one) and takes about 6 minutes on a GPU.
 
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the result, small faded dots are the individual seeds or runs, and the grey diamond is the lesson's own run. The ranking panel shows the three models' optimal rates, and the Q2 panel shows the probe's accuracy at the target token for each layer.
+Each panel is one question. For the interval questions, the grey lines are the interval edges (letters a to e above them), the big red dot is the result, small faded dots are the individual seeds or runs, and the grey diamond is the lesson's own run.
+The ranking panel shows the three models' optimal rates, and the Q2 panel shows the probe's accuracy at `PATH_START` for each layer.
 
 </details>
 
 **What this quiz tested.**
 
-- **Q1** tested how far the solver's competence reaches past its training distribution: a little further in the same direction.
-- **Q2** tested where the maze's connectivity is available later in the sequence, not only at the end of the list.
+- **Q1** tested how the solver's competence depends on the number of loops, inside the range it trained on.
+- **Q2** tested where the maze's connectivity is available later in the sequence, after the question, not only at the end of the list.
 - **Q3** tested how much of the decodable maze needs a trained model: how decodability grows with training.
 - **Q4** tested whether an edit that works on one wall works on two.
 - **Q5** tested whether more depth helps a solver that trains on the same data.
@@ -2005,13 +2096,13 @@ def letter(value, edges):
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-EDGES = {"Q1": [0.3, 0.5, 0.7, 0.9], "Q3": [0.7, 0.75, 0.8, 0.85], "Q4": [0.2, 0.4, 0.6, 0.8]}
+EDGES = {"Q1": [0.3, 0.5, 0.7, 0.8], "Q3": [0.69, 0.73, 0.75, 0.79], "Q4": [0.15, 0.55, 0.7, 0.85]}
 start = time.time()
 quiz_runs = {}
-# Q1: a few more loops
-q1_puzzles = generate_puzzles(400, seed=2, extra_edges=10, exclude=train_keys)
+# Q1: the fewest loops
+q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
 quiz_runs["Q1"] = [score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]]
-# Q2: the probe at the target's cell token
+# Q2: the probe at PATH_START
 x_q2_probe, pl_q2_probe = batch_tokens(probe_puzzles, seed=5, with_path=False)
 x_q2_held, pl_q2_held = batch_tokens(held_puzzles, seed=5, with_path=False)
 def states_at(model, x, positions, batch_size=250):
@@ -2023,7 +2114,7 @@ def states_at(model, x, positions, batch_size=250):
                 out[layer].append(r[t.arange(len(r), device=device), positions[i : i + batch_size].to(device)].float())
     return [t.cat(c) for c in out]
 q2_acc = [open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held)
-          for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 2), states_at(model, x_q2_held, pl_q2_held - 2))]
+          for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 1), states_at(model, x_q2_held, pl_q2_held - 1))]
 quiz_runs["Q2"] = q2_acc
 # Q3: half the training, two seeds
 q3 = []
@@ -2056,27 +2147,27 @@ for label, layers in (("A", 2), ("C", 6)):
     q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
     del deep
 print(f"Q1: {quiz_runs['Q1'][0]:.3f} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
-print(f"Q2: probe accuracy at the target token by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
+print(f"Q2: probe accuracy at PATH_START by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
 print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> {letter(np.mean(q3), EDGES['Q3'])}")
 print(f"Q4: correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
 print(f"Q5: optimal share, {q5}")
 print(f"(the key runs took {time.time() - start:.0f}s)")
 if t.cuda.is_available():
     print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
-CHECK_KEY = False
+CHECK_KEY = True
 if CHECK_KEY:
     assert letter(quiz_runs["Q1"][0], EDGES["Q1"]) == quiz.questions["Q1"].key, "Q1"
     assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
     assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in q3), "Q3"
     assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
-    assert Ranking.from_values(q5, eps=0.05).key_text == quiz.questions["Q5"].key_text, "Q5"
+    assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
     print("The written key matches these runs.")
 
 fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
 for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
     if name == "Q2":
         ax.plot(range(5), q2_acc, "o-", color="#c1121f")
-        ax.set(title="Q2: probe at the target token", xlabel="blocks", ylabel="held-out accuracy", xticks=range(5))
+        ax.set(title="Q2: probe at PATH_START", xlabel="blocks", ylabel="held-out accuracy", xticks=range(5))
         continue
     if name == "Q5":
         ax.bar(range(3), [q5["A"], q5["B"], q5["C"]], color=["#adb5bd", "#6c757d", "#adb5bd"])
@@ -2121,9 +2212,12 @@ r'''
 r'''
 ## Probing position, and superposition (TaxiGPT)
 
-The probe in Part 3 reads the *whole* maze at one position. A model that walks the maze could instead keep only what it needs *here*: which neighbours of the current cell are open, or how far it is from the goal. Fit `ridge_probe_predict` at each path position with those labels (`maze.neighbours(cell)` gives the open directions), and use the passages the route did **not** take, since the route's own step is trivially decodable from the next token. Compare with `ADJ_END`.
+The probe in Part 3 reads the *whole* maze at one position. A model that walks the maze could instead keep only what it needs *here*: which neighbours of the current cell are open, or how far it is from the goal. Fit `ridge_probe_predict` at each
+path position with those labels (`maze.neighbours(cell)` gives the open directions), and use the passages the route did **not** take, since the route's own step is trivially decodable from the next token. Compare with `ADJ_END`.
 
-Then ask the TaxiGPT question about position: probe the current cell's row and column from the residual stream at each path position. When two features share a direction (superposition), a probe fitted to one reads the other, and an edit along one moves the other. Here the same question is about passages: fit probes for the passages `(a, b)` and `(a, c)` at `ADJ_END`, compare their weight vectors with a cosine similarity, and see whether editing one passage's direction (as in Part 4) also closes the other. Predict first: do two passages that share a cell share a direction?
+Then ask the TaxiGPT question about position: probe the current cell's row and column from the residual stream at each path position. When two features share a direction (superposition), a probe fitted to one reads the other, and an edit along one
+moves the other. Here the same question is about passages: fit probes for the passages `(a, b)` and `(a, c)` at `ADJ_END`, compare their weight vectors with a cosine similarity, and see whether editing one passage's direction (as in Part 4) also
+closes the other. Predict first: do two passages that share a cell share a direction?
 
 ## Anomaly hunting
 

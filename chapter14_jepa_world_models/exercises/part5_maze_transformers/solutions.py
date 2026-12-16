@@ -430,8 +430,16 @@ if MAIN:
     }
     behaviour = {name: score_rollouts(rollout_model(model, puzzles), puzzles) for name, puzzles in splits.items()}
     behaviour["wall-blind baseline"] = score_rollouts([template_path(p) for p in held_puzzles], held_puzzles)
-    # wrong-maze control: the model is shown another maze's list (same origin and target); we judge its path on the maze it was not shown
-    wrong = [Puzzle(held_puzzles[(i + 1) % len(held_puzzles)].maze, p.origin, p.target) for i, p in enumerate(held_puzzles)]
+    # wrong-maze control: the model is shown another maze's list (same origin and target, and a maze with the same number of passages so
+    # that the list has the same length); we judge its path on the maze it was not shown
+    by_size = {}
+    for i, p in enumerate(held_puzzles):
+        by_size.setdefault(len(p.maze.edges), []).append(i)
+    partner = {}
+    for group in by_size.values():
+        for k, i in enumerate(group):
+            partner[i] = group[(k + 1) % len(group)]
+    wrong = [Puzzle(held_puzzles[partner[i]].maze, p.origin, p.target) for i, p in enumerate(held_puzzles)]
     wrong_paths = rollout_model(model, wrong)
     behaviour["wrong maze shown (judged on the real one)"] = score_rollouts(wrong_paths, held_puzzles)
     shown_ok = score_rollouts(wrong_paths, wrong)
@@ -600,7 +608,7 @@ if MAIN:
     print("heads with the largest gap (layer, head):", [(int(a) + 1, int(b)) for a, b in top])
     
     fig, axes = plt.subplots(1, 2, figsize=(8, 3.4), sharey=True)
-    for ax, data, name in zip(axes, (head_true, head_control), ("the maze's own neighbours", "another maze's neighbours (control)")):
+    for ax, data, name in zip(axes, (head_true, head_control), ("true neighbours", "control: another maze's")):
         image = ax.imshow(data, cmap="Reds", vmin=0, vmax=max(head_true.max(), 0.01))
         ax.set(title=name, xlabel="head", xticks=range(data.shape[1]), yticks=range(data.shape[0]), yticklabels=range(1, data.shape[0] + 1))
         ax.grid(False)
@@ -811,14 +819,17 @@ if MAIN:
 if MAIN:
     def try_edit(seed=0, which=0.5, layer=1, kind="tokens", constrain=False):
         """Close the passage at fraction `which` along the optimal path of held-out maze `seed`, edit the model at `layer`, and draw both routes."""
-        puzzle = held_puzzles[seed]
-        path = bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target)
-        j = min(int(which * (len(path) - 1)), len(path) - 2)
-        closed = frozenset([(min(path[j], path[j + 1]), max(path[j], path[j + 1]))])
-        edited = Maze(puzzle.maze.size, puzzle.maze.edges - closed)
-        new_path = bfs_shortest_path(edited, puzzle.origin, puzzle.target)
-        if new_path is None:
-            print("closing that passage disconnects the maze; try another `which` or `seed`")
+        for seed in range(seed, len(held_puzzles)):  # the first maze from `seed` on where the closed passage leaves a route
+            puzzle = held_puzzles[seed]
+            path = bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target)
+            j = min(int(which * (len(path) - 1)), len(path) - 2)
+            closed = frozenset([(min(path[j], path[j + 1]), max(path[j], path[j + 1]))])
+            edited = Maze(puzzle.maze.size, puzzle.maze.edges - closed)
+            new_path = bfs_shortest_path(edited, puzzle.origin, puzzle.target)
+            if new_path is not None:
+                break
+        else:
+            print("no maze from this seed on has a passage that can be closed there")
             return
         one = build_context([(puzzle, closed, edited, len(new_path) - 1)])
         before = rollout_model(model, [puzzle], constrain=constrain)[0]
@@ -855,7 +866,7 @@ from quiz import Interval, Quiz, Ranking, Word
 
 quiz = Quiz(
     {
-        "Q1": Interval("a", points=2),
+        "Q1": Interval("d", points=2),
         "Q2": Word("2", points=3, choices=("0", "1", "2", "3", "4")),
         "Q3": Interval("a", points=3),
         "Q4": Interval("a", points=3),
@@ -872,13 +883,13 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [0.3, 0.5, 0.7, 0.9], "Q3": [0.7, 0.75, 0.8, 0.85], "Q4": [0.2, 0.4, 0.6, 0.8]}
+    EDGES = {"Q1": [0.3, 0.5, 0.62, 0.75], "Q3": [0.7, 0.75, 0.8, 0.85], "Q4": [0.2, 0.4, 0.6, 0.8]}
     start = time.time()
     quiz_runs = {}
-    # Q1: a few more loops
-    q1_puzzles = generate_puzzles(400, seed=2, extra_edges=10, exclude=train_keys)
+    # Q1: the fewest loops
+    q1_puzzles = generate_puzzles(400, seed=2, extra_edges=3, exclude=train_keys)
     quiz_runs["Q1"] = [score_rollouts(rollout_model(model, q1_puzzles), q1_puzzles)["optimal"]]
-    # Q2: the probe at the target's cell token
+    # Q2: the probe at PATH_START
     x_q2_probe, pl_q2_probe = batch_tokens(probe_puzzles, seed=5, with_path=False)
     x_q2_held, pl_q2_held = batch_tokens(held_puzzles, seed=5, with_path=False)
     def states_at(model, x, positions, batch_size=250):
@@ -890,7 +901,7 @@ if MAIN:
                     out[layer].append(r[t.arange(len(r), device=device), positions[i : i + batch_size].to(device)].float())
         return [t.cat(c) for c in out]
     q2_acc = [open_accuracy(ridge_probe_predict(a, 2 * y_probe - 1, b), y_held)
-              for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 2), states_at(model, x_q2_held, pl_q2_held - 2))]
+              for a, b in zip(states_at(model, x_q2_probe, pl_q2_probe - 1), states_at(model, x_q2_held, pl_q2_held - 1))]
     quiz_runs["Q2"] = q2_acc
     # Q3: half the training, two seeds
     q3 = []
@@ -923,7 +934,7 @@ if MAIN:
         q5[label] = score_rollouts(rollout_model(deep, held_puzzles), held_puzzles)["optimal"]
         del deep
     print(f"Q1: {quiz_runs['Q1'][0]:.3f} -> {letter(quiz_runs['Q1'][0], EDGES['Q1'])}")
-    print(f"Q2: probe accuracy at the target token by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
+    print(f"Q2: probe accuracy at PATH_START by layer {[round(v, 3) for v in q2_acc]} -> best after {int(np.argmax(q2_acc))} blocks")
     print(f"Q3: best-layer probe accuracy, seeds 1 and 2: {[round(v, 3) for v in q3]} (mean {np.mean(q3):.3f}) -> {letter(np.mean(q3), EDGES['Q3'])}")
     print(f"Q4: correct-reroute share with two walls by layer {[round(v, 3) for v in q4]}; at layer {best_edit_layer}: {q4[best_edit_layer]:.3f} -> {letter(q4[best_edit_layer], EDGES['Q4'])}")
     print(f"Q5: optimal share, {q5}")
@@ -936,14 +947,14 @@ if MAIN:
         assert str(int(np.argmax(q2_acc))) == quiz.questions["Q2"].key, "Q2"
         assert all(letter(v, EDGES["Q3"]) == quiz.questions["Q3"].key for v in q3), "Q3"
         assert letter(quiz_runs["Q4"][0], EDGES["Q4"]) == quiz.questions["Q4"].key, "Q4"
-        assert Ranking.from_values(q5, eps=0.05).key_text == quiz.questions["Q5"].key_text, "Q5"
+        assert Ranking.from_values(q5, eps=0.03).key_text == quiz.questions["Q5"].key_text, "Q5"
         print("The written key matches these runs.")
     
     fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
     for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
         if name == "Q2":
             ax.plot(range(5), q2_acc, "o-", color="#c1121f")
-            ax.set(title="Q2: probe at the target token", xlabel="blocks", ylabel="held-out accuracy", xticks=range(5))
+            ax.set(title="Q2: probe at PATH_START", xlabel="blocks", ylabel="held-out accuracy", xticks=range(5))
             continue
         if name == "Q5":
             ax.bar(range(3), [q5["A"], q5["B"], q5["C"]], color=["#adb5bd", "#6c757d", "#adb5bd"])
