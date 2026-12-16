@@ -616,6 +616,31 @@ def test_qwen_patched_logits(qwen_patched_logits: Callable, qwen, processor):
             out, base_b, atol=0.1, rtol=0.01,
             msg=f"Patching every position at layer {layer} with run B's residual stream should reproduce run B's logits",
         )
+    # A partial mask: only the image tokens come from run B. The expected logits come from an independent hook that
+    # mixes the two residual streams with t.where, so a splice that ignores the mask (or patches everything whenever
+    # any position is set) fails here.
+    image_positions = inputs_a["input_ids"][0] == qwen.config.image_token_id
+    assert 0 < int(image_positions.sum()) < seq, "test setup: the image tokens should be some but not all positions"
+
+    def where_hook(module, args, kwargs):
+        hidden = kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
+        mixed = t.where(image_positions[None, :, None], cache_b[8], hidden)
+        if "hidden_states" in kwargs:
+            return args, {**kwargs, "hidden_states": mixed}
+        return (mixed,) + tuple(args[1:]), kwargs
+
+    handle = qwen.model.language_model.layers[8].register_forward_pre_hook(where_hook, with_kwargs=True)
+    try:
+        with t.no_grad():
+            expected = qwen(**inputs_a).logits[0, -1].float()
+    finally:
+        handle.remove()
+    assert (expected - base_b).abs().max() > 0.5, "test setup: patching the image alone should differ from run B"
+    out = qwen_patched_logits(qwen, inputs_a, 8, image_positions, cache_b[8]).float()
+    t.testing.assert_close(
+        out, expected, atol=0.1, rtol=0.01,
+        msg="Patching only the image tokens should overwrite exactly those positions and keep the rest of run A",
+    )
     with t.no_grad():
         after = qwen(**inputs_a).logits[0, -1].float()
     t.testing.assert_close(after, base_a, atol=0.1, rtol=0.01, msg="The hook was not removed: later runs are still patched")
