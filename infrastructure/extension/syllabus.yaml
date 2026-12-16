@@ -762,10 +762,10 @@ chapters:
       - number: "14.2"
         title: V-JEPA and Video World Models
         dir: part2_vjepa
-        description: "Implement the complete scratch V-JEPA persistence-shortcut lab and separately inspect frozen V-JEPA 2 generated-world controls. Preserve masks, targets, splits and baselines separately. Real-video permanence, scratch-versus-released permanence, bouncing-ball or Moving-MNIST transfer, VideoMAE/VideoPrism comparison and V-JEPA 2.1 dense features remain unfinished."
-        sources: [chapter14_jepa_world_models/exercises/part3_vjepa_from_scratch, chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls]
+        description: "Build V-JEPA from tubelets, tube masks, a visible-only encoder, a latent predictor and an EMA target, train it and a pixel-reconstruction twin on bouncing balls behind an occluder, and compare what each objective learns about position, velocity and hidden balls against persistence baselines, a random encoder and raw pixels; then extract features from released V-JEPA 2 and VideoMAE and test object permanence with a random-token control. VideoPrism is a reading only; V-JEPA 2.1 dense features stay out."
+        sources: []
         requirements: [jepa.vjepa_from_scratch, jepa.vjepa2_feature_extraction, world.object_permanence, organisms.bouncing_balls_moving_mnist, vlm.videomae_videoprism_comparison, jepa.vjepa21_dense_features]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "0.7"]
         brief: >
           V-JEPA from scratch on bouncing balls / moving MNIST (tubelets, spatiotemporal masking, latent prediction), probes
           for physical state (position, velocity, occluded objects = object permanence), compared with a pixel-reconstruction
@@ -890,12 +890,12 @@ chapters:
         requirements: [shapley.kernelshap, shapley.partitionshap_owen]
         prerequisites: ["16.1"]
       - number: "16.3"
-        title: TreeSHAP, DeepSHAP and GradientSHAP (Practice)
+        title: TreeSHAP, DeepSHAP and Expected Gradients
         dir: part3_model_specific_shap
-        description: "Implement all three complete historical TreeSHAP, DeepSHAP and GradientSHAP curricula, retaining different estimands, players, backgrounds, conditionals, controls, figures and play. All 327 original cells per kind remain whole. Existing public results are exposed guided practice, without new model execution or general faithfulness or learner acceptance."
+        description: "Implement TreeSHAP's path algorithm, DeepSHAP's Rescale rule and Expected Gradients, compare each with exact interventional Shapley on UCI concrete-strength models, and see that all three are complete and yet different from exact Shapley, with Saabas, shuffled-target and ridge controls."
         sources: [chapter16_shapley_attribution_baselines/exercises/part13_treeshap, chapter16_shapley_attribution_baselines/exercises/part14_deepshap, chapter16_shapley_attribution_baselines/exercises/part15_gradientshap]
         requirements: [shapley.treeshap, shapley.deepshap, shapley.gradientshap]
-        prerequisites: ["16.2"]
+        prerequisites: ["16.1", "16.2"]
       - number: "16.4"
         title: SAGE Global Importance
         dir: part4_sage
