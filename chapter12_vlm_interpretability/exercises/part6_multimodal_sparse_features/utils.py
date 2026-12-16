@@ -413,7 +413,7 @@ def plot_signature(views: list[dict], layers: list[int], curve: dict):
         ax = fig.add_subplot(grid[0, i])
         ax.imshow(v["photo"])
         ax.imshow(v["heat"], extent=(0, v["photo"].size[0], v["photo"].size[1], 0), cmap="magma", alpha=0.6, vmin=0)
-        ax.contour(np.kron(v["mask"], np.ones((14, 14))), levels=[0.5], colors="cyan", linewidths=1.0, extent=(0, v["photo"].size[0], 0, v["photo"].size[1]), origin="upper")
+        ax.contour(np.kron(v["mask"], np.ones((14, 14))), levels=[0.5], colors="cyan", linewidths=1.0, extent=(0, v["photo"].size[0], v["photo"].size[1], 0), origin="upper")
         ax.set_title(f"feature {v['feature']}, concept '{v['concept']}'\nimage score {v['image_score']:.2f}", fontsize=10)
         ax.axis("off")
         ax = fig.add_subplot(grid[1, i])
@@ -477,4 +477,35 @@ def show_feature_photos(photos: list[CocoPhoto], maps: "t.Tensor", features: lis
             ax.set_title(f"feature {f} (on the word: {a:.1f})\nphoto's main object: {photos[i].main}", fontsize=8)
             ax.axis("off")
     plt.tight_layout()
+    plt.show()
+
+
+def plot_quiz_runs(values: dict[str, float], edges: dict[str, list[float]], reference: dict[str, list[tuple[str, float]]],
+                   ranking: dict[str, float] | None = None, ranking_name: str = "Q3"):
+    """One panel per interval question (red dot = this run, grey diamonds = numbers from the lesson), and the
+    ranking question's runs as bars."""
+    names = list(values) + ([ranking_name] if ranking else [])
+    fig, axes = plt.subplots(1, len(names), figsize=(3.4 * len(names), 3.0), constrained_layout=True)
+    for ax, name in zip(axes, names):
+        if name == ranking_name and ranking:
+            ax.bar(list(ranking), list(ranking.values()), color="#c1121f")
+            for i, v in enumerate(ranking.values()):
+                ax.text(i, v + 0.01, f"{v:.3f}", ha="center", fontsize=8)
+            ax.set(title=f"{name}: ranking", ylim=(0, max(ranking.values()) * 1.3 + 0.02))
+            continue
+        value, cut = values[name], edges[name]
+        refs = [v for _, v in reference.get(name, [])]
+        left = min(0, value, *refs)
+        right = max(cut[-1] * 1.4, value * 1.1, *[v * 1.1 for v in refs])
+        bounds = [left, *cut, right]
+        for edge in cut:
+            ax.axvline(edge, color="#adb5bd", lw=0.8)
+        for i in range(5):
+            ax.text((bounds[i] + bounds[i + 1]) / 2, 0.9, "abcde"[i], ha="center", color="#6c757d", fontsize=10)
+        for label, ref in reference.get(name, []):
+            ax.plot([ref], [0.35], "D", color="#6c757d", ms=7)
+            ax.annotate(label, (ref, 0.35), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=8, color="#6c757d")
+        ax.plot([value], [0.6], "o", color="#c1121f", ms=10)
+        letter = "abcde"[sum(value >= e for e in cut)]
+        ax.set(title=f"{name}: {value:.3f} ({letter})", xlim=(left, right), ylim=(0, 1), yticks=[])
     plt.show()

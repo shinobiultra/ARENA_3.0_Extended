@@ -247,14 +247,14 @@ if MAIN:
     image_eval = t.arange(0, len(photos) * utils.BASE_TOKENS, 7)  # every seventh image token
     flat = lambda x: x.reshape(-1, x.shape[-1])
     table = {
-        "SAE": (sparse_ev(sae, flat(img_data["resid"][LAYER])[image_eval], flat(img_data["resid"][LAYER])[image_eval]),
-                sparse_ev(sae, txt_data["resid"][LAYER][text_is_test], txt_data["resid"][LAYER][text_is_test])),
-        "transcoder": (sparse_ev(transcoder, flat(img_data["mlp_in"])[image_eval], flat(img_data["mlp_out"])[image_eval]),
-                       sparse_ev(transcoder, txt_data["mlp_in"][text_is_test], txt_data["mlp_out"][text_is_test])),
+        "SAE": [sparse_ev(sae, flat(img_data["resid"][LAYER])[image_eval], flat(img_data["resid"][LAYER])[image_eval])]
+               + [sparse_ev(sae, txt_data["resid"][LAYER][m], txt_data["resid"][LAYER][m]) for m in (text_is_train, text_is_test)],
+        "transcoder": [sparse_ev(transcoder, flat(img_data["mlp_in"])[image_eval], flat(img_data["mlp_out"])[image_eval])]
+                      + [sparse_ev(transcoder, txt_data["mlp_in"][m], txt_data["mlp_out"][m]) for m in (text_is_train, text_is_test)],
     }
-    print("explained variance        image tokens   held-out word tokens")
-    for name, (a, b) in table.items():
-        print(f"{name:<24}{a:>12.3f}{b:>23.3f}")
+    print("explained variance        image tokens   word tokens, trained templates   word tokens, held-out templates")
+    for name, values in table.items():
+        print(f"{name:<24}{values[0]:>12.3f}{values[1]:>33.3f}{values[2]:>34.3f}")
 
 # %%
 
@@ -556,10 +556,11 @@ if MAIN:
         return correct - others
     
     
-    def circuit_study(model: dict, layer: int, eligible: list[int], n_features: int = 5, seed: int = 0) -> dict[str, list[float]]:
-        """Margins after each edit, for each eligible photo (indices into `photos`)."""
+    def circuit_study(model: dict, layer: int, eligible: list[int], crossmodal: Tensor, n_features: int = 5, seed: int = 0) -> tuple[dict[str, list[float]], dict[str, float]]:
+        """Margins after each edit, for each eligible photo (indices into `photos`), and the share of the chosen features that are cross-modal (`crossmodal`: one bool per feature)."""
         rng = np.random.default_rng(seed)
         W_dec, scale = model["W_dec"], model["x_scale"]
+        shares = {"top-5 object features": [], "5 random active features": []}
         results = {name: [] for name in ["clean", "top-5 object features", "5 random active features", "top-5 background features, at background", "top-5 object features, at background", "every active object feature"]}
         for i in tqdm(range(0, len(eligible), 4), desc="photos", leave=False):
             chunk = eligible[i : i + 4]
@@ -587,6 +588,8 @@ if MAIN:
                     "top-5 object features, at background": ("background", attribution["object"].topk(n_features).indices.tolist()),
                     "every active object feature": ("object", active.tolist()),
                 }
+                for name in shares:
+                    shares[name].append(crossmodal[t.tensor(edits[name][1], device=crossmodal.device)].float().mean().item())
                 results["clean"].append(float(clean[b]))
                 single = {k: v[b : b + 1] for k, v in batch.items() if k != "image_pos"}
                 for name, (kind, features) in edits.items():
@@ -600,19 +603,20 @@ if MAIN:
                     with t.no_grad():
                         logits_edit, _ = vlm.run(single, edits={layer: edit})
                     results[name].append(float(class_margin(logits_edit, true[b : b + 1])[0]))
-        return results
+        return results, {name: float(np.mean(v)) for name, v in shares.items()}
 
 # %%
 
 if MAIN:
     eligible = [j for j, p in enumerate(photos) if p.main in WORDS][:200]
-    circuit = circuit_study(study[("both", LAYER)]["model"], LAYER, eligible)
+    circuit, cross_share = circuit_study(study[("both", LAYER)]["model"], LAYER, eligible, study[("both", LAYER)]["real"].values >= 0.3)
     clean = np.array(circuit["clean"])
     print(f"{len(clean)} photos; clean margin {clean.mean():.2f} on average, correct (margin above 0) on {(clean > 0).mean():.2f}")
     print(f"{'edit':<42}{'mean margin change':>20}{'answers that turn wrong':>26}")
     for name, values in list(circuit.items())[1:]:
         change = np.array(values) - clean
         print(f"{name:<42}{change.mean():>20.2f}{((clean > 0) & (np.array(values) < 0)).sum() / (clean > 0).sum():>26.2f}")
+    print(f"share of the chosen features that are cross-modal (score >= 0.3): top-5 object features {cross_share['top-5 object features']:.2f}, random active features {cross_share['5 random active features']:.2f}")
     utils.plot_ablation(circuit)
 
 # %%
@@ -641,6 +645,123 @@ if MAIN:
         utils.show_feature_photos(photos, image_maps(model, layer, top.indices.tolist()), top.indices.tolist(), top.values.tolist())
     
     
-    try_word("zebra")
+    try_word("elephant")
+
+# %%
+
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "B < A = C"
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
+quiz = Quiz(
+    {
+        "Q1": Interval("b", points=2),
+        "Q2": Interval("c", points=3),
+        "Q3": Ranking("B < A = C"),
+        "Q4": Interval("a", points=4),
+        "Q5": Interval("d", points=4),
+    }
+)
+if MAIN:
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    QUIZ_SEEDS = [0, 1]
+    EDGES = {"Q1": [0.015, 0.025, 0.035, 0.05], "Q2": [0.004, 0.007, 0.014, 0.02], "Q4": [0.55, 0.7, 0.9, 1.1], "Q5": [0.05, 0.15, 0.25, 0.45]}
+    EPS_Q3 = 0.01
+    
+    def letter(value: float, edges: list[float]) -> str:
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    def share_crossmodal(layer: int, k: int, seed: int) -> float:
+        """Share of the 4,096 features of an SAE (trained on images and words) that are cross-modal at this layer."""
+        x = training_set(img_data["resid"][layer], txt_data["resid"][layer])
+        model = fit_sparse(x, x, k=k, seed=seed)[0]
+        return n_crossmodal(crossmodal_study(model, layer)["real"].values) / 4096
+    
+    
+    # Q1 and Q2 need an SAE at a layer or a k we haven't trained, Q3 a layer-22 transcoder: one extra pass over the photos
+    extra_img = utils.collect_images(vlm, photos, [8, 22], mlp_layer=22)
+    extra_txt = utils.collect_text(vlm, sentences, [8, 22], mlp_layer=22)
+    for l in [8, 22]:
+        img_data["resid"][l], txt_data["resid"][l] = extra_img["resid"][l], extra_txt["resid"][l]
+    q_runs = {"Q1": [share_crossmodal(LAYER, 64, seed) for seed in QUIZ_SEEDS], "Q2": [share_crossmodal(8, 32, seed) for seed in QUIZ_SEEDS]}
+    
+    # Q3: explained variance of three sparse models at layer 22, on image tokens
+    x22 = training_set(img_data["resid"][22], txt_data["resid"][22])
+    sae22 = fit_sparse(x22, x22)[0]
+    tc_in, tc_out = training_set(extra_img["mlp_in"], extra_txt["mlp_in"]), training_set(extra_img["mlp_out"], extra_txt["mlp_out"])
+    tc22 = fit_sparse(tc_in, tc_out)[0]
+    vision_x = img_data["vision"][photo_of, token_of].float().to(device)
+    cc22 = fit_crosscoder(vision_x, img_data["resid"][22][photo_of, token_of].float().to(device))
+    rows22 = image_eval
+    q3 = {
+        "A": sparse_ev(sae22, flat(img_data["resid"][22])[rows22], flat(img_data["resid"][22])[rows22]),
+        "B": sparse_ev(tc22, flat(extra_img["mlp_in"])[rows22], flat(extra_img["mlp_out"])[rows22]),
+        "C": crosscoder_report(cc22, vision_x[:30_000], img_data["resid"][22][photo_of, token_of][:30_000].float().to(device))["ev_y"],
+    }
+    
+    # Q4: the top-5 object features of an SAE that never saw a train photo, on train photos
+    held_out = [j for j, p in enumerate(photos) if p.main == "train"]
+    keep = ~t.isin(image_rows // utils.BASE_TOKENS, t.tensor(held_out))
+    x_unseen = t.cat([flat(img_data["resid"][LAYER])[image_rows[keep]], txt_data["resid"][LAYER][text_rows]]).float().to(device)
+    q4_runs = []
+    for seed in QUIZ_SEEDS:
+        unseen_sae = fit_sparse(x_unseen, x_unseen, seed=seed)[0]
+        unseen, _ = circuit_study(unseen_sae, LAYER, held_out, t.zeros(4096, dtype=t.bool, device=device))
+        base = np.array(unseen["clean"])
+        q4_runs.append(float((base - np.array(unseen["top-5 object features"])).mean()))  # the drop in the margin
+    q_runs["Q4"] = q4_runs
+    
+    # Q5: a crosscoder whose training pairs are half real and half deranged
+    half = t.arange(100_000, device=device) % 2 == 0
+    mixed_y = t.where(half[:, None], lm_real, lm_deranged)
+    q_runs["Q5"] = []
+    for seed in QUIZ_SEEDS:
+        r = crosscoder_report(fit_crosscoder(vision_x, mixed_y, seed=seed), vision_x[:30_000], mixed_y[:30_000])
+        q_runs["Q5"].append(((r["norm"] > 0.75) | (r["norm"] < 0.25)).float().mean().item())
+    
+    if "reports" in globals():
+        N_LESSON14 = n_crossmodal(study[("both", LAYER)]["real"].values)
+        is_exclusive = lambda norm: ((norm > 0.75) | (norm < 0.25)).float().mean().item()
+        exclusive_real, exclusive_deranged = is_exclusive(reports["real pairs"]["norm"]), is_exclusive(reports["deranged pairs"]["norm"])
+    
+    
+    q = {name: float(np.mean(values)) for name, values in q_runs.items()}
+    for name in ["Q1", "Q2", "Q4", "Q5"]:
+        letters = [letter(v, EDGES[name]) for v in q_runs[name]]
+        print(f"{name}: {[round(v, 4) for v in q_runs[name]]} -> {letters}")
+        assert set(letters) == {quiz.questions[name].key}, f"{name}: the seeds disagree with the written key or with each other"
+    print("Q3 explained variance at layer 22: " + ", ".join(f"{k}: {v:.3f}" for k, v in q3.items()))
+    assert Ranking.from_values(q3, eps=EPS_Q3)._order == quiz.questions["Q3"]._order, "Q3"
+    print("The written key matches these runs.")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory in this notebook: {t.cuda.max_memory_allocated() / 1e9:.1f} GB")
+    REFERENCE = {
+        "Q1": [("k = 32", N_LESSON14 / 4096)],
+        "Q2": [("layer 10", curve[("both", "real")][0] / 4096), ("layer 14", curve[("both", "real")][1] / 4096)],
+        "Q4": [("lesson", float((np.array(circuit["clean"]) - np.array(circuit["top-5 object features"])).mean()))],
+        "Q5": [("real pairs", exclusive_real), ("deranged pairs", exclusive_deranged)],
+    }
+    utils.plot_quiz_runs({"Q1": q["Q1"], "Q2": q["Q2"], "Q4": q["Q4"], "Q5": q["Q5"]}, EDGES, REFERENCE, ranking={"A: SAE": q3["A"], "B: transcoder": q3["B"], "C: crosscoder": q3["C"]})
 
 # %%
