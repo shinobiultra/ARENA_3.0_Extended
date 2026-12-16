@@ -246,7 +246,7 @@ if MAIN:
     
     # 16 clean latents from the base model, two per scene; embeddings for the same 16 in the same order.
     train_prompts = [neutral_prompt(s) for s in TRAIN_SCENES] * 2
-    clean_latents = utils.generate(pipe, train_prompts, list(range(100, 116)), output="latent")
+    clean_latents = utils.generate(pipe, train_prompts, list(range(100, 116)), output="latent").clone()
     neutral_emb, winter_emb, summer_emb = embed(train_prompts), embed([p + WINTER for p in train_prompts]), embed([p + SUMMER for p in train_prompts])
     
     lora = utils.inject_lora(unet, rank=4)
@@ -378,8 +378,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    winter_acts = capture_midblock(pipe, [neutral_prompt(s) + WINTER for s in TRAIN_SCENES], list(range(50, 58)))
-    summer_acts = capture_midblock(pipe, [neutral_prompt(s) + SUMMER for s in TRAIN_SCENES], list(range(50, 58)))
+    with apply_slider(lora, 0.0):  # the plain model: the adapter is on at scale 1 unless we say otherwise
+        winter_acts = capture_midblock(pipe, [neutral_prompt(s) + WINTER for s in TRAIN_SCENES], list(range(50, 58)))
+        summer_acts = capture_midblock(pipe, [neutral_prompt(s) + SUMMER for s in TRAIN_SCENES], list(range(50, 58)))
     winter_direction = hspace_direction(winter_acts, summer_acts)
     top1_state = rank_truncate(svds, 1)
     random_state = random_lora_like(lora, seed=0)
@@ -403,7 +404,8 @@ if MAIN:
     
     
     def draw_with_hspace(scale: float):
-        return utils.generate(pipe, HELD_PROMPTS, HELD_SEEDS, hooks=[(unet.mid_block, steer_midblock_hook(winter_direction, scale, ALL_STEPS))])
+        with apply_slider(lora, 0.0):  # the plain model plus the hook
+            return utils.generate(pipe, HELD_PROMPTS, HELD_SEEDS, hooks=[(unet.mid_block, steer_midblock_hook(winter_direction, scale, ALL_STEPS))])
     
     
     base_pictures = slider_images[0]
@@ -441,11 +443,12 @@ if MAIN:
 
 if MAIN:
     DOG_PROMPTS = ["a photo of a dog", "a dog sitting on a sofa", "a dog running in a park", "a puppy on grass", "a dog in the snow", "a close-up of a dog's face", "a dog on a beach", "a golden retriever"]
-    dog_latents = utils.generate(pipe, DOG_PROMPTS * 2, list(range(300, 316)), output="latent")
+    with apply_slider(lora, 0.0):  # the base model's own dogs: the winter adapter is switched off
+        dog_latents = utils.generate(pipe, DOG_PROMPTS * 2, list(range(300, 316)), output="latent").clone()
     dog_emb, null_emb = embed(["a photo of a dog"]), embed([""])
     utils.reset_lora(lora, seed=0)
     erase_loss_fn = lambda x_t, timesteps, i: erase_loss(unet, lora, x_t, timesteps, dog_emb.expand(len(x_t), -1, -1), null_emb.expand(len(x_t), -1, -1), eta=1.0)
-    erase_losses = train_slider(unet, lora, erase_loss_fn, dog_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    erase_losses = train_slider(unet, lora, erase_loss_fn, dog_latents, ALPHAS, steps=500, lr=2e-4, seed=0)
     erase_state = utils.lora_state(lora)
     print(f"loss: first 20 steps {np.mean(erase_losses[:20]):.5f}, last 20 steps {np.mean(erase_losses[-20:]):.5f}")
 
@@ -496,7 +499,12 @@ if MAIN:
     own_images = {scale: draw_with_slider(scale) for scale in (-2, 0, 2)}
     for scale, images in own_images.items():
         print(f"scale {scale:+d}: margin {float(clip_margin(utils.clip_image_features(clip, images), own_text[0], own_text[1]).mean()):+.1f}")
-    fig = utils.show_images(t.stack([own_images[s][0] for s in (-2, 0, 2)] + [own_images[s][1] for s in (-2, 0, 2)]), [f"scale {s:+d}" for s in (-2, 0, 2)] * 2, columns=3, title=f"Your slider: {POSITIVE.strip(', ')} against {NEGATIVE.strip(', ')}")
+    fig = utils.show_images(
+        t.stack([own_images[s][0] for s in (-2, 0, 2)] + [own_images[s][1] for s in (-2, 0, 2)]),
+        [f"scale {s:+d}" for s in (-2, 0, 2)] * 2,
+        columns=3,
+        title=f"Your slider: {POSITIVE.strip(', ')} against {NEGATIVE.strip(', ')}",
+    )
     plt.show()
     utils.load_lora_state(lora, slider_state)
 
@@ -524,11 +532,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("a", points=3),
-    "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("a", points=3),
+    "Q1": Interval("d", points=2),
+    "Q2": Interval("e", points=3),
+    "Q3": Ranking("C < A = B"),
+    "Q4": Interval("c", points=3),
+    "Q5": Interval("b", points=3),
 })
 quiz.score(my_answers)
 
@@ -586,28 +594,52 @@ if MAIN:
     print(f"Q4: wolf detection rate on wolf prompts: adapter off {q4_base:.2f}, erasure on {q4_value:.2f}")
     # Q5: the late-step direction at every step.
     late_direction = colour_direction[15:20].mean(0, keepdim=True).expand(20, -1, -1, -1)
-    q5_shift, q5_background = mean_region_change(edit_colour(late_direction, 4.0, ALL_STEPS))
+    with apply_slider(lora, 0.0):
+        q5_shift, q5_background = mean_region_change(edit_colour(late_direction, 4.0, ALL_STEPS))
     q5_value = q5_shift
     print(f"Q5: colour shift of the late direction at every step: {q5_shift:+.3f} (background change {q5_background:.3f}); a real red prompt {mean_region_change(red_test)[0]:+.3f}")
-    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    # Seed check: the same measurements on other seeds, to see how far each value moves.
+    alt_seeds = [34, 35, 36, 37]
+    with apply_slider(lora, 0.0):
+        alt_blue = utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], alt_seeds)
+        alt_red = utils.generate(pipe, [coloured("red", o) for o in TEST_OBJECTS], alt_seeds)
+    alt_masks = [colour_mask(b, r) for b, r in zip(alt_blue, alt_red)]
+    alt_change = lambda edited: tuple(float(np.mean(v)) for v in zip(*[region_change(b, e, m) for b, e, m in zip(alt_blue, edited, alt_masks)]))
+    alt_draw = lambda hooks=(): utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], alt_seeds, hooks=hooks)
+    with apply_slider(lora, 0.0):
+        alt_a = alt_change(alt_draw([(unet.mid_block, steer_midblock_hook(colour_direction, 4.0, ALL_STEPS))]))[1]
+        alt_q5 = alt_change(alt_draw([(unet.mid_block, steer_midblock_hook(late_direction, 4.0, ALL_STEPS))]))[0]
     utils.load_lora_state(lora, slider_state)
+    alt_b = alt_change(alt_draw())[1]
+    utils.load_lora_state(lora, random_state)
+    alt_c = alt_change(alt_draw())[1]
+    utils.load_lora_state(lora, slider_state)
+    with apply_slider(lora, 0.5):
+        alt_q1 = float(winter_margin(utils.generate(pipe, HELD_PROMPTS, [6, 7, 8, 9, 10, 11])).mean())
+    print(f"seed check (other seeds): Q1 {alt_q1:.2f}; Q3 A {alt_a:.3f}, B {alt_b:.3f}, C {alt_c:.3f}; Q5 {alt_q5:+.3f}")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(
         q1={"scales": SCALES, "margins": [float(slider_margins[s].mean()) for s in SCALES], "half": q1_value},
         q2={"winter slider (Part 3)": float((variant_margins["singular direction 1 only"] - baseline_margin) / full_effect), "painting slider": q2_value},
         q3={"A h-space direction": q3_values["A"], "B winter slider": q3_values["B"], "C random adapter": q3_values["C"]},
         q4={"dog": (base_rates["dog"], erased_rates["dog"]), "wolf": (q4_base, q4_value)},
-        q5={"real red prompt": mean_region_change(red_test)[0], "colour direction, all steps": mean_region_change(rows["real direction, all 20 steps"])[0], "random direction": mean_region_change(rows["random direction, all 20 steps"])[0], "late-step direction": q5_value},
+        q5={
+            "real red prompt": mean_region_change(red_test)[0],
+            "colour direction, all steps": mean_region_change(rows["real direction, all 20 steps"])[0],
+            "random direction": mean_region_change(rows["random direction, all 20 steps"])[0],
+            "late-step direction": q5_value,
+        },
     )
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0, 1, 2, 3], "Q2": [0, 1, 2, 3], "Q4": [0, 1, 2, 3], "Q5": [0, 1, 2, 3]}
+    EDGES = {"Q1": [-5.0, -1.0, 1.0, 5.0], "Q2": [0.25, 0.5, 0.75, 0.9], "Q4": [0.25, 0.5, 0.9, 1.0], "Q5": [-0.1, 0.2, 0.3, 0.45]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
     assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
-    if t.cuda.is_available():
-        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 
 # %%

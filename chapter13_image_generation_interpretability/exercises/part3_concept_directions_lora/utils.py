@@ -243,8 +243,9 @@ CURVE_STYLE = {
 def plot_dials(images: dict[float, Tensor], scales: Sequence[float], scene_names: Sequence[str], curves: dict[str, tuple[list[float], list[float]]]):
     """The signature figure: the slider's picture grid (rows: scenes, columns: dial settings), then CLIP winter margin against the
     dial and the RMS pixel change from the scale-0 picture, for every candidate dial in `curves` ({name: (margins, changes)})."""
-    fig = plt.figure(figsize=(12, 10.5))
-    grid = fig.add_gridspec(4, len(scales), height_ratios=[1, 1, 1, 1.45], hspace=0.12, wspace=0.04)
+    fig = plt.figure(figsize=(12, 11))
+    outer = fig.add_gridspec(2, 1, height_ratios=[3, 1.35], hspace=0.16)
+    grid = outer[0].subgridspec(3, len(scales), hspace=0.08, wspace=0.04)
     for row, name in enumerate(scene_names):
         for column, scale in enumerate(scales):
             ax = fig.add_subplot(grid[row, column])
@@ -255,8 +256,8 @@ def plot_dials(images: dict[float, Tensor], scales: Sequence[float], scene_names
                 ax.set_title(f"slider scale {scale:+g}", fontsize=10)
             if column == 0:
                 ax.set_ylabel(name, fontsize=8)
-    split = (len(scales) + 1) // 2 + 1
-    ax_margin, ax_change = fig.add_subplot(grid[3, :split]), fig.add_subplot(grid[3, split:])
+    bottom = outer[1].subgridspec(1, 2, wspace=0.28)
+    ax_margin, ax_change = fig.add_subplot(bottom[0, 0]), fig.add_subplot(bottom[0, 1])
     for name, (margins, changes) in curves.items():
         colour, line, marker = CURVE_STYLE[name]
         ax_margin.plot(scales, margins, color=colour, ls=line, marker=marker, label=name)
