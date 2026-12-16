@@ -43,7 +43,7 @@ def test_inventory_uses_exact_current_config_and_excludes_historical_collisions(
     assert actual["8.4"] == "04_[8.4]_ACDC_and_Circuit_Metrics.md"
     assert actual["9.1"] == "01_[9.1]_Refusal_Directions_and_Representation_Engineering.md"
     assert actual["12.1"] == "01_[12.1]_CLIP_and_SigLIP_from_Scratch.md"
-    assert actual["16.3"] == "03_[16.3]_TreeSHAP_DeepSHAP_and_GradientSHAP_Practice.md"
+    assert actual["16.3"] == "03_[16.3]_TreeSHAP_DeepSHAP_and_Expected_Gradients.md"
 
 
 def test_missing_page_is_actionable_without_historical_fallback(reader, tmp_path):

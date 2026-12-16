@@ -336,7 +336,7 @@ conversion_map:
     streamlit_page: 02_[16.2]_KernelSHAP_and_PartitionSHAP
     exercise_dir: part2_kernelshap_partitionshap
   '16.3':
-    streamlit_page: 03_[16.3]_TreeSHAP_DeepSHAP_and_GradientSHAP_Practice
+    streamlit_page: 03_[16.3]_TreeSHAP_DeepSHAP_and_Expected_Gradients
     exercise_dir: part3_model_specific_shap
   '16.4':
     streamlit_page: 04_[16.4]_SAGE_Global_Importance
@@ -1597,12 +1597,12 @@ chapters:
       streamlit_description_short: Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game
     - id: 3_model_specific_shap
       number: '16.3'
-      title: TreeSHAP, DeepSHAP and GradientSHAP (Practice)
+      title: TreeSHAP, DeepSHAP and Expected Gradients
       exercise_dir: part3_model_specific_shap
-      page_file: 03_[16.3]_TreeSHAP_DeepSHAP_and_GradientSHAP_Practice.md
+      page_file: 03_[16.3]_TreeSHAP_DeepSHAP_and_Expected_Gradients.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-13-2.png
-      streamlit_description: Implement all three complete historical TreeSHAP, DeepSHAP and GradientSHAP curricula, retaining different estimands, players, backgrounds, conditionals, controls, figures and play. All 327 original cells per kind remain whole. Existing public results are exposed guided practice, without new model execution or general faithfulness or learner acceptance.
-      streamlit_description_short: Implement all three complete historical TreeSHAP, DeepSHAP and GradientSHAP curricula, retaining different estimands, players, backgrounds, conditionals, controls, figures and play
+      streamlit_description: Implement TreeSHAP's path algorithm, DeepSHAP's Rescale rule and Expected Gradients, compare each with exact interventional Shapley on UCI concrete-strength models, and see that all three are complete and yet different from exact Shapley, with Saabas, shuffled-target and ridge controls.
+      streamlit_description_short: Implement TreeSHAP's path algorithm, DeepSHAP's Rescale rule and Expected Gradients, compare each with exact interventional Shapley on UCI concrete-strength models, and see that all three are complete and yet different from exact Shapley, with Saabas, shuffled-target and ridge controls
     - id: 4_sage
       number: '16.4'
       title: SAGE Global Importance
