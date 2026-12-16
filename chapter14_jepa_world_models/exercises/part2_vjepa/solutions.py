@@ -812,7 +812,7 @@ if MAIN:
     fig.tight_layout()
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.1, 0.4, 0.55, 0.7], "Q2": [0.15, 0.4, 0.6, 0.8], "Q4": [-0.05, 0.03, 0.12, 0.25], "Q5": [0.03, 0.1, 0.3, 0.6]}
+    EDGES = {"Q1": [0.1, 0.45, 0.6, 0.75], "Q2": [0.15, 0.4, 0.6, 0.8], "Q4": [-0.05, 0.03, 0.12, 0.25], "Q5": [0.03, 0.1, 0.3, 0.6]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

@@ -48,7 +48,14 @@ r'''
 # ! TAGS: []
 
 r'''
-@@OPENER@@
+A red ball rolls behind a grey bar and is gone for the last few frames of the clip. Does a video model still know where it is?
+
+We'll ask on a world we generate, with small models we train ourselves and two released ones.
+A linear probe reads the hidden ball's position out of V-JEPA 2's features with R² 0.47 and out of VideoMAE's with 0.46; a random network's features give 0.28, and so do the raw pixels.
+The V-JEPA you build from scratch does no better than the random network (0.28 on average over two seeds).
+Asked to predict the future of a clip in feature space, it retrieves the true future 13% and 6% of the time (two seeds), against 61% and 62% for the baseline that just copies the last frame it was shown. It loses, and that is a result we keep.
+
+You will build V-JEPA and a pixel-reconstruction twin on the same network, and answer *what did each objective learn?* in one figure, with a random encoder and the raw pixels as controls.
 
 In this section you will:
 
@@ -138,8 +145,8 @@ Read about VideoPrism and V-JEPA 2-AC, take on open questions, and see what this
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: five small scratch models train for about @@TRAIN_TIME@@ each, and the two released models run on clips we render at their native size.
-A full run took about @@RUN_TIME@@ on an NVIDIA RTX 5090 Laptop GPU with a peak of @@PEAK_GPU@@, so a GPU with 4 GB should do.
+The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: five small scratch models train for about 30 seconds each, and the two released models run on clips we render at their native size.
+A full run took about 6.5 minutes on an NVIDIA RTX 5090 Laptop GPU with a peak of 2.0 GB of GPU memory, so a GPU with 4 GB should do.
 The first run downloads V-JEPA 2 ViT-L (about 1.3 GB), VideoMAE-base (about 0.4 GB) and the MNIST digits (about 12 MB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -431,7 +438,8 @@ r'''
 ## Leaks, and the same clip run backwards
 
 We train on one set of clips and test on another, and the test is only fair if no test clip is a train clip in disguise.
-In a world like ours a clip can hide in two ways: a copy, or the same trajectory **run backwards**. A reversed bouncing-ball clip is a perfectly legal bouncing-ball clip (elastic bounces are time-symmetric), so a random split can put a clip in train and its reversal in test, and a model that memorised the first has seen the second.
+In a world like ours a clip can hide in two ways: a copy, or the same trajectory **run backwards**.
+A reversed bouncing-ball clip is a perfectly legal bouncing-ball clip (elastic bounces are time-symmetric), so a random split can put a clip in train and its reversal in test, and a model that memorised the first has seen the second.
 A clip is fixed by where its balls start. A clip's reversal *starts* where it ends, so a test clip leaks if its first or its last frame has the same ball positions (to 0.01) as the first or the last frame of any training clip.
 '''
 
@@ -677,7 +685,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Now the mask. A **tube mask** is a spatial mask, repeated through time (`utils.expand_tube_mask` does the repeating). We build the spatial part from random rectangles on the token grid (here 8 x 8): keep adding a rectangle of random height and width (2 to half the grid) at a random position until the masked share reaches `mask_ratio`.
+Now the mask. A **tube mask** is a spatial mask, repeated through time (`utils.expand_tube_mask` does the repeating).
+We build the spatial part from random rectangles on the token grid (here 8 x 8): keep adding a rectangle of random height and width (2 to half the grid) at a random position until the masked share reaches `mask_ratio`.
 Never let a rectangle hide the whole grid, because some context must remain, and use the `generator` for every random draw so a run can be repeated.
 '''
 
@@ -928,7 +937,8 @@ Project the context to `d_pred` and add `self.pos[visible_idx]`; the mask tokens
 # ! TAGS: []
 
 r'''
-Two small functions are left. The **EMA update** moves each target parameter a little towards the online one, $\theta' \leftarrow m\,\theta' + (1-m)\,\theta$, and does not touch the online network. The **loss** is the mean absolute difference between the prediction and the target, where the target is detached so that no gradient reaches the EMA encoder.
+Two small functions are left. The **EMA update** moves each target parameter a little towards the online one, $\theta' \leftarrow m\,\theta' + (1-m)\,\theta$, and does not touch the online network.
+The **loss** is the mean absolute difference between the prediction and the target, where the target is detached so that no gradient reaches the EMA encoder.
 '''
 
 
@@ -1122,7 +1132,8 @@ r'''
 r'''
 ## Training
 
-The training loop is plumbing and we give it to you. Each step samples a batch of clips, one tube mask for the whole batch (`mask_ratio` of the token grid, repeated through time), computes the loss in bf16 on the GPU, takes an AdamW step with a one-cycle learning-rate schedule, clips the gradient norm and calls `after_step` for the EMA.
+The training loop is plumbing and we give it to you.
+Each step samples a batch of clips, one tube mask for the whole batch (`mask_ratio` of the token grid, repeated through time), computes the loss in bf16 on the GPU, takes an AdamW step with a one-cycle learning-rate schedule, clips the gradient norm and calls `after_step` for the EMA.
 It works for any model with `loss`, `after_step` and `grid`, so Part 3 reuses it for the pixel objective.
 '''
 
@@ -1209,7 +1220,9 @@ for name, seed, target_norm in [("V-JEPA, batch target, seed 0", 0, "batch"), ("
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_VJEPA</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">V-JEPA, batch target, seed 0: final loss 0.5141, feature std across clips 0.7069, 29 s
+V-JEPA, batch target, seed 1: final loss 0.4697, feature std across clips 0.8609, 26 s
+V-JEPA, layer-norm target, seed 0: final loss 0.0043, feature std across clips 0.0070, 26 s</pre>
 
 </details>
 '''
@@ -1248,7 +1261,12 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@COLLAPSE_READING@@
+Both V-JEPA runs with the batch-standardised target end near a loss of 0.5, and their features differ from clip to clip (standard deviation 0.71 and 0.86). The layer-norm target reaches a loss of 0.004, over a hundred times lower, and its features hardly depend on the clip at all (0.007).
+Nothing is wrong with the optimiser: the encoder found a shortcut. If every clip gets almost the same features, the target for a masked token is almost the same for every clip, so the predictor can output that constant and the loss goes to zero.
+This is **feature collapse**, and the loss curve gives no hint of it: the lower loss belongs to the collapsed model.
+The batch-standardised target forbids the shortcut, because its variance across clips is one by construction, so the loss stays high and the features stay informative.
+This is a change from the papers, which layer-normalise the target; at our scale it is the change that makes the objective work, and we keep it for the rest of the lesson.
+The pixel-MAE of Part 3 has features with a small spread too (about 0.02), but a pixel loss cannot be satisfied by a constant, so there it is only a scale.
 
 </details>
 '''
@@ -1286,7 +1304,8 @@ r'''
 V-JEPA predicts the *features* of what it cannot see. The older idea, from masked autoencoders and VideoMAE, predicts the *pixels*. The two make different bets.
 A pixel target rewards getting every detail right, including the ones that don't matter; a latent target lets the target encoder decide which details are worth predicting, at the price that there is no fixed answer to compare with.
 
-To compare them fairly we keep everything else the same: the same encoder class (`VideoEncoder`), the same tube masks, the same 2400 clips, the same 3000 steps and the same optimiser. Only the head and the target change. The decoder is a `VideoPredictor` with `out_dim = 96`, the number of pixel values in one 2 x 4 x 4 x 3 tubelet, and the target is those pixels for the masked tubelets, **normalised within each tubelet** (subtract its mean, divide by its standard deviation plus a small constant), as in the VideoMAE paper.
+To compare them fairly we keep everything else the same: the same encoder class (`VideoEncoder`), the same tube masks, the same 2400 clips, the same 3000 steps and the same optimiser. Only the head and the target change.
+The decoder is a `VideoPredictor` with `out_dim = 96`, the number of pixel values in one 2 x 4 x 4 x 3 tubelet, and the target is those pixels for the masked tubelets, **normalised within each tubelet** (subtract its mean, divide by its standard deviation plus a small constant), as in the VideoMAE paper.
 The loss is the mean squared error.
 `utils.patchify_video` cuts a clip into tubelets in the same order as the tokens.
 '''
@@ -1306,7 +1325,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-`PixelMAE(grid, d_model, depth, heads)` has the same interface as `SmallVJEPA`: `.loss(videos, mask)`, `.after_step()` (nothing to do) and `.features(videos)` (the encoder's tokens for a whole clip). The encoder sees the visible tokens only; the decoder predicts normalised pixels for the masked ones.
+`PixelMAE(grid, d_model, depth, heads)` has the same interface as `SmallVJEPA`: `.loss(videos, mask)`, `.after_step()` (nothing to do) and `.features(videos)` (the encoder's tokens for a whole clip).
+The encoder sees the visible tokens only; the decoder predicts normalised pixels for the masked ones.
 '''
 
 
@@ -1400,7 +1420,8 @@ for seed in [0, 1]:
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_MAE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">pixel-MAE, seed 0: final loss 0.0495, feature std across clips 0.0162, 19 s
+pixel-MAE, seed 1: final loss 0.0491, feature std across clips 0.0191, 19 s</pre>
 
 </details>
 '''
@@ -1413,7 +1434,8 @@ r'''
 r'''
 ## What can a linear probe read out?
 
-A representation is only as good as what you can read out of it, so we probe. For each clip we pool the token features into a coarse grid of cells (2 time halves x 4 x 4 positions, so a cell is a block of 8 frames and 8 x 8 pixels), flatten, and fit a ridge regression to three labels of the **red ball in the last frame**:
+A representation is only as good as what you can read out of it, so we probe.
+For each clip we pool the token features into a coarse grid of cells (2 time halves x 4 x 4 positions, so a cell is a block of 8 frames and 8 x 8 pixels), flatten, and fit a ridge regression to three labels of the **red ball in the last frame**:
 
 - **position** `(x, y)`, over all clips;
 - **velocity** `(vx, vy)`, over all clips;
@@ -1438,7 +1460,8 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-`state_probes(features, pos, vel, hidden, seed=0, ridges=...)` takes pooled features `[n, D]`, the red ball's last-frame position and velocity `[n, 2]` and its hidden flag `[n]`, and returns `{"position": r2, "velocity": r2, "occluded position": r2}`. Use `t.randperm(n, generator=...)` for a reproducible 60/20/20 split.
+`state_probes(features, pos, vel, hidden, seed=0, ridges=...)` takes pooled features `[n, D]`, the red ball's last-frame position and velocity `[n, 2]` and its hidden flag `[n]`, and returns `{"position": r2, "velocity": r2, "occluded position": r2}`.
+Use `t.randperm(n, generator=...)` for a reproducible 60/20/20 split.
 '''
 
 
@@ -1552,7 +1575,14 @@ for name, scores in scratch_probes.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">encoder                               position  velocity  occluded position
+V-JEPA, batch target, seed 0             0.684     0.324              0.266
+V-JEPA, batch target, seed 1             0.670     0.425              0.298
+V-JEPA, layer-norm target, seed 0        0.698     0.340              0.247
+pixel-MAE, seed 0                        0.699     0.340              0.268
+pixel-MAE, seed 1                        0.670     0.355              0.222
+random encoder                           0.709     0.340              0.282
+raw pixels                               0.618     0.311              0.276</pre>
 
 </details>
 '''
@@ -1565,7 +1595,13 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@PROBE_READING@@
+Start with velocity. The pixel-MAE decodes it at R² 0.34 and 0.36 (two seeds), V-JEPA at 0.32 and 0.43, the random encoder at 0.34, and the raw pixels, with no encoder at all, at 0.31.
+Neither objective made velocity much more readable than a random network does.
+Position and occluded position tell the same story: every scratch encoder lands within a few hundredths of the random encoder (position 0.67 to 0.70 against 0.71; occluded position 0.22 to 0.30 against 0.28).
+The V-JEPA numbers are not stable. The GPU is not bit-exact and this objective amplifies the difference, so when we rerun the whole notebook the same seed gives probe scores that move by a few tenths. Read the pattern, not the second digit.
+The layer-norm model, the collapsed one, probes as well as the random encoder (0.70, 0.34, 0.25): its features are nearly constant across clips, but what variation is left is still a function of the picture, and the probe standardises features before it fits.
+**A probe does not see a collapse**, which is why Part 2 measured the feature spread directly.
+On a world this simple a random network plus a ridge probe is a strong baseline, and at this scale neither objective beats it. Part 4 asks whether models trained at scale do.
 
 </details>
 '''
@@ -1604,7 +1640,8 @@ r'''
 > You should spend up to 5 minutes on this exercise.
 > ```
 
-`persistence_videos(videos, context_frames=12)` returns `(copy, blank)`, two clips of the same shape as `videos`. Both keep the first `context_frames` frames. In `copy` every later frame repeats frame `context_frames - 1`; in `blank` every later frame is `utils.BACKGROUND` everywhere. Do not modify the input.
+`persistence_videos(videos, context_frames=12)` returns `(copy, blank)`, two clips of the same shape as `videos`. Both keep the first `context_frames` frames.
+In `copy` every later frame repeats frame `context_frames - 1`; in `blank` every later frame is `utils.BACKGROUND` everywhere. Do not modify the input.
 '''
 
 
@@ -1778,7 +1815,9 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RETRIEVAL</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">V-JEPA, batch target, seed 0         predictor 0.127  copy-last-frame 0.610  blank future 0.037  random features 0.003
+V-JEPA, batch target, seed 1         predictor 0.063  copy-last-frame 0.623  blank future 0.403  random features 0.003
+V-JEPA, layer-norm target, seed 0    predictor 0.003  copy-last-frame 0.200  blank future 0.003  random features 0.003</pre>
 
 </details>
 '''
@@ -1791,7 +1830,11 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@RETRIEVAL_READING@@
+The predictor retrieves the true future of 300 clips with accuracy 0.127 and 0.063: far above chance (0.003), and far below copy-last-frame (0.610 and 0.623). The cheat wins by a wide margin.
+The target encoder, run on a clip whose future is the last context frame repeated, already produces features close to those of the true future, because in 4 frames a ball moves only a little.
+This is the honest result of this lesson: **our scratch V-JEPA does not beat persistence**. A model that loses to "nothing moves" has not learned dynamics yet.
+The blank future is the surprise: seed 1 retrieves 0.403 from a clip with no future at all, and seed 0 only 0.037. The target encoder is bidirectional, so even blank future tokens carry information about the clip through attention to the context, and how much depends on the training run.
+A retrieval score without this control would be uninterpretable. The collapsed layer-norm model retrieves 0.003 with its predictor and 0.200 with copy-last-frame; random features sit at chance.
 
 </details>
 '''
@@ -1831,7 +1874,8 @@ Two models trained at scale, by their authors, on millions of real videos:
 - **V-JEPA 2** (`facebook/vjepa2-vitl-fpc64-256`), a ViT-L with 16 x 16 pixel patches and 2-frame tubelets, trained with the objective you built, on 256 x 256 pixel clips. Our 16-frame clip becomes 8 x 16 x 16 = 2048 tokens of width 1024.
 - **VideoMAE-base** (`MCG-NJU/videomae-base`), a ViT-B trained with the pixel objective of Part 3 on Kinetics-400, on 224 x 224 clips: 8 x 14 x 14 = 1568 tokens of width 768. Its weights are licensed CC BY-NC 4.0 (fine for working through this course).
 
-Neither has seen our world. We render the same clips (same positions, same hidden flags) at the size each model wants, normalise with the ImageNet mean and standard deviation, and run the encoder. The first job is plumbing that you write: batch the clips, normalise them, run the encoder under `no_grad`, and reshape the flat token axis back into the grid.
+Neither has seen our world. We render the same clips (same positions, same hidden flags) at the size each model wants, normalise with the ImageNet mean and standard deviation, and run the encoder.
+The first job is plumbing that you write: batch the clips, normalise them, run the encoder under `no_grad`, and reshape the flat token axis back into the grid.
 '''
 
 
@@ -1957,7 +2001,9 @@ if device.type == "cuda":
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FROZEN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">V-JEPA 2: position 0.685, velocity 0.411, occluded position 0.470 (72 s)
+VideoMAE: position 0.824, velocity 0.523, occluded position 0.463 (25 s)
+Peak GPU memory so far: 1.8 GiB</pre>
 
 </details>
 '''
@@ -1997,7 +2043,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-`bbox_to_tokens(box, frames, grid)` takes a box `(x0, y0, x1, y1)` in unit coordinates, a frame range `(f0, f1)` (end exclusive) and a token grid `(T', H', W')` with tubelets of 2 frames. It returns a `long` tensor of the flat indices (time slice, then row, then column) of every token the box touches in those frames. `paired_cosine(a, b)` is the mean over rows of the cosine similarity between `a[i]` and `b[i]` (a float).
+`bbox_to_tokens(box, frames, grid)` takes a box `(x0, y0, x1, y1)` in unit coordinates, a frame range `(f0, f1)` (end exclusive) and a token grid `(T', H', W')` with tubelets of 2 frames.
+It returns a `long` tensor of the flat indices (time slice, then row, then column) of every token the box touches in those frames. `paired_cosine(a, b)` is the mean over rows of the cosine similarity between `a[i]` and `b[i]` (a float).
 '''
 
 
@@ -2207,7 +2254,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PERMANENCE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">V-JEPA 2   visible_vs_absent +0.167  occluded_vs_absent +0.342  control_vs_absent +0.420  gap +0.078
+VideoMAE   visible_vs_absent +0.756  occluded_vs_absent +0.990  control_vs_absent +0.994  gap +0.004</pre>
 
 </details>
 '''
@@ -2220,7 +2268,13 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@PERMANENCE_READING@@
+Start with the left pair of bars. At the tokens where the ball is in the last 4 frames, V-JEPA 2's tokens for a *visible* ball have a cosine of only 0.17 with the absent clip: it sees the ball. VideoMAE's is 0.76.
+Now the hidden ball, the middle pair. The pixels in these frames are identical to the absent clip's, so any difference is the model's memory of the frames before. V-JEPA 2's cosine is 0.34 and VideoMAE's is 0.99:
+VideoMAE's tokens are almost identical to the empty scene's, so it keeps no trace of a ball that went behind the bar.
+V-JEPA 2's 0.34 looks low, and the right pair shows why we need the control.
+At the same number of tokens drawn at random from the other places in the same time slices, where there is no ball, the cosine is also only 0.42: for V-JEPA 2 the occluded and absent clips differ almost everywhere, because its tokens carry clip-level information.
+The gap that counts is the difference, (1 - 0.34) - (1 - 0.42) = 0.08: a hidden ball changes V-JEPA 2's tokens a little more where it is than elsewhere, and VideoMAE's gap is 0.004.
+It is a small effect, and it does not grow when the ball is hidden for 6 frames instead of 4 (Q4 below). We don't claim object permanence from it; the occluded-position probe in the signature figure is the stronger evidence.
 
 </details>
 '''
@@ -2286,7 +2340,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SIGNATURE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">encoder                                   position            velocity   occluded position
+scratch V-JEPA (2 seeds)                     0.677               0.375               0.282
+scratch pixel-MAE (2 seeds)                  0.684               0.347               0.245
+V-JEPA 2 (released)                          0.685               0.411               0.470
+VideoMAE (released)                          0.824               0.523               0.463
+random encoder                               0.709               0.340               0.282
+copy-last-frame features                     0.478               0.384               0.286
+raw pixels                                   0.618               0.311               0.276</pre>
 
 </details>
 '''
@@ -2299,7 +2360,18 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@SIGNATURE_READING@@
+Four things to see.
+
+**The scratch encoders are the controls.** On every probe the scratch V-JEPA and the scratch pixel-MAE sit within a few hundredths of the random encoder (position 0.68, 0.68 and 0.71; occluded position 0.28, 0.25 and 0.28), and the black lines, the range over two seeds, are as wide as the differences.
+After 3000 steps on this tiny world, neither objective has learned something a linear probe can read and a random network does not already provide.
+
+**The released models are the only encoders above the controls, and only on some probes.** Hidden-ball position is the clearest: 0.47 for V-JEPA 2 and 0.46 for VideoMAE, against 0.28 for the random encoder and the raw pixels.
+The ball is not in the last frame's pixels, so a model that reads where it is has carried information over from earlier frames.
+
+**No objective wins everywhere.** VideoMAE, a pixel objective, is best at position (0.82) and velocity (0.52); V-JEPA 2, a latent objective, is no better than the random network at position (0.69) and behind VideoMAE on velocity (0.41).
+That is not the ranking the V-JEPA papers report on real video, which is one reason to be careful about what a synthetic world and a linear probe measure; the Bonus lists the limits.
+
+**The copy-last-frame features** are the features of a clip whose last 4 frames were replaced by the 12th, so a probe reading them is reading the stale position. They still reach 0.48 on the position of the last frame, which tells you how much of this task is just persistence.
 
 </details>
 '''
@@ -2377,7 +2449,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are @@QUIZ_POINTS@@ points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2386,7 +2458,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-Your runs: scratch V-JEPA's position probe was @@BASE_POSITION@@ (R², two seeds); V-JEPA 2's occluded-position probe was @@BASE_VJ2_OCC@@ and VideoMAE's @@BASE_VM_OCC@@; with the ball hidden for the last 4 frames, V-JEPA 2's occluded-against-absent gap was @@BASE_GAP@@; and the scratch V-JEPA's predictor retrieved the true future @@BASE_RETR@@ of the time, against @@BASE_COPY@@ for copy-last-frame.
+Your runs: scratch V-JEPA's position probe was 0.68 (R², two seeds);
+V-JEPA 2's occluded-position probe was 0.47 and VideoMAE's 0.46; with the ball hidden for the last 4 frames, V-JEPA 2's occluded-against-absent gap was +0.08; and the scratch V-JEPA's predictor retrieved the true future 0.13 (0.06 for the other seed) of the time, against 0.61 for copy-last-frame.
 '''
 
 
@@ -2576,31 +2649,66 @@ r'''
 <details>
 <summary>Reveal - Q1: three balls</summary>
 
-@@R1@@
+With three balls the scratch V-JEPA's position probe is **0.37** (seeds 0.38 and 0.35), against 0.68 with two balls (seeds 0.68 and 0.67).
+
+**Answer: b.**
+
+**The mental model.** A third ball adds a second distractor to every cell of the pooled features, and the probe has to find the red ball among them.
+A drop is expected; a collapse to nothing is not, because the red ball is still in the pixels, and the random encoder was no better than this model on two balls.
+
+If you chose a, you expected the probe to fail altogether. If you chose c, d or e, you expected the extra ball to cost little.
 </details>
 
 <details>
 <summary>Reveal - Q2: Moving MNIST</summary>
 
-@@R2@@
+V-JEPA 2's velocity probe on Moving MNIST is **0.86** (position 0.99), against 0.41 on the bouncing balls.
+
+**Answer: e.**
+
+**The mental model.** The digit is large (28 of 64 pixels), bright, never hidden and always moving across the frame, so its displacement between the two time halves of the pooled features is easy to read.
+In the balls world the red ball is small, often behind the bar, and bounces, so the same probe on the same model had much less to read. Part of the 0.41 was the world, not the model.
+
+If you chose a, b or c, you expected V-JEPA 2 to read velocity no better on digits than on balls.
 </details>
 
 <details>
 <summary>Reveal - Q3: the other ball</summary>
 
-@@R3@@
+The occluded-position probes for the blue ball: V-JEPA 2 **0.29**, VideoMAE **0.39**, scratch V-JEPA **0.07** (mean of seeds 0.17 and -0.02).
+
+**Answer: C < A < B.**
+
+**The mental model.** The signature figure showed the released models above the scratch ones at reading the hidden red ball, and the blue ball is the same kind of object.
+The two released models tied on the red ball (0.47 and 0.46); on the blue ball VideoMAE is ahead by 0.10, more than the 0.05 we call a tie, so the order is not the same as on the red ball.
+
+If you wrote C above A or B, you expected a model trained on 2400 clips to carry more about a hidden ball than a released model. If you tied A and B, you expected the red-ball tie to repeat.
 </details>
 
 <details>
 <summary>Reveal - Q4: longer occlusion</summary>
 
-@@R4@@
+With the ball hidden for the last 6 frames V-JEPA 2's gap is **+0.084** (+0.078 with 4 hidden frames; 0.084 and 0.085 with two other draws of the control tokens). The cosines are 0.364 on the target tokens and 0.448 on the control tokens.
+
+**Answer: c.**
+
+**The mental model.** The gap is a difference of two cosines, and both moved together when we hid the ball for longer (target 0.34 to 0.36, control 0.42 to 0.45): most of what separates the occluded clip from the empty one is clip-level, not about the ball.
+A longer occlusion does not strengthen the trace of a hidden ball in the tokens at its place.
+
+If you chose d or e, you expected longer hiding to widen the gap. If you chose a or b, you expected the trace to vanish or reverse.
 </details>
 
 <details>
 <summary>Reveal - Q5: a 90% mask</summary>
 
-@@R5@@
+With a 90% training mask the predictor's retrieval is **0.007** (both seeds), against 0.127 and 0.063 with a 60% mask, and 0.610 and 0.623 for copy-last-frame. Chance is 0.003.
+
+**Answer: a.**
+
+**The mental model.** The scratch predictor was already far below copy-last-frame at 60%.
+A mask that hides 90% of every frame's tokens leaves the context encoder with a few tokens to infer a whole clip from, and at our scale the predictor ends up near chance: more masking makes the task harder, not the representation better.
+
+If you chose c, d or e, you expected a harder pretext task to produce a better predictor, which is true of the papers' much larger models and was not true here.
 </details>
 '''
 
@@ -2748,7 +2856,14 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: scratch V-JEPA position probe with three balls: 0.367 (seeds 0.383 and 0.350); with two balls 0.677 (seeds 0.684 and 0.670)
+Q2: V-JEPA 2 on Moving MNIST: position 0.987, velocity 0.860 (bouncing balls: velocity 0.411)
+Q3: blue-ball occluded position (A V-JEPA 2, B VideoMAE, C scratch V-JEPA, mean of seeds): {'A': 0.292, 'B': 0.389, 'C': 0.072} (scratch seeds 0.165 and -0.021)
+Q4: V-JEPA 2 occluded-against-absent gap with 6 hidden frames: +0.084 (4 hidden frames: +0.078); cosines 0.364 on the target tokens, 0.448 on the control; other control draws +0.084, +0.085
+Q5: retrieval with a 90% training mask: 0.007 (seeds 0.007 and 0.007); with 60%: 0.127 and 0.063; copy-last-frame 0.610 and 0.623
+key runs took 149 s
+Peak GPU memory of this whole run: 2.0 GiB
+The key matches the runs: {'Q1': 'b', 'Q2': 'e', 'Q3': 'C &lt; A &lt; B', 'Q4': 'c', 'Q5': 'a'}</pre>
 
 </details>
 '''
@@ -2768,7 +2883,11 @@ One panel per question. **Q1:** the scratch V-JEPA position probe with two and t
 
 ## What this quiz tested
 
-@@TESTED@@
+- **A new world is harder** (Q1): with three balls the scratch V-JEPA's position probe falls.
+- **A big, always-visible object is easy** (Q2): V-JEPA 2 reads the velocity of a Moving MNIST digit far better than that of a ball.
+- **Released models carry more about hidden objects than scratch ones** (Q3): the blue ball's occluded position ranks scratch below V-JEPA 2 below VideoMAE.
+- **The permanence gap is small and does not grow** (Q4): hiding the ball for longer does not widen it.
+- **More masking does not rescue the predictor** (Q5): at a 90% mask it retrieves at chance.
 '''
 
 
@@ -2788,12 +2907,16 @@ r'''
 r'''
 ## What have we learned?
 
-@@LEARNED@@
+- V-JEPA's pieces (tubelets, tube masks, a visible-only encoder, a predictor, an EMA target and an L1 loss) fit in about 150 lines, and a small one trains in 30 seconds.
+- Its loss can be driven to nearly zero by collapse, so the feature spread has to be measured. The batch-standardised target avoids the collapse at this scale.
+- Scratch V-JEPA did not beat copy-last-frame at predicting the future, and neither scratch objective beat a random encoder on the probes. Rerunning moves the V-JEPA numbers by more than most of the gaps.
+- Released V-JEPA 2 and VideoMAE read the position of a hidden ball better than a random network or the pixels do. VideoMAE's tokens keep no trace of the hidden ball, and V-JEPA 2's keep a small one.
 
 ## What this lesson doesn't show
 
 - **Generated worlds, not video.** Two balls and one digit on a flat background are far simpler than any real video, and the released models were never trained on anything like them. A released model that decodes the world badly here may do well on the footage it was trained on.
-- **Small scratch models.** The scratch encoders have about 1 million parameters, 2400 clips and 3000 steps. V-JEPA's published results need orders of magnitude more, and our result that the latent objective trails the pixel one says nothing about that scale. We changed the target normalisation to avoid collapse, which is a departure from the paper.
+- **Small scratch models.** The scratch encoders have about 1 million parameters, 2400 clips and 3000 steps. V-JEPA's published results need orders of magnitude more, and our result that the latent objective trails the pixel one says nothing about that scale.
+  We changed the target normalisation to avoid collapse, which is a departure from the paper.
 - **Probes are not dynamics.** A ridge probe on pooled features reads what is linearly present in one clip. It doesn't test whether a model can roll a world forward, take an action into account or plan. That is 14.3's question.
 - **Permanence by feature similarity is indirect.** A gap between target and control tokens shows that the tokens carry some trace of a hidden ball. It does not show that the model represents *where* the ball is; the occluded-position probe is the better evidence for that, and it was weak.
 
@@ -2807,7 +2930,8 @@ r'''
 ## Reading
 
 - Bardes et al., *Revisiting Feature Prediction for Learning Visual Representations from Video* (V-JEPA, 2024): tubelets, tube masks and the latent L1 loss.
-- Assran et al., *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning* (2025): the released model of Part 4, and the V-JEPA 2-AC action-conditioned variant that [14.3](../part3_action_conditioned_planning/14.3_Action-Conditioned_World_Models_and_Latent_Planning_exercises.ipynb) builds towards.
+- Assran et al., *V-JEPA 2:
+  Self-Supervised Video Models Enable Understanding, Prediction and Planning* (2025): the released model of Part 4, and the V-JEPA 2-AC action-conditioned variant that [14.3](../part3_action_conditioned_planning/14.3_Action-Conditioned_World_Models_and_Latent_Planning_exercises.ipynb) builds towards.
 - Tong et al., *VideoMAE: Masked Autoencoders are Data-Efficient Learners for Self-Supervised Video Pre-Training* (2022): the pixel objective of Part 3.
 - Zhao et al., *VideoPrism: A Foundational Visual Encoder for Video Understanding* (2024): a third family. Its public release is a JAX checkpoint, so we only read about it here.
 '''
