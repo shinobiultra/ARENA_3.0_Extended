@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Images and adapters', 'icon': '1-circle-fill', 'subtitle': '25%'},
-    {'title': 'Question-conditioned decoding', 'icon': '2-circle-fill', 'subtitle': '25%'},
-    {'title': 'Grounding interventions', 'icon': '3-circle-fill', 'subtitle': '25%'},
-    {'title': 'Compare and transfer', 'icon': '4-circle-fill', 'subtitle': '20%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'A toy with two exact repairs', 'icon': '1-circle-fill', 'subtitle': ''},
+    {'title': 'Train the VLM, then shift the camera', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Two rank-1 repairs', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'Where did each repair act?', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter15_peft_misalignment'
 chapter_name_long = 'Chapter 15 - PEFT and Misalignment'
