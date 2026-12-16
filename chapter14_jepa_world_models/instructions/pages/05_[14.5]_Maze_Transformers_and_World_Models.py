@@ -11,7 +11,14 @@ import streamlit_antd_components as sac
 #     {"title": "Bonus", "icon": "star", "subtitle": "(1%)"},
 #     ...
 # ]
-metadata = [{'title': 'Solve, decode state, then intervene', 'icon': '1-circle-fill', 'subtitle': ''}]
+metadata = [
+    {'title': 'Mazes and a solver', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Behaviour', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'Does it know the walls?', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Edit a wall', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
+]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'
 section_title = '[14.5] Maze Transformers and World Models'

@@ -1,387 +1,328 @@
-"""Visible semantic tests for [14.4] Maze Transformers and Latent Planning."""
+"""Tests for [14.5] Maze Transformers and World Models.
+
+Each test takes the learner's function. The oracles are independent where they can be: a brute-force distance table,
+a hand-worked maze, torch's own scaled dot-product attention, a numpy ridge solution. `solutions` is imported lazily,
+only for plumbing (the data classes and constants).
+"""
 
 from __future__ import annotations
 
-import torch as t
-import pytest
-from torch import nn
-from dataclasses import replace
-import ast
-import json
-import re
-from pathlib import Path
+import math
+import random
 
-from . import solutions
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+
+
+def _s():
+    from . import solutions
+
+    return solutions
 
 
 def _passed(name: str) -> None:
     print(f"All tests in `{name}` passed!")
 
 
-def _hand_maze() -> solutions.Maze:
-    walls = t.tensor(
-        [
-            [0, 0, 1, 0, 0],
-            [1, 0, 1, 0, 1],
-            [0, 0, 0, 0, 0],
-            [0, 1, 1, 1, 0],
-            [0, 0, 0, 0, 0],
-        ],
-        dtype=t.bool,
-    )
-    path = solutions.bfs_shortest_path(walls, (0, 0), (4, 4))
-    assert path is not None
-    return solutions.Maze(walls, (0, 0), (4, 4), path)
+def _hand_maze():
+    """A 3x3 corner of the grid:   0 - 1   2        cells (row * 7 + col): row 0 is 0 1 2, row 1 is 7 8 9, row 2 is 14 15 16
+                                   |   |   |
+                                   7   8 - 9
+                                   |       |
+                                  14 -15 -16   (passages: 0-1, 0-7, 1-8, 2-9, 7-14, 8-9, 9-16, 14-15, 15-16)"""
+    S = _s()
+    edges = frozenset({(0, 1), (0, 7), (1, 8), (2, 9), (7, 14), (8, 9), (9, 16), (14, 15), (15, 16)})
+    return S.Maze(3, edges)
 
 
-def test_bfs_shortest_path_hand_oracle(fn=solutions.bfs_shortest_path) -> None:
+def _brute_distances(maze, target):
+    """Bellman-Ford style relaxation over the passages: a check that does not share code with a queue."""
+    dist = {target: 0}
+    for _ in range(maze.size * maze.size):
+        for a, b in maze.edges:
+            for u, v in ((a, b), (b, a)):
+                if u in dist and dist.get(v, 10**9) > dist[u] + 1:
+                    dist[v] = dist[u] + 1
+    return dist
+
+
+def _is_connected(maze):
+    S = _s()
+    cells = [r * S.GRID + c for r in range(maze.size) for c in range(maze.size)]
+    return len(_brute_distances(maze, cells[0])) == len(cells)
+
+
+def test_bfs_shortest_path(fn) -> None:
+    S = _s()
     maze = _hand_maze()
-    expected = (
-        (0, 0),
-        (0, 1),
-        (1, 1),
-        (2, 1),
-        (2, 2),
-        (2, 3),
-        (2, 4),
-        (3, 4),
-        (4, 4),
-    )
-    assert fn(maze.walls, maze.start, maze.goal) == expected
-    assert len(expected) - 1 == 8
-    _passed("test_bfs_shortest_path_hand_oracle")
+    path = fn(maze, 0, 16)
+    assert path is not None and path[0] == 0 and path[-1] == 16, f"A path must start at 0 and end at 16, got {path}"
+    assert len(path) - 1 == 4, f"The shortest route from 0 to 16 has 4 steps, got {len(path) - 1}"
+    assert all(b in maze.neighbours(a) for a, b in zip(path, path[1:])), "Every step must cross a passage"
+    isolated = S.Maze(3, frozenset({(0, 1)}))
+    assert fn(isolated, 0, 16) is None, "A target that cannot be reached should give None"
+    assert fn(maze, 7, 7) == (7,), "From a cell to itself the path is that one cell"
+    rng = random.Random(0)
+    for seed in range(30):
+        m = S.Maze(4, frozenset(rng.sample(S.grid_edges(4), 16)))
+        a, b = rng.choice([r * S.GRID + c for r in range(4) for c in range(4)]), rng.choice([r * S.GRID + c for r in range(4) for c in range(4)])
+        truth = _brute_distances(m, b).get(a)
+        got = fn(m, a, b)
+        assert (got is None) == (truth is None), f"Reachability differs on random maze {seed}"
+        if got is not None:
+            assert len(got) - 1 == truth, f"Path length {len(got) - 1}, but the shortest is {truth} (random maze {seed})"
+            assert all(y in m.neighbours(x) for x, y in zip(got, got[1:])), f"Illegal step in a path on random maze {seed}"
+    _passed("test_bfs_shortest_path")
 
 
-def test_distance_map_exact(fn=solutions.distance_map) -> None:
+def test_distance_map(fn) -> None:
+    S = _s()
     maze = _hand_maze()
-    distances = fn(maze.walls, maze.goal)
-    assert distances[maze.goal] == 0
-    assert distances[maze.start] == maze.distance
-    assert distances[0, 2] == -1
-    for first, second in zip(maze.path[:-1], maze.path[1:]):
-        assert distances[first] == distances[second] + 1
-    _passed("test_distance_map_exact")
+    got = fn(maze, 16)
+    assert got == _brute_distances(maze, 16), f"Distances to the target 16 differ from the brute-force table: {got}"
+    assert got[16] == 0
+    isolated = S.Maze(3, frozenset({(0, 1)}))
+    assert fn(isolated, 0) == {0: 0, 1: 1}, "Only reachable cells belong in the map"
+    _passed("test_distance_map")
 
 
-def test_generate_maze_deterministic(fn=solutions.generate_maze) -> None:
-    first = fn(19, require_detour=True)
-    second = fn(19, require_detour=True)
-    assert t.equal(first.walls, second.walls)
-    assert first.start == second.start and first.goal == second.goal and first.path == second.path
-    manhattan = abs(first.start[0] - first.goal[0]) + abs(first.start[1] - first.goal[1])
-    assert first.distance > manhattan
-    _passed("test_generate_maze_deterministic")
+def test_generate_maze(fn) -> None:
+    S = _s()
+    for size in (4, 6):
+        for extra in (0, 3, 6):
+            for seed in range(5):
+                maze = fn(seed, size, extra)
+                assert maze.size == size
+                assert len(maze.edges) == size * size - 1 + extra, f"Expected {size * size - 1 + extra} passages, got {len(maze.edges)}"
+                assert maze.edges <= set(S.grid_edges(size)), "Every passage must join two neighbouring cells of the grid"
+                assert _is_connected(maze), f"The maze (size {size}, seed {seed}) must be connected"
+    assert fn(3, 6, 4) == fn(3, 6, 4), "The same seed must give the same maze"
+    assert len({fn(seed, 6, 4).edges for seed in range(10)}) == 10, "Different seeds should give different mazes"
+    _passed("test_generate_maze")
 
 
-def test_action_between_and_legality(fn=solutions.action_between) -> None:
-    assert [fn((2, 2), cell) for cell in ((1, 2), (2, 3), (3, 2), (2, 1))] == [0, 1, 2, 3]
+def test_tokenize_maze_adjacency(fn) -> None:
+    S = _s()
     maze = _hand_maze()
-    assert solutions.apply_action(maze.walls, (0, 0), 1) == (0, 1)
-    assert solutions.apply_action(maze.walls, (0, 0), 2) is None
-    _passed("test_action_between_and_legality")
+    puzzle = S.Puzzle(maze, 0, 16)
+    tokens, prefix_len = fn(puzzle, 3, True)
+    n = len(maze.edges)
+    assert tokens[2 * n : 2 * n + 6] == [S.ADJ_END, S.ORIGIN, 0, S.TARGET, 16, S.PATH_START], "After the passages: ADJ_END, ORIGIN o, TARGET g, PATH_START"
+    assert prefix_len == 2 * n + 6, f"prefix_len should be the index of the first path token ({2 * n + 6}), got {prefix_len}"
+    pairs = [(min(tokens[2 * k], tokens[2 * k + 1]), max(tokens[2 * k], tokens[2 * k + 1])) for k in range(n)]
+    assert sorted(pairs) == sorted(maze.edges), "The adjacency list must contain each passage exactly once"
+    path = S.bfs_shortest_path(maze, 0, 16)
+    assert tokens[prefix_len:] == list(path) + [S.PATH_END], "The answer is the BFS path followed by PATH_END"
+    assert fn(puzzle, 3, True) == (tokens, prefix_len), "The same order_seed must give the same tokens"
+    short, short_prefix = fn(puzzle, 3, False)
+    assert short == tokens[:prefix_len] and short_prefix == prefix_len, "with_path=False stops after PATH_START"
+    orders = {tuple(fn(puzzle, seed, False)[0][: 2 * n]) for seed in range(12)}
+    assert len(orders) > 6, "Different seeds should shuffle the passages (and flip their orientation) differently"
+    flips = {tokens_[0] > tokens_[1] for tokens_ in (fn(puzzle, s, False)[0][:2] for s in range(40))}
+    assert flips == {True, False}, "Each passage should be written in a random orientation"
+    _passed("test_tokenize_maze_adjacency")
 
 
-def test_tokenize_maze_state(fn=solutions.tokenize_maze_state) -> None:
-    maze = _hand_maze()
-    tokens = fn(maze, maze.start)
-    assert tokens.shape == (solutions.SEQUENCE_LENGTH,)
-    assert tokens[0] == solutions.BOS and tokens[1] == solutions.SIZE_5
-    grid = tokens[2:-1].view(7, 7)
-    assert grid[maze.start] == solutions.CURRENT
-    assert grid[maze.goal] == solutions.GOAL
-    assert grid[0, 2] == solutions.WALL
-    assert (grid[5:] == solutions.WALL).all() and (grid[:, 5:] == solutions.WALL).all()
-    assert tokens[-1] == solutions.QUERY
-    _passed("test_tokenize_maze_state")
-
-
-def test_build_state_dataset_bfs_policy(fn=solutions.build_state_dataset) -> None:
-    maze = _hand_maze()
-    dataset = fn((maze,))
-    distances = solutions.distance_map(maze.walls, maze.goal)
-    reachable_non_goal = int(((distances > 0) & ~maze.walls).sum())
-    assert len(dataset.tokens) == reachable_non_goal
-    for state in dataset.states:
-        next_cell = solutions.apply_action(maze.walls, state.current, state.action)
-        assert next_cell is not None
-        assert distances[next_cell] == distances[state.current] - 1
-        assert state.legal_degree == len(solutions.legal_neighbors(maze.walls, state.current))
-    _passed("test_build_state_dataset_bfs_policy")
-
-
-def test_detour_labels_exclude_equally_short_ties(fn=solutions.build_state_dataset) -> None:
-    walls = t.zeros(5, 5, dtype=t.bool)
-    maze = solutions.Maze(walls, (2, 0), (0, 4), solutions.bfs_shortest_path(walls, (2, 0), (0, 4)))
-    dataset = fn((maze,))
-    state = next(state for state in dataset.states if state.current == (2, 0))
-    assert state.action == 0  # Canonical BFS prefers up over right.
-    assert solutions.template_action(state.current, state.goal) == 1
-    assert state.template_is_shortest, "Right is equally short in the open maze; this is not a detour."
-    blocked = walls.clone()
-    blocked[2, 1] = True
-    blocked_maze = replace(maze, walls=blocked, path=solutions.bfs_shortest_path(blocked, maze.start, maze.goal))
-    blocked_state = next(state for state in fn((blocked_maze,)).states if state.current == (2, 0))
-    assert not blocked_state.template_is_shortest, "The wall-blind right move now hits a wall."
-    _passed("test_detour_labels_exclude_equally_short_ties")
-
-
-def test_attention_is_causal(attention_cls=solutions.CausalSelfAttention) -> None:
+def test_causal_self_attention(cls) -> None:
     t.manual_seed(0)
-    attention = attention_cls(d_model=12, n_heads=3)
-    first = t.randn(2, 6, 12)
-    second = first.clone()
-    second[:, 4:] = t.randn_like(second[:, 4:]) * 10
-    first_output, first_pattern, _ = attention(first)
-    second_output, _, _ = attention(second)
-    t.testing.assert_close(first_output[:, :4], second_output[:, :4], rtol=1e-5, atol=1e-6)
-    assert first_pattern[..., t.triu(t.ones(6, 6, dtype=t.bool), diagonal=1)].abs().max() == 0
-    with t.no_grad():
-        attention.qkv.weight.zero_()
-        attention.qkv.bias.zero_()
-        attention.qkv.weight[24:] = t.eye(12)
-        attention.output.weight.copy_(t.eye(12))
-        attention.output.bias.zero_()
-    actual, _, _ = attention(first)
-    expected = first.cumsum(dim=1) / t.arange(1, 7)[None, :, None]
-    t.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
-    _passed("test_attention_is_causal")
+    d_model, heads = 16, 4
+    layer = cls(d_model, heads)
+    x = t.randn(2, 7, d_model)
+    out = layer(x)
+    assert out.shape == x.shape, f"Output shape {tuple(out.shape)} should equal the input shape {tuple(x.shape)}"
+    q, k, v = layer.qkv(x).view(2, 7, 3, heads, d_model // heads).permute(2, 0, 3, 1, 4)
+    expected = layer.out(F.scaled_dot_product_attention(q, k, v, is_causal=True).transpose(1, 2).reshape(2, 7, d_model))
+    assert t.allclose(out, expected, atol=1e-5), "The output differs from torch's causal scaled dot-product attention with the same weights"
+    out2, pattern = layer(x, return_pattern=True)
+    assert t.allclose(out, out2, atol=1e-6)
+    assert pattern.shape == (2, heads, 7, 7), f"The pattern should be [batch, heads, seq, seq], got {tuple(pattern.shape)}"
+    assert t.allclose(pattern.sum(-1), t.ones(2, heads, 7), atol=1e-5), "Each attention row should sum to 1"
+    assert t.allclose(pattern.triu(1), t.zeros_like(pattern)), "A position must not attend to later positions"
+    x_future = x.clone()
+    x_future[:, 4:] = t.randn(2, 3, d_model)
+    assert t.allclose(layer(x_future)[:, :4], out[:, :4], atol=1e-5), "Changing later tokens must not change earlier outputs"
+    _passed("test_causal_self_attention")
 
 
-def test_model_cache_and_residual_patch(model_cls=solutions.TinyMazeTransformer) -> None:
+def test_path_loss(fn) -> None:
+    S = _s()
+    t.manual_seed(1)
+    vocab = S.VOCAB
+    tokens = t.tensor([[3, 4, S.ADJ_END, 9, 8, S.PATH_START, 5, 6, S.PATH_END, S.PAD, S.PAD], [3, 4, S.ADJ_END, 9, 8, S.PATH_START, 5, 7, 6, S.PATH_END, S.PAD]])
+    prefix_len = t.tensor([6, 6])
+    logits = t.randn(2, 11, vocab)
+    got = fn(logits, tokens, prefix_len)
+    targets = [(0, 5), (0, 6), (0, 7), (1, 5), (1, 6), (1, 7), (1, 8)]
+    losses = [F.cross_entropy(logits[b, p][None], tokens[b, p + 1][None]) for b, p in targets]
+    assert abs(got.item() - torch_mean(losses)) < 1e-5, f"Expected the mean over the {len(targets)} path predictions ({torch_mean(losses):.4f}), got {got.item():.4f}"
+    changed = logits.clone()
+    changed[:, :5] += 5 * t.randn(2, 5, vocab)
+    changed[:, 9:] += 5 * t.randn(2, 2, vocab)
+    assert abs(fn(changed, tokens, prefix_len).item() - got.item()) < 1e-5, "Logits before PATH_START and after PATH_END must not matter"
+    _passed("test_path_loss")
+
+
+def torch_mean(values) -> float:
+    return float(sum(v.item() for v in values) / len(values))
+
+
+class OracleModel:
+    """A stand-in model whose logits always prefer the next cell of the BFS path (and PATH_END at the target)."""
+
+    n_layers = 0
+
+    def __init__(self, bad: bool = False):
+        self.bad = bad  # a 'bad' oracle prefers cell 0 whatever the maze says, so only constrained decoding can save it
+
+    def __call__(self, tokens, cache=False, patch=None):
+        S = _s()
+        batch, seq = tokens.shape
+        logits = t.zeros(batch, seq, S.VOCAB, device=tokens.device)
+        for b in range(batch):
+            row = tokens[b].tolist()
+            end = row.index(S.ADJ_END)
+            edges = frozenset((min(row[2 * k], row[2 * k + 1]), max(row[2 * k], row[2 * k + 1])) for k in range(end // 2))
+            origin, target = row[end + 2], row[end + 4]
+            path = S.bfs_shortest_path(S.Maze(6, edges), origin, target)
+            start = end + 5  # the PATH_START position
+            for p in range(start, seq):
+                k = p - start
+                want = 0 if self.bad else (path[k] if k < len(path) else S.PATH_END)
+                logits[b, p, want] = 10.0
+                if self.bad:
+                    logits[b, p, S.PATH_END] = 9.0
+        return logits
+
+
+def test_rollout_model(fn) -> None:
+    S = _s()
+    puzzles = S.generate_puzzles(6, seed=3)
+    paths = fn(OracleModel(), puzzles)
+    for puzzle, path in zip(puzzles, paths):
+        assert tuple(path) == S.bfs_shortest_path(puzzle.maze, puzzle.origin, puzzle.target), "With an oracle model, the rollout should be the BFS path (without PATH_END)"
+    paths = fn(OracleModel(bad=True), puzzles, constrain=True, max_steps=30)
+    for puzzle, path in zip(puzzles, paths):
+        assert path[0] == puzzle.origin, "Constrained decoding must start at the origin"
+        assert all(b in puzzle.maze.neighbours(a) for a, b in zip(path, path[1:])), "Constrained decoding must only take open passages"
+        assert S.PATH_END not in path
+    raw = fn(OracleModel(bad=True), puzzles, constrain=False, max_steps=5)
+    assert all(len(p) <= 5 for p in raw), "max_steps bounds the number of generated tokens"
+    seen = []
+
+    def patch(x):
+        seen.append(x.shape)
+        return x
+
+    fn(OracleModel(), puzzles[:2], patch=(0, patch))
+    _passed("test_rollout_model")
+
+
+def test_score_rollouts(fn) -> None:
+    S = _s()
+    maze = _hand_maze()
+    puzzle = S.Puzzle(maze, 0, 16)
+    best = list(S.bfs_shortest_path(maze, 0, 16))
+    detour = [0, 7, 14, 15, 16]
+    wall = [0, 8, 9, 16]
+    other_start = [1, 8, 9, 16]
+    short = [0, 1, 8]
+    through_wall = [0, 7, 8, 9, 16]  # the right length and the right end, but 7-8 is a wall
+    out = fn([best, detour, wall, other_start, short, through_wall], [puzzle] * 6)
+    bfs_len = len(best)
+    assert abs(out["legal"] - 3 / 6) < 1e-9, f"legal should be 3/6 (the best path, the detour and the short one), got {out['legal']}"
+    assert abs(out["reach"] - 2 / 6) < 1e-9, f"reach should be 2/6, got {out['reach']}"
+    expected_optimal = (1 + (len(detour) == bfs_len)) / 6
+    assert abs(out["optimal"] - expected_optimal) < 1e-9, f"optimal should be {expected_optimal}, got {out['optimal']}"
+    assert fn([[]], [puzzle])["legal"] == 0, "An empty path is not legal"
+    assert fn([[0, 99, 16]], [puzzle])["legal"] == 0, "A non-cell token in the path is not legal"
+    _passed("test_score_rollouts")
+
+
+def test_edge_labels(fn) -> None:
+    S = _s()
+    maze = S.Maze(6, frozenset({(0, 1), (0, 7), (35, 36)}))
+    labels = fn(maze)
+    assert labels.shape == (60,), f"Expected shape [60], got {tuple(labels.shape)}"
+    assert labels.sum().item() == 3, "Three passages are open"
+    for edge in maze.edges:
+        assert labels[S.EDGE_INDEX[edge]] == 1, f"Passage {edge} should be labelled 1"
+    assert labels[S.EDGE_INDEX[(1, 2)]] == 0
+    _passed("test_edge_labels")
+
+
+def test_ridge_probe_predict(fn) -> None:
     t.manual_seed(0)
-    model = model_cls(d_model=24, n_layers=2, n_heads=4, d_mlp=48)
-    first = solutions.tokenize_maze_state(_hand_maze(), (0, 0)).unsqueeze(0)
-    second = solutions.tokenize_maze_state(_hand_maze(), (2, 2)).unsqueeze(0)
-    first_logits, first_cache = model(first, return_cache=True)
-    second_logits, second_cache = model(second, return_cache=True)
-    assert first_logits.shape == (1, 4)
-    assert len(first_cache["blocks"]) == 2
-    for block in first_cache["blocks"]:
-        assert block["resid_post"].shape == (1, solutions.SEQUENCE_LENGTH, 24)
-        assert block["pattern"].shape == (1, 4, solutions.SEQUENCE_LENGTH, solutions.SEQUENCE_LENGTH)
-    replacement = second_cache["blocks"][-1]["resid_post"][:, solutions.QUERY_POSITION]
-    patched = model(first, residual_patch=(1, solutions.QUERY_POSITION, replacement))
-    t.testing.assert_close(patched, second_logits, rtol=1e-5, atol=1e-6)
-    _passed("test_model_cache_and_residual_patch")
+    x_train, x_test = t.randn(200, 6) * t.tensor([1, 5, 0.2, 3, 1, 10.0]) + 4, t.randn(50, 6) * 2 + 1
+    w = t.randn(6, 2)
+    y_train = x_train @ w + 0.5
+    got = fn(x_train, y_train, x_test, 1e-6)
+    assert got.shape == (50, 2), f"Expected [50, 2] predictions, got {tuple(got.shape)}"
+    assert t.allclose(got, x_test @ w + 0.5, atol=1e-2, rtol=1e-3), "With a tiny penalty, a linear target should be recovered on new inputs"
+    lam = 25.0
+    mean, std = x_train.mean(0), x_train.std(0) + 1e-6
+    a = t.cat([(x_train - mean) / std, t.ones(200, 1)], 1)
+    expected = t.cat([(x_test - mean) / std, t.ones(50, 1)], 1) @ t.linalg.solve(a.T @ a + lam * t.eye(7), a.T @ y_train)
+    assert t.allclose(fn(x_train, y_train, x_test, lam), expected, atol=1e-3, rtol=1e-3), "Differs from the standardised ridge solution (train statistics, bias column, penalty lam)"
+    assert not t.allclose(fn(x_train, y_train, x_test, 1e-6), fn(x_train, y_train, x_test, 500.0), atol=1e-3), "lam should change the solution"
+    _passed("test_ridge_probe_predict")
 
 
-def test_training_and_checkpointing(train_fn=solutions.train_maze_transformer) -> None:
-    train_mazes = solutions.generate_maze_collection(24, seed=30)
-    heldout_mazes = solutions.generate_maze_collection(
-        8,
-        seed=10_000,
-        excluded_keys={solutions._maze_key(maze) for maze in train_mazes},
-    )
-    train = solutions.build_state_dataset(train_mazes)
-    heldout = solutions.build_state_dataset(heldout_mazes)
+def test_adjacency_head_score(fn) -> None:
+    S = _s()
+    maze = _hand_maze()
+    edges = [(0, 1), (7, 0), (1, 8), (14, 15), (9, 8)]  # 5 passages = 10 adjacency tokens
+    adjacency = [c for e in edges for c in e]
+    path = [0, 1, 8]
+    tokens = t.tensor(adjacency + [S.ADJ_END, S.ORIGIN, 0, S.TARGET, 8, S.PATH_START, 0, 1, 8, S.PATH_END])
+    prefix_len = len(adjacency) + 6
+    seq = len(tokens)
+    pattern = t.zeros(2, seq, seq)
+    # path cell 0 (position prefix_len) has neighbours 1 and 7: adjacency positions of cells 1 or 7 are 1 (the '1' of (0,1)) ... compute them
+    for j in range(2):
+        neigh = maze.neighbours(path[j])
+        hits = [p for p in range(len(adjacency)) if adjacency[p] in neigh]
+        others = [p for p in range(len(adjacency)) if adjacency[p] not in neigh]
+        pattern[0, prefix_len + j, hits] = 1.0 / len(hits)
+        pattern[1, prefix_len + j, others] = 1.0 / len(others)
+    got = fn(pattern, tokens, maze, prefix_len, path)
+    assert got.shape == (2,), f"Expected one score per head, got shape {tuple(got.shape)}"
+    assert abs(got[0].item() - 1.0) < 1e-6 and abs(got[1].item()) < 1e-6, f"Head 0 looks only at neighbours, head 1 only at others; expected [1, 0], got {got.tolist()}"
+    half = pattern.clone()
+    half[0, prefix_len, :] = 0
+    half[0, prefix_len, 2] = 1.0  # position 2 holds cell 7, a neighbour of cell 0: mass 1; step 1 attends elsewhere
+    half[0, prefix_len + 1, :] = 0
+    half[0, prefix_len + 1, 6] = 1.0  # position 6 holds cell 14, not a neighbour of cell 1: mass 0
+    assert abs(fn(half, tokens, maze, prefix_len, path)[0].item() - 0.5) < 1e-6, "The score is the mean over the path steps"
+    _passed("test_adjacency_head_score")
+
+
+def test_wall_edit(fn) -> None:
     t.manual_seed(0)
-    initial = solutions.TinyMazeTransformer(d_model=24, n_layers=2)
-    with t.no_grad():
-        initial_loss = float(t.nn.functional.cross_entropy(initial(train.tokens), train.actions))
-    model, result = train_fn(
-        train,
-        heldout,
-        epochs=3,
-        d_model=24,
-        n_layers=2,
-        batch_size=64,
-    )
-    assert len(result.train_loss) == len(result.heldout_action_accuracy) == 3
-    assert result.checkpoint_epochs == (1, 2, 3)
-    assert all(t.isfinite(t.tensor(result.train_loss)))
-    first_name = next(iter(result.checkpoints[0]))
-    assert result.checkpoints[0][first_name].device.type == "cpu"
-    assert result.checkpoints[0][first_name].data_ptr() != model.state_dict()[first_name].data_ptr()
-    assert not t.equal(result.checkpoints[0][first_name], result.checkpoints[-1][first_name])
-    for name, value in model.state_dict().items():
-        t.testing.assert_close(value.cpu(), result.checkpoints[-1][name])
-    with t.no_grad():
-        final_loss = float(t.nn.functional.cross_entropy(model(train.tokens), train.actions))
-    assert final_loss < initial_loss - 0.01, "Actual trained predictions must improve, not just the reported history."
-    _passed("test_training_and_checkpointing")
+    x, w, b = t.randn(5, 8), t.randn(5, 8), t.randn(5)
+    x_before = x.clone()
+    out = fn(x, w, b, -1.0)
+    assert t.equal(x, x_before), "wall_edit must not change x in place"
+    assert t.allclose((out * w).sum(-1) + b, t.full((5,), -1.0), atol=1e-5), "After the edit, the probe must read exactly the target"
+    ortho = lambda v: v - (v * w).sum(-1, keepdim=True) / (w * w).sum(-1, keepdim=True) * w
+    assert t.allclose(ortho(out), ortho(x), atol=1e-5), "The edit must move x along w only"
+    assert t.allclose(fn(out, w, b, -1.0), out, atol=1e-5), "Editing an activation that already reads the target changes nothing"
+    assert not t.allclose(fn(x, w, b, 1.0), out), "The target matters"
+    _passed("test_wall_edit")
 
 
-def test_template_rollout_scores_validity_separately(
-    template_fn=solutions.template_rollout, score_fn=solutions.score_rollouts,
-) -> None:
-    open_walls = t.zeros(5, 5, dtype=t.bool)
-    path = solutions.bfs_shortest_path(open_walls, (0, 0), (0, 4))
-    assert path is not None
-    open_maze = solutions.Maze(open_walls, (0, 0), (0, 4), path)
-    good = template_fn(open_maze)
-    assert good.legal and good.reached_goal and good.optimal
-
-    blocked_walls = open_walls.clone()
-    blocked_walls[0, 1] = True
-    detour = solutions.bfs_shortest_path(blocked_walls, (0, 0), (0, 4))
-    assert detour is not None
-    blocked_maze = solutions.Maze(blocked_walls, (0, 0), (0, 4), detour)
-    bad = template_fn(blocked_maze)
-    assert not bad.legal and not bad.reached_goal and not bad.optimal
-    metrics = score_fn((good, bad), (open_maze, blocked_maze))
-    assert metrics.legal_path_rate == metrics.goal_reach_rate == metrics.optimal_path_rate == 0.5
-    _passed("test_template_rollout_scores_validity_separately")
-
-
-def test_rollout_scores_replay_actions(fn=solutions.score_rollouts) -> None:
-    walls = t.zeros(5, 5, dtype=t.bool)
-    maze = solutions.Maze(walls, (0, 0), (0, 2), ((0, 0), (0, 1), (0, 2)))
-    longer = solutions.Rollout(((0, 0), (1, 0), (1, 1), (1, 2), (0, 2)), (2, 1, 1, 0), True, True, True)
-    scored = fn((longer,), (maze,))
-    assert scored.legal_path_rate == scored.goal_reach_rate == 1.0
-    assert scored.optimal_path_rate == 0.0 and scored.mean_excess_steps == 2.0
-    fabricated_success = solutions.Rollout(((0, 0),), (), True, True, True)
-    assert fn((fabricated_success,), (maze,)).goal_reach_rate == 0.0
-    illegal = solutions.Rollout(((0, 0),), (0,), True, True, True)
-    scored = fn((illegal,), (maze,))
-    assert scored.illegal_move_rate == 1.0 and scored.goal_reach_rate == 0.0
-    with pytest.raises(ValueError, match="cell trace"):
-        fn((replace(longer, cells=((0, 0), (0, 2))),), (maze,))
-    _passed("test_rollout_scores_replay_actions")
-
-
-def test_raw_and_constrained_rollout_use_learner_policy(fn=solutions.rollout_model) -> None:
-    class RightFirstPolicy(nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.anchor = nn.Parameter(t.tensor(0.0))
-
-        def forward(self, tokens):
-            return t.tensor([[3., 4., 2., 1.]]).expand(len(tokens), -1) + self.anchor * 0
-
-    walls = t.zeros(5, 5, dtype=t.bool)
-    walls[0, 1] = True
-    maze = solutions.Maze(walls, (0, 0), (0, 4), solutions.bfs_shortest_path(walls, (0, 0), (0, 4)))
-    raw = fn(RightFirstPolicy(), maze, constrain_legal=False)
-    constrained = fn(RightFirstPolicy(), maze, constrain_legal=True)
-    assert raw.actions == (1,) and not raw.legal and not raw.reached_goal
-    assert constrained.cells == ((0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (0, 4))
-    assert constrained.legal and constrained.reached_goal and constrained.optimal
-    assert fn(RightFirstPolicy(), maze, max_steps=0).actions == ()
-    _passed("test_raw_and_constrained_rollout_use_learner_policy")
-
-
-def test_ridge_probe_toy_oracle(fn=solutions.ridge_probe_accuracy) -> None:
-    labels = t.arange(3).repeat_interleave(20)
-    features = t.nn.functional.one_hot(labels, 3).float()
-    train_indices = t.tensor([index for index in range(60) if index % 4 != 0])
-    test_indices = t.tensor([index for index in range(60) if index % 4 == 0])
-    accuracy = fn(
-        features[train_indices],
-        labels[train_indices],
-        features[test_indices],
-        labels[test_indices],
-        n_classes=3,
-    )
-    assert accuracy == 1.0
-    _passed("test_ridge_probe_toy_oracle")
-
-
-def test_residual_patching_heatmap_has_exact_final_recovery(fn=solutions.residual_patching_heatmap) -> None:
-    t.manual_seed(2)
-    model = solutions.TinyMazeTransformer(d_model=24, n_layers=2, n_heads=4, d_mlp=48)
-    maze = solutions.generate_maze(50, require_detour=True)
-    actions = [solutions.action_between(a, b) for a, b in zip(maze.path[:-1], maze.path[1:])]
-    pair = next(
-        (first, second)
-        for first in range(len(actions))
-        for second in range(first + 1, len(actions))
-        if actions[first] != actions[second]
-    )
-    heatmap = fn(model, maze, *pair)
-    assert heatmap.shape == (2, solutions.SEQUENCE_LENGTH)
-    t.testing.assert_close(heatmap[-1, -1], t.tensor(1.0), rtol=1e-4, atol=1e-4)
-    _passed("test_residual_patching_heatmap_has_exact_final_recovery")
-
-
-def test_shuffle_preserves_markers_and_input(fn=solutions.shuffled_maze_accuracy) -> None:
-    class Recorder(nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.anchor = nn.Parameter(t.tensor(0.0))
-            self.seen = []
-
-        def forward(self, tokens):
-            self.seen.append(tokens.detach().clone())
-            return t.zeros(len(tokens), 4) + self.anchor * 0
-
-    dataset = solutions.build_state_dataset(solutions.generate_maze_collection(8, seed=9))
-    before = dataset.tokens.clone()
-    model = Recorder()
-    fn(model, dataset, seed=2)
-    after = t.cat(model.seen)
-    for marker in (solutions.CURRENT, solutions.GOAL, solutions.CURRENT_GOAL):
-        assert t.equal(after == marker, before == marker), "Shuffling walls must preserve original markers exactly."
-    assert (after[:, 2:-1] != before[:, 2:-1]).any(), "The wall control must actually change some layouts."
-    t.testing.assert_close(dataset.tokens, before)
-    _passed("test_shuffle_preserves_markers_and_input")
-
-
-def test_same_action_donor_exposes_action_only_state(fn=solutions.route_state_intervention_metrics) -> None:
-    class ActionOnlyState(nn.Module):
-        """An exact policy oracle with only an action one-hot at the readout."""
-        def __init__(self):
-            super().__init__()
-            self.anchor = nn.Parameter(t.tensor(0.0))
-            self.n_layers = 2
-
-        def forward(self, tokens, *, return_cache=False, residual_patch=None):
-            encoded = []
-            for row in tokens:
-                grid = row[2:-1].reshape(7, 7)[:5, :5]
-                start = tuple((grid == solutions.CURRENT).nonzero()[0].tolist())
-                goal = tuple((grid == solutions.GOAL).nonzero()[0].tolist())
-                path = solutions.bfs_shortest_path(grid == solutions.WALL, start, goal)
-                action = solutions.action_between(path[0], path[1])
-                encoded.append(t.nn.functional.one_hot(t.tensor(action), 4).float() * 4)
-            x = t.zeros(len(tokens), solutions.SEQUENCE_LENGTH, 4)
-            x[:, solutions.QUERY_POSITION] = t.stack(encoded)
-            cache = {'blocks': []}
-            for layer in range(self.n_layers):
-                if residual_patch is not None and residual_patch[0] == layer:
-                    _, position, replacement = residual_patch
-                    x = x.clone()
-                    x[:, position] = replacement
-                cache['blocks'].append({'resid_post': x.clone()})
-            logits = x[:, solutions.QUERY_POSITION] + self.anchor * 0
-            return (logits, cache) if return_cache else logits
-
-    mazes = solutions.generate_maze_collection(24, seed=50, require_detour_fraction=0.5)
-    result = fn(ActionOnlyState(), mazes, seed=7)
-    assert result.same_action_pair_count >= 4
-    assert result.same_action_targeted_effect == pytest.approx(1.0)
-    assert result.same_action_other_maze_effect == pytest.approx(1.0)
-    assert result.wrong_position_effect == pytest.approx(0.0)
-    assert result.targeted_effect == pytest.approx(1.0)
-    _passed("test_same_action_donor_exposes_action_only_state")
-
-
-def test_dropdown_answers_complete_the_paired_learner() -> None:
-    section = Path(__file__).resolve().parent
-    learner = json.loads(next(section.glob('*exercises.ipynb')).read_text())
-    solved = json.loads(next(section.glob('*solutions.ipynb')).read_text())
-    answer = ''
-    completed = 0
-    for cell, reference_cell in zip(learner['cells'], solved['cells'], strict=True):
-        source = ''.join(cell['source'])
-        if cell['cell_type'] == 'markdown':
-            if '<summary>Historical worked solution</summary>' in source:
-                answer = re.search(r'<summary>Historical worked solution</summary>\s*```python\n(.*?)\n```', source, re.S)[1]
-                ast.parse(answer)
-            continue
-        lines = source.splitlines(keepends=True)
-        replacements = []
-        for node in ast.parse(source).body:
-            if not isinstance(node, (ast.FunctionDef, ast.ClassDef)) or 'NotImplementedError' not in ast.unparse(node):
-                continue
-            match = next(item for item in ast.parse(answer).body if getattr(item, 'name', None) == node.name)
-            start = min([node.lineno, *(item.lineno for item in node.decorator_list)]) - 1
-            answer_start = min([match.lineno, *(item.lineno for item in match.decorator_list)]) - 1
-            replacement = '\n'.join(answer.splitlines()[answer_start:match.end_lineno]) + '\n'
-            replacements.append((start, node.end_lineno, replacement))
-        for start, end, replacement in reversed(replacements):
-            lines[start:end] = [replacement]
-        completed += bool(replacements)
-        assert ast.dump(ast.parse(''.join(lines))) == ast.dump(ast.parse(''.join(reference_cell['source'])))
-    assert completed == 12
-    _passed("test_dropdown_answers_complete_the_paired_learner")
+def test_score_reroutes(fn) -> None:
+    S = _s()
+    maze = _hand_maze()
+    puzzle = S.Puzzle(maze, 0, 16)
+    closed = frozenset({(8, 9)})  # the passage the shortest route uses; closing it sends the path round the other way
+    edited = S.Maze(3, maze.edges - closed)
+    new = S.bfs_shortest_path(edited, 0, 16)
+    case = (puzzle, closed, edited, len(new) - 1)
+    best = list(S.bfs_shortest_path(maze, 0, 16))
+    assert (8, 9) in {(min(a, b), max(a, b)) for a, b in zip(best, best[1:])}, "the hand maze's shortest route should use the closed passage"
+    out = fn([list(new), best, [0, 1, 0, 7, 14, 15, 16], [0, 8]], [case] * 4)
+    assert abs(out["correct"] - 0.25) < 1e-9, f"Only the rerouted shortest path is correct: expected 0.25, got {out['correct']}"
+    assert abs(out["still_uses"] - 0.25) < 1e-9, f"The unchanged path still crosses the closed passage: expected 0.25, got {out['still_uses']}"
+    assert abs(out["other"] - 0.5) < 1e-9, f"The wandering path and the illegal one are 'other': expected 0.5, got {out['other']}"
+    _passed("test_score_reroutes")
