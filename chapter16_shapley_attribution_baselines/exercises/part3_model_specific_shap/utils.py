@@ -12,7 +12,8 @@ import torch as t
 from torch import nn
 
 HERE = Path(__file__).resolve().parent
-CSV_SHA256 = "8d4b15b6fc68cd932d745cbd663d5ceae66dd54422e99c1e4865f2936ab7e2af"
+# SHA-256 of the UCI file with LF line endings (the download has CRLF; git stores LF)
+CSV_SHA256 = "0ad79c3a7c55fff91fb3f21589bef3a52653bb8a498b9b4d11bd17890b5da980"
 FEATURES = ("cement", "slag", "fly ash", "water", "superplast.", "coarse agg.", "fine agg.", "age")
 
 EXACT = "#B43A32"
@@ -45,7 +46,7 @@ def load_concrete() -> dict[str, dict[str, np.ndarray]]:
     explained and audit rows are recipes the models never saw. Returns {"train": 758 rows, "explain": 153, "audit": 119},
     each a dict with `x` (n, 8) float64, `y` (n,) MPa and `ids` (the row numbers in the CSV).
     """
-    payload = (HERE / "concrete.csv").read_bytes()
+    payload = (HERE / "concrete.csv").read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(payload).hexdigest() == CSV_SHA256, "concrete.csv has been modified"
     data = np.loadtxt(io.BytesIO(payload), delimiter=",", skiprows=1)
     assert data.shape == (1030, 9)

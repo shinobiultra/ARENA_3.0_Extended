@@ -613,14 +613,17 @@ if MAIN:
     
     
     predictions = {name: net_predict(net)(x_held) for name, net in nets.items()}
+    shuffled_key = "MLP, shuffled strengths"
+    shuf_base, shuf_pred = net_games[shuffled_key][:, 0], predictions[shuffled_key]
+    shuf_deep, shuf_grad, shuf_exact = deep[shuffled_key], grad[shuffled_key], net_exact[shuffled_key]
     table = [
         ("TreeSHAP, path-dependent (forest)", completeness(forest_base, forest_path, forest_prediction), forest_path, forest_exact),
         ("Saabas (forest; control)", completeness(forest_base, forest_saabas, forest_prediction), forest_saabas, forest_exact),
         ("DeepSHAP (MLP seed 0)", completeness(game0[:, 0], deep["MLP seed 0"], predictions["MLP seed 0"]), deep["MLP seed 0"], exact0),
         ("Expected Gradients, 64 samples (MLP seed 0)", completeness(game0[:, 0], grad["MLP seed 0"], predictions["MLP seed 0"]), grad["MLP seed 0"], exact0),
         ("TreeSHAP (forest, shuffled strengths; control)", completeness(shuffled_base, shuffled_path, shuffled_prediction), shuffled_path, shuffled_exact),
-        ("DeepSHAP (MLP, shuffled strengths; control)", completeness(net_games["MLP, shuffled strengths"][:, 0], deep["MLP, shuffled strengths"], predictions["MLP, shuffled strengths"]), deep["MLP, shuffled strengths"], net_exact["MLP, shuffled strengths"]),
-        ("Expected Gradients, 64 (MLP, shuffled; control)", completeness(net_games["MLP, shuffled strengths"][:, 0], grad["MLP, shuffled strengths"], predictions["MLP, shuffled strengths"]), grad["MLP, shuffled strengths"], net_exact["MLP, shuffled strengths"]),
+        ("DeepSHAP (MLP, shuffled strengths; control)", completeness(shuf_base, shuf_deep, shuf_pred), shuf_deep, shuf_exact),
+        ("Expected Gradients, 64 (MLP, shuffled; control)", completeness(shuf_base, shuf_grad, shuf_pred), shuf_grad, shuf_exact),
         ("DeepSHAP (ridge; control)", completeness(net_games["ridge"][:, 0], deep["ridge"], predictions["ridge"]), deep["ridge"], net_exact["ridge"]),
         ("Expected Gradients, quadrature (ridge; control)", completeness(net_games["ridge"][:, 0], grad["ridge"], predictions["ridge"]), grad["ridge"], net_exact["ridge"]),
     ]

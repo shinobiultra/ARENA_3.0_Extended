@@ -58,9 +58,11 @@ Three puzzles, each small enough to check by hand.
 - `ReLU(2x₀ + x₁ - 2)` at x = (1, 1) against a reference of (0, 0). Exact Shapley splits the credit (0.5, 0.5); DeepSHAP's Rescale rule says (2/3, 1/3).
 - `ReLU(z)` at z = 1 against a baseline of -1. Walk from the baseline to the input and take the gradient along the way: it is 0 on the first half and 2 on the second, so the expected-gradients credit is their mean, 1.
 
-TreeSHAP and DeepSHAP are **complete**: their credits plus the base value add up to the model's prediction, to rounding error, and expected gradients does so on average over its draws. So you might expect all three to agree with Shapley's answer. On 272 concrete mixes the credit for a single feature of a single mix differs from exact Shapley by up to 1.8 MPa for TreeSHAP's cover-weighted game, 9.8 MPa for DeepSHAP and 14 MPa for Expected Gradients with 64 draws.
+TreeSHAP and DeepSHAP are **complete**: their credits plus the base value add up to the model's prediction, to rounding error, and expected gradients does so on average over its draws. So you might expect all three to agree with Shapley's answer.
+On 272 concrete mixes the credit for a single feature of a single mix differs from exact Shapley by up to 1.8 MPa for TreeSHAP's cover-weighted game, 9.8 MPa for DeepSHAP and 14 MPa for Expected Gradients with 64 draws.
 
-We study one dataset throughout: the UCI concrete-strength table, 1,030 mixes with 8 inputs (cement, slag, fly ash, water, superplasticizer, two aggregates, age) and a strength in MPa. Models of it are where these three methods are used in practice, and with 8 inputs we can afford the exact answer for every mix: **exact interventional Shapley** over all 256 coalitions, against a 64-row background, is the reference for every method here.
+We study one dataset throughout: the UCI concrete-strength table, 1,030 mixes with 8 inputs (cement, slag, fly ash, water, superplasticizer, two aggregates, age) and a strength in MPa.
+Models of it are where these three methods are used in practice, and with 8 inputs we can afford the exact answer for every mix: **exact interventional Shapley** over all 256 coalitions, against a 64-row background, is the reference for every method here.
 You'll build each method, check it against brute force on toys, then compare all three with the reference on real models: a decision tree, a forest and a boosted ensemble for TreeSHAP, three small neural networks for DeepSHAP and Expected Gradients, plus controls (a ridge model, and models fitted to shuffled strengths).
 In this section you will:
 
@@ -282,7 +284,9 @@ One detail matters: a feature that splits twice on a path is **one** player. If 
 
 <details><summary>Hint</summary>
 
-Write a recursive `visit(node)` that returns an `(N, K)` array. A leaf returns its value everywhere. For an internal node, compute both children's arrays, then build `present` (each row takes its own child, `x[:, feature] <= threshold`) and `absent` (the cover-weighted mix), and choose between them with `masks[None, :, feature]`. Round `x` to float32 first, as `tree_predict` does.
+Write a recursive `visit(node)` that returns an `(N, K)` array. A leaf returns its value everywhere.
+For an internal node, compute both children's arrays, then build `present` (each row takes its own child, `x[:, feature] <= threshold`) and `absent` (the cover-weighted mix), and choose between them with `masks[None, :, feature]`.
+Round `x` to float32 first, as `tree_predict` does.
 
 </details>
 
@@ -467,7 +471,8 @@ x1 first: Shapley = [0.3, 1.2], base 1.5 + credits = 3.0</pre>
 <details><summary>Help - how should I interpret this?</summary>
 
 No: (0.9, 0.6) for one tree and (0.3, 1.2) for the other, for the same function at the same point. Both are complete: 1.5 + 0.9 + 0.6 = 1.5 + 0.3 + 1.2 = 3.0.
-The path-dependent game averages an absent feature only *below* the splits it meets after a present one, so it keeps whatever correlation the tree happened to encode. The tree that asks about x₀ first already knows that x₁ usually agrees with x₀ once x₀ is present, so it gives the correlated pair's credit to x₀ differently from the other tree.
+The path-dependent game averages an absent feature only *below* the splits it meets after a present one, so it keeps whatever correlation the tree happened to encode.
+The tree that asks about x₀ first already knows that x₁ usually agrees with x₀ once x₀ is present, so it gives the correlated pair's credit to x₀ differently from the other tree.
 Path-dependent credit is a property of the tree, not only of the function. Hold that thought for the interventional game, which asks the background instead of the cover.
 
 </details>
@@ -482,7 +487,8 @@ Path-dependent credit is a property of the tree, not only of the function. Hold 
 r'''
 ## The recurrence: all coalitions at once, one leaf at a time
 
-Enumerating `2**D` coalitions is fine for D = 8 and impossible for D = 30. TreeSHAP's observation: a leaf is reached only by coalitions that agree with its path, and what matters is how many features of the path are present, not which. Follow one root-to-leaf path with `k` distinct features. For each feature on it keep two numbers:
+Enumerating `2**D` coalitions is fine for D = 8 and impossible for D = 30. TreeSHAP's observation: a leaf is reached only by coalitions that agree with its path, and what matters is how many features of the path are present, not which.
+Follow one root-to-leaf path with `k` distinct features. For each feature on it keep two numbers:
 
 - the **zero fraction** `z`: the share of cover that goes down this branch when the feature is absent (or, with a donor row, 1 if the donor goes this way and 0 if not);
 - the **one fraction** `o`: 1 if the row goes this way when the feature is present, else 0.
@@ -491,7 +497,8 @@ Then store, for every coalition size `s`, the total weight of all compatible coa
 
 $$W_k(s)=\sum_{|S|=s}\Big(\prod_{i\in S}o_i\Big)\Big(\prod_{i\notin S}z_i\Big)\frac{s!(k-s)!}{(k+1)!}.$$
 
-Walking down the tree you add one feature at a time (`extend_path`), and when a feature repeats you remove its earlier mention first (`unwind_path`). At a leaf, removing each feature in turn and summing the remaining weights gives that feature's Shapley coefficient for the leaf. Two exercises for the two path operations, then one for the whole recursion.
+Walking down the tree you add one feature at a time (`extend_path`), and when a feature repeats you remove its earlier mention first (`unwind_path`).
+At a leaf, removing each feature in turn and summing the remaining weights gives that feature's Shapley coefficient for the leaf. Two exercises for the two path operations, then one for the whole recursion.
 '''
 
 
@@ -510,7 +517,8 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Suppose `weights[:, s]` holds `W(s)` for the current path of `k` features, so `weights` has `k + 1` columns. Adding a feature with fractions `zero` and `one` sends each old entry to two places. If the new feature is absent the coalition keeps size `s`, and the factorial coefficient changes by a factor `(k + 1 - s) / (k + 2)`. If it is present the size becomes `s + 1`, with factor `(s + 1) / (k + 2)`.
+Suppose `weights[:, s]` holds `W(s)` for the current path of `k` features, so `weights` has `k + 1` columns. Adding a feature with fractions `zero` and `one` sends each old entry to two places.
+If the new feature is absent the coalition keeps size `s`, and the factorial coefficient changes by a factor `(k + 1 - s) / (k + 2)`. If it is present the size becomes `s + 1`, with factor `(s + 1) / (k + 2)`.
 Implement `extend_path(weights, zero, one)`, which returns the `(N, k + 2)` weights of the longer path and does not change its input. `weights` has one row per query, and `zero` and `one` have one entry per query.
 
 <details><summary>Hint</summary>
@@ -573,16 +581,19 @@ r'''
 > You should spend up to 30 minutes on this exercise.
 > ```
 
-A feature may split twice on one root-to-leaf path, but it is still one player. Before TreeSHAP handles its second split it removes the first one from the weights, multiplies the two sets of fractions together, and adds the feature back once. At a leaf it removes each feature in turn to get the weights of the *other* features. So we need the inverse of `extend_path`.
+A feature may split twice on one root-to-leaf path, but it is still one player. Before TreeSHAP handles its second split it removes the first one from the weights, multiplies the two sets of fractions together, and adds the feature back once.
+At a leaf it removes each feature in turn to get the weights of the *other* features. So we need the inverse of `extend_path`.
 Write `W` for the weights before a feature was added and `W'` for the weights after, on a path that now has `n` features. The forward step is
 
 $$W'_s = z\,W_s\,\frac{n-s}{n+1} + o\,W_{s-1}\,\frac{s}{n+1}.$$
 
-Implement `unwind_path(weights, zero, one)`, which takes the `(N, n + 1)` weights and the fractions of the feature to remove and returns the `(N, n)` weights without it. Work backwards from the top size. Where `one != 0`, solve for `W_s` from the second term; where `one == 0`, solve from the first. A feature with both fractions 0 (a dead path) can't be removed: raise `ValueError`. Don't change the input.
+Implement `unwind_path(weights, zero, one)`, which takes the `(N, n + 1)` weights and the fractions of the feature to remove and returns the `(N, n)` weights without it. Work backwards from the top size.
+Where `one != 0`, solve for `W_s` from the second term; where `one == 0`, solve from the first. A feature with both fractions 0 (a dead path) can't be removed: raise `ValueError`. Don't change the input.
 
 <details><summary>Hint</summary>
 
-Keep a running `next_one = weights[:, n]`. For `size = n - 1` down to 0: if `one != 0`, `W_size = next_one * (n + 1) / ((size + 1) * one)`; otherwise `W_size = weights[:, size] * (n + 1) / ((n - size) * zero)`. Then update `next_one = weights[:, size] - W_size * zero * (n - size) / (n + 1)`. Use `np.where` on `one != 0`, and put a safe divisor (1.0) where a branch is not used, so you never divide by zero.
+Keep a running `next_one = weights[:, n]`. For `size = n - 1` down to 0: if `one != 0`, `W_size = next_one * (n + 1) / ((size + 1) * one)`; otherwise `W_size = weights[:, size] * (n + 1) / ((n - size) * zero)`.
+Then update `next_one = weights[:, size] - W_size * zero * (n - size) / (n + 1)`. Use `np.where` on `one != 0`, and put a safe divisor (1.0) where a branch is not used, so you never divide by zero.
 
 </details>
 
@@ -657,7 +668,8 @@ r'''
 > You should spend up to 60 minutes on this exercise.
 > ```
 
-Now assemble the recursion. `tree_shap(tree, x, donor=None)` returns `(N, D)` Shapley values. With no donor, an absent feature splits by cover, and the result must equal the exact Shapley values of `tree_path_game`. With one donor row per query (`donor` of shape `(N, D)`), an absent feature follows the *donor's* branch: the result is exact for the hybrid game "features in the coalition from the query, the rest from the donor".
+Now assemble the recursion. `tree_shap(tree, x, donor=None)` returns `(N, D)` Shapley values. With no donor, an absent feature splits by cover, and the result must equal the exact Shapley values of `tree_path_game`.
+With one donor row per query (`donor` of shape `(N, D)`), an absent feature follows the *donor's* branch: the result is exact for the hybrid game "features in the coalition from the query, the rest from the donor".
 The scaffold below carries only the rows that can still reach a node, and the path state: the features on the path, their zero and one fractions, and the weights. Fill in the five TODOs.
 
 <details><summary>Hint - TODO 1: the leaf</summary>
@@ -674,7 +686,8 @@ Find the feature's index in `features`, pop its old `zeros`, `ones` and the feat
 
 <details><summary>Hint - TODOs 3 to 5: the children</summary>
 
-For each child, `present` is 1 where the query goes this way, and `absent` is either 1 where the donor goes this way (if there is a donor) or the child's share of the parent's cover. Multiply each by the incoming fractions. Keep the rows where either result is non-zero: if both are zero, neither an absent nor a present coalition reaches that child (and `unwind_path` would refuse it). Slice every batched array by that mask, extend once, and recurse.
+For each child, `present` is 1 where the query goes this way, and `absent` is either 1 where the donor goes this way (if there is a donor) or the child's share of the parent's cover. Multiply each by the incoming fractions.
+Keep the rows where either result is non-zero: if both are zero, neither an absent nor a present coalition reaches that child (and `unwind_path` would refuse it). Slice every batched array by that mask, extend once, and recurse.
 
 </details>
 
@@ -795,7 +808,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-A forest or a boosted ensemble is a weighted sum of trees plus an offset, and Shapley values are linear in the game, so the ensemble's values are the weighted sum of its trees' values. The next cell gives you that wrapper, with the base value (the average prediction the credits start from), for both the path-dependent game and the interventional game with a background.
+A forest or a boosted ensemble is a weighted sum of trees plus an offset, and Shapley values are linear in the game, so the ensemble's values are the weighted sum of its trees' values.
+The next cell gives you that wrapper, with the base value (the average prediction the credits start from), for both the path-dependent game and the interventional game with a background.
 '''
 
 
@@ -840,8 +854,10 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-TreeSHAP computes exact Shapley values of a tree's game quickly, but we also want an answer that does *not* depend on the tree's structure, for any model: the **interventional game**. For a query `x` and a background of rows, the value of coalition `S` is the average prediction over background rows `b` of the hybrid input that takes the features in `S` from `x` and the others from `b`.
-Implement `interventional_game(predict, x, background, masks)`, which takes any `predict` mapping `(M, D)` rows to `(M,)` predictions and returns `(N, K)` values. This is the reference for the whole lesson, so it must call `predict` on real hybrid rows: averaging the prediction at the mean of the background is a different (and wrong) game for a nonlinear model.
+TreeSHAP computes exact Shapley values of a tree's game quickly, but we also want an answer that does *not* depend on the tree's structure, for any model: the **interventional game**.
+For a query `x` and a background of rows, the value of coalition `S` is the average prediction over background rows `b` of the hybrid input that takes the features in `S` from `x` and the others from `b`.
+Implement `interventional_game(predict, x, background, masks)`, which takes any `predict` mapping `(M, D)` rows to `(M,)` predictions and returns `(N, K)` values.
+This is the reference for the whole lesson, so it must call `predict` on real hybrid rows: averaging the prediction at the mean of the background is a different (and wrong) game for a nonlinear model.
 Do it in chunks of a few queries so the hybrids fit in memory.
 
 <details><summary>Hint</summary>
@@ -897,7 +913,8 @@ if MAIN:
 r'''
 ## Real models: the concrete data
 
-Now the real organism. The data loader splits the 1,030 mixes by recipe, so mixes that differ only in age stay together: 758 for training and 272 (153 + 119) that no model has seen. We explain those 272, with a 64-row background drawn from the training rows. We fit a tree, a 32-tree forest and a 48-tree boosted ensemble, plus copies fitted to **shuffled** strengths (a control: there is no signal to attribute).
+Now the real organism. The data loader splits the 1,030 mixes by recipe, so mixes that differ only in age stay together: 758 for training and 272 (153 + 119) that no model has seen. We explain those 272, with a 64-row background drawn from the training rows.
+We fit a tree, a 32-tree forest and a 48-tree boosted ensemble, plus copies fitted to **shuffled** strengths (a control: there is no signal to attribute).
 '''
 
 
@@ -1022,7 +1039,9 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Before TreeSHAP, the common way to explain a tree was to walk the path from root to leaf and credit each step's change in expected prediction to the feature that was split on. Implement `saabas(tree, x)`, returning `(base, phi)` with `base` the root's expectation and `phi` the credits. It is cheap and **complete** (`base + phi.sum(1)` is the prediction), but the credit for a feature depends on where in the path it happens to be asked. It's the control for the claim "complete means Shapley".
+Before TreeSHAP, the common way to explain a tree was to walk the path from root to leaf and credit each step's change in expected prediction to the feature that was split on.
+Implement `saabas(tree, x)`, returning `(base, phi)` with `base` the root's expectation and `phi` the credits.
+It is cheap and **complete** (`base + phi.sum(1)` is the prediction), but the credit for a feature depends on where in the path it happens to be asked. It's the control for the claim "complete means Shapley".
 `expected[node]` is the cover-weighted mean of the leaves below the node, so compute it bottom-up first.
 
 <details><summary>Hint</summary>
@@ -1142,8 +1161,10 @@ shuffled-target forest: mean |exact credit| 0.68 MPa, path-dependent mean |error
 
 <details><summary>Help - how should I interpret this?</summary>
 
-**Left.** The teal dots (path-dependent TreeSHAP) hug the diagonal but don't sit on it, and the misses are largest for the biggest credits. The grey dots are the control: a forest fitted to shuffled strengths has nothing to explain, so its credits are small (mean 0.68 MPa against 2.69 MPa for the real forest) and the two games nearly agree (mean difference 0.10 MPa).
-**Right.** Saabas is just as complete (residual 3e-14 MPa) but its dots are spread about twice as wide: mean error 0.75 MPa against 0.33, and 7.7 MPa at worst. Complete does not mean Shapley: it is the order in which a path asks its questions, not a coalition average, that decides each feature's share.
+**Left.** The teal dots (path-dependent TreeSHAP) hug the diagonal but don't sit on it, and the misses are largest for the biggest credits.
+The grey dots are the control: a forest fitted to shuffled strengths has nothing to explain, so its credits are small (mean 0.68 MPa against 2.69 MPa for the real forest) and the two games nearly agree (mean difference 0.10 MPa).
+**Right.** Saabas is just as complete (residual 3e-14 MPa) but its dots are spread about twice as wide: mean error 0.75 MPa against 0.33, and 7.7 MPa at worst.
+Complete does not mean Shapley: it is the order in which a path asks its questions, not a coalition average, that decides each feature's share.
 
 </details>
 '''
@@ -1191,12 +1212,16 @@ your interventional TreeSHAP vs exact reference:  max difference 1.6e-14 MPa</pr
 
 </details>
 
-The first line agrees to rounding error. The second does not: the library's interventional mode narrows the tree's thresholds to float32 internally, so a mix whose value lands within float32 rounding of a learned threshold is routed to the other branch. Your `tree_predict` rounds the *query* to float32, as scikit-learn does, and keeps the threshold in float64, and so agrees with the model it explains. A library can be the thing that's wrong; your brute-force reference is what lets you tell. The Bonus has the full story.
+The first line agrees to rounding error. The second does not: the library's interventional mode narrows the tree's thresholds to float32 internally, so a mix whose value lands within float32 rounding of a learned threshold is routed to the other branch.
+Your `tree_predict` rounds the *query* to float32, as scikit-learn does, and keeps the threshold in float64, and so agrees with the model it explains. A library can be the thing that's wrong; your brute-force reference is what lets you tell.
+The Bonus has the full story.
 
 ## Summary of 1️⃣
 
 A tree gives you two missing-feature games: cover-weighted (path-dependent) and background-based (interventional). TreeSHAP computes the exact Shapley values of either without listing coalitions, by tracking one weight per coalition size down each path, and unwinding a feature that repeats.
-On our toy, the same function written as two different trees gets different path-dependent credits, (0.9, 0.6) against (0.3, 1.2): that game belongs to the tree. On the forest, path-dependent TreeSHAP is complete and still differs from exact interventional Shapley (mean 0.33 MPa, at most 1.8), interventional TreeSHAP matches it to rounding error, and Saabas is complete and further off (7.7 MPa at worst). A library that agrees with your code is a check; one that doesn't (the interventional `TreeExplainer`, 0.38 MPa away) is a reason to look at your brute-force reference first.
+On our toy, the same function written as two different trees gets different path-dependent credits, (0.9, 0.6) against (0.3, 1.2): that game belongs to the tree.
+On the forest, path-dependent TreeSHAP is complete and still differs from exact interventional Shapley (mean 0.33 MPa, at most 1.8), interventional TreeSHAP matches it to rounding error, and Saabas is complete and further off (7.7 MPa at worst).
+A library that agrees with your code is a check; one that doesn't (the interventional `TreeExplainer`, 0.38 MPa away) is a reason to look at your brute-force reference first.
 '''
 
 
@@ -1225,7 +1250,8 @@ A neural network has layers where a tree has splits. DeepLIFT's **Rescale** rule
 - The credit for input `i` is `(x_i - r_i) * m_i`. Because each layer's multipliers multiply back to the total change, the credits add up exactly to `f(x) - f(r)`: Rescale is complete for each reference.
 
 **DeepSHAP** averages Rescale over a background of references. It is complete against the background's average prediction. It is *named* after Shapley because for a single linear layer it equals Shapley, but through a ReLU it is a rule, not a game.
-Our toy is `f(x) = ReLU(2x₀ + x₁ - 2)` at x = (1, 1) with reference (0, 0): the pre-activation moves from -2 to 1 and the output from 0 to 1, a secant slope of 1/3, so the multipliers are (2/3, 1/3). Exact Shapley says (1/2, 1/2): neither feature alone moves the output (ReLU(0) and ReLU(-1) are both 0), only the pair does, so they should split the credit equally.
+Our toy is `f(x) = ReLU(2x₀ + x₁ - 2)` at x = (1, 1) with reference (0, 0): the pre-activation moves from -2 to 1 and the output from 0 to 1, a secant slope of 1/3, so the multipliers are (2/3, 1/3).
+Exact Shapley says (1/2, 1/2): neither feature alone moves the output (ReLU(0) and ReLU(-1) are both 0), only the pair does, so they should split the credit equally.
 The next cell gives you the paired forward pass that collects the secant slopes. You write the backward pass.
 '''
 
@@ -1267,11 +1293,14 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Implement `rescale_multipliers(model, slopes)`. `model` is an `nn.Sequential` of `Linear` and `ReLU` layers with a single output unit, and `slopes` is the list from `relu_slopes`. Start with a multiplier of 1 at the output and walk the layers *backwards*: a `Linear` layer maps the multiplier through its weight matrix, and a `ReLU` multiplies it by that layer's slope (use the slopes from the last ReLU to the first). Return the `(N, D)` multipliers on the input.
+Implement `rescale_multipliers(model, slopes)`. `model` is an `nn.Sequential` of `Linear` and `ReLU` layers with a single output unit, and `slopes` is the list from `relu_slopes`.
+Start with a multiplier of 1 at the output and walk the layers *backwards*: a `Linear` layer maps the multiplier through its weight matrix, and a `ReLU` multiplies it by that layer's slope (use the slopes from the last ReLU to the first).
+Return the `(N, D)` multipliers on the input.
 
 <details><summary>Hint</summary>
 
-Start with `m = t.ones(N, 1, dtype=t.float64)`, where `N = len(slopes[0])`. For a `Linear` layer, `m = m @ layer.weight` (weight has shape `(out, in)`, so `(N, out) @ (out, in)` is `(N, in)`). For a `ReLU`, `m = m * slopes.pop()`: `pop` takes the last slope, which belongs to the layer you are visiting. Copy the list first so you don't empty the caller's.
+Start with `m = t.ones(N, 1, dtype=t.float64)`, where `N = len(slopes[0])`. For a `Linear` layer, `m = m @ layer.weight` (weight has shape `(out, in)`, so `(N, out) @ (out, in)` is `(N, in)`). For a `ReLU`, `m = m * slopes.pop()`:
+`pop` takes the last slope, which belongs to the layer you are visiting. Copy the list first so you don't empty the caller's.
 
 </details>
 
@@ -1330,7 +1359,8 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-Implement `background_deepshap(model, x, background)`: for each background row `r`, compute `(x - r) * rescale_multipliers(model, relu_slopes(model, x, r))` (broadcast `r` to the shape of `x`), and average over the background rows. Return `(N, D)`. The base value is the model's mean prediction on the background, and `base + credits.sum(1)` should equal `f(x)`.
+Implement `background_deepshap(model, x, background)`: for each background row `r`, compute `(x - r) * rescale_multipliers(model, relu_slopes(model, x, r))` (broadcast `r` to the shape of `x`), and average over the background rows. Return `(N, D)`.
+The base value is the model's mean prediction on the background, and `base + credits.sum(1)` should equal `f(x)`.
 
 <details><summary>Hint</summary>
 
@@ -1460,7 +1490,8 @@ exact Shapley:           [0.5, 0.5]</pre>
 
 ## DeepSHAP on concrete networks
 
-Three networks with two hidden layers of 32 ReLU units, trained with full-batch Adam on different seeds, a fourth trained on shuffled strengths (the no-signal control), and a ridge model. Each network takes raw ingredient amounts and returns MPa (the standardisation is folded into its first and last layers), so every credit below is in MPa.
+Three networks with two hidden layers of 32 ReLU units, trained with full-batch Adam on different seeds, a fourth trained on shuffled strengths (the no-signal control), and a ridge model.
+Each network takes raw ingredient amounts and returns MPa (the standardisation is folded into its first and last layers), so every credit below is in MPa.
 '''
 
 
@@ -1537,7 +1568,8 @@ mean |error| 1.39 MPa, max 9.85 MPa; typical credit mean |exact| = 4.91 MPa</pre
 
 </details>
 
-**Make a prediction first:** on the toy, one reference gave (2/3, 1/3) against exact (1/2, 1/2). Averaging over 64 references smooths many such splits. Compared with using a single reference row, will the mean error against exact shrink a lot, shrink a little, or not shrink at all? (Each error is measured against exact Shapley on the *same* background.)
+**Make a prediction first:** on the toy, one reference gave (2/3, 1/3) against exact (1/2, 1/2). Averaging over 64 references smooths many such splits.
+Compared with using a single reference row, will the mean error against exact shrink a lot, shrink a little, or not shrink at all? (Each error is measured against exact Shapley on the *same* background.)
 '''
 
 
@@ -1589,7 +1621,8 @@ MLP, shuffled strengths: one reference 13.57 MPa, 64 references 4.90 MPa</pre>
 <details><summary>Help - how should I interpret this?</summary>
 
 With one reference row, DeepSHAP's mean error is 3.3 MPa on MLP seed 0; with 64 it is 1.4 MPa, less than half but nowhere near zero, against a typical credit of 4.9 MPa. The other two seeds behave the same way (3.1 to 1.4 and 3.4 to 1.6).
-Averaging smooths out the individual secant splits but doesn't turn the rule into Shapley, and `shap.DeepExplainer` agrees with your code to 1e-14 MPa, so the remaining gap isn't a bug. The network fitted to shuffled strengths memorised noise: its function is rougher, its credits are as large as the real network's (mean 4.4 MPa), and DeepSHAP's error on it is more than three times larger (4.9 MPa).
+Averaging smooths out the individual secant splits but doesn't turn the rule into Shapley, and `shap.DeepExplainer` agrees with your code to 1e-14 MPa, so the remaining gap isn't a bug.
+The network fitted to shuffled strengths memorised noise: its function is rougher, its credits are as large as the real network's (mean 4.4 MPa), and DeepSHAP's error on it is more than three times larger (4.9 MPa).
 
 </details>
 '''
@@ -1648,7 +1681,8 @@ A third way to explain a network ignores layers and asks for gradients. **Integr
 
 $$\phi_i = (x_i - b_i)\int_0^1 \frac{\partial f}{\partial z_i}\big(b + \alpha (x - b)\big)\,d\alpha.$$
 
-By the fundamental theorem of calculus the credits add up to `f(x) - f(b)`: complete for one baseline. **Expected gradients** replaces the single baseline by a background: draw a background row `b` and a fraction `alpha` uniformly at random, take the gradient at that point of the path, multiply by `(x - b)`, and average over many draws.
+By the fundamental theorem of calculus the credits add up to `f(x) - f(b)`: complete for one baseline.
+**Expected gradients** replaces the single baseline by a background: draw a background row `b` and a fraction `alpha` uniformly at random, take the gradient at that point of the path, multiply by `(x - b)`, and average over many draws.
 This is what `shap` calls `GradientExplainer`. Notice what it is not: a coalition average. It never builds a game, so there is no reason for it to equal Shapley, and no reason for it to equal DeepSHAP either.
 The toy from the opening: `f(z) = ReLU(z)` at x = 1 against a baseline of -1. The path is `z = -1 + 2α`. The gradient is 0 for α < 1/2 and 1 after, so a single draw gives `(x - b) * grad` = 0 or 2, and the mean over draws is 1 = f(1) - f(-1).
 '''
@@ -1669,7 +1703,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Implement `interpolate_paths(x, baseline, alpha, noise=None)`: the point `baseline + alpha * (x - baseline)`, where `alpha` has the shape of `x` without its last axis, and an optional `noise` of the shape of the points is added afterwards. (`shap`'s `GradientExplainer` adds Gaussian noise to the points; we keep that option so you can try it.)
+Implement `interpolate_paths(x, baseline, alpha, noise=None)`: the point `baseline + alpha * (x - baseline)`, where `alpha` has the shape of `x` without its last axis, and an optional `noise` of the shape of the points is added afterwards.
+(`shap`'s `GradientExplainer` adds Gaussian noise to the points; we keep that option so you can try it.)
 
 <details><summary>Expected output</summary>
 
@@ -1720,11 +1755,13 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Implement `expected_gradient_samples(model, x, baselines, alphas, noise=None)`. `x` has shape `(N, D)`, `baselines` `(N, K, D)` (K sampled baselines per query), `alphas` `(N, K)`, and `noise` is `None` or `(N, K, D)`. For each of the `N * K` pairs, take the points from `interpolate_paths`, compute the gradient of the model's output with respect to those points, and multiply by `(x - baseline)`. Return the `(N, K, D)` contributions, one per draw, *before* averaging.
+Implement `expected_gradient_samples(model, x, baselines, alphas, noise=None)`. `x` has shape `(N, D)`, `baselines` `(N, K, D)` (K sampled baselines per query), `alphas` `(N, K)`, and `noise` is `None` or `(N, K, D)`.
+For each of the `N * K` pairs, take the points from `interpolate_paths`, compute the gradient of the model's output with respect to those points, and multiply by `(x - baseline)`. Return the `(N, K, D)` contributions, one per draw, *before* averaging.
 
 <details><summary>Hint</summary>
 
-Reshape the points to `(N * K, D)` and call `.requires_grad_(True)`. The rows are independent, so `model(points).sum()` has the right gradient for every row: `t.autograd.grad(output, points)[0]`. Reshape the gradient back to `(N, K, D)`, and multiply by `x[:, None, :] - baselines`. The model's own parameters don't need gradients. Wrap the forward pass in `with t.enable_grad():` so it also works if you've turned gradients off.
+Reshape the points to `(N * K, D)` and call `.requires_grad_(True)`. The rows are independent, so `model(points).sum()` has the right gradient for every row: `t.autograd.grad(output, points)[0]`.
+Reshape the gradient back to `(N, K, D)`, and multiply by `x[:, None, :] - baselines`. The model's own parameters don't need gradients. Wrap the forward pass in `with t.enable_grad():` so it also works if you've turned gradients off.
 
 </details>
 
@@ -1780,11 +1817,14 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `expected_gradients(model, x, background, num_samples, seed=0, noise_std=0.0)`. For each query draw `num_samples` background rows uniformly *with replacement* and `num_samples` fractions `alpha ~ U[0, 1]` from a seeded `t.Generator`, optionally draw Gaussian noise with standard deviation `noise_std` for each point, and average `expected_gradient_samples` over the draws. Return `(N, D)`.
+Implement `expected_gradients(model, x, background, num_samples, seed=0, noise_std=0.0)`.
+For each query draw `num_samples` background rows uniformly *with replacement* and `num_samples` fractions `alpha ~ U[0, 1]` from a seeded `t.Generator`, optionally draw Gaussian noise with standard deviation `noise_std` for each point, and average `expected_gradient_samples` over the draws.
+Return `(N, D)`.
 
 <details><summary>Hint</summary>
 
-`generator = t.Generator().manual_seed(seed)`. `t.randint(len(background), (N, K), generator=generator)` indexes `background` to give `(N, K, D)` baselines; `t.rand(N, K, generator=generator, dtype=t.float64)` gives the alphas; `t.randn(N, K, D, generator=generator, dtype=t.float64) * noise_std` the noise (use `None` when `noise_std` is 0).
+`generator = t.Generator().manual_seed(seed)`. `t.randint(len(background), (N, K), generator=generator)` indexes `background` to give `(N, K, D)` baselines; `t.rand(N, K, generator=generator, dtype=t.float64)` gives the alphas;
+`t.randn(N, K, D, generator=generator, dtype=t.float64) * noise_std` the noise (use `None` when `noise_std` is 0).
 
 </details>
 
@@ -1858,7 +1898,8 @@ def eg_quadrature(model: nn.Module, x: t.Tensor, background: t.Tensor, num_nodes
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** on MLP seed 0, with 16 samples per mix, what is the median (over mixes) of the mean absolute credit error against exact Shapley: about 0.3 MPa, 3 MPa or 30 MPa? Then with 256 samples? And will the ridge model's error (a model where the gradient is constant) behave like the MLP's?
+**Make a prediction first:** on MLP seed 0, with 16 samples per mix, what is the median (over mixes) of the mean absolute credit error against exact Shapley: about 0.3 MPa, 3 MPa or 30 MPa? Then with 256 samples?
+And will the ridge model's error (a model where the gradient is constant) behave like the MLP's?
 '''
 
 
@@ -1922,8 +1963,10 @@ K = 256: MLP median error 1.39 MPa (seeds 1.36 to 1.40), ridge 0.26 MPa; MLP med
 
 <details><summary>Help - how should I interpret this?</summary>
 
-The MLP's error falls from 4.7 MPa at K = 4 to 1.4 MPa at K = 256, but the ridge control falls faster, and along a straight line on these axes: 2.1, 1.0, 0.5, 0.26 MPa, a factor of two for every four times the samples, the 1/√K of pure sampling noise. The MLP's curve bends away from that line: each step buys less than the last.
-So part of the MLP's error is sampling noise, and part is not. The completeness residual (how far the credits plus base are from the prediction) is a different story: for the MLP its median falls steadily, from 10.4 MPa at K = 4 to 1.5 MPa at K = 256. Expected gradients is complete in expectation over its draws, not for any one of them.
+The MLP's error falls from 4.7 MPa at K = 4 to 1.4 MPa at K = 256, but the ridge control falls faster, and along a straight line on these axes: 2.1, 1.0, 0.5, 0.26 MPa, a factor of two for every four times the samples, the 1/√K of pure sampling noise.
+The MLP's curve bends away from that line: each step buys less than the last.
+So part of the MLP's error is sampling noise, and part is not. The completeness residual (how far the credits plus base are from the prediction) is a different story: for the MLP its median falls steadily, from 10.4 MPa at K = 4 to 1.5 MPa at K = 256.
+Expected gradients is complete in expectation over its draws, not for any one of them.
 
 </details>
 '''
@@ -1958,7 +2001,8 @@ The library is a random estimator too, so it can't match yours draw for draw. Bu
 
 ## Summary of 3️⃣
 
-Integrated gradients is a path integral that is exactly complete for one baseline. Expected gradients averages it over random baselines and path points, so it is complete only on average: with 64 draws a mix's credits and base can miss the prediction by 17 MPa at worst, and the median miss falls steadily with K.
+Integrated gradients is a path integral that is exactly complete for one baseline.
+Expected gradients averages it over random baselines and path points, so it is complete only on average: with 64 draws a mix's credits and base can miss the prediction by 17 MPa at worst, and the median miss falls steadily with K.
 Its error against exact Shapley falls like 1/√K on a linear model, and bends away from that on the MLP. `shap.GradientExplainer` lands as far from exact Shapley as your estimator does.
 '''
 
@@ -1981,7 +2025,9 @@ r'''
 r'''
 ## Ranking features by credit
 
-All three methods give each feature a credit, and all are complete. A natural question is whether they at least *agree about which features matter*. Rank a mix's features by the size of their credit, then switch features from the background to the mix in that order, one at a time, and watch how far the model's prediction moves. An ordering that finds the influential features first moves it fast; a random ordering moves it slowly.
+All three methods give each feature a credit, and all are complete. A natural question is whether they at least *agree about which features matter*.
+Rank a mix's features by the size of their credit, then switch features from the background to the mix in that order, one at a time, and watch how far the model's prediction moves.
+An ordering that finds the influential features first moves it fast; a random ordering moves it slowly.
 You don't need new model runs for this: the exact interventional game already holds `v(S)` for every coalition `S`. If `S_k` is the set of the `k` top-ranked features, the curve is `|v(S_k) - v(∅)|`, averaged over mixes.
 '''
 
@@ -2001,7 +2047,9 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Implement `ranked_replacement_curves(game, attributions)`. `game` has shape `(N, 2**D)` (coalition values, bit `j` set means feature `j` is switched to the mix) and `attributions` has shape `(N, D)`. For each row, sort the features by `|attribution|`, largest first, and let `S_k` be the first `k`. Return the length `D + 1` curve whose entry `k` is `|v(S_k) - v(∅)|` averaged over the rows. Every ordering starts at 0 and ends at the same value, `mean |v(all) - v(∅)|`.
+Implement `ranked_replacement_curves(game, attributions)`. `game` has shape `(N, 2**D)` (coalition values, bit `j` set means feature `j` is switched to the mix) and `attributions` has shape `(N, D)`.
+For each row, sort the features by `|attribution|`, largest first, and let `S_k` be the first `k`. Return the length `D + 1` curve whose entry `k` is `|v(S_k) - v(∅)|` averaged over the rows.
+Every ordering starts at 0 and ends at the same value, `mean |v(all) - v(∅)|`.
 
 <details><summary>Hint</summary>
 
@@ -2059,10 +2107,12 @@ r'''
 ## Signature result
 
 Everything so far goes into one figure, drawn from your own implementations, for the 272 held-out mixes.
-**Top row:** each method's credit against the exact interventional Shapley credit, one dot per mix and feature. TreeSHAP is on the forest, DeepSHAP and Expected Gradients (64 samples) on MLP seed 0. On the same axes: Saabas, a forest and an MLP fitted to shuffled strengths (they have no signal, so their credits should be small), and the ridge model, which every method should explain exactly.
+**Top row:** each method's credit against the exact interventional Shapley credit, one dot per mix and feature. TreeSHAP is on the forest, DeepSHAP and Expected Gradients (64 samples) on MLP seed 0. On the same axes:
+Saabas, a forest and an MLP fitted to shuffled strengths (they have no signal, so their credits should be small), and the ridge model, which every method should explain exactly.
 **Bottom row:** one mix explained by every method (a waterfall of per-feature credits), and the replacement curves of the three orderings against 100 random orderings.
 
-**Make a prediction first:** will the dots lie on the diagonal (same numbers) or scatter around it (complete but different)? Which of the three methods will scatter least, and will the ridge model's dots sit on the line? And will the three methods' *orderings* of the features move the prediction as quickly as the exact ordering does?
+**Make a prediction first:** will the dots lie on the diagonal (same numbers) or scatter around it (complete but different)? Which of the three methods will scatter least, and will the ridge model's dots sit on the line?
+And will the three methods' *orderings* of the features move the prediction as quickly as the exact ordering does?
 '''
 
 
@@ -2084,14 +2134,17 @@ def completeness(base: np.ndarray, credits: np.ndarray, prediction: np.ndarray) 
 
 
 predictions = {name: net_predict(net)(x_held) for name, net in nets.items()}
+shuffled_key = "MLP, shuffled strengths"
+shuf_base, shuf_pred = net_games[shuffled_key][:, 0], predictions[shuffled_key]
+shuf_deep, shuf_grad, shuf_exact = deep[shuffled_key], grad[shuffled_key], net_exact[shuffled_key]
 table = [
     ("TreeSHAP, path-dependent (forest)", completeness(forest_base, forest_path, forest_prediction), forest_path, forest_exact),
     ("Saabas (forest; control)", completeness(forest_base, forest_saabas, forest_prediction), forest_saabas, forest_exact),
     ("DeepSHAP (MLP seed 0)", completeness(game0[:, 0], deep["MLP seed 0"], predictions["MLP seed 0"]), deep["MLP seed 0"], exact0),
     ("Expected Gradients, 64 samples (MLP seed 0)", completeness(game0[:, 0], grad["MLP seed 0"], predictions["MLP seed 0"]), grad["MLP seed 0"], exact0),
     ("TreeSHAP (forest, shuffled strengths; control)", completeness(shuffled_base, shuffled_path, shuffled_prediction), shuffled_path, shuffled_exact),
-    ("DeepSHAP (MLP, shuffled strengths; control)", completeness(net_games["MLP, shuffled strengths"][:, 0], deep["MLP, shuffled strengths"], predictions["MLP, shuffled strengths"]), deep["MLP, shuffled strengths"], net_exact["MLP, shuffled strengths"]),
-    ("Expected Gradients, 64 (MLP, shuffled; control)", completeness(net_games["MLP, shuffled strengths"][:, 0], grad["MLP, shuffled strengths"], predictions["MLP, shuffled strengths"]), grad["MLP, shuffled strengths"], net_exact["MLP, shuffled strengths"]),
+    ("DeepSHAP (MLP, shuffled strengths; control)", completeness(shuf_base, shuf_deep, shuf_pred), shuf_deep, shuf_exact),
+    ("Expected Gradients, 64 (MLP, shuffled; control)", completeness(shuf_base, shuf_grad, shuf_pred), shuf_grad, shuf_exact),
     ("DeepSHAP (ridge; control)", completeness(net_games["ridge"][:, 0], deep["ridge"], predictions["ridge"]), deep["ridge"], net_exact["ridge"]),
     ("Expected Gradients, quadrature (ridge; control)", completeness(net_games["ridge"][:, 0], grad["ridge"], predictions["ridge"]), grad["ridge"], net_exact["ridge"]),
 ]
@@ -2227,9 +2280,15 @@ random orders: first two move it by 7.19 MPa (10-90%: 6.80 to 7.56)
 
 <details><summary>Help - how should I interpret this?</summary>
 
-**Top row: complete, but not equal.** TreeSHAP's dots hug the diagonal (mean error 0.33 MPa, at worst 1.8), DeepSHAP's spread around it (1.39 MPa, 9.8 at worst) and Expected Gradients' spread further (1.89 MPa, 14.4 at worst). TreeSHAP and DeepSHAP add up to the prediction to rounding error (completeness 3e-14 and 7e-14 MPa). Expected Gradients, with 64 draws, doesn't even do that: at worst a mix is 17 MPa off, because it is complete only on average.
-The controls say what the gap is not. On the ridge model (black dots) DeepSHAP and Expected Gradients with quadrature sit exactly on the diagonal, so nothing is wrong with the code or the reference; the gap comes from the network's nonlinearity. Saabas, in orange on the left, is complete and further off than TreeSHAP. The models fitted to shuffled strengths are the rougher functions: for the forest the credits shrink (mean 0.68 MPa) and so does the error (0.10), but the shuffled MLP memorised noise, and both DeepSHAP and Expected Gradients are much further from exact on it (4.9 and 5.7 MPa mean, against 1.4 and 1.9).
-**Bottom left and middle: one mix.** The bars are the steps of the waterfall that takes mix 52 from the base value to its prediction. All three methods give the age a large negative credit and the cement a large positive one, but not the same one: for the cement, exact Shapley says +24.2 MPa, DeepSHAP +25.5 and Expected Gradients +31.3; for the water, +3.5, +5.1 and +9.1; and for the fly ash DeepSHAP says -0.4 where exact Shapley says +1.8. **Bottom right: the orderings.** After switching just two features from the background to the mix, the exact ordering has moved the prediction by 10.4 MPa, DeepSHAP's by 10.7 and Expected Gradients' by 11.2, against 7.2 MPa for random orders (10 to 90 percent: 6.8 to 7.6). The three methods disagree about how much each feature gets, but largely agree about which features matter. The exact order isn't even the one that moves the prediction fastest.
+**Top row: complete, but not equal.** TreeSHAP's dots hug the diagonal (mean error 0.33 MPa, at worst 1.8), DeepSHAP's spread around it (1.39 MPa, 9.8 at worst) and Expected Gradients' spread further (1.89 MPa, 14.4 at worst).
+TreeSHAP and DeepSHAP add up to the prediction to rounding error (completeness 3e-14 and 7e-14 MPa). Expected Gradients, with 64 draws, doesn't even do that: at worst a mix is 17 MPa off, because it is complete only on average.
+The controls say what the gap is not. On the ridge model (black dots) DeepSHAP and Expected Gradients with quadrature sit exactly on the diagonal, so nothing is wrong with the code or the reference; the gap comes from the network's nonlinearity.
+Saabas, in orange on the left, is complete and further off than TreeSHAP.
+The models fitted to shuffled strengths are the rougher functions: for the forest the credits shrink (mean 0.68 MPa) and so does the error (0.10), but the shuffled MLP memorised noise, and both DeepSHAP and Expected Gradients are much further from exact on it (4.9 and 5.7 MPa mean, against 1.4 and 1.9).
+**Bottom left and middle: one mix.** The bars are the steps of the waterfall that takes mix 52 from the base value to its prediction.
+All three methods give the age a large negative credit and the cement a large positive one, but not the same one: for the cement, exact Shapley says +24.2 MPa, DeepSHAP +25.5 and Expected Gradients +31.3; for the water, +3.5, +5.1 and +9.1; and for the fly ash DeepSHAP says -0.4 where exact Shapley says +1.8.
+**Bottom right: the orderings.** After switching just two features from the background to the mix, the exact ordering has moved the prediction by 10.4 MPa, DeepSHAP's by 10.7 and Expected Gradients' by 11.2, against 7.2 MPa for random orders (10 to 90 percent:
+6.8 to 7.6). The three methods disagree about how much each feature gets, but largely agree about which features matter. The exact order isn't even the one that moves the prediction fastest.
 
 </details>
 '''
@@ -2243,7 +2302,8 @@ The controls say what the gap is not. On the ridge model (black dots) DeepSHAP a
 r'''
 ## Try it yourself - change the mix and the background
 
-Pick a held-out mix with `PLAY_MIX` (0 to 271) and a background size with `PLAY_BACKGROUND_SIZE` (up to 64; background rows are the first training rows drawn by `PLAY_SEED`). The cell recomputes the exact reference for MLP seed 0 on that background, and prints each method's credits and error for that mix.
+Pick a held-out mix with `PLAY_MIX` (0 to 271) and a background size with `PLAY_BACKGROUND_SIZE` (up to 64; background rows are the first training rows drawn by `PLAY_SEED`).
+The cell recomputes the exact reference for MLP seed 0 on that background, and prints each method's credits and error for that mix.
 Before you run it, predict which method will move the most when you shrink the background: DeepSHAP, or Expected Gradients (64 samples)?
 '''
 
@@ -2294,7 +2354,8 @@ largest error: DeepSHAP 3.62 MPa, Expected Gradients 9.29 MPa</pre>
 
 ## Summary of 4️⃣
 
-TreeSHAP and DeepSHAP are complete to rounding error and Expected Gradients is complete on average, yet each is a different number from exact interventional Shapley: up to 1.8, 9.8 and 14.4 MPa per feature per mix. On a ridge model all of them are exact, which is why we believe the gap is the methods' and not ours.
+TreeSHAP and DeepSHAP are complete to rounding error and Expected Gradients is complete on average, yet each is a different number from exact interventional Shapley: up to 1.8, 9.8 and 14.4 MPa per feature per mix.
+On a ridge model all of them are exact, which is why we believe the gap is the methods' and not ours.
 Their rankings of the features move the prediction nearly as fast as the exact ranking does, and much faster than random ones, so the disagreement is mostly about sizes, not about which features matter.
 '''
 
@@ -2544,7 +2605,8 @@ On the ridge model with 4 background rows, DeepSHAP's largest error against exac
 
 **Answer: yes.**
 
-**The mental model.** The ridge model has no ReLU, so there is no secant slope to get wrong: Rescale's multipliers are the weights, and the credit is `w_i * (x_i - mean of the background's feature i)`. That is also exactly the Shapley value of a linear model on any background, however small. In the signature figure the ridge dots sat on the diagonal for this reason, and 4 rows are as good as 64.
+**The mental model.** The ridge model has no ReLU, so there is no secant slope to get wrong: Rescale's multipliers are the weights, and the credit is `w_i * (x_i - mean of the background's feature i)`.
+That is also exactly the Shapley value of a linear model on any background, however small. In the signature figure the ridge dots sat on the diagonal for this reason, and 4 rows are as good as 64.
 
 If you chose no, you carried over the MLP's background dependence (3.3 MPa with one row) to a model that has nothing nonlinear for the background to expose.
 </details>
@@ -2556,7 +2618,8 @@ With a 16-row background DeepSHAP's mean error is **1.43 MPa** (seeds 0, 1, 2: 1
 
 **Answer: c.**
 
-**The mental model.** The gap belongs to the Rescale rule, not to a shortage of references. A handful of references already average over the variation in secant slopes; after that the error is nearly flat. Part 2 showed that 64 references only halve the one-row error, and 16 gets almost all of that halving.
+**The mental model.** The gap belongs to the Rescale rule, not to a shortage of references. A handful of references already average over the variation in secant slopes; after that the error is nearly flat.
+Part 2 showed that 64 references only halve the one-row error, and 16 gets almost all of that halving.
 
 If you chose d, you interpolated on a log scale between one row and 64 and expected the error to fall steadily. If you chose a or b, you expected a big enough background to make DeepSHAP close to exact.
 </details>
@@ -2568,7 +2631,8 @@ With 2,048 samples the median-over-mixes error is **1.25 MPa** (seeds 0, 1, 2: 1
 
 **Answer: e.**
 
-**The mental model.** Sampling noise falls like 1/√K, which is what the ridge control did (0.26 MPa at K = 256, and 0.09 at 2,048). The MLP's error did not: most of it is the difference between what expected gradients estimates and what Shapley defines. Eight times the samples buy 0.14 MPa. The error approaches the limit of the estimator, not zero.
+**The mental model.** Sampling noise falls like 1/√K, which is what the ridge control did (0.26 MPa at K = 256, and 0.09 at 2,048). The MLP's error did not: most of it is the difference between what expected gradients estimates and what Shapley defines.
+Eight times the samples buy 0.14 MPa. The error approaches the limit of the estimator, not zero.
 
 If you chose a to c, you extrapolated the ridge's straight line. If you chose d, you saw the bend but expected it to carry on.
 </details>
@@ -2580,7 +2644,8 @@ On MLP seed 1, after the first two features of each ordering are switched, the p
 
 **Answer: C = B < A.**
 
-**The mental model.** All three orderings do far better than random ones (7.3), which is the "ranks agree" finding from the signature figure. Among the three, the exact order is best here by about 0.6 MPa, and DeepSHAP and Expected Gradients tie within 0.4. On MLP seed 0 the order was the opposite way round: the exact ordering was slightly *behind* (10.4 against 10.7 and 11.2). Which ordering moves the prediction fastest differs between networks, and by much less than the gap to random orders.
+**The mental model.** All three orderings do far better than random ones (7.3), which is the "ranks agree" finding from the signature figure. Among the three, the exact order is best here by about 0.6 MPa, and DeepSHAP and Expected Gradients tie within 0.4.
+On MLP seed 0 the order was the opposite way round: the exact ordering was slightly *behind* (10.4 against 10.7 and 11.2). Which ordering moves the prediction fastest differs between networks, and by much less than the gap to random orders.
 
 If you put A lowest, you carried MLP seed 0's pattern to a different network. If you put A equal to the others, you expected the three orderings to be interchangeable.
 </details>
@@ -2592,7 +2657,8 @@ With a depth-12 forest the mean error is **0.346 MPa** (seeds 0, 1, 2: 0.346, 0.
 
 **Answer: a.**
 
-**The mental model.** Each leaf must hold at least 8 of the 758 training rows, so the trees can't grow much deeper: 92 nodes per tree on average at depth 12, against 64 at depth 6. Even if they could, the gap between the path-dependent and the interventional game comes from the correlation between features that cover weighting keeps and a background ignores, not from the depth of the tree.
+**The mental model.** Each leaf must hold at least 8 of the 758 training rows, so the trees can't grow much deeper: 92 nodes per tree on average at depth 12, against 64 at depth 6.
+Even if they could, the gap between the path-dependent and the interventional game comes from the correlation between features that cover weighting keeps and a background ignores, not from the depth of the tree.
 
 If you chose b to e, you expected a deeper tree to make the two games diverge.
 </details>
@@ -2705,7 +2771,8 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question. **Q1:** DeepSHAP's error on the ridge with a 4-row background (zero, so no bar) beside its mean error on MLP seed 0 with 64 rows. **Q2:** the error with 64 rows, 16 rows and one row: the first two are almost the same. **Q3:** the median error of expected gradients with 256 and 2,048 samples: eight times the samples, only a little lower.
+One panel per question. **Q1:** DeepSHAP's error on the ridge with a 4-row background (zero, so no bar) beside its mean error on MLP seed 0 with 64 rows. **Q2:** the error with 64 rows, 16 rows and one row: the first two are almost the same.
+**Q3:** the median error of expected gradients with 256 and 2,048 samples: eight times the samples, only a little lower.
 **Q4:** the replacement after two features on MLP seed 1, for the exact, DeepSHAP and Expected Gradients orderings and for random ones. **Q5:** TreeSHAP's error on the depth-6 and depth-12 forests: almost the same.
 
 </details>
@@ -2738,7 +2805,8 @@ r'''
 r'''
 ## Bonus: groups that hide a cancellation
 
-Rescale gives a ReLU one secant slope from the total change in its input. If two groups of inputs push the unit in opposite directions, their changes cancel inside that secant before any credit is assigned. DeepLIFT's RevealCancel rule keeps the positive and negative groups apart and gives each a two-player Shapley allocation through the activation.
+Rescale gives a ReLU one secant slope from the total change in its input. If two groups of inputs push the unit in opposite directions, their changes cancel inside that secant before any credit is assigned.
+DeepLIFT's RevealCancel rule keeps the positive and negative groups apart and gives each a two-player Shapley allocation through the activation.
 For a reference pre-activation `z0`, a positive change `p >= 0` and a negative change `n <= 0`, and an activation `g`:
 
 $$C_p = \tfrac12[g(z_0+p) - g(z_0)] + \tfrac12[g(z_0+n+p) - g(z_0+n)], \qquad C_n = \tfrac12[g(z_0+n) - g(z_0)] + \tfrac12[g(z_0+p+n) - g(z_0+p)].$$
@@ -2760,7 +2828,9 @@ r'''
 > You should spend up to 20 minutes on this exercise.
 > ```
 
-Implement `reveal_cancel_groups(activation, reference, positive, negative)`, which returns the two group credits `(C_p, C_n)` through `activation` (any function of one tensor). For ReLU with reference 0, `p = 2` and `n = -1` the credits are 1.5 and -0.5: each group's two-player Shapley share of the change from 0 to `ReLU(1) = 1`. The two credits always add up to `g(z0 + p + n) - g(z0)`. A plain Rescale secant would give `2 * 1/1` and `-1 * 1/1`, that is 2 and -1.
+Implement `reveal_cancel_groups(activation, reference, positive, negative)`, which returns the two group credits `(C_p, C_n)` through `activation` (any function of one tensor).
+For ReLU with reference 0, `p = 2` and `n = -1` the credits are 1.5 and -0.5: each group's two-player Shapley share of the change from 0 to `ReLU(1) = 1`. The two credits always add up to `g(z0 + p + n) - g(z0)`.
+A plain Rescale secant would give `2 * 1/1` and `-1 * 1/1`, that is 2 and -1.
 
 <details><summary>Hint</summary>
 
@@ -2815,7 +2885,10 @@ All tests in `test_reveal_cancel_groups` passed!
 
 ## Bonus: conditional against interventional
 
-Everything above used the **interventional** game: a missing feature is filled in from a background row, whatever its other features are. In concrete, cement and water are correlated, so a hybrid with high cement and a water amount from another recipe may be a mix nobody would make, and the model is asked about it anyway. The **conditional** game fills in the missing features from rows that agree with the known ones. Path-dependent TreeSHAP is sometimes described as a rough version of that, which would be one reason it differs from the interventional answer; you can test that story here.
+Everything above used the **interventional** game: a missing feature is filled in from a background row, whatever its other features are.
+In concrete, cement and water are correlated, so a hybrid with high cement and a water amount from another recipe may be a mix nobody would make, and the model is asked about it anyway.
+The **conditional** game fills in the missing features from rows that agree with the known ones.
+Path-dependent TreeSHAP is sometimes described as a rough version of that, which would be one reason it differs from the interventional answer; you can test that story here.
 Pick one mix and compute the conditional game with the 64 nearest training rows (in standardised ingredient space) to the coalition's known features, and compare the credits. When do you trust each, and what question does each answer?
 
 ## Bonus: the float32 threshold story
@@ -2854,13 +2927,16 @@ library (threshold narrowed to float32) goes left: True</pre>
 
 </details>
 
-A scikit-learn tree stores its thresholds in float64 and rounds the *query* to float32; the split here sits exactly halfway between two float32 numbers, and narrowing it to float32 rounds it up to the query's own value. A mix at exactly 10.1 therefore goes right in scikit-learn and left in the library. The lesson: when your brute-force reference and a library disagree, one of them routes some row differently from the model, and only an oracle built on the model itself can say which.
+A scikit-learn tree stores its thresholds in float64 and rounds the *query* to float32; the split here sits exactly halfway between two float32 numbers, and narrowing it to float32 rounds it up to the query's own value.
+A mix at exactly 10.1 therefore goes right in scikit-learn and left in the library.
+The lesson: when your brute-force reference and a library disagree, one of them routes some row differently from the model, and only an oracle built on the model itself can say which.
 
 ## What this lesson doesn't show
 
 - **One dataset, small models.** Eight inputs, 758 training rows, networks of 32 units and trees of depth 6. Everything here is exact only because there are 256 coalitions; with 800 inputs the reference doesn't exist, and the gap between methods can't be measured this way.
 - **Exact Shapley is itself a choice.** It is exact for the interventional game with this 64-row background, and every error in this lesson is measured against that. The conditional game, a different background or a different baseline each give a different "truth".
-- **Complete is not correct.** Two of the methods add up to the prediction to rounding error, which is the property people check, and the third does on average. They still differ from exact Shapley by between an eighth and over a third of a typical credit on average, and by more on single features. The controls say this isn't a bug: on the ridge model they are exact.
+- **Complete is not correct.** Two of the methods add up to the prediction to rounding error, which is the property people check, and the third does on average.
+  They still differ from exact Shapley by between an eighth and over a third of a typical credit on average, and by more on single features. The controls say this isn't a bug: on the ridge model they are exact.
 - **Ranks agree more than values.** The replacement curves show that the three orderings find influential features about as fast as the exact one. We didn't test whether the differences in size matter for a use that depends on them, for example comparing the size of two features' credits.
 - **Expected Gradients' floor.** The error at large K flattens at a level set by what the method estimates, not by its sampling. We haven't shown how that level changes with the model's smoothness, the background or the noise `shap` adds to the path points.
 - **Not tested here:** other tree libraries, other activations than ReLU, attention layers, and methods that are exact for them.
