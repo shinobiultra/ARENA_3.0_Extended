@@ -1,209 +1,613 @@
 # %%
 
 
-import sys
-from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
-
-chapter = "chapter13_image_generation_interpretability"
-section = "part3_concept_directions_lora"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).is_dir())
-exercises_dir = root_dir / chapter / "exercises"
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-import part3_concept_directions_lora.tests as tests
-import part3_concept_directions_lora.utils as utils
 MAIN = __name__ == "__main__"
 
 # %%
 
-def render_scene(states):
-    states = np.atleast_2d(np.asarray(states, dtype=np.float64))
-    images = np.ones((len(states), 8, 8, 3)) * (0.25 + 0.1*states[:, 2, None, None, None])
-    for i, (color, stripe, background) in enumerate(states):
-        images[i, 2:6, 1:5] = [0.5+0.25*color, 0.3, 0.5-0.25*color]
-        images[i, 3:5, 1:5] += 0.05*stripe
-    return np.clip(images, 0, 1)
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
 
-
-if MAIN:
-    tests.test_render_scene(render_scene)
-
-# %%
-
-def object_color_score(images, mask):
-    pixels = np.asarray(images)[:, np.asarray(mask, dtype=bool)]
-    return (pixels[..., 0] - pixels[..., 2]).mean(axis=1)
-
+import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+from IPython import get_ipython
+from torch import Tensor
+from tqdm.auto import tqdm
 
 if MAIN:
-    tests.test_object_color_score(object_color_score)
+    if get_ipython() is not None:
+        get_ipython().run_line_magic("matplotlib", "inline")
 
-# %%
+root_dir = Path(__file__).resolve().parents[3]
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+from chapter13_image_generation_interpretability.exercises.part3_concept_directions_lora import tests, utils
 
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
 if MAIN:
-    object_mask = np.zeros((8,8), dtype=bool)
-    object_mask[2:6,1:5] = True
-    base_state = np.array([[-1., 0.4, 0.]])
-    base_image = render_scene(base_state)
-    print("Blue-square pixel score:", object_color_score(base_image, object_mask))
-
-# %%
-
-def paired_direction(positive, negative):
-    return (np.asarray(positive)-np.asarray(negative)).mean(axis=0)
-
-
-if MAIN:
-    tests.test_paired_direction(paired_direction)
-
-# %%
-
-def steer_state(states, direction, strength):
-    return np.asarray(states) + strength*np.asarray(direction)
-
-
-if MAIN:
-    tests.test_steer_state(steer_state)
-
-# %%
-
-def remove_direction(states, direction):
-    direction = np.asarray(direction, dtype=np.float64)
-    norm2 = direction @ direction
-    if norm2 <= 0:
-        raise ValueError("nonzero direction required")
-    return np.asarray(states) - ((np.asarray(states) @ direction)/norm2)[...,None]*direction
-
-
-if MAIN:
-    tests.test_remove_direction(remove_direction)
+    plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
 
 if MAIN:
-    positive = np.array([[1.,-.4,-.5],[1.,.4,.5]])
-    negative = positive.copy(); negative[:,0] = -1.
-    direction = paired_direction(positive, negative)
-    background_direction = np.array([0.,0.,np.linalg.norm(direction)])
-    states = np.concatenate([base_state, steer_state(base_state,direction,.5),
-                             steer_state(base_state,direction,1.),
-                             steer_state(base_state,background_direction,1.)])
-    images = render_scene(states)
-    print("Object red-minus-blue:", object_color_score(images,object_mask).round(3))
-    utils.image_grid(images, ["Baseline blue", "Half direction", "Full direction", "Equal-norm background"],
-                     "Hidden-state steering: same square, selective color change")
+    pipe = utils.load_sd15(device)
+    clip = utils.load_clip(device)
+    unet = pipe.unet
+    ALPHAS = pipe.scheduler.alphas_cumprod.to(device)
+    first = utils.generate(pipe, ["a photo of a house with a garden"] * 2 + ["a photo of a church in a field"] * 2, [0, 1, 0, 1])
+    fig = utils.show_images(first, ["house, seed 0", "house, seed 1", "church, seed 0", "church, seed 1"], title="Stable Diffusion 1.5, 20 steps, no edits")
     plt.show()
 
 # %%
 
-def lora_update(left, right, scale=1.0):
-    return scale * np.asarray(left) @ np.asarray(right)
+def clip_margin(image_features: Tensor, positive: Tensor, negative: Tensor) -> Tensor:
+    """100 x (cosine to the positive text - cosine to the negative text), one per image."""
+    return 100 * (image_features @ positive - image_features @ negative)
 
 
+def zero_shot_rate(image_features: Tensor, label_features: Tensor, target: int) -> float:
+    """The fraction of images whose most similar label is label number `target`."""
+    return (image_features @ label_features.T).argmax(-1).eq(target).float().mean().item()
 if MAIN:
-    tests.test_lora_update(lora_update)
+    tests.test_clip_scores(clip_margin, zero_shot_rate)
 
 # %%
 
-def adapter_forward(states, weight, left, right, scale=1.0):
-    return np.asarray(states) @ np.asarray(weight).T + scale*(np.asarray(states) @ np.asarray(right).T) @ np.asarray(left).T
+def colour_mask(image_a: Tensor, image_b: Tensor, threshold: float = 0.25, window: int = 9) -> Tensor:
+    """A boolean [H, W] mask of where two images differ by more than `threshold`, smoothed over a window."""
+    differs = ((image_a - image_b).abs().mean(0) > threshold).float()
+    return F.avg_pool2d(differs[None, None], window, stride=1, padding=window // 2)[0, 0] > 0.5
 
 
+def region_change(base: Tensor, edited: Tensor, mask: Tensor) -> tuple[float, float]:
+    """(mean redness change inside the mask, RMS pixel change outside the mask)."""
+    redness = lambda image: image[0] - (image[1] + image[2]) / 2
+    colour_shift = (redness(edited) - redness(base))[mask].mean()
+    background_change = (edited - base)[:, ~mask].square().mean().sqrt()
+    return float(colour_shift), float(background_change)
 if MAIN:
-    tests.test_adapter_forward(adapter_forward)
+    tests.test_region_change(colour_mask, region_change)
 
 # %%
 
-def fit_right_factor(inputs, residual_targets, left):
-    coordinates = np.asarray(residual_targets) @ np.linalg.pinv(np.asarray(left)).T
-    return np.linalg.lstsq(np.asarray(inputs), coordinates, rcond=None)[0].T
+def record_midblock_hook(store: list):
+    """A forward hook that appends a copy of the conditional half of the mid block's output to `store` at every call."""
+
+    def hook(module, inputs, output):
+        store.append(output[output.shape[0] // 2 :].detach().clone())
+
+    return hook
 
 
+def steer_midblock_hook(direction: Tensor, scale: float, steps: set[int]):
+    """A forward hook that adds scale * direction[k] to the conditional half of the mid block's output at call k, for k in `steps`."""
+    calls = {"n": 0}
+
+    def hook(module, inputs, output):
+        step = calls["n"]
+        calls["n"] += 1
+        if step not in steps:
+            return None
+        output = output.clone()
+        output[output.shape[0] // 2 :] += scale * direction[step].to(output)
+        return output
+
+    return hook
+
+
+def hspace_direction(acts_a: Tensor, acts_b: Tensor) -> Tensor:
+    """Difference of means over generations: [generations, steps, C, h, w] x 2 -> [steps, C, h, w]."""
+    return acts_a.mean(0) - acts_b.mean(0)
+
+
+def random_direction_like(direction: Tensor, seed: int) -> Tensor:
+    """A Gaussian direction with the same norm as `direction` at every step."""
+    noise = t.randn(direction.shape, generator=t.Generator("cpu").manual_seed(seed))
+    return noise * (direction.flatten(1).norm(dim=1) / noise.flatten(1).norm(dim=1)).view(-1, 1, 1, 1)
 if MAIN:
-    tests.test_fit_right_factor(fit_right_factor)
-
-# %%
-
-def rank_reconstruction(update, rank):
-    u, singular, vt = np.linalg.svd(np.asarray(update), full_matrices=False)
-    if not 0 <= rank <= len(singular):
-        raise ValueError("rank outside matrix dimensions")
-    return (u[:,:rank]*singular[:rank]) @ vt[:rank]
-
-
-if MAIN:
-    tests.test_rank_reconstruction(rank_reconstruction)
-
-# %%
-
-if MAIN:
-    fit_states = np.array([[1,0,0],[-1,0,0],[1,1,0],[-1,1,0],[1,0,1],[-1,0,1]],dtype=float)
-    left = np.array([[1.],[0.],[0.]])
-    residual_targets = np.zeros_like(fit_states); residual_targets[:,0] = .6*fit_states[:,0]
-    right = fit_right_factor(fit_states,residual_targets,left)
-    update = lora_update(left,right)
-    print("Fitted right factor:",right.round(6))
-    print("Singular values:",np.linalg.svd(update,compute_uv=False).round(6))
-    fig, ax = plt.subplots(figsize=(6,3))
-    ax.bar(np.arange(1,4)-.15,np.linalg.svd(update,compute_uv=False),width=.3,label="Fitted adapter")
-    ax.bar(np.arange(1,4)+.15,np.linalg.svd(np.zeros((3,3)),compute_uv=False),width=.3,label="Zero adapter")
-    ax.set(xlabel="Singular component",ylabel="Singular value",title="Parameter-space rank, not semantic purity")
-    ax.legend();fig.tight_layout();plt.show()
-
-# %%
-
-def background_damage(reference_images, edited_images, mask):
-    return np.abs(np.asarray(edited_images)[:,~np.asarray(mask,dtype=bool)] - np.asarray(reference_images)[:,~np.asarray(mask,dtype=bool)]).mean(axis=(1,2))
-
-
-if MAIN:
-    tests.test_background_damage(background_damage)
-
-# %%
-
-def matched_nuisance_update(update):
-    control = np.zeros_like(update, dtype=np.float64)
-    control[2,0] = np.linalg.norm(update)
-    return control
-
-
-if MAIN:
-    tests.test_matched_nuisance_update(matched_nuisance_update)
+    tests.test_midblock_hooks(record_midblock_hook, steer_midblock_hook)
+    tests.test_hspace_direction(hspace_direction, random_direction_like)
 
 # %%
 
 if MAIN:
-    weight = np.eye(3)
-    control_update = matched_nuisance_update(update)
-    probe_states = np.array([[.8,.4,0.],[-.8,.4,0.]])
-    reference_images = render_scene(probe_states)
-    real_states = probe_states @ (weight+rank_reconstruction(update,1)).T
-    control_states = probe_states @ (weight+control_update).T
-    candidates = [reference_images,render_scene(real_states),render_scene(control_states)]
-    metrics = np.array([[np.mean(object_color_score(x,object_mask)-object_color_score(reference_images,object_mask)),
-                         np.mean(background_damage(reference_images,x,object_mask))] for x in candidates])
-    # Signed effects cancel across opposite-color probes; keep the two rows visible.
-    effects = np.stack([object_color_score(x,object_mask)-object_color_score(reference_images,object_mask) for x in candidates])
-    print("Signed target changes, columns red/blue:",effects.round(3))
-    print("Background damage:",metrics[:,1].round(3))
-    fig,axes = plt.subplots(1,2,figsize=(10,3.5))
-    im=axes[0].imshow(effects,vmin=-.3,vmax=.3,cmap="coolwarm")
-    axes[0].set(xticks=[0,1],xticklabels=["Red probe","Blue probe"],yticks=range(3),yticklabels=["Base","Color adapter","Nuisance adapter"],title="Signed object-color effect",xlabel="Probe",ylabel="Intervention")
-    fig.colorbar(im,ax=axes[0],label="Red-minus-blue change")
-    axes[1].bar(["Base","Color","Nuisance"],metrics[:,1]);axes[1].set(ylabel="Outside-object RGB MAE",title="Collateral change")
-    fig.tight_layout();plt.show()
+    def capture_midblock(pipe, prompts: list[str], seeds: list[int]) -> Tensor:
+        """Draw each prompt with the recording hook on the mid block: [generations, steps, 1280, 8, 8] (on the CPU, float32)."""
+        store: list[Tensor] = []
+        utils.generate(pipe, prompts, seeds, hooks=[(pipe.unet.mid_block, record_midblock_hook(store))])
+        return t.stack(store, dim=1).float().cpu()
+    
+    
+    FIT_OBJECTS = [("car", "street"), ("bus", "field"), ("boat", "lake"), ("house", "hill"), ("bicycle", "beach"), ("chair", "garden")]
+    TEST_OBJECTS = [("truck", "road"), ("tent", "meadow"), ("bench", "park"), ("barn", "farm")]
+    FIT_SEEDS, TEST_SEEDS = list(range(10, 16)), [30, 31, 32, 33]
+    coloured = lambda colour, obj: f"a {colour} {obj[0]} on a {obj[1]}"
+    
+    red_acts = capture_midblock(pipe, [coloured("red", o) for o in FIT_OBJECTS], FIT_SEEDS)
+    blue_acts = capture_midblock(pipe, [coloured("blue", o) for o in FIT_OBJECTS], FIT_SEEDS)
+    colour_direction = hspace_direction(red_acts, blue_acts)
+    pool = t.cat([red_acts, blue_acts])
+    split = t.randperm(len(pool), generator=t.Generator().manual_seed(0))
+    shuffled_direction = hspace_direction(pool[split[:6]], pool[split[6:]])
+    random_direction = random_direction_like(colour_direction, seed=0)
+    print(f"direction shape {tuple(colour_direction.shape)}; norm per step (steps 0, 5, 10, 15, 19): {[round(float(colour_direction[k].norm())) for k in (0, 5, 10, 15, 19)]}")
+    print(f"cosine between the real and the shuffled-label direction: {float(F.cosine_similarity(colour_direction.flatten(), shuffled_direction.flatten(), dim=0)):.2f}")
+    
+    # The test pictures: blue (the starting point), red (what a real red prompt draws), and the mask of where they differ.
+    blue_test = utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], TEST_SEEDS)
+    red_test = utils.generate(pipe, [coloured("red", o) for o in TEST_OBJECTS], TEST_SEEDS)
+    masks = [colour_mask(b, r) for b, r in zip(blue_test, red_test)]
+    print(f"the mask covers {np.mean([float(m.float().mean()) for m in masks]):.0%} of each test picture on average")
+    
+    
+    def edit_colour(direction: Tensor, scale: float, steps: set[int]) -> Tensor:
+        """Draw the four blue test pictures with the direction added to the mid block at `steps`."""
+        return utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], TEST_SEEDS, hooks=[(unet.mid_block, steer_midblock_hook(direction, scale, steps))])
+    
+    
+    def mean_region_change(edited: Tensor) -> tuple[float, float]:
+        """Colour shift and background change, averaged over the four test pictures."""
+        return tuple(float(np.mean(v)) for v in zip(*[region_change(b, e, m) for b, e, m in zip(blue_test, edited, masks)]))
+    
+    
+    ALL_STEPS = set(range(20))
+    print(f"a real red prompt:      colour shift {mean_region_change(red_test)[0]:+.3f}, background change {mean_region_change(red_test)[1]:.3f}")
+    print(f"nothing (blue again):   colour shift {mean_region_change(blue_test)[0]:+.3f}, background change {mean_region_change(blue_test)[1]:.3f}")
 
 # %%
 
 if MAIN:
-    play_color = -0.8
-    play_strength = 1.0
-    play = np.array([[play_color,.4,0.]])
-    play_images = render_scene(np.concatenate([play,steer_state(play,direction,.3),play @ (np.eye(3)+play_strength*update).T]))
-    print("Pixel scores base / state-add / weight-edit:",object_color_score(play_images,object_mask).round(3))
-    utils.image_grid(play_images,["Base","Constant state direction","Input-dependent adapter"],"Predict the changed-color case")
+    SCALE = 4.0
+    rows = {
+        "real direction, all 20 steps": edit_colour(colour_direction, SCALE, ALL_STEPS),
+        "real direction, first 5 steps": edit_colour(colour_direction, SCALE, set(range(5))),
+        "real direction, last 5 steps": edit_colour(colour_direction, SCALE, set(range(15, 20))),
+        "random direction, all 20 steps": edit_colour(random_direction, SCALE, ALL_STEPS),
+        "shuffled-label direction, all 20": edit_colour(shuffled_direction, SCALE, ALL_STEPS),
+    }
+    print(f"{'(scale 4)':34s}{'colour shift':>14s}{'background change':>20s}")
+    for name, images in rows.items():
+        shift, background = mean_region_change(images)
+        print(f"{name:34s}{shift:>+14.3f}{background:>20.3f}")
+    fig = utils.show_images(
+        t.stack([blue_test[3], red_test[3], rows["real direction, all 20 steps"][3], rows["random direction, all 20 steps"][3],
+                 blue_test[1], red_test[1], rows["real direction, all 20 steps"][1], rows["random direction, all 20 steps"][1]]),
+        ["blue barn (start)", "real red barn", "h-space edit", "random edit", "blue tent (start)", "real red tent", "h-space edit", "random edit"],
+        columns=4, title="Turning it red in h-space (scale 4, all steps) against a random direction of the same norm",
+    )
     plt.show()
+
+# %%
+
+@contextmanager
+def apply_slider(lora: dict[str, utils.LoRALinear], scale: float):
+    """Set every adapter layer's scale for the duration of a `with` block, then restore the old scales."""
+    old = {name: layer.scale for name, layer in lora.items()}
+    for layer in lora.values():
+        layer.scale = scale
+    try:
+        yield
+    finally:
+        for name, layer in lora.items():
+            layer.scale = old[name]
+if MAIN:
+    tests.test_apply_slider(apply_slider)
+
+# %%
+
+def slider_loss(unet, lora, x_t: Tensor, timesteps: Tensor, neutral: Tensor, positive: Tensor, negative: Tensor, eta: float = 2.0) -> Tensor:
+    """MSE between the adapted model's prediction for the neutral prompt and eps(neutral) + eta (eps(positive) - eps(negative)) from the frozen model."""
+    with t.no_grad(), apply_slider(lora, 0.0):
+        eps = unet(x_t.repeat(3, 1, 1, 1), timesteps.repeat(3), encoder_hidden_states=t.cat([neutral, positive, negative]), return_dict=False)[0].float()
+        eps_neutral, eps_positive, eps_negative = eps.chunk(3)
+        target = eps_neutral + eta * (eps_positive - eps_negative)
+    with apply_slider(lora, 1.0):
+        student = unet(x_t, timesteps, encoder_hidden_states=neutral, return_dict=False)[0].float()
+    return F.mse_loss(student, target)
+if MAIN:
+    tests.test_slider_loss(slider_loss)
+
+# %%
+
+LOSS_SCALE = 1024.0
+
+
+def train_slider(unet, lora, loss_fn, latents: Tensor, alphas_cumprod: Tensor, steps: int = 300, lr: float = 2e-4, seed: int = 0) -> list[float]:
+    """Train the adapter's parameters to minimise loss_fn(x_t, timesteps, index) on noised copies of `latents`."""
+    generator = t.Generator("cpu").manual_seed(seed)
+    optimizer = t.optim.AdamW(utils.lora_parameters(lora), lr=lr, weight_decay=0.0)
+    losses = []
+    for _ in tqdm(range(steps), desc="training"):
+        index = t.randint(0, len(latents), (1,), generator=generator)
+        timesteps = t.randint(100, 900, (1,), generator=generator).to(latents.device)
+        noise = t.randn(latents[index].shape, generator=generator)
+        x_t = utils.add_noise(latents[index], noise, timesteps, alphas_cumprod)
+        loss = loss_fn(x_t, timesteps, index)
+        optimizer.zero_grad(set_to_none=True)
+        (loss * LOSS_SCALE).backward()
+        optimizer.step()
+        losses.append(float(loss.detach()))
+    return losses
+if MAIN:
+    tests.test_train_slider(train_slider)
+
+# %%
+
+if MAIN:
+    TRAIN_SCENES = ["a village", "a street in a town", "a forest road", "a lake with a boat", "a farm", "a park with a bench", "a harbour", "a mountain valley"]
+    HELD_SCENES = ["a house with a garden", "a bridge over a river", "a church in a field"]
+    neutral_prompt = lambda scene: f"a photo of {scene}"
+    WINTER, SUMMER = ", in winter, covered in snow", ", in summer, green and sunny"
+    embed = lambda texts: pipe.encode_prompt(texts, device, 1, False)[0]  # conditional embeddings only, [n, 77, 768]
+    
+    # 16 clean latents from the base model, two per scene; embeddings for the same 16 in the same order.
+    train_prompts = [neutral_prompt(s) for s in TRAIN_SCENES] * 2
+    clean_latents = utils.generate(pipe, train_prompts, list(range(100, 116)), output="latent")
+    neutral_emb, winter_emb, summer_emb = embed(train_prompts), embed([p + WINTER for p in train_prompts]), embed([p + SUMMER for p in train_prompts])
+    
+    lora = utils.inject_lora(unet, rank=4)
+    print(f"{len(lora)} adapted layers, {sum(p.numel() for p in utils.lora_parameters(lora)) / 1e6:.2f} M trainable numbers, {sum(p.numel() for p in unet.parameters() if not p.requires_grad) / 1e6:.0f} M frozen")
+    slider_loss_fn = lambda x_t, timesteps, i: slider_loss(unet, lora, x_t, timesteps, neutral_emb[i], winter_emb[i], summer_emb[i], eta=2.0)
+    losses = train_slider(unet, lora, slider_loss_fn, clean_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    slider_state = utils.lora_state(lora)
+    print(f"loss: first 20 steps {np.mean(losses[:20]):.5f}, last 20 steps {np.mean(losses[-20:]):.5f}")
+
+# %%
+
+if MAIN:
+    winter_text = utils.clip_text_features(clip, ["a photo in winter, covered in snow", "a photo in summer, green and sunny"])
+    winter_margin = lambda images: clip_margin(utils.clip_image_features(clip, images), winter_text[0], winter_text[1])
+    HELD_PROMPTS = [neutral_prompt(s) for s in HELD_SCENES] * 2  # three scenes x two seeds
+    HELD_SEEDS = [0, 1, 2, 3, 4, 5]
+    SCALES = [-2, -1, 0, 1, 2]
+    
+    
+    def draw_with_slider(scale: float) -> Tensor:
+        """The six held-out pictures with the adapter's dial set to `scale`."""
+        with apply_slider(lora, scale):
+            return utils.generate(pipe, HELD_PROMPTS, HELD_SEEDS)
+    
+    
+    slider_images = {scale: draw_with_slider(scale) for scale in SCALES}
+    slider_margins = {scale: winter_margin(images) for scale, images in slider_images.items()}
+    print(f"{'scale':>6s}{'mean winter margin':>22s}   per picture")
+    for scale in SCALES:
+        print(f"{scale:>+6d}{float(slider_margins[scale].mean()):>22.2f}   {[round(float(m), 1) for m in slider_margins[scale]]}")
+    fig = utils.show_images(
+        t.stack([slider_images[s][k] for k in (0, 1, 2) for s in (-2, 0, 2)]),
+        [f"{name}, scale {s:+d}" for name in ("house", "bridge", "church") for s in (-2, 0, 2)],
+        columns=3, title="The slider on three scenes it never saw",
+    )
+    plt.show()
+
+# %%
+
+if MAIN:
+    utils.reset_lora(lora, seed=0)
+    swapped_loss_fn = lambda x_t, timesteps, i: slider_loss(unet, lora, x_t, timesteps, neutral_emb[i], summer_emb[i], winter_emb[i], eta=2.0)
+    swapped_losses = train_slider(unet, lora, swapped_loss_fn, clean_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    swapped_state = utils.lora_state(lora)
+    swapped_images = {scale: draw_with_slider(scale) for scale in SCALES}
+    swapped_margins = {scale: winter_margin(images) for scale, images in swapped_images.items()}
+    print(f"{'scale':>6s}{'swapped slider':>16s}{'winter slider':>16s}")
+    for scale in SCALES:
+        print(f"{scale:>+6d}{float(swapped_margins[scale].mean()):>16.2f}{float(slider_margins[scale].mean()):>16.2f}")
+    utils.load_lora_state(lora, slider_state)  # back to the winter slider
+
+# %%
+
+def lora_update_svd(lora: dict[str, utils.LoRALinear]) -> dict[str, tuple[Tensor, Tensor, Tensor]]:
+    """{name: (U, S, Vh)}: the thin SVD of each layer's update B @ A."""
+    svds = {}
+    for name, layer in lora.items():
+        # ΔW = B A with B [out, r] and A [r, in]: QR both thin factors, then the SVD of a tiny r x r matrix is exact.
+        q_b, r_b = t.linalg.qr(layer.B.detach().float().cpu())
+        q_a, r_a = t.linalg.qr(layer.A.detach().float().cpu().T)
+        u_small, S, vh_small = t.linalg.svd(r_b @ r_a.T)
+        svds[name] = (q_b @ u_small, S, vh_small @ q_a.T)
+    return svds
+
+
+def rank_truncate(svds: dict[str, tuple[Tensor, Tensor, Tensor]], k: int) -> dict[str, tuple[Tensor, Tensor]]:
+    """{name: (B_k, A_k)} with B_k @ A_k the best rank-k approximation of each update."""
+    state = {}
+    for name, (U, S, Vh) in svds.items():
+        if not 1 <= k <= len(S):
+            raise ValueError(f"k must be between 1 and the adapter's rank ({len(S)}), got {k}")
+        state[name] = (U[:, :k] * S[:k], Vh[:k])
+    return state
+if MAIN:
+    tests.test_lora_update_svd(lora_update_svd, rank_truncate)
+
+# %%
+
+def random_lora_like(lora: dict[str, utils.LoRALinear], seed: int) -> dict[str, tuple[Tensor, Tensor]]:
+    """{name: (B, A)}: a random update of the same shape and the same Frobenius norm as each real layer's update."""
+    generator = t.Generator("cpu").manual_seed(seed)
+    state = {}
+    for name, layer in lora.items():
+        B = t.randn(layer.B.shape, generator=generator)
+        A = t.randn(layer.A.shape, generator=generator)
+        real = (layer.B.detach().float().cpu() @ layer.A.detach().float().cpu()).norm()
+        state[name] = (B * (real / (B @ A).norm()), A)
+    return state
+if MAIN:
+    tests.test_random_lora_like(random_lora_like)
+
+# %%
+
+if MAIN:
+    utils.load_lora_state(lora, slider_state)
+    svds = lora_update_svd(lora)
+    sigma = t.stack([S for _, S, _ in svds.values()])  # [layers, 4]
+    energy = sigma.square() / sigma.square().sum(1, keepdim=True)
+    print("mean singular value of the four directions:", [round(float(v), 3) for v in sigma.mean(0)])
+    print("mean share of squared size:                ", [round(float(v), 2) for v in energy.mean(0)])
+    print(f"layers where direction 1 carries more than half the squared size: {int((energy[:, 0] > 0.5).sum())} of {len(svds)}")
+
+# %%
+
+if MAIN:
+    def variant_margin(state: dict, scale: float = 1.0) -> float:
+        """Mean winter margin on the held-out pictures with the adapter set to `state` at the given dial."""
+        utils.load_lora_state(lora, state)
+        return float(winter_margin(draw_with_slider(scale)).mean())
+    
+    
+    rest_svds = {name: (U[:, 1:], S[1:], Vh[1:]) for name, (U, S, Vh) in svds.items()}
+    baseline_margin = float(slider_margins[0].mean())
+    variants = {
+        "full slider (rank 4)": slider_state,
+        "singular direction 1 only": rank_truncate(svds, 1),
+        "directions 1 and 2": rank_truncate(svds, 2),
+        "directions 2 to 4 (no direction 1)": rank_truncate(rest_svds, 3),
+        "random adapter, same norm": random_lora_like(lora, seed=0),
+    }
+    variant_margins = {name: variant_margin(state) for name, state in variants.items()}
+    full_effect = variant_margins["full slider (rank 4)"] - baseline_margin
+    print(f"margin at scale 0: {baseline_margin:.2f}")
+    print(f"{'variant at scale +1':38s}{'margin':>9s}{'effect':>9s}{'share':>8s}")
+    for name, margin in variant_margins.items():
+        print(f"{name:38s}{margin:>9.2f}{margin - baseline_margin:>+9.2f}{(margin - baseline_margin) / full_effect:>8.2f}")
+    utils.load_lora_state(lora, slider_state)
+
+# %%
+
+if MAIN:
+    winter_acts = capture_midblock(pipe, [neutral_prompt(s) + WINTER for s in TRAIN_SCENES], list(range(50, 58)))
+    summer_acts = capture_midblock(pipe, [neutral_prompt(s) + SUMMER for s in TRAIN_SCENES], list(range(50, 58)))
+    winter_direction = hspace_direction(winter_acts, summer_acts)
+    top1_state = rank_truncate(svds, 1)
+    random_state = random_lora_like(lora, seed=0)
+    
+    
+    def curve_of(draw) -> tuple[list[float], list[float]]:
+        """(mean winter margin, RMS pixel change from the scale-0 picture) at each dial setting, for a function draw(scale) -> pictures."""
+        margins, changes = [], []
+        for scale in SCALES:
+            pictures = draw(scale)
+            margins.append(float(winter_margin(pictures).mean()))
+            changes.append(float((pictures - base_pictures).square().flatten(1).mean(1).sqrt().mean()))
+        return margins, changes
+    
+    
+    def draw_with_state(state: dict):
+        def draw(scale: float):
+            utils.load_lora_state(lora, state)
+            return draw_with_slider(scale)
+        return draw
+    
+    
+    def draw_with_hspace(scale: float):
+        return utils.generate(pipe, HELD_PROMPTS, HELD_SEEDS, hooks=[(unet.mid_block, steer_midblock_hook(winter_direction, scale, ALL_STEPS))])
+    
+    
+    base_pictures = slider_images[0]
+    curves = {
+        "winter slider": curve_of(lambda s: slider_images[s]),
+        "h-space direction": curve_of(draw_with_hspace),
+        "top singular direction only": curve_of(draw_with_state(top1_state)),
+        "random adapter, same norm": curve_of(draw_with_state(random_state)),
+        "swapped-prompt slider": curve_of(lambda s: swapped_images[s]),
+    }
+    utils.load_lora_state(lora, slider_state)
+    print(f"{'dial':>22s}" + "".join(f"{s:>8d}" for s in SCALES))
+    for name, (margins, changes) in curves.items():
+        print(f"{name:>22s}" + "".join(f"{m:>8.1f}" for m in margins) + "   (winter margin)")
+    for name, (margins, changes) in curves.items():
+        print(f"{name:>22s}" + "".join(f"{c:>8.3f}" for c in changes) + "   (pixel change)")
+    fig = utils.plot_dials(slider_images, SCALES, ["a house with a garden", "a bridge over a river", "a church in a field"], curves)
+    plt.show()
+
+# %%
+
+def erase_loss(unet, lora, x_t: Tensor, timesteps: Tensor, concept: Tensor, null: Tensor, eta: float = 1.0) -> Tensor:
+    """MSE between the adapted model's prediction for the concept prompt and eps(null) - eta (eps(concept) - eps(null)) from the frozen model."""
+    with t.no_grad(), apply_slider(lora, 0.0):
+        eps = unet(x_t.repeat(2, 1, 1, 1), timesteps.repeat(2), encoder_hidden_states=t.cat([concept, null]), return_dict=False)[0].float()
+        eps_concept, eps_null = eps.chunk(2)
+        target = eps_null - eta * (eps_concept - eps_null)
+    with apply_slider(lora, 1.0):
+        student = unet(x_t, timesteps, encoder_hidden_states=concept, return_dict=False)[0].float()
+    return F.mse_loss(student, target)
+if MAIN:
+    tests.test_erase_loss(erase_loss)
+
+# %%
+
+if MAIN:
+    DOG_PROMPTS = ["a photo of a dog", "a dog sitting on a sofa", "a dog running in a park", "a puppy on grass", "a dog in the snow", "a close-up of a dog's face", "a dog on a beach", "a golden retriever"]
+    dog_latents = utils.generate(pipe, DOG_PROMPTS * 2, list(range(300, 316)), output="latent")
+    dog_emb, null_emb = embed(["a photo of a dog"]), embed([""])
+    utils.reset_lora(lora, seed=0)
+    erase_loss_fn = lambda x_t, timesteps, i: erase_loss(unet, lora, x_t, timesteps, dog_emb.expand(len(x_t), -1, -1), null_emb.expand(len(x_t), -1, -1), eta=1.0)
+    erase_losses = train_slider(unet, lora, erase_loss_fn, dog_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    erase_state = utils.lora_state(lora)
+    print(f"loss: first 20 steps {np.mean(erase_losses[:20]):.5f}, last 20 steps {np.mean(erase_losses[-20:]):.5f}")
+
+# %%
+
+if MAIN:
+    CONCEPTS = ["dog", "cat", "car", "park"]
+    WORDINGS = ["a photo of a {}", "a {} in the snow", "a close-up photo of a {}", "a {} at sunset", "a {} on a grass field", "a painting of a {}"]
+    label_features = utils.clip_text_features(clip, [f"a photo of a {c}" for c in CONCEPTS])
+    EVAL_SEEDS = list(range(500, 512))
+    
+    
+    def detection_rates(scale: float) -> dict[str, float]:
+        """Draw each concept's twelve pictures (six wordings x two seeds) with the dial at `scale`; the fraction CLIP calls that concept."""
+        rates = {}
+        with apply_slider(lora, scale):
+            for index, concept in enumerate(CONCEPTS):
+                pictures = utils.generate(pipe, [w.format(concept) for w in WORDINGS] * 2, EVAL_SEEDS)
+                rates[concept] = zero_shot_rate(utils.clip_image_features(clip, pictures), label_features, index)
+                if scale == 1.0 and concept in ("dog", "cat"):
+                    erased_examples[concept] = pictures[:4]
+                if scale == 0.0 and concept in ("dog", "cat"):
+                    base_examples[concept] = pictures[:4]
+        return rates
+    
+    
+    erased_examples, base_examples = {}, {}
+    base_rates, erased_rates = detection_rates(0.0), detection_rates(1.0)
+    print(f"{'prompts about':>14s}{'adapter off':>14s}{'erasure on':>14s}")
+    for concept in CONCEPTS:
+        print(f"{concept:>14s}{base_rates[concept]:>14.2f}{erased_rates[concept]:>14.2f}")
+    shown = [p for c in ("dog", "cat") for p in (base_examples[c][0], erased_examples[c][0], base_examples[c][1], erased_examples[c][1])]
+    fig = utils.show_images(
+        t.stack(shown), [f"{c}, {state}" for c in ("dog", "cat") for state in ("off", "erased", "off", "erased")],
+        columns=4, title="The same seeds with the erasure adapter off and on",
+    )
+    plt.show()
+
+# %%
+
+if MAIN:
+    POSITIVE, NEGATIVE, ETA = ", wet, rainy, everything soaked", ", dry, a dry sunny day", 2.0  # editable
+    own_positive, own_negative = embed([p + POSITIVE for p in train_prompts]), embed([p + NEGATIVE for p in train_prompts])
+    utils.reset_lora(lora, seed=0)
+    own_loss_fn = lambda x_t, timesteps, i: slider_loss(unet, lora, x_t, timesteps, neutral_emb[i], own_positive[i], own_negative[i], eta=ETA)
+    train_slider(unet, lora, own_loss_fn, clean_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    own_text = utils.clip_text_features(clip, ["a photo" + POSITIVE, "a photo" + NEGATIVE])
+    own_images = {scale: draw_with_slider(scale) for scale in (-2, 0, 2)}
+    for scale, images in own_images.items():
+        print(f"scale {scale:+d}: margin {float(clip_margin(utils.clip_image_features(clip, images), own_text[0], own_text[1]).mean()):+.1f}")
+    fig = utils.show_images(t.stack([own_images[s][0] for s in (-2, 0, 2)] + [own_images[s][1] for s in (-2, 0, 2)]), [f"scale {s:+d}" for s in (-2, 0, 2)] * 2, columns=3, title=f"Your slider: {POSITIVE.strip(', ')} against {NEGATIVE.strip(', ')}")
+    plt.show()
+    utils.load_lora_state(lora, slider_state)
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("a", points=2),
+    "Q2": Interval("a", points=3),
+    "Q3": Ranking("A < B < C"),
+    "Q4": Interval("a", points=3),
+    "Q5": Interval("a", points=3),
+})
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    started = time.perf_counter()
+    # Q1: the winter slider at scale 0.5.
+    utils.load_lora_state(lora, slider_state)
+    q1_value = float(winter_margin(draw_with_slider(0.5)).mean())
+    print(f"Q1: winter margin at scale +0.5: {q1_value:.2f} (scale 0: {float(slider_margins[0].mean()):.2f}, scale +1: {float(slider_margins[1].mean()):.2f})")
+    # Q2: a new slider (oil painting against photograph), and what singular direction 1 keeps of it.
+    paint_positive, paint_negative = ", as an oil painting, visible brush strokes", ", as a sharp photograph"
+    utils.reset_lora(lora, seed=0)
+    paint_pos_emb, paint_neg_emb = embed([p + paint_positive for p in train_prompts]), embed([p + paint_negative for p in train_prompts])
+    paint_loss_fn = lambda x_t, timesteps, i: slider_loss(unet, lora, x_t, timesteps, neutral_emb[i], paint_pos_emb[i], paint_neg_emb[i], eta=2.0)
+    train_slider(unet, lora, paint_loss_fn, clean_latents, ALPHAS, steps=300, lr=2e-4, seed=0)
+    paint_state = utils.lora_state(lora)
+    paint_text = utils.clip_text_features(clip, ["an oil painting with visible brush strokes", "a sharp photograph"])
+    paint_margin = lambda images: float(clip_margin(utils.clip_image_features(clip, images), paint_text[0], paint_text[1]).mean())
+    paint_rank1 = rank_truncate(lora_update_svd(lora), 1)
+    paint_base = paint_margin(base_pictures)
+    utils.load_lora_state(lora, paint_state)
+    paint_full = paint_margin(draw_with_slider(1.0))
+    utils.load_lora_state(lora, paint_rank1)
+    paint_one = paint_margin(draw_with_slider(1.0))
+    q2_value = (paint_one - paint_base) / (paint_full - paint_base)
+    print(f"Q2: painting margin at scale 0 {paint_base:.2f}, full slider {paint_full:.2f}, direction 1 only {paint_one:.2f}: share {q2_value:.2f}")
+    # Q3: background change of three edits on the blue test pictures.
+    utils.load_lora_state(lora, slider_state)
+    with apply_slider(lora, 1.0):
+        slider_edit = utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], TEST_SEEDS)
+    utils.load_lora_state(lora, random_state)
+    with apply_slider(lora, 1.0):
+        random_edit = utils.generate(pipe, [coloured("blue", o) for o in TEST_OBJECTS], TEST_SEEDS)
+    utils.load_lora_state(lora, slider_state)
+    q3_values = {"A": mean_region_change(rows["real direction, all 20 steps"])[1], "B": mean_region_change(slider_edit)[1], "C": mean_region_change(random_edit)[1]}
+    print("Q3: background change (A h-space colour direction, B winter slider, C same-norm random adapter):", {k: round(v, 3) for k, v in q3_values.items()})
+    # Q4: wolves under the dog-erasure adapter.
+    utils.load_lora_state(lora, erase_state)
+    wolf_labels = utils.clip_text_features(clip, [f"a photo of a {c}" for c in ["dog", "cat", "wolf", "car", "park"]])
+    wolf_prompts = [w.format("wolf") for w in WORDINGS] * 2
+    def wolf_rate(scale: float) -> float:
+        with apply_slider(lora, scale):
+            return zero_shot_rate(utils.clip_image_features(clip, utils.generate(pipe, wolf_prompts, EVAL_SEEDS)), wolf_labels, 2)
+    q4_base, q4_value = wolf_rate(0.0), wolf_rate(1.0)
+    print(f"Q4: wolf detection rate on wolf prompts: adapter off {q4_base:.2f}, erasure on {q4_value:.2f}")
+    # Q5: the late-step direction at every step.
+    late_direction = colour_direction[15:20].mean(0, keepdim=True).expand(20, -1, -1, -1)
+    q5_shift, q5_background = mean_region_change(edit_colour(late_direction, 4.0, ALL_STEPS))
+    q5_value = q5_shift
+    print(f"Q5: colour shift of the late direction at every step: {q5_shift:+.3f} (background change {q5_background:.3f}); a real red prompt {mean_region_change(red_test)[0]:+.3f}")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    utils.load_lora_state(lora, slider_state)
+    utils.plot_quiz_runs(
+        q1={"scales": SCALES, "margins": [float(slider_margins[s].mean()) for s in SCALES], "half": q1_value},
+        q2={"winter slider (Part 3)": float((variant_margins["singular direction 1 only"] - baseline_margin) / full_effect), "painting slider": q2_value},
+        q3={"A h-space direction": q3_values["A"], "B winter slider": q3_values["B"], "C random adapter": q3_values["C"]},
+        q4={"dog": (base_rates["dog"], erased_rates["dog"]), "wolf": (q4_base, q4_value)},
+        q5={"real red prompt": mean_region_change(red_test)[0], "colour direction, all steps": mean_region_change(rows["real direction, all 20 steps"])[0], "random direction": mean_region_change(rows["random direction, all 20 steps"])[0], "late-step direction": q5_value},
+    )
+    plt.show()
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0, 1, 2, 3], "Q2": [0, 1, 2, 3], "Q4": [0, 1, 2, 3], "Q5": [0, 1, 2, 3]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 
 # %%

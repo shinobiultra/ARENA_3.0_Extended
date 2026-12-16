@@ -705,10 +705,10 @@ chapters:
       - number: "13.3"
         title: Concept Directions and Diffusion LoRA
         dir: part3_concept_directions_lora
-        description: "Implement matched image-state directions, low-rank adapters and SVD; compare visible object-color edits and collateral changes in an exact CPU renderer, with native diffusion direction/LoRA qualification pending."
-        sources: [chapter13_image_generation_interpretability/exercises/part1_diffusion_image_controls]
+        description: "Steer Stable Diffusion 1.5 with a difference-of-means direction in the UNet bottleneck and with a concept-slider LoRA trained from two prompts, read the LoRA through its SVD and its singular directions, and erase a concept with the same machinery, each against norm-matched random, shuffled-label and swapped-prompt controls and with CLIP-measured side effects."
+        sources: []
         requirements: [image.diffusion_concept_directions, image.diffusion_lora]
-        prerequisites: ["13.1", "13.2"]
+        prerequisites: ["13.1", "15.1", "9.1", "0.7"]
         brief: >
           Semantic directions in diffusion latents and UNet bottleneck (h-space, Kwon et al.), concept sliders, and what a
           style/concept LoRA changes (train a tiny LoRA, take the SVD of its update, steer with its singular directions).
