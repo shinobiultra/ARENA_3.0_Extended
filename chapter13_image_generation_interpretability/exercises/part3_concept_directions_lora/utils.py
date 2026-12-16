@@ -243,7 +243,7 @@ CURVE_STYLE = {
 def plot_dials(images: dict[float, Tensor], scales: Sequence[float], scene_names: Sequence[str], curves: dict[str, tuple[list[float], list[float]]]):
     """The signature figure: the slider's picture grid (rows: scenes, columns: dial settings), then CLIP winter margin against the
     dial and the RMS pixel change from the scale-0 picture, for every candidate dial in `curves` ({name: (margins, changes)})."""
-    fig = plt.figure(figsize=(12, 11))
+    fig = plt.figure(figsize=(12, 11.6))
     outer = fig.add_gridspec(2, 1, height_ratios=[3, 1.35], hspace=0.16)
     grid = outer[0].subgridspec(3, len(scales), hspace=0.08, wspace=0.04)
     for row, name in enumerate(scene_names):
@@ -266,10 +266,12 @@ def plot_dials(images: dict[float, Tensor], scales: Sequence[float], scene_names
     ax_margin.set_ylabel("CLIP winter margin (mean of 6 pictures)")
     ax_margin.set_title("Does the dial move the picture towards winter?", fontsize=10)
     ax_margin.axhline(0, color="k", lw=0.5)
-    ax_margin.legend(fontsize=7, loc="upper left")
     ax_change.set_xlabel("dial setting (scale)")
     ax_change.set_ylabel("RMS pixel change from scale 0")
     ax_change.set_title("How much of the picture changes?", fontsize=10)
+    handles, labels = ax_margin.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=9, frameon=False, bbox_to_anchor=(0.5, 0.0))
+    fig.subplots_adjust(bottom=0.08)
     fig.suptitle("Dials on a diffusion model: five ways to turn a picture towards winter", fontsize=12)
     return fig
 
