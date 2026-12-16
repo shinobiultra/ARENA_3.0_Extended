@@ -849,8 +849,8 @@ chapters:
       exercise_dir: part3_concept_directions_lora
       page_file: 03_[13.3]_Concept_Directions_and_Diffusion_LoRA.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement matched image-state directions, low-rank adapters and SVD; compare visible object-color edits and collateral changes in an exact CPU renderer, with native diffusion direction/LoRA qualification pending.
-      streamlit_description_short: Implement matched image-state directions, low-rank adapters and SVD; compare visible object-color edits and collateral changes in an exact CPU renderer, with native diffusion direction/LoRA qualification pending
+      streamlit_description: Steer Stable Diffusion 1.5 with a difference-of-means direction in the UNet bottleneck and with a concept-slider LoRA trained from two prompts, read the LoRA through its SVD and its singular directions, and erase a concept with the same machinery, each against norm-matched random, shuffled-label and swapped-prompt controls and with CLIP-measured side effects.
+      streamlit_description_short: Steer Stable Diffusion 1.5 with a difference-of-means direction in the UNet bottleneck and with a concept-slider LoRA trained from two prompts, read the LoRA through its SVD and its singular directions, and erase a concept with the same machinery, each against norm-matched random, shuffled-label and swapped-prompt controls and with CLIP-measured side effects
     - id: 4_diffusion_saes
       number: '13.4'
       title: Sparse Autoencoders for Diffusion Models

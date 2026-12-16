@@ -12,11 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'A scene with measurable attributes', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'From paired states to a direction', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'What a low-rank adapter changes', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Behavior, side effects and transfer', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'Directions in h-space', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'A slider LoRA', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Read the LoRA', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Erasing a concept', 'icon': '4-circle-fill', 'subtitle': '(12%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(13%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(10%)'},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'
 chapter_name_long = 'Chapter 13 - Image-Generation Interpretability'
