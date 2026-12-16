@@ -1,0 +1,216 @@
+"""Plumbing for [14.2] V-JEPA and Video World Models: the renderer, positional encodings, model loading, probes' linear algebra and plots.
+
+None of the methods the lesson teaches live here. Every function the learner is asked to write is in the notebook.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Callable
+
+import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
+import torch.nn.functional as F
+from torch import Tensor, nn
+
+# The world: balls of radius 0.08 in the unit square, an occluder bar across the middle, three ball colours.
+RADIUS = 0.08
+BAR = (0.25, 0.75)
+BALL_COLORS = [(1.0, 0.15, 0.15), (0.2, 0.4, 1.0), (0.2, 0.9, 0.3)]
+BACKGROUND, BAR_GRAY = 0.08, 0.45
+
+VJEPA2_ID, VJEPA2_REVISION = "facebook/vjepa2-vitl-fpc64-256", "b3c1679b7c34d3255ef3547f27c7b226aefab26f"
+VIDEOMAE_ID, VIDEOMAE_REVISION = "MCG-NJU/videomae-base", "dc740ceda42fce44faed2ea03c6d447db72f6af9"
+MNIST_ID, MNIST_REVISION = "ylecun/mnist", "77f3279092a1c1579b2250db8eafed0ad422088c"
+IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+
+
+def render_balls(pos: Tensor, size: int = 32, occluder: bool = True, ball_on_top: bool = False) -> Tensor:
+    """Draw balls as discs. `pos` is [n, frames, balls, 2] with (x, y) in [0, 1]; returns [n, frames, 3, size, size] in [0, 1].
+
+    The occluder bar is drawn over the balls, so a ball behind it is hidden; `ball_on_top=True` draws the balls over the bar.
+    A ball placed outside the unit square (say at x = 10) is simply not drawn.
+    """
+    n, frames, balls, _ = pos.shape
+    ys, xs = t.meshgrid((t.arange(size, device=pos.device) + 0.5) / size, (t.arange(size, device=pos.device) + 0.5) / size, indexing="ij")
+    bar = ((xs >= BAR[0]) & (xs <= BAR[1])).float()[None, None, None] if occluder else t.zeros_like(xs)[None, None, None]
+    paint_bar = lambda video: video * (1 - bar) + BAR_GRAY * bar
+    video = t.full((n, frames, 3, size, size), BACKGROUND, device=pos.device)
+    if ball_on_top:
+        video = paint_bar(video)
+    for b in range(balls):
+        disc = (((xs - pos[:, :, b, 0, None, None]) ** 2 + (ys - pos[:, :, b, 1, None, None]) ** 2) <= RADIUS**2).float()[:, :, None]
+        color = t.tensor(BALL_COLORS[b], device=pos.device).view(1, 1, 3, 1, 1)
+        video = video * (1 - disc) + color * disc
+    return video if ball_on_top else paint_bar(video)
+
+
+def sincos_3d(grid: tuple[int, int, int], d_model: int) -> Tensor:
+    """Fixed sine-cosine position codes for a (time, height, width) token grid: [time*height*width, d_model]."""
+    frames, height, width = grid
+    per_axis = d_model // 3 // 2 * 2
+
+    def axis(n: int) -> Tensor:
+        angles = t.arange(n)[:, None] * t.exp(-math.log(10000.0) * t.arange(0, per_axis, 2) / per_axis)[None]
+        return t.cat([angles.sin(), angles.cos()], -1)
+
+    ft, fh, fw = axis(frames), axis(height), axis(width)
+    codes = t.cat([ft[:, None, None].expand(frames, height, width, -1), fh[None, :, None].expand(frames, height, width, -1), fw[None, None].expand(frames, height, width, -1)], -1)
+    return F.pad(codes, (0, d_model - codes.shape[-1])).reshape(frames * height * width, d_model)
+
+
+class Block(nn.Module):
+    """A pre-norm transformer block: attention then an MLP, both with residual connections."""
+
+    def __init__(self, d_model: int, heads: int):
+        super().__init__()
+        self.norm1, self.norm2 = nn.LayerNorm(d_model), nn.LayerNorm(d_model)
+        self.attn = nn.MultiheadAttention(d_model, heads, batch_first=True)
+        self.mlp = nn.Sequential(nn.Linear(d_model, 4 * d_model), nn.GELU(), nn.Linear(4 * d_model, d_model))
+
+    def forward(self, x: Tensor) -> Tensor:
+        h = self.norm1(x)
+        x = x + self.attn(h, h, h, need_weights=False)[0]
+        return x + self.mlp(self.norm2(x))
+
+
+def expand_tube_mask(mask_hw: Tensor, frames: int) -> Tensor:
+    """Repeat a [height, width] spatial mask through time and flatten it to [frames*height*width]."""
+    return mask_hw[None].expand(frames, -1, -1).reshape(-1)
+
+
+def future_mask(grid: tuple[int, int, int], future_slices: int = 2) -> Tensor:
+    """Mask every token of the last `future_slices` time slices: a mask the model never trained on."""
+    mask = t.zeros(*grid, dtype=t.bool)
+    mask[grid[0] - future_slices :] = True
+    return mask.reshape(-1)
+
+
+def patchify_video(videos: Tensor, tubelet: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
+    """Cut [n, frames, 3, H, W] videos into tubelets and flatten each: [n, tokens, a*b*c*3], in the same order as the tokens."""
+    n, frames, channels, height, width = videos.shape
+    a, b, c = tubelet
+    x = videos.reshape(n, frames // a, a, channels, height // b, b, width // c, c).permute(0, 1, 4, 6, 2, 5, 7, 3)
+    return x.reshape(n, (frames // a) * (height // b) * (width // c), a * b * c * channels)
+
+
+def pool_cells(tokens: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
+    """Average a token grid [n, T', H', W', d] into `cells` (time, height, width) blocks and flatten: [n, cells*d]."""
+    return F.adaptive_avg_pool3d(tokens.permute(0, 4, 1, 2, 3).float(), cells).flatten(1)
+
+
+def pool_pixels(videos: Tensor, cells: tuple[int, int, int] = (2, 4, 4)) -> Tensor:
+    """The same pooling applied to raw pixels [n, frames, 3, H, W]: [n, cells*3]."""
+    return F.adaptive_avg_pool3d(videos.permute(0, 2, 1, 3, 4).float(), cells).flatten(1)
+
+
+def ridge_predict(train_x: Tensor, train_y: Tensor, test_x: Tensor, ridge: float) -> Tensor:
+    """Ridge regression in its dual form (cheap when there are more features than clips); features are standardised on the training rows."""
+    mean, std = train_x.mean(0), train_x.std(0) + 1e-6
+    a, b = (train_x - mean) / std, (test_x - mean) / std
+    y_mean = train_y.mean(0)
+    alpha = t.linalg.solve(a @ a.T + ridge * a.shape[1] * t.eye(len(a), dtype=a.dtype), train_y - y_mean)
+    return b @ (a.T @ alpha) + y_mean
+
+
+def r2_score(pred: Tensor, target: Tensor) -> float:
+    """1 - squared error / variance around the mean, summed over the output columns."""
+    return float(1 - ((pred - target) ** 2).sum() / ((target - target.mean(0)) ** 2).sum())
+
+
+def load_vjepa2(device: str | t.device):
+    """The released V-JEPA 2 ViT-L (256 px, 64-frame clips), fp16, at a pinned revision."""
+    from transformers import VJEPA2Model
+
+    return VJEPA2Model.from_pretrained(VJEPA2_ID, revision=VJEPA2_REVISION, torch_dtype=t.float16).to(device).eval()
+
+
+def load_videomae(device: str | t.device):
+    """The released VideoMAE-base (self-supervised on Kinetics-400, 224 px, 16-frame clips), fp16, at a pinned revision."""
+    from transformers import VideoMAEModel
+
+    return VideoMAEModel.from_pretrained(VIDEOMAE_ID, revision=VIDEOMAE_REVISION, torch_dtype=t.float16).to(device).eval()
+
+
+def vjepa2_encoder(model) -> Callable[[Tensor], Tensor]:
+    """A function from [B, frames, 3, 256, 256] normalised clips to [B, tokens, 1024] tokens."""
+    return lambda clips: model(pixel_values_videos=clips).last_hidden_state
+
+
+def videomae_encoder(model) -> Callable[[Tensor], Tensor]:
+    """A function from [B, frames, 3, 224, 224] normalised clips to [B, tokens, 768] tokens."""
+    return lambda clips: model(pixel_values=clips).last_hidden_state
+
+
+def load_mnist_digits(n: int, seed: int = 0) -> Tensor:
+    """`n` MNIST training digits as a [n, 28, 28] float tensor in [0, 1] (downloaded once from the Hub, parquet file, pinned)."""
+    import io
+
+    import pandas as pd
+    from huggingface_hub import hf_hub_download
+    from PIL import Image
+
+    path = hf_hub_download(MNIST_ID, "mnist/train-00000-of-00001.parquet", repo_type="dataset", revision=MNIST_REVISION)
+    frame = pd.read_parquet(path)
+    rows = np.random.default_rng(seed).choice(len(frame), n, replace=False)
+    return t.stack([t.from_numpy(np.array(Image.open(io.BytesIO(frame.iloc[i]["image"]["bytes"])), dtype=np.float32) / 255.0) for i in rows])
+
+
+def render_digits(digits: Tensor, pos: Tensor, size: int = 64) -> Tensor:
+    """Paste one 28 x 28 digit per clip at its centre `pos` [n, frames, 2] (unit coordinates) on a `size` x `size` canvas: [n, frames, 3, size, size]."""
+    n, frames, _ = pos.shape
+    video = t.zeros(n, frames, size, size)
+    half = 14
+    centres = (pos * size).round().long().clamp(half, size - half)
+    for i in range(n):
+        for f in range(frames):
+            x, y = centres[i, f]
+            video[i, f, y - half : y + half, x - half : x + half] = digits[i]
+    return video[:, :, None].expand(-1, -1, 3, -1, -1).contiguous()
+
+
+def resize_clips(clips: Tensor, size: int) -> Tensor:
+    """Bilinearly resize [n, frames, 3, H, W] clips to `size` x `size`."""
+    n, frames = clips.shape[:2]
+    return F.interpolate(clips.flatten(0, 1), size=(size, size), mode="bilinear", align_corners=False).reshape(n, frames, 3, size, size)
+
+
+def plot_clip_strip(videos: Tensor, labels: list[str], frames: tuple[int, ...] = (0, 3, 6, 9, 12, 15), title: str = ""):
+    """One row of frames per clip."""
+    fig, axes = plt.subplots(len(videos), len(frames), figsize=(1.5 * len(frames), 1.5 * len(videos)), squeeze=False)
+    for i, video in enumerate(videos):
+        for j, f in enumerate(frames):
+            axes[i, j].imshow(video[f].permute(1, 2, 0).clamp(0, 1).cpu().numpy())
+            axes[i, j].set_xticks([])
+            axes[i, j].set_yticks([])
+            if i == 0:
+                axes[i, j].set_title(f"frame {f}", fontsize=8)
+        axes[i, 0].set_ylabel(labels[i], fontsize=8)
+    fig.suptitle(title, fontsize=10)
+    fig.tight_layout()
+    return fig
+
+
+def plot_signature(scores: dict[str, dict[str, float]], spreads: dict[str, dict[str, tuple[float, float]]], title: str):
+    """Grouped bars: one group per probe, one bar per encoder. `scores[encoder][probe]`; `spreads` gives (low, high) over seeds where there are seeds."""
+    encoders = list(scores)
+    probes = list(next(iter(scores.values())))
+    fig, ax = plt.subplots(figsize=(11, 4.2))
+    width = 0.8 / len(encoders)
+    colors = ["#1b6ca8", "#6aa6d8", "#c0392b", "#e59866", "#7f8c8d", "#b8b8b8", "#2c3e50"]
+    for i, name in enumerate(encoders):
+        x = np.arange(len(probes)) + (i - (len(encoders) - 1) / 2) * width
+        values = [scores[name][p] for p in probes]
+        ax.bar(x, values, width * 0.92, label=name, color=colors[i % len(colors)])
+        for xi, p in zip(x, probes):
+            if name in spreads and p in spreads[name]:
+                low, high = spreads[name][p]
+                ax.plot([xi, xi], [low, high], color="black", lw=1.5)
+    ax.set_xticks(np.arange(len(probes)), probes)
+    ax.set_ylabel("held-out R$^2$ of a ridge probe")
+    ax.set_title(title)
+    ax.axhline(0, color="black", lw=0.6)
+    ax.legend(fontsize=8, ncol=2, loc="upper right", bbox_to_anchor=(1.0, -0.12))
+    fig.tight_layout()
+    return fig

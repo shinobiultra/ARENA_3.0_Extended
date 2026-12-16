@@ -12,9 +12,12 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Paper mechanics and persistence', 'icon': '1-circle-fill', 'subtitle': '60%'},
-    {'title': 'Frozen world-state controls', 'icon': '2-circle-fill', 'subtitle': '35%'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '5%'},
+    {'title': 'A world with physics and occlusion', 'icon': '1-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'V-JEPA from scratch', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Latent against pixel objectives', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Released video models', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(13%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(7%)'},
 ]
 chapter_name = 'chapter14_jepa_world_models'
 chapter_name_long = 'Chapter 14 - JEPAs and World Models'
