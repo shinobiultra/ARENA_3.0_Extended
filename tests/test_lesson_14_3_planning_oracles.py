@@ -74,19 +74,30 @@ def test_collect_rollouts_with_gain_in_the_blob_fails():
     fails(tests.test_collect_rollouts, wrong)
 
 
-def test_encode_frames_single_frame_or_unnormalised_cells_fails():
-    def one_frame(encode, frames, mean, std, device="cpu", dtype=t.float32, batch_size=96):
-        return S.encode_frames(lambda clips: encode(clips[:, :1].expand(-1, 2, -1, -1, -1) * 1.0), frames, mean, std, device, dtype, batch_size)
+def test_encode_frames_single_frame_reversed_or_unnormalised_fails():
+    def single_frame(encode, frames, mean, std, device="cpu", dtype=t.float32, batch_size=96):
+        out = []
+        for i in range(0, len(frames), batch_size):
+            batch = F.interpolate(frames[i : i + batch_size].to(device=device, dtype=dtype), size=256, mode="bilinear", align_corners=False)
+            clip = ((batch - t.tensor(mean).view(1, 3, 1, 1)) / t.tensor(std).view(1, 3, 1, 1))[:, None]
+            tokens = encode(clip.expand(-1, 2, -1, -1, -1)[:, :1]).float()
+            cells = F.adaptive_avg_pool2d(tokens.reshape(len(batch), 16, 16, -1).permute(0, 3, 1, 2), 4).flatten(2).transpose(1, 2)
+            out.append(F.layer_norm(cells, cells.shape[-1:]).cpu())
+        return t.cat(out)
 
-    def no_norm(encode, frames, mean, std, device="cpu", dtype=t.float32, batch_size=96):
-        return S.encode_frames(encode, frames, (0, 0, 0), (1, 1, 1), device, dtype, batch_size)
-
-    fails(tests.test_encode_frames, no_norm)
+    fails(tests.test_encode_frames, single_frame)
+    fails(tests.test_encode_frames, lambda encode, frames, *args, **kw: S.encode_frames(encode, frames, *args, **kw).flip(0))
+    fails(tests.test_encode_frames, lambda encode, frames, mean, std, *args, **kw: S.encode_frames(encode, frames, (0, 0, 0), (1, 1, 1), *args, **kw))
+    fails(tests.test_encode_frames, lambda encode, frames, *args, **kw: S.encode_frames(encode, frames.flip(0), *args, **kw))
 
     def no_layer_norm(encode, frames, mean, std, device="cpu", dtype=t.float32, batch_size=96):
-        return S.encode_frames(lambda clips: encode(clips) * 1.0, frames, mean, std, device, dtype, batch_size) * 2.0
+        return S.encode_frames(encode, frames, mean, std, device, dtype, batch_size) * 2.0
 
     fails(tests.test_encode_frames, no_layer_norm)
+
+
+def test_collect_rollouts_ignoring_the_seed_fails():
+    fails(tests.test_collect_rollouts, lambda n, steps, seed, drift=1.0, gain=1.0: S.collect_rollouts(n, steps, 0, drift, gain))
 
 
 def test_predictor_that_ignores_the_action_or_is_not_residual_fails():
@@ -110,6 +121,10 @@ def test_loss_without_feedback_fails():
     fails(tests.test_ac_loss, lambda model, z, act, use_rollout=True: S.ac_loss(model, z, act, use_rollout=False))
 
 
+def test_loss_returned_as_a_number_fails():
+    fails(tests.test_ac_loss, lambda model, z, act, use_rollout=True: S.ac_loss(model, z, act, use_rollout).item())
+
+
 def test_imagine_that_forgets_feedback_fails():
     def wrong(model, z0, actions):
         B, N, H = actions.shape[:3]
@@ -117,6 +132,14 @@ def test_imagine_that_forgets_feedback_fails():
         return model(z.reshape(B * N, *z0.shape[1:]), actions[:, :, 0].reshape(B * N, -1)).reshape(B, N, *z0.shape[1:])
 
     fails(tests.test_imagine, wrong)
+
+
+def test_imagine_with_reversed_actions_fails():
+    fails(tests.test_imagine, lambda model, z0, actions: S.imagine(model, z0, actions.flip(2)))
+
+
+def test_scoring_every_problem_against_the_first_goal_fails():
+    fails(tests.test_goal_cost, lambda z_pred, z_goal: S.goal_cost(z_pred, z_goal[:1].expand_as(z_goal)))
 
 
 def test_squared_cost_fails():
@@ -147,6 +170,41 @@ def test_cem_without_clipping_or_with_worst_elites_fails():
     fails(tests.test_cem_plan, lambda model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator: S.cem_plan(model, z0, z_goal, horizon, 0, n_samples, n_elites, generator))
 
 
+def test_cem_with_fixed_variance_fails():
+    def fixed(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
+        mean = t.zeros(z0.shape[0], horizon, 2)
+        for _ in range(iterations):
+            noise = t.randn(z0.shape[0], n_samples, horizon, 2, generator=generator)
+            actions = (mean[:, None] + 0.6 * noise).clamp(-1, 1)
+            cost = S.goal_cost(S.imagine(model, z0, actions), z_goal)
+            mean = S.select_elites(actions, cost, n_elites).mean(1)
+        return mean
+
+    fails(tests.test_cem_plan, fixed)
+
+
+def test_cem_with_sample_standard_deviation_of_one_elite_fails():
+    def sample_std(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
+        mean = t.zeros(z0.shape[0], horizon, 2)
+        std = t.full_like(mean, 0.6)
+        for _ in range(iterations):
+            noise = t.randn(z0.shape[0], n_samples, horizon, 2, generator=generator)
+            actions = (mean[:, None] + std[:, None] * noise).clamp(-1, 1)
+            cost = S.goal_cost(S.imagine(model, z0, actions), z_goal)
+            elites = S.select_elites(actions, cost, n_elites)
+            mean, std = elites.mean(1), elites.std(1) + 0.05
+        return mean
+
+    fails(tests.test_cem_plan, sample_std)
+
+
+def test_run_planner_without_blob_drift_fails():
+    def frozen_blob(model, latent, theta0, blob0, vel0, goal_latent, mode, *args, **kwargs):
+        return S.run_planner(model, latent, theta0, blob0, vel0 * 0, goal_latent, mode, *args, **kwargs)
+
+    fails(tests.test_run_planner, frozen_blob)
+
+
 def test_open_loop_posing_as_receding_fails():
     def wrong(model, latent, theta0, blob0, vel0, goal_latent, mode, *args, **kwargs):
         return S.run_planner(model, latent, theta0, blob0, vel0, goal_latent, "open", *args, **kwargs)
@@ -170,3 +228,11 @@ def test_jacobian_wrong_axis_or_overlap_without_orthonormalising_fails():
         return float((J @ w).norm() / (w.norm() * J.norm()))
 
     fails(tests.test_jacobian_overlap, raw)
+
+
+def test_overlap_through_qr_of_a_rank_deficient_jacobian_fails():
+    def qr_overlap(J, w):
+        q, _ = t.linalg.qr(J.T)
+        return float((q.T @ w).norm() / w.norm())
+
+    fails(tests.test_jacobian_overlap, qr_overlap)

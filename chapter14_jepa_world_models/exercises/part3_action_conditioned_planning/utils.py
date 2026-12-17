@@ -122,9 +122,9 @@ def plot_filmstrip(rows: dict[str, Tensor], goal: Tensor, frames: tuple[int, ...
 
 
 def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: dict[str, list[float]] | None, title: str):
-    """Success rate against the CEM budget, one line per planner. `spreads[name]` is a binomial standard error per budget."""
+    """Success rate against the CEM budget, one line per planner. `spreads[name]` is a binomial standard error over problems per budget."""
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
-    style = {"receding horizon, learned": ("#1b6ca8", "o"), "open loop, learned": ("#e59866", "s"), "receding horizon, shuffled actions": ("#c0392b", "^"), "random actions": ("#7f8c8d", "x")}
+    style = {"receding horizon, learned": ("#1b6ca8", "o"), "open loop, learned": ("#e59866", "s"), "receding horizon, shuffled actions": ("#c0392b", "^"), "random actions": ("#7f8c8d", "x"), "replanning from imagined states, learned": ("#8e44ad", "D")}
     for name, ys in curves.items():
         color, marker = style.get(name, ("black", "o"))
         ys = np.asarray(ys)
@@ -139,4 +139,22 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
     ax.set_title(title)
     ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
     fig.tight_layout()
+    return fig
+
+
+def plot_cost_landscapes(landscapes: dict[str, np.ndarray], shifts: np.ndarray, actions: np.ndarray, title: str, overlay: bool = False):
+    """Heatmaps of predicted goal cost [len(actions), len(shifts)] on one colour scale, one panel per condition.
+    With `overlay`, draw the action that would move joint 1 by exactly the goal's offset (white dashes) and the cheapest action in every column (red dots)."""
+    fig, axes = plt.subplots(1, len(landscapes), figsize=(4.0 * len(landscapes) + 1.0, 3.9), sharey=True, constrained_layout=True)
+    vmin, vmax = min(g.min() for g in landscapes.values()), max(g.max() for g in landscapes.values())
+    for ax, (name, grid) in zip(np.atleast_1d(axes), landscapes.items()):
+        image = ax.imshow(grid, origin="lower", aspect="auto", cmap="viridis", vmin=vmin, vmax=vmax, extent=[shifts[0], shifts[-1], actions[0], actions[-1]])
+        if overlay:
+            ax.plot(shifts, shifts / MAX_STEP, "w--", lw=1.5)
+            ax.plot(shifts, actions[grid.argmin(0)], ".", color="#ff5a5a", ms=5)
+        ax.set_title(name, fontsize=10)
+        ax.set_xlabel("goal arm is turned from the start by (rad, joint 1)")
+    np.atleast_1d(axes)[0].set_ylabel("candidate action on joint 1")
+    fig.colorbar(image, ax=axes, label="predicted L1 distance to the goal latent")
+    fig.suptitle(title, fontsize=11)
     return fig
