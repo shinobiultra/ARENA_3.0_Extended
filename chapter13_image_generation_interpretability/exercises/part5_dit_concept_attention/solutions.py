@@ -502,6 +502,9 @@ if MAIN:
     axes[0].set_ylabel("mean IoU with the mask")
     plt.tight_layout()
     plt.show()
+    for name in names:
+        lo, hi = bootstrap_interval(sd_rows[name])
+        print(f"Stable Diffusion 3.5, {name:34s} IoU {np.mean(sd_rows[name]):.3f}  (95% interval {lo:.3f} to {hi:.3f})")
 
 # %%
 

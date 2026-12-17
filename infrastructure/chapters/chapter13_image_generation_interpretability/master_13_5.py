@@ -46,8 +46,8 @@ r'''
 Suppose an attention map is uniform, even though the attention **outputs** distinguish the square from the background. Is the map uninformative, or did we inspect the wrong representation?
 That is the question ConceptAttention asks of a diffusion transformer: instead of reading the attention weights that connect the prompt to the picture, it adds extra "concept" words that only *read* the picture, and compares what the image tokens and the concept tokens carry after attention.
 
-On 40 pictures that Stable Diffusion 3.5 drew of a single object on a plain white background, the output-space concept map for the object's name overlaps the object, found by subtracting the background, with a mean intersection over union of **IOU_CA**.
-The ordinary attention map from the prompt's own word, on the same 40 pictures, scores **IOU_XA**.
+On 40 pictures that Stable Diffusion 3.5 drew of a single object on a plain white background, the output-space concept map for the object's name overlaps the object, found by subtracting the background, with a mean intersection over union of **0.49**.
+The ordinary attention map from the prompt's own word, on the same 40 pictures, scores **0.44**.
 
 We study two models. The first is a **tiny diffusion transformer you train yourself** on the coloured shapes of [13.1], small enough to train in about three minutes. Because we draw the scenes, every mask is exact.
 The second is **Stable Diffusion 3.5 Medium** (`stabilityai/stable-diffusion-3.5-medium`), a pretrained MM-DiT, where we have no true masks and use background subtraction instead. The tiny model lets us debug the method; it doesn't tell us what the pretrained one does, and the two can disagree.
@@ -135,7 +135,8 @@ r'''
 ## Setup code
 
 The tests for every exercise run on a CPU in seconds. Training the tiny transformer in Part 1 needs a CUDA GPU (about three minutes there), and so does Stable Diffusion 3.5 Medium in half precision in Part 3 and the quiz.
-A full run took RUN_TIME on an NVIDIA RTX 5090 Laptop GPU, with a peak of PEAK_GIB GiB of GPU memory, so a GPU with 10 GB is enough. The pretrained model is gated: accept the Stability Community Licence on its Hugging Face page and log in (`hf auth login`) before the first run, which downloads about 5 GB.
+A full run took about 8 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 8.1 GiB of GPU memory (Stable Diffusion 3.5 in half precision accounts for most of it), so a GPU with 10 GB is enough. The pretrained model is gated:
+accept the Stability Community Licence on its Hugging Face page and log in (`hf auth login`) before the first run, which downloads about 5 GB.
 Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the help when stuck, and read the solution when you would learn more by moving on.
 '''
 
@@ -451,7 +452,8 @@ SOLUTION
 r'''
 ## Joint attention
 
-In an MM-DiT (the kind in Stable Diffusion 3), the image tokens and the text tokens are two **streams** with their own weights (their own adaLN, q/k/v projections, output projections and MLPs) that meet in one attention: queries, keys and values of both streams are concatenated along the token axis, every token attends to every token, and the result is split back.
+In an MM-DiT (the kind in Stable Diffusion 3), the image tokens and the text tokens are two **streams** with their own weights (their own adaLN, q/k/v projections, output projections and MLPs) that meet in one attention:
+queries, keys and values of both streams are concatenated along the token axis, every token attends to every token, and the result is split back.
 So the image can read the words and the words can read the image. Our tiny model has 256 image tokens and **two** text tokens, a colour word and a shape word.
 
 First the attention itself. For queries, keys and values of shape `[batch, heads, tokens, head_dim]`, it is $\text{softmax}(QK^\top/\sqrt{d})\,V$; we also want the attention probabilities, because later we'll read them.
@@ -524,8 +526,10 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-Now the block's attention half. The parameters live in a `JointBlock` (see `utils.py`): its `attn_modulation(stream, cond)` gives the `(shift, scale, gate)` of a stream's attention, `qkv(stream, x)` projects a stream's tokens to heads, and `project(stream, out)` merges the heads and applies the stream's output projection.
-The block is **adaLN-Zero**: the conditioning vector also produces a `gate`, initialised to zero, that multiplies the attention's output before it is added back to the residual stream. At initialisation every gate is zero, so the whole block is the identity, and training opens the gates as they become useful.
+Now the block's attention half.
+The parameters live in a `JointBlock` (see `utils.py`): its `attn_modulation(stream, cond)` gives the `(shift, scale, gate)` of a stream's attention, `qkv(stream, x)` projects a stream's tokens to heads, and `project(stream, out)` merges the heads and applies the stream's output projection.
+The block is **adaLN-Zero**: the conditioning vector also produces a `gate`, initialised to zero, that multiplies the attention's output before it is added back to the residual stream.
+At initialisation every gate is zero, so the whole block is the identity, and training opens the gates as they become useful.
 That is a better starting point than a random block, and the first test will check it.
 '''
 
@@ -690,7 +694,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Train `model` on freshly drawn scenes. Each step: draw a batch with `utils.make_scenes`, replace the colour and shape ids by the "no word" ids with probability 0.1 (so the model also learns to draw without a prompt, as in [13.1]), draw times uniformly and noise, take a step of `flow_matching_loss`. Return the loss at every step.
+Train `model` on freshly drawn scenes.
+Each step: draw a batch with `utils.make_scenes`, replace the colour and shape ids by the "no word" ids with probability 0.1 (so the model also learns to draw without a prompt, as in [13.1]), draw times uniformly and noise, take a step of `flow_matching_loss`.
+Return the loss at every step.
 '''
 
 # ! CELL TYPE: code
@@ -762,7 +768,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-Now train it. The model is a 3.7 million parameter MM-DiT with six blocks; 4,000 steps of batch 128 take TRAIN_TIME. The loss starts near 2 (it predicts zero velocity) and falls to LOSS_END.
+Now train it. The model is a 3.7 million parameter MM-DiT with six blocks; 4,000 steps of batch 128 take about 160 seconds. The loss starts around 1.6, where a model that predicts zero velocity would be, and falls to 0.065.
 '''
 
 # ! CELL TYPE: code
@@ -827,7 +833,8 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-SAMPLES_READING
+The layout is right: the named object on one side, a grey object on the other. In seven of the eight pictures the colour is the prompted one. The shapes are rough: circles and squares come out as blobs, and the green triangle is mostly grey with a few green specks.
+A model this small, trained for 4,000 steps, has learned the part of the prompt that is easy to see (the colour and where the objects go) better than the rest. That is enough for what follows, since our questions are about where the maps point, not about picture quality.
 </details>
 '''
 
@@ -838,7 +845,8 @@ SAMPLES_READING
 r'''
 ## Summary of 1️⃣
 
-An image becomes a sequence of patch tokens on a $16\times16$ grid; an MM-DiT block modulates each stream with adaLN, lets image and text tokens attend to each other in one joint attention, and gates the result so that it starts as the identity. Trained with flow matching, the 3.7M-parameter model draws SAMPLES_SUMMARY.
+An image becomes a sequence of patch tokens on a $16\times16$ grid; an MM-DiT block modulates each stream with adaLN, lets image and text tokens attend to each other in one joint attention, and gates the result so that it starts as the identity.
+Trained with flow matching, the 3.7M-parameter model draws rough blobs of the prompted colour on one side and a grey object on the other.
 We never gave it a mask, but we know where every object is. Next we add tokens that only read.
 '''
 
@@ -858,7 +866,8 @@ r'''
 ## Concept tokens that only read
 
 An MM-DiT's text tokens are *keys* the image reads, so the prompt steers the picture. The ordinary attention map for a word is the weight each image token gives that word: how strongly the word is being **read by the picture**.
-ConceptAttention turns this around. We add a third stream of **concept tokens**, each the embedding of a word ("red", "square", "dog"), that run through the same layers with the *text stream's own weights*. A concept token attends to the image tokens (and to the other concepts, so they can compete), and nothing attends to a concept:
+ConceptAttention turns this around. We add a third stream of **concept tokens**, each the embedding of a word ("red", "square", "dog"), that run through the same layers with the *text stream's own weights*.
+A concept token attends to the image tokens (and to the other concepts, so they can compete), and nothing attends to a concept:
 image and text queries never see concept keys. So the concepts can't change the picture; they can only read it.
 
 At each layer a concept token ends up with an attention output, a weighted mix of image *values*, and an image token has an output of its own. If the image token at some patch and the concept token carry similar vectors, the patch is "about" the concept.
@@ -1072,7 +1081,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-The key-space baseline. Given the concept queries `[batch, heads, concepts, head_dim]` and the image keys `[batch, heads, patches, head_dim]`, score each (patch, concept) pair by the scaled dot product of the concept's query and the patch's key, average over heads, and take the softmax over concepts at each patch: `[batch, patches, concepts]`. Same normalisation as the output-space map, so the two are comparable.
+The key-space baseline.
+Given the concept queries `[batch, heads, concepts, head_dim]` and the image keys `[batch, heads, patches, head_dim]`, score each (patch, concept) pair by the scaled dot product of the concept's query and the patch's key, average over heads, and take the softmax over concepts at each patch:
+`[batch, patches, concepts]`. Same normalisation as the output-space map, so the two are comparable.
 '''
 
 # ! CELL TYPE: code
@@ -1127,7 +1138,8 @@ SOLUTION
 r'''
 ## Scoring a map against a mask
 
-To say whether a map lands on the object we turn it into a mask and compare with the truth by **intersection over union**, $|P\cap G|/|P\cup G|$: the overlap divided by everything either mask covers. The prediction $P$ is the patches where the map, rescaled to run from 0 to 1 over the picture, is above 0.5 (the same rule for every map we compare). If both masks are empty we call the score 1, by convention.
+To say whether a map lands on the object we turn it into a mask and compare with the truth by **intersection over union**, $|P\cap G|/|P\cup G|$: the overlap divided by everything either mask covers.
+The prediction $P$ is the patches where the map, rescaled to run from 0 to 1 over the picture, is above 0.5 (the same rule for every map we compare). If both masks are empty we call the score 1, by convention.
 '''
 
 # ! CELL TYPE: markdown
@@ -1251,7 +1263,8 @@ del plain, with_a, with_b, records  # free the memory of the check
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_READONLY</pre>
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">two different concept sets, same prediction bit for bit: True
+concepts vs no concepts, largest difference: 3.5e-06 (the prediction's scale is 1.04)</pre>
 </details>
 '''
 
@@ -1262,10 +1275,13 @@ r'''
 r'''
 ## Which map finds the object?
 
-Now we read the trained model. The scenes are 10% noised; the prompt names the object's colour and shape; the concepts are the four colour words. For each scene we take the map of the concept that names the object's colour, from the output-space maps, averaged over the model's six layers, and ask where it is high.
-We compare it with two other maps and two controls, all scored with the same rule against the exact mask: the key-space map of the same concept, the **prompt's own attention** (how much each image token attends to the prompt's colour word), a **swapped concept** (the map of the next colour word, which names the wrong object), and a **random concept** (the map of a random vector of the same size).
+Now we read the trained model. The scenes are 10% noised; the prompt names the object's colour and shape; the concepts are the four colour words.
+For each scene we take the map of the concept that names the object's colour, from the output-space maps, averaged over the model's six layers, and ask where it is high.
+We compare it with two other maps and two controls, all scored with the same rule against the exact mask:
+the key-space map of the same concept, the **prompt's own attention** (how much each image token attends to the prompt's colour word), a **swapped concept** (the map of the next colour word, which names the wrong object), and a **random concept** (the map of a random vector of the same size).
 
-**Make a prediction first:** a diffusion model has to know where the object is to draw it, so we expect the maps to find it. Rank the three maps by mean IoU: output space, key space, the prompt's own attention. Which do you expect to win, and which do you expect to be near the swapped-concept control?
+**Make a prediction first:** a diffusion model has to know where the object is to draw it, so we expect the maps to find it. Rank the three maps by mean IoU: output space, key space, the prompt's own attention.
+Which do you expect to win, and which do you expect to be near the swapped-concept control?
 '''
 
 # ! CELL TYPE: code
@@ -1319,7 +1335,15 @@ print("per layer, prompt:      ", [round(r["prompt's own attention"], 3) for r i
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_TINYSCORES</pre>
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">                                   named  distractor
+ConceptAttention (output space)    0.122  0.233
+key-space map                      0.158  0.270
+prompt's own attention             0.728  0.000
+swapped concept                    0.379  0.197
+random concept                     0.049  0.215
+per layer, output space: [0.185, 0.225, 0.056, 0.102, 0.008, 0.019]
+per layer, key space:    [0.441, 0.002, 0.078, 0.114, 0.214, 0.099]
+per layer, prompt:       [0.886, 0.811, 0.601, 0.659, 0.776, 0.404]</pre>
 </details>
 '''
 
@@ -1392,7 +1416,16 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-TINY_READING
+**The prompt's own attention finds the named object**: IoU 0.73 with the exact mask, and 0.00 with the grey distractor. The model puts the colour word where the object is.
+
+**The concept maps don't.** Output space scores 0.12 against the named object and 0.23 against the distractor; key space 0.16 and 0.27. The swapped concept (the next colour word's map) scores 0.38 against the named object, more than three times the right concept's score,
+and the random concept scores 0.05 on the named object and 0.22 on the distractor. A control that should fail beats the method, which is the sign that these maps mark *where an object is* (both of them, the grey one too), not where the *named* one is.
+In the example maps the objects are lit or darkened relative to the background, depending on the picture, and the named colour doesn't pick one object out.
+
+**Layer by layer (right)**, the prompt's attention stays between 0.40 and 0.89. The output-space map is best at layer 1 (0.23) and near zero in the last two layers (0.01 and 0.02); the key-space map is best at layer 0 (0.44) and at 0.00 at layer 1.
+Layers whose maps disagree, in sign or in place, don't average to a good map.
+
+We can guess why but didn't test it: nothing in training asked a text token to read the picture. The image reads the words; the words' own queries are never used to predict anything. A concept token is exactly such a query. (The Bonus has an experiment.)
 </details>
 '''
 
@@ -1403,8 +1436,9 @@ TINY_READING
 r'''
 ## Summary of 2️⃣
 
-A concept stream is a read-only third stream: its tokens attend to the image and to each other, nothing attends to them, so the picture can't change (we checked, bit for bit). Its maps come from output space (the dot products of attention outputs, softmaxed over concepts) or key space (the concept's query against the image keys), averaged over layers.
-On our tiny model TINY_SUMMARY.
+A concept stream is a read-only third stream: its tokens attend to the image and to each other, nothing attends to them, so the picture can't change (we checked, bit for bit).
+Its maps come from output space (the dot products of attention outputs, softmaxed over concepts) or key space (the concept's query against the image keys), averaged over layers.
+On our tiny model the method does not work: the output-space map scores 0.12, the key-space map 0.16, the prompt's own attention 0.73, and a swapped concept (0.38) beats the right one.
 That's one trained network, not the method's verdict. A model whose text stream has been trained for many more steps on many more words may read the picture differently, so next we run the same hook on one.
 '''
 
@@ -1423,7 +1457,8 @@ r'''
 r'''
 ## Stable Diffusion 3.5 on a plain background
 
-Stable Diffusion 3.5 Medium is an MM-DiT with 24 joint-attention blocks, 24 heads and a 1,536-wide residual stream, trained with flow matching, like our tiny model but about 700 times larger. Its prompt is encoded by two CLIP text encoders (and a third, T5, which we drop; the model then sees zeros in T5's place and still draws well).
+Stable Diffusion 3.5 Medium is an MM-DiT with 24 joint-attention blocks, 24 heads and a 1,536-wide residual stream, trained with flow matching, like our tiny model but about 700 times larger. Its prompt is encoded by two CLIP text encoders (and a third, T5, which we drop;
+the model then sees zeros in T5's place and still draws well).
 We draw $512\times512$ pictures, which the model turns into $32\times32=1{,}024$ image tokens, with 28 sampling steps and guidance 4.5.
 
 We have no true masks here, so we ask for **a single object on a plain white background** and take the object's mask by *background subtraction*: the pixels that differ from the colour of the picture's border by more than a threshold.
@@ -1439,8 +1474,11 @@ The concepts are the eight object names we draw, plus "background" and two rando
 r'''
 ## The hook
 
-You wrote ConceptAttention's attention for the tiny model. Stable Diffusion 3.5 is a library model whose joint attention we don't want to edit, so we **hook** it: diffusers lets us replace each block's *attention processor*, the small function that computes the layer's attention. Ours calls the original processor (so the picture is computed exactly as before), then runs the concept stream alongside.
-`utils.ConceptState` does the bookkeeping: it holds the concept tokens, reads each denoising step's conditioning vector with a forward hook on the first block (diffusers is not edited), gives each layer the concept tokens in the text stream's normalised form, and advances them through the text stream's output projection and MLP. `utils.sd3_qkv` gives q, k, v with the layer's q/k norms.
+You wrote ConceptAttention's attention for the tiny model. Stable Diffusion 3.5 is a library model whose joint attention we don't want to edit, so we **hook** it: diffusers lets us replace each block's *attention processor*, the small function that computes the layer's attention.
+Ours calls the original processor (so the picture is computed exactly as before), then runs the concept stream alongside.
+`utils.ConceptState` does the bookkeeping:
+it holds the concept tokens, reads each denoising step's conditioning vector with a forward hook on the first block (diffusers is not edited), gives each layer the concept tokens in the text stream's normalised form, and advances them through the text stream's output projection and MLP.
+`utils.sd3_qkv` gives q, k, v with the layer's q/k norms.
 You write what a processor does with them, using the functions from Part 2.
 '''
 
@@ -1561,7 +1599,7 @@ print(f"40 pictures with the concept stream in {time.perf_counter() - started:.0
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_SINGLES</pre>
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">40 pictures with the concept stream in 173 s, peak GPU memory 7.6 GiB</pre>
 </details>
 '''
 
@@ -1591,7 +1629,7 @@ state = concept_attention_hook(pipe, CONCEPTS, list(range(24)))
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_UNCHANGED</pre>
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">cat, seed 0: pictures identical with and without the hook: True</pre>
 </details>
 '''
 
@@ -1602,9 +1640,11 @@ r'''
 r'''
 ## Masks from the background, and the signature result
 
-For each picture, the true mask is background subtraction (`utils.background_mask`) at full resolution, reduced to the $32\times32$ patch grid by majority. The ConceptAttention map for the object is the output-space map of its own concept, averaged over layers LAYERS_TEXT and denoising steps (the hook has already averaged the steps), and we score it with the same threshold rule and IoU as in Part 2. The controls are the same five.
+For each picture, the true mask is background subtraction (`utils.background_mask`) at full resolution, reduced to the $32\times32$ patch grid by majority.
+The ConceptAttention map for the object is the output-space map of its own concept, averaged over layers all 24 layers and denoising steps (the hook has already averaged the steps), and we score it with the same threshold rule and IoU as in Part 2. The controls are the same five.
 
-**Make a prediction first:** on the tiny model the prompt's own attention beat the concept maps (TINY_RESULT_TEXT). A pretrained model has seen far more than coloured shapes. Which will score higher on pretrained Stable Diffusion 3.5 pictures: the output-space concept map of the object's name, or the prompt's own attention to that word? And will the swapped concept (the "dog" map on a cat picture) land near zero?
+**Make a prediction first:** on the tiny model the prompt's own attention beat the concept maps (the prompt's own attention scored 0.73 against 0.12 for the concept map, and a swapped concept scored 0.38). A pretrained model has seen far more than coloured shapes.
+Which will score higher on pretrained Stable Diffusion 3.5 pictures: the output-space concept map of the object's name, or the prompt's own attention to that word? And will the swapped concept (the "dog" map on a cat picture) land near zero?
 '''
 
 # ! CELL TYPE: code
@@ -1649,7 +1689,12 @@ for name, value in sd_result.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_SDSCORES</pre>
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">object covers 11% of the picture on average
+ConceptAttention (output space)    IoU 0.493
+key-space map                      IoU 0.413
+prompt's own attention             IoU 0.436
+swapped concept                    IoU 0.237
+random concept                     IoU 0.041</pre>
 </details>
 '''
 
@@ -1696,7 +1741,8 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-SD_READING
+ConceptAttention's map follows each object's outline with a soft halo around it, and so does the prompt's own attention; on the banana and the chair they look alike. For the cat, both maps concentrate on the face while the mask covers the whole body, which costs both of them overlap.
+The mask is imperfect too: the chair is thin and the mask is patchy, and the horse's mask is a small shape on a pale slope. These are the scorer's limits, and they apply to every map equally.
 </details>
 '''
 
@@ -1772,7 +1818,12 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-SIGNATURE_READING
+**Right, Stable Diffusion 3.5.** ConceptAttention's output-space map scores 0.49 (95% interval 0.41 to 0.57), the prompt's own attention 0.44 (0.36 to 0.51) and the key-space map 0.41 (0.33 to 0.50). The three overlap:
+on 40 pictures output space is ahead by a little, and the concept map beats the prompt's attention on 60% of the pictures, which is not a decisive win.
+The controls are clear: the swapped concept (another object's name) scores 0.24 and the random vector 0.04. So the map is about the concept (swapped is half as good), but not only about it: a wrong animal's name still lights up somewhat.
+
+**Left, the tiny DiT.** The order is the reverse: the prompt's attention scores 0.73, the concept maps 0.12 and 0.16, and the swapped concept 0.38 beats the right one. The same function, the same hook, opposite verdicts.
+Whether concept tokens find the object depends on a text stream that has learned to read the picture.
 </details>
 '''
 
@@ -1783,7 +1834,9 @@ SIGNATURE_READING
 r'''
 ## Summary of 3️⃣
 
-SD_SUMMARY
+Hooked onto Stable Diffusion 3.5 Medium, the concept stream leaves the pictures exactly as they were (the pixels are identical with and without the hook) and its output-space maps score 0.49 against background-subtraction masks, against 0.44 for the prompt's own attention and 0.41 for the key-space map;
+a swapped concept scores 0.24 and a random concept 0.04.
+That is a modest lead for output space, within the pictures' spread, and a result the tiny model reversed. What the concept stream can do that the prompt's attention cannot is read words that are in no prompt, which we try next.
 '''
 
 # ! CELL TYPE: markdown
@@ -1832,7 +1885,8 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-TRY_READING
+Each concept claims its own region. "Dog" is on the dog's face and chest, "grass" on the field up to the horizon, and "sky" on the sky, with a hole where the dog's head and ears are. "Fur" and "shadow" are in no prompt, yet they get maps too, concentrated on the dog's body and legs.
+The maps come from a softmax over the five concepts, so they compete: a patch that "dog" claims is a patch "grass" does not. Add or remove a concept and every map changes.
 </details>
 '''
 
@@ -1875,8 +1929,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-In your runs: on the tiny DiT, the output-space map of the named colour has an IoU of BASE_TINY_OUT with the exact mask (key space BASE_TINY_RAW, the prompt's own attention BASE_TINY_PROMPT, a random concept BASE_TINY_RANDOM),
-and on 40 Stable Diffusion 3.5 pictures of one object, ConceptAttention (all 24 layers, 28 steps) scores BASE_SD_OUT, the prompt's own attention BASE_SD_PROMPT and a swapped concept BASE_SD_SWAP.
+In your runs: on the tiny DiT, the output-space map of the named colour has an IoU of 0.12 with the exact mask (key space 0.16, the prompt's own attention 0.73, a random concept 0.05),
+and on 40 Stable Diffusion 3.5 pictures of one object, ConceptAttention (all 24 layers, 28 steps) scores 0.49, the prompt's own attention 0.44 and a swapped concept 0.24.
 '''
 
 # ! CELL TYPE: markdown
@@ -1899,7 +1953,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 to 0.5 | above 0.5 |
+| below 0.15 | 0.15 to 0.25 | 0.25 to 0.35 | 0.35 to 0.5 | above 0.5 |
 '''
 
 # ! CELL TYPE: markdown
@@ -1922,7 +1976,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.3 | 0.3 to 0.4 | 0.4 to 0.5 | 0.5 to 0.6 | above 0.6 |
+| below 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | above 0.55 |
 '''
 
 # ! CELL TYPE: markdown
@@ -1964,7 +2018,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.65 | above 0.65 |
+| below 0.25 | 0.25 to 0.35 | 0.35 to 0.45 | 0.45 to 0.55 | above 0.55 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2049,7 +2103,85 @@ quiz.score(my_answers)
 # ! TAGS: []
 
 r'''
-REVEALS
+## Reveal
+
+<details>
+<summary>Reveal - Q1: the last three blocks</summary>
+
+
+From the last three tiny blocks, the output-space map's mean IoU is **0.101**, against 0.122 from all six (200 scenes, seed 123).
+
+**Answer: a.**
+
+**The mental model.** Part 2 found that on the tiny model the output-space map does not find the named object: 0.12 from all six blocks, with a swapped concept scoring 0.38.
+The per-layer curve showed 0.10, 0.01 and 0.02 for blocks 3, 4 and 5 taken one at a time, so there was no reason to expect the last blocks to rescue it. Choosing blocks doesn't fix a map that isn't about the named object.
+
+If you chose b, you expected the last blocks to be a little better than the average; they are a little worse. If you chose c, d or e, you expected the method to work on this model.
+
+</details>
+
+<details>
+<summary>Reveal - Q2: two objects</summary>
+
+
+Over 20 two-object pictures (ten pairs, two seeds), the union of the two objects' maps scores **0.587** against the union mask, against 0.493 for one object.
+
+**Answer: e.**
+
+**The mental model.** Two things change, and we didn't separate them. The mask is larger (it covers both objects), and the prediction is a union of two maps. Part 3 showed a soft halo around each object's map, and a halo costs less overlap against a bigger mask.
+Nothing in Part 3 suggested that a second object takes anything away from the first: the maps are normalised over concepts at each patch, not over objects.
+
+If you chose a, b or c, you expected a second object to dilute the maps, as it would if the softmax over concepts split a patch between two objects. If you chose d, you expected two objects to score about what one does (0.49 is in d); they score more.
+
+</details>
+
+<details>
+<summary>Reveal - Q3: early, middle or late blocks?</summary>
+
+
+The output-space map's mean IoU is **0.605 for the first eight blocks (A), 0.327 for the middle eight (B) and 0.267 for the last eight (C)**, against 0.493 for all 24.
+
+**Answer: C < B < A.**
+
+**The mental model.** Layers are not interchangeable, and the average over all 24 is a compromise: it is worse than the first eight alone and better than the later ones.
+In the tiny model one layer was best (layer 1) and the others added little; on Stable Diffusion the early blocks give the best maps. We didn't test why.
+One candidate is that early blocks keep the image tokens close to where the patches are, before the picture's content has been mixed across the whole canvas.
+
+The gaps are 0.28 and 0.06, and the second is wider than the 0.05 tolerance, so `C = B < A` isn't right. If you chose `B < C < A`, you got one pair wrong.
+If you chose `A < B < C`, you expected later blocks to carry more meaning, which is the usual intuition about depth, but it isn't what these maps show.
+
+</details>
+
+<details>
+<summary>Reveal - Q4: four sampling steps</summary>
+
+
+With four sampling steps, the mean IoU is **0.417**, against 0.493 with 28 (the same 40 prompts and seeds).
+
+**Answer: c.**
+
+**The mental model.** The maps are averaged over the denoising steps, so four steps give four passes to average instead of 28, and the pictures are rougher. Part 3's pictures were drawn with 28 steps.
+The map didn't collapse: the concept stream reads whatever picture is there, and presumably most of the layout is settled early (we didn't test that). Fewer, rougher passes cost about 0.08.
+
+If you chose b or a, you expected the maps to need a full run of steps. If you chose d or e, you expected four steps to cost nothing.
+
+</details>
+
+<details>
+<summary>Reveal - Q5: a cat, a dog and the background</summary>
+
+
+On the five cat pictures, the "dog" map is larger than the "background" map on **99.5%** of the cat's patches (per picture: 1.00, 0.98, 1.00, 0.99, 1.00).
+
+**Answer: dog.**
+
+**The mental model.** The background concept is, by construction, what the object is not: its map is low on any object.
+A wrong animal still rises on a cat, a sign that the concept maps carry a little class similarity, which is why Part 3's swapped control (a "dog" map on a cat picture) scored 0.24 and not 0.
+The random concept scored 0.04. The question compares only two of the concepts, the wrong animal and the background; it doesn't say that "dog" is the winner among all eleven.
+
+If you chose background, you expected a wrong concept to be as quiet on the cat as the background concept, but the background concept is the quietest of all there.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2157,13 +2289,19 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question; grey is the lesson's own value and blue the quiz run. QUIZ_FIG_READING
+One panel per question; grey is the lesson's own value and blue the quiz run. **Q1:** the tiny DiT's output-space IoU from all six blocks and from the last three (0.12 and 0.10).
+**Q2:** Stable Diffusion's IoU on one-object pictures (against the object's mask) and on two-object pictures (the union of two maps against the union of two objects: 0.49 and 0.59).
+**Q3:** the IoU from the first, middle and last eight blocks (0.61, 0.33 and 0.27). **Q4:** the IoU with 28 sampling steps and with four (0.49 and 0.42). **Q5:** on the cat's patches, the share where the dog map is the larger and where the background map is (0.99 and 0.01).
 
 </details>
 
 ## What this quiz tested
 
-QUIZ_TESTED
+- **A weak method stays weak whichever blocks you pick** (Q1): on the tiny model, the last three blocks are no better than all six.
+- **Two objects didn't hurt** (Q2): the union of two maps scored higher than one map did (we changed the mask too, and a bigger mask is easier to overlap).
+- **Blocks differ a lot on the pretrained model** (Q3): the first eight blocks give the best output-space maps and the last eight the worst; averaging all 24 sits between.
+- **Fewer steps cost a little** (Q4): four steps give a rougher picture and a map that is worse by about 0.08, not a collapse.
+- **Concept maps carry class similarity** (Q5): on a cat, the "dog" concept's map beats the background concept's on nearly every patch, which is why the swapped control isn't at zero.
 '''
 
 # ! CELL TYPE: markdown
@@ -2181,13 +2319,19 @@ r'''
 r'''
 ## What have we learned?
 
-BONUS_LEARNED
+You built a diffusion transformer from patch tokens up: patchify, adaLN-Zero, a joint attention over image and text tokens and a flow-matching trainer, and drew coloured shapes with it.
+You added a read-only stream of concept tokens, checked bit for bit that it cannot change the picture, and built output-space and key-space maps.
+On the tiny model they didn't work: the output-space map scored 0.12 against the exact mask, the key-space map 0.16, the prompt's own attention 0.73, and a swapped concept beat the right one, so the controls told us the maps were about objects, not about names.
+On Stable Diffusion 3.5 Medium, hooked without editing the library, the output-space map scored 0.49 against background-subtraction masks, a little ahead of the prompt's own attention (0.44) and the key-space map (0.41), with a swapped concept at 0.24 and a random one at 0.04.
+The quiz then asked what changes with the blocks you read (the first eight are best), two objects, four sampling steps and which concept claims a cat's patches (the dog does).
 
 ## What this lesson doesn't show
 
-- **That background subtraction finds the objects.** A mask made by subtraction includes shadows and the surface an object sits on, and drops parts of an object that are close to the background's colour (a white chest on a white background). It is a proxy, and a segmentation model such as SAM would give better masks, at the cost of a download and errors of its own.
+- **That background subtraction finds the objects.** A mask made by subtraction includes shadows and the surface an object sits on, and drops parts of an object that are close to the background's colour (a white chest on a white background).
+  It is a proxy, and a segmentation model such as SAM would give better masks, at the cost of a download and errors of its own.
 - **That the tiny model's failure is the method's.** We trained one tiny network for a few minutes, on two words, and read it at one noise level. Its text stream never had a reason to read the picture; a model trained differently may behave differently.
-- **Anything about other models.** We tested one pretrained transformer (Stable Diffusion 3.5 Medium at 512 pixels, without T5) on eight objects. Models with cross-attention only, such as PixArt and SANA, have no joint attention to hook; FLUX and Stable Diffusion XL are larger targets we did not run.
+- **Anything about other models.** We tested one pretrained transformer (Stable Diffusion 3.5 Medium at 512 pixels, without T5) on eight objects. Models with cross-attention only, such as PixArt and SANA, have no joint attention to hook;
+  FLUX and Stable Diffusion XL are larger targets we did not run.
 - **That output space is better than key space in general.** On the pretrained model it was, here; on the tiny one it wasn't.
 
 ## Further investigations
