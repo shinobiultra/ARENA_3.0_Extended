@@ -1815,7 +1815,7 @@ each changing one thing, and haven't shown you any of them. Predict them first.
 3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns for the real numbers and what a good mental model
    would have said.
 
-An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point
+An interval question gives full points for the right interval and nothing for any other. A ranking gives one point
 per pair of runs in the right order, where `=` means "within 0.05". The score is for you: it isn't saved or sent
 anywhere.
 

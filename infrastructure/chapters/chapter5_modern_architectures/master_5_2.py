@@ -2980,7 +2980,7 @@ This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alc
 
 **How it works.** Each question shows its change as a diff against a call you made in Part 5. Write your answers, and one sentence of reasoning for each, in the answer cell, without running anything new first. Then run `quiz.score(my_answers)` and open the **Reveal** dropdowns.
 
-**Scoring.** The ranking earns one point per correctly ordered pair; the right interval earns full points and a neighbouring interval half. There are 6 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The ranking earns one point per correctly ordered pair; the right interval earns full points and any other interval nothing. There are 6 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪

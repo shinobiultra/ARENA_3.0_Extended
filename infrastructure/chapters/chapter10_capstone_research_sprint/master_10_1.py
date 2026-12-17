@@ -3873,7 +3873,7 @@ haven't tried. A wrong answer here isn't a failure. It's the most useful thing t
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right answer earns full points and, for the five-interval questions, a neighbouring interval earns half. A ranking earns one point per correctly ordered pair. There are 18 points in
+**Scoring.** The right answer earns full points and, for the five-interval questions, any other interval earns nothing. A ranking earns one point per correctly ordered pair. There are 18 points in
 total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml

@@ -1788,7 +1788,7 @@ answer here isn't a failure. It's the most useful thing that can happen in this 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking question gives a point for every pair of runs you put in the right order, where `=` means the two
+**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking question gives a point for every pair of runs you put in the right order, where `=` means the two
 rates are within the stated tolerance. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml

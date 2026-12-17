@@ -1579,7 +1579,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a word earns full points or nothing. There are 22 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a word earns full points or nothing. There are 22 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪

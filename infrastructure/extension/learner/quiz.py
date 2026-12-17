@@ -13,7 +13,7 @@ key; this file does the scoring. Nothing is saved or sent anywhere: ``score`` ju
     my_answers = {"Q1": "falls", "Q2": "d", "Q3": "C < A = B"}
     quiz.score(my_answers)
 
-Scoring: the right interval earns full points and a neighbouring one half. A ranking earns one
+Scoring: the right interval earns full points and any other interval nothing. A ranking earns one
 point per pair of runs whose order you got right, where ``=`` means "within the stated eps".
 A word earns full points or nothing. An answer that can't be read scores zero, and the table says why.
 Under the table, ``score`` prints the best that one letter given to every interval question would earn,
@@ -46,7 +46,7 @@ def _text(answer: object) -> str | None:
 
 @dataclass(frozen=True)
 class Interval:
-    """One of five exhaustive intervals (a to e). A neighbouring interval earns half."""
+    """One of five exhaustive intervals (a to e). Only the right interval earns points."""
 
     key: str
     points: float
@@ -67,8 +67,7 @@ class Interval:
         answer = answer.lower()
         if len(answer) != 1 or answer not in OPTIONS:
             return 0, "answer a, b, c, d or e"
-        gap = abs(OPTIONS.index(answer) - OPTIONS.index(self.key))
-        return self.points * {0: 1, 1: 0.5}.get(gap, 0), ""
+        return (self.points if answer == self.key else 0), ""
 
 
 @dataclass(frozen=True)
