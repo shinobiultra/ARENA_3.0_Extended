@@ -73,9 +73,12 @@ r'''
 # ! TAGS: []
 
 r'''
-We'll train a small mixture-of-experts model on a task that mixes three operations on the values 0 to 4 (copy, add one, subtract one) and read its router. It looks like a clean division of labour: the router sends 89% of the copy tokens to expert 0, 91% of the successor tokens to expert 1 and 84% of the predecessor tokens to expert 2. So expert 0 *does* copy, surely? Remove it and measure what copy loses.
+We'll train a small mixture-of-experts model on a task that mixes three operations on the values 0 to 4 (copy, add one, subtract one) and read its router.
+It looks like a clean division of labour: the router sends 89% of the copy tokens to expert 0, 91% of the successor tokens to expert 1 and 84% of the predecessor tokens to expert 2. So expert 0 *does* copy, surely? Remove it and measure what copy loses.
 
-This lesson is about the gap between where a router sends tokens and what its experts are needed for. You'll build every piece of a sparse MoE layer, train it four ways, and then run one matched experiment that crosses a learned router against a hand-planted one with an attention "road" left open or closed, to find out when a routing map predicts an ablation map. Then you'll take the same measurements on a real 32-expert model.
+This lesson is about the gap between where a router sends tokens and what its experts are needed for.
+You'll build every piece of a sparse MoE layer, train it four ways, and then run one matched experiment that crosses a learned router against a hand-planted one with an attention "road" left open or closed, to find out when a routing map predicts an ablation map.
+Then you'll take the same measurements on a real 32-expert model.
 
 The toy is a 1-layer decoder with 3 experts, trained for 180 steps on each of 3 seeds. The router, capacity, dispatch, both router losses and the ablation measurement are yours to build, test and then use: every experiment on this page runs your code.
 
@@ -1939,7 +1942,8 @@ Routing tells you where tokens *go*. To find out whether an expert is *needed*, 
 - `next_token_loss_by_regime(logits, sequences)` returns a `(3,)` tensor: the mean cross-entropy of the predictions made at copy, successor and predecessor tokens.
 - `expert_ablation_loss_map(model, sequences, capacity_factor=None)` returns an `AblationLossMap` with `intact_loss` (that `(3,)` vector for the intact model) and `loss_change`, a `(3, n_experts)` tensor whose entry `[k, e]` is operation `k`'s loss with expert `e` removed (`ablate_experts=(e,)`) minus its intact loss.
 
-Measure everything at **one** capacity: `capacity_factor=None` means the model's own `model.config.capacity_factor`, the setting its accuracy is reported at. Run the model with `moe_token_mask` set to the operation positions, as the training loop does. We use loss rather than accuracy because a model can keep its argmax while losing most of its confidence, and loss sees that.
+Measure everything at **one** capacity: `capacity_factor=None` means the model's own `model.config.capacity_factor`, the setting its accuracy is reported at. Run the model with `moe_token_mask` set to the operation positions, as the training loop does.
+We use loss rather than accuracy because a model can keep its argmax while losing most of its confidence, and loss sees that.
 
 <details><summary>Hint</summary>
 
@@ -2025,7 +2029,8 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 `loss_change[copy, 2]` must be exactly 0. Removing expert 2 zeroes only the outputs of the tokens routed to it. In a one-layer model nothing downstream of the MoE reads another position, so a copy token that never visits expert 2 computes exactly what it did before.
-So damage can only land where the routing points: if a fraction `r` of the copy tokens go to expert 2, `loss_change[copy, 2]` is `r` times the average damage to those tokens. The map of damage is the map of routing, multiplied cell by cell by how much each expert matters to the tokens it gets. Part 4 is about that multiplier.
+So damage can only land where the routing points: if a fraction `r` of the copy tokens go to expert 2, `loss_change[copy, 2]` is `r` times the average damage to those tokens.
+The map of damage is the map of routing, multiplied cell by cell by how much each expert matters to the tokens it gets. Part 4 is about that multiplier.
 
 </details>
 
@@ -2044,7 +2049,9 @@ SOLUTION
 r'''
 ## Summary of 3️⃣
 
-You composed blocks into a cached decoder (finite capacity is allocated per forward call, so only unbounded-capacity caching is exact), built mixed-operation streams with exact answers, a probe that can't see the current operation token, an expert-permutation symmetry check, and the measurement the rest of the lesson leans on: the loss change, per operation, when one expert is removed, at the model's own capacity. Damage can only land where routing points; how much lands there is the open question.
+You composed blocks into a cached decoder (finite capacity is allocated per forward call, so only unbounded-capacity caching is exact).
+You built mixed-operation streams with exact answers, a probe that can't see the current operation token, an expert-permutation symmetry check, and the measurement the rest of the lesson leans on: the loss change, per operation, when one expert is removed, at the model's own capacity.
+Damage can only land where routing points; how much lands there is the open question.
 '''
 
 # ! CELL TYPE: markdown
@@ -2062,9 +2069,12 @@ r'''
 r'''
 ## The experiment's plumbing
 
-The experiments need a few pieces that are not the point of the lesson: unique mixed train, dev and final streams, an equal-width dense baseline, accuracy and entropy helpers, compute accounting and the plotting code. They live in `utils.py`, and wherever they need something you built (your `make_regime_sequences`, your `SparseMoETransformer`, your `next_token_loss`) you hand it to them as an argument. Everything that trains or measures a model is on this page.
+The experiments need a few pieces that are not the point of the lesson: unique mixed train, dev and final streams, an equal-width dense baseline, accuracy and entropy helpers, compute accounting and the plotting code.
+They live in `utils.py`, and wherever they need something you built (your `make_regime_sequences`, your `SparseMoETransformer`, your `next_token_loss`) you hand it to them as an argument. Everything that trains or measures a model is on this page.
 
-One thing to know about compute. The dense block gathers only graded operation positions before its FFN, while sparse experts execute their padded `(experts, capacity)` buffer. Rounding each sequence's capacity up pads the sparse buffer to more slots than the dense block runs, so equal width is not equal executed work; the experiment below prints both counts. The router linear layer also evaluates **all input positions**, including those excluded from expert capacity.
+One thing to know about compute. The dense block gathers only graded operation positions before its FFN, while sparse experts execute their padded `(experts, capacity)` buffer.
+Rounding each sequence's capacity up pads the sparse buffer to more slots than the dense block runs, so equal width is not equal executed work; the experiment below prints both counts.
+The router linear layer also evaluates **all input positions**, including those excluded from expert capacity.
 '''
 
 # ! CELL TYPE: code
@@ -2174,9 +2184,12 @@ def train_sparse_model(
 r'''
 ## Accuracy can't see routing
 
-For each of three seeds, one initialization is copied into four conditions: load-balancing loss and z-loss (`aux+z`), each alone, or `neither`. The router's bias starts at 4 for expert 0 (`MoEConfig().router_bias_init`), so a router with nothing pushing back can collapse. A dense model with one FFN of the same width shares the initialization and the batches. All models train for 180 steps at `capacity_factor=1.0`, and are measured at that same capacity on held-out final data.
+For each of three seeds, one initialization is copied into four conditions: load-balancing loss and z-loss (`aux+z`), each alone, or `neither`.
+The router's bias starts at 4 for expert 0 (`MoEConfig().router_bias_init`), so a router with nothing pushing back can collapse. A dense model with one FFN of the same width shares the initialization and the batches.
+All models train for 180 steps at `capacity_factor=1.0`, and are measured at that same capacity on held-out final data.
 
-For each sparse model we record accuracy, the load entropy of the router's choices, the fraction of tokens dropped for lack of room, and one causal number: the loss change when every token loses its own expert (from your `expert_ablation_loss_map`: summing `loss_change` over experts gives, for each operation, the average loss change of a token whose own expert is removed). We also fit your context-only probe on the balanced model's dev data and score it on the final data, against the 36.4% a prefix-only guesser can reach and a shuffled-label control.
+For each sparse model we record accuracy, the load entropy of the router's choices, the fraction of tokens dropped for lack of room, and one causal number: the loss change when every token loses its own expert (from your `expert_ablation_loss_map`: summing `loss_change` over experts gives, for each operation, the average loss change of a token whose own expert is removed).
+We also fit your context-only probe on the balanced model's dev data and score it on the final data, against the 36.4% a prefix-only guesser can reach and a shuffled-label control.
 '''
 
 # ! CELL TYPE: code
@@ -2319,10 +2332,12 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 - **Panel A:** all five models get 0.99 to 1.00 of the final data right (chance is 1/15). The collapsed `neither` router (0.997 on average) does as well as the balanced `aux+z` one (0.994).
-- **Panel B:** the routing is not alike at all. With a load-balancing loss the router's choices are spread evenly (load entropy 0.998 to 0.999). With neither loss every token goes to one expert (0.000) and 62.5% of the tokens are dropped for lack of room. `z-only` lands in between (0.353 on average) and varies from seed to seed.
+- **Panel B:** the routing is not alike at all. With a load-balancing loss the router's choices are spread evenly (load entropy 0.998 to 0.999). With neither loss every token goes to one expert (0.000) and 62.5% of the tokens are dropped for lack of room.
+  `z-only` lands in between (0.353 on average) and varies from seed to seed.
   The paired effects say the same thing within each initialization: adding the aux loss raises load entropy by 0.73 to 0.91 and lowers the dropped fraction by 0.34 to 0.44 in every seed, and adding z-loss lowers the router's log-partition RMS by 1.7 to 2.0, which is what z-loss is for.
 - **Panel C:** taking each token's own expert away costs it 0.04 to 0.09 nats on average, in every condition. The balanced router sends 89% of the copy tokens to expert 0 (printed above), and removing a token's expert barely matters.
-- **The probe:** fit on dev and scored on final data, the context-only probe gets 0.33 to 0.35, below the 0.364 a prefix-only guesser can reach and level with its shuffled-label control. The router's state *before* the operation token carries no usable information about the operation: the routes are decided by the operation token itself.
+- **The probe:** fit on dev and scored on final data, the context-only probe gets 0.33 to 0.35, below the 0.364 a prefix-only guesser can reach and level with its shuffled-label control.
+  The router's state *before* the operation token carries no usable information about the operation: the routes are decided by the operation token itself.
 
 So accuracy can't tell a collapsed router from a healthy one, and routes that look specialized don't make their experts necessary. The next section asks why.
 
@@ -2338,9 +2353,13 @@ r'''
 
 Panel C is the puzzle. The balanced router sends most copy tokens to one expert and most successor tokens to another, yet taking a token's own expert away costs it almost nothing. Two stories fit. Either the experts are interchangeable, or something other than the experts is answering.
 
-There is a candidate for that something. The answer at an operation token needs the previous value, and attention is what brings it there. But attention can do more than fetch: with one head per operation, each head's OV circuit can map the value it reads straight to `value`, `value + 1` or `value - 1` and write the answer into the residual stream. Call that the **attention road**. If it exists, the experts can be skipped.
+There is a candidate for that something. The answer at an operation token needs the previous value, and attention is what brings it there.
+But attention can do more than fetch: with one head per operation, each head's OV circuit can map the value it reads straight to `value`, `value + 1` or `value - 1` and write the answer into the residual stream. Call that the **attention road**.
+If it exists, the experts can be skipped.
 
-We'll test this with a matched 2 x 2 experiment. One factor is the router: **learned** (trained from a random start, as before) or **planted** (set by hand to send copy to expert 0, successor to expert 1 and predecessor to expert 2, then frozen). The other is the road: **open** (the block you built) or **closed** (a block whose attention output goes only into the experts' input, never into the residual stream). All four models start from the same initialization, see the same batches, train with the same loss (load balancing on; z-loss off, because a planted router's logits are large on purpose and z-loss would fight them) and are measured at the same capacity.
+We'll test this with a matched 2 x 2 experiment. One factor is the router: **learned** (trained from a random start, as before) or **planted** (set by hand to send copy to expert 0, successor to expert 1 and predecessor to expert 2, then frozen).
+The other is the road: **open** (the block you built) or **closed** (a block whose attention output goes only into the experts' input, never into the residual stream).
+All four models start from the same initialization, see the same batches, train with the same loss (load balancing on; z-loss off, because a planted router's logits are large on purpose and z-loss would fight them) and are measured at the same capacity.
 '''
 
 # ! CELL TYPE: markdown
@@ -2357,9 +2376,11 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write `ClosedRoadBlock`, a subclass of your `MoETransformerBlock` with a new `forward` and no new parameters. Attention still runs, and its output still reaches the experts: the MoE reads `moe_norm(hidden + attention_output)`. But the block returns `hidden + moe_output.output`, so the only way anything attention found can reach the logits is through an expert.
+Write `ClosedRoadBlock`, a subclass of your `MoETransformerBlock` with a new `forward` and no new parameters. Attention still runs, and its output still reaches the experts: the MoE reads `moe_norm(hidden + attention_output)`.
+But the block returns `hidden + moe_output.output`, so the only way anything attention found can reach the logits is through an expert.
 
-This rewiring needs no extra assumptions. In the open block, attention's output stays in the residual stream, where the final LayerNorm and the unembedding can read it. In the closed block it never enters the residual stream at all, so nothing downstream can couple it back in; if every expert is removed, the block returns its input unchanged.
+This rewiring needs no extra assumptions. In the open block, attention's output stays in the residual stream, where the final LayerNorm and the unembedding can read it.
+In the closed block it never enters the residual stream at all, so nothing downstream can couple it back in; if every expert is removed, the block returns its input unchanged.
 
 <details><summary>Hint</summary>
 
@@ -2503,7 +2524,9 @@ SOLUTION
 r'''
 ### The matched experiment
 
-`train_road_condition` builds one of the four models. Both routers get the same planted operation-token embeddings, so the learned and planted models differ only in the router's weights; the closed models differ from the open ones only in the block's wiring (`use_block_class` swaps in your `ClosedRoadBlock` and keeps every weight). `measure_road_model` then records, with your functions:
+`train_road_condition` builds one of the four models.
+Both routers get the same planted operation-token embeddings, so the learned and planted models differ only in the router's weights; the closed models differ from the open ones only in the block's wiring (`use_block_class` swaps in your `ClosedRoadBlock` and keeps every weight).
+`measure_road_model` then records, with your functions:
 
 - **routing**: the fraction of each operation's tokens the router sends to each expert, on dev data;
 - **ablation**: your `expert_ablation_loss_map` on the final data, and from it the loss change when each token loses its own expert;
@@ -2580,7 +2603,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the planted router sends every copy token to expert 0 and no other token goes there. Behind the **open** road, how much will removing expert 0 raise the copy loss: under 0.5 nats, 0.5 to 2, or more than 2? And in which of the four models will the red ablation map look like the blue routing map?
+**Make a prediction first:** the planted router sends every copy token to expert 0 and no other token goes there. Behind the **open** road, how much will removing expert 0 raise the copy loss: under 0.5 nats, 0.5 to 2, or more than 2?
+And in which of the four models will the red ablation map look like the blue routing map?
 '''
 
 # ! CELL TYPE: code
@@ -2632,14 +2656,17 @@ r'''
 
 Read each blue and red pair as "where the router sends each operation" beside "what removing each expert costs each operation". The heatmaps are seed 7; the right-hand panels have every seed.
 
-- **Open road (top row).** The planted router sends each operation to its own expert (0.95 to 1.00 on the diagonal), and the red map is nearly blank: removing the copy expert raises the copy loss by 0.078 nats. Over three seeds, a token that loses its own expert pays 0.07 to 0.34 nats behind a planted router and 0.02 to 0.08 behind a learned one.
+- **Open road (top row).** The planted router sends each operation to its own expert (0.95 to 1.00 on the diagonal), and the red map is nearly blank: removing the copy expert raises the copy loss by 0.078 nats.
+  Over three seeds, a token that loses its own expert pays 0.07 to 0.34 nats behind a planted router and 0.02 to 0.08 behind a learned one.
   The control says why: with *every* expert removed, the open models still get 0.88 to 1.00 of the answers right. Attention answers on its own, and the experts are a spare road.
-- **Closed road (bottom row).** Now the red map is a copy of the blue one, whatever the router did. The planted router's diagonal becomes a damage diagonal of 2.2 to 2.5 nats. The learned router didn't split the work by operation at all (it sends copy tokens to experts 1 and 2 in proportions 0.37 and 0.62), and the damage follows it cell by cell.
+- **Closed road (bottom row).** Now the red map is a copy of the blue one, whatever the router did. The planted router's diagonal becomes a damage diagonal of 2.2 to 2.5 nats.
+  The learned router didn't split the work by operation at all (it sends copy tokens to experts 1 and 2 in proportions 0.37 and 0.62), and the damage follows it cell by cell.
   A token that loses its own expert pays 1.9 to 3.0 nats, and with every expert removed accuracy falls to guessing among the five values (0.17 to 0.22).
 - **Paired by seed,** closing the road raises the own-expert loss change by 1.86 to 2.07 nats for the learned router and by 2.17 to 2.68 for the planted one: in every seed, for both routers.
 - The closed models are less accurate (0.79 to 0.90). At `capacity_factor=1.0` some tokens are dropped, and behind a closed road a dropped token has neither an expert nor attention to answer it.
 
-So a routing map predicts an ablation map only when the experts are the only road to the answer, and whether the router was learned or planted doesn't decide it. Exercise 12 showed why the *pattern* always matches where there is damage: removing an expert can only hurt the tokens routed to it. This experiment shows that the *amount* is set by the other roads.
+So a routing map predicts an ablation map only when the experts are the only road to the answer, and whether the router was learned or planted doesn't decide it.
+Exercise 12 showed why the *pattern* always matches where there is damage: removing an expert can only hurt the tokens routed to it. This experiment shows that the *amount* is set by the other roads.
 "Expert 0 gets the copy tokens" and "expert 0 does copy" are different claims. Only an ablation, read beside a control for the other roads, tells them apart.
 
 </details>
@@ -2710,7 +2737,9 @@ r'''
 ## Summary of 4️⃣
 
 - Four ways of training the router, from balanced to fully collapsed, all score 0.99 to 1.00, and removing each token's own expert costs 0.04 to 0.09 nats. Accuracy can't see routing, and neither can a single ablation on its own.
-- The matched 2 x 2 shows when routing predicts function. Behind an open attention road a token that loses its own expert pays 0.02 to 0.34 nats, even behind a perfect planted router; behind a closed road it pays 1.9 to 3.0 nats, for learned and planted routers alike. The no-expert control (0.88 to 1.00 open, about 0.2 closed) shows the road is the reason.
+- The matched 2 x 2 shows when routing predicts function.
+  Behind an open attention road a token that loses its own expert pays 0.02 to 0.34 nats, even behind a perfect planted router; behind a closed road it pays 1.9 to 3.0 nats, for learned and planted routers alike.
+  The no-expert control (0.88 to 1.00 open, about 0.2 closed) shows the road is the reason.
 - A router's traffic is a description. Necessity is a causal claim, and it needs an ablation plus a control for the other roads.
 '''
 
@@ -3000,7 +3029,8 @@ if MAIN:
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by at most 0.008. The most-used expert matters a little more than a random one, but nowhere near enough to call it necessary.
+Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by at most 0.008.
+The most-used expert matters a little more than a random one, but nowhere near enough to call it necessary.
 That's the same picture as the trained toy in Part 4: routes that clearly depend on the input, and no single expert the model can't do without.
 
 Two readings fit. The experts may overlap so much that the next-best expert stands in, or one expert out of 8 per token is simply too small a cut to show. These single-expert numbers can't tell them apart; the quiz asks what happens when you cut deeper.
@@ -3052,7 +3082,8 @@ You've built a router, capacity and router losses, crossed learned and planted r
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a method, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure. It shows you exactly which part of your picture is off.
 
-**How it works.** Each question shows its change as a diff against a call you made in this lesson. The questions are independent: none needs another's answer. Write your answers, and one sentence of reasoning for each, in the answer cell, without running anything new first. Then run `quiz.score(my_answers)` and open the **Reveal** dropdowns.
+**How it works.** Each question shows its change as a diff against a call you made in this lesson. The questions are independent: none needs another's answer.
+Write your answers, and one sentence of reasoning for each, in the answer cell, without running anything new first. Then run `quiz.score(my_answers)` and open the **Reveal** dropdowns.
 
 **Scoring.** The ranking earns one point per correctly ordered pair; the right interval earns full points and any other interval nothing. There are 16 points in total. The score is for you: it isn't saved or sent anywhere.
 
@@ -3118,7 +3149,8 @@ r'''
 
 **From the lesson.** In Part 5 you removed one expert at a time at layer 12, and every kind of text barely noticed.
 
-**This question changes.** We move to layer 20 and remove the **8 most-used experts** there at once, as many as a token normally uses. "Most used" is counted over all three kinds of text together, on one set of texts (`seed=100`); the loss is then measured on three other sets (`seed` 101, 102 and 103).
+**This question changes.** We move to layer 20 and remove the **8 most-used experts** there at once, as many as a token normally uses.
+"Most used" is counted over all three kinds of text together, on one set of texts (`seed=100`); the loss is then measured on three other sets (`seed` 101, 102 and 103).
 
 ```diff
 - loss_change(PROBE_LAYER, most_used)
@@ -3259,7 +3291,9 @@ With unlimited capacity, a token that loses its own expert pays **@@Q2VALS@@** n
 
 **Answer: e.**
 
-**The mental model.** The attention road isn't a fact about the wiring; training builds it when it needs it. At `capacity_factor=1.0` about 18% of the operation tokens are dropped in every batch (the `dropped_fraction` column in Part 4), and a dropped token can only be answered by attention. So training teaches attention to answer on its own, and once it can, the experts become a spare road.
+**The mental model.** The attention road isn't a fact about the wiring; training builds it when it needs it.
+At `capacity_factor=1.0` about 18% of the operation tokens are dropped in every batch (the `dropped_fraction` column in Part 4), and a dropped token can only be answered by attention.
+So training teaches attention to answer on its own, and once it can, the experts become a spare road.
 With unlimited capacity no token is ever dropped, the expert is always there, and nothing pushes attention to do the job alone. Same wiring, same router, and now the experts are needed.
 
 If you chose a or b, you took "open road means the experts are optional" from Part 4 as a property of the architecture. The no-expert control is what tells you which roads a *trained* model actually uses.
@@ -3272,7 +3306,8 @@ Rise in loss after removing layer 20's 8 most-used experts (chosen on the `seed=
 
 **Answer: CODE < PROSE < ARITHMETIC.**
 
-**The mental model.** The usage plot showed arithmetic concentrating on fewer experts than prose or code. "Most used over all text" is therefore weighted towards the experts sums rely on, and with all 8 of them gone, sums have no close substitute left, while stories and code had their routes spread over many other experts all along.
+**The mental model.** The usage plot showed arithmetic concentrating on fewer experts than prose or code.
+"Most used over all text" is therefore weighted towards the experts sums rely on, and with all 8 of them gone, sums have no close substitute left, while stories and code had their routes spread over many other experts all along.
 Concentrated routes made the cut land on arithmetic. The experts were chosen on different texts from the ones measured, so this isn't the cut fitting its own data.
 
 If you ranked prose highest, you used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
@@ -3286,7 +3321,8 @@ Removing each layer's most-used expert, all 24 at once, raised the prose loss by
 **Answer: b.**
 
 **The mental model.** One expert at one layer cost about 0.01 nats, close to noise. Twenty-four such cuts together cost more than ten times that, on every kind of text, not only the one an expert seemed to serve.
-The control says this isn't about which experts you pick: a random expert from every layer cost prose @@Q4RANDOMRANGE@@ nats, depending on the draw. Each cut makes some tokens settle for their ninth-favourite expert in that layer; one layer's stand-in is nearly as good, but the small errors pile up through 24 layers.
+The control says this isn't about which experts you pick: a random expert from every layer cost prose @@Q4RANDOMRANGE@@ nats, depending on the draw.
+Each cut makes some tokens settle for their ninth-favourite expert in that layer; one layer's stand-in is nearly as good, but the small errors pile up through 24 layers.
 "No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
 
 If you chose a, you treated one negligible cut as evidence that every combination of such cuts is negligible. If you chose c or above, you expected a layer without its favourite expert to break; the other 31 experts still stand in at every layer.
@@ -3307,7 +3343,8 @@ If you chose e, you expected capacity not to matter, which is true behind an ope
 
 ## The key runs
 
-The cell below reruns all five quiz experiments, prints the numbers the Reveals quote, checks them against the key above, and repeats the four measured questions on two more sets of seeds and texts to show the key doesn't hang on one draw. It takes about three minutes (the toy models train on the CPU).
+The cell below reruns all five quiz experiments, prints the numbers the Reveals quote, checks them against the key above, and repeats the four measured questions on two more sets of seeds and texts to show the key doesn't hang on one draw.
+It takes about three minutes (the toy models train on the CPU).
 '''
 
 # ! CELL TYPE: code
@@ -3472,7 +3509,8 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-One panel per question. Each dot is one run: a seed for the toy questions, a set of texts for the Granite ones. The bars are means. Where a question has intervals, the letters on the right name them and the green band is the answer. Q2, Q4 and Q5 show the key runs beside the two check runs; Q3 shows the three kinds of text on the key texts.
+One panel per question. Each dot is one run: a seed for the toy questions, a set of texts for the Granite ones. The bars are means. Where a question has intervals, the letters on the right name them and the green band is the answer.
+Q2, Q4 and Q5 show the key runs beside the two check runs; Q3 shows the three kinds of text on the key texts.
 
 @@FIGHELP@@
 
@@ -3510,7 +3548,8 @@ r'''
 - Current-token delexicalization removes direct operation-token identity but does not erase information in the causal prefix: a prefix-only guesser can reach 36.4% here. A probe at that level is evidence about this generated stream, not a universal guarantee.
 - The three seeds are genuine independent training repetitions, but three is still too few for population-level uncertainty claims. Expert identities are not aligned across seeds.
 - Ablation establishes fixed-model dependence. It does not identify a unique mechanism when expert outputs can be redundant or compensatory.
-- In a one-layer top-1 model with no rerouting, removing an expert can only hurt the tokens routed to it, so an ablation map can't disagree with its routing map about *where* damage lands; the 2 x 2 tests *how much*. Deeper models, top-k > 1 and rerouting after ablation (as in Part 5) break that guarantee.
+- In a one-layer top-1 model with no rerouting, removing an expert can only hurt the tokens routed to it, so an ablation map can't disagree with its routing map about *where* damage lands; the 2 x 2 tests *how much*.
+  Deeper models, top-k > 1 and rerouting after ablation (as in Part 5) break that guarantee.
 - The closed road is a deliberate rewiring, not a claim about how trained models behave. It removes attention's direct write to the residual stream (and with it any coupling through the final LayerNorm), so the experts are the only road by construction.
 - Padded expert buffers overstate optimized sparse-kernel work; accounting includes FFN and router matmuls, not GELU, bias, attention, communication, memory traffic, or wall-time parity.
 - Finite capacity is allocated per forward call. Full-sequence and chunked decoding can retain different assignments; greedy cache tests use unbounded capacity.
