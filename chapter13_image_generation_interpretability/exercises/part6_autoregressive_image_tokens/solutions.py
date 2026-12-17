@@ -423,10 +423,11 @@ if MAIN:
             profiles[name] = np.stack([offset_attention(block.weights[:, h]).cpu().numpy() for block in model.blocks for h in range(block.weights.shape[1])])
     fig = utils.plot_offset_attention(profiles["trained"], profiles["untrained"])
     plt.show()
-    head_left, head_above = profiles["trained"][:, 0], profiles["trained"][:, 7]
-    best_above = int(head_above.argmax())
-    print(f"trained: strongest head for the token above is L{best_above // 4}.H{best_above % 4} with mean weight {head_above.max():.3f} (left neighbour: {head_left[best_above]:.3f}); "
-          f"strongest for the left neighbour: {head_left.max():.3f}; untrained heads reach {profiles['untrained'][:, 7].max():.3f} at 8 back")
+    best_offset = profiles["trained"].argmax(1) + 1
+    peak = profiles["trained"].max(1)
+    print("trained heads with a clear favourite (peak mean weight above 0.15), as layer.head: tokens back, weight")
+    print("  " + ";  ".join(f"L{i // 4}.H{i % 4}: {best_offset[i]} back, {peak[i]:.2f}" for i in np.argsort(-peak) if peak[i] > 0.15))
+    print(f"for comparison, the untrained copy's largest weight at any offset is {profiles['untrained'].max():.3f}, and the trained model's weights at 8 back are at most {profiles['trained'][:, 7].max():.3f}")
 
 # %%
 
@@ -557,16 +558,18 @@ def edit_study(vq_model, generator, n=900, seed=0, order="raster", temperature=1
 if MAIN:
     start = time.time()
     study = edit_study(vq, gpt)
-    curves = {name: np.array([v.mean() for v in values]) for name, values in study["iou"].items()}
+    SHOWN = [0, 1, 3, 5]  # first, 25%, 75% and after the object
+    SHOWN_LABELS = [POSITION_LABELS[i] for i in SHOWN]
+    curves = {name: np.array([v.mean() for v in values])[SHOWN] for name, values in study["iou"].items()}
     n_valid = len(study["tokens"])
-    noop = regenerate_with_patch(gpt, study["classes"], study["tokens"], study["positions"][:, 0], study["tokens"][t.arange(n_valid), study["positions"][:, 0]], draw_uniforms(400, seed=1000)[study["keep"]])
+    noop = regenerate_with_patch(gpt, study["classes"], study["tokens"], study["positions"][:, 0], study["tokens"][t.arange(n_valid), study["positions"][:, 0]], draw_uniforms(900, seed=1000)[study["keep"]])
     print(f"edit study on {n_valid} pictures ({time.time() - start:.0f}s); blue donor code {study['donor']}")
     print(f"no-op edit reproduces the original tokens: {(noop == study['tokens']).float().mean().item():.4f} of tokens identical")
     for name, values in curves.items():
-        print(f"{name:26s}", "  ".join(f"{label}: {v:.3f}" for label, v in zip(POSITION_LABELS, values)))
+        print(f"{name:26s}", "  ".join(f"{label}: {v:.3f}" for label, v in zip(SHOWN_LABELS, values)))
     print("share of pictures with a blue object afterwards (20 or more blue pixels):")
     for name, values in study["blue"].items():
-        print(f"{name:26s}", "  ".join(f"{label}: {v.mean():.3f}" for label, v in zip(POSITION_LABELS, values)))
+        print(f"{name:26s}", "  ".join(f"{label}: {values[i].mean():.3f}" for label, i in zip(SHOWN_LABELS, SHOWN)))
 
 # %%
 
@@ -579,8 +582,8 @@ if MAIN:
         regen_image = vq.detokenize(study["regenerated"][0][s : s + 1].view(-1, 8, 8))
         scores = [study["iou"]["blue code, local decode"][0][s], study["iou"]["blue code, regenerated"][0][s]]
         rows_to_show.append((t.cat([study["images"][s : s + 1]] * 2 + [local_image, regen_image]), scores, divmod(int(first_pos[i]), 8)))
-    blue_curves = {name: np.array([v.mean() for v in values]) for name, values in study["blue"].items()}
-    fig = utils.plot_signature(rows_to_show, curves, blue_curves, POSITION_LABELS)
+    blue_curves = {name: np.array([v.mean() for v in values])[SHOWN] for name, values in study["blue"].items()}
+    fig = utils.plot_signature(rows_to_show, curves, blue_curves, SHOWN_LABELS)
     plt.show()
     share = {}
     for name, key in (("local decode", "local"), ("regenerated", "regenerated")):
@@ -602,7 +605,7 @@ if MAIN:
     picture, position, new_code = 0, int(study["positions"][0, 4]), study["donor"]
     tokens_now = study["tokens"][picture : picture + 1]
     original = vq.detokenize(tokens_now.view(-1, 8, 8))
-    regenerated_now = regenerate_with_patch(gpt, study["classes"][picture : picture + 1], tokens_now, position, new_code, draw_uniforms(400, seed=1000)[study["keep"]][picture : picture + 1])
+    regenerated_now = regenerate_with_patch(gpt, study["classes"][picture : picture + 1], tokens_now, position, new_code, draw_uniforms(900, seed=1000)[study["keep"]][picture : picture + 1])
     local_now = tokens_now.clone()
     local_now[0, position] = new_code
     fig = utils.show_grid(t.cat([original, vq.detokenize(local_now.view(-1, 8, 8)), vq.detokenize(regenerated_now.view(-1, 8, 8))]),
@@ -651,7 +654,7 @@ if MAIN:
         return "abcde"[sum(value >= edge for edge in edges)]
     
     
-    EDGES = {"Q1": [6, 12, 20, 28], "Q2": [0.3, 0.5, 0.65, 0.8], "Q4": [0.15, 0.45, 0.65, 0.85], "Q5": [0.0008, 0.0015, 0.004, 0.008]}
+    EDGES = {"Q1": [6, 12, 20, 28], "Q2": [0.3, 0.5, 0.6, 0.85], "Q4": [0.08, 0.5, 0.7, 0.85], "Q5": [0.0008, 0.0015, 0.004, 0.008]}
     SEEDS = (0, 1, 2)
     start = time.time()
     quiz_runs = {"Q1": [], "Q2": [], "Q3": {"A": [], "B": [], "C": []}, "Q4": [], "Q5": []}
@@ -679,7 +682,6 @@ if MAIN:
         gpt_column, _ = train_image_gpt(column_tokens, train_classes, seed=seed, progress=False)
         column_study = edit_study(vq_s, gpt_column, seed=seed, order="column")
         quiz_runs["Q4"].append(float(column_study["iou"]["blue code, regenerated"][0].mean()))
-        print(f"  seed {seed}, column-major edit curve: {[round(float(v.mean()), 3) for v in column_study['iou']['blue code, regenerated']]}; raster curve: {[round(float(v.mean()), 3) for v in q_studies[seed]['iou']['blue code, regenerated']]}")
         # Q5: 4 x 4 tokens
         coarse, _ = train_vqvae(train_images, down=3, seed=seed, progress=False)
         quiz_runs["Q5"].append(F.mse_loss(coarse.detokenize(coarse.tokenize(held_images)), held_images).item())
@@ -707,7 +709,7 @@ if MAIN:
     reference = {"Q1": 128, "Q2": valid_share, "Q4": float(curves["blue code, regenerated"][0]), "Q5": float(np.mean(lesson_mse))}
     for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
         if name == "Q3":
-            for seed_index, marker in enumerate("osd"):
+            for seed_index, marker in zip(range(len(SEEDS)), "osd"):
                 ax.plot(range(3), [quiz_runs["Q3"][k][seed_index] for k in "ABC"], marker + "-", label=f"seed {SEEDS[seed_index]}", color=["#c1121f", "#6c757d", "#1c7ed6"][seed_index])
             ax.set(xticks=range(3), xticklabels=["A: first", "B: middle", "C: last"], title="Q3: object IoU after regeneration", ylim=(0, 1))
             ax.legend(fontsize=8)
