@@ -1,80 +1,251 @@
-"""Independent geometry, direct-softmax and mask oracles."""
-import numpy as np
+"""Tests for [13.5] Diffusion Transformers and ConceptAttention.
 
-def passed(n):print(f"All tests in {n} passed!")
-def test_patchify(fn):
-    x=np.arange(6*4*3).reshape(6,4,3);y=fn(x,2);assert y.shape==(6,12)
-    np.testing.assert_array_equal(y[1],x[:2,2:4].ravel());np.testing.assert_array_equal(y[2],x[2:4,:2].ravel())
-    passed('test_patchify')
-def test_unpatchify(fn):
-    image=np.arange(6*4*3).reshape(6,4,3)
-    patches=np.stack([image[y:y+2,x:x+2].ravel() for y in range(0,6,2) for x in range(0,4,2)])
-    np.testing.assert_array_equal(fn(patches,6,4,2),image);passed('test_unpatchify')
-def test_refinement_step(fn):
-    np.testing.assert_allclose(fn([0,2],[2,0],.25),[.5,1.5]);np.testing.assert_array_equal(fn([1,2],[8,9],0),[1,2])
-    passed('test_refinement_step')
-def test_adaptive_layer_norm(fn):
-    x=np.array([[1.,3.],[7.,7.]])
-    expected=np.array([[-1,1],[0,0]])/np.sqrt(1+1e-6)*2+.3
-    np.testing.assert_allclose(fn(x,1,.3),expected);passed('test_adaptive_layer_norm')
-def test_scaled_attention(fn):
-    out,w=fn(np.zeros((2,3)),np.array([[1,2,3],[4,5,6.]]),np.array([[1,2],[3,8.]]))
-    np.testing.assert_allclose(w,np.full((2,2),.5));np.testing.assert_allclose(out,[[2,5],[2,5]])
-    q=np.array([[3.,-2.]]);k=np.array([[1,0],[0,1.]])
-    probs=np.exp(np.array([3.,-2.])/np.sqrt(2));probs/=probs.sum()
-    np.testing.assert_allclose(fn(q,k,np.eye(2))[0],[probs]);passed('test_scaled_attention')
-def test_dit_attention_block(fn):
-    x=np.array([[1.,2.],[3.,-1.]]);i=np.eye(2)
-    np.testing.assert_array_equal(fn(x,.2,.3,0.,i,i,i,i),x)
-    # Independent row-wise oracle: no calls to student normalization/attention.
-    tokens=np.array([[.3,-1.2,.8],[1.1,.2,-.4],[-.7,.9,.4]])
-    scale=np.array([.2,-.35,.1]);shift=np.array([-.1,.25,.3]);gate=.4
-    wq=np.array([[.7,-.2],[.3,.8],[-.5,.4]])
-    wk=np.array([[-.4,.6],[.9,.1],[.2,-.7]])
-    wv=np.array([[.5,.2],[-.3,.8],[.6,-.4]])
-    wo=np.array([[.7,-.2,.3],[-.5,.9,.4]])
-    conditioned=np.empty_like(tokens)
-    for row_index,row in enumerate(tokens):
-        mean=sum(row)/len(row)
-        variance=sum((value-mean)**2 for value in row)/len(row)
-        for feature,value in enumerate(row):
-            conditioned[row_index,feature]=(1+scale[feature])*(value-mean)/np.sqrt(variance+1e-6)+shift[feature]
-    queries=conditioned@wq;keys=conditioned@wk;values=conditioned@wv
-    expected=np.empty_like(tokens)
-    for row_index,query in enumerate(queries):
-        scores=np.array([sum(query*key)/np.sqrt(len(query)) for key in keys])
-        weights=np.exp(scores-max(scores));weights/=sum(weights)
-        attention=np.array([sum(weights*values[:,feature]) for feature in range(values.shape[1])])
-        expected[row_index]=tokens[row_index]+gate*(attention@wo)
-    np.testing.assert_allclose(fn(tokens,scale,shift,gate,wq,wk,wv,wo),expected,rtol=1e-10,atol=1e-12)
-    np.testing.assert_array_equal(fn(tokens,scale,shift,0.,wq,wk,wv,wo),tokens)
-    passed('test_dit_attention_block')
-def test_readonly_concept_attention(fn):
-    q=np.array([[2.,0.],[0.,2.]]);k=np.zeros((2,2));v=np.zeros((2,2));p=np.eye(2)
-    a=fn(q,k,v,p,p,q,p,p);b=fn(q,k,v,p,p,q[::-1]*3,p*2,p[::-1])
-    np.testing.assert_array_equal(a[0],b[0]);np.testing.assert_array_equal(a[2],b[2])
-    assert a[3].shape==(2,4);assert a[2].shape==(2,4)
-    assert not np.allclose(a[1],b[1]);passed('test_readonly_concept_attention')
-def test_output_space_map(fn):
-    y=fn([[2.,0.],[0.,1.]],np.eye(2));expected=np.array([[np.e**2,1],[1,np.e]])
-    expected/=expected.sum(-1,keepdims=True);np.testing.assert_allclose(y,expected)
-    np.testing.assert_allclose(fn([[3.,7.]],[[1.,2.],[1.,2.]]),[[.5,.5]])
-    passed('test_output_space_map')
-def test_average_layer_maps(fn):
-    np.testing.assert_allclose(fn([[[.2,.8]],[[.6,.4]]]),[[.4,.6]]);passed('test_average_layer_maps')
-def test_raw_key_map(fn):
-    np.testing.assert_allclose(fn(np.eye(2),np.zeros((3,2))),np.full((3,2),.5))
-    queries=np.array([[1.3,-.4],[-.2,.9]])
-    keys=np.array([[.2,1.1],[-.7,.4],[1.2,-.3]])
-    # Direct query/key scalar products, then a separate concept-axis softmax.
-    expected=[]
-    for key in keys:
-        scores=np.array([sum(key*query)/np.sqrt(len(key)) for query in queries])
-        probabilities=np.exp(scores-max(scores));probabilities/=sum(probabilities)
-        expected.append(probabilities)
-    np.testing.assert_allclose(fn(queries,keys),expected,rtol=1e-10,atol=1e-12)
-    passed('test_raw_key_map')
-def test_segmentation_iou(fn):
-    assert fn([1,1,0,0],[1,0,1,0])==1/3
-    assert fn([0,0],[0,0])==1;assert fn([1,0],[0,1])==0
-    passed('test_segmentation_iou')
+Every test takes the learner's own function(s). Oracles are library functions (`F.unfold`, `F.scaled_dot_product_attention`,
+`F.layer_norm`), identities (adaLN-Zero is the identity at initialisation; a perfect velocity has zero loss) and hand-worked
+fixtures, so no test needs a model download or a GPU.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+
+import torch as t
+import torch.nn.functional as F
+
+from chapter13_image_generation_interpretability.exercises.part5_dit_concept_attention import utils
+
+
+def _passed(name: str) -> None:
+    print(f"All tests in `{name}` passed!")
+
+
+def test_patchify(patchify: Callable):
+    x = t.randn(2, 3, 8, 6)
+    out = patchify(x, 2)
+    assert out.shape == (2, 12, 12), f"8 x 6 images with 2 x 2 patches have 4 * 3 = 12 tokens of width 3 * 2 * 2 = 12, got {tuple(out.shape)}"
+    t.testing.assert_close(out, F.unfold(x, 2, stride=2).transpose(1, 2))  # library oracle: row-major patches, channels first
+    coded = t.arange(1 * 1 * 4 * 6).float().view(1, 1, 4, 6)
+    assert out.shape[1] == 12 and patchify(coded, 2)[0, 1].tolist() == [2.0, 3.0, 8.0, 9.0], "token 1 must be the patch one step to the right of the first"
+    try:
+        patchify(t.zeros(1, 3, 5, 4), 2)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a 5 x 4 image does not divide into 2 x 2 patches: raise a ValueError")
+    _passed("test_patchify")
+
+
+def test_unpatchify(unpatchify: Callable, patchify: Callable):
+    x = t.randn(2, 3, 8, 6)
+    t.testing.assert_close(unpatchify(patchify(x, 2), 8, 6, 2), x)
+    tokens = t.randn(2, 12, 12)
+    t.testing.assert_close(unpatchify(tokens, 8, 6, 2), F.fold(tokens.transpose(1, 2), (8, 6), 2, stride=2))
+    _passed("test_unpatchify")
+
+
+def test_adaptive_layer_norm(adaptive_layer_norm: Callable):
+    x = t.tensor([[[1.0, 3.0], [7.0, 7.0]]])
+    shift, scale = t.tensor([[0.5, -0.5]]), t.tensor([[1.0, 0.0]])
+    out = adaptive_layer_norm(x, shift, scale)
+    s = 1 / math.sqrt(1 + 1e-5)
+    t.testing.assert_close(out, t.tensor([[[-s * 2 + 0.5, s * 1 - 0.5], [0.5, -0.5]]]), atol=1e-4, rtol=1e-4)
+    big = t.randn(3, 5, 16) * 7 + 3
+    t.testing.assert_close(adaptive_layer_norm(big, t.zeros(3, 16), t.zeros(3, 16)), F.layer_norm(big, (16,)))
+    _passed("test_adaptive_layer_norm")
+
+
+def test_scaled_attention(scaled_attention: Callable):
+    q, k, v = t.randn(2, 3, 5, 8), t.randn(2, 3, 7, 8), t.randn(2, 3, 7, 8)
+    out, probs = scaled_attention(q, k, v)
+    t.testing.assert_close(out, F.scaled_dot_product_attention(q, k, v), atol=1e-5, rtol=1e-5)
+    assert probs.shape == (2, 3, 5, 7), f"probs should be [batch, heads, queries, keys], got {tuple(probs.shape)}"
+    t.testing.assert_close(probs.sum(-1), t.ones(2, 3, 5))
+    _passed("test_scaled_attention")
+
+
+def _random_block(dim: int = 16, heads: int = 2, zero: bool = False) -> utils.JointBlock:
+    t.manual_seed(0)
+    block = utils.JointBlock(dim, heads)
+    if not zero:
+        for p in block.mod.parameters():
+            p.data.normal_(0, 0.5)
+    return block
+
+
+def test_dit_attention_block(dit_attention_block: Callable):
+    img, txt, cond = t.randn(2, 6, 16), t.randn(2, 2, 16), t.randn(2, 16)
+    zero = _random_block(zero=True)
+    img_out, txt_out, probs = dit_attention_block(img, txt, cond, zero)
+    assert t.equal(img_out, img) and t.equal(txt_out, txt), "adaLN-Zero: with every gate at 0 the block must be the identity"
+    block = _random_block()
+    img_out, txt_out, probs = dit_attention_block(img, txt, cond, block)
+    assert probs.shape == (2, 2, 8, 8), f"joint attention is over 6 image + 2 text tokens, so probs are [2, 2, 8, 8]; got {tuple(probs.shape)}"
+    # Independent oracle written with library calls only.
+    both = {}
+    for name, x in (("img", img), ("txt", txt)):
+        shift, scale, gate = block.mod[name](F.silu(cond)).chunk(6, -1)[:3]
+        h = F.layer_norm(x, (16,)) * (1 + scale[:, None]) + shift[:, None]
+        both[name] = (block.qkv_proj[name](h).view(2, -1, 3, 2, 8).permute(2, 0, 3, 1, 4), gate)
+    q, k, v = (t.cat([both["img"][0][i], both["txt"][0][i]], 2) for i in range(3))
+    attn = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(2, 8, 16)
+    want_img = img + both["img"][1][:, None] * block.out_proj["img"](attn[:, :6])
+    want_txt = txt + both["txt"][1][:, None] * block.out_proj["txt"](attn[:, 6:])
+    t.testing.assert_close(img_out, want_img, atol=1e-5, rtol=1e-5)
+    t.testing.assert_close(txt_out, want_txt, atol=1e-5, rtol=1e-5)
+    # Joint attention means the text can change the image: a different text token must change the image tokens.
+    other_img, _, _ = dit_attention_block(img, t.randn_like(txt), cond, block)
+    assert not t.allclose(img_out, other_img), "the image tokens must attend to the text tokens"
+    _passed("test_dit_attention_block")
+
+
+def test_flow_matching_loss(flow_matching_loss: Callable):
+    x0, noise = t.randn(8, 3, 4, 4), t.randn(8, 3, 4, 4)
+    times = t.rand(8)
+    c = s = t.zeros(8, dtype=t.long)
+
+    def perfect(x_t, tt, cc, ss):  # knows both x0 and the noise: returns the exact velocity noise - x0
+        return noise - x0
+
+    assert float(flow_matching_loss(perfect, x0, c, s, times, noise)) < 1e-10, "a model that predicts noise - x0 must have zero loss"
+    seen = {}
+
+    def spy(x_t, tt, cc, ss):
+        seen["x_t"], seen["t"] = x_t, tt
+        return t.zeros_like(x_t)
+
+    loss = flow_matching_loss(spy, x0, c, s, times, noise)
+    w = times.view(-1, 1, 1, 1)
+    t.testing.assert_close(seen["x_t"], (1 - w) * x0 + w * noise, msg="x_t = (1 - time) * x0 + time * noise: time 0 is the clean picture, time 1 pure noise")
+    t.testing.assert_close(loss, ((noise - x0) ** 2).mean(), msg="the target is the velocity noise - x0")
+    _passed("test_flow_matching_loss")
+
+
+def _qkv(heads: int, n: int, d: int):
+    return tuple(t.randn(2, heads, n, d) for _ in range(3))
+
+
+def test_readonly_concept_attention(readonly_concept_attention: Callable):
+    heads, d = 2, 4
+    img, txt, con = _qkv(heads, 6, d), _qkv(heads, 2, d), _qkv(heads, 3, d)
+    img_out, txt_out, con_out, img_probs, con_probs = readonly_concept_attention(img, txt, con)
+    assert img_out.shape == (2, heads, 6, d) and txt_out.shape == (2, heads, 2, d) and con_out.shape == (2, heads, 3, d)
+    assert img_probs.shape == (2, heads, 6, 8), f"image queries attend to 6 image + 2 text keys; got probs {tuple(img_probs.shape)}"
+    assert con_probs.shape == (2, heads, 3, 9), f"concept queries attend to 6 image + 3 concept keys; got probs {tuple(con_probs.shape)}"
+    main_k, main_v = t.cat([img[1], txt[1]], 2), t.cat([img[2], txt[2]], 2)
+    t.testing.assert_close(img_out, F.scaled_dot_product_attention(img[0], main_k, main_v), atol=1e-5, rtol=1e-5)
+    t.testing.assert_close(txt_out, F.scaled_dot_product_attention(txt[0], main_k, main_v), atol=1e-5, rtol=1e-5)
+    t.testing.assert_close(
+        con_out, F.scaled_dot_product_attention(con[0], t.cat([img[1], con[1]], 2), t.cat([img[2], con[2]], 2)), atol=1e-5, rtol=1e-5
+    )
+    # Read-only: change the concepts completely and the image and text outputs must be bit-identical.
+    other = tuple(3 * x + 1 for x in con)
+    again = readonly_concept_attention(img, txt, other)
+    assert t.equal(img_out, again[0]) and t.equal(txt_out, again[1]), "the image and text outputs changed when the concepts changed: nothing may attend to a concept"
+    assert not t.allclose(con_out, again[2]), "the concept outputs must depend on the concepts"
+    # The prompt is not visible to concepts: change the text and the concept outputs stay identical.
+    third = readonly_concept_attention(img, tuple(t.randn_like(x) for x in txt), con)
+    assert t.equal(con_out, third[2]), "concept tokens attend to the image and to each other, not to the prompt"
+    _passed("test_readonly_concept_attention")
+
+
+def test_output_space_map(output_space_map: Callable):
+    image_out = t.tensor([[[2.0, 0.0], [0.0, 1.0]]])
+    concept_out = t.eye(2)[None]
+    want = t.tensor([[[math.e**2, 1.0], [1.0, math.e]]])
+    t.testing.assert_close(output_space_map(image_out, concept_out), want / want.sum(-1, keepdim=True))
+    same = output_space_map(t.randn(1, 5, 4) * 10, t.ones(1, 2, 4)[:, :1].repeat(1, 2, 1))
+    t.testing.assert_close(same, t.full((1, 5, 2), 0.5))  # two identical concepts split every patch evenly, whatever its size
+    assert output_space_map(t.randn(3, 5, 4), t.randn(3, 7, 4)).shape == (3, 5, 7), "maps are [batch, patches, concepts]"
+    _passed("test_output_space_map")
+
+
+def test_average_layer_maps(average_layer_maps: Callable):
+    maps = t.softmax(t.randn(4, 2, 5, 3), -1)
+    out = average_layer_maps(maps)
+    assert out.shape == (2, 5, 3), f"average over the layer axis (the first), got {tuple(out.shape)}"
+    t.testing.assert_close(out, sum(maps[i] for i in range(4)) / 4)
+    t.testing.assert_close(out.sum(-1), t.ones(2, 5))
+    _passed("test_average_layer_maps")
+
+
+def test_raw_key_map(raw_key_map: Callable):
+    heads, d = 2, 4
+    concept_q, image_k = t.randn(2, heads, 3, d), t.randn(2, heads, 6, d)
+    out = raw_key_map(concept_q, image_k)
+    assert out.shape == (2, 6, 3), f"[batch, patches, concepts], got {tuple(out.shape)}"
+    scores = t.einsum("bhkd,bhnd->bnk", concept_q, image_k) / (math.sqrt(d) * heads)
+    t.testing.assert_close(out, scores.softmax(-1), atol=1e-5, rtol=1e-5)
+    zero = raw_key_map(t.randn(1, heads, 2, d), t.zeros(1, heads, 5, d))
+    t.testing.assert_close(zero, t.full((1, 5, 2), 0.5))  # identical keys cannot tell two concepts apart
+    _passed("test_raw_key_map")
+
+
+def test_segmentation_iou(segmentation_iou: Callable):
+    truth = t.zeros(4, 4, dtype=t.bool)
+    truth[:2, :2] = True
+    assert segmentation_iou(truth, truth) == 1.0
+    assert segmentation_iou(~truth, truth) == 0.0
+    one = t.zeros(4, 4, dtype=t.bool)
+    one[0, 0] = True
+    assert abs(segmentation_iou(one, truth) - 0.25) < 1e-9, "one pixel inside a four-pixel truth: 1 / 4"
+    assert abs(segmentation_iou(t.ones(4, 4, dtype=t.bool), truth) - 0.25) < 1e-9, "everything predicted: 4 / 16"
+    assert segmentation_iou(t.zeros(4, 4, dtype=t.bool), t.zeros(4, 4, dtype=t.bool)) == 1.0, "two empty masks: IoU 1 by convention"
+    assert abs(segmentation_iou(one.float(), truth.float()) - 0.25) < 1e-9, "masks may arrive as floats"
+    _passed("test_segmentation_iou")
+
+
+def _tiny_sd3():
+    """A random 3-layer SD3 transformer small enough for a CPU test (its first block has dual attention, like SD3.5 Medium's)."""
+    import types
+
+    from diffusers import SD3Transformer2DModel
+
+    t.manual_seed(0)
+    model = SD3Transformer2DModel(
+        sample_size=8, patch_size=2, in_channels=4, num_layers=3, attention_head_dim=8, num_attention_heads=2, joint_attention_dim=16,
+        caption_projection_dim=16, pooled_projection_dim=16, out_channels=4, pos_embed_max_size=8, qk_norm="rms_norm", dual_attention_layers=(0,),
+    ).eval()
+    inputs = dict(
+        hidden_states=t.randn(2, 4, 8, 8), timestep=t.tensor([500.0, 500.0]), encoder_hidden_states=t.randn(2, 5, 16), pooled_projections=t.randn(2, 16)
+    )
+    return model, types.SimpleNamespace(transformer=model), inputs
+
+
+def test_concept_attention_hook(concept_attention_hook: Callable):
+    model, pipe, inputs = _tiny_sd3()
+    with t.no_grad():
+        reference = model(**inputs, return_dict=False)[0]
+    concepts = t.randn(3, 16)
+    state = concept_attention_hook(pipe, concepts, [0, 2])
+    with t.no_grad():
+        hooked = model(**inputs, return_dict=False)[0]
+    assert t.equal(reference, hooked), "the hooked transformer must produce bit-identical outputs: the concepts only read"
+    out_maps = state.maps("output")
+    assert out_maps.shape == (2, 16, 3), f"output-space maps for 2 layers, 16 patches, 3 concepts: got {tuple(out_maps.shape)}"
+    t.testing.assert_close(out_maps.sum(-1), t.ones(2, 16))
+    assert state.maps("raw").shape == (2, 16, 3) and state.maps("prompt").shape == (2, 16, 5)
+    state.reset()
+    state.close()
+    # Independent oracle for layer 0: rebuild the layer's image and concept attention from the block's own modules.
+    model, pipe, inputs = _tiny_sd3()
+    seen = {}
+    handle = model.transformer_blocks[0].register_forward_pre_hook(lambda m, a, kw: seen.update(h=kw["hidden_states"], e=kw["encoder_hidden_states"], temb=kw["temb"]), with_kwargs=True)
+    concepts = t.randn(3, 16)
+    state = concept_attention_hook(pipe, concepts, [0])
+    with t.no_grad():
+        model(**inputs, return_dict=False)
+    handle.remove()
+    block, attn = model.transformer_blocks[0], model.transformer_blocks[0].attn
+    with t.no_grad():
+        norm_h = block.norm1(seen["h"], emb=seen["temb"])[0]
+        norm_e = block.norm1_context(seen["e"], emb=seen["temb"])[0]
+        con = model.context_embedder(concepts)[None].expand(2, -1, -1)
+        norm_c = block.norm1_context(con, emb=seen["temb"])[0]
+        (qi, ki, vi), (qt, kt, vt), (qc, kc, vc) = (utils.sd3_qkv(attn, x, s) for x, s in ((norm_h, "img"), (norm_e, "txt"), (norm_c, "txt")))
+        image_out = F.scaled_dot_product_attention(qi, t.cat([ki, kt], 2), t.cat([vi, vt], 2))
+        concept_out = F.scaled_dot_product_attention(qc, t.cat([ki, kc], 2), t.cat([vi, vc], 2))
+        want = (utils.merge_heads(image_out) @ utils.merge_heads(concept_out).transpose(1, 2)).softmax(-1)
+    t.testing.assert_close(state.maps("output")[0], want[-1], atol=2e-4, rtol=2e-4)
+    state.close()
+    _passed("test_concept_attention_hook")
