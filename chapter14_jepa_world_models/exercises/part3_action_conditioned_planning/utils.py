@@ -1,0 +1,142 @@
+"""Plumbing for [14.3] Action-Conditioned World Models and Latent Planning: the arm renderer, the blob's drift, V-JEPA 2 loading and the plots.
+
+None of the methods the lesson teaches live here. Every function the learner is asked to write is in the notebook.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Callable
+
+import matplotlib.pyplot as plt
+import numpy as np
+import torch as t
+from torch import Tensor
+
+# The arm: a base at BASE (unit square, y pointing down), an upper arm and a forearm, two joint angles in radians.
+BASE = (0.5, 0.62)
+LINK1, LINK2 = 0.27, 0.22
+THETA_LOW, THETA_HIGH = (-2.6, -2.2), (-0.5, 2.2)
+MAX_STEP = 0.3  # radians moved by an action of 1 at gain 1
+# The nuisance: a grey disc drifting around the frame. It has nothing to do with the arm.
+BLOB_RADIUS, BLOB_SPEED, BLOB_LOW, BLOB_HIGH = 0.07, 0.02, 0.12, 0.88
+ARM_WIDTH, BLOB_GRAY = 0.06, 0.45
+ARM_COLORS = [(0.9, 0.2, 0.2), (0.2, 0.5, 1.0)]
+HAND_COLOR, BACKGROUND = (0.2, 0.9, 0.3), 0.06
+
+VJEPA2_ID, VJEPA2_REVISION = "facebook/vjepa2-vitl-fpc64-256", "b3c1679b7c34d3255ef3547f27c7b226aefab26f"
+IMAGENET_MEAN, IMAGENET_STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+
+
+def clip_theta(theta: Tensor) -> Tensor:
+    """Keep the joint angles inside their limits."""
+    return t.maximum(t.minimum(theta, t.tensor(THETA_HIGH, dtype=theta.dtype)), t.tensor(THETA_LOW, dtype=theta.dtype))
+
+
+def drift_blob(blob: Tensor, vel: Tensor) -> tuple[Tensor, Tensor]:
+    """Move the blob by its velocity and bounce it off the walls of the frame: returns the new (blob, vel), both [n, 2]."""
+    blob = blob + vel
+    outside = (blob < BLOB_LOW) | (blob > BLOB_HIGH)
+    return blob.clamp(BLOB_LOW, BLOB_HIGH), t.where(outside, -vel, vel)
+
+
+def random_theta(n: int, generator: t.Generator) -> Tensor:
+    """Joint angles drawn uniformly from the part of the range the arm visits in the lesson, [n, 2]."""
+    return t.stack([t.rand(n, generator=generator) * 2.0 - 2.5, t.rand(n, generator=generator) * 3.2 - 1.6], -1)
+
+
+def random_blob(n: int, generator: t.Generator, speed: float = 1.0) -> tuple[Tensor, Tensor]:
+    """A blob position [n, 2] and a velocity [n, 2] of length `speed * BLOB_SPEED` in a random direction."""
+    pos = t.rand(n, 2, generator=generator) * 0.7 + 0.15
+    angle = t.rand(n, generator=generator) * 2 * math.pi
+    return pos, speed * BLOB_SPEED * t.stack([angle.cos(), angle.sin()], -1)
+
+
+def _segment_distance(xs: Tensor, ys: Tensor, p: Tensor, q: Tensor) -> Tensor:
+    px, py = p[:, 0, None, None], p[:, 1, None, None]
+    dx, dy = (q[:, 0] - p[:, 0])[:, None, None], (q[:, 1] - p[:, 1])[:, None, None]
+    u = (((xs - px) * dx + (ys - py) * dy) / (dx * dx + dy * dy + 1e-9)).clamp(0, 1)
+    return ((xs - px - u * dx) ** 2 + (ys - py - u * dy) ** 2).sqrt()
+
+
+def render_arm(elbow: Tensor, hand: Tensor, blob: Tensor, size: int = 64) -> Tensor:
+    """Draw the arm (a red upper arm, a blue forearm, a green hand) over a grey blob on a dark background: [n, 3, size, size] in [0, 1].
+
+    `elbow` and `hand` are [n, 2] points in the unit square (you compute them with forward kinematics); `blob` is [n, 2].
+    """
+    n = elbow.shape[0]
+    grid = (t.arange(size, dtype=t.float32, device=elbow.device) + 0.5) / size
+    ys, xs = t.meshgrid(grid, grid, indexing="ij")
+    img = t.full((n, 3, size, size), BACKGROUND, device=elbow.device)
+
+    def paint(img: Tensor, mask: Tensor, color) -> Tensor:
+        mask = mask.float()[:, None]
+        return img * (1 - mask) + t.tensor(color, device=img.device).view(1, 3, 1, 1) * mask
+
+    disc = ((xs - blob[:, 0, None, None]) ** 2 + (ys - blob[:, 1, None, None]) ** 2).sqrt() <= BLOB_RADIUS
+    img = paint(img, disc, (BLOB_GRAY,) * 3)
+    base = t.tensor(BASE, device=elbow.device).expand(n, 2)
+    for p, q, color in ((base, elbow, ARM_COLORS[0]), (elbow, hand, ARM_COLORS[1])):
+        img = paint(img, _segment_distance(xs, ys, p, q) <= ARM_WIDTH, color)
+    tip = ((xs - hand[:, 0, None, None]) ** 2 + (ys - hand[:, 1, None, None]) ** 2).sqrt() <= 0.05
+    return paint(img, tip, HAND_COLOR)
+
+
+def load_vjepa2(device: str | t.device):
+    """The released V-JEPA 2 ViT-L (256 px), fp16, at the same pinned revision as 14.2."""
+    from transformers import VJEPA2Model
+
+    return VJEPA2Model.from_pretrained(VJEPA2_ID, revision=VJEPA2_REVISION, torch_dtype=t.float16).to(device).eval()
+
+
+def vjepa2_encoder(model) -> Callable[[Tensor], Tensor]:
+    """A function from [B, frames, 3, 256, 256] normalised clips to [B, tokens, 1024] tokens."""
+    return lambda clips: model(pixel_values_videos=clips).last_hidden_state
+
+
+def show_frames(ax, frames: Tensor, goal: Tensor | None = None) -> None:
+    """Draw a [3, H, W] frame on an axis, without ticks; `goal` [3, H, W] is laid over it as a faint ghost."""
+    img = frames if goal is None else 0.65 * frames + 0.35 * goal
+    ax.imshow(img.permute(1, 2, 0).clamp(0, 1).cpu().numpy())
+    ax.set_xticks([])
+    ax.set_yticks([])
+
+
+def plot_filmstrip(rows: dict[str, Tensor], goal: Tensor, frames: tuple[int, ...], title: str, errors: dict[str, list[float]] | None = None):
+    """One row of frames per planner, each laid over the goal image as a ghost. `rows[name]` is [steps+1, 3, H, W]."""
+    fig, axes = plt.subplots(len(rows), len(frames) + 1, figsize=(1.7 * (len(frames) + 1), 1.8 * len(rows) + 0.4), squeeze=False)
+    for i, (name, video) in enumerate(rows.items()):
+        show_frames(axes[i, 0], goal)
+        axes[i, 0].set_ylabel(name, fontsize=9)
+        if i == 0:
+            axes[i, 0].set_title("goal", fontsize=9)
+        for j, f in enumerate(frames):
+            show_frames(axes[i, j + 1], video[f], goal)
+            if i == 0:
+                axes[i, j + 1].set_title(f"step {f}", fontsize=9)
+            if errors is not None:
+                axes[i, j + 1].set_xlabel(f"err {errors[name][f]:.2f}", fontsize=8)
+    fig.suptitle(title, fontsize=10)
+    fig.tight_layout()
+    return fig
+
+
+def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: dict[str, list[float]] | None, title: str):
+    """Success rate against the CEM budget, one line per planner. `spreads[name]` is a binomial standard error per budget."""
+    fig, ax = plt.subplots(figsize=(6.5, 4.2))
+    style = {"receding horizon, learned": ("#1b6ca8", "o"), "open loop, learned": ("#e59866", "s"), "receding horizon, shuffled actions": ("#c0392b", "^"), "random actions": ("#7f8c8d", "x")}
+    for name, ys in curves.items():
+        color, marker = style.get(name, ("black", "o"))
+        ys = np.asarray(ys)
+        ax.plot(budgets[: len(ys)], ys, marker=marker, color=color, label=name, lw=2)
+        if spreads is not None and name in spreads:
+            ax.fill_between(budgets[: len(ys)], ys - np.asarray(spreads[name]), ys + np.asarray(spreads[name]), color=color, alpha=0.15)
+    ax.set_xscale("log", base=2)
+    ax.set_xticks(budgets, [str(b) for b in budgets])
+    ax.set_xlabel("CEM iterations per plan")
+    ax.set_ylabel("success rate (every joint within 0.15 rad of the goal)")
+    ax.set_ylim(-0.02, 1.02)
+    ax.set_title(title)
+    ax.legend(fontsize=8, loc="center right")
+    fig.tight_layout()
+    return fig

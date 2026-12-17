@@ -1,89 +1,257 @@
 # %%
 
 
-from pathlib import Path
+MAIN = __name__ == "__main__"
+
+# %%
+
+import copy
+import math
 import sys
-import itertools
+import time
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
 import torch.nn.functional as F
-import matplotlib.pyplot as plt
-chapter = "chapter14_jepa_world_models"
-section = "part3_action_conditioned_planning"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
-exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / section
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-import part3_action_conditioned_planning.tests as tests
-MAIN = __name__ == "__main__"
-device = t.device("cpu")
-np.set_printoptions(precision=4, suppress=True)
+from IPython import get_ipython
+from torch import Tensor, nn
+from tqdm.auto import tqdm
+
+if MAIN:
+    if get_ipython() is not None:
+        get_ipython().run_line_magic("matplotlib", "inline")
+
+root_dir = Path(__file__).resolve().parents[3]
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+from chapter14_jepa_world_models.exercises.part3_action_conditioned_planning import tests, utils
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+if MAIN:
+    plt.style.use("seaborn-v0_8-whitegrid")
 
 # %%
 
-def world_step(state, action, gain=1.0):
-    state = np.asarray(state, dtype=float)
-    action = np.asarray(action, dtype=float)
-    x, v, c = np.moveaxis(state, -1, 0)
-    return np.stack([x + v + 0.5 * gain * action, v + gain * action, c + np.zeros_like(action)], axis=-1)
+def forward_kinematics(theta: Tensor) -> tuple[Tensor, Tensor]:
+    """Elbow and hand positions (each [..., 2]) of an arm with joint angles `theta` [..., 2]."""
+    th1, th2 = theta[..., 0], theta[..., 1]
+    base = t.tensor(utils.BASE, dtype=theta.dtype, device=theta.device)
+    elbow = base + utils.LINK1 * t.stack([th1.cos(), th1.sin()], -1)
+    hand = elbow + utils.LINK2 * t.stack([(th1 + th2).cos(), (th1 + th2).sin()], -1)
+    return elbow, hand
 
 
 if MAIN:
-    tests.test_world_step(world_step)
+    tests.test_forward_kinematics(forward_kinematics)
 
 # %%
 
-def transition_features(states, actions):
-    states = np.asarray(states, dtype=float)
-    actions = np.asarray(actions, dtype=float)
-    return np.concatenate([states, actions[..., None], np.ones_like(actions[..., None])], axis=-1)
+def arm_step(theta: Tensor, action: Tensor, gain: float = 1.0) -> Tensor:
+    """The arm's joint angles after one step of `action` [..., 2] at actuator gain `gain`."""
+    return utils.clip_theta(theta + gain * utils.MAX_STEP * action.clamp(-1, 1))
 
 
 if MAIN:
-    tests.test_transition_features(transition_features)
+    tests.test_arm_step(arm_step)
 
 # %%
 
-def fit_dynamics(features, next_states):
-    return np.linalg.lstsq(features, next_states, rcond=None)[0]
+def collect_rollouts(n: int, steps: int, seed: int, drift: float = 1.0, gain: float = 1.0) -> dict[str, Tensor]:
+    """Random-action trajectories of the arm, with the blob drifting alongside."""
+    g = t.Generator().manual_seed(seed)
+    theta = utils.random_theta(n, g)
+    blob, vel = utils.random_blob(n, g, speed=drift)
+    thetas, blobs, acts = [theta], [blob], []
+    for _ in range(steps):
+        action = t.rand(n, 2, generator=g) * 2 - 1
+        theta = arm_step(theta, action, gain)
+        blob, vel = utils.drift_blob(blob, vel)
+        thetas.append(theta)
+        blobs.append(blob)
+        acts.append(action)
+    return {"theta": t.stack(thetas, 1), "blob": t.stack(blobs, 1), "act": t.stack(acts, 1)}
 
 
 if MAIN:
-    tests.test_fit_dynamics(fit_dynamics)
+    tests.test_collect_rollouts(collect_rollouts)
 
 # %%
 
-def predict_step(states, actions, weights):
-    return transition_features(states, actions) @ weights
-
-
-if MAIN:
-    tests.test_predict_step(predict_step)
+def render_state(theta: Tensor, blob: Tensor, size: int = 64) -> Tensor:
+    """Draw the arm at `theta` [n, 2] over the blob at `blob` [n, 2]: [n, 3, size, size] pictures."""
+    elbow, hand = forward_kinematics(theta)
+    return utils.render_arm(elbow, hand, blob, size)
 
 # %%
 
 if MAIN:
-    states = np.array(list(itertools.product([-2., 0., 2.], [-1., 0., 1.], [-1., 1.])))
-    train_states = np.repeat(states, 3, axis=0)
-    train_actions = np.tile([-1., 0., 1.], len(states))
-    targets = world_step(train_states, train_actions)
-    W = fit_dynamics(transition_features(train_states, train_actions), targets)
-    shuffled = np.random.default_rng(31).permutation(train_actions)
-    W_shuffled = fit_dynamics(transition_features(train_states, shuffled), targets)
-    print("Fitted action row:", W[3])
-    print("Shuffled action row:", W_shuffled[3])
+    demo = collect_rollouts(1, 7, seed=0)
+    frames = render_state(demo["theta"][0], demo["blob"][0])
+    fig, axes = plt.subplots(1, 8, figsize=(13, 1.9))
+    for i, ax in enumerate(axes):
+        utils.show_frames(ax, frames[i])
+        ax.set_title(f"step {i}", fontsize=9)
+    fig.suptitle("One random trajectory: the arm responds to the actions, the grey blob drifts by itself", fontsize=10)
+    plt.show()
 
 # %%
 
-def imagine(initial, actions, weights):
-    actions = np.asarray(actions, dtype=float)
-    state = np.broadcast_to(initial, (actions.shape[0], 3)).copy()
-    trajectory = [state]
-    for i in range(actions.shape[1]):
-        state = predict_step(state, actions[:, i], weights)
-        trajectory.append(state)
-    return np.stack(trajectory, axis=1)
+def encode_frames(encode, frames: Tensor, mean: tuple, std: tuple, device="cpu", dtype=t.float32, batch_size: int = 96) -> Tensor:
+    """Frozen-encoder latents [n, 16, width] of pictures `frames` [n, 3, 64, 64] in [0, 1]."""
+    mean_t = t.tensor(mean, device=device, dtype=dtype).view(1, 3, 1, 1)
+    std_t = t.tensor(std, device=device, dtype=dtype).view(1, 3, 1, 1)
+    out = []
+    with t.no_grad():
+        for i in range(0, len(frames), batch_size):
+            batch = F.interpolate(frames[i : i + batch_size].to(device=device, dtype=dtype), size=256, mode="bilinear", align_corners=False)
+            clip = ((batch - mean_t) / std_t)[:, None].expand(-1, 2, -1, -1, -1)
+            tokens = encode(clip).float()
+            grid = tokens.reshape(len(batch), 16, 16, -1).permute(0, 3, 1, 2)
+            cells = F.adaptive_avg_pool2d(grid, 4).flatten(2).transpose(1, 2)
+            out.append(F.layer_norm(cells, cells.shape[-1:]).cpu())
+    return t.cat(out)
+
+
+if MAIN:
+    tests.test_encode_frames(encode_frames)
+
+# %%
+
+if MAIN:
+    N_TRAIN, N_TEST, EPISODE_STEPS = 1500, 200, 8
+    vjepa2 = utils.load_vjepa2(device)
+    encoder = utils.vjepa2_encoder(vjepa2)
+    
+    
+    def latent_of(theta: Tensor, blob: Tensor) -> Tensor:
+        """Frozen-V-JEPA-2 latents [n, 16, 1024] (on the GPU, float32) of the arm at `theta` over the blob at `blob`."""
+        z = encode_frames(encoder, render_state(theta, blob), utils.IMAGENET_MEAN, utils.IMAGENET_STD, device=device, dtype=t.float16)
+        return z.to(device)
+    
+    
+    def encode_dataset(data: dict[str, Tensor]) -> Tensor:
+        n, steps1 = data["theta"].shape[:2]
+        return latent_of(data["theta"].flatten(0, 1), data["blob"].flatten(0, 1)).reshape(n, steps1, 16, -1)
+    
+    
+    start = time.perf_counter()
+    train_data = collect_rollouts(N_TRAIN, EPISODE_STEPS, seed=0)
+    test_data = collect_rollouts(N_TEST, EPISODE_STEPS, seed=1)
+    z_train, z_test = encode_dataset(train_data).half(), encode_dataset(test_data).half()
+    print(f"encoded {z_train.shape[0] * z_train.shape[1] + z_test.shape[0] * z_test.shape[1]} frames into latents of shape {tuple(z_train.shape[2:])} in {time.perf_counter() - start:.0f} s")
+
+# %%
+
+class ACPredictor(nn.Module):
+    """Predicts the next frame's latent cells from the current ones and an action."""
+
+    def __init__(self, width: int = 1024, d_model: int = 256, depth: int = 3, heads: int = 4, cells: int = 16):
+        super().__init__()
+        self.inp = nn.Linear(width, d_model)
+        self.pos = nn.Parameter(t.randn(1, cells, d_model) * 0.02)
+        self.action = nn.Sequential(nn.Linear(2, d_model), nn.GELU(), nn.Linear(d_model, d_model))
+        layer = nn.TransformerEncoderLayer(d_model, heads, 4 * d_model, 0.0, batch_first=True, norm_first=True, activation="gelu")
+        self.blocks = nn.TransformerEncoder(layer, depth, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(d_model)
+        self.out = nn.Linear(d_model, width)
+
+    def forward(self, z: Tensor, a: Tensor) -> Tensor:
+        h = self.inp(z) + self.pos
+        h = t.cat([self.action(a)[:, None], h], dim=1)
+        h = self.norm(self.blocks(h))[:, 1:]
+        return z + self.out(h)
+
+
+if MAIN:
+    tests.test_ac_predictor(ACPredictor)
+
+# %%
+
+def ac_loss(model: nn.Module, z: Tensor, act: Tensor, use_rollout: bool = True) -> Tensor:
+    """V-JEPA 2-AC's two terms on a batch of windows: teacher-forced L1, plus rollout L1 when `use_rollout`."""
+    steps = act.shape[1]
+    teacher = sum(F.l1_loss(model(z[:, k], act[:, k]), z[:, k + 1]) for k in range(steps)) / steps
+    if not use_rollout:
+        return teacher
+    z_hat, rollout = z[:, 0], 0.0
+    for k in range(steps):
+        z_hat = model(z_hat, act[:, k])
+        rollout = rollout + F.l1_loss(z_hat, z[:, k + 1])
+    return teacher + rollout / steps
+
+
+if MAIN:
+    tests.test_ac_loss(ac_loss)
+
+# %%
+
+if MAIN:
+    def train_predictor(z: Tensor, act: Tensor, steps: int = 4000, use_rollout: bool = True, shuffle_actions: bool = False, seed: int = 0, window: int = 3, batch_size: int = 128, lr: float = 3e-4) -> ACPredictor:
+        """Train an ACPredictor on windows of the latents `z` [n, T+1, 16, 1024] (GPU) and actions `act` [n, T, 2]."""
+        t.manual_seed(seed)
+        model = ACPredictor().to(device)
+        opt = t.optim.AdamW(model.parameters(), lr, weight_decay=0.01)
+        sched = t.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=0.1)
+        n, horizon = act.shape[:2]
+        act = act.to(device)
+        if shuffle_actions:
+            order = t.randperm(n * horizon, generator=t.Generator().manual_seed(seed)).to(device)
+            act = act.flatten(0, 1)[order].reshape(n, horizon, 2)
+        generator = t.Generator(device=device).manual_seed(seed)
+        steps_iter = tqdm(range(steps), desc="training", leave=False)
+        for _ in steps_iter:
+            rows = t.randint(0, n, (batch_size,), device=device, generator=generator)
+            starts = t.randint(0, horizon - window + 1, (batch_size,), device=device, generator=generator)
+            idx = starts[:, None] + t.arange(window + 1, device=device)
+            loss = ac_loss(model, z[rows[:, None], idx].float(), act[rows[:, None], idx[:, :-1]], use_rollout)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            sched.step()
+            steps_iter.set_postfix(loss=f"{loss.item():.3f}")
+        return model.eval()
+    
+    
+    start = time.perf_counter()
+    model = train_predictor(z_train, train_data["act"])
+    print(f"learned predictor trained in {time.perf_counter() - start:.0f} s")
+    start = time.perf_counter()
+    model_shuffled = train_predictor(z_train, train_data["act"], shuffle_actions=True)
+    print(f"shuffled-action predictor trained in {time.perf_counter() - start:.0f} s")
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def one_step_errors(m: ACPredictor, z: Tensor, act: Tensor, wrong_action: bool = False) -> float:
+        zc, zn, a = z[:, :-1].flatten(0, 1).float(), z[:, 1:].flatten(0, 1).float(), act.flatten(0, 1).to(device)
+        if wrong_action:
+            a = a[t.randperm(len(a), generator=t.Generator().manual_seed(0)).to(device)]
+        return float(F.l1_loss(m(zc, a), zn))
+    
+    
+    copy_error = float(F.l1_loss(z_test[:, :-1].float(), z_test[:, 1:].float()))
+    step_rows = {
+        "copy the current latent": copy_error,
+        "learned, true action": one_step_errors(model, z_test, test_data["act"]),
+        "learned, another transition's action": one_step_errors(model, z_test, test_data["act"], wrong_action=True),
+        "shuffled-action predictor": one_step_errors(model_shuffled, z_test, test_data["act"]),
+    }
+    for name, value in step_rows.items():
+        print(f"{name:<38} held-out one-step L1: {value:.4f}")
+
+# %%
+
+def imagine(model: nn.Module, z0: Tensor, actions: Tensor) -> Tensor:
+    """Latents [B, N, ...] reached by applying the candidate `actions` [B, N, H, 2] from `z0` [B, ...]."""
+    B, N, H = actions.shape[:3]
+    z = z0[:, None].expand(B, N, *z0.shape[1:]).reshape(B * N, *z0.shape[1:])
+    flat = actions.reshape(B * N, H, -1)
+    for h in range(H):
+        z = model(z, flat[:, h])
+    return z.reshape(B, N, *z0.shape[1:])
 
 
 if MAIN:
@@ -91,9 +259,9 @@ if MAIN:
 
 # %%
 
-def goal_cost(trajectories, actions, goal, nuisance_weight=0.0):
-    error = trajectories[:, -1] - np.asarray(goal)
-    return error[:, 0]**2 + 2 * error[:, 1]**2 + nuisance_weight * error[:, 2]**2 + 0.02 * np.sum(actions**2, axis=1)
+def goal_cost(z_pred: Tensor, z_goal: Tensor) -> Tensor:
+    """L1 distance [B, N] between each imagined latent and the goal latent of its problem."""
+    return (z_pred - z_goal[:, None]).abs().flatten(2).mean(-1)
 
 
 if MAIN:
@@ -101,11 +269,10 @@ if MAIN:
 
 # %%
 
-def select_elites(actions, costs, count):
-    if not 1 <= count <= len(actions):
-        raise ValueError("elite count must be between one and population size")
-    order = np.argsort(costs, kind="stable")[:count]
-    return actions[order]
+def select_elites(actions: Tensor, cost: Tensor, k: int) -> Tensor:
+    """The `k` cheapest candidate action sequences of each problem: [B, k, H, 2]."""
+    idx = cost.topk(k, dim=1, largest=False).indices
+    return t.gather(actions, 1, idx[:, :, None, None].expand(-1, -1, *actions.shape[2:]))
 
 
 if MAIN:
@@ -113,22 +280,19 @@ if MAIN:
 
 # %%
 
-def cem_plan(initial, goal, weights, horizon=6, seed=7, population=256, rounds=7):
-    rng = np.random.default_rng(seed)
-    mean, std = np.zeros(horizon), np.ones(horizon)
-    best, best_cost = mean.copy(), np.inf
-    history = []
-    for _ in range(rounds):
-        candidates = np.clip(rng.normal(mean, std, size=(population, horizon)), -1., 1.)
-        candidates[0] = mean
-        costs = goal_cost(imagine(initial, candidates, weights), candidates, goal)
-        j = int(np.argmin(costs))
-        if costs[j] < best_cost:
-            best, best_cost = candidates[j].copy(), float(costs[j])
-        elite = select_elites(candidates, costs, max(2, population // 8))
-        mean, std = elite.mean(axis=0), np.maximum(elite.std(axis=0), 0.08)
-        history.append(best_cost)
-    return best, np.asarray(history)
+def cem_plan(model: nn.Module, z0: Tensor, z_goal: Tensor, horizon: int, iterations: int, n_samples: int, n_elites: int, generator: t.Generator) -> Tensor:
+    """The cross-entropy method: the mean action sequence [B, horizon, 2] after `iterations` rounds of sample, score, keep the best."""
+    B = z0.shape[0]
+    mean = t.zeros(B, horizon, 2, device=z0.device)
+    std = t.full((B, horizon, 2), 0.6, device=z0.device)
+    with t.no_grad():
+        for _ in range(iterations):
+            noise = t.randn(B, n_samples, horizon, 2, generator=generator, device=z0.device)
+            actions = (mean[:, None] + std[:, None] * noise).clamp(-1, 1)
+            cost = goal_cost(imagine(model, z0, actions), z_goal)
+            elites = select_elites(actions, cost, n_elites)
+            mean, std = elites.mean(1), elites.std(1) + 0.05
+    return mean
 
 
 if MAIN:
@@ -136,123 +300,295 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    initial, goal = np.array([0., 0., -1.]), np.array([3., 0., 1.])
-    discrete = np.array(list(itertools.product([-1., 0., 1.], repeat=4)))
-    costs4 = goal_cost(imagine(initial, discrete, W), discrete, goal)
-    oracle4 = discrete[np.argmin(costs4)]
-    plan, history = cem_plan(initial, goal, W)
-    bad_plan, bad_history = cem_plan(initial, goal, W_shuffled)
-    zero_plan = np.zeros(6)
-    fig, axes = plt.subplots(1, 3, figsize=(14, 3.8))
-    for label, acts in [("CEM, aligned actions", plan), ("CEM, shuffled actions", bad_plan), ("zero-action baseline", zero_plan)]:
-        real = [initial]
-        for a in acts:
-            real.append(world_step(real[-1], a))
-        real = np.array(real)
-        axes[0].plot(real[:, 0], real[:, 1], "o-", label=label)
-        axes[1].plot(np.arange(7), real[:, 0], "o-", label=label)
-        print(label, "terminal [x,v]", real[-1,:2].round(4), "true cost", round(float(goal_cost(real[None], acts[None], goal)[0]),4))
-    axes[0].plot([goal[0]], [goal[1]], "k*", ms=13, label="goal")
-    axes[0].set(xlabel="position", ylabel="velocity", title="Actual trajectories of selected actions")
-    axes[1].axhline(3., color="k", ls=":", label="goal position")
-    axes[1].set(xlabel="step", ylabel="position", title="Control compared with zero actions")
-    axes[2].plot(history, label="aligned model best imagined cost")
-    axes[2].plot(bad_history, label="shuffled model best imagined cost")
-    axes[2].set(xlabel="CEM round", ylabel="cost", title="Search uses its own world model")
-    for ax in axes: ax.legend(fontsize=7); ax.grid(alpha=.2)
-    fig.tight_layout(); plt.show()
-    print("81-sequence horizon-four oracle:", oracle4, "cost", round(float(costs4.min()),4))
-
-# %%
-
-def run_mpc(initial, goal, weights, decisions=6, gain=1.0, seed=19):
-    states, actions = [np.asarray(initial, dtype=float)], []
-    for i in range(decisions):
-        plan, _ = cem_plan(states[-1], goal, weights, seed=seed+i)
-        actions.append(plan[0])
-        states.append(world_step(states[-1], plan[0], gain=gain))
-    return np.asarray(states), np.asarray(actions)
+def run_planner(model, latent, theta0: Tensor, blob0: Tensor, vel0: Tensor, goal_latent: Tensor, mode: str, horizon: int, iterations: int, n_samples: int, n_elites: int, steps: int, gain: float, generator: t.Generator) -> Tensor:
+    """Run the planner in the real world: the joint angles [B, steps + 1, 2] it visits."""
+    theta, blob, vel = theta0.clone(), blob0.clone(), vel0.clone()
+    path = [theta]
+    if mode == "open":
+        plan = cem_plan(model, latent(theta, blob), goal_latent, steps, iterations, n_samples, n_elites, generator)
+    for k in range(steps):
+        if mode == "receding":
+            plan_k = cem_plan(model, latent(theta, blob), goal_latent, min(horizon, steps - k), iterations, n_samples, n_elites, generator)
+            action = plan_k[:, 0]
+        else:
+            action = plan[:, k]
+        theta = arm_step(theta, action.to(theta.device), gain)
+        blob, vel = utils.drift_blob(blob, vel)
+        path.append(theta)
+    return t.stack(path, 1)
 
 
 if MAIN:
-    tests.test_run_mpc(run_mpc)
-
-# %%
-
-def physical_error(trajectory, goal):
-    return np.sqrt(np.sum((trajectory[..., :2] - np.asarray(goal)[:2])**2, axis=-1))
-
-
-if MAIN:
-    tests.test_physical_error(physical_error)
+    tests.test_run_planner(run_planner)
 
 # %%
 
 if MAIN:
-    open_states = [initial]
-    for a in plan: open_states.append(world_step(open_states[-1], a, gain=.7))
-    open_states = np.array(open_states)
-    mpc_states, mpc_actions = run_mpc(initial, goal, W, gain=.7)
-    zero_states = np.repeat(initial[None], 7, axis=0)
-    fig, ax = plt.subplots(figsize=(7,3.5))
-    for name, tr in [("open loop, wrong gain", open_states), ("MPC, fresh six-step horizon", mpc_states), ("zero-action baseline", zero_states)]:
-        ax.plot(physical_error(tr, goal), "o-", label=name)
-        print(name, "final physical distance", round(float(physical_error(tr, goal)[-1]),4))
-    ax.set(xlabel="executed step", ylabel="physical distance", title="Feedback under actuator mismatch")
-    ax.legend(); ax.grid(alpha=.2); fig.tight_layout(); plt.show()
-
-# %%
-
-def controllability(weights, horizon=3):
-    A, B = weights[:3].T, weights[3]
-    columns = []
-    for _ in range(horizon):
-        columns.append(B)
-        B = A @ B
-    return np.stack(columns, axis=1)
-
-
-if MAIN:
-    tests.test_controllability(controllability)
-
-# %%
-
-def patch_latent(recipient, donor, coordinates):
-    out = np.array(recipient, dtype=float, copy=True)
-    out[..., coordinates] = np.asarray(donor)[..., coordinates]
-    return out
-
-
-if MAIN:
-    tests.test_patch_latent(patch_latent)
-
-# %%
-
-if MAIN:
-    C = controllability(W)
-    physical_patch = patch_latent(initial, goal, [0,1])
-    colour_patch = patch_latent(initial, goal, [2])
-    variants = [initial, colour_patch, physical_patch]
-    phys = [physical_error(v,goal) for v in variants]
-    full = [float(goal_cost(np.array(v)[None,None,:],np.zeros((1,0)),goal,nuisance_weight=1)[0]) for v in variants]
-    fig, axes = plt.subplots(1,2,figsize=(10,3.5))
-    im=axes[0].imshow(C,aspect="auto",cmap="coolwarm");fig.colorbar(im,ax=axes[0],label="action influence")
-    axes[0].set(xticks=range(3),xticklabels=["B","AB","A²B"],yticks=range(3),yticklabels=["position","velocity","colour"],title="Reachable physical subspace")
-    xx=np.arange(3);axes[1].bar(xx-.18,phys,.36,label="physical distance");axes[1].bar(xx+.18,full,.36,label="bad full-latent squared cost")
-    axes[1].set(xticks=xx,xticklabels=["unpatched","colour-only","physical-only"],ylabel="metric value",title="Intervention versus metric shortcut");axes[1].legend(fontsize=8)
-    fig.tight_layout();plt.show()
-    print("controllability rank:",np.linalg.matrix_rank(C))
-    print("physical distances:",np.array(phys))
-    print("full-latent costs:",np.array(full))
+    def make_problems(n: int, seed: int, drift: float = 1.0, min_offset: float = 0.3) -> dict[str, Tensor]:
+        """`n` planning problems: a start pose and blob, a goal pose at least `min_offset` away in some joint, and the blob in the goal picture."""
+        g = t.Generator().manual_seed(seed)
+        theta0 = utils.random_theta(n, g)
+        blob0, vel0 = utils.random_blob(n, g, speed=drift)
+        goal_blob, _ = utils.random_blob(n, g)
+        goal = utils.clip_theta(theta0 + (t.rand(n, 2, generator=g) * 2 - 1) * 0.8)
+        for _ in range(100):
+            too_close = (goal - theta0).abs().amax(-1) < min_offset
+            if not too_close.any():
+                break
+            redraw = utils.clip_theta(theta0 + (t.rand(n, 2, generator=g) * 2 - 1) * 0.8)
+            goal = t.where(too_close[:, None], redraw, goal)
+        return {"theta0": theta0, "blob0": blob0, "vel0": vel0, "goal": goal, "goal_blob": goal_blob}
+    
+    
+    N_EVAL, STEPS, TOLERANCE = 120, 10, 0.15
+    problems = make_problems(N_EVAL, seed=99)
+    goal_latent = latent_of(problems["goal"], problems["goal_blob"])
+    
+    
+    def final_error(path: Tensor, goal: Tensor) -> Tensor:
+        """Largest joint error [n] of the last pose of each path [n, steps + 1, 2] from the goal pose [n, 2]."""
+        return (path[:, -1] - goal).abs().amax(-1)
+    
+    
+    def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor = goal_latent, gain: float = 1.0, horizon: int = 4, seed: int = 0) -> Tensor:
+        """Run a planner on every problem in `probs`: joint-angle paths [n, STEPS + 1, 2]."""
+        generator = t.Generator(device=device).manual_seed(seed)
+        path = run_planner(m, latent_of, probs["theta0"], probs["blob0"], probs["vel0"], goal_lat, mode, horizon, iterations, 48, 8, STEPS, gain, generator)
+        return path.cpu()
+    
+    
+    def scripted_path(probs: dict, kind: str, gain: float = 1.0, seed: int = 0) -> Tensor:
+        """Two controls that never look at a picture: do nothing, or take uniform random actions."""
+        g = t.Generator().manual_seed(seed)
+        theta, path = probs["theta0"].clone(), [probs["theta0"]]
+        for _ in range(STEPS):
+            action = t.rand(len(theta), 2, generator=g) * 2 - 1 if kind == "random" else t.zeros_like(theta)
+            theta = arm_step(theta, action, gain)
+            path.append(theta)
+        return t.stack(path, 1)
+    
+    
+    def paired_bootstrap(a: np.ndarray, b: np.ndarray, resamples: int = 4000, seed: int = 0) -> tuple[float, float, float]:
+        """Mean of a - b over the same problems, with a 95% bootstrap interval from resampling the problems."""
+        idx = np.random.default_rng(seed).integers(0, len(a), (resamples, len(a)))
+        diffs = (a[idx] - b[idx]).mean(1)
+        return float((a - b).mean()), float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
 
 # %%
 
 if MAIN:
-    play_initial, play_goal = np.array([0.,1.,-1.]), np.array([-2.,0.,1.])
-    play_plan, _ = cem_plan(play_initial, play_goal, W)
-    play_state, _ = run_mpc(play_initial, play_goal, W, gain=.7)
-    print("planned first action:",round(float(play_plan[0]),4))
-    print("feedback final physical distance:",round(float(physical_error(play_state,play_goal)[-1]),4))
+    RUNS: dict[tuple, Tensor] = {}
+    
+    
+    def cached(name: str, m: ACPredictor, mode: str, iterations: int, **kwargs) -> Tensor:
+        key = (name, mode, iterations, tuple(sorted(kwargs.items())))
+        if key not in RUNS:
+            RUNS[key] = run(m, mode, iterations, **kwargs)
+        return RUNS[key]
+    
+    
+    start = time.perf_counter()
+    gain_rows = {}
+    for gain in (1.0, 1.3):
+        for mode in ("open", "receding"):
+            path = cached("learned", model, mode, 4, gain=gain)
+            gain_rows[(mode, gain)] = (final_error(path, problems["goal"]) < TOLERANCE).float().numpy()
+            print(f"{mode:<9} gain {gain}: success {gain_rows[(mode, gain)].mean():.2f}")
+    print(f"({time.perf_counter() - start:.0f} s)")
+
+# %%
+
+if MAIN:
+    BUDGETS = [1, 2, 4, 8]
+    start = time.perf_counter()
+    success: dict[str, np.ndarray] = {}  # name -> [n_budgets, N_EVAL] success indicators
+    errors: dict[str, np.ndarray] = {}
+    for name, m, mode in [("receding horizon, learned", model, "receding"), ("open loop, learned", model, "open"), ("receding horizon, shuffled actions", model_shuffled, "receding")]:
+        paths = [cached(name, m, mode, k) for k in BUDGETS]
+        errors[name] = np.stack([final_error(p, problems["goal"]).numpy() for p in paths])
+        success[name] = (errors[name] < TOLERANCE).astype(float)
+    random_err = final_error(scripted_path(problems, "random"), problems["goal"]).numpy()
+    zero_err = final_error(scripted_path(problems, "zero"), problems["goal"]).numpy()
+    errors["random actions"], errors["do nothing"] = np.tile(random_err, (len(BUDGETS), 1)), np.tile(zero_err, (len(BUDGETS), 1))
+    success["random actions"], success["do nothing"] = (errors["random actions"] < TOLERANCE).astype(float), (errors["do nothing"] < TOLERANCE).astype(float)
+    print(f"{'planner':<38}" + "".join(f"{f'{k} it':>8}" for k in BUDGETS) + "    median final error at 4 it")
+    for name in success:
+        print(f"{name:<38}" + "".join(f"{v:>8.2f}" for v in success[name].mean(1)) + f"    {np.median(errors[name][2]):.3f} rad")
+    print(f"({time.perf_counter() - start:.0f} s)")
+
+# %%
+
+if MAIN:
+    se = {name: np.sqrt(s.mean(1) * (1 - s.mean(1)) / s.shape[1]) for name, s in success.items()}
+    fig = utils.plot_signature({k: list(v.mean(1)) for k, v in success.items() if k != "do nothing"}, BUDGETS, {k: list(v) for k, v in se.items()}, "Plan to a picture: success against search budget")
+    plt.show()
+
+# %%
+
+if MAIN:
+    pairs = [
+        ("receding learned - open loop learned", "receding horizon, learned", "open loop, learned"),
+        ("receding learned - receding shuffled", "receding horizon, learned", "receding horizon, shuffled actions"),
+        ("receding learned - random actions", "receding horizon, learned", "random actions"),
+        ("receding shuffled - random actions", "receding horizon, shuffled actions", "random actions"),
+    ]
+    print(f"paired difference in success at 4 iterations, mean and 95% bootstrap interval over {N_EVAL} problems")
+    paired = {}
+    for label, a, b in pairs:
+        paired[label] = paired_bootstrap(success[a][2], success[b][2])
+        print(f"{label:<40} {paired[label][0]:+.2f}  [{paired[label][1]:+.2f}, {paired[label][2]:+.2f}]")
+    print()
+    print("Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):")
+    print(f"{'tolerance (rad)':<22}" + "".join(f"{tol:>8}" for tol in (0.05, 0.15, 0.3, 0.6)))
+    for name in ("receding horizon, learned", "random actions", "do nothing"):
+        print(f"{name:<22}" + "".join(f"{float((errors[name][2] < tol).mean()):>8.2f}" for tol in (0.05, 0.15, 0.3, 0.6)))
+
+# %%
+
+if MAIN:
+    ok = (errors["receding horizon, learned"][2] < TOLERANCE) & (errors["receding horizon, shuffled actions"][2] >= TOLERANCE)
+    pick = int(np.flatnonzero(ok)[0])
+    rows, row_errors = {}, {}
+    single = {k: v[pick : pick + 1] for k, v in problems.items()}
+    blob_path, vel = [single["blob0"]], single["vel0"]
+    for _ in range(STEPS):
+        b, vel = utils.drift_blob(blob_path[-1], vel)
+        blob_path.append(b)
+    blob_path = t.cat(blob_path)
+    for label, name in (("learned predictor", "receding horizon, learned"), ("shuffled actions", "receding horizon, shuffled actions")):
+        path = cached(name, model if "learned" in name else model_shuffled, "receding", 4)[pick]
+        rows[label] = render_state(path, blob_path)
+        row_errors[label] = [float((path[k] - problems["goal"][pick]).abs().max()) for k in range(STEPS + 1)]
+    goal_picture = render_state(single["goal"], single["goal_blob"])[0]
+    utils.plot_filmstrip(rows, goal_picture, (0, 2, 4, 6, 8, 10), "One problem, two planners (faint arm: the goal; err: largest joint error in radians)", row_errors)
+    plt.show()
+
+# %%
+
+if MAIN:
+    def intervention_distances(n: int = 100, seed: int = 5) -> dict[str, float]:
+        """Mean L1 distance between a picture's latent and the latent after moving only the blob, only joint 1, or only the arm's hand joint."""
+        g = t.Generator().manual_seed(seed)
+        theta, (blob, _) = utils.random_theta(n, g), utils.random_blob(n, g)
+        base = latent_of(theta, blob)
+        blob_moved = blob + t.tensor([0.3, 0.0]) * t.where(blob[:, :1] < 0.5, 1.0, -1.0)
+        shoulder_moved = utils.clip_theta(theta + t.tensor([0.3, 0.0]) * t.where(theta[:, :1] < -1.5, 1.0, -1.0))
+        elbow_moved = utils.clip_theta(theta + t.tensor([0.0, 0.3]) * t.where(theta[:, 1:] < 0, 1.0, -1.0))
+        return {
+            "only the blob moves (0.3 of the picture)": float((latent_of(theta, blob_moved) - base).abs().mean()),
+            "only joint 1 turns (0.3 rad)": float((latent_of(shoulder_moved, blob) - base).abs().mean()),
+            "only joint 2 turns (0.3 rad)": float((latent_of(elbow_moved, blob) - base).abs().mean()),
+            "nothing moves (pure encoder noise floor)": float((latent_of(theta, blob) - base).abs().mean()),
+        }
+    
+    
+    intervention_rows = intervention_distances()
+    for name, value in intervention_rows.items():
+        print(f"{name:<44} latent L1 distance {value:.4f}")
+
+# %%
+
+def fit_probe(x: Tensor, y: Tensor, ridge: float) -> tuple[Tensor, Tensor]:
+    """Ridge regression of `y` [n] on `x` [n, D] in its dual form: the weights [D] and the bias."""
+    x_mean, y_mean = x.mean(0), y.mean()
+    xc, yc = x - x_mean, y - y_mean
+    n = len(x)
+    alpha = t.linalg.solve(xc @ xc.T + ridge * n * t.eye(n, dtype=x.dtype, device=x.device), yc)
+    w = xc.T @ alpha
+    return w, y_mean - x_mean @ w
+
+
+if MAIN:
+    tests.test_fit_probe(fit_probe)
+
+# %%
+
+def action_jacobian(model: nn.Module, z: Tensor, a0: Tensor) -> Tensor:
+    """d(predicted next latent) / d(action): [2, D], one row per action dimension."""
+    return t.autograd.functional.jacobian(lambda a: model(z[None], a[None]).flatten(), a0).T
+
+
+if MAIN:
+    tests.test_action_jacobian(action_jacobian)
+
+# %%
+
+def jacobian_overlap(J: Tensor, w: Tensor) -> float:
+    """Fraction of the length of `w` [D] that lies in the span of the rows of `J` [k, D]."""
+    q, _ = t.linalg.qr(J.T)
+    return float((q.T @ w).norm() / w.norm())
+
+
+if MAIN:
+    tests.test_jacobian_overlap(jacobian_overlap)
+
+# %%
+
+if MAIN:
+    def probe_table(m: ACPredictor) -> dict[str, dict[str, float]]:
+        """Ridge probes for the joints and the blob on frozen latents, and their relation to the action Jacobian of `m`."""
+        x_all = z_train[:, :-1].flatten(0, 1).float().flatten(1)
+        labels = {
+            "joint 1 (controllable)": train_data["theta"][:, :-1, 0],
+            "joint 2 (controllable)": train_data["theta"][:, :-1, 1],
+            "blob x (nuisance)": train_data["blob"][:, :-1, 0],
+            "blob y (nuisance)": train_data["blob"][:, :-1, 1],
+        }
+        test_labels = {
+            "joint 1 (controllable)": test_data["theta"][:, :-1, 0],
+            "joint 2 (controllable)": test_data["theta"][:, :-1, 1],
+            "blob x (nuisance)": test_data["blob"][:, :-1, 0],
+            "blob y (nuisance)": test_data["blob"][:, :-1, 1],
+        }
+        x_test = z_test[:, :-1].flatten(0, 1).float().flatten(1)
+        cut = int(0.8 * len(x_all))
+        jac_rows = []
+        for i in range(40):
+            z0 = z_test[i, 0].float()
+            jac_rows.append(action_jacobian(m, z0, t.zeros(2, device=device)))
+        J = t.stack(jac_rows)  # [40, 2, D]
+        generator = t.Generator(device=device).manual_seed(0)
+        out = {}
+        for name, y_train in labels.items():
+            y = y_train.flatten().to(device)
+            best = min((1e-3, 1e-2, 1e-1, 1.0), key=lambda r: float(((x_all[cut:] @ fit_probe(x_all[:cut], y[:cut], r)[0] + fit_probe(x_all[:cut], y[:cut], r)[1] - y[cut:]) ** 2).mean()))
+            w, b = fit_probe(x_all, y, best)
+            y_test = test_labels[name].flatten().to(device)
+            pred = x_test @ w + b
+            r2 = 1 - float(((pred - y_test) ** 2).sum() / ((y_test - y_test.mean()) ** 2).sum())
+            overlap = float(np.mean([jacobian_overlap(Ji, w) for Ji in J]))
+            sensitivity = float((J @ w).abs().amax(-1).mean())  # per action dimension, the larger of the two
+            out[name] = {"R2": r2, "overlap": overlap, "sensitivity": sensitivity}
+        random_overlap = float(np.mean([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)]))
+        out["random direction"] = {"R2": float("nan"), "overlap": random_overlap, "sensitivity": float("nan")}
+        return out
+    
+    
+    probes = probe_table(model)
+    print(f"{'probe':<26}{'test R2':>9}{'overlap with action span':>26}{'readout change per unit action':>32}")
+    for name, row in probes.items():
+        print(f"{name:<26}{row['R2']:>9.2f}{row['overlap']:>26.3f}{row['sensitivity']:>32.4f}")
+
+# %%
+
+if MAIN:
+    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.0, 1.0], [0.25, 0.25], [-2.2, -0.8]
+    USER_GAIN, USER_MODEL = 1.0, model
+    
+    user = dict(theta0=t.tensor([START_THETA]), blob0=t.tensor([[0.7, 0.7]]), vel0=t.tensor([[0.014, -0.01]]), goal=t.tensor([GOAL_THETA]), goal_blob=t.tensor([GOAL_BLOB]))
+    path = run_planner(
+        USER_MODEL, latent_of, user["theta0"], user["blob0"], user["vel0"], latent_of(user["goal"], user["goal_blob"]), "receding",
+        horizon=4, iterations=4, n_samples=48, n_elites=8, steps=10, gain=USER_GAIN, generator=t.Generator(device=device).manual_seed(0),
+    )
+    blob_path = [user["blob0"]]
+    vel = user["vel0"]
+    for _ in range(10):
+        b, vel = utils.drift_blob(blob_path[-1], vel)
+        blob_path.append(b)
+    video = render_state(path[0], t.cat(blob_path))
+    goal_picture = render_state(user["goal"], user["goal_blob"])[0]
+    errors = {"your goal": [float((path[0, k] - user["goal"][0]).abs().max()) for k in range(11)]}
+    utils.plot_filmstrip({"your goal": video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plan to a goal you drew (the goal is drawn faintly over every frame)", errors)
+    plt.show()
 
 # %%
