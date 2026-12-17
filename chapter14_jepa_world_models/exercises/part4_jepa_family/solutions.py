@@ -519,6 +519,11 @@ def augment(frames: t.Tensor, generator: t.Generator, max_shift: float = 8.0) ->
     return shifted * (0.7 + 0.6 * t.rand(n, 1, 1, 1, device=frames.device, generator=generator))
 
 
+def blur(frames: t.Tensor) -> t.Tensor:
+    """A 9 x 9 box blur: a digit's thin stroke has no gradient to follow once it has moved more than its width, a blurred one has."""
+    return F.avg_pool2d(frames, 9, 1, 4)
+
+
 def train_mc_jepa(
     digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, batch_size: int = 128, show_progress: bool = True,
 ) -> MCJEPA:
@@ -534,7 +539,8 @@ def train_mc_jepa(
         frame0, frame1 = frames[:, 0], frames[:, 1]
         other = lambda x: x.roll(1, 0) if shuffled_pairs else x
         flow, _ = model.flow(frame0, other(frame1))
-        photometric = (frame0 - warp(other(frame1), flow)).abs().mean()
+        warped = warp(other(frame1), flow)
+        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - blur(warped)).abs().mean()  # fine and coarse
         smooth = (flow[:, :, 1:] - flow[:, :, :-1]).abs().mean() + (flow[..., 1:] - flow[..., :-1]).abs().mean()
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))

@@ -1623,7 +1623,7 @@ One small convolutional encoder reads a frame and returns an `8 x 8` map of 64 f
 For the content branch, the two views are the digit rendered at the clip's start position with two different random **shifts and brightness changes**: the encoder must ignore where the digit is and how bright it is, and keep what it is.
 
 The loss is `20 x` the photometric error of the warped frame plus a smoothness term on the flow, plus `0.3 x` the VICReg loss. MC-JEPA alternates the two objectives on different datasets; at this scale we add them on the same batch.
-The weight 0.3 is ours: with the VICReg loss at full weight the flow branch trained well in one of our runs and poorly in another, and with less of the content loss it trained well every time we tried.
+Two choices are ours. The photometric error is measured on the frames and on 9 x 9 box-blurred copies of them, because a thin stroke that has moved further than its own width gives the flow no gradient to follow; and the VICReg loss has weight 0.3. Without them the flow branch trained well in some of our runs and not at all in others, from the same seed.
 '''
 
 # ! CELL TYPE: code
@@ -1665,6 +1665,11 @@ def augment(frames: t.Tensor, generator: t.Generator, max_shift: float = 8.0) ->
     return shifted * (0.7 + 0.6 * t.rand(n, 1, 1, 1, device=frames.device, generator=generator))
 
 
+def blur(frames: t.Tensor) -> t.Tensor:
+    """A 9 x 9 box blur: a digit's thin stroke has no gradient to follow once it has moved more than its width, a blurred one has."""
+    return F.avg_pool2d(frames, 9, 1, 4)
+
+
 def train_mc_jepa(
     digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, batch_size: int = 128, show_progress: bool = True,
 ) -> MCJEPA:
@@ -1680,7 +1685,8 @@ def train_mc_jepa(
         frame0, frame1 = frames[:, 0], frames[:, 1]
         other = lambda x: x.roll(1, 0) if shuffled_pairs else x
         flow, _ = model.flow(frame0, other(frame1))
-        photometric = (frame0 - warp(other(frame1), flow)).abs().mean()
+        warped = warp(other(frame1), flow)
+        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - blur(warped)).abs().mean()  # fine and coarse
         smooth = (flow[:, :, 1:] - flow[:, :, :-1]).abs().mean() + (flow[..., 1:] - flow[..., :-1]).abs().mean()
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
