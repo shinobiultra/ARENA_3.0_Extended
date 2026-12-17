@@ -914,8 +914,8 @@ chapters:
       exercise_dir: part4_jepa_family
       page_file: 04_[14.4]_The_JEPA_Family.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-15-3.png
-      streamlit_description: Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending.
-      streamlit_description_short: Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending
+      streamlit_description: Build one JEPA core whose teacher and loss are switches, train five instances of it (time series, sound, motion and content, photo and caption, language) each with its own source's objective and teacher update, and compare what each learns against shuffled-pair, collapsed and random controls; read nine more family members as cards.
+      streamlit_description_short: Build one JEPA core whose teacher and loss are switches, train five instances of it (time series, sound, motion and content, photo and caption, language) each with its own source's objective and teacher update, and compare what each learns against shuffled-pair, collapsed and random controls; read nine more family members as cards
     - id: 5_maze_transformers
       number: '14.5'
       title: Maze Transformers and World Models

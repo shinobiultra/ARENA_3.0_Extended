@@ -9,7 +9,7 @@ r'''
     {"title": "Time and sound", "icon": "2-circle-fill", "subtitle": "(20%)"},
     {"title": "Motion and content", "icon": "3-circle-fill", "subtitle": "(20%)"},
     {"title": "Across modalities", "icon": "4-circle-fill", "subtitle": "(20%)"},
-    {"title": "The same probes for all", "icon": "5-circle-fill", "subtitle": "(10%)"},
+    {"title": "The same questions for all", "icon": "5-circle-fill", "subtitle": "(10%)"},
     {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(10%)"},
     {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
@@ -37,7 +37,20 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO
+Five papers, five kinds of data, one recipe: predict, in a space of learned features, the part of the input you can't see from the part you can. Does the recipe really stay the same, and what does it learn in each world?
+
+We ask it on worlds we generate, with small models we train ourselves. A linear probe reads the slow wave's frequency out of a time-series JEPA with a normalised error of 0.006. Out of a twin trained on the same series but with each target taken from *another* series, it reads 0.118, no better than the 0.125 of a random network.
+The sound instance reads a note's pitch with error 0.003 against 0.168 for a random network. The motion branch of MC-JEPA reads a moving digit's velocity with error 0.012 against 0.663, and a model that predicts caption embeddings from a photo picks one of the photo's five captions out of 2,500 for 46.6% of 500 held-out photos (a random network: 0.2%).
+Then the recipe's last instance, an extra embedding-prediction term next to GPT-2's next-token loss, writes 76 of 300 regular expressions exactly, against 67 without it, and that difference is within what the test set could produce by chance: we keep that result too.
+
+You will build one JEPA core, whose teacher and loss are switches, and train five instances of it, each with the objective and the teacher update of its own paper. You will find out what each one learned in one figure, *One core, five worlds*, beside a shuffled-pair twin, a collapsed twin and a random encoder.
+
+In this section you will:
+
+- write the pieces every JEPA shares (a masked average, a loss on latents, an EMA update, a collapse check) and assemble them into one core;
+- train a time-series instance (TS-JEPA) and a sound instance (A-JEPA) with their teacher contracts, then an MC-JEPA that splits motion from content, a VL-JEPA that predicts caption embeddings from photos, and an LLM-JEPA that adds an embedding term to GPT-2's loss;
+- test what each learned with held-out probes and interventions (ablate the motion, swap a digit's motion for another's), against controls that can fail in the ways a JEPA is known to fail;
+- read nine more family members as cards, each with its objective and its teacher update, and write a 3D-JEPA yourself.
 '''
 
 # ! CELL TYPE: markdown
@@ -45,7 +58,9 @@ TODO
 # ! TAGS: []
 
 r'''
-TODO
+**Prerequisites:** [14.1] I-JEPA from Scratch and [14.2] V-JEPA and Video World Models.
+
+See also [12.1] CLIP and SigLIP from Scratch, which builds the two-way contrastive loss that VL-JEPA's retrieval objective uses (you do not need it: you write that loss here in six lines).
 '''
 
 # ! CELL TYPE: markdown
@@ -95,15 +110,15 @@ You'll train VL-JEPA (predict a frozen text encoder's embedding of a caption fro
 > - Implement the LLM-JEPA objective: last-token embeddings of two views, and a cosine distance next to the language-modelling loss
 > - Predict whether an auxiliary embedding-prediction term helps a language model write the regular expression
 
-### 5️⃣ The same probes for all
+### 5️⃣ The same questions for all
 
-You'll fit the same probe, with the same data split and the same ridge strength search, to every encoder, and put the five worlds in one figure beside their shuffled-pair, collapsed and random twins.
+You'll ask each world one question with the same data split and the same controls for every encoder (a probe where a probe is fair, the task's own score where it isn't), and put the five worlds in one figure beside their shuffled-pair, collapsed and random twins.
 
 > ##### Learning Objectives
 >
 > - Implement a ridge probe and a normalised probe error, and select the ridge on data the reported error never sees
-> - Check that each collapsed twin actually collapsed, with a feature spread and an effective rank
-> - Judge which of the five results would survive another seed, and which would not
+> - Check whether each collapsed twin actually collapsed, with a feature spread and an effective rank, and say so when it didn't
+> - Put a paired uncertainty on a comparison, and see why one probe for all five worlds would have been unfair
 
 ### 🎯 Held-out Quiz
 
@@ -127,7 +142,9 @@ What this lesson doesn't show, reading cards for nine more JEPAs (with the objec
 r'''
 ## Setup code
 
-TODO
+The exercise tests run on a CPU in seconds. The lesson's own runs need a CUDA GPU: five small instances train for between 15 seconds and a few minutes each, and GPT-2 is fine-tuned five times.
+A full run took about 10 minutes on an NVIDIA RTX 5090 Laptop GPU with a peak of 3.2 GB of GPU memory, so a GPU with 6 GB should do.
+The first run downloads 2,000 photos from COCO (about 330 MB), CLIP ViT-B/32 (about 0.6 GB), the MiniLM sentence encoder (about 90 MB), GPT-2 (about 0.5 GB) and the MNIST digits (about 12 MB). Treat the difficulty ratings and time estimates as relative.
 '''
 
 # ! CELL TYPE: code
@@ -174,6 +191,7 @@ import part4_jepa_family.tests as tests
 import part4_jepa_family.utils as utils
 
 pd.set_option("display.width", 200)
+pd.set_option("display.max_columns", None)
 
 MAIN = __name__ == "__main__"
 
@@ -1112,7 +1130,9 @@ display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-TODO
+The trained encoder reads the slow wave's frequency with a normalised error of **0.006**. The **shuffled-pair twin**, whose targets come from another series, reads **0.118**: about as badly as the **random encoder**'s **0.125**, so a teacher whose targets say nothing about the context teaches the encoder nothing. The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network: its features are a constant (spread 0.000), and the probe has almost nothing to read.
+
+The phase of the wave is a different matter. The trained encoder reads it with error 0.441, the random encoder 0.570: the model learned *what the wave's frequency is* much better than *where in its cycle it is*.
 '''
 
 # ! CELL TYPE: code
@@ -1134,7 +1154,7 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO
+Each dot is a held-out series. A perfect read-out lies on the dotted line. The trained encoder's dots hug it, the shuffled-pair twin and the random encoder smear around it with the same width, and the collapsed twin smears more and is biased at both ends.
 '''
 
 # ! CELL TYPE: markdown
@@ -1279,7 +1299,9 @@ display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-TODO
+The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.147**, the collapsed twin **0.149** and the random encoder **0.168**. The kind of sound (tone, chord or chirp) is easy for everyone: 0.004 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
+
+**Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.667 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.149, about as well as from a random network. The probe **standardises** its features before it fits, which blows a constant-plus-noise vector up to unit variance and lets it read whatever tiny differences are left. A probe that standardises can hide a collapse, and so can the effective rank: the collapsed twin's 14.4 is higher than the trained encoder's 11.7. The feature spread is the number that shows the collapse.
 '''
 
 # ! CELL TYPE: markdown
@@ -1688,7 +1710,9 @@ display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-TODO
+The content branch reads the digit with error **0.712**, not much better than the shuffled-pair twin (0.732) and the collapsed twin (0.678), and the random encoder is at **0.937**: the content branch has learned something about the digit, but it is the weakest reading in this lesson. The motion branch is the opposite: velocity error **0.012** for MC-JEPA against **0.663** for the random encoder and **0.071** for the shuffled-pair twin. That last number is a surprise we haven't dissected: a twin trained on mismatched frames still reads velocity better than a random network does. The swap test below is the clean evidence for the trained model.
+
+**The collapsed twin has not collapsed on velocity.** Dropping VICReg's variance and covariance terms shrinks the content branch's feature spread from 0.081 to 0.016, but the motion branch is trained by the flow loss, which doesn't need them: its velocity error is 0.004, the best in the table. VICReg's two terms protect the content branch; the flow branch needs no protection, because a constant can't predict a flow.
 '''
 
 # ! CELL TYPE: markdown
@@ -1738,7 +1762,11 @@ display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
 # ! TAGS: []
 
 r'''
-TODO
+Read the rows of the first block as a score for each encoder, and the other blocks as what happens when we intervene:
+
+- **Ordinary**: the trained model's velocity is read with a mean absolute error of 0.24 (a random encoder: 1.92), and the content branch gets 63% of the digits right (the random encoder 26%, above the 10% of chance because the digits differ in size).
+- **Motion ablated** (frame 0 shown twice): the velocity error rises to 2.52 (the random encoder, which sees no motion, scores 2.60); the content reading doesn't move at all (63%). The motion branch really does read the difference between the frames.
+- **Swapped** (A's digit moving as B): the content reading of A's digit is unchanged (63%), the velocity read-out follows **B** (error 0.25 against B's velocity) and not A's (3.28): the model separates what the digit is from how it moves.
 '''
 
 # ! CELL TYPE: code
@@ -1760,7 +1788,7 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO
+In the picture, frame 0 is in magenta, frame 1 in green and the white arrows are the predicted flow. The right panel is the swap: the digit of the left one with the motion of the middle one. The arrows follow the middle one's motion, not the digit's own.
 '''
 
 # ! CELL TYPE: markdown
@@ -2018,6 +2046,15 @@ def train_vl_jepa(
 
 
 @t.no_grad()
+def retrieval_hits(photos: dict, encoder: VLEncoder, text_layer: nn.Linear) -> np.ndarray:
+    """Which of the 500 held-out photos retrieve one of their own five captions at rank 1 (the per-photo version of `evaluate_retrieval`, for paired comparisons)."""
+    tokens = photos["tokens"][N_TRAIN:].to(device).float()
+    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
+    similarity = F.normalize(encoder(tokens), dim=-1) @ F.normalize(captions, dim=-1).T
+    return (similarity.argmax(1) // utils.CAPTIONS_PER_PHOTO == t.arange(len(tokens), device=device)).cpu().numpy()
+
+
+@t.no_grad()
 def evaluate_retrieval(photos: dict, encoder: VLEncoder, text_layer: nn.Linear, k: int = 1) -> float:
     """Photo-to-caption retrieval on the 500 held-out photos: candidates are their 2,500 captions, a hit is any of the photo's own five."""
     tokens = photos["tokens"][N_TRAIN:].to(device).float()
@@ -2062,7 +2099,11 @@ display(pd.DataFrame(vl_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-TODO
+VL-JEPA retrieves one of a held-out photo's five captions at rank 1 for **46.6%** of the photos (79.0% within the top five), against 0.2% (1.0%) for the random encoder. For the shuffled-caption twin, which paired each photo with another photo's caption, it is **0.000** (chance is 0.002): it was trained on mismatched pairs and retrieves nothing.
+
+**The collapsed twin has not collapsed.** Without negatives it retrieves 31.2% (59.6% in the top five): its feature spread is 0.774, close to the trained encoder's 0.979. Its target is a fixed embedding of the caption (the trainable layer moves at 5% of the rate), so predicting it by cosine distance has no constant solution to fall into. The negatives bought **15 points of top-1 retrieval**, not the avoidance of a collapse. We did not test a text encoder trained jointly, as in the paper, where the target can move and a collapse is possible.
+
+The **CLIP zero-shot control** (76.2% top-1) uses CLIP's own trained text tower. Ours uses CLIP's frozen image tokens and a frozen MiniLM, and trains only a small transformer and a linear layer on 1,500 photos.
 '''
 
 # ! CELL TYPE: code
@@ -2084,7 +2125,7 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO
+Each panel shows the three captions the prediction is closest to among the 2,500; `OWN` marks a caption written for that photo. The captions retrieved for the wrong photos are not random: the street-sign photo retrieves captions about street signs, and the fire-hydrant photo captions about a dog on the ground.
 '''
 
 # ! CELL TYPE: markdown
@@ -2331,26 +2372,75 @@ def train_llm_jepa(
 def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
     """Exact-match accuracy on 300 unseen descriptions (greedy decoding), and the retrieval of each regex from its description's embedding among the 300."""
     test_pairs = utils.regex_pairs(n_train + 300, seed=123)[n_train:]
-    hits = 0
+    hits = []
     for i in range(0, 300, 100):
         chunk = test_pairs[i : i + 100]
         tokenizer.padding_side = "left"
         batch = tokenizer([d + " => " for d, _ in chunk], return_tensors="pt", padding=True).to(device)
         out = model.generate(**batch, max_new_tokens=40, do_sample=False, pad_token_id=tokenizer.eos_token_id)
-        hits += sum(tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out))
+        hits += [tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out)]
     text_views_, code_views = text_views(test_pairs, 1, PRED_TOKEN)
     text_embedding = t.cat([embed(model, tokenizer, text_views_[i : i + 100]) for i in range(0, 300, 100)]).float()
     code_embedding = t.cat([embed(model, tokenizer, code_views[i : i + 100]) for i in range(0, 300, 100)]).float()
     similarity = F.normalize(text_embedding, dim=-1) @ F.normalize(code_embedding, dim=-1).T
     retrieval = (similarity.argmax(1) == t.arange(300, device=device)).float().mean().item()
-    return {"exact match": hits / 300, "regex retrieval": retrieval, "text embedding": text_embedding.cpu().numpy()}
+    return {"exact match": float(np.mean(hits)), "hits": np.array(hits), "regex retrieval": retrieval}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 5️⃣ The same probes for all
+### Make a prediction first
+
+Does adding the JEPA term help GPT-2 write the regular expression? Write down your guess (better, worse, the same, and by roughly how much in exact matches out of 300) and a second guess: what does the JEPA term do to **how close the description's embedding sits to its own regular expression's embedding**, measured as retrieval among the 300 test regular expressions? Then run the cell.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+llm_configs = {
+    "next-token only (no JEPA term)": dict(jepa_weight=0.0),
+    "LLM-JEPA (weight 1)": dict(jepa_weight=1.0),
+    "shuffled-pair twin": dict(jepa_weight=1.0, shuffled_pairs=True),
+    "collapsed twin (JEPA term only)": dict(jepa_weight=1.0, lm_weight=0.0),
+}
+llm_runs, llm_rows = {}, []
+for name, config in llm_configs.items():
+    model, tokenizer = train_llm_jepa(**config)
+    llm_runs[name] = evaluate_llm(model, tokenizer)
+    del model
+model, tokenizer = load_gpt2()
+llm_runs["untuned GPT-2"] = evaluate_llm(model.eval(), tokenizer)
+del model
+llm_rows = [{"model": name, "exact match (of 300)": int(run["hits"].sum()), "regex retrieval": run["regex retrieval"]} for name, run in llm_runs.items()]
+display(pd.DataFrame(llm_rows).set_index("model").round(3))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Fine-tuned for 8 epochs on 300 pairs, GPT-2 writes **67 of the 300** unseen regular expressions exactly with next-token loss alone and **76** with the LLM-JEPA term at weight 1. The **shuffled-pair twin**, whose embedding term pulls each description toward another description's regex, gets **73**. The **collapsed twin** (the embedding term only, no next-token loss) writes **0**, as does the untuned GPT-2.
+
+**The embedding term did not move retrieval.** From the description's embedding, picking its own regex among the 300 is at chance with and without the term (0.007 and 0.010; chance is 0.003): we did not dig into why; a candidate is that GPT-2's last-layer states are very alike across texts (an effective rank of about four), so a cosine distance has little to separate.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What the prediction asked for.** 76 against 67 is a difference the 300 test descriptions cannot tell from zero (the next section puts an interval on it), so "about the same" is the answer the data supports, and "better" and "worse" are not. The paper's gains come with larger models, more data and its own tuning of the weight and the number of predictor tokens, and the quiz asks what a louder term does here.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 5️⃣ The same questions for all
 '''
 
 # ! CELL TYPE: markdown
@@ -2360,26 +2450,119 @@ r'''
 r'''
 ## One core, five worlds
 
-We now have five trained encoders, each with its three controls, and the same probe. The probe for each world reads one factor that the network was never told about:
+We now have five trained encoders, each with its three controls. Each row of the figure below asks one question of its world, and the same four encoders answer it:
 
-| world | the factor the probe reads | from |
+| world | the question | how it is scored |
 | --- | --- | --- |
-| time series | the slow wave's frequency | the patch-averaged latent |
-| sound | the root note's pitch (log frequency) | the patch-averaged latent |
-| video | the digit's class (ten one-hot values) | the content branch |
-| photo and caption | the **meaning** of the caption: its coordinates along the top eight principal directions of the captions' embeddings | the encoder's class-token latent |
-| language | the length of the regular expression, in characters | the embedding of the description (its last token) |
+| time series | what is the slow wave's frequency? | a linear probe on the patch-averaged latent, normalised error |
+| sound | what is the root note's pitch (log frequency)? | the same probe |
+| video | how fast is the digit moving? | the same probe, on the motion branch |
+| photo and caption | which caption belongs to this photo, among 2,500? | 1 minus top-1 retrieval on 500 held-out photos |
+| language | does the model write the regular expression? | 1 minus exact matches on 300 unseen descriptions |
 
-For every row, all four encoders get **the same probe** (ridge, with the strength chosen on a validation slice), **the same split** of the same examples, and **the same number of features**, and the error is measured on a test slice that neither the fit nor the ridge choice saw. A row compares its own four encoders; rows are not comparable with each other.
+A **normalised error** of 0 reads the factor perfectly and 1 is no better than the average, and for the last two rows 1 minus accuracy plays the same role: 1 means nothing learned. For every probed row, all four encoders get **the same probe** (ridge, strength chosen on a validation slice), **the same examples and split** and **the same number of features**, and the error is measured on a test slice that neither the fit nor the ridge choice saw. A row compares its own four encoders. Rows are not comparable with each other: different questions, different data.
 
-TODO
+Why not one probe for all five rows? We tried: reading the *meaning of a caption* out of VL-JEPA's latent and the *length of the regular expression* out of GPT-2's embedding works about as well for a random encoder as for the trained one, because the inputs (CLIP's tokens, a pretrained language model) already carry those factors. A probe can't tell what training added when the input already says it, and the lesson's [Bonus](#bonus) asks you to find which questions a probe *can* answer there.
+
+Each claim "the trained encoder beats the control" comes with **the paired difference**: for every test example, the difference of the two encoders' errors, averaged, with a 95% interval from resampling the test examples. This interval says how much the *test set* could move the difference. It doesn't include seed-to-seed variation: the quiz's runs use two seeds, and the Bonus asks about more.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-print('todo')
+def per_example_error(features: np.ndarray, factors: np.ndarray, split) -> np.ndarray:
+    """Each test example's squared error of the probe, divided by the factor's variance on the test slice (averaged over factors)."""
+    predict, _ = fit_probe(features, factors, split)
+    test = split[2]
+    return (((predict(features[test]) - factors[test]) ** 2) / factors[test].var(0)).mean(1)
+
+
+def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
+    """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
+    difference = errors_a - errors_b
+    rng = np.random.default_rng(0)
+    means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
+    return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
+
+
+@t.no_grad()
+def vl_latents(encoder: VLEncoder) -> np.ndarray:
+    return t.cat([encoder.features(photos["tokens"][i : i + 250].to(device).float()).cpu() for i in range(0, 2000, 250)]).numpy()
+
+
+velocity_features = {name: motion for name, (content, motion) in mc_features.items()}
+vl_features = {name: vl_latents(pair[0]) for name, pair in vl_models.items()}
+vl_miss = {name: 1.0 - retrieval_hits(photos, *pair) for name, pair in vl_models.items()}
+llm_miss = {name: 1.0 - run["hits"] for name, run in llm_runs.items()}
+
+# per row: the four encoders' errors, and each encoder's per-example errors (for the paired difference)
+probed = {
+    "time series: slow frequency": (ts_features, slow_frequency),
+    "sound: pitch": (au_features, pitch),
+    "video: speed and direction": (velocity_features, velocity_np),
+}
+signature, per_example = {}, {}
+for row, (features, factors) in probed.items():
+    signature[row] = [probe_error(f, factors, PROBE_SPLIT) for f in features.values()]
+    per_example[row] = list(features), [per_example_error(f, factors, PROBE_SPLIT) for f in features.values()]
+signature["photo: caption retrieval"] = [float(m.mean()) for m in vl_miss.values()]
+per_example["photo: caption retrieval"] = list(vl_miss), list(vl_miss.values())
+language_order = ["LLM-JEPA (weight 1)", "shuffled-pair twin", "collapsed twin (JEPA term only)", "untuned GPT-2"]
+signature["language: regex written"] = [float(llm_miss[name].mean()) for name in language_order]
+per_example["language: regex written"] = language_order, [llm_miss[name] for name in language_order]
+
+for row, (names, errors) in per_example.items():
+    difference, low, high = paired_difference(errors[0], errors[-1])
+    print(f"{row:<30} trained minus random: {difference:+.3f}  (95% interval {low:+.3f} to {high:+.3f})")
+difference, low, high = paired_difference(llm_miss["LLM-JEPA (weight 1)"], llm_miss["next-token only (no JEPA term)"])
+print(f"{'language: JEPA term':<30} LLM-JEPA minus next-token only: {difference:+.3f}  (95% interval {low:+.3f} to {high:+.3f})")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The first four comparisons are far from zero: the trained encoder's error is lower than the random encoder's by 0.118 (frequency), 0.166 (pitch), 0.650 (velocity) and 0.464 (caption retrieval), each with an interval that stays away from zero by a wide margin. The language row's first line is a comparison with an untuned GPT-2 that can't write regular expressions at all, which is no test of the JEPA term. The test of the JEPA term is the last line: **-0.030 with an interval from -0.063 to +0.003**. The interval includes zero, so the lesson doesn't claim the term helps.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+collapse_rows = []
+for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}, "photo": vl_features}.items():
+    for name, f in features.items():
+        collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_statistics(f)[1]})
+display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Did each collapsed twin collapse?** It depends on the row.
+
+- **Time series and sound: yes.** A feature spread of 0.000 and 0.002 against 0.443 and 0.667.
+- **Video: partly.** The content branch's spread drops from 0.081 to 0.016, but the motion branch, which the variance terms never touched, is as good as before.
+- **Photo and caption: no.** The no-negatives twin has a spread of 0.774. Its target is a fixed caption embedding, and the twin shows what the negatives are worth (15 points of top-1 retrieval), not what a collapse looks like.
+- **Language:** not applicable. We check by what the model writes: with no next-token loss it writes nothing.
+
+The effective rank doesn't help in any of them: the collapsed twins' ranks (23.5 and 14.4) are higher than the trained encoders' (4.3 and 11.7), probably because what is left of a near-constant feature vector is noise spread over many directions.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+native = [
+    "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden",
+    "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
+    "MC-JEPA: no teacher | flow + VICReg | no mask",
+    "VL-JEPA: text side from a frozen encoder | InfoNCE | whole caption",
+    "LLM-JEPA: no teacher | 1 - cos + next-token | 1 predictor token",
+]
+utils.plot_signature(signature, dict(zip(signature, native)), ["trained", "shuffled-pair twin", "collapsed twin", "random / untuned"])
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2394,7 +2577,46 @@ r'''
 # ! TAGS: []
 
 r'''
-TODO
+What to see in the figure:
+
+1. **The trained encoder is far below its twins in every row but the last.** It reads frequency at 0.006 against 0.125 for random, pitch at 0.003 against 0.168, velocity at 0.012 against 0.663, and caption at 0.534 against 0.998.
+2. **The shuffled-pair twin is as bad as a random encoder, or worse.** The time-series and sound twins read about as well as random networks, and the photo twin retrieves nothing (error 1.000). A JEPA learns from the *relation between the views*: take the relation away and it learns nothing.
+3. **The collapsed twins don't tell one story.** Time series: collapsed, and much worse than random (0.304). Sound: collapsed (spread 0.002), yet read as well as a random network (0.149) because the probe standardises. Photo: not collapsed, and retrieving 31%. Video: **better** than the trained encoder on velocity (0.004), because the flow loss doesn't need the terms that were removed. "Collapsed" means a different thing in each world, and the table above says which ones actually collapsed.
+4. **The language row is a null result.** The JEPA term is within noise of next-token loss alone (error 0.747 against 0.777 without it, paired interval -0.063 to +0.003). A figure that kept only the rows where the recipe wins would have told a better story.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What changed from one world to the next** was the objective (L1, L2, flow, InfoNCE, cosine), the teacher (an EMA copy, none, a frozen sentence encoder), the masks and the data. **What stayed the same** was the question: can a prediction made in feature space, with no labels, be read by a simple probe? In four of five worlds the answer is yes, by a margin of 0.12 to 0.65 in normalised error. In the fifth the answer is "not that we can tell", and the family's recipe is a way of asking the question rather than an answer to it.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself
+
+Every instance is one call. Change the teacher (`"ema"`, `"frozen"` or `"shared"`), the distance (`"l1"`, `"l2"` or `"cos"`) or the momentum of the time-series instance, retrain it (about 15 seconds on a GPU) and read the same probes. A frozen teacher here is a copy of the **untrained** encoder, which is a different thing from 3D-JEPA's pretrained frozen teacher: the Bonus asks what that difference means.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+try_it = train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="frozen", loss="cos", momentum=0.998, steps=1500)
+features = encode_tokens(try_it, probe_patches)
+print(f"frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}, phase error {probe_error(features, slow_phase, PROBE_SPLIT):.3f}, feature spread {features.std(0).mean():.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, twice the 0.006 of the default and far below the 0.125 of a random encoder. A target that is a random function of the input is enough to learn from, as long as the encoder has to predict it from *other* patches.
 '''
 
 # ! CELL TYPE: markdown
@@ -2410,7 +2632,362 @@ r'''
 # ! TAGS: []
 
 r'''
-stub
+You've built one core and five instances of it, probed each against its controls, and read the family's other members. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
+Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.168; MC-JEPA's content branch read the digit with error 0.712 and the random encoder 0.937; VL-JEPA's top-1 retrieval on 500 held-out photos was 0.466 after training on 1,500 photos; GPT-2 fine-tuned with the JEPA term at weight 1 wrote 76 of 300 regular expressions exactly, and 67 without the term.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. One visible patch &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 2 you trained the time-series instance with three of the ten patches visible and probed the slow wave's frequency.
+
+**This question changes.** The mask: **one** patch visible, nine hidden, everything else as before.
+
+```diff
+- ts_mask = lambda n, generator: random_patch_masks(n, 10, 3, generator)
++ ts_mask = lambda n, generator: random_patch_masks(n, 10, 1, generator)
+```
+
+**What is the frequency probe's normalised error of the trained encoder?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02 | 0.02 to 0.07 | 0.07 to 0.15 | 0.15 to 0.30 | above 0.30 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. A teacher that only sees what the student sees &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 2 the sound instance's teacher reads the whole spectrogram and the student predicts the hidden patches from the visible ones. You wrote `masked_step` with an argument, `teacher_sees`, that decides what the teacher reads.
+
+**This question changes.** The teacher reads **only the visible patches**, so the targets it produces for the hidden patches come from what the student already has.
+
+```diff
+- train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996)
++ train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, teacher_sees="visible")
+```
+
+**What is the pitch probe's normalised error of the trained encoder?** (The random encoder's was 0.168.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.12 | 0.12 to 0.19 | 0.19 to 0.50 | above 0.50 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Which branch knows the digit &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 3 you read the digit's class out of MC-JEPA's content branch and the velocity out of its motion branch.
+
+**This question changes.** The probe reads the **digit's class from three different features**: A is the content branch (as before), B is the motion branch's readout of the same clips, and C is the random encoder's content readout.
+
+```diff
+- mc_readouts(model, probe_clips)[0]  # content branch, digit probe
++ mc_readouts(model, probe_clips)[1]  # B: the motion branch, digit probe
+```
+
+**Rank the digit probes' normalised errors of A, B and C, lowest to highest** (mean of two seeds for A and B; C is the random encoder at its initial weights), writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. A quarter of the photos &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 4 you trained VL-JEPA on 1,500 photos with five captions each and measured top-1 retrieval of a caption from its photo among 2,500 held-out captions.
+
+**This question changes.** The training set: a quarter of the photos (375), everything else as before.
+
+```diff
+- train_vl_jepa(photos)
++ train_vl_jepa(photos, fraction=0.25)
+```
+
+**What is the photo-to-caption top-1 retrieval accuracy on the 500 held-out photos?** (Chance is 0.002 for any caption and 0.002 x 5 for the photo's own five.)
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.25 | 0.25 to 0.37 | 0.37 to 0.45 | above 0.45 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. A louder JEPA term &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 4 you fine-tuned GPT-2 with the LLM-JEPA term at weight 1 and counted exact matches out of 300.
+
+**This question changes.** The weight of the JEPA term: 10 instead of 1.
+
+```diff
+- train_llm_jepa(jepa_weight=1.0)
++ train_llm_jepa(jepa_weight=10.0)
+```
+
+**How many exact matches out of 300?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 30 | 30 to 55 | 55 to 70 | 70 to 85 | above 85 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The key is in the next cell, with your score. If you haven't answered yet, answer first.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+quiz = Quiz({
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("d", points=3),
+    "Q3": Ranking("A < B < C"),
+    "Q4": Interval("c", points=3),
+    "Q5": Interval("e", points=3),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: one visible patch</summary>
+
+With one visible patch the frequency error is **0.039** (seeds 0.039 and 0.040), against 0.006 with three.
+
+**Answer: b.**
+
+**The mental model.** One visible patch is still a tenth of the series, and the slow wave repeats inside it, so the frequency can still be inferred. It is read with about six times the error of three patches, not lost: the task got harder, not impossible.
+The shuffled-pair twin, which had no usable targets at all, was at 0.118, so 0.039 is still much better than learning nothing.
+
+If you chose a, you expected the extra patches to add nothing. If you chose c, d or e, you expected one patch to cost most of what the model had learned.
+</details>
+
+<details>
+<summary>Reveal - Q2: a teacher that only sees what the student sees</summary>
+
+With a visible-only teacher the pitch error is **0.282** (seeds 0.321 and 0.244), against 0.003 when the teacher sees the whole spectrogram and 0.168 for a random encoder.
+
+**Answer: d.**
+
+**The mental model.** The student has to predict the teacher's features of the *hidden* patches. When the teacher only reads the visible ones, it has no information about the hidden patches, so the target for a hidden patch is a function of the context the student already has, and the loss can be driven down without learning to predict anything. The result is not just a failure to improve: it is **worse than a random network** (0.282 against 0.168). We did not dissect why; a plausible reading is that the encoder learns whatever makes these self-consistent targets easy to predict, which isn't a code of the sound.
+The contract in A-JEPA is that the teacher reads everything and the student reads part. It's the difference between predicting and copying.
+
+If you chose a or b, you expected a visible-only teacher to be about as good as the one that sees everything. If you chose c, you expected it to learn nothing, but not to do harm.
+</details>
+
+<details>
+<summary>Reveal - Q3: which branch knows the digit</summary>
+
+The digit probes' errors: A (content branch) **0.741** (seeds 0.714 and 0.768), B (motion branch) **0.839** (seeds 0.853 and 0.825), C (random encoder) **0.937**.
+
+**Answer: A < B < C.**
+
+**The mental model.** The content branch is trained so that two views of a digit have the same embedding, which makes it the best of the three, and it is the weakest reading in this lesson. The motion branch's hidden map is computed from both frames, so it contains the digit's shape, and a probe finds it: a little better than a random network, much worse than the content branch.
+"The motion branch knows nothing about the digit" is wrong; so is "it knows as much as the content branch".
+
+If you tied A and B, you expected the two branches to share the digit. If you put C below B, you expected a random network to beat trained features.
+</details>
+
+<details>
+<summary>Reveal - Q4: a quarter of the photos</summary>
+
+With 375 training photos the top-1 retrieval is **0.308** (seeds 0.310 and 0.306), against 0.466 with 1,500.
+
+**Answer: c.**
+
+**The mental model.** Four times fewer photos costs a third of the retrieval, not three quarters: one reading is that the frozen CLIP and MiniLM features already carry most of what is needed and 375 photos are enough to align the two spaces roughly. Retrieval among 2,500 captions is far above the chance of 0.002 even then.
+The CLIP zero-shot control (0.762), trained on 400 million pairs, shows how much more there is to get from more data.
+
+If you chose a or b, you expected the model to fail without data. If you chose d or e, you expected the quarter to cost little.
+</details>
+
+<details>
+<summary>Reveal - Q5: a louder JEPA term</summary>
+
+With the JEPA term at weight 10, GPT-2 writes **98** of the 300 regular expressions exactly (seeds 101 and 96), against 76 with weight 1 and 67 without the term. The retrieval of a regex from its description's embedding is 0.030 and 0.027 (chance 0.003).
+
+**Answer: e.**
+
+**The mental model.** At weight 1 the term was within noise of nothing (paired interval -0.063 to +0.003 on the error). With the term ten times louder, retrieval rises from 0.007 to about 0.03 and exact matches from 76 to about 98: the next-token loss is still there to keep the model writing, and the embedding term is no longer negligible next to it.
+That is a result about this task and this weight: we didn't tune it, and the paper reports its own tuning.
+
+If you chose a or b, you expected a loud term to crowd out the next-token loss. If you chose c or d, you expected the weight to change nothing.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Q4 is the cheapest: it trains one small encoder on cached features in about 15 seconds.
+
+```python
+encoder, text_layer = train_vl_jepa(photos, fraction=0.25)
+print(evaluate_retrieval(photos, encoder, text_layer))
+```
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+started = time.perf_counter()
+ts_mask_one = lambda n, generator: random_patch_masks(n, 10, 1, generator)
+# Q1: one visible patch, two seeds.
+q1_seeds = []
+for seed in [0, 1]:
+    core = train_masked_jepa(make_series_patches, ts_mask_one, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed)
+    q1_seeds.append(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
+q1_value = float(np.mean(q1_seeds))
+print(f"Q1: frequency error with one visible patch: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); with three: {signature['time series: slow frequency'][0]:.3f}")
+# Q2: the teacher reads only the visible patches, two seeds.
+q2_seeds = []
+for seed in [0, 1]:
+    core = train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, teacher_sees="visible", seed=seed)
+    q2_seeds.append(probe_error(encode_tokens(core, probe_audio), pitch, PROBE_SPLIT))
+q2_value = float(np.mean(q2_seeds))
+print(f"Q2: pitch error with a visible-only teacher: {q2_value:.3f} (seeds {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); trained {signature['sound: pitch'][0]:.3f}, random {signature['sound: pitch'][3]:.3f}")
+# Q3: the digit probe on three features.
+q3_a, q3_b = [], []
+for seed in [0, 1]:
+    model = train_mc_jepa(train_digits, seed=seed)
+    content, motion = mc_readouts(model, probe_clips)
+    q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
+    q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
+q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": mc_rows[3]["content branch: digit error"]}
+print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder {q3_values['C']:.3f}")
+# Q4: a quarter of the photos, two seeds.
+q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
+q4_value = float(np.mean(q4_seeds))
+print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
+# Q5: the JEPA term at weight 10, two seeds.
+q5_seeds, q5_retrieval = [], []
+for seed in [0, 1]:
+    model, tokenizer = train_llm_jepa(jepa_weight=10.0, seed=seed)
+    result = evaluate_llm(model, tokenizer)
+    q5_seeds.append(result["exact match"] * 300)
+    q5_retrieval.append(result["regex retrieval"])
+    del model
+q5_value = float(np.mean(q5_seeds))
+print(f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']} and {llm_rows[0]['exact match (of 300)']} without")
+print(f"key runs took {time.perf_counter() - started:.0f} s")
+if t.cuda.is_available():
+    print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]])
+# The written key must match what these runs produced.
+EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [30, 55, 70, 85]}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+for name, value in measured.items():
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1300">
 '''
 
 # ! CELL TYPE: markdown

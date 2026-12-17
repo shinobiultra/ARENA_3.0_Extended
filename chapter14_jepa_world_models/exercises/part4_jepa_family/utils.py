@@ -414,12 +414,33 @@ def plot_signature(errors: dict[str, list[float]], choices: dict[str, str], name
     ax.set_yticks(np.arange(len(rows)), rows)
     ax.invert_yaxis()
     ax.axvline(1.0, color="black", lw=0.7, ls=":")
-    ax.text(1.0, -0.62, "no better than the average", ha="right", fontsize=7)
-    ax.set(xlabel="normalised probe error on held-out examples (0 = read perfectly, 1 = no better than the average)", xlim=(0, 1.9))
+    ax.text(0.99, -0.72, "1 = nothing learned", ha="right", fontsize=7)
+    ax.set(xlabel="error on held-out examples: normalised probe error, or 1 minus accuracy for the last two rows (0 = perfect, 1 = nothing learned)", xlim=(0, 1.9))
     for i, row in enumerate(rows):
         ax.text(1.12, i, choices[row], va="center", fontsize=7.5)
-    ax.text(1.12, -0.62, "the row's native choices", fontsize=7.5, style="italic")
+    ax.text(1.12, -0.72, "the row's native choices", fontsize=7.5, style="italic")
+    ax.set_ylim(len(rows) - 0.4, -0.95)
     ax.legend(loc="lower right", fontsize=8, ncol=2)
-    ax.set_title("One core, five worlds: what a linear probe can read, trained encoder against its three controls", loc="left")
+    ax.set_title("One core, five worlds: each trained encoder against its three controls, on the question its world asks", loc="left")
     plt.tight_layout()
+    plt.show()
+
+
+def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, q4_full, q5_matches) -> None:
+    """The five quiz questions' key runs, each beside the number the lesson already showed."""
+    fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
+    ts, au = signature["time series: slow frequency"], signature["sound: pitch"]
+    axes[0].bar(["3 visible", "1 visible"], [ts[0], float(np.mean(q1_seeds))], color=[BLUE, RED])
+    axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
+    axes[1].bar(["sees all", "sees visible", "random"], [au[0], float(np.mean(q2_seeds)), au[3]], color=[BLUE, RED, GREY])
+    axes[1].set(title="Q2: pitch error")
+    axes[2].bar(["A content", "B motion", "C random"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
+    axes[2].set(title="Q3: digit error")
+    axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
+    axes[3].set(title="Q4: caption retrieval, top-1")
+    axes[4].bar(["no JEPA", "weight 1", "weight 10"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds))], color=[GREY, BLUE, RED])
+    axes[4].set(title="Q5: exact matches of 300")
+    for ax in axes:
+        ax.grid(axis="y", alpha=0.3)
+    fig.tight_layout()
     plt.show()

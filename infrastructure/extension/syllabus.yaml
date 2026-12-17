@@ -786,7 +786,7 @@ chapters:
       - number: "14.4"
         title: The JEPA Family
         dir: part4_jepa_family
-        description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
+        description: "Build one JEPA core whose teacher and loss are switches, train five instances of it (time series, sound, motion and content, photo and caption, language) each with its own source's objective and teacher update, and compare what each learns against shuffled-pair, collapsed and random controls; read nine more family members as cards."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
         prerequisites: ["14.1", "14.2"]

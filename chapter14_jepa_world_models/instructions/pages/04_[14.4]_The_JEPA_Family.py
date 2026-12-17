@@ -16,7 +16,7 @@ metadata = [
     {'title': 'Time and sound', 'icon': '2-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Motion and content', 'icon': '3-circle-fill', 'subtitle': '(20%)'},
     {'title': 'Across modalities', 'icon': '4-circle-fill', 'subtitle': '(20%)'},
-    {'title': 'The same probes for all', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
+    {'title': 'The same questions for all', 'icon': '5-circle-fill', 'subtitle': '(10%)'},
     {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(10%)'},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]

@@ -31,6 +31,7 @@ import part4_jepa_family.tests as tests
 import part4_jepa_family.utils as utils
 
 pd.set_option("display.width", 200)
+pd.set_option("display.max_columns", None)
 
 MAIN = __name__ == "__main__"
 
@@ -714,6 +715,15 @@ def train_vl_jepa(
 
 
 @t.no_grad()
+def retrieval_hits(photos: dict, encoder: VLEncoder, text_layer: nn.Linear) -> np.ndarray:
+    """Which of the 500 held-out photos retrieve one of their own five captions at rank 1 (the per-photo version of `evaluate_retrieval`, for paired comparisons)."""
+    tokens = photos["tokens"][N_TRAIN:].to(device).float()
+    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
+    similarity = F.normalize(encoder(tokens), dim=-1) @ F.normalize(captions, dim=-1).T
+    return (similarity.argmax(1) // utils.CAPTIONS_PER_PHOTO == t.arange(len(tokens), device=device)).cpu().numpy()
+
+
+@t.no_grad()
 def evaluate_retrieval(photos: dict, encoder: VLEncoder, text_layer: nn.Linear, k: int = 1) -> float:
     """Photo-to-caption retrieval on the 500 held-out photos: candidates are their 2,500 captions, a hit is any of the photo's own five."""
     tokens = photos["tokens"][N_TRAIN:].to(device).float()
@@ -860,23 +870,212 @@ def train_llm_jepa(
 def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
     """Exact-match accuracy on 300 unseen descriptions (greedy decoding), and the retrieval of each regex from its description's embedding among the 300."""
     test_pairs = utils.regex_pairs(n_train + 300, seed=123)[n_train:]
-    hits = 0
+    hits = []
     for i in range(0, 300, 100):
         chunk = test_pairs[i : i + 100]
         tokenizer.padding_side = "left"
         batch = tokenizer([d + " => " for d, _ in chunk], return_tensors="pt", padding=True).to(device)
         out = model.generate(**batch, max_new_tokens=40, do_sample=False, pad_token_id=tokenizer.eos_token_id)
-        hits += sum(tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out))
+        hits += [tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out)]
     text_views_, code_views = text_views(test_pairs, 1, PRED_TOKEN)
     text_embedding = t.cat([embed(model, tokenizer, text_views_[i : i + 100]) for i in range(0, 300, 100)]).float()
     code_embedding = t.cat([embed(model, tokenizer, code_views[i : i + 100]) for i in range(0, 300, 100)]).float()
     similarity = F.normalize(text_embedding, dim=-1) @ F.normalize(code_embedding, dim=-1).T
     retrieval = (similarity.argmax(1) == t.arange(300, device=device)).float().mean().item()
-    return {"exact match": hits / 300, "regex retrieval": retrieval, "text embedding": text_embedding.cpu().numpy()}
+    return {"exact match": float(np.mean(hits)), "hits": np.array(hits), "regex retrieval": retrieval}
 
 # %%
 
 if MAIN:
-    print('todo')
+    llm_configs = {
+        "next-token only (no JEPA term)": dict(jepa_weight=0.0),
+        "LLM-JEPA (weight 1)": dict(jepa_weight=1.0),
+        "shuffled-pair twin": dict(jepa_weight=1.0, shuffled_pairs=True),
+        "collapsed twin (JEPA term only)": dict(jepa_weight=1.0, lm_weight=0.0),
+    }
+    llm_runs, llm_rows = {}, []
+    for name, config in llm_configs.items():
+        model, tokenizer = train_llm_jepa(**config)
+        llm_runs[name] = evaluate_llm(model, tokenizer)
+        del model
+    model, tokenizer = load_gpt2()
+    llm_runs["untuned GPT-2"] = evaluate_llm(model.eval(), tokenizer)
+    del model
+    llm_rows = [{"model": name, "exact match (of 300)": int(run["hits"].sum()), "regex retrieval": run["regex retrieval"]} for name, run in llm_runs.items()]
+    display(pd.DataFrame(llm_rows).set_index("model").round(3))
+
+# %%
+
+if MAIN:
+    def per_example_error(features: np.ndarray, factors: np.ndarray, split) -> np.ndarray:
+        """Each test example's squared error of the probe, divided by the factor's variance on the test slice (averaged over factors)."""
+        predict, _ = fit_probe(features, factors, split)
+        test = split[2]
+        return (((predict(features[test]) - factors[test]) ** 2) / factors[test].var(0)).mean(1)
+    
+    
+    def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
+        """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
+        difference = errors_a - errors_b
+        rng = np.random.default_rng(0)
+        means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
+        return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
+    
+    
+    @t.no_grad()
+    def vl_latents(encoder: VLEncoder) -> np.ndarray:
+        return t.cat([encoder.features(photos["tokens"][i : i + 250].to(device).float()).cpu() for i in range(0, 2000, 250)]).numpy()
+    
+    
+    velocity_features = {name: motion for name, (content, motion) in mc_features.items()}
+    vl_features = {name: vl_latents(pair[0]) for name, pair in vl_models.items()}
+    vl_miss = {name: 1.0 - retrieval_hits(photos, *pair) for name, pair in vl_models.items()}
+    llm_miss = {name: 1.0 - run["hits"] for name, run in llm_runs.items()}
+    
+    # per row: the four encoders' errors, and each encoder's per-example errors (for the paired difference)
+    probed = {
+        "time series: slow frequency": (ts_features, slow_frequency),
+        "sound: pitch": (au_features, pitch),
+        "video: speed and direction": (velocity_features, velocity_np),
+    }
+    signature, per_example = {}, {}
+    for row, (features, factors) in probed.items():
+        signature[row] = [probe_error(f, factors, PROBE_SPLIT) for f in features.values()]
+        per_example[row] = list(features), [per_example_error(f, factors, PROBE_SPLIT) for f in features.values()]
+    signature["photo: caption retrieval"] = [float(m.mean()) for m in vl_miss.values()]
+    per_example["photo: caption retrieval"] = list(vl_miss), list(vl_miss.values())
+    language_order = ["LLM-JEPA (weight 1)", "shuffled-pair twin", "collapsed twin (JEPA term only)", "untuned GPT-2"]
+    signature["language: regex written"] = [float(llm_miss[name].mean()) for name in language_order]
+    per_example["language: regex written"] = language_order, [llm_miss[name] for name in language_order]
+    
+    for row, (names, errors) in per_example.items():
+        difference, low, high = paired_difference(errors[0], errors[-1])
+        print(f"{row:<30} trained minus random: {difference:+.3f}  (95% interval {low:+.3f} to {high:+.3f})")
+    difference, low, high = paired_difference(llm_miss["LLM-JEPA (weight 1)"], llm_miss["next-token only (no JEPA term)"])
+    print(f"{'language: JEPA term':<30} LLM-JEPA minus next-token only: {difference:+.3f}  (95% interval {low:+.3f} to {high:+.3f})")
+
+# %%
+
+if MAIN:
+    collapse_rows = []
+    for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}, "photo": vl_features}.items():
+        for name, f in features.items():
+            collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_statistics(f)[1]})
+    display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
+
+# %%
+
+if MAIN:
+    native = [
+        "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden",
+        "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
+        "MC-JEPA: no teacher | flow + VICReg | no mask",
+        "VL-JEPA: text side from a frozen encoder | InfoNCE | whole caption",
+        "LLM-JEPA: no teacher | 1 - cos + next-token | 1 predictor token",
+    ]
+    utils.plot_signature(signature, dict(zip(signature, native)), ["trained", "shuffled-pair twin", "collapsed twin", "random / untuned"])
+
+# %%
+
+if MAIN:
+    try_it = train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="frozen", loss="cos", momentum=0.998, steps=1500)
+    features = encode_tokens(try_it, probe_patches)
+    print(f"frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}, phase error {probe_error(features, slow_phase, PROBE_SPLIT):.3f}, feature spread {features.std(0).mean():.3f}")
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("b", points=2),
+    "Q2": Interval("d", points=3),
+    "Q3": Ranking("A < B < C"),
+    "Q4": Interval("c", points=3),
+    "Q5": Interval("e", points=3),
+})
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    started = time.perf_counter()
+    ts_mask_one = lambda n, generator: random_patch_masks(n, 10, 1, generator)
+    # Q1: one visible patch, two seeds.
+    q1_seeds = []
+    for seed in [0, 1]:
+        core = train_masked_jepa(make_series_patches, ts_mask_one, 10, 16, teacher="ema", loss="l1", momentum=0.998, seed=seed)
+        q1_seeds.append(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
+    q1_value = float(np.mean(q1_seeds))
+    print(f"Q1: frequency error with one visible patch: {q1_value:.3f} (seeds {q1_seeds[0]:.3f} and {q1_seeds[1]:.3f}); with three: {signature['time series: slow frequency'][0]:.3f}")
+    # Q2: the teacher reads only the visible patches, two seeds.
+    q2_seeds = []
+    for seed in [0, 1]:
+        core = train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, teacher_sees="visible", seed=seed)
+        q2_seeds.append(probe_error(encode_tokens(core, probe_audio), pitch, PROBE_SPLIT))
+    q2_value = float(np.mean(q2_seeds))
+    print(f"Q2: pitch error with a visible-only teacher: {q2_value:.3f} (seeds {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); trained {signature['sound: pitch'][0]:.3f}, random {signature['sound: pitch'][3]:.3f}")
+    # Q3: the digit probe on three features.
+    q3_a, q3_b = [], []
+    for seed in [0, 1]:
+        model = train_mc_jepa(train_digits, seed=seed)
+        content, motion = mc_readouts(model, probe_clips)
+        q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
+        q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
+    q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": mc_rows[3]["content branch: digit error"]}
+    print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder {q3_values['C']:.3f}")
+    # Q4: a quarter of the photos, two seeds.
+    q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
+    q4_value = float(np.mean(q4_seeds))
+    print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
+    # Q5: the JEPA term at weight 10, two seeds.
+    q5_seeds, q5_retrieval = [], []
+    for seed in [0, 1]:
+        model, tokenizer = train_llm_jepa(jepa_weight=10.0, seed=seed)
+        result = evaluate_llm(model, tokenizer)
+        q5_seeds.append(result["exact match"] * 300)
+        q5_retrieval.append(result["regex retrieval"])
+        del model
+    q5_value = float(np.mean(q5_seeds))
+    print(f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']} and {llm_rows[0]['exact match (of 300)']} without")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+    utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]])
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [30, 55, 70, 85]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+    assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
