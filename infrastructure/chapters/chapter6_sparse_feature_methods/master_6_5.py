@@ -2001,7 +2001,7 @@ The width of the middle 98% of the decoder-norm ratios (`"width of middle 98%"` 
 |---|---|---|---|---|
 | below 0.01 | 0.01 to 0.03 | 0.03 to 0.05 | 0.05 to 0.08 | 0.08 or more |
 
-## Q4. The same measurement at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q4. The same measurement at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
 **From the lesson.** At layer 12 your L1 crosscoder had a held-out FVU of 0.268.
 
