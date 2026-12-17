@@ -148,29 +148,80 @@ def _paired_chat_model_twice(base, chat, tokens, layer, batch_size=64):
     return solutions.paired_activations(chat, chat, tokens, layer, batch_size)
 
 
+# --- inject_b_only_feature ------------------------------------------------------------------------------------
+
+
+def _inject_into_both_models(x, direction, size, rate, generator):
+    n = x.shape[0]
+    on = t.rand(n, generator=generator) < rate
+    amplitude = on.float() * (0.5 + t.rand(n, generator=generator))
+    return (x.float() + amplitude[:, None, None] * size * F.normalize(direction.float(), dim=0)).to(x.dtype), amplitude
+
+
+def _inject_without_normalising(x, direction, size, rate, generator):
+    n = x.shape[0]
+    on = t.rand(n, generator=generator) < rate
+    amplitude = on.float() * (0.5 + t.rand(n, generator=generator))
+    injected = x.clone()
+    injected[:, 1] = (x[:, 1].float() + amplitude[:, None] * size * direction.float()).to(x.dtype)
+    return injected, amplitude
+
+
+def _inject_everywhere(x, direction, size, rate, generator):
+    return solutions.inject_b_only_feature(x, direction, size, 1.0, generator)
+
+
+def _inject_returns_scaled_amplitude(x, direction, size, rate, generator):
+    injected, amplitude = solutions.inject_b_only_feature(x, direction, size, rate, generator)
+    return injected, amplitude * size
+
+
+def _inject_in_place(x, direction, size, rate, generator):
+    injected, amplitude = solutions.inject_b_only_feature(x, direction, size, rate, generator)
+    x.copy_(injected)
+    return x, amplitude
+
+
+def _inject_constant_amplitude(x, direction, size, rate, generator):
+    n = x.shape[0]
+    on = (t.rand(n, generator=generator) < rate).float()
+    injected = x.clone()
+    injected[:, 1] = (x[:, 1].float() + on[:, None] * size * F.normalize(direction.float(), dim=0)).to(x.dtype)
+    return injected, on
+
+
 # --- latent_scaling ----------------------------------------------------------------------------------------------
 
 
-def _scaling_divides_by_sum_of_z(x, reconstruction, z, direction):
-    def scale(target):
-        projection = t.einsum("nmd,kd->nmk", target, direction)
-        return t.einsum("nmk,nk->mk", projection, z) / (z.sum(0) * direction.pow(2).sum(-1)).clamp_min(1e-12)
-
-    return {"beta_rec": scale(x), "beta_err": scale(x - reconstruction)}
+def _scaling_keeps_own_in_others(x, reconstruction, z, decoders):
+    """The original 6.5 bug: 'others' is the whole reconstruction, so a lone shared latent looks decoupled."""
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    return out | {"beta_others": out["beta_others"] + out["beta_own"]}
 
 
-def _scaling_error_is_activation(x, reconstruction, z, direction):
-    return solutions.latent_scaling(x, t.zeros_like(x), z, direction)
+def _scaling_divides_by_sum_of_z(x, reconstruction, z, decoders):
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    factor = z.pow(2).sum(0) / z.sum(0).clamp_min(1e-12)
+    return {name: value * factor for name, value in out.items()}
 
 
-def _scaling_ignores_amplitudes(x, reconstruction, z, direction):
-    fires = (z > 0).float()
-    return solutions.latent_scaling(x, reconstruction, fires, direction)
+def _scaling_each_models_own_direction(x, reconstruction, z, decoders):
+    rows = [solutions.latent_scaling(x, reconstruction, z, decoders[[m, m]]) for m in (0, 1)]
+    return {name: t.stack([rows[0][name][0], rows[1][name][1]]) for name in rows[0]}
 
 
-def _scaling_forgets_direction_norm(x, reconstruction, z, direction):
-    unit = F.normalize(direction, dim=-1)
+def _scaling_ignores_amplitudes(x, reconstruction, z, decoders):
+    return solutions.latent_scaling(x, reconstruction, (z > 0).float(), decoders)
+
+
+def _scaling_forgets_direction_norm(x, reconstruction, z, decoders):
+    unit = F.normalize(decoders, dim=-1)
     return solutions.latent_scaling(x, reconstruction, z, unit)
+
+
+def _scaling_error_is_activation(x, reconstruction, z, decoders):
+    out = solutions.latent_scaling(x, reconstruction, z, decoders)
+    return out | {"beta_err": out["beta_act"]}
 
 
 CASES = [
@@ -195,10 +246,18 @@ CASES = [
     ("test_paired_activations", "paired_activations", _paired_off_by_one_layer),
     ("test_paired_activations", "paired_activations", _paired_keeps_first_position),
     ("test_paired_activations", "paired_activations", _paired_chat_model_twice),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_into_both_models),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_without_normalising),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_everywhere),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_returns_scaled_amplitude),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_in_place),
+    ("test_inject_b_only_feature", "inject_b_only_feature", _inject_constant_amplitude),
+    ("test_latent_scaling", "latent_scaling", _scaling_keeps_own_in_others),
     ("test_latent_scaling", "latent_scaling", _scaling_divides_by_sum_of_z),
-    ("test_latent_scaling", "latent_scaling", _scaling_error_is_activation),
+    ("test_latent_scaling", "latent_scaling", _scaling_each_models_own_direction),
     ("test_latent_scaling", "latent_scaling", _scaling_ignores_amplitudes),
     ("test_latent_scaling", "latent_scaling", _scaling_forgets_direction_norm),
+    ("test_latent_scaling", "latent_scaling", _scaling_error_is_activation),
 ]
 
 

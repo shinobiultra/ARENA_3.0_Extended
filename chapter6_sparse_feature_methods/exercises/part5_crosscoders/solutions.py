@@ -60,6 +60,11 @@ if MAIN:
 
 # %%
 
+def behaviour_difference(x: t.Tensor, readout: t.Tensor) -> t.Tensor:
+    """The behaviour difference w.a_B - w.a_A of activations x, shape (n, 2, d_model), under the frozen readout w."""
+    return (x[:, 1] - x[:, 0]) @ readout
+
+
 def make_planted_pair(
     *, n_examples: int = 1024, d_model: int = 12, seed: int = 6404, noise_std: float = 0.005
 ) -> utils.PlantedPair:
@@ -80,35 +85,29 @@ def make_planted_pair(
     probability = t.tensor([0.45, 0.35, 0.12, 0.18])
     present = t.rand(n_examples, 4, generator=generator) < probability
     true_latents = present.float() * (0.5 + t.rand(n_examples, 4, generator=generator))
-    labels = t.rand(n_examples, generator=generator) < 0.5
-    true_latents[labels, 3] += 1.1 + 0.4 * t.rand(int(labels.sum()), generator=generator)
-    true_latents[~labels, 2] += 0.8 + 0.3 * t.rand(int((~labels).sum()), generator=generator)
+    # half the examples get model B's feature strongly, the other half model A's
+    b_heavy = t.rand(n_examples, generator=generator) < 0.5
+    true_latents[b_heavy, 3] += 1.1 + 0.4 * t.rand(int(b_heavy.sum()), generator=generator)
+    true_latents[~b_heavy, 2] += 0.8 + 0.3 * t.rand(int((~b_heavy).sum()), generator=generator)
 
     activations = planted_activations(true_latents, decoders, noise_std, generator)
-    deltas = (
-        1.6 * true_latents[:, 3]
-        - 0.75 * true_latents[:, 2]
-        + 0.12 * true_latents[:, 1]
-        + 0.02 * t.randn(n_examples, generator=generator)
-    )
-    technical = ("debugger", "compiler", "tensor", "kernel", "API", "cache")
-    everyday = ("garden", "recipe", "train", "letter", "market", "piano")
-    prompts = tuple(
-        f"The {(technical if flag else everyday)[i % 6]} example number {i:04d}"
-        for i, flag in enumerate(labels.tolist())
-    )
+    readout = 1.6 * base[3] + 0.75 * base[2]  # the frozen behaviour head w, the same for both models
+    deltas = behaviour_difference(activations, readout)
     permutation = t.randperm(n_examples, generator=t.Generator().manual_seed(99))
     n_train = int(0.75 * n_examples)
+    train_idx, heldout_idx = permutation[:n_train], permutation[n_train:]
+    threshold = deltas[train_idx].median()  # fixed on the training examples only
     return utils.PlantedPair(
         activations=activations,
         true_latents=true_latents,
         decoders=decoders,
         owners=("shared", "shared", "model_a", "model_b"),
-        labels=labels,
+        readout=readout,
         deltas=deltas,
-        prompts=prompts,
-        train_idx=permutation[:n_train],
-        heldout_idx=permutation[n_train:],
+        threshold=threshold.item(),
+        labels=deltas > threshold,
+        train_idx=train_idx,
+        heldout_idx=heldout_idx,
     )
 
 
@@ -125,7 +124,11 @@ if MAIN:
     )
     print(
         "cosine of each shared feature's decoder in A and in B:",
-        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=3).tolist(),
+        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=4).tolist(),
+    )
+    print(
+        f"behaviour difference: median on training examples {pair.threshold:.2f}; "
+        f"mean on high-difference examples {pair.deltas[pair.labels].mean():.2f}, on the rest {pair.deltas[~pair.labels].mean():.2f}"
     )
 
 # %%
@@ -289,17 +292,28 @@ if MAIN:
 
 # %%
 
+def paired_correlation(z: t.Tensor, true_latents: t.Tensor, latents: t.Tensor) -> t.Tensor:
+    """|Pearson correlation| of each planted feature f with its already chosen latent latents[f]."""
+    a = z[:, latents] - z[:, latents].mean(dim=0)
+    b = true_latents - true_latents.mean(dim=0)
+    return ((a * b).sum(dim=0) / (a.norm(dim=0) * b.norm(dim=0)).clamp_min(1e-8)).abs()
+
+
 if MAIN:
     with t.no_grad():
+        z_train, _ = toy_model(x_train)
         z_heldout, _ = toy_model(x_heldout)
-    matched, correlation = match_planted_features(z_heldout, pair.true_latents[pair.heldout_idx])
+    # choose each planted feature's latent on the training examples, then score that choice on held-out ones
+    matched, train_correlation = match_planted_features(z_train, pair.true_latents[pair.train_idx])
+    heldout_correlation = paired_correlation(z_heldout, pair.true_latents[pair.heldout_idx], matched)
     feature_names = ["shared topic", "shared syntax", "A only", "B only"]
     toy_table = pd.DataFrame(
         {
             "planted feature": feature_names,
             "true owner": pair.owners,
-            "matched latent": matched.tolist(),
-            "|correlation|": correlation.round(decimals=3).tolist(),
+            "latent (chosen on train)": matched.tolist(),
+            "|correlation| train": train_correlation.round(decimals=3).tolist(),
+            "|correlation| held out": heldout_correlation.round(decimals=3).tolist(),
             "decoder-norm ratio": toy_ratio[matched].round(decimals=2).tolist(),
             "owner from ratio": [ownership(toy_ratio)[j] for j in matched.tolist()],
         }
@@ -358,55 +372,75 @@ if MAIN:
 # %%
 
 if MAIN:
-    labels_heldout = pair.labels[pair.heldout_idx]
-    target_latent = int(matched[3])
-    target_scores = z_heldout[:, target_latent]
-    shuffled = labels_heldout[t.randperm(len(labels_heldout), generator=t.Generator().manual_seed(12))]
-    delta_train = x_train[:, 1] - x_train[:, 0]
-    _, _, delta_directions = t.linalg.svd(delta_train - delta_train.mean(0), full_matrices=False)
-    svd_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
+    labels_train, labels_heldout = pair.labels[pair.train_idx], pair.labels[pair.heldout_idx]
+    target_latent = int(matched[3])  # the B-only feature's latent, chosen on the training examples
+    shuffle = t.Generator().manual_seed(12)
+    shuffled_train = labels_train[t.randperm(len(labels_train), generator=shuffle)]
+    shuffled_heldout = labels_heldout[t.randperm(len(labels_heldout), generator=shuffle)]
     with t.no_grad():
         crosscoder_mse = (toy_model(x_heldout)[1] - x_heldout).pow(2).mean().item()
+
+    # baseline 1: a rank-4 SVD dictionary of both models side by side
     svd_mse = svd_reconstruction_mse(x_train, x_heldout, rank=4)
     flat_train = x_train.flatten(1)
-    _, _, svd_components = t.linalg.svd(flat_train - flat_train.mean(0), full_matrices=False)
-    svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components[:4]]
+    flat_centre = flat_train.mean(0)
+    _, _, svd_components = t.linalg.svd(flat_train - flat_centre, full_matrices=False)
+    svd_components = svd_components[:4]  # (4, 2 * d_model)
+    svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components]
+    svd_train_scores = (flat_train - flat_centre) @ svd_components.T
+    svd_heldout_scores = (x_heldout.flatten(1) - flat_centre) @ svd_components.T
+    best_component = max(range(4), key=lambda c: abs(utils.roc_auc(svd_train_scores[:, c], labels_train) - 0.5))
+
+    # baseline 2: the top SVD direction of the model difference a_B - a_A
+    delta_train = x_train[:, 1] - x_train[:, 0]
+    _, _, delta_directions = t.linalg.svd(delta_train - delta_train.mean(0), full_matrices=False)
+    diff_train_scores = delta_train @ delta_directions[0]
+    diff_heldout_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
+
     baseline_table = pd.DataFrame(
         [
             {
                 "method": "crosscoder: B-only latent",
                 "held-out MSE": crosscoder_mse,
-                "behaviour AUC": utils.signed_auc(target_scores, labels_heldout),
+                "behaviour AUC": utils.oriented_auc(
+                    z_train[:, target_latent], labels_train, z_heldout[:, target_latent], labels_heldout
+                ),
                 "reads off an owner": f"yes: ratio {toy_ratio[target_latent]:.2f}",
             },
             {
-                "method": "SVD: top direction of the model difference",
+                "method": f"rank-4 SVD of both models (component {best_component})",
                 "held-out MSE": svd_mse,
-                "behaviour AUC": utils.signed_auc(svd_scores, labels_heldout),
+                "behaviour AUC": utils.oriented_auc(
+                    svd_train_scores[:, best_component], labels_train, svd_heldout_scores[:, best_component], labels_heldout
+                ),
                 "reads off an owner": "no: its ratios are " + ", ".join(f"{r:.2f}" for r in svd_ratios),
             },
             {
+                "method": "top SVD direction of a_B - a_A",
+                "held-out MSE": float("nan"),
+                "behaviour AUC": utils.oriented_auc(diff_train_scores, labels_train, diff_heldout_scores, labels_heldout),
+                "reads off an owner": "no: a difference can't say which model has the feature",
+            },
+            {
                 "method": "control: crosscoder latent, shuffled labels",
-                "held-out MSE": crosscoder_mse,
-                "behaviour AUC": utils.signed_auc(target_scores, shuffled),
+                "held-out MSE": float("nan"),
+                "behaviour AUC": utils.oriented_auc(
+                    z_train[:, target_latent], shuffled_train, z_heldout[:, target_latent], shuffled_heldout
+                ),
                 "reads off an owner": "-",
             },
             {
                 "method": "control: reconstruct with zeros",
                 "held-out MSE": x_heldout.pow(2).mean().item(),
-                "behaviour AUC": 0.5,
+                "behaviour AUC": float("nan"),
                 "reads off an owner": "-",
             },
         ]
     )
-    display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}))
+    display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}, na_rep="-"))
+    print(baseline_table.to_string(float_format=lambda v: f"{v:.3g}"))
 
 # %%
-
-def behaviour_readout(reconstruction: t.Tensor) -> t.Tensor:
-    """The planted behaviour difference of a reconstruction: model B along its feature minus model A along its own."""
-    return reconstruction[:, 1] @ pair.decoders[1, 3] - reconstruction[:, 0] @ pair.decoders[0, 3]
-
 
 if MAIN:
     with t.no_grad():
@@ -418,26 +452,31 @@ if MAIN:
     orthogonal = random_dir - (random_dir.flatten() @ own.flatten()) / own.pow(2).sum() * own
     orthogonal = orthogonal * own.norm() / orthogonal.norm()
     positives = labels_heldout
-    effects = {"nothing removed": reconstruction_all}
+    effects = {"true activations": x_heldout, "reconstruction": reconstruction_all}
     for name, direction in [
-        ("B-only latent", own),
-        ("random direction, same norm", random_dir),
-        ("orthogonal direction, same norm", orthogonal),
+        ("remove B-only latent", own),
+        ("remove random direction", random_dir),
+        ("remove orthogonal direction", orthogonal),
     ]:
         effects[name] = remove_latent(reconstruction_all, z_all[:, target_latent], direction)
-    mean_delta = {name: behaviour_readout(rec)[positives].abs().mean().item() for name, rec in effects.items()}
-    drop = {name: mean_delta["nothing removed"] - value for name, value in mean_delta.items()}
-    display(pd.DataFrame({"mean |behaviour difference|": mean_delta, "drop": drop}).style.format("{:.3f}"))
+    mean_delta = {name: behaviour_difference(x, pair.readout)[positives].mean().item() for name, x in effects.items()}
+    share_removed = {
+        name: 1 - mean_delta[name] / mean_delta["reconstruction"] if name.startswith("remove") else float("nan")
+        for name in mean_delta
+    }
+    intervention_table = pd.DataFrame({"mean behaviour difference": mean_delta, "share removed": share_removed})
+    print(intervention_table.to_string(float_format=lambda v: f"{v:.3f}", na_rep="-"))
 
 # %%
 
 if MAIN:
-    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    fig, ax = plt.subplots(figsize=(8, 3.8))
     names = list(mean_delta)
-    ax.bar(names, [mean_delta[n] for n in names], color=["#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
+    ax.bar(names, [mean_delta[n] for n in names], color=["#cfd6dd", "#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
+    ax.axhline(0, color="black", lw=0.8)
     ax.set(
-        ylabel="mean |behaviour difference|, high-difference examples",
-        title="Removing the B-only latent removes the difference; controls don't",
+        ylabel="mean behaviour difference $\\Delta$\non held-out high-difference examples",
+        title="One frozen readout: the behaviour difference after each removal",
     )
     ax.tick_params(axis="x", rotation=15)
     fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
@@ -454,15 +493,20 @@ if MAIN:
     train_crosscoder(try_model, try_x[try_pair.train_idx], l1_coef=try_l1, steps=1500, lr=3e-3)
     with t.no_grad():
         try_z, try_rec = try_model(try_x[try_pair.heldout_idx])
-    try_matched, try_corr = match_planted_features(try_z, try_pair.true_latents[try_pair.heldout_idx])
+        try_z_train, _ = try_model(try_x[try_pair.train_idx])
+    try_matched, _ = match_planted_features(try_z_train, try_pair.true_latents[try_pair.train_idx])
+    try_corr = paired_correlation(try_z, try_pair.true_latents[try_pair.heldout_idx], try_matched)
     try_ratio = decoder_norm_ratio(try_model)
-    try_auc = utils.signed_auc(try_z[:, int(try_matched[3])], try_pair.labels[try_pair.heldout_idx])
+    try_latent = int(try_matched[3])
+    try_auc = utils.oriented_auc(
+        try_z_train[:, try_latent], try_pair.labels[try_pair.train_idx], try_z[:, try_latent], try_pair.labels[try_pair.heldout_idx]
+    )
     print("ratios of all latents:", [round(r, 2) for r in try_ratio.tolist()])
     print(
         "ratio of the latent matched to each planted feature:",
         [round(try_ratio[j].item(), 2) for j in try_matched.tolist()],
     )
-    print(f"lowest matched |correlation| {try_corr.min():.3f}, B-only latent AUC {try_auc:.3f}")
+    print(f"lowest held-out |correlation| of a matched latent {try_corr.min():.3f}, B-only latent held-out AUC {try_auc:.3f}")
 
 # %%
 
@@ -641,19 +685,133 @@ if MAIN:
             "L1 control, base vs base:",
             {k: round(v, 3) for k, v in ratio_summary(control_ratio, control_alive).items()},
         )
-        del x_same_train, x_same_heldout
 
 # %%
 
-def latent_scaling(x: t.Tensor, reconstruction: t.Tensor, z: t.Tensor, direction: t.Tensor) -> dict[str, t.Tensor]:
-    """Least-squares scale of z_i * direction_i against each model's activation (beta_rec) and error (beta_err)."""
+def inject_b_only_feature(
+    x: t.Tensor, direction: t.Tensor, size: float, rate: float, generator: t.Generator
+) -> tuple[t.Tensor, t.Tensor]:
+    """Add amplitude * size * unit(direction) to model B at a fraction `rate` of tokens. Returns (x_new, amplitude)."""
+    n = x.shape[0]
+    on = t.rand(n, generator=generator) < rate
+    amplitude = on.float() * (0.5 + t.rand(n, generator=generator))
+    unit = F.normalize(direction.float(), dim=0).to(x.device)
+    injected = x.clone()
+    injected[:, 1] = (x[:, 1].float() + amplitude.to(x.device)[:, None] * size * unit).to(x.dtype)
+    return injected, amplitude
+
+
+if MAIN:
+    tests.test_inject_b_only_feature(inject_b_only_feature)
+
+# %%
+
+STRENGTHS, INJECT_RATE = (0.0, 0.2, 0.5, 1.0), 0.1
+N_MATCH = 32768  # training tokens used to pick the latent
+
+
+@t.no_grad()
+def encode_tokens(model: Crosscoder, x: t.Tensor, batch_size: int = 8192) -> t.Tensor:
+    """Latent amplitudes of every token in x, shape (n, n_latents), in eval mode."""
+    model.eval()
+    z = t.cat([model.encode(x[i : i + batch_size].float()) for i in range(0, len(x), batch_size)])
+    model.train()
+    return z
+
+
+def calibrate(model: Crosscoder, x_train: t.Tensor, amp_train: t.Tensor, x_heldout: t.Tensor, amp_heldout: t.Tensor):
+    """Pick the latent that tracks the planted amplitude on training tokens; score it on held-out tokens."""
+    latent, train_corr = match_planted_features(encode_tokens(model, x_train[:N_MATCH]), amp_train[:N_MATCH, None])
+    latent = latent[:1]
+    z_heldout = encode_tokens(model, x_heldout)[:, latent]
+    return {
+        "latent": int(latent),
+        "ratio": decoder_norm_ratio(model)[latent].item(),
+        "train correlation": train_corr.item(),
+        "held-out correlation": paired_correlation(z_heldout, amp_heldout[:, None].to(z_heldout.device), t.tensor([0])).item(),
+    }
+
+
+if MAIN:
+    if RUN_REAL:
+        typical_norm = x_real_train[:, 0].float().norm(dim=-1).mean().item()
+        planted_direction = t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65))
+        calibration, injected_models, injected_heldout = [], {}, {}
+        for strength in STRENGTHS:
+            size = strength * typical_norm
+            inj_train, amp_train = inject_b_only_feature(
+                x_same_train, planted_direction, size, INJECT_RATE, t.Generator().manual_seed(1)
+            )
+            inj_heldout, amp_heldout = inject_b_only_feature(
+                x_same_heldout, planted_direction, size, INJECT_RATE, t.Generator().manual_seed(2)
+            )
+            if strength == 0:
+                model, report = control_model, control_report  # nothing is planted: the control crosscoder
+            else:
+                model, report = train_real("l1", inj_train, inj_heldout)
+                injected_models[strength], injected_heldout[strength] = model, (inj_heldout, amp_heldout)
+            row = {"strength": strength, "FVU": report["fvu"]}
+            row |= calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+            calibration.append(row)
+            del inj_train
+        calibration = pd.DataFrame(calibration).set_index("strength")
+        print(f"typical activation norm {typical_norm:.1f}; feature on at {INJECT_RATE:.0%} of tokens")
+        print(calibration.to_string(float_format=lambda v: f"{v:.3f}"))
+        del x_same_train, x_same_heldout
+        gc.collect(), t.cuda.empty_cache()
+
+# %%
+
+if MAIN:
+    if RUN_REAL:
+        chat_max = l1_ratio[l1_alive].max().item()
+        control_max = control_ratio[control_alive].max().item()
+        strengths = calibration.index.to_numpy()
+        fig, (ax_ratio, ax_corr) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        ax_ratio.plot(strengths, calibration["ratio"], "o-", color="#2a6f97", label="latent tracking the planted feature")
+        ax_ratio.axhline(chat_max, color="#c1666b", ls="--", label=f"largest ratio, base vs chat ({chat_max:.2f})")
+        ax_ratio.axhline(control_max, color="#9aa5b1", ls="--", label=f"largest ratio, base vs base ({control_max:.2f})")
+        ax_ratio.axhspan(0.9, 1.0, color="#f2e6c9", lw=0)
+        ax_ratio.set(
+            xlabel="planted strength (fraction of a typical activation's norm)",
+            ylabel="decoder-norm ratio (0.5 shared, 1 = model B only)",
+            ylim=(0.4, 1.02),
+            title="Who owns the planted feature?",
+        )
+        ax_ratio.legend(frameon=False, loc="center right", fontsize=8)
+        ax_corr.plot(strengths, calibration["held-out correlation"], "o-", color="#2a6f97", label="held-out tokens")
+        ax_corr.plot(
+            strengths, calibration["train correlation"], "o", mfc="none", color="#2a6f97", label="training tokens (used to choose)"
+        )
+        ax_corr.set(
+            xlabel="planted strength (fraction of a typical activation's norm)",
+            ylabel="|correlation| with the planted amplitude",
+            ylim=(-0.02, 1.02),
+            title="Does that latent track the planted feature?",
+        )
+        ax_corr.legend(frameon=False, loc="lower right", fontsize=8)
+        fig.suptitle(f"A B-only feature planted at {INJECT_RATE:.0%} of tokens in Qwen2.5-0.5B layer {LAYER} (base vs base)")
+        fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
+        plt.show()
+
+# %%
+
+def latent_scaling(x: t.Tensor, reconstruction: t.Tensor, z: t.Tensor, decoders: t.Tensor) -> dict[str, t.Tensor]:
+    """Least-squares scales of z_i * d_chat_i against the activation, own part, other latents and error of each model."""
+    direction = decoders[1]  # (k, d_model): every model is fitted against the chat direction
     denominator = (z.pow(2).sum(dim=0) * direction.pow(2).sum(dim=-1)).clamp_min(1e-12)
 
-    def scale(target: t.Tensor) -> t.Tensor:
-        projection = t.einsum("nmd,kd->nmk", target, direction)  # <a_m, d_i> for every token, model and latent
+    def scale(projection: t.Tensor) -> t.Tensor:  # projection[n, m, i] = <y_n for model m, d_i>
         return t.einsum("nmk,nk->mk", projection, z) / denominator
 
-    return {"beta_rec": scale(x), "beta_err": scale(x - reconstruction)}
+    project = lambda y: t.einsum("nmd,kd->nmk", y, direction)  # noqa: E731
+    own = z[:, None, :] * t.einsum("mkd,kd->mk", decoders, direction)[None]  # <z_i d^m_i, d_i>
+    return {
+        "beta_act": scale(project(x)),
+        "beta_own": scale(own),
+        "beta_others": scale(project(reconstruction) - own),
+        "beta_err": scale(project(x - reconstruction)),
+    }
 
 
 if MAIN:
@@ -661,24 +819,30 @@ if MAIN:
 
 # %%
 
-N_LEANING = 40  # how many of the most chat-leaning latents we examine
+N_LEANING, TAU = 40, 0.5  # how many of the most chat-leaning latents we examine; the cut-off for "the base model has it"
+VERDICTS = {"beta_own": "shared", "beta_others": "decoupling", "beta_err": "shrinkage"}
 
 
 @t.no_grad()
-def scale_latents(
-    model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384, tau: float = 0.5
-) -> dict[str, t.Tensor]:
-    """Latent scaling for `latents` on held-out tokens, as ratios to the chat scale, plus an artefact flag."""
+def scale_latents(model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384) -> dict[str, t.Tensor]:
+    """Latent scaling for `latents` on held-out tokens: each base-model beta as a fraction of the chat model's own."""
     batch = x[:n_tokens].float()
     z, reconstruction = model(batch)
     latents = latents.to(batch.device)
-    scaling = latent_scaling(
-        batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[1, latents]
-    )
-    chat_scale = scaling["beta_rec"][1].clamp_min(1e-3)
-    rec_ratio = (scaling["beta_rec"][0] / chat_scale).cpu()
-    err_ratio = (scaling["beta_err"][0] / chat_scale).cpu()
-    return {"rec_ratio": rec_ratio, "err_ratio": err_ratio, "artefact": (rec_ratio > tau) | (err_ratio > tau)}
+    scaling = latent_scaling(batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[:, latents])
+    chat_scale = scaling["beta_act"][1].clamp_min(1e-3)
+    return {name: (value[0] / chat_scale).cpu() for name, value in scaling.items()}
+
+
+def scaling_verdicts(fractions: dict[str, t.Tensor], tau: float = TAU) -> list[str]:
+    """'chat-specific' if the base model shows less than `tau` of the direction, else where its copy comes from."""
+    verdicts = []
+    for i in range(len(fractions["beta_act"])):
+        if fractions["beta_act"][i] < tau:
+            verdicts.append("chat-specific")
+        else:
+            verdicts.append(VERDICTS[max(VERDICTS, key=lambda name: fractions[name][i].item())])
+    return verdicts
 
 
 def most_chat_leaning(ratio: t.Tensor, alive: t.Tensor, n: int = N_LEANING) -> t.Tensor:
@@ -690,48 +854,24 @@ if MAIN:
     if RUN_REAL:
         leaning = most_chat_leaning(l1_ratio, l1_alive)
         l1_scaling = scale_latents(l1_model, x_real_heldout, leaning)
-        n_flagged = int(l1_scaling["artefact"].sum())
-        n_shrink = int((l1_scaling["err_ratio"] > 0.5).sum())
-        n_decouple = int(((l1_scaling["rec_ratio"] > 0.5) & (l1_scaling["err_ratio"] <= 0.5)).sum())
+        l1_verdicts = scaling_verdicts(l1_scaling)
         print(
-            f"the {N_LEANING} most chat-leaning L1 latents (ratios {l1_ratio[leaning].min():.3f} to "
-            f"{l1_ratio[leaning].max():.3f}): "
-            f"{n_flagged} flagged by latent scaling ({n_shrink} complete shrinkage, {n_decouple} latent decoupling), "
-            f"{N_LEANING - n_flagged} survive"
+            f"the {N_LEANING} most chat-leaning base-vs-chat latents (ratios {l1_ratio[leaning].min():.3f} to "
+            f"{l1_ratio[leaning].max():.3f}):",
+            pd.Series(l1_verdicts).value_counts().to_dict(),
         )
         print(
-            f"median base scale as a fraction of the chat scale: activation {l1_scaling['rec_ratio'].median():.2f}, "
-            f"error {l1_scaling['err_ratio'].median():.2f}"
+            "median base fraction of the chat scale:",
+            {name: round(value.median().item(), 2) for name, value in l1_scaling.items()},
         )
-
-# %%
-
-if MAIN:
-    if RUN_REAL:
-        bins = t.linspace(0.0, 1.0, 201).numpy()
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True, sharex=True)
-        panels = [
-            ("L1 crosscoder, base vs chat", l1_ratio, l1_alive),
-            ("BatchTopK crosscoder, base vs chat", btk_ratio, btk_alive),
-            ("L1 crosscoder, base vs base (control)", control_ratio, control_alive),
-        ]
-        for ax, (title, ratio, alive) in zip(axes, panels):
-            ax.axvspan(0.0, 0.1, color="#f2e6c9", lw=0)
-            ax.axvspan(0.9, 1.0, color="#f2e6c9", lw=0)
-            ax.hist(ratio[alive].numpy(), bins=bins, color="#9aa5b1")
-            ax.set(title=title, xlabel="decoder-norm ratio (0 = base only, 1 = chat only)", yscale="log", xlim=(0, 1))
-            ax.axvline(0.5, color="black", ls=":")
-        flagged = l1_ratio[leaning][l1_scaling["artefact"]]
-        kept = l1_ratio[leaning][~l1_scaling["artefact"]]
-        axes[0].hist(flagged.numpy(), bins=bins, color="#c1666b", label="most chat-leaning 40: flagged by latent scaling")
-        axes[0].hist(kept.numpy(), bins=bins, color="#2a6f97", label="most chat-leaning 40: survive")
-        axes[0].text(0.05, 0.5, "model-specific\nlatents would\nsit here", transform=axes[0].get_xaxis_transform(), ha="center",
-                     fontsize=8, color="#8a6d1e")
-        axes[0].legend(frameon=False, loc="upper left")
-        axes[0].set_ylabel("number of live latents (log scale)")
-        fig.suptitle(f"Layer {LAYER} of Qwen2.5-0.5B: no crosscoder gives any latent to one model alone", y=1.02)
-        fig.savefig(assets_dir / "crosscoder_decoder_norm_ratios.png", dpi=160, bbox_inches="tight")
-        plt.show()
+        CHECK_STRENGTH = FILL_CHECK_STRENGTH  # the planted feature the crosscoder found: a known chat-only answer
+        planted = t.tensor([int(calibration.loc[CHECK_STRENGTH, "latent"])])
+        planted_scaling = scale_latents(injected_models[CHECK_STRENGTH], injected_heldout[CHECK_STRENGTH][0], planted)
+        print(
+            f"planted feature at strength {CHECK_STRENGTH} (ratio {calibration.loc[CHECK_STRENGTH, 'ratio']:.3f}):",
+            scaling_verdicts(planted_scaling)[0],
+            {name: round(value.item(), 2) for name, value in planted_scaling.items()},
+        )
 
 # %%
 
@@ -741,17 +881,10 @@ if MAIN:
         latent = int(leaning[which])
         order = t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))
         heldout_rows = token_rows[order][int(0.9 * len(token_rows)) :]
-        with t.no_grad():
-            z_latent = t.cat(
-                [
-                    l1_model.encode(x_real_heldout[i : i + 8192].float())[:, latent]
-                    for i in range(0, len(x_real_heldout), 8192)
-                ]
-            ).cpu()
+        z_latent = encode_tokens(l1_model, x_real_heldout)[:, latent].cpu()
         top = z_latent.topk(8)
         print(
-            f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, "
-            f"flagged by latent scaling: {bool(l1_scaling['artefact'][which])}, "
+            f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, latent-scaling verdict: {l1_verdicts[which]}, "
             f"fires on {100 * (z_latent > 0).float().mean():.2f}% of held-out tokens"
         )
         flat_tokens = heldout_rows[:, 1:].reshape(-1)

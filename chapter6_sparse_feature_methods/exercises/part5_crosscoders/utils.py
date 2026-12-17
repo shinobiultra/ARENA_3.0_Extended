@@ -17,17 +17,19 @@ class PlantedPair:
     """Paired activations of two toy models, with the features that generated them.
 
     `activations` has shape (n, 2, d_model): index 0 is model A and index 1 is model B. The planted features are
-    two shared ones, one only model A has and one only model B has. `labels` marks the examples where model B's own
-    feature drives a behaviour difference.
+    two shared ones, one only model A has and one only model B has. `readout` is the frozen behaviour head w,
+    `deltas` the behaviour difference w.a_B - w.a_A of every example, and `labels` marks the high-difference examples:
+    deltas above `threshold`, the median of the training examples' deltas.
     """
 
     activations: t.Tensor
     true_latents: t.Tensor
     decoders: t.Tensor
     owners: tuple[str, ...]
-    labels: t.Tensor
+    readout: t.Tensor
     deltas: t.Tensor
-    prompts: tuple[str, ...]
+    threshold: float
+    labels: t.Tensor
     train_idx: t.Tensor
     heldout_idx: t.Tensor
 
@@ -48,10 +50,15 @@ def roc_auc(scores: t.Tensor, labels: t.Tensor) -> float:
     return float((ranks[labels].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
 
 
-def signed_auc(scores: t.Tensor, labels: t.Tensor) -> float:
-    """AUC that counts a perfectly reversed score as perfect too: max(AUC, 1 - AUC)."""
-    auc = roc_auc(scores, labels)
-    return max(auc, 1.0 - auc)
+def oriented_auc(train_scores: t.Tensor, train_labels: t.Tensor, scores: t.Tensor, labels: t.Tensor) -> float:
+    """Held-out AUC of `scores`, with the score's sign chosen on the training data and then frozen.
+
+    A score that ranks the training positives low is flipped once, on the training data, and the held-out AUC is
+    measured with that sign. Choosing the sign on the evaluation labels (max(AUC, 1 - AUC)) would push every
+    score, a useless one included, above 0.5.
+    """
+    sign = 1.0 if roc_auc(train_scores, train_labels) >= 0.5 else -1.0
+    return roc_auc(sign * scores, labels)
 
 
 def load_token_rows(tokenizer, n_chat: int = 1200, n_text: int = 1200, seq_len: int = 128) -> tuple[t.Tensor, int]:

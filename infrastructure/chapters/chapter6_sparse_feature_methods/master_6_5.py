@@ -232,8 +232,15 @@ one on or off:
 | 2, "A only" | along $u_2$ | **not at all** |
 | 3, "B only" | **not at all** | along $u_3$ |
 
-Model B's own feature (3) also changes a behaviour score: examples where it is on get a large positive behaviour
-difference. That is the thing we'll later try to predict and then remove.
+Both models also feed the same frozen **behaviour head**: a fixed readout vector $w$ that turns an activation into a
+score, the way an unembedding row turns a residual stream into one token's logit. The **behaviour difference** of an
+example is model B's score minus model A's:
+
+$$\Delta = w \cdot a^B - w \cdot a^A .$$
+
+We fix $w = 1.6\, u_3 + 0.75\, u_2$, so $\Delta$ reads mostly model B's own feature, and a little of model A's with the
+opposite sign. We call an example **high-difference** when its $\Delta$ is above the median $\Delta$ of the training
+examples. This one readout is the behaviour for the rest of the toy: we predict it in Part 3, and then try to remove it.
 
 The activations are
 
@@ -304,13 +311,18 @@ r'''
 
 r'''
 The rest of the dataset is bookkeeping, so we provide it: random orthogonal directions, how often each feature fires,
-the behaviour labels and a train and held-out split. Read it if you like; the one line that matters is where it calls
-`planted_activations`.
+the frozen behaviour head and a train and held-out split. Read it if you like; the lines that matter are where it calls
+`planted_activations` and where `behaviour_difference` turns activations into $\Delta$.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
+
+def behaviour_difference(x: t.Tensor, readout: t.Tensor) -> t.Tensor:
+    """The behaviour difference w.a_B - w.a_A of activations x, shape (n, 2, d_model), under the frozen readout w."""
+    return (x[:, 1] - x[:, 0]) @ readout
+
 
 def make_planted_pair(
     *, n_examples: int = 1024, d_model: int = 12, seed: int = 6404, noise_std: float = 0.005
@@ -332,35 +344,29 @@ def make_planted_pair(
     probability = t.tensor([0.45, 0.35, 0.12, 0.18])
     present = t.rand(n_examples, 4, generator=generator) < probability
     true_latents = present.float() * (0.5 + t.rand(n_examples, 4, generator=generator))
-    labels = t.rand(n_examples, generator=generator) < 0.5
-    true_latents[labels, 3] += 1.1 + 0.4 * t.rand(int(labels.sum()), generator=generator)
-    true_latents[~labels, 2] += 0.8 + 0.3 * t.rand(int((~labels).sum()), generator=generator)
+    # half the examples get model B's feature strongly, the other half model A's
+    b_heavy = t.rand(n_examples, generator=generator) < 0.5
+    true_latents[b_heavy, 3] += 1.1 + 0.4 * t.rand(int(b_heavy.sum()), generator=generator)
+    true_latents[~b_heavy, 2] += 0.8 + 0.3 * t.rand(int((~b_heavy).sum()), generator=generator)
 
     activations = planted_activations(true_latents, decoders, noise_std, generator)
-    deltas = (
-        1.6 * true_latents[:, 3]
-        - 0.75 * true_latents[:, 2]
-        + 0.12 * true_latents[:, 1]
-        + 0.02 * t.randn(n_examples, generator=generator)
-    )
-    technical = ("debugger", "compiler", "tensor", "kernel", "API", "cache")
-    everyday = ("garden", "recipe", "train", "letter", "market", "piano")
-    prompts = tuple(
-        f"The {(technical if flag else everyday)[i % 6]} example number {i:04d}"
-        for i, flag in enumerate(labels.tolist())
-    )
+    readout = 1.6 * base[3] + 0.75 * base[2]  # the frozen behaviour head w, the same for both models
+    deltas = behaviour_difference(activations, readout)
     permutation = t.randperm(n_examples, generator=t.Generator().manual_seed(99))
     n_train = int(0.75 * n_examples)
+    train_idx, heldout_idx = permutation[:n_train], permutation[n_train:]
+    threshold = deltas[train_idx].median()  # fixed on the training examples only
     return utils.PlantedPair(
         activations=activations,
         true_latents=true_latents,
         decoders=decoders,
         owners=("shared", "shared", "model_a", "model_b"),
-        labels=labels,
+        readout=readout,
         deltas=deltas,
-        prompts=prompts,
-        train_idx=permutation[:n_train],
-        heldout_idx=permutation[n_train:],
+        threshold=threshold.item(),
+        labels=deltas > threshold,
+        train_idx=train_idx,
+        heldout_idx=heldout_idx,
     )
 
 
@@ -377,7 +383,11 @@ if MAIN:
     )
     print(
         "cosine of each shared feature's decoder in A and in B:",
-        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=3).tolist(),
+        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=4).tolist(),
+    )
+    print(
+        f"behaviour difference: median on training examples {pair.threshold:.2f}; "
+        f"mean on high-difference examples {pair.deltas[pair.labels].mean():.2f}, on the rest {pair.deltas[~pair.labels].mean():.2f}"
     )
 
 # ! CELL TYPE: markdown
@@ -385,8 +395,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** We have two sets of activations, a ground truth about who has which feature, and a behaviour difference
-tied to one feature. A shared feature's two decoder directions are almost the same; a model-specific feature has a
+**Summary.** We have two sets of activations, a ground truth about who has which feature, and one frozen behaviour
+readout whose difference between the models is driven mostly by model B's own feature. A shared feature's two decoder directions are almost the same; a model-specific feature has a
 direction in one model and nothing in the other. That asymmetry is what a crosscoder will have to find.
 '''
 
@@ -849,17 +859,28 @@ correlation.
 # ! FILTERS: []
 # ! TAGS: []
 
+def paired_correlation(z: t.Tensor, true_latents: t.Tensor, latents: t.Tensor) -> t.Tensor:
+    """|Pearson correlation| of each planted feature f with its already chosen latent latents[f]."""
+    a = z[:, latents] - z[:, latents].mean(dim=0)
+    b = true_latents - true_latents.mean(dim=0)
+    return ((a * b).sum(dim=0) / (a.norm(dim=0) * b.norm(dim=0)).clamp_min(1e-8)).abs()
+
+
 if MAIN:
     with t.no_grad():
+        z_train, _ = toy_model(x_train)
         z_heldout, _ = toy_model(x_heldout)
-    matched, correlation = match_planted_features(z_heldout, pair.true_latents[pair.heldout_idx])
+    # choose each planted feature's latent on the training examples, then score that choice on held-out ones
+    matched, train_correlation = match_planted_features(z_train, pair.true_latents[pair.train_idx])
+    heldout_correlation = paired_correlation(z_heldout, pair.true_latents[pair.heldout_idx], matched)
     feature_names = ["shared topic", "shared syntax", "A only", "B only"]
     toy_table = pd.DataFrame(
         {
             "planted feature": feature_names,
             "true owner": pair.owners,
-            "matched latent": matched.tolist(),
-            "|correlation|": correlation.round(decimals=3).tolist(),
+            "latent (chosen on train)": matched.tolist(),
+            "|correlation| train": train_correlation.round(decimals=3).tolist(),
+            "|correlation| held out": heldout_correlation.round(decimals=3).tolist(),
             "decoder-norm ratio": toy_ratio[matched].round(decimals=2).tolist(),
             "owner from ratio": [ownership(toy_ratio)[j] for j in matched.tolist()],
         }
@@ -873,8 +894,9 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Each planted feature has one latent that tracks it, and the decoder-norm ratio of that latent names the right owner
-without ever seeing the planted labels.
+We pick each planted feature's latent on the training examples and then check the pick on held-out ones, so the
+correlation we report isn't flattered by the choice. Each planted feature has one latent that tracks it, and the
+decoder-norm ratio of that latent names the right owner without ever seeing the planted labels.
 
 The picture below shows all six latents at once: their ratios as bars, coloured by which planted feature they track
 (grey if none).
@@ -938,16 +960,21 @@ r'''
 
 The crosscoder says latent $j$ belongs to model B. Two more claims are worth testing before you believe it matters:
 
-1. **It predicts behaviour.** The planted behaviour difference is large exactly when model B's own feature is on. If
-   latent $j$ is that feature, its amplitude should separate the high-difference examples from the rest. We measure
-   this with the **AUC**: the chance that a random high-difference example has a higher score than a random low one,
-   where 0.5 is a coin flip and 1 is perfect.
-2. **It is needed for the behaviour.** Delete the latent's contribution from the reconstruction and the behaviour
-   difference should shrink. But "shrinks" is cheap: removing *any* direction of the same size shrinks things a bit. So
-   we compare with removing a **random direction of the same norm**.
+1. **It predicts behaviour.** The behaviour difference $\Delta = w \cdot a^B - w \cdot a^A$ from Part 1 is large
+   mostly when model B's own feature is on. If latent $j$ is that feature, its amplitude should separate the
+   high-difference examples from the rest. We measure this with the **AUC**: the chance that a random high-difference
+   example has a higher score than a random low one, where 0.5 is a coin flip and 1 is perfect.
+2. **It is needed for the behaviour.** Delete the latent's contribution from the reconstruction, apply the *same*
+   frozen readout $w$, and $\Delta$ should shrink. But "shrinks" is cheap: removing *any* direction of the same size
+   changes things a bit. So we compare with removing a **random direction of the same norm**.
 
 Both claims have a control that should fail: a label-shuffled AUC (the score can't predict randomly assigned labels)
 and the random-direction removal.
+
+Everything we decide (which latent, which way round a score points) we decide on the training examples, and we
+measure on the held-out ones. An AUC below 0.5 means the score ranks the positives *low*; we're allowed to flip a
+score's sign, but only once, on the training data. Flipping it after looking at the held-out labels would turn every
+useless score into one above 0.5.
 '''
 
 # ! CELL TYPE: markdown
@@ -1069,13 +1096,21 @@ the SVD on the held-out data you'll get a lower error that means nothing: the te
 r'''
 ## A table of controls
 
-For the B-only latent we find, we compute three things next to the baselines:
+For the B-only latent we found, we compare against two different SVD baselines, because they answer different
+questions:
 
-- its held-out **AUC** for the behaviour label, with a label-shuffled control;
-- the AUC of the **top SVD direction of the model difference** $a^B - a^A$, the cheapest way to find "where do the
-  models differ";
-- the held-out **reconstruction error** of the crosscoder and of a rank-4 SVD (the crosscoder has about two active
-  latents per example; four directions is generous to SVD).
+- **A rank-4 SVD of both models' activations side by side** (the vectors of length $2 d_\text{model}$ that
+  `svd_reconstruction_mse` uses) competes with the crosscoder as a *dictionary*: its held-out reconstruction error, the
+  decoder-norm-style ratio of each of its four components, and the AUC of whichever component predicts the training
+  labels best. (The crosscoder has about two and a half active latents per example; four directions is generous to SVD.)
+- **The top SVD direction of the model difference** $a^B - a^A$ is the cheapest way to find "where do the models
+  differ". It isn't a reconstruction of anything, so it only gets an AUC.
+
+Plus two controls: the crosscoder latent against shuffled labels, and reconstructing everything with zeros.
+
+**Make a prediction first:** the two SVD baselines need no sparsity and no training loop. Will the top direction of
+the model difference predict the behaviour label better than, worse than or as well as the crosscoder's B-only latent?
+And will the rank-4 SVD reconstruct better or worse than the crosscoder?
 '''
 
 # ! CELL TYPE: code
@@ -1083,68 +1118,83 @@ For the B-only latent we find, we compute three things next to the baselines:
 # ! TAGS: []
 
 if MAIN:
-    labels_heldout = pair.labels[pair.heldout_idx]
-    target_latent = int(matched[3])
-    target_scores = z_heldout[:, target_latent]
-    shuffled = labels_heldout[t.randperm(len(labels_heldout), generator=t.Generator().manual_seed(12))]
-    delta_train = x_train[:, 1] - x_train[:, 0]
-    _, _, delta_directions = t.linalg.svd(delta_train - delta_train.mean(0), full_matrices=False)
-    svd_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
+    labels_train, labels_heldout = pair.labels[pair.train_idx], pair.labels[pair.heldout_idx]
+    target_latent = int(matched[3])  # the B-only feature's latent, chosen on the training examples
+    shuffle = t.Generator().manual_seed(12)
+    shuffled_train = labels_train[t.randperm(len(labels_train), generator=shuffle)]
+    shuffled_heldout = labels_heldout[t.randperm(len(labels_heldout), generator=shuffle)]
     with t.no_grad():
         crosscoder_mse = (toy_model(x_heldout)[1] - x_heldout).pow(2).mean().item()
+
+    # baseline 1: a rank-4 SVD dictionary of both models side by side
     svd_mse = svd_reconstruction_mse(x_train, x_heldout, rank=4)
     flat_train = x_train.flatten(1)
-    _, _, svd_components = t.linalg.svd(flat_train - flat_train.mean(0), full_matrices=False)
-    svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components[:4]]
+    flat_centre = flat_train.mean(0)
+    _, _, svd_components = t.linalg.svd(flat_train - flat_centre, full_matrices=False)
+    svd_components = svd_components[:4]  # (4, 2 * d_model)
+    svd_ratios = [(v[12:].norm() / (v[:12].norm() + v[12:].norm())).item() for v in svd_components]
+    svd_train_scores = (flat_train - flat_centre) @ svd_components.T
+    svd_heldout_scores = (x_heldout.flatten(1) - flat_centre) @ svd_components.T
+    best_component = max(range(4), key=lambda c: abs(utils.roc_auc(svd_train_scores[:, c], labels_train) - 0.5))
+
+    # baseline 2: the top SVD direction of the model difference a_B - a_A
+    delta_train = x_train[:, 1] - x_train[:, 0]
+    _, _, delta_directions = t.linalg.svd(delta_train - delta_train.mean(0), full_matrices=False)
+    diff_train_scores = delta_train @ delta_directions[0]
+    diff_heldout_scores = (x_heldout[:, 1] - x_heldout[:, 0]) @ delta_directions[0]
+
     baseline_table = pd.DataFrame(
         [
             {
                 "method": "crosscoder: B-only latent",
                 "held-out MSE": crosscoder_mse,
-                "behaviour AUC": utils.signed_auc(target_scores, labels_heldout),
+                "behaviour AUC": utils.oriented_auc(
+                    z_train[:, target_latent], labels_train, z_heldout[:, target_latent], labels_heldout
+                ),
                 "reads off an owner": f"yes: ratio {toy_ratio[target_latent]:.2f}",
             },
             {
-                "method": "SVD: top direction of the model difference",
+                "method": f"rank-4 SVD of both models (component {best_component})",
                 "held-out MSE": svd_mse,
-                "behaviour AUC": utils.signed_auc(svd_scores, labels_heldout),
+                "behaviour AUC": utils.oriented_auc(
+                    svd_train_scores[:, best_component], labels_train, svd_heldout_scores[:, best_component], labels_heldout
+                ),
                 "reads off an owner": "no: its ratios are " + ", ".join(f"{r:.2f}" for r in svd_ratios),
             },
             {
+                "method": "top SVD direction of a_B - a_A",
+                "held-out MSE": float("nan"),
+                "behaviour AUC": utils.oriented_auc(diff_train_scores, labels_train, diff_heldout_scores, labels_heldout),
+                "reads off an owner": "no: a difference can't say which model has the feature",
+            },
+            {
                 "method": "control: crosscoder latent, shuffled labels",
-                "held-out MSE": crosscoder_mse,
-                "behaviour AUC": utils.signed_auc(target_scores, shuffled),
+                "held-out MSE": float("nan"),
+                "behaviour AUC": utils.oriented_auc(
+                    z_train[:, target_latent], shuffled_train, z_heldout[:, target_latent], shuffled_heldout
+                ),
                 "reads off an owner": "-",
             },
             {
                 "method": "control: reconstruct with zeros",
                 "held-out MSE": x_heldout.pow(2).mean().item(),
-                "behaviour AUC": 0.5,
+                "behaviour AUC": float("nan"),
                 "reads off an owner": "-",
             },
         ]
     )
-    display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}))
+    display(baseline_table.style.format({"held-out MSE": "{:.2e}", "behaviour AUC": "{:.3f}"}, na_rep="-"))
+    print(baseline_table.to_string(float_format=lambda v: f"{v:.3g}"))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the SVD direction of the model difference needs no sparsity and no training loop. Will it
-predict the behaviour label better than, worse than or as well as the crosscoder's B-only latent? And whose
-reconstruction will be better?
-
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-The SVD direction reconstructs better and predicts the label *better* (AUC 0.988 against 0.968): the crosscoder
-doesn't win on either number. A rank-4 SVD has a free direction for every planted feature and no sparsity penalty to
-pay. What it can't do is say who owns what. Its four components have decoder-norm-style ratios 0.60, 0.50, 0.50 and
-0.40: each mixes both models, because the A-only and B-only features are anti-correlated here (one is on when the
-other is off) and SVD rotates them together. The crosscoder gives 0.00 and 1.00 for those two. The label-shuffled
-control sits at 0.538, near the coin flip: the latent's AUC of 0.968 is not luck. Zero reconstruction (0.160) is the
-floor both beat by three to four orders of magnitude.
+FILL_SVD_READING
 </details>
 '''
 
@@ -1155,20 +1205,20 @@ floor both beat by three to four orders of magnitude.
 r'''
 ## Removing the latent
 
-Now the intervention. The behaviour difference is read out from the reconstruction along model B's own feature
-direction. We remove, one at a time, the B-only latent's contribution, then a random direction of the same norm, then a
-random direction made orthogonal to the latent's own. We report the mean absolute behaviour difference on the
-high-difference examples, and the drop from the baseline.
+Now the intervention. We apply the same frozen behaviour head as before, $\Delta = w \cdot a^B - w \cdot a^A$, to the
+crosscoder's held-out reconstruction, and then to the reconstruction with one thing removed: the B-only latent's
+contribution, a random direction of the same norm, and a random direction of the same norm made orthogonal to the
+latent's own. For reference we also apply it to the true activations. We report the mean $\Delta$ on the held-out
+high-difference examples, and how much of the reconstruction's $\Delta$ each removal takes away.
+
+**Make a prediction first:** $w$ also reads model A's feature (with weight $-0.75$). After you remove the B-only
+latent, will the mean $\Delta$ on the high-difference examples be near zero, clearly negative, or still clearly
+positive?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
-
-def behaviour_readout(reconstruction: t.Tensor) -> t.Tensor:
-    """The planted behaviour difference of a reconstruction: model B along its feature minus model A along its own."""
-    return reconstruction[:, 1] @ pair.decoders[1, 3] - reconstruction[:, 0] @ pair.decoders[0, 3]
-
 
 if MAIN:
     with t.no_grad():
@@ -1180,28 +1230,33 @@ if MAIN:
     orthogonal = random_dir - (random_dir.flatten() @ own.flatten()) / own.pow(2).sum() * own
     orthogonal = orthogonal * own.norm() / orthogonal.norm()
     positives = labels_heldout
-    effects = {"nothing removed": reconstruction_all}
+    effects = {"true activations": x_heldout, "reconstruction": reconstruction_all}
     for name, direction in [
-        ("B-only latent", own),
-        ("random direction, same norm", random_dir),
-        ("orthogonal direction, same norm", orthogonal),
+        ("remove B-only latent", own),
+        ("remove random direction", random_dir),
+        ("remove orthogonal direction", orthogonal),
     ]:
         effects[name] = remove_latent(reconstruction_all, z_all[:, target_latent], direction)
-    mean_delta = {name: behaviour_readout(rec)[positives].abs().mean().item() for name, rec in effects.items()}
-    drop = {name: mean_delta["nothing removed"] - value for name, value in mean_delta.items()}
-    display(pd.DataFrame({"mean |behaviour difference|": mean_delta, "drop": drop}).style.format("{:.3f}"))
+    mean_delta = {name: behaviour_difference(x, pair.readout)[positives].mean().item() for name, x in effects.items()}
+    share_removed = {
+        name: 1 - mean_delta[name] / mean_delta["reconstruction"] if name.startswith("remove") else float("nan")
+        for name in mean_delta
+    }
+    intervention_table = pd.DataFrame({"mean behaviour difference": mean_delta, "share removed": share_removed})
+    print(intervention_table.to_string(float_format=lambda v: f"{v:.3f}", na_rep="-"))
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
 if MAIN:
-    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    fig, ax = plt.subplots(figsize=(8, 3.8))
     names = list(mean_delta)
-    ax.bar(names, [mean_delta[n] for n in names], color=["#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
+    ax.bar(names, [mean_delta[n] for n in names], color=["#cfd6dd", "#9aa5b1", "#2a6f97", "#c1666b", "#c1666b"])
+    ax.axhline(0, color="black", lw=0.8)
     ax.set(
-        ylabel="mean |behaviour difference|, high-difference examples",
-        title="Removing the B-only latent removes the difference; controls don't",
+        ylabel="mean behaviour difference $\\Delta$\non held-out high-difference examples",
+        title="One frozen readout: the behaviour difference after each removal",
     )
     ax.tick_params(axis="x", rotation=15)
     fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
@@ -1223,12 +1278,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Removing the B-only latent takes the mean absolute behaviour difference on the high-difference examples from 1.398 to
-0.034, a drop of 1.364. Removing a random direction of the same norm *raises* it to 1.506 (a drop of -0.108), and
-removing a random direction orthogonal to the latent's own changes it by 0.001. So the effect is specific to this
-latent's decoder, not to subtracting something of that size. The random direction's negative drop is a reminder that
-"the difference changed" is not the same as "the difference shrank": the control has to be measured, not assumed to be
-zero.
+FILL_INTERVENTION_READING
 </details>
 
 > **Common bug:** low reconstruction error and a large SVD direction don't establish a model-specific mechanism. The
@@ -1255,15 +1305,20 @@ if MAIN:
     train_crosscoder(try_model, try_x[try_pair.train_idx], l1_coef=try_l1, steps=1500, lr=3e-3)
     with t.no_grad():
         try_z, try_rec = try_model(try_x[try_pair.heldout_idx])
-    try_matched, try_corr = match_planted_features(try_z, try_pair.true_latents[try_pair.heldout_idx])
+        try_z_train, _ = try_model(try_x[try_pair.train_idx])
+    try_matched, _ = match_planted_features(try_z_train, try_pair.true_latents[try_pair.train_idx])
+    try_corr = paired_correlation(try_z, try_pair.true_latents[try_pair.heldout_idx], try_matched)
     try_ratio = decoder_norm_ratio(try_model)
-    try_auc = utils.signed_auc(try_z[:, int(try_matched[3])], try_pair.labels[try_pair.heldout_idx])
+    try_latent = int(try_matched[3])
+    try_auc = utils.oriented_auc(
+        try_z_train[:, try_latent], try_pair.labels[try_pair.train_idx], try_z[:, try_latent], try_pair.labels[try_pair.heldout_idx]
+    )
     print("ratios of all latents:", [round(r, 2) for r in try_ratio.tolist()])
     print(
         "ratio of the latent matched to each planted feature:",
         [round(try_ratio[j].item(), 2) for j in try_matched.tolist()],
     )
-    print(f"lowest matched |correlation| {try_corr.min():.3f}, B-only latent AUC {try_auc:.3f}")
+    print(f"lowest held-out |correlation| of a matched latent {try_corr.min():.3f}, B-only latent held-out AUC {try_auc:.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1622,7 +1677,6 @@ if MAIN:
             "L1 control, base vs base:",
             {k: round(v, 3) for k, v in ratio_summary(control_ratio, control_alive).items()},
         )
-        del x_same_train, x_same_heldout
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1632,38 +1686,264 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-BatchTopK with k = 121 gives a middle 98% of 0.486 to 0.516, a width of 0.030, and nothing above 0.9, but it
-reconstructs worse (FVU 0.534 against 0.268). The control is the important one. The base model against itself gives a
-middle 98% of 0.489 to 0.512, a width of 0.023, with no latent outside 0.4 to 0.6. The base-versus-chat histogram is
-only a little wider than the histogram of a pair with no difference at all. So at this model size and training budget,
-the ratios barely tell the two models apart, and you should not read ownership off them.
+FILL_CONTROL_READING
+</details>
+
+## How big a difference could this crosscoder see?
+
+The control tells you how wide the ratios get when the two models are identical. It can't tell you the other half: if
+chat tuning *had* added a feature, would this crosscoder, with this width, this penalty and this many tokens, have given
+it a latent near 1? In the toy it did, but the toy had 12 dimensions and nothing else going on. Here the crosscoder
+also has to reconstruct 896 dimensions of real, busy activations, and a model-specific feature has to compete with all
+of that for latents.
+
+So we do what Part 1 did and plant the answer, this time in real activations. Take the base-against-base pair, where
+nothing differs, and add a known feature to the "model B" copy only: one fixed random direction, switched on at 10%
+of token positions, with an amplitude between 0.5 and 1.5 times a chosen **strength** times the typical norm of an
+activation. Then train the same L1 crosscoder, pick the latent that best tracks the planted amplitude **on training
+tokens**, and measure two things for it: its decoder-norm ratio, and its correlation with the planted amplitude **on
+held-out tokens**. At strength 0 nothing is added: the latent "found" is whichever happens to correlate best with a
+random on/off pattern, which is the control.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `inject_b_only_feature`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Given activations `x` of shape `(n, 2, d_model)`, return a copy with a planted feature added to model B (index 1) only,
+and the planted amplitude of every token, shape `(n,)`:
+
+1. draw `on = t.rand(n, generator=generator) < rate`, then `amplitude = on * (0.5 + t.rand(n, generator=generator))`
+   (in that order, so the same seed gives the same pattern);
+2. add `amplitude * size * unit_direction` to model B, where `unit_direction` is `direction` scaled to norm 1, so that
+   `size` alone sets the planted norm;
+3. leave model A and the input untouched, and return activations of the same dtype as `x`.
+
+Return the unit-free `amplitude`, not `amplitude * size`: at size 0 it is still the on/off pattern, which the control
+needs as its target.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def inject_b_only_feature(
+    x: t.Tensor, direction: t.Tensor, size: float, rate: float, generator: t.Generator
+) -> tuple[t.Tensor, t.Tensor]:
+    """Add amplitude * size * unit(direction) to model B at a fraction `rate` of tokens. Returns (x_new, amplitude)."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    n = x.shape[0]
+    on = t.rand(n, generator=generator) < rate
+    amplitude = on.float() * (0.5 + t.rand(n, generator=generator))
+    unit = F.normalize(direction.float(), dim=0).to(x.device)
+    injected = x.clone()
+    injected[:, 1] = (x[:, 1].float() + amplitude.to(x.device)[:, None] * size * unit).to(x.dtype)
+    return injected, amplitude
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_inject_b_only_feature(inject_b_only_feature)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`F.normalize(direction.float(), dim=0)` gives the unit direction. Clone `x`, then overwrite only `injected[:, 1]`;
+do the addition in float and cast back with `.to(x.dtype)`, because the real activations are stored in bfloat16.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The sweep below plants the feature at strengths 0, 0.2, 0.5 and 1, trains one crosscoder for each (strength 0 reuses the
+control you just trained, since nothing is added), and reads off the latent that tracks it. The training tokens get
+one on/off pattern and the held-out tokens another, so the held-out correlation is a fair test of the choice. It takes
+about FILL_SWEEP_MINUTES minutes.
+
+**Make a prediction first:** at strength 0.2 the planted feature has a fifth of a typical activation's norm and is on at
+one token in ten. Will the crosscoder give it a latent with a decoder-norm ratio above 0.9? And what will the held-out
+correlation of the chosen latent be at strength 0, where nothing was planted?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+STRENGTHS, INJECT_RATE = (0.0, 0.2, 0.5, 1.0), 0.1
+N_MATCH = 32768  # training tokens used to pick the latent
+
+
+@t.no_grad()
+def encode_tokens(model: Crosscoder, x: t.Tensor, batch_size: int = 8192) -> t.Tensor:
+    """Latent amplitudes of every token in x, shape (n, n_latents), in eval mode."""
+    model.eval()
+    z = t.cat([model.encode(x[i : i + batch_size].float()) for i in range(0, len(x), batch_size)])
+    model.train()
+    return z
+
+
+def calibrate(model: Crosscoder, x_train: t.Tensor, amp_train: t.Tensor, x_heldout: t.Tensor, amp_heldout: t.Tensor):
+    """Pick the latent that tracks the planted amplitude on training tokens; score it on held-out tokens."""
+    latent, train_corr = match_planted_features(encode_tokens(model, x_train[:N_MATCH]), amp_train[:N_MATCH, None])
+    latent = latent[:1]
+    z_heldout = encode_tokens(model, x_heldout)[:, latent]
+    return {
+        "latent": int(latent),
+        "ratio": decoder_norm_ratio(model)[latent].item(),
+        "train correlation": train_corr.item(),
+        "held-out correlation": paired_correlation(z_heldout, amp_heldout[:, None].to(z_heldout.device), t.tensor([0])).item(),
+    }
+
+
+if MAIN:
+    if RUN_REAL:
+        typical_norm = x_real_train[:, 0].float().norm(dim=-1).mean().item()
+        planted_direction = t.randn(x_real_train.shape[-1], generator=t.Generator().manual_seed(65))
+        calibration, injected_models, injected_heldout = [], {}, {}
+        for strength in STRENGTHS:
+            size = strength * typical_norm
+            inj_train, amp_train = inject_b_only_feature(
+                x_same_train, planted_direction, size, INJECT_RATE, t.Generator().manual_seed(1)
+            )
+            inj_heldout, amp_heldout = inject_b_only_feature(
+                x_same_heldout, planted_direction, size, INJECT_RATE, t.Generator().manual_seed(2)
+            )
+            if strength == 0:
+                model, report = control_model, control_report  # nothing is planted: the control crosscoder
+            else:
+                model, report = train_real("l1", inj_train, inj_heldout)
+                injected_models[strength], injected_heldout[strength] = model, (inj_heldout, amp_heldout)
+            row = {"strength": strength, "FVU": report["fvu"]}
+            row |= calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+            calibration.append(row)
+            del inj_train
+        calibration = pd.DataFrame(calibration).set_index("strength")
+        print(f"typical activation norm {typical_norm:.1f}; feature on at {INJECT_RATE:.0%} of tokens")
+        print(calibration.to_string(float_format=lambda v: f"{v:.3f}"))
+        del x_same_train, x_same_heldout
+        gc.collect(), t.cuda.empty_cache()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature figure
+
+Now put the calibration next to the real question. The left panel shows the decoder-norm ratio of the latent that tracks
+the planted feature at each strength; the dashed lines are the largest ratio any live latent reaches in the base-versus-chat
+crosscoder and in the base-against-base control. The right panel shows how well that latent tracks the planted
+amplitude on held-out tokens, with the training correlation it was chosen by as hollow markers.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    if RUN_REAL:
+        chat_max = l1_ratio[l1_alive].max().item()
+        control_max = control_ratio[control_alive].max().item()
+        strengths = calibration.index.to_numpy()
+        fig, (ax_ratio, ax_corr) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        ax_ratio.plot(strengths, calibration["ratio"], "o-", color="#2a6f97", label="latent tracking the planted feature")
+        ax_ratio.axhline(chat_max, color="#c1666b", ls="--", label=f"largest ratio, base vs chat ({chat_max:.2f})")
+        ax_ratio.axhline(control_max, color="#9aa5b1", ls="--", label=f"largest ratio, base vs base ({control_max:.2f})")
+        ax_ratio.axhspan(0.9, 1.0, color="#f2e6c9", lw=0)
+        ax_ratio.set(
+            xlabel="planted strength (fraction of a typical activation's norm)",
+            ylabel="decoder-norm ratio (0.5 shared, 1 = model B only)",
+            ylim=(0.4, 1.02),
+            title="Who owns the planted feature?",
+        )
+        ax_ratio.legend(frameon=False, loc="center right", fontsize=8)
+        ax_corr.plot(strengths, calibration["held-out correlation"], "o-", color="#2a6f97", label="held-out tokens")
+        ax_corr.plot(
+            strengths, calibration["train correlation"], "o", mfc="none", color="#2a6f97", label="training tokens (used to choose)"
+        )
+        ax_corr.set(
+            xlabel="planted strength (fraction of a typical activation's norm)",
+            ylabel="|correlation| with the planted amplitude",
+            ylim=(-0.02, 1.02),
+            title="Does that latent track the planted feature?",
+        )
+        ax_corr.legend(frameon=False, loc="lower right", fontsize=8)
+        fig.suptitle(f"A B-only feature planted at {INJECT_RATE:.0%} of tokens in Qwen2.5-0.5B layer {LAYER} (base vs base)")
+        fig.savefig(assets_dir / "crosscoder_injection_calibration.png", dpi=160, bbox_inches="tight")
+        plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/crosscoder_injection_calibration.png" width=1000>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+FILL_SIGNATURE_READING
 </details>
 
 ## Latent scaling
 
-The base-versus-chat ratios are wider than the control's, so *something* leans toward the chat model. Is it a feature the
-base model lacks, or a shared feature that chat tuning pushed a bit? **Latent scaling** (Minder et al., 2025) asks directly:
-if this latent were allowed to write into the base model as loudly as it likes, how much of the base model's activation
-would it explain?
+A ratio near 1 is what a crosscoder shows for a feature one model lacks, but a ratio can also be pushed up by the way the
+crosscoder was trained. **Latent scaling** (Minder et al., 2025) checks a chat-leaning latent against the base model's
+own activations: if this latent's chat direction were allowed to appear in the base model as loudly as it likes, how
+much of it would we find there, and where would it come from?
 
-Take a chat-leaning latent $i$ with its chat decoder direction $d_i$ and amplitudes $z_{n,i}$ over tokens $n$. For each
-model $m$, fit the single scale $\beta$ that best matches $\beta\, z_{n,i}\, d_i$ to something about model $m$'s
-activation $a^m_n$, by least squares:
+Take latent $i$ with its chat decoder direction $d_i = d^{\text{chat}}_i$ and amplitudes $z_{n,i}$ over tokens $n$. For a
+target vector $y_n$ (something about the base model at token $n$), fit the single scale $\beta$ that best matches
+$\beta\, z_{n,i}\, d_i$ to $y_n$, by least squares:
 
-$$\beta^m_i = \frac{\sum_n z_{n,i}\, \langle a^m_n, d_i \rangle}{\sum_n z_{n,i}^2\, \lVert d_i \rVert^2}.$$
+$$\beta_i(y) = \frac{\sum_n z_{n,i}\, \langle y_n, d_i \rangle}{\sum_n z_{n,i}^2\, \lVert d_i \rVert^2}.$$
 
-We do it twice: once with $a^m_n$ the **activation** itself ($\beta^{\text{rec}}$), and once with $a^m_n$ the
-**error** the crosscoder left, $a^m_n - \hat a^m_n$ ($\beta^{\text{err}}$). Then three things can be true of a latent that
-looks chat-specific:
+The base activation splits into three parts: what latent $i$ itself writes into the base model, what all the *other*
+latents write, and what the crosscoder misses:
 
-- **It's real.** The base model's activations show no sign of the direction: $\beta^{\text{rec}}_{\text{base}} \approx 0$.
-- **Complete shrinkage.** The base activations do contain the direction, but the crosscoder shrank the base decoder
-  so the direction sits in the base *error*: $\beta^{\text{err}}_{\text{base}}$ is large.
-- **Latent decoupling.** The base activations contain the direction, but another latent already covers it, so the base
-  error is small while $\beta^{\text{rec}}_{\text{base}}$ is large.
+$$a^{\text{base}}_n = \underbrace{z_{n,i}\, d^{\text{base}}_i}_{\text{own}} + \underbrace{\big(\hat a^{\text{base}}_n - z_{n,i}\, d^{\text{base}}_i\big)}_{\text{others}} + \underbrace{\big(a^{\text{base}}_n - \hat a^{\text{base}}_n\big)}_{\text{error}}.$$
 
-We express both base scales as a fraction of the chat model's own $\beta^{\text{rec}}$, which is about 1 for a latent
-the chat model uses fully.
+Least squares is linear in $y$, so $\beta(\text{activation}) = \beta(\text{own}) + \beta(\text{others}) + \beta(\text{error})$.
+We report each as a fraction of the chat model's own $\beta(\text{activation})$, which is about 1 for a latent the chat
+model uses fully. Then:
+
+- **Chat-specific.** The base activation shows little of the direction: $\beta(\text{activation})$ is small.
+- **Shared.** The base model has it, written by the latent's *own* base decoder: the latent isn't chat-only at all.
+- **Latent decoupling.** The base model has it, but *other* latents write it.
+- **Complete shrinkage.** The base model has it, but the crosscoder shrank the base decoder, so it sits in the error.
+
+Leaving out the latent's own contribution matters. A latent that both models share, reconstructing both perfectly by
+itself, has $\beta(\text{reconstruction}) = 1$ and $\beta(\text{error}) = 0$ in the base model; a test that looked only at
+those two numbers would call it "decoupled" although no other latent exists.
 '''
 
 # ! CELL TYPE: markdown
@@ -1681,29 +1961,42 @@ r'''
 > ```
 
 Given activations `x` of shape `(n, 2, d_model)`, the crosscoder's `reconstruction` of the same shape, the latents'
-amplitudes `z` of shape `(n, k)` and the chat decoder directions `direction` of shape `(k, d_model)`, return a dict
-with `"beta_rec"` and `"beta_err"`, each of shape `(2, k)`, with index 0 the base model and index 1 the chat model.
-Both `x` and `reconstruction` already have the decoder bias subtracted. Use the chat direction for both models, and
-guard against a latent that never fires (a zero denominator).
+amplitudes `z` of shape `(n, k)` and their decoders `decoders` of shape `(2, k, d_model)` (index 0 base, index 1 chat),
+return a dict with four tensors of shape `(2, k)`, each the least-squares $\beta$ for both models:
+
+- `"beta_act"`: target the activation `x`;
+- `"beta_own"`: target the latent's own contribution $z_{n,i}\, d^m_i$;
+- `"beta_others"`: target the reconstruction *minus* the latent's own contribution;
+- `"beta_err"`: target the error `x - reconstruction`.
+
+Fit every model against the **chat** direction `decoders[1]`. Both `x` and `reconstruction` already have the decoder
+bias subtracted. Guard against a latent that never fires (a zero denominator).
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def latent_scaling(x: t.Tensor, reconstruction: t.Tensor, z: t.Tensor, direction: t.Tensor) -> dict[str, t.Tensor]:
-    """Least-squares scale of z_i * direction_i against each model's activation (beta_rec) and error (beta_err)."""
+def latent_scaling(x: t.Tensor, reconstruction: t.Tensor, z: t.Tensor, decoders: t.Tensor) -> dict[str, t.Tensor]:
+    """Least-squares scales of z_i * d_chat_i against the activation, own part, other latents and error of each model."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
+    direction = decoders[1]  # (k, d_model): every model is fitted against the chat direction
     denominator = (z.pow(2).sum(dim=0) * direction.pow(2).sum(dim=-1)).clamp_min(1e-12)
 
-    def scale(target: t.Tensor) -> t.Tensor:
-        projection = t.einsum("nmd,kd->nmk", target, direction)  # <a_m, d_i> for every token, model and latent
+    def scale(projection: t.Tensor) -> t.Tensor:  # projection[n, m, i] = <y_n for model m, d_i>
         return t.einsum("nmk,nk->mk", projection, z) / denominator
 
-    return {"beta_rec": scale(x), "beta_err": scale(x - reconstruction)}
+    project = lambda y: t.einsum("nmd,kd->nmk", y, direction)  # noqa: E731
+    own = z[:, None, :] * t.einsum("mkd,kd->mk", decoders, direction)[None]  # <z_i d^m_i, d_i>
+    return {
+        "beta_act": scale(project(x)),
+        "beta_own": scale(own),
+        "beta_others": scale(project(reconstruction) - own),
+        "beta_err": scale(project(x - reconstruction)),
+    }
     # END SOLUTION
 
 
@@ -1720,10 +2013,11 @@ r'''
 <details>
 <summary>Hint</summary>
 
-For each model and latent the numerator is $\sum_n z_{n,i} \langle a_n, d_i\rangle$ and the denominator is
-$\sum_n z_{n,i}^2 \lVert d_i \rVert^2$. `t.einsum("nmd,kd->nmk", target, direction)` gives all the inner products at
-once. `beta_err` is the same function applied to `x - reconstruction`. A common slip is to divide by
-$\sum_n z_{n,i}$, which is only right when every amplitude equals 1.
+Project every target on the chat directions at once: `t.einsum("nmd,kd->nmk", y, decoders[1])`. The own contribution's
+projection is $z_{n,i} \langle d^m_i, d_i \rangle$, which you get from `t.einsum("mkd,kd->mk", decoders, decoders[1])`.
+Subtract it from the reconstruction's projection for `beta_others`. The numerator is $\sum_n z_{n,i}$ times the
+projection and the denominator $\sum_n z_{n,i}^2 \lVert d_i \rVert^2$; dividing by $\sum_n z_{n,i}$ instead is only right
+when every amplitude equals 1.
 </details>
 '''
 
@@ -1731,24 +2025,30 @@ $\sum_n z_{n,i}$, which is only right when every amplitude equals 1.
 # ! FILTERS: []
 # ! TAGS: []
 
-N_LEANING = 40  # how many of the most chat-leaning latents we examine
+N_LEANING, TAU = 40, 0.5  # how many of the most chat-leaning latents we examine; the cut-off for "the base model has it"
+VERDICTS = {"beta_own": "shared", "beta_others": "decoupling", "beta_err": "shrinkage"}
 
 
 @t.no_grad()
-def scale_latents(
-    model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384, tau: float = 0.5
-) -> dict[str, t.Tensor]:
-    """Latent scaling for `latents` on held-out tokens, as ratios to the chat scale, plus an artefact flag."""
+def scale_latents(model: Crosscoder, x: t.Tensor, latents: t.Tensor, n_tokens: int = 16384) -> dict[str, t.Tensor]:
+    """Latent scaling for `latents` on held-out tokens: each base-model beta as a fraction of the chat model's own."""
     batch = x[:n_tokens].float()
     z, reconstruction = model(batch)
     latents = latents.to(batch.device)
-    scaling = latent_scaling(
-        batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[1, latents]
-    )
-    chat_scale = scaling["beta_rec"][1].clamp_min(1e-3)
-    rec_ratio = (scaling["beta_rec"][0] / chat_scale).cpu()
-    err_ratio = (scaling["beta_err"][0] / chat_scale).cpu()
-    return {"rec_ratio": rec_ratio, "err_ratio": err_ratio, "artefact": (rec_ratio > tau) | (err_ratio > tau)}
+    scaling = latent_scaling(batch - model.b_dec, reconstruction - model.b_dec, z[:, latents], model.decoder[:, latents])
+    chat_scale = scaling["beta_act"][1].clamp_min(1e-3)
+    return {name: (value[0] / chat_scale).cpu() for name, value in scaling.items()}
+
+
+def scaling_verdicts(fractions: dict[str, t.Tensor], tau: float = TAU) -> list[str]:
+    """'chat-specific' if the base model shows less than `tau` of the direction, else where its copy comes from."""
+    verdicts = []
+    for i in range(len(fractions["beta_act"])):
+        if fractions["beta_act"][i] < tau:
+            verdicts.append("chat-specific")
+        else:
+            verdicts.append(VERDICTS[max(VERDICTS, key=lambda name: fractions[name][i].item())])
+    return verdicts
 
 
 def most_chat_leaning(ratio: t.Tensor, alive: t.Tensor, n: int = N_LEANING) -> t.Tensor:
@@ -1760,18 +2060,23 @@ if MAIN:
     if RUN_REAL:
         leaning = most_chat_leaning(l1_ratio, l1_alive)
         l1_scaling = scale_latents(l1_model, x_real_heldout, leaning)
-        n_flagged = int(l1_scaling["artefact"].sum())
-        n_shrink = int((l1_scaling["err_ratio"] > 0.5).sum())
-        n_decouple = int(((l1_scaling["rec_ratio"] > 0.5) & (l1_scaling["err_ratio"] <= 0.5)).sum())
+        l1_verdicts = scaling_verdicts(l1_scaling)
         print(
-            f"the {N_LEANING} most chat-leaning L1 latents (ratios {l1_ratio[leaning].min():.3f} to "
-            f"{l1_ratio[leaning].max():.3f}): "
-            f"{n_flagged} flagged by latent scaling ({n_shrink} complete shrinkage, {n_decouple} latent decoupling), "
-            f"{N_LEANING - n_flagged} survive"
+            f"the {N_LEANING} most chat-leaning base-vs-chat latents (ratios {l1_ratio[leaning].min():.3f} to "
+            f"{l1_ratio[leaning].max():.3f}):",
+            pd.Series(l1_verdicts).value_counts().to_dict(),
         )
         print(
-            f"median base scale as a fraction of the chat scale: activation {l1_scaling['rec_ratio'].median():.2f}, "
-            f"error {l1_scaling['err_ratio'].median():.2f}"
+            "median base fraction of the chat scale:",
+            {name: round(value.median().item(), 2) for name, value in l1_scaling.items()},
+        )
+        CHECK_STRENGTH = FILL_CHECK_STRENGTH  # the planted feature the crosscoder found: a known chat-only answer
+        planted = t.tensor([int(calibration.loc[CHECK_STRENGTH, "latent"])])
+        planted_scaling = scale_latents(injected_models[CHECK_STRENGTH], injected_heldout[CHECK_STRENGTH][0], planted)
+        print(
+            f"planted feature at strength {CHECK_STRENGTH} (ratio {calibration.loc[CHECK_STRENGTH, 'ratio']:.3f}):",
+            scaling_verdicts(planted_scaling)[0],
+            {name: round(value.item(), 2) for name, value in planted_scaling.items()},
         )
 
 # ! CELL TYPE: markdown
@@ -1782,69 +2087,7 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Of the 40 most chat-leaning latents, whose ratios run only from 0.516 to 0.549, latent scaling flags 39: 7 by complete
-shrinkage and 32 by latent decoupling, and 1 survives. The median base scale is 0.84 of the chat scale for the
-activation and 0.07 for the error. So the base model's activations contain these directions about as strongly as the
-chat model's, and other latents already cover them. That is what decoupling looks like. The latents that look most
-chat-leaning are not chat-specific.
-</details>
-
-## The signature figure
-
-All three crosscoders on the same axes, zoomed to the ratios that occur: how many live latents have each decoder-norm
-ratio. In the base-versus-chat L1 panel we colour the 40 most chat-leaning latents by whether latent scaling flags them.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-if MAIN:
-    if RUN_REAL:
-        bins = t.linspace(0.0, 1.0, 201).numpy()
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True, sharex=True)
-        panels = [
-            ("L1 crosscoder, base vs chat", l1_ratio, l1_alive),
-            ("BatchTopK crosscoder, base vs chat", btk_ratio, btk_alive),
-            ("L1 crosscoder, base vs base (control)", control_ratio, control_alive),
-        ]
-        for ax, (title, ratio, alive) in zip(axes, panels):
-            ax.axvspan(0.0, 0.1, color="#f2e6c9", lw=0)
-            ax.axvspan(0.9, 1.0, color="#f2e6c9", lw=0)
-            ax.hist(ratio[alive].numpy(), bins=bins, color="#9aa5b1")
-            ax.set(title=title, xlabel="decoder-norm ratio (0 = base only, 1 = chat only)", yscale="log", xlim=(0, 1))
-            ax.axvline(0.5, color="black", ls=":")
-        flagged = l1_ratio[leaning][l1_scaling["artefact"]]
-        kept = l1_ratio[leaning][~l1_scaling["artefact"]]
-        axes[0].hist(flagged.numpy(), bins=bins, color="#c1666b", label="most chat-leaning 40: flagged by latent scaling")
-        axes[0].hist(kept.numpy(), bins=bins, color="#2a6f97", label="most chat-leaning 40: survive")
-        axes[0].text(0.05, 0.5, "model-specific\nlatents would\nsit here", transform=axes[0].get_xaxis_transform(), ha="center",
-                     fontsize=8, color="#8a6d1e")
-        axes[0].legend(frameon=False, loc="upper left")
-        axes[0].set_ylabel("number of live latents (log scale)")
-        fig.suptitle(f"Layer {LAYER} of Qwen2.5-0.5B: no crosscoder gives any latent to one model alone", y=1.02)
-        fig.savefig(assets_dir / "crosscoder_decoder_norm_ratios.png", dpi=160, bbox_inches="tight")
-        plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/crosscoder_decoder_norm_ratios.png" width=1000>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I read this figure?</summary>
-
-All three histograms are narrow spikes at 0.5, from 0.486 to 0.516 for the middle 98%. The base-versus-chat L1
-crosscoder (left) is only slightly wider than the control (right), and BatchTopK (middle) is as wide as the L1 one.
-The 40 coloured latents sit in the right tail of the left panel, and all but one are flagged. Nothing is at 0 or 1.
+FILL_SCALING_READING
 </details>
 
 ## Try it yourself
@@ -1864,17 +2107,10 @@ if MAIN:
         latent = int(leaning[which])
         order = t.randperm(len(token_rows), generator=t.Generator().manual_seed(0))
         heldout_rows = token_rows[order][int(0.9 * len(token_rows)) :]
-        with t.no_grad():
-            z_latent = t.cat(
-                [
-                    l1_model.encode(x_real_heldout[i : i + 8192].float())[:, latent]
-                    for i in range(0, len(x_real_heldout), 8192)
-                ]
-            ).cpu()
+        z_latent = encode_tokens(l1_model, x_real_heldout)[:, latent].cpu()
         top = z_latent.topk(8)
         print(
-            f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, "
-            f"flagged by latent scaling: {bool(l1_scaling['artefact'][which])}, "
+            f"latent {latent}: decoder-norm ratio {l1_ratio[latent]:.3f}, latent-scaling verdict: {l1_verdicts[which]}, "
             f"fires on {100 * (z_latent > 0).float().mean():.2f}% of held-out tokens"
         )
         flat_tokens = heldout_rows[:, 1:].reshape(-1)
@@ -1886,11 +2122,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** On Qwen2.5-0.5B and its Instruct version at layer 12, neither an L1 nor a BatchTopK crosscoder gives any latent to one
-model alone: the ratios stay within 0.37 to 0.55, only a little wider than the base-against-base control, and latent
-scaling flags 39 of the 40 most chat-leaning latents. The tools work on the toy, where a planted feature is read off
-at ratio 1. On a real pair with a small difference, the same tools tell you to be careful, and the control tells you
-why.
+**Summary.** FILL_PART4_SUMMARY
 '''
 
 # ! CELL TYPE: markdown

@@ -204,24 +204,100 @@ def test_paired_activations(paired_activations: Callable | None = None):
     print("All tests in `test_paired_activations` passed!")
 
 
+def test_inject_b_only_feature(inject_b_only_feature: Callable | None = None):
+    inject_b_only_feature = inject_b_only_feature or _solutions().inject_b_only_feature
+    n, d = 20000, 8
+    x = t.randn(n, 2, d, generator=t.Generator().manual_seed(0))
+    original = x.clone()
+    direction = 3.0 * F.normalize(t.randn(d, generator=t.Generator().manual_seed(1)), dim=0)  # not unit length
+    injected, amplitude = inject_b_only_feature(x, direction, 2.0, 0.1, t.Generator().manual_seed(2))
+    assert t.equal(x, original), "Don't change the input in place: the uninjected activations are needed again."
+    assert injected.shape == x.shape and injected.dtype == x.dtype, "Return activations of the same shape and dtype."
+    assert amplitude.shape == (n,), "Return one amplitude per token."
+    t.testing.assert_close(injected[:, 0], x[:, 0], msg="Model A (index 0) must not change: the feature is B-only.")
+    on = amplitude > 0
+    assert abs(on.float().mean().item() - 0.1) < 0.01, f"The feature should be on at a fraction `rate` of tokens, got {on.float().mean():.3f}."
+    assert amplitude[on].min() >= 0.5 and amplitude[on].max() <= 1.5, "Amplitudes where the feature is on lie in [0.5, 1.5]."
+    assert abs(amplitude[on].mean().item() - 1.0) < 0.02 and abs(amplitude[on].std().item() - 12**-0.5) < 0.02, (
+        "Amplitudes where the feature is on are uniform on [0.5, 1.5] (mean 1, standard deviation 0.29), not constant."
+    )
+    added = injected[:, 1] - x[:, 1]
+    expected = amplitude[:, None] * 2.0 * F.normalize(direction, dim=0)
+    t.testing.assert_close(added, expected, atol=1e-5, rtol=1e-5, msg=(
+        "Add amplitude * size * (unit direction) to model B: normalise `direction`, so `size` alone sets the norm."
+    ))
+    zero, zero_amplitude = inject_b_only_feature(x, direction, 0.0, 0.1, t.Generator().manual_seed(2))
+    t.testing.assert_close(zero, x, msg="With size 0 nothing is added.")
+    t.testing.assert_close(zero_amplitude, amplitude, msg=(
+        "The amplitude is the unit-free on/off pattern, the same for every size: the size-0 run needs it as a control target."
+    ))
+    half = inject_b_only_feature(x.to(t.bfloat16), direction, 2.0, 0.1, t.Generator().manual_seed(2))[0]
+    assert half.dtype == t.bfloat16, "bfloat16 activations stay bfloat16."
+    print("All tests in `test_inject_b_only_feature` passed!")
+
+
 def test_latent_scaling(latent_scaling: Callable | None = None):
     latent_scaling = latent_scaling or _solutions().latent_scaling
     generator = t.Generator().manual_seed(0)
     n, d = 600, 6
-    z = t.rand(n, 3, generator=generator) * (t.rand(n, 3, generator=generator) < 0.5)
-    direction = t.linalg.qr(t.randn(d, 3, generator=generator))[0].T * t.tensor([[1.0], [2.0], [0.5]])  # orthogonal rows
-    along = z[:, :, None] * direction[None]  # (n, 3, d): what each latent writes along its chat decoder direction
-    x = t.zeros(n, 2, d)
-    x[:, 1] = 2.0 * along[:, 0] + 1.5 * along[:, 1]  # the chat model has latents 0 and 1 (at scales 2 and 1.5)
-    x[:, 0] = 1.5 * along[:, 1] + 0.5 * along[:, 2]  # the base model has latents 1 and 2 (at scales 1.5 and 0.5)
-    scaling = latent_scaling(x, t.zeros_like(x), z, direction)
-    expected_rec = t.tensor([[0.0, 1.5, 0.5], [2.0, 1.5, 0.0]])
-    t.testing.assert_close(scaling["beta_rec"], expected_rec, atol=1e-4, rtol=0, msg=(
-        "beta_rec[m, i] is the least-squares scale of z_i * direction_i that best fits model m's activation: "
-        "sum(z * <x, d>) / (sum(z^2) * |d|^2)."
+    keys = ("beta_act", "beta_own", "beta_others", "beta_err")
+
+    # 1. One perfectly shared latent that reconstructs both models by itself, and no other latent at all.
+    z = t.rand(n, 1, generator=generator) * (t.rand(n, 1, generator=generator) < 0.5)
+    shared = F.normalize(t.randn(1, d, generator=generator), dim=-1)
+    decoders = shared[None].expand(2, -1, -1).clone()  # (2, 1, d): the same decoder in both models
+    x = t.einsum("nk,mkd->nmd", z, decoders)  # (n, 2, d): each model is exactly z * shared
+    scaling = latent_scaling(x, x.clone(), z, decoders)
+    assert set(scaling) == set(keys), f"Return a dict with keys {keys}."
+    for key, value in zip(keys, (1.0, 1.0, 0.0, 0.0)):
+        t.testing.assert_close(scaling[key], t.full((2, 1), value), atol=1e-4, rtol=0, msg=(
+            f"A single shared latent that reconstructs both models: {key} should be {value} in both models. "
+            "beta_others must leave the latent's own contribution out, or a shared latent looks like 'decoupling'."
+            if key == "beta_others" else f"A single shared latent that reconstructs both models: {key} should be {value}."
+        ))
+
+    # 2. Decoupling: latent 0 is chat-only, but in the base model latent 1 writes the same direction on the same tokens.
+    z0 = t.rand(n, generator=generator) * (t.rand(n, generator=generator) < 0.5)
+    basis = t.linalg.qr(t.randn(d, 2, generator=generator))[0].T  # two orthonormal directions
+    chat_dir, other = 2.0 * basis[0], basis[1]  # latent 0's chat direction has norm 2
+    decoders = t.zeros(2, 2, d)
+    decoders[1, 0] = chat_dir  # latent 0 writes only into the chat model
+    decoders[0, 1] = chat_dir  # latent 1 writes the same direction into the base model
+    decoders[1, 1] = other
+    z = t.stack([z0, z0], dim=1)
+    x = t.einsum("nk,mkd->nmd", z, decoders)
+    scaling = latent_scaling(x, x.clone(), z, decoders)
+    t.testing.assert_close(scaling["beta_others"][:, 0], t.tensor([1.0, 0.0]), atol=1e-4, rtol=0, msg=(
+        "In the base model latent 1 covers latent 0's chat direction on the same tokens: beta_others[base] = 1. "
+        "Fit every model against the CHAT decoder direction, and use the amplitudes z (not whether a latent fires)."
     ))
-    t.testing.assert_close(scaling["beta_err"], expected_rec, atol=1e-4, rtol=0, msg="With a zero reconstruction the error is the activation itself.")
-    perfect = latent_scaling(x, x, z, direction)
-    assert perfect["beta_err"].abs().max() < 1e-4, "When the reconstruction equals the activation the error is zero, so beta_err is zero."
-    t.testing.assert_close(perfect["beta_rec"], expected_rec, atol=1e-4, rtol=0, msg="beta_rec fits the activation, not the error.")
+    t.testing.assert_close(scaling["beta_own"][:, 0], t.tensor([0.0, 1.0]), atol=1e-4, rtol=0, msg=(
+        "beta_own is <d_own, d_chat> / |d_chat|^2: 0 for a base decoder that is zero, 1 in the chat model."
+    ))
+
+    # 3. Complete shrinkage: the base activation holds the direction, but nothing reconstructs it.
+    reconstruction = x.clone()
+    reconstruction[:, 0] = 0.0
+    scaling = latent_scaling(x, reconstruction, z, decoders)
+    t.testing.assert_close(scaling["beta_err"][0, 0], t.tensor(1.0), atol=1e-4, rtol=0, msg=(
+        "With the base reconstruction zeroed, the base error holds the whole direction: beta_err[base] = 1."
+    ))
+    for name, value in scaling.items():
+        assert value.shape == (2, 2), f"{name} should have shape (2, n_latents)."
+    t.testing.assert_close(scaling["beta_act"], scaling["beta_own"] + scaling["beta_others"] + scaling["beta_err"], msg=(
+        "activation = own contribution + other latents + error, and least squares is linear: the betas must add up."
+    ))
+
+    # 4. Different amplitude scales: the fit divides by sum(z^2) |d|^2, not by sum(z).
+    z = 3.0 * t.rand(n, 1, generator=generator)
+    decoders = t.zeros(2, 1, d)
+    decoders[1, 0] = 0.5 * other
+    x = t.zeros(n, 2, d)
+    x[:, 0] = 0.7 * z * decoders[1, 0]
+    scaling = latent_scaling(x, t.zeros_like(x), z, decoders)
+    t.testing.assert_close(scaling["beta_act"][0, 0], t.tensor(0.7), atol=1e-4, rtol=0, msg=(
+        "beta = sum(z * <a, d>) / (sum(z^2) * |d|^2)."
+    ))
+    zero = latent_scaling(x, x, t.zeros(n, 1), decoders)
+    assert all(t.isfinite(v).all() for v in zero.values()), "A latent that never fires must not give nan."
     print("All tests in `test_latent_scaling` passed!")
