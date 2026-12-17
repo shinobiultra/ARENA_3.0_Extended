@@ -432,7 +432,7 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
     plt.show()
 
 
-def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, q4_full, q5_matches) -> None:
+def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, q4_full, q5_matches, q5_shuffled) -> None:
     """The five quiz questions' key runs, each beside the number the lesson already showed."""
     fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
     ts, au = signature["time series: slow frequency"], signature["sound: pitch"]
@@ -444,7 +444,7 @@ def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature,
     axes[2].set(title="Q3: digit error")
     axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
     axes[3].set(title="Q4: caption retrieval, top-1")
-    axes[4].bar(["no JEPA", "weight 1", "weight 10"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds))], color=[GREY, BLUE, RED])
+    axes[4].bar(["no JEPA", "weight 1", "weight 100", "weight 100,\nshuffled twin"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds)), float(np.mean(q5_shuffled))], color=[GREY, BLUE, RED, "#dd8452"])
     axes[4].set(title="Q5: exact matches of 300")
     for ax in axes:
         ax.grid(axis="y", alpha=0.3)

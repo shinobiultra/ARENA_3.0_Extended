@@ -662,37 +662,6 @@ if MAIN:
 # %%
 
 if MAIN:
-    intervention_rows = []
-    generator = t.Generator(device).manual_seed(3001)
-    test = PROBE_SPLIT[2]
-    digits_a, labels_a, start_a, velocity_a = probe_digits[test], probe_labels[test], probe_start[test], probe_velocity[test]
-    digits_b, velocity_b = digits_a.roll(1, 0), velocity_a.roll(1, 0)  # clip B: the next clip's velocity
-    swapped = motion_content_views(digits_a, start_a, velocity_b)  # A's digit moving as B
-    ablated = ablate_motion(probe_clips[test])
-    for name, model in mc_models.items():
-        content_features, motion_features = mc_features[name]
-        read_content = fit_probe(content_features, digit_onehot, PROBE_SPLIT)[0]
-        read_velocity = fit_probe(motion_features, velocity_np, PROBE_SPLIT)[0]
-        row = {"encoder": name}
-        for label, clips in (("ordinary", probe_clips[test]), ("motion ablated", ablated), ("swapped", swapped)):
-            content_f, motion_f = mc_readouts(model, clips)
-            digit_hit = (read_content(content_f).argmax(1) == labels_a.cpu().numpy()).mean()
-            velocity_pred = read_velocity(motion_f)
-            row[f"{label}: reads digit A"] = digit_hit
-            row[f"{label}: velocity error vs own"] = np.abs(velocity_pred - (velocity_b if label == "swapped" else velocity_a).cpu().numpy()).mean()
-            if label == "swapped":
-                row["swapped: velocity error vs A's old"] = np.abs(velocity_pred - velocity_a.cpu().numpy()).mean()
-        intervention_rows.append(row)
-    display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
-
-# %%
-
-if MAIN:
-    utils.plot_swapped_clips(mc_models["MC-JEPA (flow + VICReg)"], motion_content_views, probe_digits, probe_start, probe_velocity, PROBE_SPLIT[2], device)
-
-# %%
-
-if MAIN:
     photos = utils.load_photo_caption_features(device)
     N_TRAIN = utils.N_TRAIN_PHOTOS
     print(f"{len(photos['captions'])} photos, {photos['tokens'].shape[1]} CLIP tokens each, {photos['minilm'].shape[1]} captions each; the last {len(photos['captions']) - N_TRAIN} are held out")
@@ -971,7 +940,7 @@ if MAIN:
         "LLM-JEPA (weight 1)": dict(jepa_weight=1.0),
         "shuffled-pair twin": dict(jepa_weight=1.0, shuffled_pairs=True),
         "collapsed twin (JEPA term only)": dict(jepa_weight=1.0, lm_weight=0.0),
-    }  # the weight-10 runs, with their matched shuffled control, are the payoff of the quiz's last question
+    }  # the weight-100 runs, with their matched shuffled control, are the quiz's last question
     llm_runs, llm_rows = {}, []
     for name, config in llm_configs.items():
         model, tokenizer = train_llm_jepa(**config)
@@ -1105,7 +1074,7 @@ quiz = Quiz({
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("c", points=3),
-    "Q5": Interval("e", points=3),
+    "Q5": Interval("a", points=3),
 })
 quiz.score(my_answers)
 
@@ -1152,38 +1121,38 @@ if MAIN:
     q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
     q4_value = float(np.mean(q4_seeds))
     print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
-    # Q5: the JEPA term at weight 10, two seeds.
+    # Q5: the JEPA term at weight 100, two seeds, each with a matched shuffled-pair twin.
     q5_seeds, q5_retrieval, q5_shuffled, q5_difference = [], [], [], []
     for seed in [0, 1]:
-        model, tokenizer = train_llm_jepa(jepa_weight=10.0, seed=seed)
+        model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed)
         result = evaluate_llm(model, tokenizer)
         q5_seeds.append(result["exact match"] * 300)
         q5_retrieval.append(result["regex retrieval"])
         del model
-        model, tokenizer = train_llm_jepa(jepa_weight=10.0, seed=seed, shuffled_pairs=True)  # the matched control: the same weight, the wrong regex in the term
+        model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed, shuffled_pairs=True)  # the matched control: the same weight, the wrong regex in the term
         control = evaluate_llm(model, tokenizer)
         q5_shuffled.append(control["exact match"] * 300)
         q5_difference.append(paired_difference(1.0 - result["hits"], 1.0 - control["hits"]))
         del model
     q5_value = float(np.mean(q5_seeds))
     print(
-        f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
+        f"Q5: exact matches (of 300) with the JEPA term at weight 100: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
         f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
     )
-    print(f"    matched shuffled-pair twin at weight 10: {q5_shuffled[0]:.0f} and {q5_shuffled[1]:.0f}; error difference (weight 10 minus its shuffled twin, paired over the 300 descriptions): "
+    print(f"    matched shuffled-pair twin at weight 100: {q5_shuffled[0]:.0f} and {q5_shuffled[1]:.0f}; error difference (weight 100 minus its shuffled twin, paired over the 300 descriptions): "
           + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_difference))
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-    utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]])
+    utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]], q5_shuffled)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [30, 55, 70, 85]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [120, 160, 190, 210]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
-        if quiz.questions[name].key != letter: print(f"KEYMISMATCH {name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}")
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
     q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
-    if q3_key != quiz.questions["Q3"].key_text: print(f"KEYMISMATCH Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}")
+    assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
