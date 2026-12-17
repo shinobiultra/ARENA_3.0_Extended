@@ -239,6 +239,7 @@ class ConceptState:
         self.sums: dict[str, dict[int, t.Tensor]] = {"output": {}, "raw": {}, "prompt": {}}
         self.steps = 0
         self.con = self.mod = self.temb = None
+        self.originals = [b.attn.processor for b in self.blocks]
         self.handle = self.blocks[0].register_forward_pre_hook(self._start_step, with_kwargs=True)
 
     @t.no_grad()
@@ -249,10 +250,20 @@ class ConceptState:
             return self.transformer.context_embedder(words.to(self.transformer.dtype))
         rows = []
         for word in words:
+            if word.startswith("~random"):  # a random vector with the typical norm of a word embedding: a control concept
+                g = t.Generator().manual_seed(sum(map(ord, word)))
+                rows.append(t.randn(self.transformer.config.joint_attention_dim, generator=g).to(self.transformer.device) * self.word_scale(pipe))
+                continue
             embeds, *_ = pipe.encode_prompt(prompt=word, prompt_2=word, prompt_3=None, do_classifier_free_guidance=False, device=pipe.device)
             n = len(pipe.tokenizer(word).input_ids) - 2  # without BOS and EOS
             rows.append(embeds[0, 1 : 1 + n].mean(0))
         return self.transformer.context_embedder(t.stack(rows).to(self.transformer.dtype))
+
+    @t.no_grad()
+    def word_scale(self, pipe) -> float:
+        """Per-feature standard deviation of a typical word embedding, so random concepts have a comparable size."""
+        embeds, *_ = pipe.encode_prompt(prompt="a cat", prompt_2="a cat", prompt_3=None, do_classifier_free_guidance=False, device=pipe.device)
+        return float(embeds[0, 1:3].float().std())
 
     def _start_step(self, module, args, kwargs):
         self.temb = kwargs["temb"]
@@ -297,7 +308,10 @@ class ConceptState:
         self.steps = 0
 
     def close(self) -> None:
+        """Remove the hook and put the original attention processors back."""
         self.handle.remove()
+        for block, original in zip(self.blocks, self.originals):
+            block.attn.processor = original
 
 
 def word_positions(pipe, prompt: str, word: str) -> list[int]:
@@ -315,3 +329,43 @@ def background_mask(image: np.ndarray, threshold: float = 0.12) -> np.ndarray:
     from the median colour of the picture's border."""
     border = np.concatenate([image[:4].reshape(-1, 3), image[-4:].reshape(-1, 3), image[:, :4].reshape(-1, 3), image[:, -4:].reshape(-1, 3)])
     return np.abs(image - np.median(border, 0)).max(-1) > threshold
+
+
+def run_sd35(pipe, state: ConceptState, items: list[dict], steps: int = 28, guidance: float = 4.5, desc: str = "drawing") -> list[dict]:
+    """Draw each item (`prompt`, `seed`, `words`: the prompt words whose own attention to keep) with the hook installed.
+
+    Returns one dict per item with the picture ([512, 512, 3] uint8), the step-averaged maps of every hooked layer for the
+    concept set (`output` and `raw`, [layers, 1024, concepts]) and the prompt's own attention to each word (`prompt`, [layers, 1024, words]).
+    """
+    from tqdm.auto import tqdm
+
+    results = []
+    for item in tqdm(items, desc=desc):
+        state.reset()
+        generator = t.Generator(device=pipe.device).manual_seed(item["seed"])
+        image = pipe(item["prompt"], num_inference_steps=steps, guidance_scale=guidance, height=SD35_SIZE, width=SD35_SIZE, generator=generator).images[0]
+        from_prompt = state.maps("prompt").cpu()
+        per_word = [from_prompt[:, :, word_positions(pipe, item["prompt"], w)].mean(-1) for w in item["words"]]
+        results.append(dict(item, image=np.asarray(image), output=state.maps("output").cpu(), raw=state.maps("raw").cpu(), prompt=t.stack(per_word, -1)))
+    return results
+
+
+def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
+    """One panel per quiz question: the lesson's own value next to the quiz run(s)."""
+    panels = [
+        ("Q1: tiny DiT, output-space IoU", q1),
+        ("Q2: SD3.5, one vs two objects", q2),
+        ("Q3: SD3.5, IoU by block group", q3),
+        ("Q4: SD3.5, 28 vs 4 steps", q4),
+        ("Q5: cat patches, dog vs background", q5),
+    ]
+    fig, axes = plt.subplots(1, 5, figsize=(16, 3.4), constrained_layout=True)
+    for ax, (title, values) in zip(axes, panels):
+        labels = list(values)
+        ax.bar(range(len(labels)), [values[k] for k in labels], color=["tab:gray" if i == 0 and "Q3" not in title and "Q5" not in title else "tab:blue" for i in range(len(labels))], width=0.65)
+        ax.set_xticks(range(len(labels)), labels, rotation=20, ha="right", fontsize=8)
+        ax.set(title=title, ylim=(0, 1), ylabel="mean IoU" if "Q5" not in title else "share of the cat's patches")
+        ax.title.set_fontsize(9)
+        for i, k in enumerate(labels):
+            ax.text(i, values[k] + 0.02, f"{values[k]:.2f}", ha="center", fontsize=8)
+    return fig

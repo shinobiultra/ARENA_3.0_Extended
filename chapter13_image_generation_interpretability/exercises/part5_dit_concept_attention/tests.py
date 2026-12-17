@@ -121,6 +121,31 @@ def test_flow_matching_loss(flow_matching_loss: Callable):
     _passed("test_flow_matching_loss")
 
 
+def test_train_tiny_dit(train_tiny_dit: Callable, flow_matching_loss: Callable, dit_attention_block: Callable, patchify: Callable, unpatchify: Callable):
+    t.manual_seed(0)
+    model = utils.TinyMMDiT(dit_attention_block, patchify, unpatchify, dim=32, depth=1, heads=2)
+    before = [p.detach().clone() for p in model.parameters()]
+    seen = {"colour": [], "calls": 0}
+    forward = model.forward
+
+    def spy(x, times, colour, shape, *args, **kwargs):
+        seen["colour"].append(colour.clone())
+        seen["calls"] += 1
+        return forward(x, times, colour, shape, *args, **kwargs)
+
+    model.forward = spy
+    losses = train_tiny_dit(model, steps=12, batch_size=32, lr=1e-3, seed=0)
+    assert len(losses) == 12 and all(isinstance(x, float) for x in losses), "return one Python float loss per step"
+    assert seen["calls"] == 12, f"one forward pass per step, got {seen['calls']}"
+    moved = sum(float((a - b).abs().sum()) for a, b in zip(before, model.parameters()))
+    assert moved > 0, "the parameters did not change: call optimiser.step()"
+    ids = t.cat(seen["colour"])
+    share = float((ids == utils.NULL_COLOUR).float().mean())
+    assert 0.03 < share < 0.25, f"about 10% of the colour ids should be the no-word id {utils.NULL_COLOUR}; got {share:.2f}"
+    assert float((ids < 4).float().mean()) > 0.75, "most prompts must keep their colour"
+    _passed("test_train_tiny_dit")
+
+
 def _qkv(heads: int, n: int, d: int):
     return tuple(t.randn(2, heads, n, d) for _ in range(3))
 

@@ -5,31 +5,11 @@
 r'''
 ```python
 [
-    {
-        "title": "Images become patch tokens",
-        "icon": "1-circle-fill",
-        "subtitle": "(25%)"
-    },
-    {
-        "title": "Conditioning and gated attention",
-        "icon": "2-circle-fill",
-        "subtitle": "(25%)"
-    },
-    {
-        "title": "Read-only concepts in output space",
-        "icon": "3-circle-fill",
-        "subtitle": "(25%)"
-    },
-    {
-        "title": "Segmentation, intervention and transfer",
-        "icon": "4-circle-fill",
-        "subtitle": "(25%)"
-    },
-    {
-        "title": "Bonus",
-        "icon": "star",
-        "subtitle": "(optional)"
-    }
+    {"title": "Images as tokens", "icon": "1-circle-fill", "subtitle": "(30%)"},
+    {"title": "Read-only concepts", "icon": "2-circle-fill", "subtitle": "(28%)"},
+    {"title": "A pretrained MM-DiT", "icon": "3-circle-fill", "subtitle": "(25%)"},
+    {"title": "Held-out Quiz", "icon": "bullseye", "subtitle": "(12%)"},
+    {"title": "Bonus", "icon": "star", "subtitle": "(5%)"},
 ]
 ```
 '''
@@ -63,18 +43,21 @@ r'''
 # ! TAGS: []
 
 r'''
-Look at a red square on a gray canvas. Suppose an attention map is uniform, even though
-the attention **outputs** distinguish the square from the background. Is the map uninformative,
-or did we inspect the wrong representation?
+Suppose an attention map is uniform, even though the attention **outputs** distinguish the square from the background. Is the map uninformative, or did we inspect the wrong representation?
+That is the question ConceptAttention asks of a diffusion transformer: instead of reading the attention weights that connect the prompt to the picture, it adds extra "concept" words that only *read* the picture, and compares what the image tokens and the concept tokens carry after attention.
 
-By the end of this notebook, you will have shown that an output-space concept map localizes
-a known square in an explicit attention organism, because segmentation IoU is1 while raw-key
-attention and swapped-concept controls fail. You will implement patchification, adaptive layer
-normalization, a gated DiT block and a concept stream that cannot change image outputs.
+On 40 pictures that Stable Diffusion 3.5 drew of a single object on a plain white background, the output-space concept map for the object's name overlaps the object, found by subtracting the background, with a mean intersection over union of **IOU_CA**.
+The ordinary attention map from the prompt's own word, on the same 40 pictures, scores **IOU_XA**.
 
-The attention weights here are deliberately constructed, not trained or
-pretrained. A visible finite refinement trajectory illustrates the image-state boundary; it
-is not a diffusion sampler.
+We study two models. The first is a **tiny diffusion transformer you train yourself** on the coloured shapes of [13.1], small enough to train in about three minutes. Because we draw the scenes, every mask is exact.
+The second is **Stable Diffusion 3.5 Medium** (`stabilityai/stable-diffusion-3.5-medium`), a pretrained MM-DiT, where we have no true masks and use background subtraction instead. The tiny model lets us debug the method; it doesn't tell us what the pretrained one does, and the two can disagree.
+
+In this section you will:
+
+- patchify images, write adaLN-Zero conditioning and a joint-attention DiT block, and train a tiny DiT;
+- add read-only concept tokens and build ConceptAttention maps in attention-output space;
+- compare them with ordinary attention maps against true masks on your own model;
+- run the same method on a pretrained MM-DiT and score it on generated single-object images, with swapped-concept and random-concept controls.
 '''
 
 # ! CELL TYPE: markdown
@@ -82,12 +65,7 @@ is not a diffusion sampler.
 # ! TAGS: []
 
 r'''
-## Study-edition boundary
-
-The default path is a small, deterministic CPU organism with explicit weights and finite
-images. It teaches the named component operations and controls. It is not a trained diffusion
-model, a pretrained checkpoint, or a paper replication. No model download, GPU selection,
-training run or scientific sweep occurs.
+**Prerequisites:** [1.1] Transformers from Scratch and [13.1] Diffusion Models and Cross-Attention Attribution.
 '''
 
 # ! CELL TYPE: markdown
@@ -95,7 +73,7 @@ training run or scientific sweep occurs.
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [13.1] Diffusion Models and Cross-Attention Attribution.
+If you haven't met CLIP's text encoder, [12.1] CLIP and SigLIP from Scratch explains the word embeddings that Stable Diffusion 3.5 reads.
 '''
 
 # ! CELL TYPE: markdown
@@ -105,45 +83,48 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Images become patch tokens
+### 1️⃣ Images as tokens
 
-Turn a small image into patch tokens and reverse the mapping exactly.
-
-> ##### Learning Objectives
->
-> - Implement the visible operations for turn a small image into patch tokens and reverse the mapping exactly.
-> - Explain the tensor axes and use an independent small-case check.
-
-### 2️⃣ Conditioning and gated attention
-
-Build the normalization, attention and gated residual operations of a small DiT block.
+You'll cut a picture into patch tokens, write the adaLN-Zero conditioning and joint image-and-text attention of an MM-DiT block, and train a tiny diffusion transformer on the coloured-shape world.
 
 > ##### Learning Objectives
 >
-> - Implement the visible operations for build the normalization, attention and gated residual operations of a small dit block.
-> - Explain the tensor axes and use an independent small-case check.
+> - Implement patchify and unpatchify and check them against a library oracle
+> - Implement adaptive layer norm and a joint-attention block, and see why adaLN-Zero starts as the identity
+> - Train a flow-matching diffusion transformer and sample shapes from it
 
-### 3️⃣ Read-only concepts in output space
+### 2️⃣ Read-only concepts
 
-Compute read-only concept outputs and compare output-space saliency with raw attention.
-
-> ##### Learning Objectives
->
-> - Implement the visible operations for compute read-only concept outputs and compare output-space saliency with raw attention.
-> - Explain the tensor axes and use an independent small-case check.
-
-### 4️⃣ Segmentation, intervention and transfer
-
-Score known segmentation masks and test whether adding concepts changes image outputs.
+You'll add concept tokens that read the image without being read by it, build output-space maps from the attention outputs, and compare them with key-space maps and the prompt's own attention on your model, against exact masks.
 
 > ##### Learning Objectives
 >
-> - Implement the visible operations for score known segmentation masks and test whether adding concepts changes image outputs.
-> - Explain the tensor axes and use an independent small-case check.
+> - Implement a read-only concept stream and verify that adding concepts cannot change the image
+> - Implement output-space and key-space concept maps and average them over layers
+> - Score maps with intersection over union and compare them with swapped-concept and random-concept controls
+
+### 3️⃣ A pretrained MM-DiT
+
+You'll hook the joint-attention layers of Stable Diffusion 3.5 Medium without editing the library, generate 40 single-object pictures, and score ConceptAttention against the prompt's cross-attention on masks made by background subtraction.
+
+> ##### Learning Objectives
+>
+> - Implement a hook on a pretrained model's attention processors that reads concept maps and leaves its output unchanged
+> - Measure a pretrained model's segmentation with judge-free masks and controls
+> - Compare layers and denoising steps, and see where the tiny model and the pretrained one disagree
+
+### 🎯 Held-out Quiz
+
+Five experiments we ran and didn't show you, each changing one thing in a call you made. You'll predict each result and write down why, then see what really happened.
+
+> ##### Learning Objectives
+>
+> - Predict how ConceptAttention's overlap changes with the layers you read, the number of objects and the number of sampling steps
+> - Name the result your prediction rests on, and notice where your picture breaks down
 
 ### ☆ Bonus
 
-Anomaly hunts, the source-grounded model bridge, and further reading.
+Name your own concepts, read what we learned and what this lesson doesn't show, and pick a further investigation.
 '''
 
 # ! CELL TYPE: markdown
@@ -152,43 +133,70 @@ Anomaly hunts, the source-grounded model bridge, and further reading.
 
 r'''
 ## Setup code
+
+The tests for every exercise run on a CPU in seconds. Training the tiny transformer in Part 1 needs a CUDA GPU (about three minutes there), and so does Stable Diffusion 3.5 Medium in half precision in Part 3 and the quiz.
+A full run took RUN_TIME on an NVIDIA RTX 5090 Laptop GPU, with a peak of PEAK_GIB GiB of GPU memory, so a GPU with 10 GB is enough. The pretrained model is gated: accept the Stability Community Licence on its Hugging Face page and log in (`hf auth login`) before the first run, which downloads about 5 GB.
+Treat the difficulty ratings and time estimates as relative: try each exercise yourself, use the help when stuck, and read the solution when you would learn more by moving on.
 '''
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
+# ! CELL TYPE: code
+# ! FILTERS: [python]
 # ! TAGS: []
 
-r'''
-Use the existing environment and keep the notebook under this checkout. No installation cell
-is needed. All arrays use NumPy float64 on CPU. The section-local helpers provide plotting
-only; each method, metric, intervention and control is implemented below.
-'''
+MAIN = __name__ == "__main__"
+
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
+import math
 import sys
+import time
 from pathlib import Path
-import numpy as np
-import matplotlib.pyplot as plt
 
-chapter = "chapter13_image_generation_interpretability"
-section = "part5_dit_concept_attention"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).is_dir())
-exercises_dir = root_dir / chapter / "exercises"
-if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
-import part5_dit_concept_attention.tests as tests
-import part5_dit_concept_attention.utils as utils
-MAIN = __name__ == "__main__"
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch as t
+import torch.nn.functional as F
+from IPython import get_ipython
+from tqdm.auto import tqdm
+
+if MAIN:
+    if get_ipython() is not None:
+        get_ipython().run_line_magic("matplotlib", "inline")
+
+# FILTERS: ~python
+root_dir = next(
+    p
+    for p in [Path.cwd(), *Path.cwd().parents]
+    if (p / "chapter13_image_generation_interpretability").exists()
+)
+# END FILTERS
+# FILTERS: python
+root_dir = Path(__file__).resolve().parents[3]
+# END FILTERS
+if str(root_dir) not in sys.path:
+    sys.path.append(str(root_dir))
+from chapter13_image_generation_interpretability.exercises.part5_dit_concept_attention import (
+    tests,
+    utils,
+)
+
+device = t.device("cuda" if t.cuda.is_available() else "cpu")
+if MAIN:
+    plt.style.use("seaborn-v0_8-whitegrid")
+    t.backends.cuda.matmul.allow_tf32 = True
+    t.backends.cudnn.allow_tf32 = True
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Images become patch tokens
+# 1️⃣ Images as tokens
 '''
 
 # ! CELL TYPE: markdown
@@ -196,13 +204,11 @@ r'''
 # ! TAGS: []
 
 r'''
-A diffusion transformer processes image or latent patches as a sequence. With image
-`[H,W,C]` and patch width $p$, row-major patches have shape
-`[(H/p)*(W/p), p*p*C]`. Keep channel values **inside** each patch, rather than interleaving
-patch positions and channels. Correct inversion matters because saliency lives on this grid.
+## From pixels to tokens
 
-Our square occupies the upper-left4x4 pixels of an8x8 image. Patches have width2, giving a4x4
-map. This simple ground truth will score segmentation independently of the attention method.
+A transformer reads a sequence, and a picture isn't one. A diffusion transformer (DiT) cuts the picture into square **patches** and treats each patch as a token: a $32\times32$ image with $2\times2$ patches becomes $16\times16=256$ tokens, each a vector of $3\cdot2\cdot2=12$ numbers.
+We lay the patches out row by row, so token $i$ sits at row $i\,//\,16$ and column $i\,\%\,16$ of a $16\times16$ grid. That grid is where every map in this lesson will live, and why getting the order right matters.
+Inside each patch we put the channels first, then the patch's rows, then its columns, which is what `F.unfold` does and what you'll test against.
 '''
 
 # ! CELL TYPE: markdown
@@ -219,22 +225,24 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Convert one `[H,W,C]` image to row-major patch vectors. Reject nondivisible geometry.
+Turn a batch of images `[batch, channels, height, width]` into row-major patch tokens `[batch, tokens, channels * p * p]`. Raise a `ValueError` if the image doesn't divide into patches.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def patchify(image, patch_size):
+def patchify(images: t.Tensor, patch_size: int) -> t.Tensor:
+    """[batch, channels, height, width] -> [batch, (height / p) * (width / p), channels * p * p], patches in row-major order."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    h,w,c = np.asarray(image).shape
-    if h%patch_size or w%patch_size:
+    b, c, h, w = images.shape
+    if h % patch_size or w % patch_size:
         raise ValueError("image dimensions must divide into patches")
-    return np.asarray(image).reshape(h//patch_size,patch_size,w//patch_size,patch_size,c).transpose(0,2,1,3,4).reshape(-1,patch_size*patch_size*c)
+    x = images.reshape(b, c, h // patch_size, patch_size, w // patch_size, patch_size)
+    return x.permute(0, 2, 4, 1, 3, 5).reshape(b, (h // patch_size) * (w // patch_size), c * patch_size * patch_size)
     # END SOLUTION
 
 
@@ -243,22 +251,29 @@ if MAIN:
     tests.test_patchify(patchify)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Separate patch-grid axes from within-patch axes before flattening.
-
+Split each spatial axis into (number of patches, patch size) with `reshape`, then bring the two patch-grid axes to the front and the channel and in-patch axes behind them with `permute`.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_patchify passed!`.
-A6x4 RGB image with p2 has6 tokens, each width12.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
 '''
 
@@ -276,44 +291,41 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Invert patchify exactly using the supplied image geometry.
+Invert `patchify` exactly, given the image's height, width and the patch size.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def unpatchify(tokens, height, width, patch_size):
+def unpatchify(tokens: t.Tensor, height: int, width: int, patch_size: int) -> t.Tensor:
+    """[batch, tokens, channels * p * p] -> [batch, channels, height, width]."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    channels = np.asarray(tokens).shape[-1]//(patch_size**2)
-    return np.asarray(tokens).reshape(height//patch_size,width//patch_size,patch_size,patch_size,channels).transpose(0,2,1,3,4).reshape(height,width,channels)
+    b, n, d = tokens.shape
+    c = d // (patch_size**2)
+    x = tokens.reshape(b, height // patch_size, width // patch_size, c, patch_size, patch_size)
+    return x.permute(0, 3, 1, 4, 2, 5).reshape(b, c, height, width)
     # END SOLUTION
 
 
 # HIDE
 if MAIN:
-    tests.test_unpatchify(unpatchify)
+    tests.test_unpatchify(unpatchify, patchify)
 # END HIDE
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Undo the same transpose rather than guessing a reshape.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate analytic checks print `All tests in test_unpatchify passed!`.
-The test uses a non-square coordinate-coded image so patch permutation fails.
-
+Undo the same permutation: it is its own inverse once you name the axes.
 </details>
 '''
 
@@ -322,80 +334,41 @@ The test uses a non-square coordinate-coded image so patch permutation fails.
 # ! TAGS: []
 
 r'''
-### Exercise - implement `refinement_step`
+<details><summary>Solution</summary>
 
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 5-10 minutes on this exercise.
-> ```
-
-Implement an analytic contraction $x'=(1-\eta)x+\eta x_*$. It is a transparent
-state-update fixture, **not a DDPM, DDIM or flow-matching sampler**. The fixed target supplies
-the answer explicitly; a null-target control makes that dependency visible.
+```python
+SOLUTION
+```
+</details>
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def refinement_step(state, target, rate):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    if not 0 <= rate <= 1:
-        raise ValueError("rate must lie in [0,1]")
-    return (1-rate)*np.asarray(state)+rate*np.asarray(target)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_refinement_step(refinement_step)
-# END HIDE
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
-
-Endpoints rate0 and rate1 must reproduce state and target.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate analytic checks print `All tests in test_refinement_step passed!`.
-After four rate0.5 steps, the distance to target is1/16 of its starting value.
-
-</details>
+Here are the scenes we'll use, the same world as [13.1]: a colour-and-shape object the prompt names, and a grey distractor on the other side that it doesn't. `make_scenes` returns exact masks for both, and a patch is "on" the object when more than half of its four pixels are.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-target=np.full((8,8,3),.25);target[:4,:4]=[.85,.15,.15]
-initial=np.full_like(target,.45)
-state=initial.copy();trajectory=[state.copy()]
-for step in range(4):
-    state=refinement_step(state,target,.5);trajectory.append(state.copy())
-null_state=initial.copy()
-for step in range(4):null_state=refinement_step(null_state,np.full_like(target,.25),.5)
-print("Patch roundtrip max error:",np.max(np.abs(unpatchify(patchify(target,2),8,8,2)-target)))
-utils.image_grid([trajectory[0],trajectory[1],trajectory[4],null_state],["Initial state","Step1","Step4","Null-target control"],"Explicit state refinement: the target supplies the image")
+generator = t.Generator().manual_seed(0)
+scenes, scene_masks, scene_colour, scene_shape = utils.make_scenes(8, generator)
+named_patches = F.avg_pool2d(scene_masks[:, 0].float()[:, None], 2)[:, 0] > 0.5  # [8, 16, 16]: the exact mask on the patch grid
+print("tokens:", tuple(patchify(scenes, utils.PATCH).shape), "(8 scenes, 256 patches, 12 numbers each)")
+titles = [f"{utils.COLOUR_NAMES[c]} {utils.SHAPE_NAMES[s]}" for c, s in zip(scene_colour.tolist(), scene_shape.tolist())]
+fig = utils.show_images(scenes, titles, columns=8, title="Scenes: the named object plus a grey distractor")
 plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/patch_trajectory_13_5.png" width="950">
+<img src="media/scenes.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -403,43 +376,11 @@ r'''
 # ! TAGS: []
 
 r'''
-<details><summary>Help - how should I interpret this?</summary>
+## Conditioning: adaptive layer norm
 
-The square becomes visible only because the update reads an explicit square target. The null-target control stays gray. This image sequence teaches the patch/state plumbing and its control; it establishes no learned denoising capability.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 1️⃣
-
-Patch indices are spatial addresses. A correct image reconstruction and a meaningful conditional generator are different tests; this fixture makes the latter dependency explicit.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 2️⃣ Conditioning and gated attention
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-DiT conditions transformer blocks using time/class information. Adaptive normalization
-modulates a normalized token:
-$$\operatorname{adaLN}(x;\gamma,\beta)=(1+\gamma)\frac{x-\mu}{\sqrt{\sigma^2+\epsilon}}+\beta.$$
-Here mean and population variance are over feature width, independently per token. A residual
-gate gives $x'=x+g\,\operatorname{Attention}(\operatorname{adaLN}(x))W_O$.
-With $g=0$, the block is exactly identity. This captures one attention branch; a full DiT also
-has a feed-forward branch, learned conditioning and a diffusion prediction head.
+A DiT has to know the noise level (the time) it is working at, so every block rescales and shifts its normalised tokens by amounts computed from a conditioning vector. This is **adaptive layer norm**: normalise each token over its features, then
+$$\text{adaLN}(x; \text{shift}, \text{scale}) = \text{LayerNorm}(x)\,(1+\text{scale}) + \text{shift},$$
+with `shift` and `scale` of shape `[batch, dim]`, one pair per image, shared by all its tokens. The $1+$ means that a block whose scale is zero still passes a normalised token through, and the trap is writing `scale` without it.
 '''
 
 # ! CELL TYPE: markdown
@@ -450,27 +391,25 @@ r'''
 ### Exercise - implement `adaptive_layer_norm`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Normalize along feature width, then apply scale and shift with NumPy broadcasting.
+Layer-normalise `x` `[batch, tokens, dim]` over its last axis (no learned affine part), then multiply by `1 + scale` and add `shift`, each `[batch, dim]` broadcast over the tokens.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def adaptive_layer_norm(tokens, scale, shift, eps=1e-6):
+def adaptive_layer_norm(x: t.Tensor, shift: t.Tensor, scale: t.Tensor) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    x=np.asarray(tokens,dtype=np.float64)
-    normalized=(x-x.mean(axis=-1,keepdims=True))/np.sqrt(x.var(axis=-1,keepdims=True)+eps)
-    return (1+np.asarray(scale))*normalized+np.asarray(shift)
+    return F.layer_norm(x, (x.shape[-1],)) * (1 + scale[:, None]) + shift[:, None]
     # END SOLUTION
 
 
@@ -479,23 +418,43 @@ if MAIN:
     tests.test_adaptive_layer_norm(adaptive_layer_norm)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Use population variance; scale is1+gamma rather than gamma.
-
+`F.layer_norm(x, (dim,))` normalises without a learned affine part. `shift[:, None]` has shape `[batch, 1, dim]`.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_adaptive_layer_norm passed!`.
-Constant tokens normalize to zero, then become shift.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Joint attention
+
+In an MM-DiT (the kind in Stable Diffusion 3), the image tokens and the text tokens are two **streams** with their own weights (their own adaLN, q/k/v projections, output projections and MLPs) that meet in one attention: queries, keys and values of both streams are concatenated along the token axis, every token attends to every token, and the result is split back.
+So the image can read the words and the words can read the image. Our tiny model has 256 image tokens and **two** text tokens, a colour word and a shape word.
+
+First the attention itself. For queries, keys and values of shape `[batch, heads, tokens, head_dim]`, it is $\text{softmax}(QK^\top/\sqrt{d})\,V$; we also want the attention probabilities, because later we'll read them.
 '''
 
 # ! CELL TYPE: markdown
@@ -506,28 +465,26 @@ r'''
 ### Exercise - implement `scaled_attention`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return attention outputs and row-normalized weights. Queries and keys share feature width; values may have another width. Use stable softmax.
+Return both the attention output and the attention probabilities `[batch, heads, queries, keys]`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def scaled_attention(queries, keys, values):
+def scaled_attention(q: t.Tensor, k: t.Tensor, v: t.Tensor) -> tuple[t.Tensor, t.Tensor]:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    scores=np.asarray(queries) @ np.asarray(keys).T / np.sqrt(np.asarray(queries).shape[-1])
-    weights=np.exp(scores-scores.max(axis=-1,keepdims=True))
-    weights/=weights.sum(axis=-1,keepdims=True)
-    return weights @ np.asarray(values),weights
+    probs = (q @ k.transpose(-1, -2) / math.sqrt(q.shape[-1])).softmax(-1)
+    return probs @ v, probs
     # END SOLUTION
 
 
@@ -536,23 +493,40 @@ if MAIN:
     tests.test_scaled_attention(scaled_attention)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Subtract each query row maximum before exponentiating.
-
+The scores are `q @ k.transpose(-1, -2)`; divide them by the square root of the head dimension before the softmax over the key axis.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_scaled_attention passed!`.
-Zero queries yield uniform attention and the arithmetic mean of values.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the block's attention half. The parameters live in a `JointBlock` (see `utils.py`): its `attn_modulation(stream, cond)` gives the `(shift, scale, gate)` of a stream's attention, `qkv(stream, x)` projects a stream's tokens to heads, and `project(stream, out)` merges the heads and applies the stream's output projection.
+The block is **adaLN-Zero**: the conditioning vector also produces a `gate`, initialised to zero, that multiplies the attention's output before it is added back to the residual stream. At initialisation every gate is zero, so the whole block is the identity, and training opens the gates as they become useful.
+That is a better starting point than a random block, and the first test will check it.
 '''
 
 # ! CELL TYPE: markdown
@@ -563,27 +537,37 @@ r'''
 ### Exercise - implement `dit_attention_block`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Implement one gated self-attention branch using your visible functions. Return token states with the original shape.
+Write the attention half of an MM-DiT block for the image tokens `img` `[batch, n, dim]` and the text tokens `txt` `[batch, m, dim]`, given the conditioning vector `cond` `[batch, dim]` and a `JointBlock`.
+For each stream: modulate with `adaptive_layer_norm`, project to q, k, v. Concatenate the streams, attend once (`scaled_attention`), split the result back, and add each stream's `gate * project(...)` to its own tokens. Return `(img, txt, probs)`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def dit_attention_block(tokens, scale, shift, gate, wq, wk, wv, wo):
+def dit_attention_block(img: t.Tensor, txt: t.Tensor, cond: t.Tensor, block: utils.JointBlock):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    conditioned=adaptive_layer_norm(tokens,scale,shift)
-    output,_=scaled_attention(conditioned@wq,conditioned@wk,conditioned@wv)
-    return np.asarray(tokens)+np.asarray(gate)*(output@wo)
+    qs, ks, vs, gates = [], [], [], {}
+    for stream, x in (("img", img), ("txt", txt)):
+        shift, scale, gates[stream] = block.attn_modulation(stream, cond)
+        q, k, v = block.qkv(stream, adaptive_layer_norm(x, shift, scale))
+        qs.append(q)
+        ks.append(k)
+        vs.append(v)
+    out, probs = scaled_attention(t.cat(qs, 2), t.cat(ks, 2), t.cat(vs, 2))  # one attention over image and text tokens together
+    n = img.shape[1]
+    img = img + gates["img"][:, None] * block.project("img", out[:, :, :n])
+    txt = txt + gates["txt"][:, None] * block.project("txt", out[:, :, n:])
+    return img, txt, probs
     # END SOLUTION
 
 
@@ -592,45 +576,248 @@ if MAIN:
     tests.test_dit_attention_block(dit_attention_block)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Condition q/k/v inputs, then apply the output projection before residual addition.
-
+Concatenate along the token axis (dimension 2 of `[batch, heads, tokens, head_dim]`), and split the output at `img.shape[1]`. Each stream is added to *its own* tokens, scaled by *its own* gate.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_dit_attention_block passed!`.
-The zero-gate test must pass with nonzero conditioning and weights.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Training a diffusion transformer
+
+[13.1] trained a UNet to predict the noise. Modern DiTs, Stable Diffusion 3 among them, use **flow matching** (rectified flow): draw a clean image $x_0$, noise $\epsilon$ and a time $\tau\in[0,1]$, put the noisy image on the straight line between them,
+$x_\tau=(1-\tau)x_0+\tau\epsilon$, and train the network to predict the line's direction, the **velocity** $\epsilon-x_0$. Time 0 is the clean picture and time 1 is pure noise; sampling runs the line backwards from noise with small Euler steps.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `flow_matching_loss`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 5-10 minutes on this exercise.
+> ```
+
+Given clean images `x0`, noise `noise` (both `[batch, 3, 32, 32]`), times `times` `[batch]` and the prompt ids, build the noisy image at each time and return the mean squared error between the model's output and the velocity `noise - x0`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def flow_matching_loss(model, x0: t.Tensor, colour: t.Tensor, shape: t.Tensor, times: t.Tensor, noise: t.Tensor) -> t.Tensor:
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    w = times.view(-1, 1, 1, 1)
+    x_t = (1 - w) * x0 + w * noise
+    return F.mse_loss(model(x_t, times, colour, shape), noise - x0)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_flow_matching_loss(flow_matching_loss)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`times` has one number per image; reshape it to `[batch, 1, 1, 1]` before mixing. The model is called as `model(x_t, times, colour, shape)`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `train_tiny_dit`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+Train `model` on freshly drawn scenes. Each step: draw a batch with `utils.make_scenes`, replace the colour and shape ids by the "no word" ids with probability 0.1 (so the model also learns to draw without a prompt, as in [13.1]), draw times uniformly and noise, take a step of `flow_matching_loss`. Return the loss at every step.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def train_tiny_dit(model, steps: int, batch_size: int = 128, lr: float = 1e-3, seed: int = 0, progress: bool = False) -> list[float]:
+    device = next(model.parameters()).device
+    generator = t.Generator(device=device).manual_seed(seed)
+    optimiser = t.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
+    warmup = min(200, max(1, steps // 10))
+    losses = []
+    for step in tqdm(range(steps), disable=not progress):
+        for group in optimiser.param_groups:  # warm up, then cosine decay
+            group["lr"] = lr * min(1.0, (step + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * step / steps))
+        # EXERCISE
+        # raise NotImplementedError()
+        # END EXERCISE
+        # SOLUTION
+        x0, _, colour, shape = utils.make_scenes(batch_size, generator, device)
+        drop = t.rand(batch_size, device=device, generator=generator) < 0.1
+        colour = t.where(drop, utils.NULL_COLOUR, colour)
+        shape = t.where(drop, utils.NULL_SHAPE, shape)
+        times = t.rand(batch_size, device=device, generator=generator)
+        noise = t.randn(x0.shape, device=device, generator=generator)
+        with t.autocast(device.type, dtype=t.bfloat16, enabled=device.type == "cuda"):
+            loss = flow_matching_loss(model, x0, colour, shape, times, noise)
+        optimiser.zero_grad()
+        loss.backward()
+        optimiser.step()
+        losses.append(loss.item())
+        # END SOLUTION
+    return losses
+
+
+# HIDE
+if MAIN:
+    tests.test_train_tiny_dit(train_tiny_dit, flow_matching_loss, dit_attention_block, patchify, unpatchify)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`t.where(drop, utils.NULL_COLOUR, colour)` swaps the ids wherever `drop` is true; use the same `drop` for the shapes. Call `optimiser.zero_grad()` before `loss.backward()`. The `autocast` line is optional speed on a GPU.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now train it. The model is a 3.7 million parameter MM-DiT with six blocks; 4,000 steps of batch 128 take TRAIN_TIME. The loss starts near 2 (it predicts zero velocity) and falls to LOSS_END.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-toy_tokens=np.array([[1.,2.,0.,-1.],[0.,1.,3.,-2.],[2.,0.,1.,-1.]])
-identity=np.eye(4)
-closed=dit_attention_block(toy_tokens,.2,.3,0.,identity,identity,identity,identity)
-opened=dit_attention_block(toy_tokens,.2,.3,.5,identity,identity,identity,identity)
-print("Zero gate max change:",np.max(np.abs(closed-toy_tokens)))
-fig,axes=plt.subplots(1,2,figsize=(8,3))
-for ax,array,name in zip(axes,[closed-toy_tokens,opened-toy_tokens],["Zero-gate control","Open attention branch"]):
-    im=ax.imshow(array,cmap='coolwarm',vmin=-1,vmax=1);ax.set(title=name,xlabel="Feature",ylabel="Patch token")
-fig.colorbar(im,ax=axes.ravel().tolist(),label="Residual change");plt.show()
+TRAIN_STEPS = 4000
+
+t.manual_seed(0)
+dit = utils.TinyMMDiT(dit_attention_block, patchify, unpatchify).to(device)
+started = time.perf_counter()
+losses = train_tiny_dit(dit, steps=TRAIN_STEPS, progress=True)
+dit.eval()
+print(f"{sum(p.numel() for p in dit.parameters()) / 1e6:.2f}M parameters, {TRAIN_STEPS} steps in {time.perf_counter() - started:.0f} s")
+print(f"mean loss over the first 50 steps {np.mean(losses[:50]):.3f}, over the last 500 {np.mean(losses[-500:]):.4f}")
+fig, ax = plt.subplots(figsize=(7, 3.5))
+ax.plot(np.convolve(losses, np.ones(50) / 50, mode="valid"))
+ax.set(yscale="log", xlabel="training step", ylabel="flow-matching loss (50-step mean)", title="Training the tiny diffusion transformer")
+plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/adaln_13_5.png" width="950">
+<img src="media/dit_training_loss.png" width="600">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Does it draw? Sample two of each colour with Euler steps and classifier-free guidance (written for you in `utils.sample_tiny_dit`) and look.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+want_colour = t.arange(4, device=device).repeat(2)
+want_shape = t.tensor([0, 1, 2, 0, 1, 2, 0, 1], device=device)
+drawn = utils.sample_tiny_dit(dit, want_colour, want_shape)
+titles = [f"{utils.COLOUR_NAMES[c]} {utils.SHAPE_NAMES[s]}" for c, s in zip(want_colour.tolist(), want_shape.tolist())]
+utils.show_images(drawn.cpu(), titles, columns=8, title="Drawn by the tiny DiT from noise (prompted colour and shape)")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/dit_samples.png" width="900">
 '''
 
 # ! CELL TYPE: markdown
@@ -640,8 +827,7 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The zero-gate residual is exactly zero. Opening the gate creates a condition-dependent residual change. These activations are algebraic outputs, not an image-quality result or trained denoiser evidence.
-
+SAMPLES_READING
 </details>
 '''
 
@@ -650,9 +836,10 @@ The zero-gate residual is exactly zero. Opening the gate creates a condition-dep
 # ! TAGS: []
 
 r'''
-## Summary of 2️⃣
+## Summary of 1️⃣
 
-The identities and tensor shapes of a DiT branch are testable before any training. A gate control distinguishes the residual path from the attention branch.
+An image becomes a sequence of patch tokens on a $16\times16$ grid; an MM-DiT block modulates each stream with adaLN, lets image and text tokens attend to each other in one joint attention, and gates the result so that it starts as the identity. Trained with flow matching, the 3.7M-parameter model draws SAMPLES_SUMMARY.
+We never gave it a mask, but we know where every object is. Next we add tokens that only read.
 '''
 
 # ! CELL TYPE: markdown
@@ -660,7 +847,7 @@ The identities and tensor shapes of a DiT branch are testable before any trainin
 # ! TAGS: []
 
 r'''
-# 3️⃣ Read-only concepts in output space
+# 2️⃣ Read-only concepts
 '''
 
 # ! CELL TYPE: markdown
@@ -668,16 +855,18 @@ r'''
 # ! TAGS: []
 
 r'''
-ConceptAttention adds concepts that read image and concept states without being read by the
-image stream. In a single toy layer, image queries attend image+prompt keys/values; concept
-queries attend image+concept keys/values. Sharing those two attention operations in one
-unrestricted sequence would let concepts alter the image.
+## Concept tokens that only read
 
-The paper measures similarities between attention output vectors. We implement the per-patch
-map $\phi=\operatorname{softmax}_{concept}(O_xO_c^T)$, then average these normalized maps over
-layers. Softmax must be over the **concept** axis. Our toy uses scaled dot-product attention
-consistently in both streams. The fixed q/k/v tensors are designed to expose the difference
-between key-space and output-space maps; they do not demonstrate learned semantics.
+An MM-DiT's text tokens are *keys* the image reads, so the prompt steers the picture. The ordinary attention map for a word is the weight each image token gives that word: how strongly the word is being **read by the picture**.
+ConceptAttention turns this around. We add a third stream of **concept tokens**, each the embedding of a word ("red", "square", "dog"), that run through the same layers with the *text stream's own weights*. A concept token attends to the image tokens (and to the other concepts, so they can compete), and nothing attends to a concept:
+image and text queries never see concept keys. So the concepts can't change the picture; they can only read it.
+
+At each layer a concept token ends up with an attention output, a weighted mix of image *values*, and an image token has an output of its own. If the image token at some patch and the concept token carry similar vectors, the patch is "about" the concept.
+The map for concept $c$ at patch $p$ is the softmax over concepts of the dot product of the two outputs,
+$$\phi_{p,c}=\operatorname{softmax}_c\big(O^{\text{img}}_p\cdot O^{\text{con}}_c\big),$$
+and we average these maps over layers. That is **output space**. The alternative is to read the concept's attention *weights* over the image, the usual attention map, which lives in **key space**: the dot products of the concept's queries with the image keys.
+
+Two traps. The softmax is over the concepts at each patch, not over patches; and the layers are averaged after the softmax, as probabilities.
 '''
 
 # ! CELL TYPE: markdown
@@ -688,27 +877,31 @@ r'''
 ### Exercise - implement `readonly_concept_attention`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Return both outputs and both attention matrices. Concept keys/values must never enter the image attention call.
+Given `(q, k, v)` for the image, text and concept streams (each `[batch, heads, tokens, head_dim]`), return `(img_out, txt_out, con_out, img_probs, con_probs)`.
+Image and text queries attend to the image and text keys together; concept queries attend to the image keys and the concept keys. Concept keys and values must never reach the image or text queries, and the prompt must never reach the concept queries.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def readonly_concept_attention(image_queries, image_keys, image_values, prompt_keys, prompt_values, concept_queries, concept_keys, concept_values):
+def readonly_concept_attention(img_qkv, txt_qkv, con_qkv):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    image_output,image_weights=scaled_attention(image_queries,np.concatenate([image_keys,prompt_keys]),np.concatenate([image_values,prompt_values]))
-    concept_output,concept_weights=scaled_attention(concept_queries,np.concatenate([image_keys,concept_keys]),np.concatenate([image_values,concept_values]))
-    return image_output,concept_output,image_weights,concept_weights
+    (q_img, k_img, v_img), (q_txt, k_txt, v_txt), (q_con, k_con, v_con) = img_qkv, txt_qkv, con_qkv
+    k_main, v_main = t.cat([k_img, k_txt], 2), t.cat([v_img, v_txt], 2)  # what the picture and the prompt can see
+    img_out, img_probs = scaled_attention(q_img, k_main, v_main)
+    txt_out, _ = scaled_attention(q_txt, k_main, v_main)
+    con_out, con_probs = scaled_attention(q_con, t.cat([k_img, k_con], 2), t.cat([v_img, v_con], 2))  # concepts read the image and each other
+    return img_out, txt_out, con_out, img_probs, con_probs
     # END SOLUTION
 
 
@@ -717,22 +910,29 @@ if MAIN:
     tests.test_readonly_concept_attention(readonly_concept_attention)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Image and concept queries have different key/value pools.
-
+Three calls to `scaled_attention`. What the image and text queries see is the same pool, built from the image and text keys and values only.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_readonly_concept_attention passed!`.
-Changing concept inputs leaves image output bitwise unchanged; tests make the alternative fail.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
 '''
 
@@ -750,21 +950,19 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Return `[patches,concepts]` probabilities from attention outputs. Normalize over concepts at each patch.
+Given the image attention outputs `[batch, patches, dim]` and the concept attention outputs `[batch, concepts, dim]` (heads merged), return the maps `[batch, patches, concepts]`: the softmax over concepts of their dot products.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def output_space_map(image_output, concept_output):
+def output_space_map(image_out: t.Tensor, concept_out: t.Tensor) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    scores=np.asarray(image_output) @ np.asarray(concept_output).T
-    prob=np.exp(scores-scores.max(axis=-1,keepdims=True))
-    return prob/prob.sum(axis=-1,keepdims=True)
+    return (image_out @ concept_out.transpose(-1, -2)).softmax(-1)
     # END SOLUTION
 
 
@@ -773,22 +971,29 @@ if MAIN:
     tests.test_output_space_map(output_space_map)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-A map is not a raw cross-attention weight.
-
+`image_out @ concept_out.transpose(-1, -2)` has shape `[batch, patches, concepts]`; the softmax is over its last axis.
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_output_space_map passed!`.
-Two identical concepts receive0.5 at every patch, even if patch magnitudes differ.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
 '''
 
@@ -800,25 +1005,25 @@ r'''
 ### Exercise - implement `average_layer_maps`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Average already-normalized `[layers,patches,concepts]` maps over layers. Do not average logits then softmax.
+Average maps `[layers, batch, patches, concepts]` over the layer axis. They are already probabilities; don't average logits.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def average_layer_maps(layer_maps):
+def average_layer_maps(maps: t.Tensor) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return np.asarray(layer_maps).mean(axis=0)
+    return maps.mean(0)
     # END SOLUTION
 
 
@@ -827,22 +1032,29 @@ if MAIN:
     tests.test_average_layer_maps(average_layer_maps)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
 The layer axis is the first axis.
-
 </details>
+'''
 
-<details><summary>Expected output</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-The immediate analytic checks print `All tests in test_average_layer_maps passed!`.
-Each output patch row still sums to1.
+r'''
+<details><summary>Solution</summary>
 
+```python
+SOLUTION
+```
 </details>
 '''
 
@@ -857,24 +1069,23 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
-Construct a clearly labeled key-space baseline: image-key/concept-query dot products, normalized over concepts per patch for the same segmentation decision. This transposed scoring/normalization is a teaching comparator, not the complete raw cross-attention aggregation used in the paper.
+The key-space baseline. Given the concept queries `[batch, heads, concepts, head_dim]` and the image keys `[batch, heads, patches, head_dim]`, score each (patch, concept) pair by the scaled dot product of the concept's query and the patch's key, average over heads, and take the softmax over concepts at each patch: `[batch, patches, concepts]`. Same normalisation as the output-space map, so the two are comparable.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def raw_key_map(concept_queries, image_keys):
+def raw_key_map(concept_q: t.Tensor, image_k: t.Tensor) -> t.Tensor:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    scores=np.asarray(image_keys) @ np.asarray(concept_queries).T / np.sqrt(np.asarray(image_keys).shape[-1])
-    weights=np.exp(scores-scores.max(axis=-1,keepdims=True))
-    return weights/weights.sum(axis=-1,keepdims=True)
+    scores = image_k @ concept_q.transpose(-1, -2) / math.sqrt(image_k.shape[-1])  # [batch, heads, patches, concepts]
+    return scores.mean(1).softmax(-1)
     # END SOLUTION
 
 
@@ -883,22 +1094,16 @@ if MAIN:
     tests.test_raw_key_map(raw_key_map)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Use the same output shape and argmax rule as the output-space map.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate analytic checks print `All tests in test_raw_key_map passed!`.
-Identical zero image keys produce a uniform two-concept map.
-
+Keys times transposed queries gives `[batch, heads, patches, concepts]`; average the heads before the softmax.
 </details>
 '''
 
@@ -907,9 +1112,12 @@ Identical zero image keys produce a uniform two-concept map.
 # ! TAGS: []
 
 r'''
-## Summary of 3️⃣
+<details><summary>Solution</summary>
 
-Concepts can be observational probes: a read-only stream measures image representations without injecting new prompt content. The output-space map compares values after attention, not the q/k routing weights.
+```python
+SOLUTION
+```
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -917,22 +1125,9 @@ Concepts can be observational probes: a read-only stream measures image represen
 # ! TAGS: []
 
 r'''
-# 4️⃣ Segmentation, intervention and transfer
-'''
+## Scoring a map against a mask
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-The reference image supplies a ground-truth patch mask. Score class0 predictions using
-intersection over union $|P\cap G|/|P\cup G|$. State the empty-union convention explicitly:
-if both masks are empty, score1. Ties in class scores use NumPy argmax, selecting class0.
-A uniform map therefore predicts every patch as foreground and scores only0.25 here.
-
-Forecast the three IoUs before running: output space, raw-key baseline, swapped concept
-identity. The swapped control should retain a visually structured map while naming the wrong
-region. Sharpness alone is not evidence of correct localization.
+To say whether a map lands on the object we turn it into a mask and compare with the truth by **intersection over union**, $|P\cap G|/|P\cup G|$: the overlap divided by everything either mask covers. The prediction $P$ is the patches where the map, rescaled to run from 0 to 1 over the picture, is above 0.5 (the same rule for every map we compare). If both masks are empty we call the score 1, by convention.
 '''
 
 # ! CELL TYPE: markdown
@@ -943,27 +1138,27 @@ r'''
 ### Exercise - implement `segmentation_iou`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴⚪⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 5-10 minutes on this exercise.
+> You should spend up to 5 minutes on this exercise.
 > ```
 
-Compute binary-mask IoU with the empty-union convention above.
+Score a predicted mask against a true mask (boolean or 0/1 tensors of the same shape) with intersection over union, and return a Python float. Both empty: 1.0.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def segmentation_iou(predicted, truth):
+def segmentation_iou(predicted: t.Tensor, truth: t.Tensor) -> float:
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    p=np.asarray(predicted,dtype=bool);g=np.asarray(truth,dtype=bool)
-    union=np.count_nonzero(p|g)
-    return float(np.count_nonzero(p&g)/union) if union else 1.0
+    p, g = predicted.bool(), truth.bool()
+    union = (p | g).sum().item()
+    return float((p & g).sum().item() / union) if union else 1.0
     # END SOLUTION
 
 
@@ -972,22 +1167,152 @@ if MAIN:
     tests.test_segmentation_iou(segmentation_iou)
 # END HIDE
 
+
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Intersection and union count pixels, not mean confidence values.
-
+Convert to booleans first. `(p & g).sum()` is the intersection and `(p | g).sum()` the union.
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def map_to_mask(heat: t.Tensor, threshold: float = 0.5) -> t.Tensor:
+    """[patches] -> boolean [grid, grid]: rescale to [0, 1] over the picture and keep what is above the threshold."""
+    side = int(round(heat.numel() ** 0.5))
+    heat = heat.reshape(side, side).float()
+    return ((heat - heat.min()) / (heat.max() - heat.min() + 1e-9)) > threshold
+
+
+def mean_iou(heats: t.Tensor, truths: t.Tensor) -> float:
+    """Mean IoU of `map_to_mask(heat)` against each truth: heats [n, patches], truths [n, grid, grid]."""
+    return float(np.mean([segmentation_iou(map_to_mask(h), g) for h, g in zip(heats.cpu(), truths.cpu())]))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Does adding concepts really leave the picture alone?
+
+Our model's `forward` takes `concepts` (tokens) and your `readonly_concept_attention`; the image and text tokens then update from *your function's* image and text outputs, not from the ordinary block. So there are two different code paths to the same prediction, one with concepts and one without.
+Run both on the same noisy scenes. Their outputs agree up to the floating-point rounding of different matrix shapes, and two *different* concept sets give bit-for-bit identical predictions.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+gen = t.Generator(device=device).manual_seed(123)
+eval_images, eval_masks, eval_colour, eval_shape = utils.make_scenes(200, gen, device)
+eval_truth = F.avg_pool2d(eval_masks[:, 0].float()[:, None], 2)[:, 0] > 0.5  # [200, 16, 16] exact patch masks of the named object
+TIME = 0.3  # how noisy the pictures are when we read them: 30% of the way to noise
+eval_noisy = (1 - TIME) * eval_images + TIME * t.randn(eval_images.shape, device=device, generator=gen)
+eval_times = t.full((200,), TIME, device=device)
+
+colour_words = dit.concept_embeddings(colours=[0, 1, 2, 3])  # the model's own embeddings of "red", "green", "blue", "yellow"
+with t.no_grad():
+    plain = dit(eval_noisy, eval_times, eval_colour, eval_shape)
+    with_a, records = dit(eval_noisy, eval_times, eval_colour, eval_shape, concepts=colour_words, readonly_fn=readonly_concept_attention)
+    with_b, _ = dit(eval_noisy, eval_times, eval_colour, eval_shape, concepts=t.randn_like(colour_words) * 3, readonly_fn=readonly_concept_attention)
+print("two different concept sets, same prediction bit for bit:", t.equal(with_a, with_b))
+print(f"concepts vs no concepts, largest difference: {(with_a - plain).abs().max().item():.1e} (the prediction's scale is {plain.abs().mean().item():.2f})")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details><summary>Expected output</summary>
 
-The immediate analytic checks print `All tests in test_segmentation_iou passed!`.
-A one-pixel match in a four-pixel union scores0.25.
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_READONLY</pre>
+</details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Which map finds the object?
+
+Now we read the trained model. The scenes are 30% noised; the prompt names the object's colour and shape; the concepts are the four colour words. For each scene we take the map of the concept that names the object's colour, from the output-space maps, averaged over the model's six layers, and ask where it is high.
+We compare it with two other maps and two controls, all scored with the same rule against the exact mask: the key-space map of the same concept, the **prompt's own attention** (how much each image token attends to the prompt's colour word), a **swapped concept** (the map of the next colour word, which names the wrong object), and a **random concept** (the map of a random vector of the same size).
+
+**Make a prediction first:** a diffusion model has to know where the object is to draw it, so we expect the maps to find it. Rank the three maps by mean IoU: output space, key space, the prompt's own attention. Which do you expect to win, and which do you expect to be near the swapped-concept control?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def tiny_maps(noisy, times, colour, shape, concepts, layers=None):
+    """ConceptAttention maps of the tiny DiT, averaged over `layers`: the output-space and key-space maps [n, 256, concepts] and the prompt's attention onto the colour word [n, 256]."""
+    with t.no_grad():
+        _, recs = dit(noisy, times, colour, shape, concepts=concepts, readonly_fn=readonly_concept_attention)
+    use = list(range(len(recs))) if layers is None else list(layers)
+    out = average_layer_maps(t.stack([output_space_map(recs[i]["image_out"], recs[i]["concept_out"]) for i in use]))
+    raw = average_layer_maps(t.stack([raw_key_map(recs[i]["concept_q"], recs[i]["image_k"]) for i in use]))
+    prompt = t.stack([recs[i]["image_to_text"][:, :, :, 0].mean(1) for i in use]).mean(0)  # [n, 256]: attention onto the colour word
+    return out, raw, prompt
+
+
+# a random concept: a random vector as large as the colour words, from a fixed seed
+random_words = t.randn(colour_words.shape, generator=t.Generator().manual_seed(1)).to(device) * colour_words.std()
+
+
+def tiny_scores(layers=None):
+    n = t.arange(eval_noisy.shape[0], device=device)
+    out, raw, prompt = tiny_maps(eval_noisy, eval_times, eval_colour, eval_shape, colour_words, layers)
+    random_out, _, _ = tiny_maps(eval_noisy, eval_times, eval_colour, eval_shape, random_words, layers)
+    return {
+        "ConceptAttention (output space)": mean_iou(out[n, :, eval_colour], eval_truth),
+        "key-space map": mean_iou(raw[n, :, eval_colour], eval_truth),
+        "prompt's own attention": mean_iou(prompt, eval_truth),
+        "swapped concept": mean_iou(out[n, :, (eval_colour + 1) % 4], eval_truth),
+        "random concept": mean_iou(random_out[n, :, eval_colour], eval_truth),
+    }
+
+
+tiny_result = tiny_scores()
+for name, value in tiny_result.items():
+    print(f"{name:34s} IoU {value:.3f}")
+per_layer = [tiny_scores([i]) for i in range(6)]
+print("per layer, output space:", [round(r["ConceptAttention (output space)"], 3) for r in per_layer])
+print("per layer, key space:   ", [round(r["key-space map"], 3) for r in per_layer])
+print("per layer, prompt:      ", [round(r["prompt's own attention"], 3) for r in per_layer])
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_TINYSCORES</pre>
 </details>
 '''
 
@@ -995,34 +1320,59 @@ A one-pixel match in a four-pixel union scores0.25.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-truth=np.zeros((4,4),bool);truth[:2,:2]=True
-classes=np.where(truth.ravel(),0,1)
-image_queries=4*np.eye(2)[classes]
-image_keys=np.zeros((16,2));image_values=np.zeros((16,2))
-prompt_keys=np.eye(2);prompt_values=np.eye(2)
-concept_queries=4*np.eye(2);concept_keys=np.eye(2);concept_values=np.eye(2)
-image_out,concept_out,_,_=readonly_concept_attention(image_queries,image_keys,image_values,prompt_keys,prompt_values,concept_queries,concept_keys,concept_values)
-map_output=average_layer_maps(np.stack([output_space_map(image_out,concept_out)]*2))
-map_raw=raw_key_map(concept_queries,image_keys)
-map_swapped=output_space_map(image_out,concept_out[::-1])
-conditions=[map_output,map_raw,map_swapped]
-ious=[segmentation_iou(m.argmax(-1).reshape(4,4)==0,truth) for m in conditions]
-print("IoU output / raw-key / swapped:",np.round(ious,3))
-fig,axes=plt.subplots(1,4,figsize=(14,3.5),layout="constrained")
-axes[0].imshow(target);axes[0].set(title="Known square",xlabel="x pixel",ylabel="y pixel")
-for ax,m,name,score in zip(axes[1:],conditions,["Output space","Raw-key baseline","Swapped concepts"],ious):
-    im=ax.imshow(m[:,0].reshape(4,4),vmin=0,vmax=1,cmap='magma');ax.set(title=f"{name}\nIoU={score:.2f}",xlabel="Patch x",ylabel="Patch y")
-fig.colorbar(im,ax=axes[1:].ravel().tolist(),label="Class0 probability");plt.show()
-changed_concepts=concept_queries*0-5
-image_out_again,*_=readonly_concept_attention(image_queries,image_keys,image_values,prompt_keys,prompt_values,changed_concepts,concept_keys,concept_values)
-print("Image output change after concept-query edit:",np.max(np.abs(image_out_again-image_out)))
+out, raw, prompt = tiny_maps(eval_noisy, eval_times, eval_colour, eval_shape, colour_words)
+n = t.arange(eval_noisy.shape[0], device=device)
+rows = [("exact mask", [eval_truth[i].float() for i in range(4)]), ("output space", [out[i, :, eval_colour[i]].reshape(16, 16) for i in range(4)]),
+        ("key space", [raw[i, :, eval_colour[i]].reshape(16, 16) for i in range(4)]), ("prompt's attention", [prompt[i].reshape(16, 16) for i in range(4)])]
+fig, axes = plt.subplots(4, 5, figsize=(11, 8.8))
+for r, (name, maps) in enumerate(rows):
+    for c_ in range(4):
+        axes[r, c_ + 1].imshow(maps[c_].cpu(), vmin=0, cmap="viridis")
+        axes[r, c_ + 1].set_title(name if c_ == 0 else "", fontsize=9)
+    axes[r, 0].axis("off")
+    axes[r, 0].text(0.5, 0.5, name, ha="center", va="center", fontsize=11)
+    for c_ in range(5):
+        axes[r, c_].set_xticks([])
+        axes[r, c_].set_yticks([])
+for c_ in range(4):
+    axes[0, c_ + 1].set_title(f"{utils.COLOUR_NAMES[eval_colour[c_]]} {utils.SHAPE_NAMES[eval_shape[c_]]}", fontsize=9)
+fig.suptitle("Maps of the named colour's concept on the tiny DiT, against the exact mask (patch grid 16 x 16)")
+plt.tight_layout()
+plt.show()
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/signature_13_5.png" width="950">
+<img src="media/tiny_maps.png" width="800">
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4), gridspec_kw={"width_ratios": [1.2, 1]})
+names = list(tiny_result)
+axes[0].bar(range(len(names)), [tiny_result[k] for k in names], color=["tab:blue", "tab:orange", "tab:green", "tab:gray", "tab:gray"])
+axes[0].set_xticks(range(len(names)), [k.replace(" (", "\n(").replace("'s ", "'s\n") for k in names], fontsize=8)
+axes[0].set(ylabel="mean IoU with the exact mask", title="All six layers", ylim=(0, 1))
+for name, color in (("ConceptAttention (output space)", "tab:blue"), ("key-space map", "tab:orange"), ("prompt's own attention", "tab:green")):
+    axes[1].plot(range(6), [r[name] for r in per_layer], "o-", color=color, label=name)
+axes[1].axhline(tiny_result["random concept"], color="tab:gray", ls=":", label="random concept (all layers)")
+axes[1].set(xlabel="layer", ylabel="mean IoU", title="One layer at a time", ylim=(0, 1))
+axes[1].legend(fontsize=8)
+plt.tight_layout()
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/tiny_scores.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1032,9 +1382,394 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The actual IoUs are1.00,0.25 and0.00. The raw-key map is uninformative in this constructed organism; output vectors retain the class distinction. Swapped concepts fail despite a sharp map. The concept-query edit changes image outputs by exactly0, verifying the read-only interface. These are analytic properties of the fixture, not a ConceptAttention benchmark result.
-
+TINY_READING
 </details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 2️⃣
+
+A concept stream is a read-only third stream: its tokens attend to the image and to each other, nothing attends to them, so the picture can't change (we checked, bit for bit). Its maps come from output space (the dot products of attention outputs, softmaxed over concepts) or key space (the concept's query against the image keys), averaged over layers.
+On our tiny model TINY_SUMMARY.
+That's one trained network, not the method's verdict. A model whose text stream has been trained for many more steps on many more words may read the picture differently, so next we run the same hook on one.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ A pretrained MM-DiT
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Stable Diffusion 3.5 on a plain background
+
+Stable Diffusion 3.5 Medium is an MM-DiT with 24 joint-attention blocks, 24 heads and a 1,536-wide residual stream, trained with flow matching, like our tiny model but about 700 times larger. Its prompt is encoded by two CLIP text encoders (and a third, T5, which we drop; the model then sees zeros in T5's place and still draws well).
+We draw $512\times512$ pictures, which the model turns into $32\times32=1{,}024$ image tokens, with 28 sampling steps and guidance 4.5.
+
+We have no true masks here, so we ask for **a single object on a plain white background** and take the object's mask by *background subtraction*: the pixels that differ from the colour of the picture's border by more than a threshold.
+That's a judge-free scorer: no segmentation model, no human, and deterministic. It fails where the background isn't plain or the object is white, which is why the prompt asks for a white background and a non-white object, and why the Bonus says what this scorer can't tell.
+
+The concepts are the eight object names we draw, plus "background" and two random vectors of the same size as a word embedding, for the control. Each concept is the mean of the CLIP embeddings of its word's tokens, passed through the model's own `context_embedder`.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The hook
+
+You wrote ConceptAttention's attention for the tiny model. Stable Diffusion 3.5 is a library model whose joint attention we don't want to edit, so we **hook** it: diffusers lets us replace each block's *attention processor*, the small function that computes the layer's attention. Ours calls the original processor (so the picture is computed exactly as before), then runs the concept stream alongside.
+`utils.ConceptState` does the bookkeeping: it holds the concept tokens, reads each denoising step's conditioning vector with a forward hook on the first block (diffusers is not edited), gives each layer the concept tokens in the text stream's normalised form, and advances them through the text stream's output projection and MLP. `utils.sd3_qkv` gives q, k, v with the layer's q/k norms.
+You write what a processor does with them, using the functions from Part 2.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `concept_attention_hook`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 20-25 minutes on this exercise.
+> ```
+
+Write `concept_attention_hook(pipe, concepts, layers)`. Build a `utils.ConceptState(pipe, concepts, layers, output_space_map, raw_key_map)`, then replace the attention processor of every block up to the last layer in `state.layers` by a function that:
+
+1. calls the original processor and returns its result unchanged;
+2. gets `con = state.concept_input(index)`, and q, k, v for the image (`hidden_states`), text (`encoder_hidden_states`) and concept streams with `utils.sd3_qkv(attn, x, "img" or "txt")` (concepts use the text stream's weights);
+3. calls `readonly_concept_attention`, then `state.record(index, merged image output, merged concept output, concept q, image k, image probs, number of image tokens)` and `state.advance(index, merged concept output)`.
+
+Merge heads with `utils.merge_heads`. Return `state`.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def concept_attention_hook(pipe, concepts, layers=None):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    state = utils.ConceptState(pipe, concepts, layers, output_space_map, raw_key_map)
+
+    def wrap(index, original):
+        def processor(attn, hidden_states, encoder_hidden_states=None, *args, **kwargs):
+            out = original(attn, hidden_states, encoder_hidden_states, *args, **kwargs)  # the picture is computed as before
+            con = state.concept_input(index)
+            img_qkv = utils.sd3_qkv(attn, hidden_states, "img")
+            txt_qkv = utils.sd3_qkv(attn, encoder_hidden_states, "txt")
+            con_qkv = utils.sd3_qkv(attn, con, "txt")
+            img_out, _, con_out, img_probs, _ = readonly_concept_attention(img_qkv, txt_qkv, con_qkv)
+            state.record(index, utils.merge_heads(img_out), utils.merge_heads(con_out), con_qkv[0], img_qkv[1], img_probs, hidden_states.shape[1])
+            state.advance(index, utils.merge_heads(con_out))
+            return out
+
+        return processor
+
+    for index, block in enumerate(state.blocks[: max(state.layers) + 1]):
+        block.attn.processor = wrap(index, block.attn.processor)
+    return state
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_concept_attention_hook(concept_attention_hook)
+# END HIDE
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The wrapper must return exactly what the original processor returned. The concept tokens for block `index` come from `state.concept_input(index)`; update them with `state.advance` after the attention.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Load the model (this needs the Hugging Face login from the Setup note), and draw 40 pictures: eight objects, five seeds each, with the hook on all 24 layers.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+OBJECTS = ["cat", "dog", "horse", "apple", "banana", "teapot", "chair", "car"]
+CONCEPTS = OBJECTS + ["background", "~random_a", "~random_b"]
+PROMPT = "a photo of a {} on a plain white background"
+
+pipe = utils.load_sd35(device)
+state = concept_attention_hook(pipe, CONCEPTS, list(range(24)))
+t.cuda.reset_peak_memory_stats()
+started = time.perf_counter()
+singles = utils.run_sd35(pipe, state, [dict(prompt=PROMPT.format(o), seed=s, words=[o], obj=o) for o in OBJECTS for s in range(5)], desc="single objects")
+print(f"40 pictures with the concept stream in {time.perf_counter() - started:.0f} s, peak GPU memory {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_SINGLES</pre>
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Is the picture unchanged by the hook? Draw one cat again with the hook removed and compare pixels.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+state.close()
+generator = t.Generator(device=device).manual_seed(0)
+unhooked = np.asarray(pipe(PROMPT.format("cat"), num_inference_steps=28, guidance_scale=4.5, height=utils.SD35_SIZE, width=utils.SD35_SIZE, generator=generator).images[0])
+print("cat, seed 0: pictures identical with and without the hook:", bool((unhooked == singles[0]["image"]).all()))
+state = concept_attention_hook(pipe, CONCEPTS, list(range(24)))
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_UNCHANGED</pre>
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Masks from the background, and the signature result
+
+For each picture, the true mask is background subtraction (`utils.background_mask`) at full resolution, reduced to the $32\times32$ patch grid by majority. The ConceptAttention map for the object is the output-space map of its own concept, averaged over layers LAYERS_TEXT and denoising steps (the hook has already averaged the steps), and we score it with the same threshold rule and IoU as in Part 2. The controls are the same five.
+
+**Make a prediction first:** on the tiny model the prompt's own attention beat the concept maps (TINY_RESULT_TEXT). A pretrained model has seen far more than coloured shapes. Which will score higher on pretrained Stable Diffusion 3.5 pictures: the output-space concept map of the object's name, or the prompt's own attention to that word? And will the swapped concept (the "dog" map on a cat picture) land near zero?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def sd_truth(image: np.ndarray) -> t.Tensor:
+    """The object's mask on the 32 x 32 patch grid: background subtraction at full resolution, then majority within each 16 x 16 block."""
+    mask = t.from_numpy(utils.background_mask(image.astype(np.float32) / 255)).float()
+    return F.avg_pool2d(mask[None, None], 512 // 32)[0, 0] > 0.5
+
+
+for item in singles:
+    item["truth"] = sd_truth(item["image"])
+print("object covers", f"{np.mean([i['truth'].float().mean().item() for i in singles]):.0%} of the picture on average")
+
+
+def sd_scores(items, layers=None, concepts=CONCEPTS):
+    """Mean IoU over `items` of each map family and control (layers: indices into the hooked layers, None for all)."""
+    use = list(range(24)) if layers is None else list(layers)
+    names = {"ConceptAttention (output space)": [], "key-space map": [], "prompt's own attention": [], "swapped concept": [], "random concept": []}
+    for item in items:
+        out = average_layer_maps(item["output"][use][:, None])[0]  # [1024, concepts]
+        raw = average_layer_maps(item["raw"][use][:, None])[0]
+        prompt = item["prompt"][use].mean(0)[:, 0]
+        own = concepts.index(item["obj"])
+        other = concepts.index(OBJECTS[(OBJECTS.index(item["obj"]) + 1) % len(OBJECTS)])
+        for name, heat in zip(names, [out[:, own], raw[:, own], prompt, out[:, other], out[:, concepts.index("~random_a")]]):
+            names[name].append(segmentation_iou(map_to_mask(heat), item["truth"]))
+    return {k: float(np.mean(v)) for k, v in names.items()}
+
+
+sd_result = sd_scores(singles)
+for name, value in sd_result.items():
+    print(f"{name:34s} IoU {value:.3f}")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="font-family: Menlo,monospace;font-size: 12px;line-height: 1.2;">FILL_SDSCORES</pre>
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def sd_overlay(ax, item, heat, title):
+    ax.imshow(item["image"])
+    ax.imshow(F.interpolate(heat.reshape(1, 1, 32, 32).float(), size=512, mode="bilinear")[0, 0], alpha=0.55, cmap="viridis")
+    ax.set_title(title, fontsize=9)
+    ax.axis("off")
+
+
+examples = [singles[i] for i in (0, 10, 20, 30)]  # a cat, a horse, a teapot... one of four objects
+fig, axes = plt.subplots(4, 4, figsize=(11, 11))
+for col, item in enumerate(examples):
+    own = CONCEPTS.index(item["obj"])
+    axes[0, col].imshow(item["image"])
+    axes[0, col].set_title(f"{item['obj']} (seed {item['seed']})", fontsize=9)
+    axes[1, col].imshow(item["truth"], cmap="gray")
+    axes[1, col].set_title("mask: background subtraction", fontsize=9)
+    sd_overlay(axes[2, col], item, item["output"].mean(0)[:, own], "ConceptAttention (output space)")
+    sd_overlay(axes[3, col], item, item["prompt"].mean(0)[:, 0], "prompt's own attention")
+for ax in axes[:2].flat:
+    ax.axis("off")
+fig.suptitle("Stable Diffusion 3.5 Medium: the maps of the object's name against the mask (all 24 layers, all 28 steps)")
+plt.tight_layout()
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sd_examples.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+SD_READING
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## The signature result: output space against the controls
+
+Both models, one figure. Left, the tiny DiT against its exact masks; right, Stable Diffusion 3.5 against background-subtraction masks. Bars are mean IoU over the 200 scenes and the 40 pictures, with 95% bootstrap intervals over pictures. The grey bars are the controls that should fail:
+a swapped concept (another object's name) and a random concept vector.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+def bootstrap_interval(values, n=2000, seed=0):
+    values = np.asarray(values)
+    draws = np.random.default_rng(seed).choice(values, size=(n, len(values))).mean(1)
+    return np.percentile(draws, [2.5, 97.5])
+
+
+def per_image_ious(items, layers=None):
+    """Per-picture IoU of each map family and control, so we can put intervals on the means."""
+    use = list(range(24)) if layers is None else list(layers)
+    rows = {k: [] for k in sd_result}
+    for item in items:
+        out = average_layer_maps(item["output"][use][:, None])[0]
+        raw = average_layer_maps(item["raw"][use][:, None])[0]
+        own = CONCEPTS.index(item["obj"])
+        other = CONCEPTS.index(OBJECTS[(OBJECTS.index(item["obj"]) + 1) % len(OBJECTS)])
+        heats = [out[:, own], raw[:, own], item["prompt"][use].mean(0)[:, 0], out[:, other], out[:, CONCEPTS.index("~random_a")]]
+        for name, heat in zip(rows, heats):
+            rows[name].append(segmentation_iou(map_to_mask(heat), item["truth"]))
+    return rows
+
+
+sd_rows = per_image_ious(singles)
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.2), sharey=True)
+colors = ["tab:blue", "tab:orange", "tab:green", "tab:gray", "tab:gray"]
+for ax, (title, values) in zip(axes, [("tiny DiT, exact masks (200 scenes)", None), ("Stable Diffusion 3.5 Medium, background subtraction (40 pictures)", sd_rows)]):
+    names = list(sd_result)
+    means = [tiny_result[k] for k in names] if values is None else [float(np.mean(values[k])) for k in names]
+    ax.bar(range(5), means, color=colors)
+    if values is not None:
+        for i, k in enumerate(names):
+            lo, hi = bootstrap_interval(values[k])
+            ax.plot([i, i], [lo, hi], "k-", lw=1.5)
+    ax.set_xticks(range(5), [k.replace(" (", "\n(").replace("'s ", "'s\n") for k in names], fontsize=8)
+    ax.set(title=title, ylim=(0, 1))
+axes[0].set_ylabel("mean IoU with the mask")
+plt.tight_layout()
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/signature.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+SIGNATURE_READING
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 3️⃣
+
+SD_SUMMARY
 '''
 
 # ! CELL TYPE: markdown
@@ -1044,34 +1779,377 @@ The actual IoUs are1.00,0.25 and0.00. The raw-key map is uninformative in this c
 r'''
 ## Try it yourself
 
-Move the square mask to the lower-right quadrant, keeping all key/value parameters fixed.
-Predict whether the output-space IoU stays1 and whether the raw-key baseline changes. Then
-try a second concept identical to the first. Which tie rule now determines segmentation?
-This tests spatial transfer and concept identifiability, rather than a fresh random seed.
+The concepts are just words, so we can ask about ones that are in no prompt. Draw one picture and name anything: the hook computes a map for each. Change `TRY_CONCEPTS` ("sky", "fur", "shadow", "grass", "metal", "eyes") or the prompt and see which of the concepts claim which patches.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-play_truth=np.zeros((4,4),bool);play_truth[2:,2:]=True
-play_queries=4*np.eye(2)[np.where(play_truth.ravel(),0,1)]
-play_image,play_concept,*_=readonly_concept_attention(play_queries,image_keys,image_values,prompt_keys,prompt_values,concept_queries,concept_keys,concept_values)
-play_map=output_space_map(play_image,play_concept)
-print("Moved-square IoU:",segmentation_iou(play_map.argmax(-1).reshape(4,4)==0,play_truth))
-fig,axes=plt.subplots(1,2,figsize=(6,3))
-axes[0].imshow(play_truth,cmap='gray');axes[0].set(title="Moved ground truth",xlabel="Patch x",ylabel="Patch y")
-axes[1].imshow(play_map[:,0].reshape(4,4),vmin=0,vmax=1,cmap='magma');axes[1].set(title="Output-space map",xlabel="Patch x",ylabel="Patch y")
-fig.tight_layout();plt.show()
+TRY_PROMPT = "a photo of a dog sitting on grass under a blue sky"
+TRY_CONCEPTS = ["dog", "grass", "sky", "fur", "shadow"]
+
+state.close()
+state = concept_attention_hook(pipe, TRY_CONCEPTS, list(range(24)))
+tried = utils.run_sd35(pipe, state, [dict(prompt=TRY_PROMPT, seed=1, words=["dog"], obj="dog")], desc="try it")[0]
+fig, axes = plt.subplots(1, len(TRY_CONCEPTS) + 1, figsize=(3 * (len(TRY_CONCEPTS) + 1), 3.3))
+axes[0].imshow(tried["image"])
+axes[0].set_title("the picture")
+axes[0].axis("off")
+for i, word in enumerate(TRY_CONCEPTS):
+    sd_overlay(axes[i + 1], tried, tried["output"].mean(0)[:, i], f'"{word}"')
+plt.tight_layout()
+plt.show()
+state.close()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/try_it.png" width="1000">
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Summary of 4️⃣
+<details><summary>Help - how should I interpret this?</summary>
 
-Ground-truth masks and wrong-concept controls test localization. Read-only output invariance tests a separate architectural property. Neither alone establishes semantic quality in a trained model.
+TRY_READING
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You've trained a diffusion transformer, read its attention against exact masks, and run ConceptAttention on Stable Diffusion 3.5. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran:
+
+- **Easy** means something you built, used on a case it was designed for.
+- **Medium** means one setting beyond the range you ran.
+- **Hard** means a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 16 points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** Every question changes one call from this lesson.
+In your runs: on the tiny DiT, the output-space map of the named colour has an IoU of BASE_TINY_OUT with the exact mask (key space BASE_TINY_RAW, the prompt's own attention BASE_TINY_PROMPT, a random concept BASE_TINY_RANDOM),
+and on 40 Stable Diffusion 3.5 pictures of one object, ConceptAttention (all 24 layers, 28 steps) scores BASE_SD_OUT, the prompt's own attention BASE_SD_PROMPT and a swapped concept BASE_SD_SWAP.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. The last three blocks &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 2 you scored the output-space map of the named colour on the tiny DiT, averaged over all six blocks.
+
+**This question changes.** Which blocks you average.
+
+```diff
+- result = tiny_scores()
++ result = tiny_scores(layers=[3, 4, 5])  # the last three blocks only
+```
+
+**What is the output-space map's mean IoU (the same 200 scenes)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.1 | 0.1 to 0.2 | 0.2 to 0.3 | 0.3 to 0.5 | above 0.5 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. Two objects &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 3 each picture held one object and you scored its name's map against the background-subtraction mask.
+
+**This question changes.** The prompt names two objects. The mask is still background subtraction, now covering both; the prediction is the union of the two objects' thresholded maps.
+
+```diff
+- PROMPT = "a photo of a {} on a plain white background"
++ PROMPT = "a photo of a {} and a {} on a plain white background"
+```
+
+**What is the mean IoU over 20 two-object pictures (ten pairs, two seeds)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.3 | 0.3 to 0.4 | 0.4 to 0.5 | 0.5 to 0.6 | above 0.6 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Early, middle or late blocks? &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 3 you averaged the output-space maps of all 24 joint blocks.
+
+**This question changes.** The blocks: the first eight (**A**), the middle eight (**B**) or the last eight (**C**).
+
+```diff
+- scores = sd_scores(singles)
++ scores = sd_scores(singles, layers=range(0, 8))  # or range(8, 16), range(16, 24)
+```
+
+**Rank the three by the output-space map's mean IoU, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. Four sampling steps &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 3 you drew each picture with 28 sampling steps and averaged the maps over all of them.
+
+**This question changes.** The number of steps.
+
+```diff
+- singles = utils.run_sd35(pipe, state, items, steps=28)
++ singles = utils.run_sd35(pipe, state, items, steps=4)  # same 40 prompts and seeds
+```
+
+**What is the output-space map's mean IoU (all 24 layers, the same 40 prompts and seeds)?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.2 | 0.2 to 0.35 | 0.35 to 0.5 | 0.5 to 0.65 | above 0.65 |
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. A cat, a dog and the background &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+
+**From the lesson.** In Part 3 you wrote the concepts "cat", "dog" and "background" among others, and softmaxed over all of them at every patch.
+
+**This question changes.** We look only at the 5 cat pictures, and only at the patches inside the cat's mask. At each such patch we compare two of the concepts' maps (averaged over layers and steps): the "dog" concept and the "background" concept.
+
+```diff
+- heat = out[:, concepts.index("cat")]
++ share = (out[:, concepts.index("dog")] > out[:, concepts.index("background")])[truth].float().mean()
+```
+
+**On those patches, which concept's map is the larger more often: `dog` or `background`?**
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",  # "dog" or "background"
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now the key, and your score. (The key is written out in the cell below. If you'd rather not see it before you've answered, answer first.)
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+quiz = Quiz({
+    "Q1": Interval("KEY1", points=2),
+    "Q2": Interval("KEY2", points=3),
+    "Q3": Ranking("KEY3"),
+    "Q4": Interval("KEY4", points=4),
+    "Q5": Word("KEY5", points=4, choices=("dog", "background")),
+})
+quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+REVEALS
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Q3 is the cheapest: it reuses the 40 pictures you already drew and needs no new generation.
+
+```python
+for name, layers in {"first eight": range(0, 8), "middle eight": range(8, 16), "last eight": range(16, 24)}.items():
+    print(name, sd_scores(singles, layers=layers)["ConceptAttention (output space)"])
+```
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+started = time.perf_counter()
+# Q1: the last three blocks of the tiny DiT
+q1_value = tiny_scores(layers=[3, 4, 5])["ConceptAttention (output space)"]
+q1_base = tiny_result["ConceptAttention (output space)"]
+print(f"Q1: output-space IoU from the last three tiny blocks {q1_value:.3f} (all six: {q1_base:.3f})")
+state.close()
+state = concept_attention_hook(pipe, CONCEPTS, list(range(24)))
+# Q2: two objects per picture
+PAIRS = [("cat", "apple"), ("dog", "banana"), ("horse", "teapot"), ("chair", "car"), ("cat", "teapot"), ("dog", "chair"), ("apple", "car"), ("banana", "horse"), ("cat", "car"), ("dog", "apple")]
+two = utils.run_sd35(pipe, state, [dict(prompt=f"a photo of a {a} and a {b} on a plain white background", seed=s, words=[a, b], obj=a, obj2=b) for a, b in PAIRS for s in range(2)], desc="two objects")
+q2_scores = []
+for item in two:
+    truth = sd_truth(item["image"])
+    out = average_layer_maps(item["output"][:, None])[0]
+    predicted = map_to_mask(out[:, CONCEPTS.index(item["obj"])]) | map_to_mask(out[:, CONCEPTS.index(item["obj2"])])
+    q2_scores.append(segmentation_iou(predicted, truth))
+q2_value = float(np.mean(q2_scores))
+print(f"Q2: IoU of the union of two objects' maps {q2_value:.3f} over {len(two)} pictures")
+# Q3: early, middle and late blocks (the pictures from Part 3)
+q3_values = {letter: sd_scores(singles, layers=layers)["ConceptAttention (output space)"] for letter, layers in zip("ABC", (range(0, 8), range(8, 16), range(16, 24)))}
+print("Q3: output-space IoU from blocks 0-7, 8-15 and 16-23:", {k: round(v, 3) for k, v in q3_values.items()})
+# Q4: four sampling steps
+four = utils.run_sd35(pipe, state, [dict(prompt=PROMPT.format(o), seed=s, words=[o], obj=o) for o in OBJECTS for s in range(5)], steps=4, desc="four steps")
+for item in four:
+    item["truth"] = sd_truth(item["image"])
+q4_value = sd_scores(four)["ConceptAttention (output space)"]
+print(f"Q4: output-space IoU with 4 sampling steps {q4_value:.3f} (28 steps: {sd_result['ConceptAttention (output space)']:.3f})")
+# Q5: dog against background on the patches of the cat
+shares = []
+for item in singles:
+    if item["obj"] != "cat":
+        continue
+    out = average_layer_maps(item["output"][:, None])[0]
+    shares.append((out[:, CONCEPTS.index("dog")] > out[:, CONCEPTS.index("background")])[item["truth"].reshape(-1)].float().mean().item())
+q5_value = float(np.mean(shares))
+print(f"Q5: on the cat's patches the dog map beats the background map on {q5_value:.1%} of them (per picture: {[round(s, 2) for s in shares]})")
+print(f"key runs took {time.perf_counter() - started:.0f} s")
+utils.plot_quiz_runs(
+    q1={"all 6 blocks": q1_base, "last 3": q1_value},
+    q2={"one object": sd_result["ConceptAttention (output space)"], "two objects": q2_value},
+    q3={"first 8": q3_values["A"], "middle 8": q3_values["B"], "last 8": q3_values["C"]},
+    q4={"28 steps": sd_result["ConceptAttention (output space)"], "4 steps": q4_value},
+    q5={"dog > background": q5_value, "background > dog": 1 - q5_value},
+)
+# The written key must match what these runs produced.
+EDGES = {"Q1": EDGE1, "Q2": EDGE2, "Q4": EDGE4}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}
+for name, value in measured.items():
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+assert Ranking.from_values(q3_values, eps=0.05).key_text == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {Ranking.from_values(q3_values, eps=0.05).key_text}"
+assert quiz.questions["Q5"].key == ("dog" if q5_value > 0.5 else "background"), f"Q5: the key says {quiz.questions['Q5'].key}, the runs say {q5_value:.2f}"
+print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+if t.cuda.is_available():
+    print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1300">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+One panel per question; grey is the lesson's own value and blue the quiz run. QUIZ_FIG_READING
+
+</details>
+
+## What this quiz tested
+
+QUIZ_TESTED
 '''
 
 # ! CELL TYPE: markdown
@@ -1087,28 +2165,30 @@ r'''
 # ! TAGS: []
 
 r'''
-## Limits and model bridge
+## What have we learned?
 
-Patchification, adaLN, attention gating, a read-only concept branch,
-output-space mapping and mask scoring are taught here. A complete trained DiT, pretrained
-ConceptAttention, SDXL and FLUX experiments remain pending; no such model is loaded.
+BONUS_LEARNED
 
-Peebles and Xie replace the diffusion backbone with a transformer over latent patches.
-ConceptAttention adds contextual concept states and compares attention output vectors to
-localize concepts. Our small layer omits the learned multimodal projections, full concept
-residual stream, timestep/layer selection and pretrained image generation. The raw-key
-comparator uses matched per-patch concept normalization; do not equate it with the paper's
-complete baseline protocol or interpret its planted failure as a general theorem.
+## What this lesson doesn't show
 
-For a native follow-on, record exact checkpoint, preprocessing, latent patch geometry,
-q/k/v projection locations, concept tokenization, layer/timestep aggregation and fixed mask
-annotations. Verify concept-stream edits leave image generation unchanged, and compare
-segmentation with wrong concepts, uniform maps and the documented raw-attention baseline.
+- **That background subtraction finds the objects.** A mask made by subtraction includes shadows and the surface an object sits on, and drops parts of an object that are close to the background's colour (a white chest on a white background). It is a proxy, and a segmentation model such as SAM would give better masks, at the cost of a download and errors of its own.
+- **That the tiny model's failure is the method's.** We trained one tiny network for a few minutes, on two words, and read it at one noise level. Its text stream never had a reason to read the picture; a model trained differently may behave differently.
+- **Anything about other models.** We tested one pretrained transformer (Stable Diffusion 3.5 Medium at 512 pixels, without T5) on eight objects. Models with cross-attention only, such as PixArt and SANA, have no joint attention to hook; FLUX and Stable Diffusion XL are larger targets we did not run.
+- **That output space is better than key space in general.** On the pretrained model it was, here; on the tiny one it wasn't.
 
-## Further reading
+## Further investigations
 
-- [Scalable Diffusion Models with Transformers](https://arxiv.org/abs/2212.09748).
-- [ConceptAttention: Diffusion Transformers Learn Highly Interpretable Features](https://arxiv.org/abs/2502.04320).
-- [Official ConceptAttention code](https://github.com/helblazer811/ConceptAttention).
+1. **Zero-shot segmentation on a labelled set.** The paper scores ConceptAttention on ImageNet-Segmentation. Take 50 labelled images, noise them to a middle time, run the hook on them (no generation), and compare with the prompt's own attention.
+2. **Why do early blocks do best?** Per-layer IoU on Stable Diffusion 3.5 is not flat. Is the early-block map more local, and does the heads' attention pattern explain it? Look at single heads.
+3. **A different readout.** We threshold at half of the map's maximum. Try the paper's other options (a fixed threshold, the arg-max over concepts) and see how much the ranking of methods depends on the rule.
+4. **Make the tiny model's text stream read.** Add a loss that asks the text tokens to say which colour and shape are in the picture when the prompt is dropped. Does ConceptAttention on the tiny model improve?
+5. **Concepts that are not objects.** In "Try it yourself", compare "fur" with "cat" on the picture: where do the maps differ, and is a part a different concept from the whole?
+
+## Reading
+
+- [ConceptAttention: Diffusion Transformers Learn Highly Interpretable Features](https://arxiv.org/abs/2502.04320) (Helbling et al.): the method, with output-space against cross-attention maps and the ImageNet-Segmentation benchmark.
+- [Scalable Diffusion Models with Transformers](https://arxiv.org/abs/2212.09748) (Peebles and Xie): the DiT and adaLN-Zero.
+- [Scaling Rectified Flow Transformers for High-Resolution Image Synthesis](https://arxiv.org/abs/2403.03206) (Esser et al.): the MM-DiT and flow matching behind Stable Diffusion 3.
+- [SANA: Efficient High-Resolution Image Synthesis with Linear Diffusion Transformers](https://arxiv.org/abs/2410.07427) (Xie et al.): a diffusion transformer whose text enters by cross-attention, where the output-space trick we used is not defined and only the ordinary map exists.
+- Previous: [13.1] read a UNet's cross-attention against ground truth; the maps here are its successor for transformers.
 '''
-
