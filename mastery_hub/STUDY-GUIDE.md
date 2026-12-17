@@ -283,7 +283,7 @@ Optional, in any order:
 - [[15.5] VLM LoRA](../chapter15_peft_misalignment/instructions/pages/05_%5B15.5%5D_VLM_LoRA.md)
 - [[13.2] Denoising-Time Causal Patching](../chapter13_image_generation_interpretability/instructions/pages/02_%5B13.2%5D_Denoising-Time_Causal_Patching.md)
 - [[13.3] Concept Directions and Diffusion LoRA](../chapter13_image_generation_interpretability/instructions/pages/03_%5B13.3%5D_Concept_Directions_and_Diffusion_LoRA.md) (after [0.7] Foundations Toolkit)
-- [[13.4] Sparse Autoencoders for Diffusion Models](../chapter13_image_generation_interpretability/instructions/pages/04_%5B13.4%5D_Sparse_Autoencoders_for_Diffusion_Models.md) (after [13.2] Denoising-Time Causal Patching)
+- [[13.4] Sparse Autoencoders for Diffusion Models](../chapter13_image_generation_interpretability/instructions/pages/04_%5B13.4%5D_Sparse_Autoencoders_for_Diffusion_Models.md)
 - [[13.5] Diffusion Transformers and ConceptAttention](../chapter13_image_generation_interpretability/instructions/pages/05_%5B13.5%5D_Diffusion_Transformers_and_ConceptAttention.md)
 - [[13.6] Autoregressive Image Tokens](../chapter13_image_generation_interpretability/instructions/pages/06_%5B13.6%5D_Autoregressive_Image_Tokens.md)
 

@@ -14,7 +14,7 @@ import torch as t
 from torch import Tensor, nn
 
 TURBO_ID = "stabilityai/sdxl-turbo"
-TURBO_REVISION = "REVISION_PLACEHOLDER"
+TURBO_REVISION = "71153311d3dbb46851df1931d3ca6e939de83304"
 CLIP_ID = "openai/clip-vit-base-patch32"
 CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 IMAGE_SIZE = 512
@@ -32,6 +32,7 @@ def load_turbo(device: str | t.device = "cuda"):
     pipe = AutoPipelineForText2Image.from_pretrained(
         TURBO_ID, revision=TURBO_REVISION, torch_dtype=t.float16, variant="fp16", use_safetensors=True
     ).to(device)
+    pipe.vae.to(dtype=t.float32)  # SDXL's VAE overflows in fp16; keeping it in fp32 up front stops the pipeline from casting it on every call
     pipe.set_progress_bar_config(disable=True)
     for module in (pipe.unet, pipe.vae, pipe.text_encoder, pipe.text_encoder_2):
         module.requires_grad_(False)
@@ -73,11 +74,14 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
     assert len(prompts) == len(seeds)
     noise = t.Generator("cpu").manual_seed(int(seeds[0]) + 1000)  # the sampler's own per-step noise
     with hooked(hooks):
-        out = pipe(
+        latents = pipe(
             list(prompts), height=size, width=size, num_inference_steps=steps, guidance_scale=0.0,
-            latents=start_noise(pipe, seeds, size), generator=noise, output_type="pt",
+            latents=start_noise(pipe, seeds, size), generator=noise, output_type="latent",
         ).images
-    return out.float().cpu()
+    # decode with the VAE kept in fp32 (SDXL's VAE overflows in fp16), a few pictures at a time
+    scale = pipe.vae.config.scaling_factor
+    decoded = [pipe.vae.decode(chunk.float() / scale).sample for chunk in latents.split(4)]
+    return (t.cat(decoded) / 2 + 0.5).clamp(0, 1).float().cpu()
 
 
 def generate_batched(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks_for: Callable[[int], Iterable] | None = None, batch: int = 16, **kwargs) -> Tensor:
@@ -165,17 +169,17 @@ def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None 
     return fig
 
 
-def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], title: str = "", size: float = 1.3):
+def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], title: str = "", size: float = 1.5):
     """A gallery of crops: one row per feature, one crop per column."""
     n_cols = max(len(r) for r in rows)
-    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols + 1.6, size * len(rows) + 0.6), squeeze=False)
+    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols, size * len(rows) * 1.25 + 0.5), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i, (crops, name) in enumerate(zip(rows, row_titles)):
-        axes[i, 0].set_title(name, fontsize=8, loc="left")
+        axes[i, 0].text(0, 1.06, name, transform=axes[i, 0].transAxes, fontsize=9, ha="left", va="bottom")
         for j, crop in enumerate(crops):
             axes[i, j].imshow(to_numpy(crop))
     if title:
         fig.suptitle(title)
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.9, wspace=0.05, hspace=0.35)
     return fig

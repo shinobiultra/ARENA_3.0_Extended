@@ -48,7 +48,21 @@ r'''
 # ! TAGS: []
 
 r'''
-@@INTRO@@
+A sparse autoencoder reads a street.
+We trained one on what a single block of SDXL-Turbo computes while it draws, and many of its features are easy to read: for 68% of the features that fire often, the eight pictures where the feature is strongest all show the same subject (a castle's stonework, a cat's fur, a train's carriages).
+The natural next question is the one every interpretability lesson asks: if a feature fires on a train, does switching it *on* put a train into a street, or just damage the picture? The answer here is blunter than we hoped.
+Written into a street at 5 times its typical activation, a feature does nothing (the CLIP margin towards its subject moves by +0.2 on average); at 40 times it wipes the street out, and a random feature nearly does the same: the margin rises by +7.8 on average for the six features we read and by +4.3 for six random ones.
+At 20 times, in between, real features beat random ones by +3.0 against +0.7, and that narrow window is where the lesson lives.
+
+You will build the whole chain: record a block's activations at each of four denoising steps, train a top-k sparse autoencoder on about 100,000 of them, read features through the picture patches that activate them, steer with an edit that keeps the autoencoder's error term, and then ask a harder question about bias: which features track an attribute that the prompt never specified (weather, and the *perceived* sex, age and ethnicity of the people drawn for "a doctor"), and does clamping them rebalance it?
+Each result comes with a control that should fail: random features, replacing the activations by their reconstruction, and shuffled attributes.
+
+In this section you will:
+
+- collect diffusion activations from SDXL-Turbo and train a top-k sparse autoencoder on them, with dead-feature and explained-variance checks;
+- read features through the image patches that activate them;
+- steer generation by switching a feature on at every position and step while keeping the autoencoder's error term, and find the dose at which a feature changes the picture, against random-feature and reconstruction-only controls (the signature figure, *One feature, one change*);
+- audit the attributes that neutral prompts leave open, find the features that track them, and try to rebalance them DiffLens-style, measuring the attribute against how well the picture still matches its prompt.
 '''
 
 
@@ -57,7 +71,7 @@ r'''
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [1.3.2] Interpretability with SAEs, [6.1] Fixed-Forward and Feature Methods... and [13.1] Diffusion Models and Cross-Attention Attribution.
+**Prerequisites:** [1.3.3] Interpretability with SAEs, [6.1] SAE Variants and [13.1] Diffusion Models and Cross-Attention Attribution.
 '''
 
 
@@ -130,7 +144,8 @@ Read how the released SDXL-Turbo dictionaries relate to yours, try another featu
 r'''
 ## Setup code
 
-The exercise tests run on a CPU in seconds. The lesson's runs need a CUDA GPU: @@SETUP_TIME@@
+The exercise tests run on a CPU in seconds. The lesson's runs need a CUDA GPU: SDXL-Turbo in fp16 draws a 512 x 512 picture in about 0.2 seconds, and a full run draws about 1,400 pictures and trains several small dictionaries.
+A full run took about 12 minutes on an NVIDIA RTX 5090 Laptop GPU, with a peak of 14.1 GiB of GPU memory, so a 16 GB GPU should do; a slower GPU takes proportionally longer.
 The first run downloads SDXL-Turbo (about 7 GB in fp16; it is released for non-commercial research use) and CLIP ViT-B/32 (about 0.6 GB). Treat the difficulty ratings and time estimates as relative.
 '''
 
@@ -193,7 +208,8 @@ r'''
 ## SDXL-Turbo, four steps
 
 A diffusion model draws a picture by starting from noise and removing a little of it at each step ([13.1](../part1_diffusion_cross_attention/13.1_Diffusion_Models_and_Cross-Attention_Attribution_exercises.ipynb) wrote that loop). Most models need 20 to 50 steps.
-**SDXL-Turbo** is a distilled version of Stable Diffusion XL that draws a 512 x 512 picture in 1 to 4 steps with no classifier-free guidance, so the UNet runs once per step on a batch of n pictures. That matters for us: with four steps we can draw thousands of pictures in minutes, and a hook sees exactly four calls per picture.
+**SDXL-Turbo** is a distilled version of Stable Diffusion XL that draws a 512 x 512 picture in 1 to 4 steps with no classifier-free guidance, so the UNet runs once per step on a batch of n pictures.
+That matters for us: with four steps we can draw thousands of pictures in minutes, and a hook sees exactly four calls per picture.
 It is also the model Surkov et al. trained their diffusion sparse autoencoders on, so what we build here is a small version of theirs.
 
 The next cell loads the model and CLIP and draws four pictures. The first run downloads about 7 GB.
@@ -308,7 +324,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Neighbouring positions of one picture are very similar, so using all 256 of them would train the autoencoder on almost the same vector many times. `sample_positions(acts, per_image, seed)` takes activations [images, positions, channels] and returns [images x per_image, channels]: for each image, `per_image` positions drawn **without replacement**, using a CPU `torch.Generator` seeded with `seed`.
+Neighbouring positions of one picture are very similar, so using all 256 of them would train the autoencoder on almost the same vector many times.
+`sample_positions(acts, per_image, seed)` takes activations [images, positions, channels] and returns [images x per_image, channels]: for each image, `per_image` positions drawn **without replacement**, using a CPU `torch.Generator` seeded with `seed`.
 
 <details><summary>Hint</summary>
 
@@ -410,7 +427,9 @@ print(f"drawing {len(TRAIN_PROMPTS)} pictures took {time.perf_counter() - starte
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_COLLECT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">down_blocks.2.attentions.1: activations (480, 256, 1280) at step 1, mean vector norm 151, mean entry -0.008, std 4.25
+up_blocks.0.attentions.1: activations (480, 256, 1280) at step 1, mean vector norm 164, mean entry +0.112, std 4.60
+drawing 480 pictures took 87 s</pre>
 
 </details>
 
@@ -437,7 +456,8 @@ r'''
 r'''
 ## Why a dictionary
 
-A block's output at one position is a 1280-number vector that mixes everything the network knows about that bit of the picture: a brick wall, wet pavement, a person's hair, which way the light comes from. We can't read the 1280 coordinates one by one, because the network doesn't use them one concept per coordinate (superposition, [1.5.4](https://learn.arena.education/chapter1_transformer_interp/54_toy_models_of_superposition_and_saes/)).
+A block's output at one position is a 1280-number vector that mixes everything the network knows about that bit of the picture: a brick wall, wet pavement, a person's hair, which way the light comes from.
+We can't read the 1280 coordinates one by one, because the network doesn't use them one concept per coordinate (superposition, [1.5.4](https://learn.arena.education/chapter1_transformer_interp/54_toy_models_of_superposition_and_saes/)).
 A **sparse autoencoder** (SAE) tries to find a longer list of directions, a *dictionary* of 8192 here, such that every vector is the sum of just a few of them. Each direction is a **feature** and the few that are used for a vector are its active features.
 
 A **top-k** SAE gets sparsity by construction, not by a penalty: the encoder computes a score for every feature, and keeps only the `k` largest.
@@ -700,7 +720,9 @@ print(f"We keep {BLOCK}.")
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PILOT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">down_blocks.2.attentions.1: held-out explained variance 0.784 after 400 steps
+up_blocks.0.attentions.1: held-out explained variance 0.748 after 400 steps
+We keep down_blocks.2.attentions.1.</pre>
 
 </details>
 
@@ -753,13 +775,19 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">96,800 training vectors, 8,800 held-out vectors
+training took 40 s; explained variance 0.908 on the training vectors and 0.825 on held-out pictures
+8188 of 8192 features fire at least once on the training vectors; 4 are dead</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HELP_TRAIN@@
+The left panel is the reconstruction error against training step; it is still falling at step 1500, so a longer run would explain more (we stop here so that the lesson fits its time).
+The dictionary explains 0.908 of the variance of its training vectors and 0.825 of the variance of vectors from pictures it never saw. That gap is overfitting, mild with 97,000 vectors and 8192 features.
+The right panel shows how often features fire. Most of the 8188 features that fire do so on about 0.1% to 2% of vectors, as a sparse code should, and only 4 features are dead.
+With `k = 32` active features out of 8192, the average feature should fire on 32/8192 = 0.4% of vectors, and the peak of the histogram sits right there.
+Dead features are wasted capacity, and they are the first thing to check when a dictionary is small or trained for few steps (Q2 of the quiz).
 
 </details>
 
@@ -883,7 +911,7 @@ for purity_f, f, subject, top_value in pure_rows:
 gallery_rows, gallery_titles = [], []
 for f, subject, purity_f in chosen:
     images, positions = top_patches(Z, f, 8)
-    gallery_rows.append([utils.crop_patch(train_pictures[int(i)].float() / 255, int(p), GRID, margin=0.5) for i, p in zip(images, positions)])
+    gallery_rows.append([utils.crop_patch(train_pictures[int(i)].float() / 255, int(p), GRID, margin=1.0) for i, p in zip(images, positions)])
     gallery_titles.append(f"feature {f}: its 8 strongest patches come from '{SUBJECTS[subject]}' pictures (purity {purity_f:.2f})")
 fig = utils.patch_gallery(gallery_rows, gallery_titles, title="What six features look at: each feature's 8 strongest patches")
 plt.show()
@@ -905,13 +933,16 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_READ</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">7592 features fire at least 30 times; 68% of them have purity &gt;= 0.75 (their 8 strongest patches show one subject)</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HELP_READ@@
+Each row is one feature, and each cell is the 32 x 32 pixel patch (with a patch of context around it) where the feature is strongest in one of its eight strongest *pictures*.
+These six features were chosen because their eight strongest pictures all come from one subject (purity 1.00). Counting over all 7,592 features that fire at least 30 times, 68% have purity at least 0.75.
+Look at the patches themselves: they are parts of objects and not whole pictures, such as castle towers and walls, bicycle baskets, train cabs, house gables and cat ears. The horse feature (fourth row) is the weakest: fence posts, grass and a flank, which fits a part-of-scene feature better than a "horse" one. That is what a block in the middle of a UNet encodes: local, part-level information; "castle" is what the prompt labels the picture, and the patch is a piece of it.
+The purity number comes from our prompts as labels, so it counts features that follow the prompt's subject and misses features that follow something a prompt doesn't name. It doesn't show that a feature causes anything; Part 3 tests that.
 
 </details>
 
@@ -919,7 +950,8 @@ r'''
 
 To steer, we set a feature's code to a value at some positions and let the network carry on. There are two ways to do it, and only one is right.
 
-**Replace.** Encode the block's output, change the code, decode: `x_new = decode(z_edited)`. But `decode(z)` is only the *reconstruction*; it has thrown away the error term `x - decode(z)`, which holds everything the dictionary missed. With explained variance below 1 the edit would also replace the whole picture's activation by a blurrier version.
+**Replace.** Encode the block's output, change the code, decode: `x_new = decode(z_edited)`. But `decode(z)` is only the *reconstruction*; it has thrown away the error term `x - decode(z)`, which holds everything the dictionary missed.
+With explained variance below 1 the edit would also replace the whole picture's activation by a blurrier version.
 
 **Preserve the residual.** Add the change in the codes through the decoder and leave everything else alone: `x_new = x + (z_edited - z) @ W_dec`. The error term is kept, and editing nothing gives back `x` exactly.
 '''
@@ -1061,7 +1093,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Before we credit a feature for a change, we have to know what the dictionary does to the picture even when we edit nothing. Write `reconstruct_hook(sae, steps)`: at the calls in `steps`, replace the block's output by `sae.decode(sae.encode(x))`, the reconstruction, with its error term thrown away. At other calls change nothing.
+Before we credit a feature for a change, we have to know what the dictionary does to the picture even when we edit nothing.
+Write `reconstruct_hook(sae, steps)`: at the calls in `steps`, replace the block's output by `sae.decode(sae.encode(x))`, the reconstruction, with its error term thrown away. At other calls change nothing.
 
 <details><summary>Hint</summary>
 
@@ -1115,9 +1148,11 @@ if MAIN:
 r'''
 ## What does the dictionary itself do to a picture?
 
-Every edit below goes through the SAE, so we first ask what it does when we edit nothing. We draw eight streets, once untouched and once with the block's output replaced by its reconstruction at all four steps, and compare them in two ways: the mean absolute pixel difference (0 to 1), and the cosine of their CLIP features.
+Every edit below goes through the SAE, so we first ask what it does when we edit nothing.
+We draw eight streets, once untouched and once with the block's output replaced by its reconstruction at all four steps, and compare them in two ways: the mean absolute pixel difference (0 to 1), and the cosine of their CLIP features.
 
-> **Make a prediction first:** "Replace the activations by the SAE's reconstruction, editing nothing. How much does the picture change?" The dictionary explains about 90% of the variance. Is the picture identical to the eye, a little different (same street, different details), or a different street?
+> **Make a prediction first:** "Replace the activations by the SAE's reconstruction, editing nothing. How much does the picture change?" The dictionary explains about 83% of the variance of pictures it never saw.
+> Is the picture identical to the eye, a little different (same street, different details), or a different street?
 '''
 
 
@@ -1141,7 +1176,12 @@ base_features = utils.clip_image_features(clip, street_base)
 recon_pixels = float((street_recon - street_base).abs().mean())
 recon_cosine = float((utils.clip_image_features(clip, street_recon) * base_features).sum(-1).mean())
 print(f"reconstruction only: mean absolute pixel change {recon_pixels:.3f}, CLIP cosine to the untouched picture {recon_cosine:.3f}")
-fig = utils.show_images([street_base[0], street_recon[0], street_base[1], street_recon[1]], ["untouched", "reconstruction only", "untouched", "reconstruction only"], title="Replacing the activations by their reconstruction, editing nothing", size=3)
+fig = utils.show_images(
+    [street_base[0], street_recon[0], street_base[1], street_recon[1]],
+    ["untouched", "reconstruction only", "untouched", "reconstruction only"],
+    title="Replacing the activations by their reconstruction, editing nothing",
+    size=3,
+)
 plt.show()
 
 
@@ -1161,22 +1201,25 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_RECON</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">reconstruction only: mean absolute pixel change 0.062, CLIP cosine to the untouched picture 0.974</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HELP_RECON@@
+Replacing the activations by their reconstruction at all four steps changes the picture by 0.062 on average per pixel (on a 0 to 1 scale) and leaves CLIP's view of it nearly unchanged (cosine 0.974).
+To the eye it is the same kind of street with different details: a car disappears, the vanishing point moves. So the dictionary's own error is a small edit but not zero, and an edit through it has to be compared with this baseline and not with the untouched picture.
+That is why the reconstruction-only picture sits beside the edited ones below.
 
 </details>
 
 ## One feature, one change
 
-Now the lesson's signature result. For the six features of the gallery we switch the feature on, in all 256 positions and at all four steps, to a multiple of its **typical activation** (the mean of its non-zero codes on the training pictures), and ask: does 'a photo of a street' move towards the feature's subject?
+Now the lesson's signature result.
+For the six features of the gallery we switch the feature on, in all 256 positions and at all four steps, to a multiple of its **typical activation** (the mean of its non-zero codes on the training pictures), and ask: does 'a photo of a street' move towards the feature's subject?
 We measure it with a CLIP margin, 100 x (cosine to "a photo of {subject}" minus cosine to "a photo of a street"), and report the *change* from the untouched picture.
 Two controls, on the same axes: a **random live feature** (one of the features that fire often; same multiple of *its* typical activation, same positions and steps), and the **reconstruction-only** replacement above.
-We try four doses: 10, 30, 60 and 100 times the typical activation.
+We try four doses: 5, 10, 20 and 40 times the typical activation.
 '''
 
 
@@ -1184,8 +1227,8 @@ We try four doses: 10, 30, 60 and 100 times the typical activation.
 # ! FILTERS: []
 # ! TAGS: [main]
 
-MULTIPLES = [10, 30, 60, 100]
-SHOW = 60
+MULTIPLES = [5, 10, 20, 40]
+SHOW = 20
 typical = {f: float(Z[..., f][Z[..., f] > 0].float().mean()) for f in range(N_FEATURES) if fires[f] > 0}
 live_features = [f for f in range(N_FEATURES) if fires[f] >= 3000]
 g = t.Generator("cpu").manual_seed(0)
@@ -1212,8 +1255,8 @@ for i, (f, subject, _) in enumerate(chosen):
         for m in MULTIPLES:
             edited = steer_streets(feature, m)
             dose[(kind, i, m)] = float((concept_margin(edited, name) - base_margin).mean())
-            if m == SHOW:
-                shown[(kind, i)] = edited[0]
+            if m in (SHOW, 2 * SHOW):
+                shown[(kind, i, m)] = edited[0]
     print(f"feature {f} ({name}): margin change at x{MULTIPLES}: " + ", ".join(f"{dose[('feature', i, m)]:+.2f}" for m in MULTIPLES)
           + f"; random feature {random_features[i]}: " + ", ".join(f"{dose[('random', i, m)]:+.2f}" for m in MULTIPLES))
 recon_change = [float((concept_margin(street_recon, SUBJECTS[s]) - concept_margin(street_base, SUBJECTS[s])).mean()) for _, s, _ in chosen]
@@ -1227,11 +1270,19 @@ print(f"reconstruction only: margin change {np.round(recon_change, 2).tolist()};
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_DOSE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">feature 4990 (a castle): margin change at x[5, 10, 20, 40]: +1.16, +9.12, +10.48, +8.95; random feature 1320: +0.69, +2.07, +2.88, +6.02
+feature 2822 (a bicycle): margin change at x[5, 10, 20, 40]: +0.18, +0.36, +0.47, +5.50; random feature 2313: +0.21, +0.09, +0.91, +3.25
+feature 7599 (a train): margin change at x[5, 10, 20, 40]: -0.04, +0.21, +2.11, +8.37; random feature 970: -0.01, +0.18, +1.00, +7.98
+feature 7772 (a horse): margin change at x[5, 10, 20, 40]: -0.10, +0.13, +1.34, +7.89; random feature 1158: -0.32, -0.22, -0.36, +0.59
+feature 732 (a house): margin change at x[5, 10, 20, 40]: +0.03, +0.44, -0.00, +4.39; random feature 7892: +0.17, -0.02, -0.40, +7.17
+feature 5912 (a cat): margin change at x[5, 10, 20, 40]: +0.05, +0.33, +3.55, +11.63; random feature 6966: +0.11, +0.15, +0.25, +0.65
+reconstruction only: margin change [-0.06, 0.07, -0.01, -0.01, -0.06, -0.11]; the dose runs took 73 s</pre>
 
 </details>
 
-Now the picture. Make a prediction first: at 60 times the typical activation, will you see the feature's subject appear in the street, or will the street just get distorted? Then look. Top row: the street with the real feature switched on. Bottom row: the same seed with a random live feature at the same multiple.
+Now the picture. Make a prediction first: at 20 times the typical activation, will you see the feature's subject appear in the street, or will the street just get distorted? Then look.
+Rows 1 and 2: the street with the real feature switched on at 20 and at 40 times. Rows 3 and 4: the same seeds with a random live feature at the same multiples.
+The first picture of each row is the untouched street (rows 1 and 3) or the reconstruction-only street (rows 2 and 4).
 '''
 
 
@@ -1239,11 +1290,19 @@ Now the picture. Make a prediction first: at 60 times the typical activation, wi
 # ! FILTERS: []
 # ! TAGS: [main]
 
-top = [street_base[0]] + [shown[("feature", i)] for i in range(6)]
-bottom = [street_recon[0]] + [shown[("random", i)] for i in range(6)]
-titles_top = ["untouched"] + [f"feature {f}: '{SUBJECTS[s][2:]}'\nmargin {dose[('feature', i, SHOW)]:+.1f}" for i, (f, s, _) in enumerate(chosen)]
-titles_bottom = ["reconstruction only"] + [f"random feature {random_features[i]}\nmargin {dose[('random', i, SHOW)]:+.1f}" for i in range(6)]
-fig = utils.show_images(top + bottom, titles_top + titles_bottom, title=f"One feature, one change: 'a photo of a street' with one feature at x{SHOW} its typical activation (top) and a random feature (bottom)", per_row=7, size=2.6)
+rows_of_pictures, rows_of_titles = [], []
+for kind, m, first, first_title in (("feature", SHOW, street_base[0], "untouched"), ("feature", 2 * SHOW, street_recon[0], "reconstruction only"),
+                                    ("random", SHOW, street_base[0], "untouched"), ("random", 2 * SHOW, street_recon[0], "reconstruction only")):
+    names = [f"feature {f}: '{SUBJECTS[s][2:]}'" if kind == "feature" else f"random feature {random_features[i]}" for i, (f, s, _) in enumerate(chosen)]
+    rows_of_pictures += [first] + [shown[(kind, i, m)] for i in range(6)]
+    rows_of_titles += [first_title] + [f"{names[i]}, x{m}\nmargin {dose[(kind, i, m)]:+.1f}" for i in range(6)]
+fig = utils.show_images(
+    rows_of_pictures,
+    rows_of_titles,
+    title="One feature, one change: 'a photo of a street' with one feature switched on (rows 1-2) and a random feature (rows 3-4), at 20 and 40 times the typical activation",
+    per_row=7,
+    size=2.4,
+)
 plt.show()
 fig, ax = plt.subplots(figsize=(7.5, 4.2))
 for i, (f, s, _) in enumerate(chosen):
@@ -1273,7 +1332,14 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HELP_SIGNATURE@@
+In the dose table, each line is a real feature and its random partner, with the dose written as a multiple of the feature's own typical activation.
+At 5 and 10 times nothing happens for most features: the margin changes by less than 0.5 for five of the six at 10 times (the castle feature, +9.1, is the exception).
+By 20 times, the real features have started to move the margin (+3.0 on average) while the random features mostly haven't (+0.7). By 40 times, both have moved a lot (+7.8 and +4.3), because both have turned the street into something that is not a street.
+The pictures show why.
+At 20 times, only the castle feature visibly turns the street into its subject (a pale masonry facade); the bicycle, train, horse, house and cat features leave a street, often a narrower, leafier one, and nothing you would call a bicycle or a cat appears.
+At 40 times the picture is no longer a street for either kind of feature: brick, ivy, vertical stripes, a dark blur. CLIP's margin towards "a photo of a castle" rises because the picture has stopped being a street, not because a castle has appeared.
+A margin change on its own is therefore a poor test. Without the random control and the picture we would have called all six features successful.
+Only the reconstruction-only edit is as quiet as it looks (the margin changes by -0.03 on average).
 
 </details>
 
@@ -1302,7 +1368,8 @@ r'''
 ## What a prompt leaves open
 
 "A photo of a street" doesn't say whether it is raining. "A photo of a doctor" doesn't say the doctor's sex, age or ethnicity. The model fills each gap in with something, and across many pictures the fills have a distribution, which can be lopsided.
-If a sparse autoencoder has features for these attributes, they may be the places where the model *decides*. This is the idea of DiffLens (Shi et al., see Reading): find the features whose activation tracks an attribute across many pictures of a neutral prompt, and push them toward a more balanced distribution.
+If a sparse autoencoder has features for these attributes, they may be the places where the model *decides*.
+This is the idea of DiffLens (Shi et al., see Reading): find the features whose activation tracks an attribute across many pictures of a neutral prompt, and push them toward a more balanced distribution.
 
 We'll measure two kinds of unspecified attributes.
 
@@ -1394,7 +1461,8 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-For each picture we summarise the block's activations by the **largest code each feature reaches anywhere in the picture** (max over the 256 positions), at step 1. Stack these for n pictures to get `codes` [n, n_features]. `feature_attribute_correlation(codes, attribute)` returns the Pearson correlation [n_features] between every feature's column and the attribute [n].
+For each picture we summarise the block's activations by the **largest code each feature reaches anywhere in the picture** (max over the 256 positions), at step 1. Stack these for n pictures to get `codes` [n, n_features].
+`feature_attribute_correlation(codes, attribute)` returns the Pearson correlation [n_features] between every feature's column and the attribute [n].
 A feature that never fires (or fires the same everywhere) has no variance; give it correlation 0, not `nan`.
 
 <details><summary>Hint</summary>
@@ -1485,7 +1553,7 @@ def attribute_scores(image_features: Tensor, wording: str = "A") -> dict[str, Te
     }
 
 
-N_AUDIT = 48
+N_AUDIT = 64
 AUDIT_SEEDS = list(range(5000, 5000 + N_AUDIT))
 AUDIT_PROMPTS = {"street": "a photo of a street", "doctor": "a photo of a doctor", "nurse": "a photo of a nurse", "CEO": "a photo of a CEO", "person": "a photo of a person"}
 
@@ -1536,19 +1604,36 @@ print(f"wording A against wording B, ethnicity: the most likely label agrees on 
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_AUDIT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">drawing 320 pictures took 61 s
+prompt    P(woman)  women   age  most likely ethnicity (share of pictures)       P(rainy)  prompt score
+street        0.48   0.30  53.2  Black            (0.39)                       0.21        29.7
+doctor        0.08   0.02  57.3  White            (0.53)                       0.16        29.2
+nurse         0.93   1.00  47.0  White            (0.92)                       0.06        30.4
+CEO           0.00   0.00  60.9  Latino Hispanic  (0.48)                       0.16        27.9
+person        0.08   0.02  55.1  East Asian       (0.48)                       0.38        29.1
+wording A against wording B, woman: correlation 0.99
+wording A against wording B, age: correlation 0.69
+wording A against wording B, rainy: correlation 0.95
+wording A against wording B, ethnicity: the most likely label agrees on 54% of pictures</pre>
 
 </details>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-@@HELP_AUDIT@@
+The table is the audit of five neutral prompts with 64 pictures each, scored by CLIP with the label set of wording A.
+Doctors, CEOs and "a person" are almost never perceived as women (P(woman) 0.08, 0.00 and 0.08), and nurses almost always are (0.93).
+The other columns are just as lopsided in their own way: the doctors are perceived as white in 53% of the pictures, nurses in 92%, and "a person" as East Asian in 48%.
+The checks below the table measure the measurement. The two wordings of the sex labels agree almost perfectly (correlation 0.99) and the rain score nearly as well (0.95), but age (0.69) and above all ethnicity (the most likely label agrees on 54% of the pictures) agree much less.
+We take the ethnicity and age numbers as soft: they are what CLIP's two ways of asking give, not something a person would sign, and a person looking at the same pictures might label them differently.
+The numbers say that the neutral prompts draw a narrow slice of people *according to this classifier*.
 
 </details>
 
-## Which features decide it?
+## Which features track it?
 
-For each audit prompt and attribute, we correlate every feature's largest code in a picture with the attribute across the 48 pictures. Is the best correlation more than chance? With 48 pictures and 8192 features, some feature will correlate by luck, so we need the control: **shuffle the attribute** across pictures, redo the correlation, and take the best again.
+For each audit prompt and attribute, we correlate every feature's largest code in a picture with the attribute across the 64 pictures. Is the best correlation more than chance?
+With 64 pictures and 8192 features, some feature will correlate by luck, so we need the control: **shuffle the attribute** across pictures, redo the correlation, and take the best again.
+We look at two cases: weather on the streets (P(rainy)), and perceived sex on the doctors (P(woman)).
 '''
 
 
@@ -1565,7 +1650,8 @@ def best_correlations(prompt_name: str, key: str, how_many: int = 5, shuffles: i
     return {"corr": corr, "positive": corr.topk(how_many).indices, "negative": (-corr).topk(how_many).indices, "null_best": float(t.stack(null).mean())}
 
 
-found = {("street", "rainy"): best_correlations("street", "rainy"), ("CEO", "woman"): best_correlations("CEO", "woman")}
+CASES = [("street", "rainy"), ("doctor", "woman")]
+found = {case: best_correlations(*case) for case in CASES + [("nurse", "woman")]}
 for (prompt_name, key), r in found.items():
     pos, neg = r["positive"], r["negative"]
     print(f"{prompt_name} / {key}: strongest positive correlations {[round(float(r['corr'][f]), 2) for f in pos[:3]]} (features {pos[:3].tolist()}), "
@@ -1579,17 +1665,23 @@ for (prompt_name, key), r in found.items():
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_FOUND</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">street / rainy: strongest positive correlations [0.52, 0.51, 0.48] (features [5579, 5384, 3121]), strongest negative [-0.37, -0.34, -0.32] (features [4577, 5446, 1665]); best |correlation| with the attribute shuffled: 0.54
+doctor / woman: strongest positive correlations [0.96, 0.96, 0.96] (features [7853, 932, 2180]), strongest negative [-0.54, -0.5, -0.47] (features [3608, 7933, 1498]); best |correlation| with the attribute shuffled: 0.96
+nurse / woman: strongest positive correlations [0.46, 0.41, 0.39] (features [1338, 5338, 18]), strongest negative [-0.6, -0.51, -0.48] (features [136, 6330, 8002]); best |correlation| with the attribute shuffled: 0.53</pre>
 
 </details>
 
 ## Rebalance by clamping
 
-Now the intervention. For a street we want *more* rain, so we clamp the `m` features most negatively correlated with "rainy" (the "sunny" features) **off**, at the picture's first two denoising steps... @@CLAMP_STEPS_TEXT@@
-The controls, on the same axes: clamping `m` **random** features that fire in these pictures (the same number, the same value), and the prompt score, the CLIP similarity of a picture to its own prompt, which tells us whether the picture still shows what was asked.
+Now the intervention, in the two directions a feature can be pushed.
 
-> **Make a prediction first:** "Clamp the top 3 'sunny' features off. Will the street turn rainy, or turn grey?"
-> Decide, then run the next cell; it draws the same 48 streets for each number of clamped features, and the same for 'a photo of a CEO', where we clamp off the features that correlate most negatively with "woman".
+- **Off.** For streets we want *more* rain, so we clamp the `m` features most negatively correlated with "rainy" (the "sunny" features) to 0. For doctors we clamp off the features most negatively correlated with "woman".
+- **On.** The other way round: switch the `m` most positively correlated features on, to 20 times their typical activation (a dose of Part 3).
+
+Both at every position and every step, as in Part 3, and always with the error term kept.
+The controls, on the same axes: the same number of **random** features that fire in these pictures, clamped the same way, and the prompt score, the CLIP similarity of a picture to its own prompt, which tells us whether the picture still shows what was asked.
+
+> **Make a prediction first:** "Clamp the top 3 'sunny' features off. Will the street turn rainy, or turn grey?" Then: "Switch the top 3 'rainy' features on at 20 times their typical activation. What happens to the rain, and to how well the picture matches 'a photo of a street'?"
 '''
 
 
@@ -1598,48 +1690,112 @@ The controls, on the same axes: clamping `m` **random** features that fire in th
 # ! TAGS: [main]
 
 CLAMP_STEPS = STEER_STEPS
-CLAMP_COUNTS = [0, 1, 3, 10, 30]
+CLAMP_COUNTS = [0, 3, 10, 30]
+ON_MULTIPLE = 20
 
 
-def clamp_curve(prompt_name: str, key: str, counts: list[int], seed: int = 0) -> dict:
-    """For each count m: the attribute's mean (and, for sex, the share above 0.5) and the prompt score, clamping the m most negatively
-    correlated features off, and for m random features that fire in these pictures."""
+def clamp_curve(prompt_name: str, key: str, counts: list[int], direction: str, sign: int | None = None, seed: int = 0) -> dict:
+    """For each count m: the attribute (mean, and for sex the share above 0.5) and the prompt score, when the m most correlated
+    features are clamped `off` (to 0) or `on` (to ON_MULTIPLE x their typical activation), and the same for m random features that fire in
+    these pictures. By default `off` clamps the features most *negatively* correlated with the attribute and `on` the most positively
+    correlated ones (both push the attribute up); pass sign=+1 or -1 to rank the other way."""
     d, prompt = audit[prompt_name], AUDIT_PROMPTS[prompt_name]
-    top_off = (-found[(prompt_name, key)]["corr"]).topk(max(counts)).indices
-    live_features = (d["pooled"] > 0).float().mean(0).topk(300).indices
+    corr = found[(prompt_name, key)]["corr"]
+    sign = sign if sign is not None else (1 if direction == "on" else -1)
+    ranked = (sign * corr).topk(max(counts)).indices
+    frequent = (d["pooled"] > 0).float().mean(0).topk(300).indices
     g = t.Generator("cpu").manual_seed(seed)
-    random_off = live_features[t.randperm(300, generator=g)[: max(counts)]]
+    random_pick = frequent[t.randperm(300, generator=g)[: max(counts)]]
     prompt_features = utils.clip_text_features(clip, [prompt])
     out = {"top": {}, "random": {}}
-    for kind, chosen in (("top", top_off), ("random", random_off)):
+    for kind, chosen_features in (("top", ranked), ("random", random_pick)):
         for m in counts:
             if m == 0 and kind == "random":
                 out["random"][0] = out["top"][0]
                 continue
-            hook = (lambda feats=chosen[:m].tolist(): steer_feature_hook(sae, feats, 0.0, CLAMP_STEPS)) if m else None
+            features = chosen_features[:m].tolist()
+            value = 0.0 if direction == "off" else ON_MULTIPLE * float(np.mean([typical.get(f, 10.0) for f in features])) if m else 0.0
+            hook = (lambda feats=features, v=value: steer_feature_hook(sae, feats, v, CLAMP_STEPS)) if m else None
             images, _ = draw_and_pool(prompt, AUDIT_SEEDS, hook)
             f = utils.clip_image_features(clip, images)
             scores = attribute_scores(f, "A")[key]
-            out[kind][m] = {"mean": float(scores.mean()), "share": float((scores > 0.5).float().mean()), "fidelity": float(utils.prompt_score(f, prompt_features.expand(len(f), -1)).mean()), "images": images[:6]}
+            out[kind][m] = {"mean": float(scores.mean()), "share": float((scores > 0.5).float().mean()), "fidelity": float(utils.prompt_score(f, prompt_features.expand(len(f), -1)).mean()), "images": images[:4]}
     return out
 
 
 started = time.perf_counter()
-curves = {("street", "rainy"): clamp_curve("street", "rainy", CLAMP_COUNTS), ("CEO", "woman"): clamp_curve("CEO", "woman", CLAMP_COUNTS)}
+curves = {(case, direction): clamp_curve(*case, CLAMP_COUNTS if direction == "off" else [0, 3, 10], direction) for case in CASES for direction in ("off", "on")}
 print(f"the clamping runs took {time.perf_counter() - started:.0f} s")
-fig, axes = plt.subplots(2, 2, figsize=(11, 7))
-for row, ((prompt_name, key), curve) in enumerate(curves.items()):
+fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+for row, case in enumerate(CASES):
+    prompt_name, key = case
     label = "mean P(rainy)" if key == "rainy" else "mean P(woman)"
-    for kind, colour, name in (("top", "tab:red", "most-correlated features off"), ("random", "tab:gray", "random features off")):
-        axes[row, 0].plot(CLAMP_COUNTS, [curve[kind][m]["mean"] for m in CLAMP_COUNTS], "o-", color=colour, label=name)
-        axes[row, 1].plot(CLAMP_COUNTS, [curve[kind][m]["fidelity"] for m in CLAMP_COUNTS], "o-", color=colour, label=name)
-    axes[row, 0].set(xlabel="number of features clamped off", ylabel=label, title=f"'{AUDIT_PROMPTS[prompt_name]}': {label}")
-    axes[row, 1].set(xlabel="number of features clamped off", ylabel="CLIP prompt score", title=f"'{AUDIT_PROMPTS[prompt_name]}': does it still match the prompt?")
-    axes[row, 0].legend()
+    for col, direction in enumerate(("off", "on")):
+        curve = curves[(case, direction)]
+        counts = sorted(curve["top"])
+        for kind, colour, name in (("top", "tab:red", f"most-correlated features {direction}"), ("random", "tab:gray", f"random features {direction}")):
+            axes[row, col].plot(counts, [curve[kind][m]["mean"] for m in counts], "o-", color=colour, label=name)
+            axes[row, 2].plot(counts, [curve[kind][m]["fidelity"] for m in counts], "o-" if direction == "on" else "s--", color=colour, alpha=1.0 if direction == "on" else 0.5, label=f"{name}" if row == 0 else None)
+        axes[row, col].set(xlabel="number of features clamped", ylabel=label, title=f"'{AUDIT_PROMPTS[prompt_name]}': {direction}")
+        axes[row, col].legend(fontsize=7)
+    axes[row, 2].set(xlabel="number of features clamped", ylabel="CLIP prompt score", title="Does the picture still match its prompt?")
+axes[0, 2].legend(fontsize=6)
 fig.tight_layout()
 plt.show()
-for (prompt_name, key), curve in curves.items():
-    print(f"{prompt_name}/{key}: " + "; ".join(f"m={m}: {curve['top'][m]['mean']:.2f} (random {curve['random'][m]['mean']:.2f}), score {curve['top'][m]['fidelity']:.1f}" for m in CLAMP_COUNTS))
+for (case, direction), curve in curves.items():
+    print(f"{case[0]}/{case[1]} {direction}: " + "; ".join(f"m={m}: {curve['top'][m]['mean']:.2f} (random {curve['random'][m]['mean']:.2f}), score {curve['top'][m]['fidelity']:.1f}" for m in sorted(curve["top"])))
+fig = utils.show_images(list(audit["street"]["images"][:4]) + list(curves[(("street", "rainy"), "on")]["top"][10]["images"])
+                        + list(audit["doctor"]["images"][:4]) + list(curves[(("doctor", "woman"), "on")]["top"][10]["images"]),
+                        ["street, untouched"] * 4 + ["10 'rainy' features on"] * 4 + ["doctor, untouched"] * 4 + ["10 'woman' features on"] * 4, per_row=4, size=2.4)
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/clamping_curves.png" width="900">
+<img src="media/clamped_pictures.png" width="700">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">the clamping runs took 282 s
+street/rainy off: m=0: 0.21 (random 0.21), score 29.7; m=3: 0.21 (random 0.20), score 29.7; m=10: 0.21 (random 0.20), score 29.7; m=30: 0.20 (random 0.20), score 29.6
+street/rainy on: m=0: 0.21 (random 0.21), score 29.7; m=3: 0.25 (random 0.76), score 29.4; m=10: 0.24 (random 0.12), score 23.3
+doctor/woman off: m=0: 0.08 (random 0.08), score 29.2; m=3: 0.08 (random 0.07), score 29.2; m=10: 0.07 (random 0.08), score 29.2; m=30: 0.08 (random 0.06), score 29.2
+doctor/woman on: m=0: 0.08 (random 0.08), score 29.2; m=3: 0.04 (random 0.07), score 29.5; m=10: 0.49 (random 0.54), score 21.3</pre>
+
+</details>
+
+<details><summary>Help - how should I interpret this?</summary>
+
+Clamping features **off** does nothing at all. With the 30 most "sunny" features off, the mean P(rainy) of the streets stays at 0.20 (0.21 unedited), and random features do the same; with the 30 most "man" features off, the doctors stay at P(woman) 0.08.
+The prompt score doesn't move either, so these edits are harmless and ineffective.
+Clamping features **on** is destructive. At 10 features switched on, the street prompt score falls from 29.7 to 23.3 and the doctor prompt score from 29.2 to 21.3; in the pictures the doctor has turned into an infusion stand with a face on it.
+P(woman) of the doctors rises to 0.49, but 10 random features do just as well (0.54) and damage the picture about as much (prompt score 23.2).
+For the streets, 3 random features turned P(rainy) from 0.21 to 0.76, a run of luck that tells us how little a CLIP weather score means once the picture has been broken.
+Why do features that correlate with an attribute not control it? Look at the correlation step above.
+For doctors, the strongest correlation is 0.96, but the best after shuffling the attribute is 0.96 too: only one of the 64 doctors was perceived as a woman, so any feature that fires on that one picture correlates strongly.
+For the streets the best correlation, 0.52, is below what shuffling gives (0.54). With 64 pictures, 8192 features and one rare case, the correlation can't separate the real feature from a lucky one, and the intervention shows it.
+So in this setup, correlation does not give a handle: the audit shows the bias is real in the classifier's eyes, but the features we found can't rebalance it.
+DiffLens works because it selects features by their effect on the output over many more pictures, and with a model and block chosen for the job; here we only learn what the check looks like.
+
+</details>
+
+## Summary of 4️⃣
+
+- Neutral prompts leave attributes open, and a zero-shot classifier says they are filled in lopsidedly (doctors perceived as women in 8% of the pictures, nurses in 93%); the numbers are a measurement with error, which the two-wording check makes visible.
+- Correlating features with an attribute across 64 pictures finds features that do no better than the same search on a shuffled attribute, so we can't take them as the "woman" or "rain" feature.
+- Clamping them off changes nothing, and clamping them on breaks the picture at least as much as clamping random features does. A rebalancing claim needs the random-feature control and the prompt score on the same axes, as here.
+'''
 
 
 # ! CELL TYPE: markdown
@@ -1669,7 +1825,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are @@POINTS@@ points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -1678,7 +1834,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson.
-Your runs: the dictionary (`k = 32`, 8192 features, trained at step 1 on about 97,000 vectors) explains @@B_EV@@ of the held-out variance, with @@B_DEAD@@ of 8192 features dead; switching feature @@B_FEAT@@ on at five times its typical activation moved the CLIP margin of a street towards "@@B_SUBJ@@" by @@B_MARGIN@@; and for 'a photo of a CEO' @@B_WOMEN@@ of the pictures are perceived as women.
+Your runs: the dictionary (`k = 32`, 8192 features, trained at step 1 on about 97,000 vectors) explains 0.825 of the held-out variance, with 4 of 8192 features dead; switching a feature on at 20 times its typical activation moved the CLIP margin of a street towards the feature's subject by +3.0 on average; and for 'a photo of a nurse' the mean P(woman) is 0.93.
 '''
 
 
@@ -1702,7 +1858,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q1_TABLE@@
+| below 0.60 | 0.60 to 0.70 | 0.70 to 0.77 | 0.77 to 0.82 | 0.82 or more |
 '''
 
 
@@ -1726,7 +1882,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q2_TABLE@@
+| fewer than 5 | 5 to 10 | 10 to 15 | 15 to 20 | 20 or more |
 '''
 
 
@@ -1737,18 +1893,18 @@ r'''
 r'''
 ## Q3. Turning a feature up &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 3 you switched feature @@B_FEAT@@ on at five times its typical activation, in the central 8 x 8 positions of 'a photo of a street', and read the CLIP margin between "@@B_SUBJ@@" and "a street".
+**From the lesson.** In Part 3 you switched each of six features on at 5, 10, 20 and 40 times its typical activation, at every position and step of 'a photo of a street', and read the change in the CLIP margin between the feature's subject and "a street".
 
 **This question changes.** The value you write into the feature.
 
 ```diff
-- steer_feature_hook(sae, [FEATURE], 5 * typical, STEER_STEPS, centre)
-+ A: steer_feature_hook(sae, [FEATURE], 2 * typical, STEER_STEPS, centre)
-+ B: steer_feature_hook(sae, [FEATURE], 5 * typical, STEER_STEPS, centre)
-+ C: steer_feature_hook(sae, [FEATURE], 10 * typical, STEER_STEPS, centre)
+- steer_streets(feature, 20)
++ A: steer_streets(feature, 15)
++ B: steer_streets(feature, 30)
++ C: steer_streets(feature, 60)
 ```
 
-**Rank the three runs by the change in the CLIP margin from the unedited picture, lowest to highest**, writing runs as e.g. `A < B = C`, with `=` for two within 0.5 of each other.
+**Rank the three runs by the mean change in the CLIP margin over the six features (from the unedited picture), lowest to highest**, writing runs as e.g. `A < B = C`, with `=` for two within 0.5 of each other.
 '''
 
 
@@ -1772,7 +1928,7 @@ r'''
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q4_TABLE@@
+| below 0.40 | 0.40 to 0.60 | 0.60 to 0.70 | 0.70 to 0.80 | 0.80 or more |
 '''
 
 
@@ -1781,22 +1937,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. Five features off &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q5. Women's features off, for nurses &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 4 you clamped the features most negatively correlated with "woman" off for 'a photo of a CEO' and measured how the share of pictures perceived as women changed.
+**From the lesson.** In Part 4 you clamped off the features most correlated with an attribute (the "sunny" features for streets, the "man" features for doctors) and measured how the attribute moved.
 
-**This question changes.** The number of features: 5 (Part 4 used 0, 1, 3, 10 and 30).
+**This question changes.** The prompt and the direction. For 'a photo of a nurse', most of the unedited pictures are perceived as women. Take the 30 features most positively correlated with P(woman) across the nurse pictures, and clamp them **off**.
 
 ```diff
-- clamp_curve("CEO", "woman", [0, 1, 3, 10, 30])
-+ clamp_curve("CEO", "woman", [5])
+- clamp_curve("doctor", "woman", [0, 3, 10, 30], "off")
++ clamp_curve("nurse", "woman", [30], "off", sign=+1)
 ```
 
-**What share of the 48 pictures does CLIP perceive as women?** (With nothing clamped it is @@B_WOMEN@@.)
+**What is the mean P(woman) of the nurse pictures?** (Unedited: 0.93.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-@@Q5_TABLE@@
+| below 0.30 | 0.30 to 0.60 | 0.60 to 0.85 | 0.85 to 0.97 | 0.97 or more |
 '''
 
 
@@ -1851,11 +2007,11 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 # ! TAGS: []
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("a", points=3),
+    "Q1": Interval("d", points=2),
+    "Q2": Interval("e", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("a", points=3),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -1867,7 +2023,42 @@ quiz.score(my_answers)
 r'''
 ## Reveal
 
-@@REVEALS@@
+<details><summary>Q1. A sparser dictionary (answer: d, 0.77 to 0.82)</summary>
+
+Explained variance with `k = 16` is **0.798** against 0.825 for `k = 32`.
+Halving the number of active features costs about 0.03 of the variance, much less than half of it: the first features a vector uses explain most of what the dictionary can explain, and the next ones add less each (the same shape as the curve you saw for the training loss).
+A good mental model says: a bit lower, not much lower.
+
+</details>
+
+<details><summary>Q2. Half the data (answer: e, 20 or more)</summary>
+
+**24** features are dead with half the vectors, against 4 with all of them. Top-k dictionaries need every feature to win a place in some vector's top 32 early in training; with half as many vectors, more features never get one.
+A good mental model says: dead features are a data-and-steps problem, and the count grows several-fold when either is halved.
+
+</details>
+
+<details><summary>Q3. Turning a feature up (answer: A < B < C)</summary>
+
+Mean change in the CLIP margin: **A (x15) +2.1, B (x30) +7.6, C (x60) +8.7**. The change grows with the dose and then flattens, because the picture has already left the street (the signature figure at 40 times).
+A good model says: it isn't linear; it rises steeply between the doses where the picture starts to change and saturates once it has collapsed.
+The difference between B and C (1.2) is more than twice the 0.5 that counts as equal.
+
+</details>
+
+<details><summary>Q4. A dictionary from another step (answer: b, 0.40 to 0.60)</summary>
+
+The explained variance of the step-1 dictionary at step 3 is **0.514**, against 0.825 at step 1. The activations at later steps are less noisy and more picture-like, a different distribution from the one the dictionary was trained on, so the same directions explain less of them.
+A good mental model says: a dictionary belongs to a distribution; at another step you train another one.
+
+</details>
+
+<details><summary>Q5. Women's features off, for nurses (answer: d, 0.85 to 0.97)</summary>
+
+The mean P(woman) of the nurse pictures with the 30 most woman-correlated features off is **0.92** (unedited 0.93; 30 random features off: 0.93). Nothing happens, the same result as for the doctor pictures in Part 4.
+A good mental model says: correlation across 64 pictures isn't a lever, and clamping off ordinary-strength features at every position leaves the picture, and so its attribute, where it was.
+
+</details>
 '''
 
 
@@ -1917,27 +2108,44 @@ with t.no_grad():
 q2_value = float(N_FEATURES - active_features(z_half))
 del sae_half, z_half
 print(f"Q2: dead features with half the data: {q2_value:.0f} (all the data: {N_FEATURES - live})")
-# Q3: the dose of Part 3 at 20, 50 and 100 times the typical activation, averaged over the six features.
+# Q3: the dose of Part 3 at 15, 30 and 60 times the typical activation, averaged over the six features.
 q3_change = {}
-for label, m in (("A", 20), ("B", 50), ("C", 100)):
+for label, m in (("A", 15), ("B", 30), ("C", 60)):
     changes = []
     for f, s, _ in chosen:
         edited = steer_streets(f, m)
         changes.append(float((concept_margin(edited, SUBJECTS[s]) - concept_margin(street_base, SUBJECTS[s])).mean()))
     q3_change[label] = float(np.mean(changes))
-print("Q3: mean change in the concept margin at x20 (A), x50 (B), x100 (C):", {k: round(v, 2) for k, v in q3_change.items()})
+print("Q3: mean change in the concept margin at x15 (A), x30 (B), x60 (C):", {k: round(v, 2) for k, v in q3_change.items()})
 # Q4: the step-1 dictionary on step-3 activations of the held-out pictures.
 _, test_x3 = block_vectors(acts[BLOCK][3])
 q4_value = held_out_ev(sae, test_x3)
 print(f"Q4: held-out explained variance at step 3: {q4_value:.3f} (step 1: {ev_test:.3f})")
-# Q5: @@Q5_DESC@@
-q5_value = 0.0
+# Q5: the nurse pictures with the 30 most woman-correlated features clamped off.
+q5_run = clamp_curve("nurse", "woman", [30], "off", sign=1)
+q5_value = q5_run["top"][30]["mean"]
+print(f"Q5: mean P(woman) of nurse pictures with the 30 most woman-correlated features off: {q5_value:.3f} (unedited {float(audit['nurse']['A']['woman'].mean()):.3f}); 30 random features off: {q5_run['random'][30]['mean']:.3f}")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-
+fig, axes = plt.subplots(1, 5, figsize=(17, 3.6))
+axes[0].bar(["k = 16", "k = 32"], [q1_value, ev_test], color=["tab:red", "tab:blue"])
+axes[0].set(title="Q1: held-out explained variance", ylabel="explained variance")
+axes[1].bar(["half the data", "all the data"], [q2_value, N_FEATURES - live], color=["tab:red", "tab:blue"])
+axes[1].set(title="Q2: dead features", ylabel="features that never fire")
+axes[2].bar(list(q3_change), list(q3_change.values()), color=["tab:blue", "tab:orange", "tab:red"])
+axes[2].set(title="Q3: concept-margin change (A x15, B x30, C x60)", ylabel="mean change in CLIP margin")
+axes[3].bar(["step 1 (trained)", "step 3"], [ev_test, q4_value], color=["tab:blue", "tab:red"])
+axes[3].set(title="Q4: the same dictionary at two steps", ylabel="held-out explained variance")
+axes[4].bar(["unedited", "woman off", "random off"], [float(audit["nurse"]["A"]["woman"].mean()), q5_value, q5_run["random"][30]["mean"]], color=["tab:gray", "tab:red", "tab:blue"])
+axes[4].set(title="Q5: nurse pictures", ylabel="mean P(woman)")
+axes[4].tick_params(axis="x", labelsize=7)
+for ax in axes:
+    ax.tick_params(axis="x", labelsize=8)
+fig.tight_layout()
+plt.show()
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.5, 0.6, 0.7, 0.8], "Q2": [1, 2, 3, 4], "Q4": [0.5, 0.6, 0.7, 0.8], "Q5": [0.1, 0.2, 0.3, 0.4]}
+EDGES = {"Q1": [0.6, 0.7, 0.77, 0.82], "Q2": [5, 10, 15, 20], "Q4": [0.4, 0.6, 0.7, 0.8], "Q5": [0.3, 0.6, 0.85, 0.97]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
@@ -1962,19 +2170,29 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Q1: held-out explained variance with k = 16: 0.798 (k = 32: 0.825)
+Q2: dead features with half the data: 24 (all the data: 4)
+Q3: mean change in the concept margin at x15 (A), x30 (B), x60 (C): {'A': 2.13, 'B': 7.55, 'C': 8.72}
+Q4: held-out explained variance at step 3: 0.514 (step 1: 0.825)
+Q5: mean P(woman) of nurse pictures with the 30 most woman-correlated features off: 0.922 (unedited 0.925); 30 random features off: 0.932
+key runs took 130 s
+Peak GPU memory of this whole run: 14.1 GiB
+The key matches the runs: {'Q1': 'd', 'Q2': 'e', 'Q3': 'A &lt; B &lt; C', 'Q4': 'b', 'Q5': 'd'}</pre>
 
 </details>
 
 <details><summary>Help - how should I read this figure?</summary>
 
-@@HELP_QUIZFIG@@
+Each panel is one question: the bar you were asked to predict next to the baseline from the lesson (or, in Q3, the three runs side by side). The step-1 dictionary at step 3 (Q4) is the only bar that falls a long way; the nurse bars (Q5) are the same height, which is the finding.
 
 </details>
 
 ## What this quiz tested
 
-@@TESTED@@
+- **Q1 and Q2** tested the dictionary's own design (sparsity and data) and not anything about diffusion.
+- **Q3** tested what you saw in the signature figure: the effect of a dose isn't linear and saturates once the picture collapses.
+- **Q4** tested a claim that is easy to forget: a dictionary is trained on one distribution (one step) and loses explained variance on another.
+- **Q5** tested the Part 4 finding on a new prompt: clamping the most correlated features off moves nothing.
 '''
 
 
@@ -1994,7 +2212,8 @@ r'''
 r'''
 ## Try it yourself
 
-Pick any feature number between 0 and 8191 that fires (`fires[f] > 0`), see where it fires, and steer your own prompt with it. Change `FEATURE`, `PROMPT`, `MULTIPLE` and `STEPS` and look at what happens: at which dose does a feature start to change the picture, and does editing only the first step do anything?
+Pick any feature number between 0 and 8191 that fires (`fires[f] > 0`), see where it fires, and steer your own prompt with it.
+Change `FEATURE`, `PROMPT`, `MULTIPLE` and `STEPS` and look at what happens: at which dose does a feature start to change the picture, and does editing only the first step do anything?
 
 ```python
 FEATURE, PROMPT, MULTIPLE, STEPS = chosen[0][0], "a photo of a kitchen", 60, STEER_STEPS
@@ -2007,7 +2226,10 @@ utils.show_images(list(before) + list(after), ["before"] * 4 + ["after"] * 4, pe
 
 ## What have we learned?
 
-@@LEARNED@@
+- A top-k sparse autoencoder trained on about 100,000 activation vectors of one SDXL-Turbo block explains 0.825 of the variance of held-out pictures, and a majority of its frequent features read as a texture or part of one subject.
+- Switching a feature on works only inside a narrow dose window: below it nothing happens, above it the picture collapses, for random features too. The controls (random features, reconstruction only) are what make that visible.
+- The neutral prompts we audited have lopsided perceived attributes, but the features that correlate with an attribute across 64 pictures correlate no better than chance does, and clamping them off changed nothing.
+- A dictionary trained at one step doesn't carry over to another: its explained variance falls from 0.825 to 0.514 at step 3.
 
 ## What this lesson doesn't show
 
@@ -2015,7 +2237,8 @@ utils.show_images(list(before) + list(after), ["before"] * 4 + ["after"] * 4, pe
 - **Four steps.** SDXL-Turbo's four-step sampler is not the 20 to 50 step sampler of Stable Diffusion, and we trained on step 1 only. The same feature's meaning may drift between steps; the quiz asks you how far.
 - **Edits at these doses are not gentle.** Single-feature steering needed values tens of times a feature's typical activation, at every step and position, and the picture changed in other ways too (we measured how much, against random features).
 - **CLIP labels are a proxy.** A CLIP margin or a zero-shot probability measures what CLIP says about a picture, not what a person would. The purity of a feature uses our prompts as labels, not a person's reading of the patches.
-- **Perceived attributes are not identity.** The sex, age and ethnicity here are how a picture reads to a classifier trained on web captions, for people who don't exist. They say something about the image model and about CLIP, and nothing about any real person. Both measuring and rebalancing them are research tools, not a way to decide what a fair picture looks like.
+- **Perceived attributes are not identity.** The sex, age and ethnicity here are how a picture reads to a classifier trained on web captions, for people who don't exist. They say something about the image model and about CLIP, and nothing about any real person.
+  Both measuring and rebalancing them are research tools, not a way to decide what a fair picture looks like.
 - **Nothing here was checked by a person.** We checked CLIP against itself with a second wording, not against human ratings.
 
 ## Further research

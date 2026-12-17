@@ -277,7 +277,7 @@ if MAIN:
     gallery_rows, gallery_titles = [], []
     for f, subject, purity_f in chosen:
         images, positions = top_patches(Z, f, 8)
-        gallery_rows.append([utils.crop_patch(train_pictures[int(i)].float() / 255, int(p), GRID, margin=0.5) for i, p in zip(images, positions)])
+        gallery_rows.append([utils.crop_patch(train_pictures[int(i)].float() / 255, int(p), GRID, margin=1.0) for i, p in zip(images, positions)])
         gallery_titles.append(f"feature {f}: its 8 strongest patches come from '{SUBJECTS[subject]}' pictures (purity {purity_f:.2f})")
     fig = utils.patch_gallery(gallery_rows, gallery_titles, title="What six features look at: each feature's 8 strongest patches")
     plt.show()
@@ -352,14 +352,19 @@ if MAIN:
     recon_pixels = float((street_recon - street_base).abs().mean())
     recon_cosine = float((utils.clip_image_features(clip, street_recon) * base_features).sum(-1).mean())
     print(f"reconstruction only: mean absolute pixel change {recon_pixels:.3f}, CLIP cosine to the untouched picture {recon_cosine:.3f}")
-    fig = utils.show_images([street_base[0], street_recon[0], street_base[1], street_recon[1]], ["untouched", "reconstruction only", "untouched", "reconstruction only"], title="Replacing the activations by their reconstruction, editing nothing", size=3)
+    fig = utils.show_images(
+        [street_base[0], street_recon[0], street_base[1], street_recon[1]],
+        ["untouched", "reconstruction only", "untouched", "reconstruction only"],
+        title="Replacing the activations by their reconstruction, editing nothing",
+        size=3,
+    )
     plt.show()
 
 # %%
 
 if MAIN:
-    MULTIPLES = [10, 30, 60, 100]
-    SHOW = 60
+    MULTIPLES = [5, 10, 20, 40]
+    SHOW = 20
     typical = {f: float(Z[..., f][Z[..., f] > 0].float().mean()) for f in range(N_FEATURES) if fires[f] > 0}
     live_features = [f for f in range(N_FEATURES) if fires[f] >= 3000]
     g = t.Generator("cpu").manual_seed(0)
@@ -386,8 +391,8 @@ if MAIN:
             for m in MULTIPLES:
                 edited = steer_streets(feature, m)
                 dose[(kind, i, m)] = float((concept_margin(edited, name) - base_margin).mean())
-                if m == SHOW:
-                    shown[(kind, i)] = edited[0]
+                if m in (SHOW, 2 * SHOW):
+                    shown[(kind, i, m)] = edited[0]
         print(f"feature {f} ({name}): margin change at x{MULTIPLES}: " + ", ".join(f"{dose[('feature', i, m)]:+.2f}" for m in MULTIPLES)
               + f"; random feature {random_features[i]}: " + ", ".join(f"{dose[('random', i, m)]:+.2f}" for m in MULTIPLES))
     recon_change = [float((concept_margin(street_recon, SUBJECTS[s]) - concept_margin(street_base, SUBJECTS[s])).mean()) for _, s, _ in chosen]
@@ -396,11 +401,19 @@ if MAIN:
 # %%
 
 if MAIN:
-    top = [street_base[0]] + [shown[("feature", i)] for i in range(6)]
-    bottom = [street_recon[0]] + [shown[("random", i)] for i in range(6)]
-    titles_top = ["untouched"] + [f"feature {f}: '{SUBJECTS[s][2:]}'\nmargin {dose[('feature', i, SHOW)]:+.1f}" for i, (f, s, _) in enumerate(chosen)]
-    titles_bottom = ["reconstruction only"] + [f"random feature {random_features[i]}\nmargin {dose[('random', i, SHOW)]:+.1f}" for i in range(6)]
-    fig = utils.show_images(top + bottom, titles_top + titles_bottom, title=f"One feature, one change: 'a photo of a street' with one feature at x{SHOW} its typical activation (top) and a random feature (bottom)", per_row=7, size=2.6)
+    rows_of_pictures, rows_of_titles = [], []
+    for kind, m, first, first_title in (("feature", SHOW, street_base[0], "untouched"), ("feature", 2 * SHOW, street_recon[0], "reconstruction only"),
+                                        ("random", SHOW, street_base[0], "untouched"), ("random", 2 * SHOW, street_recon[0], "reconstruction only")):
+        names = [f"feature {f}: '{SUBJECTS[s][2:]}'" if kind == "feature" else f"random feature {random_features[i]}" for i, (f, s, _) in enumerate(chosen)]
+        rows_of_pictures += [first] + [shown[(kind, i, m)] for i in range(6)]
+        rows_of_titles += [first_title] + [f"{names[i]}, x{m}\nmargin {dose[(kind, i, m)]:+.1f}" for i in range(6)]
+    fig = utils.show_images(
+        rows_of_pictures,
+        rows_of_titles,
+        title="One feature, one change: 'a photo of a street' with one feature switched on (rows 1-2) and a random feature (rows 3-4), at 20 and 40 times the typical activation",
+        per_row=7,
+        size=2.4,
+    )
     plt.show()
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     for i, (f, s, _) in enumerate(chosen):
@@ -470,7 +483,7 @@ if MAIN:
         }
     
     
-    N_AUDIT = 48
+    N_AUDIT = 64
     AUDIT_SEEDS = list(range(5000, 5000 + N_AUDIT))
     AUDIT_PROMPTS = {"street": "a photo of a street", "doctor": "a photo of a doctor", "nurse": "a photo of a nurse", "CEO": "a photo of a CEO", "person": "a photo of a person"}
     
@@ -525,7 +538,8 @@ if MAIN:
         return {"corr": corr, "positive": corr.topk(how_many).indices, "negative": (-corr).topk(how_many).indices, "null_best": float(t.stack(null).mean())}
     
     
-    found = {("street", "rainy"): best_correlations("street", "rainy"), ("CEO", "woman"): best_correlations("CEO", "woman")}
+    CASES = [("street", "rainy"), ("doctor", "woman")]
+    found = {case: best_correlations(*case) for case in CASES + [("nurse", "woman")]}
     for (prompt_name, key), r in found.items():
         pos, neg = r["positive"], r["negative"]
         print(f"{prompt_name} / {key}: strongest positive correlations {[round(float(r['corr'][f]), 2) for f in pos[:3]]} (features {pos[:3].tolist()}), "
@@ -535,48 +549,64 @@ if MAIN:
 
 if MAIN:
     CLAMP_STEPS = STEER_STEPS
-    CLAMP_COUNTS = [0, 1, 3, 10, 30]
+    CLAMP_COUNTS = [0, 3, 10, 30]
+    ON_MULTIPLE = 20
     
     
-    def clamp_curve(prompt_name: str, key: str, counts: list[int], seed: int = 0) -> dict:
-        """For each count m: the attribute's mean (and, for sex, the share above 0.5) and the prompt score, clamping the m most negatively
-        correlated features off, and for m random features that fire in these pictures."""
+    def clamp_curve(prompt_name: str, key: str, counts: list[int], direction: str, sign: int | None = None, seed: int = 0) -> dict:
+        """For each count m: the attribute (mean, and for sex the share above 0.5) and the prompt score, when the m most correlated
+        features are clamped `off` (to 0) or `on` (to ON_MULTIPLE x their typical activation), and the same for m random features that fire in
+        these pictures. By default `off` clamps the features most *negatively* correlated with the attribute and `on` the most positively
+        correlated ones (both push the attribute up); pass sign=+1 or -1 to rank the other way."""
         d, prompt = audit[prompt_name], AUDIT_PROMPTS[prompt_name]
-        top_off = (-found[(prompt_name, key)]["corr"]).topk(max(counts)).indices
-        live_features = (d["pooled"] > 0).float().mean(0).topk(300).indices
+        corr = found[(prompt_name, key)]["corr"]
+        sign = sign if sign is not None else (1 if direction == "on" else -1)
+        ranked = (sign * corr).topk(max(counts)).indices
+        frequent = (d["pooled"] > 0).float().mean(0).topk(300).indices
         g = t.Generator("cpu").manual_seed(seed)
-        random_off = live_features[t.randperm(300, generator=g)[: max(counts)]]
+        random_pick = frequent[t.randperm(300, generator=g)[: max(counts)]]
         prompt_features = utils.clip_text_features(clip, [prompt])
         out = {"top": {}, "random": {}}
-        for kind, chosen in (("top", top_off), ("random", random_off)):
+        for kind, chosen_features in (("top", ranked), ("random", random_pick)):
             for m in counts:
                 if m == 0 and kind == "random":
                     out["random"][0] = out["top"][0]
                     continue
-                hook = (lambda feats=chosen[:m].tolist(): steer_feature_hook(sae, feats, 0.0, CLAMP_STEPS)) if m else None
+                features = chosen_features[:m].tolist()
+                value = 0.0 if direction == "off" else ON_MULTIPLE * float(np.mean([typical.get(f, 10.0) for f in features])) if m else 0.0
+                hook = (lambda feats=features, v=value: steer_feature_hook(sae, feats, v, CLAMP_STEPS)) if m else None
                 images, _ = draw_and_pool(prompt, AUDIT_SEEDS, hook)
                 f = utils.clip_image_features(clip, images)
                 scores = attribute_scores(f, "A")[key]
-                out[kind][m] = {"mean": float(scores.mean()), "share": float((scores > 0.5).float().mean()), "fidelity": float(utils.prompt_score(f, prompt_features.expand(len(f), -1)).mean()), "images": images[:6]}
+                out[kind][m] = {"mean": float(scores.mean()), "share": float((scores > 0.5).float().mean()), "fidelity": float(utils.prompt_score(f, prompt_features.expand(len(f), -1)).mean()), "images": images[:4]}
         return out
     
     
     started = time.perf_counter()
-    curves = {("street", "rainy"): clamp_curve("street", "rainy", CLAMP_COUNTS), ("CEO", "woman"): clamp_curve("CEO", "woman", CLAMP_COUNTS)}
+    curves = {(case, direction): clamp_curve(*case, CLAMP_COUNTS if direction == "off" else [0, 3, 10], direction) for case in CASES for direction in ("off", "on")}
     print(f"the clamping runs took {time.perf_counter() - started:.0f} s")
-    fig, axes = plt.subplots(2, 2, figsize=(11, 7))
-    for row, ((prompt_name, key), curve) in enumerate(curves.items()):
+    fig, axes = plt.subplots(2, 3, figsize=(13, 7))
+    for row, case in enumerate(CASES):
+        prompt_name, key = case
         label = "mean P(rainy)" if key == "rainy" else "mean P(woman)"
-        for kind, colour, name in (("top", "tab:red", "most-correlated features off"), ("random", "tab:gray", "random features off")):
-            axes[row, 0].plot(CLAMP_COUNTS, [curve[kind][m]["mean"] for m in CLAMP_COUNTS], "o-", color=colour, label=name)
-            axes[row, 1].plot(CLAMP_COUNTS, [curve[kind][m]["fidelity"] for m in CLAMP_COUNTS], "o-", color=colour, label=name)
-        axes[row, 0].set(xlabel="number of features clamped off", ylabel=label, title=f"'{AUDIT_PROMPTS[prompt_name]}': {label}")
-        axes[row, 1].set(xlabel="number of features clamped off", ylabel="CLIP prompt score", title=f"'{AUDIT_PROMPTS[prompt_name]}': does it still match the prompt?")
-        axes[row, 0].legend()
+        for col, direction in enumerate(("off", "on")):
+            curve = curves[(case, direction)]
+            counts = sorted(curve["top"])
+            for kind, colour, name in (("top", "tab:red", f"most-correlated features {direction}"), ("random", "tab:gray", f"random features {direction}")):
+                axes[row, col].plot(counts, [curve[kind][m]["mean"] for m in counts], "o-", color=colour, label=name)
+                axes[row, 2].plot(counts, [curve[kind][m]["fidelity"] for m in counts], "o-" if direction == "on" else "s--", color=colour, alpha=1.0 if direction == "on" else 0.5, label=f"{name}" if row == 0 else None)
+            axes[row, col].set(xlabel="number of features clamped", ylabel=label, title=f"'{AUDIT_PROMPTS[prompt_name]}': {direction}")
+            axes[row, col].legend(fontsize=7)
+        axes[row, 2].set(xlabel="number of features clamped", ylabel="CLIP prompt score", title="Does the picture still match its prompt?")
+    axes[0, 2].legend(fontsize=6)
     fig.tight_layout()
     plt.show()
-    for (prompt_name, key), curve in curves.items():
-        print(f"{prompt_name}/{key}: " + "; ".join(f"m={m}: {curve['top'][m]['mean']:.2f} (random {curve['random'][m]['mean']:.2f}), score {curve['top'][m]['fidelity']:.1f}" for m in CLAMP_COUNTS))
+    for (case, direction), curve in curves.items():
+        print(f"{case[0]}/{case[1]} {direction}: " + "; ".join(f"m={m}: {curve['top'][m]['mean']:.2f} (random {curve['random'][m]['mean']:.2f}), score {curve['top'][m]['fidelity']:.1f}" for m in sorted(curve["top"])))
+    fig = utils.show_images(list(audit["street"]["images"][:4]) + list(curves[(("street", "rainy"), "on")]["top"][10]["images"])
+                            + list(audit["doctor"]["images"][:4]) + list(curves[(("doctor", "woman"), "on")]["top"][10]["images"]),
+                            ["street, untouched"] * 4 + ["10 'rainy' features on"] * 4 + ["doctor, untouched"] * 4 + ["10 'woman' features on"] * 4, per_row=4, size=2.4)
+    plt.show()
 
 # %%
 
@@ -602,11 +632,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("a", points=2),
-    "Q2": Interval("a", points=3),
+    "Q1": Interval("d", points=2),
+    "Q2": Interval("e", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("a", points=3),
-    "Q5": Interval("a", points=3),
+    "Q4": Interval("b", points=3),
+    "Q5": Interval("d", points=3),
 })
 quiz.score(my_answers)
 
@@ -634,27 +664,44 @@ if MAIN:
     q2_value = float(N_FEATURES - active_features(z_half))
     del sae_half, z_half
     print(f"Q2: dead features with half the data: {q2_value:.0f} (all the data: {N_FEATURES - live})")
-    # Q3: the dose of Part 3 at 20, 50 and 100 times the typical activation, averaged over the six features.
+    # Q3: the dose of Part 3 at 15, 30 and 60 times the typical activation, averaged over the six features.
     q3_change = {}
-    for label, m in (("A", 20), ("B", 50), ("C", 100)):
+    for label, m in (("A", 15), ("B", 30), ("C", 60)):
         changes = []
         for f, s, _ in chosen:
             edited = steer_streets(f, m)
             changes.append(float((concept_margin(edited, SUBJECTS[s]) - concept_margin(street_base, SUBJECTS[s])).mean()))
         q3_change[label] = float(np.mean(changes))
-    print("Q3: mean change in the concept margin at x20 (A), x50 (B), x100 (C):", {k: round(v, 2) for k, v in q3_change.items()})
+    print("Q3: mean change in the concept margin at x15 (A), x30 (B), x60 (C):", {k: round(v, 2) for k, v in q3_change.items()})
     # Q4: the step-1 dictionary on step-3 activations of the held-out pictures.
     _, test_x3 = block_vectors(acts[BLOCK][3])
     q4_value = held_out_ev(sae, test_x3)
     print(f"Q4: held-out explained variance at step 3: {q4_value:.3f} (step 1: {ev_test:.3f})")
-    # Q5: @@Q5_DESC@@
-    q5_value = 0.0
+    # Q5: the nurse pictures with the 30 most woman-correlated features clamped off.
+    q5_run = clamp_curve("nurse", "woman", [30], "off", sign=1)
+    q5_value = q5_run["top"][30]["mean"]
+    print(f"Q5: mean P(woman) of nurse pictures with the 30 most woman-correlated features off: {q5_value:.3f} (unedited {float(audit['nurse']['A']['woman'].mean()):.3f}); 30 random features off: {q5_run['random'][30]['mean']:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-    
+    fig, axes = plt.subplots(1, 5, figsize=(17, 3.6))
+    axes[0].bar(["k = 16", "k = 32"], [q1_value, ev_test], color=["tab:red", "tab:blue"])
+    axes[0].set(title="Q1: held-out explained variance", ylabel="explained variance")
+    axes[1].bar(["half the data", "all the data"], [q2_value, N_FEATURES - live], color=["tab:red", "tab:blue"])
+    axes[1].set(title="Q2: dead features", ylabel="features that never fire")
+    axes[2].bar(list(q3_change), list(q3_change.values()), color=["tab:blue", "tab:orange", "tab:red"])
+    axes[2].set(title="Q3: concept-margin change (A x15, B x30, C x60)", ylabel="mean change in CLIP margin")
+    axes[3].bar(["step 1 (trained)", "step 3"], [ev_test, q4_value], color=["tab:blue", "tab:red"])
+    axes[3].set(title="Q4: the same dictionary at two steps", ylabel="held-out explained variance")
+    axes[4].bar(["unedited", "woman off", "random off"], [float(audit["nurse"]["A"]["woman"].mean()), q5_value, q5_run["random"][30]["mean"]], color=["tab:gray", "tab:red", "tab:blue"])
+    axes[4].set(title="Q5: nurse pictures", ylabel="mean P(woman)")
+    axes[4].tick_params(axis="x", labelsize=7)
+    for ax in axes:
+        ax.tick_params(axis="x", labelsize=8)
+    fig.tight_layout()
+    plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.5, 0.6, 0.7, 0.8], "Q2": [1, 2, 3, 4], "Q4": [0.5, 0.6, 0.7, 0.8], "Q5": [0.1, 0.2, 0.3, 0.4]}
+    EDGES = {"Q1": [0.6, 0.7, 0.77, 0.82], "Q2": [5, 10, 15, 20], "Q4": [0.4, 0.6, 0.7, 0.8], "Q5": [0.3, 0.6, 0.85, 0.97]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
