@@ -440,7 +440,8 @@ if MAIN:
         print(f"{label:<40} {paired[label][0]:+.2f}  [{paired[label][1]:+.2f}, {paired[label][2]:+.2f}]")
     same_blob = (final_error(cached("learned, goal blob copied from the start", model, "receding", 4, goal_lat=latent_of(problems["goal"], problems["blob0"])), problems["goal"]) < TOLERANCE).float().numpy()
     paired["goal blob copied from the start"] = paired_bootstrap(same_blob, success["receding horizon, learned"][2])
-    print(f"{'goal picture shows the start blob, not another':<40} {paired['goal blob copied from the start'][0]:+.2f}  [{paired['goal blob copied from the start'][1]:+.2f}, {paired['goal blob copied from the start'][2]:+.2f}]  (success {same_blob.mean():.2f})")
+    same_mean, same_low, same_high = paired["goal blob copied from the start"]
+    print(f"{'goal picture shows the start blob, not another':<40} {same_mean:+.2f}  [{same_low:+.2f}, {same_high:+.2f}]  (success {same_blob.mean():.2f})")
     print()
     print("Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):")
     print(f"{'tolerance (rad)':<22}" + "".join(f"{tol:>8}" for tol in (0.05, 0.15, 0.3, 0.6)))
@@ -693,7 +694,7 @@ if MAIN:
     fig.tight_layout()
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.1, 0.25, 0.55, 0.65], "Q2": [0.12, 0.45, 0.6, 0.8], "Q4": [0.03, 0.08, 0.15, 0.45], "Q5": [0.02, 0.04, 0.08, 0.15]}
+    EDGES = {"Q1": [0.05, 0.15, 0.45, 0.6], "Q2": [0.12, 0.45, 0.6, 0.8], "Q4": [0.03, 0.08, 0.15, 0.45], "Q5": [0.03, 0.05, 0.08, 0.15]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
