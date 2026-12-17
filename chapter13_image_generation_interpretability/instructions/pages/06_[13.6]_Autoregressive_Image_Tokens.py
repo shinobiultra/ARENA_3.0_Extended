@@ -13,10 +13,11 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'An image vocabulary', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'What quantization learns and loses', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'A causal attention generator', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Local edits and regenerated futures', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'What the codes mean', 'icon': '2-circle-fill', 'subtitle': '(15%)'},
+    {'title': 'A causal image generator', 'icon': '3-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Edit one token, rewrite the future', 'icon': '4-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'
 chapter_name_long = 'Chapter 13 - Image-Generation Interpretability'

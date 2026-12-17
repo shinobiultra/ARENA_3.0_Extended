@@ -12,11 +12,11 @@ import streamlit_antd_components as sac
 #     ...
 # ]
 metadata = [
-    {'title': 'Images become patch tokens', 'icon': '1-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Conditioning and gated attention', 'icon': '2-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Read-only concepts in output space', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Segmentation, intervention and transfer', 'icon': '4-circle-fill', 'subtitle': '(25%)'},
-    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(optional)'},
+    {'title': 'Images as tokens', 'icon': '1-circle-fill', 'subtitle': '(30%)'},
+    {'title': 'Read-only concepts', 'icon': '2-circle-fill', 'subtitle': '(28%)'},
+    {'title': 'A pretrained MM-DiT', 'icon': '3-circle-fill', 'subtitle': '(25%)'},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': '(12%)'},
+    {'title': 'Bonus', 'icon': 'star', 'subtitle': '(5%)'},
 ]
 chapter_name = 'chapter13_image_generation_interpretability'
 chapter_name_long = 'Chapter 13 - Image-Generation Interpretability'

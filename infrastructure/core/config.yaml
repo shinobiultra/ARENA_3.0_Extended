@@ -1446,16 +1446,16 @@ chapters:
       exercise_dir: part5_dit_concept_attention
       page_file: 05_[13.5]_Diffusion_Transformers_and_ConceptAttention.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending.
-      streamlit_description_short: Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending
+      streamlit_description: Train a tiny MM-DiT (patchify, adaLN-Zero, joint attention) on 13.1's shape world, add read-only concept tokens and compare output-space ConceptAttention maps with key-space and prompt-attention maps against exact masks, then hook Stable Diffusion 3.5 Medium and score the maps on generated single-object pictures.
+      streamlit_description_short: Train a tiny MM-DiT (patchify, adaLN-Zero, joint attention) on 13.1's shape world, add read-only concept tokens and compare output-space ConceptAttention maps with key-space and prompt-attention maps against exact masks, then hook Stable Diffusion 3.5 Medium and score the maps on generated single-object pictures
     - id: 6_autoregressive_image_tokens
       number: '13.6'
       title: Autoregressive Image Tokens
       exercise_dir: part6_autoregressive_image_tokens
       page_file: 06_[13.6]_Autoregressive_Image_Tokens.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending.
-      streamlit_description_short: Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending
+      streamlit_description: Build a VQ-VAE (nearest code, straight-through gradient, VQ objective, dead-code restarts) and a four-layer class-conditional transformer over its 8 x 8 tokens, train both on the coloured-shape world, read the codes, the attention over the token grid and code usage, then edit one token mid-generation and compare decoding the edit with regenerating the future, with colour-mask scoring and random-code and after-object controls.
+      streamlit_description_short: Build a VQ-VAE (nearest code, straight-through gradient, VQ objective, dead-code restarts) and a four-layer class-conditional transformer over its 8 x 8 tokens, train both on the coloured-shape world, read the codes, the attention over the token grid and code usage, then edit one token mid-generation and compare decoding the edit with regenerating the future, with colour-mask scoring and random-code and after-object controls
   chapter14_jepa_world_models:
     title: 'Chapter 14: JEPAs and World Models'
     short_title: JEPAs and World Models
