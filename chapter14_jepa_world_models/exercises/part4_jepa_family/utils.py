@@ -397,3 +397,29 @@ def plot_retrieved_captions(photos: dict, pair, device, n_train: int = N_TRAIN_P
     fig.suptitle("The three captions VL-JEPA's prediction is closest to, among the 2,500 captions of the held-out photos", y=1.02)
     plt.tight_layout()
     plt.show()
+
+
+def plot_signature(errors: dict[str, list[float]], choices: dict[str, str], names: list[str]) -> None:
+    """The signature: normalised probe error of the trained encoder and its three controls, one row per world, with the row's native choices printed beside it."""
+    rows = list(errors)
+    colours = [BLUE, "#dd8452", RED, GREY]
+    fig, ax = plt.subplots(figsize=(13, 0.95 * len(rows) + 1.6))
+    height = 0.8 / len(names)
+    for k, (name, colour) in enumerate(zip(names, colours)):
+        y = np.arange(len(rows)) + (k - (len(names) - 1) / 2) * height
+        values = [errors[row][k] for row in rows]
+        ax.barh(y, values, height * 0.9, color=colour, label=name)
+        for yi, v in zip(y, values):
+            ax.text(v + 0.01, yi, f"{v:.3f}", va="center", fontsize=7)
+    ax.set_yticks(np.arange(len(rows)), rows)
+    ax.invert_yaxis()
+    ax.axvline(1.0, color="black", lw=0.7, ls=":")
+    ax.text(1.0, -0.62, "no better than the average", ha="right", fontsize=7)
+    ax.set(xlabel="normalised probe error on held-out examples (0 = read perfectly, 1 = no better than the average)", xlim=(0, 1.9))
+    for i, row in enumerate(rows):
+        ax.text(1.12, i, choices[row], va="center", fontsize=7.5)
+    ax.text(1.12, -0.62, "the row's native choices", fontsize=7.5, style="italic")
+    ax.legend(loc="lower right", fontsize=8, ncol=2)
+    ax.set_title("One core, five worlds: what a linear probe can read, trained encoder against its three controls", loc="left")
+    plt.tight_layout()
+    plt.show()
