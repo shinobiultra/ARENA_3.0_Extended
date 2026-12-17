@@ -260,7 +260,7 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Complete `make_schedule(T, beta_start, beta_end)`. It returns a dictionary with `betas` (`T` values rising linearly from `beta_start` to `beta_end`), `alphas` $=1-\beta$, and `alpha_bar` with `T + 1` entries: a leading $1$ for step $0$, then the running product of the alphas.
+Complete `make_schedule(T, beta_start, beta_end)`. It returns a dictionary with `betas` (`T` values rising linearly from `beta_start` to `beta_end`), `alphas` $=1-\beta$, `alpha_bar` with `T + 1` entries (a leading $1$ for step $0$, then the running product of the alphas), and `T` itself, which the training loss and the samplers read.
 '''
 
 

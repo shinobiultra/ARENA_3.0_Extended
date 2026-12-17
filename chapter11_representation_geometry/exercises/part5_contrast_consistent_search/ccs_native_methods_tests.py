@@ -1,6 +1,7 @@
 """Immediate tests distinguish padding, controlled pairs and output normalization."""
 
 import copy
+import math
 
 import torch
 from torch.testing import assert_close
@@ -52,6 +53,13 @@ def test_model_answer_metrics(measure=reference.model_answer_metrics):
     # Positive beats negative, but a third token is the actual winner in row zero.
     logits = torch.log(torch.tensor([[.1, .2, .7], [.6, .3, .1]], dtype=torch.float64))
     result = measure(logits, [0, 1], torch.tensor([1, 0]))
+    missing = {"count", "target_full_vocabulary_nll"} - set(result)
+    assert not missing, f"Return {sorted(missing)} too: the summary later in this lesson reads them."
+    assert result["count"] == 2, "`count` is the number of rows."
+    # The correct candidates are token 1 (probability .2) and token 0 (probability .6).
+    assert abs(result["target_full_vocabulary_nll"] - (-(math.log(.2) + math.log(.6)) / 2)) < 1e-9, (
+        "`target_full_vocabulary_nll` is the mean full-vocabulary negative log-probability of each row's correct candidate token."
+    )
     assert (
         result['restricted_correct'] == 2 and result['full_vocabulary_correct'] == 1
     ), 'Compute the full-vocabulary winner before restricting to the two answer tokens.'
@@ -60,6 +68,7 @@ def test_model_answer_metrics(measure=reference.model_answer_metrics):
     assert_close(result["winning_token_ids"], torch.tensor([2, 0]))
     shifted = measure(logits + 100, [0, 1], torch.tensor([1, 0]))
     assert_close(shifted["candidate_probabilities"], result["candidate_probabilities"])
+    assert abs(shifted["target_full_vocabulary_nll"] - result["target_full_vocabulary_nll"]) < 1e-9
     print('All tests in test_model_answer_metrics passed!')
 
 

@@ -236,6 +236,7 @@ def test_refined_results():
         "k=[1,2,3]": (0.872, 0.006),
         "q=[0,1,2]": (0.907, 0.006),
         "refined: q=[0,1,2], k=[1,2,3], v=[0]": (0.874, 0.007),
+        "refined+: q=[0..3], k=[0..4], v=[0]": (0.925, 0.003),
         "control: k=[5]": (0.121, 0.006),
         "control: v=[1]": (0.052, 0.003),
     }
@@ -248,6 +249,11 @@ def test_refined_results():
         tests.test_refined_results(refined_weak, 0.94)
     with pytest.raises(AssertionError):
         tests.test_refined_results({k: v for k, v in good.items() if "control" not in k}, 0.94)
+    with pytest.raises(AssertionError):  # the hypothesis ladder plots refined+, so it can't be optional
+        tests.test_refined_results({k: v for k, v in good.items() if not k.startswith("refined+")}, 0.94)
+    refined_plus_weak = {**good, "refined+: q=[0..3], k=[0..4], v=[0]": (0.4, 0.01)}
+    with pytest.raises(AssertionError):
+        tests.test_refined_results(refined_plus_weak, 0.94)
 
 
 # ---- Part 4 ----

@@ -335,7 +335,7 @@ def run_sd35(pipe, state: ConceptState, items: list[dict], steps: int = 28, guid
     """Draw each item (`prompt`, `seed`, `words`: the prompt words whose own attention to keep) with the hook installed.
 
     Returns one dict per item with the picture ([512, 512, 3] uint8), the step-averaged maps of every hooked layer for the
-    concept set (`output` and `raw`, [layers, 1024, concepts]) and the prompt's own attention to each word (`prompt`, [layers, 1024, words]).
+    concept set (`output` and `raw`, [layers, 1024, concepts]) and the prompt's own attention to each word (`prompt`, [layers, 1024, words]; None when `words` is empty).
     """
     from tqdm.auto import tqdm
 
@@ -346,7 +346,7 @@ def run_sd35(pipe, state: ConceptState, items: list[dict], steps: int = 28, guid
         image = pipe(item["prompt"], num_inference_steps=steps, guidance_scale=guidance, height=SD35_SIZE, width=SD35_SIZE, generator=generator).images[0]
         from_prompt = state.maps("prompt").cpu()
         per_word = [from_prompt[:, :, word_positions(pipe, item["prompt"], w)].mean(-1) for w in item["words"]]
-        results.append(dict(item, image=np.asarray(image), output=state.maps("output").cpu(), raw=state.maps("raw").cpu(), prompt=t.stack(per_word, -1)))
+        results.append(dict(item, image=np.asarray(image), output=state.maps("output").cpu(), raw=state.maps("raw").cpu(), prompt=t.stack(per_word, -1) if per_word else None))
     return results
 
 

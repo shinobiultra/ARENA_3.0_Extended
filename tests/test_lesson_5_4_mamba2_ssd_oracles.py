@@ -148,3 +148,25 @@ def test_released_scan_inputs_match_the_layers_own_scan(lesson):
         X, dt, log_decay, B, C = lesson.released_scan_inputs(model, tokens, layer)
         expected, _ = lesson.ssd_recurrent(X * dt[..., None], log_decay, B, C)
         t.testing.assert_close(expected, captured[layer], rtol=1e-4, atol=1e-5)
+
+
+def test_official_parity_runs_without_the_cuda_extra(lesson, checks, monkeypatch):
+    """Setup calls `mamba-ssm` an optional CUDA extra, so Part 1's Listing 1 parity check must also run without it."""
+    import sys
+
+    for name in [m for m in sys.modules if m == "mamba_ssm" or m.startswith("mamba_ssm.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "mamba_ssm", None)  # makes `import mamba_ssm...` raise ImportError
+    checks.test_official_listing_one_parity(lesson.official_ssd_reference_parity)
+
+
+def test_listing_one_copy_matches_the_installed_repository():
+    """The copy of Listing 1 in utils.py is the official code: same outputs and final state as the installed package."""
+    official = pytest.importorskip("mamba_ssm.modules.ssd_minimal")
+    utils = importlib.import_module(MODULE + '.utils')
+    generator = t.Generator().manual_seed(0)
+    X = t.randn(2, 12, 3, 4, generator=generator, dtype=t.float64)
+    A = -t.rand(2, 12, 3, generator=generator, dtype=t.float64)
+    B, C = (t.randn(2, 12, 3, 5, generator=generator, dtype=t.float64) for _ in range(2))
+    for ours, theirs in zip(utils.ssd_minimal_discrete(X, A, B, C, 4), official.ssd_minimal_discrete(X, A, B, C, 4)):
+        t.testing.assert_close(ours, theirs, rtol=0, atol=0)

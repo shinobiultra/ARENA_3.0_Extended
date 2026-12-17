@@ -429,14 +429,18 @@ def test_checkpoint_parity_assembly_without_weights(parity_fn=reference.verify_r
     import sys
     seen = []
     class Fake(t.nn.Module):
-        def __init__(self, *args): super().__init__()
+        """One layer. The learner returns (layer output, final-norm output); Transformers returns (embedding output,
+        final-norm output): it lists the embedding first and the final norm's output in place of the last layer's."""
+        def __init__(self, *args):
+            super().__init__()
+            self.backbone = SimpleNamespace(embeddings=lambda ids: t.tensor([1., 2.]))
         def load_state_dict(self, state, **kwargs): seen.append((state, kwargs))
         def forward(self, ids, **kwargs):
             assert tuple(tuple(row) for row in ids.tolist()) == ((46,31834,3210,476),(510,5798,2206,327))
             logits = t.tensor([[[0., 4.]], [[5., 0.]]])
             if kwargs:
                 return SimpleNamespace(logits=logits + .25, hidden_states=(t.tensor([1., 4.]), t.tensor([3., 4.])))
-            return logits, (t.tensor([1., 2.]), t.tensor([3., 4.]))
+            return logits, (t.tensor([9., 9.]), t.tensor([3., 4.]))
     with patch.dict(sys.modules, {"transformers": SimpleNamespace(Mamba2ForCausalLM=Fake)}), patch.dict(parity_fn.__globals__, {
         "_load_released_state_dict": lambda: {"sentinel": t.tensor(0.)},
         "ReleasedMamba2LMFromScratch": Fake,

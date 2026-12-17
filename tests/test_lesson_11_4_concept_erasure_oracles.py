@@ -197,3 +197,17 @@ def test_wrong_variant_fails(methods, oracle, label, build):
             getattr(tests, oracle)(_namespace(methods, **build(methods)))
     finally:
         t.set_default_dtype(previous)
+
+
+def test_standalone_script_creates_its_output_folder_before_writing():
+    """`python solutions.py` writes figures into `assets_dir`, so the script must create it first (the notebook does)."""
+    import ast
+    from pathlib import Path
+
+    path = Path(importlib.import_module(MODULE + ".solutions").__file__)
+    source = path.read_text(encoding="utf-8")
+    first_write_line = source[: source.index('assets_dir / "')].count("\n") + 1
+    mkdirs = [node.lineno for node in ast.walk(ast.parse(source))
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "mkdir"
+              and isinstance(node.func.value, ast.Name) and node.func.value.id == "assets_dir"]
+    assert mkdirs and min(mkdirs) < first_write_line, "solutions.py writes to assets_dir before creating it"

@@ -14,11 +14,11 @@ LAYERS = (4, 8, 12)
 
 
 def load_model():
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION, local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, revision=REVISION)
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL_ID, revision=REVISION, local_files_only=True,
+        MODEL_ID, revision=REVISION,
         torch_dtype=torch.float32, attn_implementation="eager",
     ).to("cpu").eval().requires_grad_(False)
     return model, tokenizer
