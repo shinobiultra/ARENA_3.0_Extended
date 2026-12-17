@@ -1438,8 +1438,8 @@ chapters:
       exercise_dir: part4_diffusion_saes
       page_file: 04_[13.4]_Sparse_Autoencoders_for_Diffusion_Models.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement sparse activation reconstruction, residual-preserving feature edits and independent image-region scoring in an exact CPU scene; distinguish feature association from causal effect while native diffusion SAE/DiffLens qualification remains pending.
-      streamlit_description_short: Implement sparse activation reconstruction, residual-preserving feature edits and independent image-region scoring in an exact CPU scene; distinguish feature association from causal effect while native diffusion SAE/DiffLens qualification remains pending
+      streamlit_description: Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls. Then audit weather and the perceived sex, age and ethnicity that neutral prompts leave open, find the features that track them, and rebalance them DiffLens-style against prompt fidelity.
+      streamlit_description_short: Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls
     - id: 5_dit_concept_attention
       number: '13.5'
       title: Diffusion Transformers and ConceptAttention
