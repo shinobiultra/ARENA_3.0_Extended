@@ -3029,8 +3029,8 @@ if MAIN:
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by at most 0.008.
-The most-used expert matters a little more than a random one, but nowhere near enough to call it necessary.
+Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by up to 0.0077.
+Popular or not, no single expert here is one the model can't do without.
 That's the same picture as the trained toy in Part 4: routes that clearly depend on the input, and no single expert the model can't do without.
 
 Two readings fit. The experts may overlap so much that the next-best expert stands in, or one expert out of 8 per token is simply too small a cut to show. These single-expert numbers can't tell them apart; the quiz asks what happens when you cut deeper.
@@ -3274,7 +3274,7 @@ r'''
 <details>
 <summary>Reveal - Q1: a router that agrees with itself</summary>
 
-Your `load_balancing_loss` returns **@@Q1VAL@@**.
+Your `load_balancing_loss` returns **1.5**.
 
 **Answer: c.**
 
@@ -3287,12 +3287,12 @@ If you chose e, you read "every token goes to expert 0" as the worst case; the l
 <details>
 <summary>Reveal - Q2: an open road with room for everyone</summary>
 
-With unlimited capacity, a token that loses its own expert pays **@@Q2VALS@@** nats over seeds 11, 23, 47, 59 and 71 (mean **@@Q2MEAN@@**). With every expert removed, these models get **@@Q2NOEXP@@** of the answers right, against 0.88 to 1.00 for the same open road at `capacity_factor=1.0`.
+With unlimited capacity, a token that loses its own expert pays **4.08, 3.52, 3.33, 3.92 and 4.90** nats over seeds 11, 23, 47, 59 and 71 (mean **3.95**). With every expert removed, these models get **0.19 to 0.43** of the answers right, against 0.88 to 1.00 for the same open road at `capacity_factor=1.0`.
 
 **Answer: e.**
 
 **The mental model.** The attention road isn't a fact about the wiring; training builds it when it needs it.
-At `capacity_factor=1.0` about 18% of the operation tokens are dropped in every batch (the `dropped_fraction` column in Part 4), and a dropped token can only be answered by attention.
+At `capacity_factor=1.0` the planted open-road models drop 11 to 13% of the operation tokens (printed in Part 4), and a dropped token can only be answered by attention.
 So training teaches attention to answer on its own, and once it can, the experts become a spare road.
 With unlimited capacity no token is ever dropped, the expert is always there, and nothing pushes attention to do the job alone. Same wiring, same router, and now the experts are needed.
 
@@ -3302,7 +3302,7 @@ If you chose a or b, you took "open road means the experts are optional" from Pa
 <details>
 <summary>Reveal - Q3: cut a whole token's worth</summary>
 
-Rise in loss after removing layer 20's 8 most-used experts (chosen on the `seed=100` texts), on texts 101, 102 and 103: **code @@Q3CODE@@**, **prose @@Q3PROSE@@**, **arithmetic @@Q3ARITH@@**.
+Rise in loss after removing layer 20's 8 most-used experts (chosen on the `seed=100` texts), on texts 101, 102 and 103: **code 0.012, 0.007, 0.009**, **prose 0.058, 0.066, 0.066**, **arithmetic 0.351, 0.352, 0.331**.
 
 **Answer: CODE < PROSE < ARITHMETIC.**
 
@@ -3316,12 +3316,12 @@ If you ranked prose highest, you used "prose has the highest loss" as "prose is 
 <details>
 <summary>Reveal - Q4: one expert from every layer</summary>
 
-Removing each layer's most-used expert, all 24 at once, raised the prose loss by **@@Q4PROSE@@** nats on texts 101, 102 and 103 (mean **@@Q4MEAN@@**). Code and arithmetic rose by about as much (@@Q4OTHERS@@). The control, one random expert removed from every layer, raised prose by **@@Q4RANDOM@@**.
+Removing each layer's most-used expert, all 24 at once, raised the prose loss by **0.158, 0.150 and 0.163** nats on texts 101, 102 and 103 (mean **0.157**). Code and arithmetic rose by about as much (code 0.188 to 0.196, arithmetic 0.149 to 0.161). The control, one random expert removed from every layer, raised prose by **0.151, 0.160 and 0.136**.
 
 **Answer: b.**
 
 **The mental model.** One expert at one layer cost about 0.01 nats, close to noise. Twenty-four such cuts together cost more than ten times that, on every kind of text, not only the one an expert seemed to serve.
-The control says this isn't about which experts you pick: a random expert from every layer cost prose @@Q4RANDOMRANGE@@ nats, depending on the draw.
+The control says this isn't about which experts you pick: a random expert from every layer cost prose anywhere from 0.00 to 0.16 over the three draws in the key runs below nats, depending on the draw.
 Each cut makes some tokens settle for their ninth-favourite expert in that layer; one layer's stand-in is nearly as good, but the small errors pile up through 24 layers.
 "No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
 
@@ -3331,12 +3331,13 @@ If you chose a, you treated one negligible cut as evidence that every combinatio
 <details>
 <summary>Reveal - Q5: a closed road with half the room</summary>
 
-The planted closed-road models at `capacity_factor=0.5` get **@@Q5VALS@@** of the final answers right over seeds 11, 23, 47, 59 and 71 (mean **@@Q5MEAN@@**). On average **@@Q5DROP@@** of the operation tokens are dropped.
+The planted closed-road models at `capacity_factor=0.5` get **0.740, 0.749, 0.750, 0.752 and 0.746** of the final answers right over seeds 11, 23, 47, 59 and 71 (mean **0.748**). On average **31.3%** of the operation tokens are dropped.
 
 **Answer: d.**
 
 **The mental model.** Behind a closed road, a dropped token has neither an expert nor attention: it can only guess among the five values, which is right about 20% of the time (the no-expert control in Part 4). A token that gets its expert is almost always right.
-So accuracy is close to `(1 - dropped) * 1 + dropped * 0.2`, and halving the capacity mostly moves the dropped fraction. The prediction is arithmetic once you know nothing else can answer.
+So accuracy is close to `(1 - dropped) * 1 + dropped * 0.2`: with 31.3% dropped that gives 0.75, against the measured 0.748.
+Halving the capacity mostly moves the dropped fraction, and the prediction is arithmetic once you know nothing else can answer.
 
 If you chose e, you expected capacity not to matter, which is true behind an open road but not a closed one. If you chose c or below, you expected the missing capacity to cost more than the tokens it drops.
 </details>
@@ -3344,7 +3345,7 @@ If you chose e, you expected capacity not to matter, which is true behind an ope
 ## The key runs
 
 The cell below reruns all five quiz experiments, prints the numbers the Reveals quote, checks them against the key above, and repeats the four measured questions on two more sets of seeds and texts to show the key doesn't hang on one draw.
-It takes about three minutes (the toy models train on the CPU).
+It takes about two minutes (the toy models train on the CPU).
 '''
 
 # ! CELL TYPE: code
@@ -3512,7 +3513,8 @@ r'''
 One panel per question. Each dot is one run: a seed for the toy questions, a set of texts for the Granite ones. The bars are means. Where a question has intervals, the letters on the right name them and the green band is the answer.
 Q2, Q4 and Q5 show the key runs beside the two check runs; Q3 shows the three kinds of text on the key texts.
 
-@@FIGHELP@@
+What to notice: Q1 is a single exact number. In Q2 the seeds spread from about 2 to 5 nats, but every one sits well above the 1.5 edge, so the answer doesn't hang on the draw.
+Q3's three kinds of text are separated far more than the 0.02 tie margin. Q4's three sets of texts land within about 0.02 nats of each other, and Q5's fifteen models between 0.73 and 0.76, far from any edge.
 
 </details>
 
