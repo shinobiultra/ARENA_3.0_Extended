@@ -420,8 +420,8 @@ All tests in `test_kernelshap_regression_rows` passed!
 # def kernelshap_kernel_weight(coalition_size: int, num_players: int) -> float:
 #     """The Shapley kernel pi(S) for a coalition of `coalition_size` players. Raise ValueError unless 0 < size < n."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def kernelshap_regression_rows(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -562,8 +562,8 @@ All tests in `test_kernelshap_approximation_report` passed!
 # def constrained_weighted_least_squares(X: t.Tensor, y: t.Tensor, weights: t.Tensor, total: float) -> t.Tensor:
 #     """argmin sum_r w_r (y_r - X_r . phi)^2 subject to sum(phi) = total (minimum-norm if not unique). Shape (n,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def kernelshap_values(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -572,8 +572,8 @@ All tests in `test_kernelshap_approximation_report` passed!
 # ) -> t.Tensor:
 #     """KernelSHAP credits from the chosen coalitions (default: all interior ones). Shape (num_players,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def kernelshap_approximation_report(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -988,8 +988,8 @@ All tests in `test_grouped_coalition_values` passed!
 # def validate_partition(groups: tuple[tuple[int, ...], ...], num_players: int) -> None:
 #     """Raise ValueError unless the groups are non-empty and cover each player 0..num_players-1 exactly once."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def grouped_coalition_values(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -1076,8 +1076,8 @@ All tests in `test_partition_shap_report` passed!
 # ) -> t.Tensor:
 #     """Exact Owen values: orderings where each group arrives as one block. Shape (num_players,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def partition_shap_report(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,

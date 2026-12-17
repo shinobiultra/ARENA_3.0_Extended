@@ -334,12 +334,12 @@ All tests in `test_concept_bottleneck` passed!
 # EXERCISE
 # class ConceptBottleneck(nn.Module):
 #     """An encoder to concept probabilities, and a head that reads only those probabilities."""
-#
+
 #     def __init__(self, encoder: nn.Module, head: nn.Module):
 #         super().__init__()
 #         self.encoder = encoder
 #         self.head = head
-#
+
 #     def forward(self, images: t.Tensor, concepts: t.Tensor | None = None, which: list[int] | None = None) -> tuple[t.Tensor, t.Tensor]:
 #         """(class logits, the encoder's concept probabilities). `which` columns of `concepts` replace the head's input."""
 #         raise NotImplementedError()
@@ -1475,8 +1475,8 @@ All tests in `test_iit_loss` passed!
 # def counterfactual_target(x_base: t.Tensor, x_source: t.Tensor) -> t.Tensor:
 #     """The causal model's output when V = 2a comes from the source and b from the base: (batch,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def iit_loss(model, x_base: t.Tensor, x_source: t.Tensor, subspace: list[int]) -> t.Tensor:
 #     """Squared error (over 81) between the interchanged network's output and the counterfactual target."""
 #     raise NotImplementedError()
