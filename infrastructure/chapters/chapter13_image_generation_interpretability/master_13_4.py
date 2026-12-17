@@ -54,7 +54,8 @@ The natural next question is the one every interpretability lesson asks: if a fe
 Written into a street at 5 times its typical activation, a feature does nothing (the CLIP margin towards its subject moves by +0.2 on average); at 40 times it wipes the street out, and a random feature nearly does the same: the margin rises by +7.8 on average for the six features we read and by +4.3 for six random ones.
 At 20 times, in between, real features beat random ones by +3.0 against +0.7, and that narrow window is where the lesson lives.
 
-You will build the whole chain: record a block's activations at each of four denoising steps, train a top-k sparse autoencoder on about 100,000 of them, read features through the picture patches that activate them, steer with an edit that keeps the autoencoder's error term, and then ask a harder question about bias: which features track an attribute that the prompt never specified (weather, and the *perceived* sex, age and ethnicity of the people drawn for "a doctor"), and does clamping them rebalance it?
+You will build the whole chain: record a block's activations at each of four denoising steps, train a top-k sparse autoencoder on about 100,000 of them, read features through the picture patches that activate them, steer with an edit that keeps the autoencoder's error term,
+and then ask a harder question about bias: which features track an attribute that the prompt never specified (weather, and the *perceived* sex, age and ethnicity of the people drawn for "a doctor"), and does clamping them rebalance it?
 Each result comes with a control that should fail: random features, replacing the activations by their reconstruction, and shuffled attributes.
 
 In this section you will:
@@ -941,7 +942,9 @@ r'''
 
 Each row is one feature, and each cell is the 32 x 32 pixel patch (with a patch of context around it) where the feature is strongest in one of its eight strongest *pictures*.
 These six features were chosen because their eight strongest pictures all come from one subject (purity 1.00). Counting over all 7,592 features that fire at least 30 times, 68% have purity at least 0.75.
-Look at the patches themselves: they are parts of objects and not whole pictures, such as castle towers and walls, bicycle baskets, train cabs, house gables and cat ears. The horse feature (fourth row) is the weakest: fence posts, grass and a flank, which fits a part-of-scene feature better than a "horse" one. That is what a block in the middle of a UNet encodes: local, part-level information; "castle" is what the prompt labels the picture, and the patch is a piece of it.
+Look at the patches themselves: they are parts of objects and not whole pictures, such as castle towers and walls, bicycle baskets, train cabs, house gables and cat ears.
+The horse feature (fourth row) is the weakest: fence posts, grass and a flank, which fits a part-of-scene feature better than a "horse" one. That is what a block in the middle of a UNet encodes: local, part-level information;
+"castle" is what the prompt labels the picture, and the patch is a piece of it.
 The purity number comes from our prompts as labels, so it counts features that follow the prompt's subject and misses features that follow something a prompt doesn't name. It doesn't show that a feature causes anything; Part 3 tests that.
 
 </details>
