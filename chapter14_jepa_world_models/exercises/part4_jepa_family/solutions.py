@@ -539,7 +539,7 @@ def train_mc_jepa(
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
         content_loss = vicreg_loss(z1, z2) if variance_terms else 25 * F.mse_loss(z1, z2)
-        loss = 20 * photometric + 0.5 * smooth + content_loss
+        loss = 20 * photometric + 0.5 * smooth + 0.3 * content_loss
         optimiser.zero_grad()
         loss.backward()
         optimiser.step()
@@ -1051,14 +1051,16 @@ if MAIN:
     q2_value = float(np.mean(q2_seeds))
     print(f"Q2: pitch error with a visible-only teacher: {q2_value:.3f} (seeds {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); trained {signature['sound: pitch'][0]:.3f}, random {signature['sound: pitch'][3]:.3f}")
     # Q3: the digit probe on three features.
-    q3_a, q3_b = [], []
+    q3_a, q3_b, q3_velocity = [], [], []
     for seed in [0, 1]:
         model = train_mc_jepa(train_digits, seed=seed)
         content, motion = mc_readouts(model, probe_clips)
         q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
         q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
+        q3_velocity.append(probe_error(motion, velocity_np, PROBE_SPLIT))
     q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": mc_rows[3]["content branch: digit error"]}
     print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder {q3_values['C']:.3f}")
+    print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
     # Q4: a quarter of the photos, two seeds.
     q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
     q4_value = float(np.mean(q4_seeds))
