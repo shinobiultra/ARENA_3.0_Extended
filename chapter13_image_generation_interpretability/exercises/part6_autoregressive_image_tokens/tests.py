@@ -93,12 +93,12 @@ def test_code_usage(fn) -> None:
 
 
 def test_quantization_mse(fn) -> None:
-    codebook = t.tensor([[0.0, 0.0], [1.0, 1.0]])
+    codebook = t.tensor([[0.0, 0.0], [3.0, 1.0]])
     z_e = t.tensor([[[0.0, 1.0], [1.0, 3.0]]])  # [1, 2, 2]
     codes = t.tensor([[0, 1]])
     got = fn(z_e, codes, codebook)
-    assert abs(got - (1 + 4) / 4) < 1e-6, f"Squared errors per entry are 0, 1 and 0, 4: the mean is 1.25, got {got}"
-    assert abs(fn(z_e, t.tensor([[1, 0]]), codebook) - (1 + 0 + 1 + 9) / 4) < 1e-6, "The error must read the codebook rows the codes name"
+    assert abs(got - (0 + 1 + 4 + 4) / 4) < 1e-6, f"Squared errors per entry are 0, 1 and 4, 4: the mean is 2.25, got {got}"
+    assert abs(fn(z_e, t.tensor([[1, 0]]), codebook) - (9 + 0 + 1 + 9) / 4) < 1e-6, "The error must read the codebook rows the codes name"
     _passed("test_quantization_mse")
 
 
@@ -129,6 +129,24 @@ def test_causal_attention(fn) -> None:
     out2, _ = fn(q, k, v2)
     assert t.allclose(out[..., :4, :], out2[..., :4, :], atol=1e-6), "Changing later values must not change earlier outputs"
     _passed("test_causal_attention")
+
+
+def test_offset_attention(fn) -> None:
+    weights = t.zeros(2, 4, 4)
+    for b in range(2):
+        for i in range(4):
+            weights[b, i, i] = 0.5  # attention to itself (offset 0) is not reported
+    weights[0, 1, 0] = 0.5
+    weights[0, 2, 1] = 0.25
+    weights[0, 3, 0] = 0.4  # offset 3
+    weights[1, 3, 1] = 0.2  # offset 2
+    weights[1, 2, 0] = 0.6  # offset 2
+    got = fn(weights)
+    assert got.shape == (3,), f"T = 4 gives offsets 1, 2, 3: expected shape (3,), got {tuple(got.shape)}"
+    expected = [(0.5 + 0.25) / (2 * 3), (0.2 + 0.6) / (2 * 2), 0.4 / (2 * 1)]  # sum of the weights at that offset / (samples * queries i >= offset)
+    for o, (g, e) in enumerate(zip(got.tolist(), expected), start=1):
+        assert abs(g - e) < 1e-6, f"Offset {o}: expected {e:.4f}, got {g:.4f}. Average over all samples and all T - {o} queries that have a key {o} back"
+    _passed("test_offset_attention")
 
 
 class _FixedModel:

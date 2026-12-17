@@ -150,29 +150,36 @@ def plot_offset_attention(trained: np.ndarray, untrained: np.ndarray, max_offset
     return fig
 
 
-def plot_signature(rows, curves: dict[str, np.ndarray], labels: list[str]):
-    """The picture of one-token edits: rows of (original, edited token, local decode, regenerated), then survival IoU against edit position."""
+def plot_signature(rows, curves: dict[str, np.ndarray], blue: dict[str, np.ndarray], labels: list[str]):
+    """The picture of one-token edits: rows of ([original, original again, local decode, regenerated], [local IoU, regenerated IoU], (token row, token column)),
+    then, against edit position, the IoU of the original object and the share of pictures that have a blue object afterwards."""
     n = len(rows)
-    fig = plt.figure(figsize=(12.5, 1.55 * n + 1.2))
-    grid = fig.add_gridspec(n, 6, width_ratios=[1, 1, 1, 1, 0.15, 3.6])
+    fig = plt.figure(figsize=(13.5, 1.55 * n + 1.2))
+    grid = fig.add_gridspec(n, 7, width_ratios=[1, 1, 1, 1, 0.15, 3.2, 3.2])
     heads = ["original", "edited token", "local decode", "regenerated"]
-    for r, (images, scores) in enumerate(rows):
+    for r, (images, scores, cell) in enumerate(rows):
         for c in range(4):
             ax = fig.add_subplot(grid[r, c])
             _show(ax, images[c])
+            if c == 1:  # draw the edited token's 4 x 4 patch on the original
+                ax.add_patch(plt.Rectangle((cell[1] * 4 - 0.5, cell[0] * 4 - 0.5), 4, 4, fill=False, edgecolor="white", lw=1.5))
             if r == 0:
                 ax.set_title(heads[c], fontsize=9)
             if c >= 2:
                 ax.set_xlabel(f"IoU {scores[c - 2]:.2f}", fontsize=8)
-    ax = fig.add_subplot(grid[:, 5])
     styles = {"blue code, regenerated": ("#c1121f", "o-"), "random code, regenerated": ("#6c757d", "s--"), "blue code, local decode": ("#1c7ed6", "^:")}
-    for name, values in curves.items():
-        colour, style = styles.get(name, ("#2b8a3e", "d-"))
-        ax.plot(range(len(values)), values, style, color=colour, label=name)
-    ax.set_xticks(range(len(labels)))
-    ax.set_xticklabels(labels, fontsize=8)
-    ax.set(ylim=(0, 1.02), ylabel="IoU of the original object", xlabel="which token we edit", title="How much of the object survives one edit")
-    ax.legend(fontsize=8)
+    for column, (data, ylabel, title) in enumerate(((curves, "IoU of the original object", "How much of the object survives one edit"),
+                                                    (blue, "share of pictures", "How often the object is blue afterwards"))):
+        ax = fig.add_subplot(grid[:, 5 + column])
+        for name, values in data.items():
+            colour, style = styles[name]
+            ax.plot(range(len(values)), values, style, color=colour, label=name)
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, fontsize=8, rotation=30)
+        ax.set(ylim=(0, 1.02), ylabel=ylabel, xlabel="which token we edit", title=title)
+        ax.title.set_fontsize(10)
+        if column == 0:
+            ax.legend(fontsize=7, loc="upper left")
     fig.tight_layout()
     return fig
 

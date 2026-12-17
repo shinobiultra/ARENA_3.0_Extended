@@ -36,8 +36,8 @@ if MAIN:
 # %%
 
 if MAIN:
-    images_all, classes_all, masks_all = utils.make_dataset(20_000, seed=0, device=device)
-    N_TRAIN = 18_000
+    images_all, classes_all, masks_all = utils.make_dataset(60_000, seed=0, device=device)
+    N_TRAIN = 58_000
     train_images, held_images = images_all[:N_TRAIN], images_all[N_TRAIN:]
     train_classes, held_classes = classes_all[:N_TRAIN], classes_all[N_TRAIN:]
     fig = utils.show_grid(held_images[:16], [utils.class_name(int(c)) for c in held_classes[:16]], columns=8, title="Scenes from the shape world: the class names the coloured object")
@@ -137,7 +137,7 @@ def train_vqvae(
     images: Tensor,
     codebook_size: int = 128,
     down: int = 2,
-    steps: int = 4000,
+    steps: int = 6000,
     restart_every: int = 200,
     seed: int = 0,
     batch_size: int = 256,
@@ -163,7 +163,7 @@ def train_vqvae(
         losses.append(F.mse_loss(reconstruction.float(), x).item())
         counts += t.bincount(codes.flatten(), minlength=codebook_size)
         if restart_every and (step + 1) % restart_every == 0:
-            if step < 0.8 * steps:
+            if step < 0.5 * steps:  # stop restarting halfway, so the last codes have time to settle
                 with t.no_grad():
                     model.codebook.data = restart_dead_codes(model.codebook.data, z_e.detach().reshape(-1, z_e.shape[-1]), counts)
             counts.zero_()
@@ -235,16 +235,28 @@ if MAIN:
 
 if MAIN:
     counts_vq = usage["with restarts"]
-    order = np.argsort(-counts_vq)
-    used_ranked = [int(k) for k in order if counts_vq[k] > 0]
-    never_used = [int(k) for k in order if counts_vq[k] == 0]
-    shown = used_ranked[:5] + [used_ranked[len(used_ranked) // 2]] + (never_used[:1] or [used_ranked[-1]])
+    mean_patch = {}
+    for k in range(128):
+        patches = code_gallery(tokens_held, held_images, k, n=200)
+        if len(patches) >= 10:
+            mean_patch[k] = patches
+    palette = {"background": t.tensor([0.08, 0.08, 0.08]), "grey": t.tensor([0.55, 0.55, 0.55]), "red": utils.world.PALETTE[0], "green": utils.world.PALETTE[1], "blue": utils.world.PALETTE[2], "yellow": utils.world.PALETTE[3]}
+    shown = []
+    for name, colour in palette.items():  # the most used code whose patches are closest to each colour
+        best = min(mean_patch, key=lambda k: float((utils.to_unit(mean_patch[k]).mean((0, 2, 3)).cpu() - colour).pow(2).sum()) if k not in shown else 9.0)
+        shown.append(best)
+    edgeness = {k: float(utils.to_unit(p).std((2, 3)).mean()) for k, p in mean_patch.items() if k not in shown}
+    shown.append(max(edgeness, key=edgeness.get))  # the code whose patches mix colours the most: an edge code
     rows = []
     for k in shown:
         patches = code_gallery(tokens_held, held_images, k, n=10)
         drawn = vq.detokenize(t.full((1, 8, 8), k, device=device))[:, :, 12:16, 12:16]  # what the decoder draws for a flat field of this code
-        label = f"code {k}\n({int(counts_vq[k])} uses)" if counts_vq[k] else f"code {k}\nnever used"
-        rows.append((label, t.cat([patches, drawn])))
+        rows.append((f"code {k}\n({int(counts_vq[k])} uses)", t.cat([patches, drawn])))
+    rarest = int(np.argmin(counts_vq))
+    plain_unused = int(np.argmin(usage["no restarts"]))
+    for label, model, grids, k in (("rarest (restarts)", vq, tokens_held, rarest), ("never used (no restarts)", vq_plain, vq_plain.tokenize(held_images), plain_unused)):
+        drawn = model.detokenize(t.full((1, 8, 8), k, device=device))[:, :, 12:16, 12:16]
+        rows.append((f"{label}\ncode {k}, {int((grids == k).sum())} uses", t.cat([code_gallery(grids, held_images, k, n=10), drawn])))
     fig = utils.plot_gallery(rows, "Patches behind each code (last tile: what the decoder draws for a field of that code alone)", per_row=11)
     plt.show()
 
@@ -342,7 +354,7 @@ def draw_uniforms(n: int, seed: int, n_tokens: int = 64) -> Tensor:
     return t.rand(n, n_tokens, generator=t.Generator(device=device).manual_seed(seed), device=device)
 
 
-def train_image_gpt(tokens: Tensor, classes: Tensor, steps: int = 4000, seed: int = 0, batch_size: int = 256, lr: float = 1e-3, progress: bool = True):
+def train_image_gpt(tokens: Tensor, classes: Tensor, steps: int = 6000, seed: int = 0, batch_size: int = 256, lr: float = 1e-3, progress: bool = True):
     """Train the class-conditional generator on [N, 64] tokens. Returns the model and the list of losses."""
     t.manual_seed(seed)
     model = ImageGPT().to(device)
@@ -500,7 +512,7 @@ def find_donor(vq_model: VQVAE, tokens: Tensor, positions: Tensor, order: str = 
 
 
 @t.no_grad()
-def edit_study(vq_model, generator, n=400, seed=0, order="raster", temperature=1.0, donor=None):
+def edit_study(vq_model, generator, n=900, seed=0, order="raster", temperature=1.0, donor=None):
     """Sample n pictures, edit one token of each object, compare the local decode with the regenerated future."""
     classes = t.arange(n, device=device) % 12
     uniforms = draw_uniforms(n, seed=1000 + seed)
@@ -520,17 +532,22 @@ def edit_study(vq_model, generator, n=400, seed=0, order="raster", temperature=1
     rows = t.arange(len(tokens), device=device)
     generator_random = t.Generator(device=device).manual_seed(seed + 77)
     result = {"keep": keep, "classes": classes, "images": images, "truth": truth, "tokens": tokens, "positions": positions, "donor": donor,
-              "iou": {"blue code, regenerated": [], "random code, regenerated": [], "blue code, local decode": []}, "edited": [], "local": [], "regenerated": []}
+              "iou": {"blue code, regenerated": [], "random code, regenerated": [], "blue code, local decode": []},
+              "blue": {"blue code, regenerated": [], "random code, regenerated": [], "blue code, local decode": []}, "local": [], "regenerated": []}
+    def record(name, edited_images, truth, colour_ids):
+        result["iou"][name].append(survival_iou(edited_images, truth, colour_ids).cpu().numpy())
+        result["blue"][name].append((utils.colour_masks(edited_images, "blue").flatten(1).sum(1) >= 20).float().cpu().numpy())
+
     for j in range(6):
         pos = positions[:, j]
         for kind in ("blue", "random"):
             code = t.full_like(pos, donor) if kind == "blue" else t.randint(0, 128, pos.shape, device=device, generator=generator_random)
             regenerated = regenerate_with_patch(generator, classes, tokens, pos, code, uniforms, temperature)
-            result["iou"][f"{kind} code, regenerated"].append(survival_iou(decode_in_order(vq_model, regenerated, order), truth, colour_ids).cpu().numpy())
+            record(f"{kind} code, regenerated", decode_in_order(vq_model, regenerated, order), truth, colour_ids)
             if kind == "blue":
                 local = tokens.clone()
                 local[rows, pos] = code
-                result["iou"]["blue code, local decode"].append(survival_iou(decode_in_order(vq_model, local, order), truth, colour_ids).cpu().numpy())
+                record("blue code, local decode", decode_in_order(vq_model, local, order), truth, colour_ids)
                 result["local"].append(local)
                 result["regenerated"].append(regenerated)
     return result
@@ -547,6 +564,9 @@ if MAIN:
     print(f"no-op edit reproduces the original tokens: {(noop == study['tokens']).float().mean().item():.4f} of tokens identical")
     for name, values in curves.items():
         print(f"{name:26s}", "  ".join(f"{label}: {v:.3f}" for label, v in zip(POSITION_LABELS, values)))
+    print("share of pictures with a blue object afterwards (20 or more blue pixels):")
+    for name, values in study["blue"].items():
+        print(f"{name:26s}", "  ".join(f"{label}: {v.mean():.3f}" for label, v in zip(POSITION_LABELS, values)))
 
 # %%
 
@@ -557,12 +577,10 @@ if MAIN:
     for i, s in enumerate(show.tolist()):
         local_image = vq.detokenize(study["local"][0][s : s + 1].view(-1, 8, 8))
         regen_image = vq.detokenize(study["regenerated"][0][s : s + 1].view(-1, 8, 8))
-        marker = study["images"][s : s + 1].clone()
-        r, c = divmod(int(first_pos[i]), 8)
-        marker[:, :, r * 4 : r * 4 + 4, c * 4 : c * 4 + 4] = vq.detokenize(t.full((1, 8, 8), study["donor"], device=device))[:, :, 12:16, 12:16]
         scores = [study["iou"]["blue code, local decode"][0][s], study["iou"]["blue code, regenerated"][0][s]]
-        rows_to_show.append((t.cat([study["images"][s : s + 1], marker, local_image, regen_image]), scores))
-    fig = utils.plot_signature(rows_to_show, curves, POSITION_LABELS)
+        rows_to_show.append((t.cat([study["images"][s : s + 1]] * 2 + [local_image, regen_image]), scores, divmod(int(first_pos[i]), 8)))
+    blue_curves = {name: np.array([v.mean() for v in values]) for name, values in study["blue"].items()}
+    fig = utils.plot_signature(rows_to_show, curves, blue_curves, POSITION_LABELS)
     plt.show()
     share = {}
     for name, key in (("local decode", "local"), ("regenerated", "regenerated")):
@@ -616,10 +634,10 @@ from quiz import Interval, Quiz, Ranking
 
 quiz = Quiz(
     {
-        "Q1": Interval("c", points=2),
-        "Q2": Interval("c", points=3),
+        "Q1": Interval("e", points=2),
+        "Q2": Interval("d", points=3),
         "Q3": Ranking("A < B < C"),
-        "Q4": Interval("c", points=3),
+        "Q4": Interval("b", points=3),
         "Q5": Interval("c", points=3),
     }
 )
@@ -629,7 +647,73 @@ if MAIN:
 # %%
 
 if MAIN:
-    KEY_RUN_CODE = None
+    def letter(value, edges):
+        return "abcde"[sum(value >= edge for edge in edges)]
+    
+    
+    EDGES = {"Q1": [6, 12, 20, 28], "Q2": [0.3, 0.5, 0.65, 0.8], "Q4": [0.15, 0.45, 0.65, 0.85], "Q5": [0.0008, 0.0015, 0.004, 0.008]}
+    SEEDS = (0, 1, 2)
+    start = time.time()
+    quiz_runs = {"Q1": [], "Q2": [], "Q3": {"A": [], "B": [], "C": []}, "Q4": [], "Q5": []}
+    lesson = {0: (vq, gpt)}
+    for seed in SEEDS[1:]:  # a second full pipeline: tokenizer, then generator
+        vq_s, _ = train_vqvae(train_images, seed=seed, progress=False)
+        gpt_s, _ = train_image_gpt(vq_s.tokenize(train_images).flatten(1), train_classes, seed=seed, progress=False)
+        lesson[seed] = (vq_s, gpt_s)
+    q_studies = {0: study}
+    for seed in SEEDS:
+        vq_s, gpt_s = lesson[seed]
+        # Q1: a codebook of 32
+        small, _ = train_vqvae(train_images, codebook_size=32, seed=seed, progress=False)
+        quiz_runs["Q1"].append(int(small.tokenize(held_images).unique().numel()))
+        # Q2: temperature 1.5
+        hot = vq_s.detokenize(sample(gpt_s, check_classes, draw_uniforms(1200, seed=6), temperature=1.5).view(-1, 8, 8))
+        quiz_runs["Q2"].append(utils.valid_single_object(hot, check_classes // 3).float().mean().item())
+        # Q3: where the edit lands
+        q_studies[seed] = q_studies.get(seed) or edit_study(vq_s, gpt_s, seed=seed)
+        regen = [v.mean() for v in q_studies[seed]["iou"]["blue code, regenerated"]]
+        for label, j in (("A", 0), ("B", 2), ("C", 4)):
+            quiz_runs["Q3"][label].append(float(regen[j]))
+        # Q4: column-major order
+        column_tokens = vq_s.tokenize(train_images).transpose(1, 2).flatten(1)
+        gpt_column, _ = train_image_gpt(column_tokens, train_classes, seed=seed, progress=False)
+        column_study = edit_study(vq_s, gpt_column, seed=seed, order="column")
+        quiz_runs["Q4"].append(float(column_study["iou"]["blue code, regenerated"][0].mean()))
+        print(f"  seed {seed}, column-major edit curve: {[round(float(v.mean()), 3) for v in column_study['iou']['blue code, regenerated']]}; raster curve: {[round(float(v.mean()), 3) for v in q_studies[seed]['iou']['blue code, regenerated']]}")
+        # Q5: 4 x 4 tokens
+        coarse, _ = train_vqvae(train_images, down=3, seed=seed, progress=False)
+        quiz_runs["Q5"].append(F.mse_loss(coarse.detokenize(coarse.tokenize(held_images)), held_images).item())
+    lesson_mse = [F.mse_loss(lesson[seed][0].detokenize(lesson[seed][0].tokenize(held_images)), held_images).item() for seed in SEEDS]
+    q3_mean = {k: float(np.mean(v)) for k, v in quiz_runs["Q3"].items()}
+    print(f"Q1: codes used of 32, seeds {SEEDS}: {quiz_runs['Q1']}")
+    print(f"Q2: valid single objects at temperature 1.5, seeds {SEEDS}: {[round(v, 3) for v in quiz_runs['Q2']]}")
+    print(f"Q3: object IoU after regeneration, first / middle / last token, per seed: { {k: [round(x, 3) for x in v] for k, v in quiz_runs['Q3'].items()} }")
+    print(f"Q4: first-token regeneration IoU with column-major tokens, seeds {SEEDS}: {[round(v, 3) for v in quiz_runs['Q4']]}")
+    print(f"Q5: held-out pixel MSE with 4x4 tokens, seeds {SEEDS}: {[round(v, 4) for v in quiz_runs['Q5']]} (8x8 tokens: {[round(v, 4) for v in lesson_mse]})")
+    print(f"(the key runs took {time.time() - start:.0f}s)")
+    if t.cuda.is_available():
+        print(f"(peak GPU memory allocated by this notebook: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB)")
+    CHECK_KEY = True
+    if CHECK_KEY:
+        from quiz import Ranking as _Ranking
+    
+        for name, values in (("Q1", quiz_runs["Q1"]), ("Q2", quiz_runs["Q2"]), ("Q4", quiz_runs["Q4"]), ("Q5", quiz_runs["Q5"])):
+            assert all(letter(v, EDGES[name]) == quiz.questions[name].key for v in values), name
+        for seed_index in range(len(SEEDS)):
+            assert _Ranking.from_values({k: v[seed_index] for k, v in quiz_runs["Q3"].items()}, eps=0.05).key_text == quiz.questions["Q3"].key_text, "Q3"
+        print("The written key matches these runs.")
+    
+    fig, axes = plt.subplots(1, 5, figsize=(19, 3.4), constrained_layout=True)
+    reference = {"Q1": 128, "Q2": valid_share, "Q4": float(curves["blue code, regenerated"][0]), "Q5": float(np.mean(lesson_mse))}
+    for ax, name in zip(axes, ["Q1", "Q2", "Q3", "Q4", "Q5"]):
+        if name == "Q3":
+            for seed_index, marker in enumerate("osd"):
+                ax.plot(range(3), [quiz_runs["Q3"][k][seed_index] for k in "ABC"], marker + "-", label=f"seed {SEEDS[seed_index]}", color=["#c1121f", "#6c757d", "#1c7ed6"][seed_index])
+            ax.set(xticks=range(3), xticklabels=["A: first", "B: middle", "C: last"], title="Q3: object IoU after regeneration", ylim=(0, 1))
+            ax.legend(fontsize=8)
+            continue
+        utils.interval_panel(ax, name, quiz_runs[name], EDGES[name], reference[name] if name != "Q1" else None)
+    plt.show()
 
 # %%
 

@@ -1454,8 +1454,8 @@ chapters:
       exercise_dir: part6_autoregressive_image_tokens
       page_file: 06_[13.6]_Autoregressive_Image_Tokens.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending.
-      streamlit_description_short: Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending
+      streamlit_description: Build a VQ-VAE (nearest code, straight-through gradient, VQ objective, dead-code restarts) and a four-layer class-conditional transformer over its 8 x 8 tokens, train both on the coloured-shape world, read the codes, the attention over the token grid and code usage, then edit one token mid-generation and compare decoding the edit with regenerating the future, with colour-mask scoring and random-code and after-object controls.
+      streamlit_description_short: Build a VQ-VAE (nearest code, straight-through gradient, VQ objective, dead-code restarts) and a four-layer class-conditional transformer over its 8 x 8 tokens, train both on the coloured-shape world, read the codes, the attention over the token grid and code usage, then edit one token mid-generation and compare decoding the edit with regenerating the future, with colour-mask scoring and random-code and after-object controls
   chapter14_jepa_world_models:
     title: 'Chapter 14: JEPAs and World Models'
     short_title: JEPAs and World Models

@@ -40,6 +40,7 @@ def fails(test, wrong, *args):
         ("test_next_token_logits", S.next_token_logits),
         ("test_pick_token", S.pick_token),
         ("test_greedy_image_tokens", S.greedy_image_tokens),
+        ("test_offset_attention", S.offset_attention),
         ("test_regenerate_with_patch", S.regenerate_with_patch),
         ("test_outside_patch_changes", S.outside_patch_changes),
         ("test_object_mask_iou", S.object_mask_iou),
@@ -253,3 +254,11 @@ def test_transfusion_fully_bidirectional_fails():
 def test_transfusion_loss_unweighted_fails():
     fails(tests.test_transfusion_loss, lambda text, image, lam: text.mean() + image.mean())
     fails(tests.test_transfusion_loss, lambda text, image, lam: text.sum() + lam * image.sum())
+
+
+def test_offset_attention_wrong_diagonal_fails():
+    fails(tests.test_offset_attention, lambda w: t.stack([w.diagonal(offset=o, dim1=-2, dim2=-1).mean() for o in range(1, w.shape[-1])]))
+
+
+def test_offset_attention_sum_fails():
+    fails(tests.test_offset_attention, lambda w: t.stack([w.diagonal(offset=-o, dim1=-2, dim2=-1).sum() for o in range(1, w.shape[-1])]))
