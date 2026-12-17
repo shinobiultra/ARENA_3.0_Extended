@@ -727,14 +727,15 @@ chapters:
       - number: "13.5"
         title: Diffusion Transformers and ConceptAttention
         dir: part5_dit_concept_attention
-        description: "Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending."
+        description: "Train a tiny MM-DiT (patchify, adaLN-Zero, joint attention) on 13.1's shape world, add read-only concept tokens and compare output-space ConceptAttention maps with key-space and prompt-attention maps against exact masks, then hook Stable Diffusion 3.5 Medium and score the maps on generated single-object pictures."
         sources: []
         requirements: [image.dit_concept_attention, image.sdxl_optional, image.flux_optional]
-        prerequisites: ["13.1"]
+        prerequisites: ["1.1", "13.1"]
         brief: >
-          New section. A small DiT from scratch (patchify, adaLN conditioning), then ConceptAttention on a pretrained DiT
-          that fits locally (e.g. PixArt / Sana-600M): saliency maps from attention-output space vs cross-attention maps,
-          evaluated on synthetic segmentation. SDXL / FLUX discussed as optional larger targets.
+          New section. A small MM-DiT trained from scratch on the shape world (patchify, adaLN-Zero, joint attention), then
+          ConceptAttention on Stable Diffusion 3.5 Medium (T5 dropped): saliency maps from attention-output space vs
+          cross-attention maps, evaluated on exact masks and on background-subtraction masks. SDXL / FLUX discussed as
+          optional larger targets.
       - number: "13.6"
         title: Autoregressive Image Tokens
         dir: part6_autoregressive_image_tokens
