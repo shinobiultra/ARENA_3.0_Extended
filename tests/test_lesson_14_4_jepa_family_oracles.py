@@ -98,6 +98,15 @@ CASES = [
     ("test_last_token_embedding", "last_token_embedding", [("attention_mask.sum(dim=1) - 1", "attention_mask.sum(dim=1) // 2")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()")]),
     ("test_fit_affine", "fit_affine", [("penalty[-1, -1] = 0", "penalty[-1, -1] = ridge * len(inputs)"), ("ridge * len(inputs) * np.eye", "0 * np.eye")]),
+    (
+        "test_paired_difference",
+        "paired_difference",
+        [
+            ("difference = errors_a - errors_b", "difference = errors_b - errors_a"),
+            ("difference[rng.integers(0, len(difference), len(difference))].mean()", "(errors_a[rng.integers(0, len(difference), len(difference))] - errors_b[rng.integers(0, len(difference), len(difference))]).mean()"),
+            ("[2.5, 97.5]", "[16, 84]"),
+        ],
+    ),
     ("test_normalized_probe_error", "normalized_probe_error", [("np.mean((prediction - truth) ** 2, axis=0) / variance", "np.mean((prediction - truth) ** 2, axis=0)")]),
 ]
 FLAT = [(name, solution, old, new) for name, solution, wrongs in CASES for old, new in wrongs]

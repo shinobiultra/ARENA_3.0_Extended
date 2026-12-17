@@ -432,3 +432,21 @@ def test_normalized_probe_error(fn: Callable):
     else:
         raise AssertionError("A factor that never varies can't be probed: raise a ValueError")
     passed("test_normalized_probe_error")
+
+
+def test_paired_difference(fn: Callable):
+    rng = np.random.default_rng(1)
+    b = rng.uniform(0, 10, 400)  # examples that differ a lot from each other
+    a = b + 0.5  # but one encoder is better by exactly 0.5 on every one of them
+    mean, low, high = fn(a, b)
+    assert abs(mean - 0.5) < 1e-9, f"The first number is the mean of a minus b; expected 0.5, got {mean}"
+    assert 0.5 - 1e-9 <= low <= high <= 0.5 + 1e-9, f"Resample the examples, the same ones for both encoders: a constant difference of 0.5 has the interval (0.5, 0.5), got ({low}, {high})"
+    a2, b2 = rng.normal(1.0, 1.0, 500), rng.normal(0.0, 1.0, 500)
+    mean, low, high = fn(a2, b2)
+    assert low < mean < high, "The mean lies inside its interval"
+    assert abs(mean - (a2 - b2).mean()) < 1e-9
+    standard_error = (a2 - b2).std() / np.sqrt(500)
+    assert 3.0 * standard_error < high - low < 5.0 * standard_error, f"A 95% interval is about 3.9 standard errors wide ({3.92 * standard_error:.3f} here); got {high - low:.3f}"
+    flipped = fn(b2, a2)
+    assert abs(flipped[0] + mean) < 1e-9, "The sign: a minus b, so swapping the arguments swaps the sign"
+    passed("test_paired_difference")

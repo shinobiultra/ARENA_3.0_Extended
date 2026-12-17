@@ -1048,7 +1048,7 @@ display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
 r'''
 The trained encoder reads the slow wave's frequency with a normalised error of **0.006**.
 The **shuffled-pair twin**, whose targets come from another series, reads **0.118**: about as badly as the **random encoder**'s **0.125**, so a teacher whose targets say nothing about the context teaches the encoder nothing.
-The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network: its features are a constant (spread 0.000), and the probe has almost nothing to read.
+The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network but far from 1. Its features are almost constant (a spread of 0.000, against 0.443 for the trained encoder) and yet not exactly constant, and the probe **standardises** each feature before it fits, which blows a tiny variation up to unit size and lets it read what is left. Section 5 repeats the read-out without standardising.
 
 The phase of the wave is a different matter. The trained encoder reads it with error 0.441, the random encoder 0.570: the model learned *what the wave's frequency is* much better than *where in its cycle it is*.
 '''
@@ -1227,12 +1227,12 @@ display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.147**, the collapsed twin **0.149** and the random encoder **0.168**. The kind of sound (tone, chord or chirp) is easy for everyone:
-0.004 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
+The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone:
+0.006 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
 
-**Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.667 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.149, about as well as from a random network.
-The probe **standardises** its features before it fits, which blows a constant-plus-noise vector up to unit variance and lets it read whatever tiny differences are left.
-A probe that standardises can hide a collapse, and so can the effective rank: the collapsed twin's 14.4 is higher than the trained encoder's 11.7. The feature spread is the number that shows the collapse.
+**Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.673 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.158, about as well as from a random network.
+The probe **standardises** its features before it fits, which blows a nearly constant vector up to unit variance and lets it read whatever tiny differences are left.
+A probe that standardises can hide a collapse, and so can the effective rank: the collapsed twin's 14.3 is higher than the trained encoder's 10.8. The feature spread is the number that shows the collapse, and section 5 adds a probe that doesn't standardise.
 '''
 
 # ! CELL TYPE: markdown
@@ -1517,7 +1517,7 @@ One small convolutional encoder reads a frame and returns an `8 x 8` map of 64 f
 For the content branch, the two views are the digit rendered at the clip's start position with two different random **shifts and brightness changes**: the encoder must ignore where the digit is and how bright it is, and keep what it is.
 
 The loss is `20 x` the photometric error of the warped frame plus a smoothness term on the flow, plus `0.3 x` the VICReg loss. MC-JEPA alternates the two objectives on different datasets; at this scale we add them on the same batch.
-Two choices are ours. The photometric error is measured on the frames and on 9 x 9 box-blurred copies of them, because a thin stroke that has moved further than its own width gives the flow no gradient to follow; and the VICReg loss has weight 0.3.
+Two choices are ours. The photometric error is measured on the frames and on 9 x 9 box-blurred copies of them, because a thin stroke that has moved further than its own width gives the flow no gradient to follow (and the blurred copy of frame 1 is blurred *before* it is warped, so the sampling reads a smooth image); and the VICReg loss has weight 0.3.
 Without them the flow branch trained well in some of our runs and not at all in others, from the same seed.
 '''
 
@@ -1581,7 +1581,7 @@ def train_mc_jepa(
         other = lambda x: x.roll(1, 0) if shuffled_pairs else x
         flow, _ = model.flow(frame0, other(frame1))
         warped = warp(other(frame1), flow)
-        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - blur(warped)).abs().mean()  # fine and coarse
+        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - warp(blur(other(frame1)), flow)).abs().mean()  # fine, and coarse: warp the *pre-blurred* frame, so the sampling sees a smooth image
         smooth = (flow[:, :, 1:] - flow[:, :, :-1]).abs().mean() + (flow[..., 1:] - flow[..., :-1]).abs().mean()
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
@@ -1654,12 +1654,42 @@ display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The content branch reads the digit with error **0.694**, no better than the shuffled-pair twin (0.661) or the collapsed twin (0.658), and the random encoder is at **0.937**: the shared encoder has learned something about digits, but not because of the content objective (the twins, which got the wrong second view or no variance terms, read as well), and it is the weakest reading in this lesson.
-The motion branch is the opposite: velocity error **0.005** for MC-JEPA against **0.663** for the random encoder and **0.012** for the shuffled-pair twin.
-That last number is a surprise we haven't dissected: a twin trained on mismatched frames still reads velocity better than a random network does. The swap test below is the clean evidence for the trained model.
+The content branch reads the digit with error **0.679**, no better than the shuffled-pair twin (0.660) or the collapsed twin (0.669), and the random encoder is at **0.929**: the shared encoder has learned something about digits, but not because of the content objective (the twins, which got the wrong second view or no variance terms, read as well), and it is the weakest reading in this lesson.
+The motion branch is the opposite: velocity error **0.006** for MC-JEPA against **0.729** for the random encoder and **0.011** for the shuffled-pair twin.
+That last number needs an explanation, because a twin trained on mismatched frames should have learned nothing. It has an answer: the twin's frame 1 is *another digit* at *another position*, and the best the flow can do for such a pair is to move one digit onto the other, which means finding the displacement between two digits' positions. That is the computation a real clip needs too, since the same digit moved by the velocity is, to the flow head, two digits a velocity apart.
+Shuffling the pairs removes the *relation* between the frames that the content objective relies on, but not the flow objective's reward for measuring a displacement. For the video row, the shuffled twin is therefore **not a null control**: we show what it reads, and the counter-motion test below shows what it sees.
 
 **The collapsed twin has not collapsed on velocity.** Dropping VICReg's variance and covariance terms shrinks the content branch's feature spread from 0.051 to 0.016, but the motion branch is trained by the flow loss, which doesn't need them: its velocity error is 0.003, the best in the table.
 VICReg's two terms protect the content branch; the flow branch needs no protection, because a constant can't predict a flow.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Does the flow branch train every time?** The warp's backward pass adds gradients with atomic operations, so two runs of the same seed can differ a little on a GPU, and a flow branch can occasionally fail to find the motion at all. Four more seeds, read out the same way:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+seed_errors = {0: mc_rows[0]["motion branch: velocity error"]}
+for seed in [2, 3, 4, 5]:
+    other_model = train_mc_jepa(train_digits, seed=seed, show_progress=False)
+    seed_errors[seed] = probe_error(mc_readouts(other_model, probe_clips)[1], velocity_np, PROBE_SPLIT)
+    del other_model
+print("velocity error of the trained model by seed:", {seed: round(float(error), 3) for seed, error in seed_errors.items()})
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+
+Read these next to the seed-0 value of the table: a flow branch that works reads the velocity with an error of a few thousandths. If one of your runs reads **0.1 or more**, the flow didn't train (it is the one situation in which the motion branch is not much better than a random encoder's 0.7): train again with another seed, and look at whether the photometric loss fell.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -1708,7 +1738,15 @@ display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
 # ! TAGS: []
 
 r'''
-@@MC_INTERVENTION@@
+
+Read the rows as one score per encoder, and the columns as what happens when we intervene:
+
+- **Ordinary clips**: the trained model's velocity is read with a mean absolute error of ⟦0.15⟧ pixels per frame (a random encoder: ⟦1.99⟧).
+- **Motion ablated** (frame 0 shown twice): the error rises to ⟦2.52⟧, which is exactly what *always answering zero velocity* gives (⟦2.52⟧). With no motion between the frames the motion branch reports none, as it should; the random encoder, which cannot read motion, is no better than the constant answer either.
+- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads ⟦70%⟧ of the digits, against ⟦69%⟧ from frame 0 itself (random encoder: ⟦28%⟧; chance is 10%). Where the digit is does not change what the content branch says it is. This is the intervention that can fail, which is why we no longer feed frame 0 in every condition.
+
+The shuffled-pair twin reads ordinary velocity at ⟦0.25⟧: that is the displacement-measuring computation described above. It is no better than the trained model, and it is *not* the evidence for separating motion from content. The next experiment is a better test of the flow.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -1832,7 +1870,11 @@ display(pd.DataFrame(counter_rows).set_index("encoder").round(2))
 # ! TAGS: []
 
 r'''
-@@MC_COUNTER@@
+
+Look at the last column first. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one. MC-JEPA's flow on the left digit is ⟦-3.1⟧ and on the right one ⟦+2.5⟧ when A moves up and B moves down, and ⟦+3.0⟧ and ⟦-2.5⟧ when we reverse the motions: **both signs flip with the motions**, so the flow is local, and it was trained only on pictures with one digit.
+It underestimates (the training speeds are at most 5 pixels per frame and the flow is smooth), with a mean absolute error of ⟦1.23⟧ pixels.
+The shuffled-pair twin sees both motions too, with error ⟦1.61⟧, as the explanation above predicts: it measures displacements between digits. The trained model is a little more accurate; with one seed and 300 digit pairs we don't claim more than that.
+
 '''
 
 # ! CELL TYPE: code
@@ -1854,7 +1896,11 @@ r'''
 # ! TAGS: []
 
 r'''
-@@MC_READING@@
+
+The figure draws the flow on the digits' pixels: white arrows, with frame 0 in magenta and frame 1 in green. In the left column, the truth: the two digits move in opposite directions. In the others, the flow each model predicts.
+What this establishes is narrow and checked three ways: the motion branch reads the motion between the frames (the ablation lands exactly on the zero-velocity answer), the content branch doesn't change with position, and the flow is local rather than a whole-picture shift.
+What it doesn't establish is that the *objectives* are the reason: the shuffled-pair twin passes the motion tests too.
+
 '''
 
 # ! CELL TYPE: markdown
@@ -2256,7 +2302,7 @@ VL-JEPA retrieves one of a held-out photo's five captions at rank 1 for **46.6%*
 For the shuffled-caption twin, which paired each photo with another photo's caption, it is **0.000** (chance is 0.002): it was trained on mismatched pairs and retrieves nothing.
 
 **The collapsed twin has not collapsed.** Without negatives it retrieves 31.2% (59.6% in the top five): its feature spread is 0.774, close to the trained encoder's 0.979.
-Its target is a fixed embedding of the caption (the trainable layer moves at 5% of the rate), so predicting it by cosine distance has no constant solution to fall into. The negatives bought **15 points of top-1 retrieval**, not the avoidance of a collapse.
+Its target is the caption's embedding passed through the trainable linear layer (which moves at 5% of the rate), so a constant solution exists in principle: both sides could agree on one output. This run did not find it. The negatives bought **15 points of top-1 retrieval**, not the avoidance of a collapse, and we did not try a faster target layer.
 We did not test a text encoder trained jointly, as in the paper, where the target can move and a collapse is possible.
 
 The **CLIP zero-shot control** (76.2% top-1) uses CLIP's own trained text tower. Ours uses CLIP's frozen image tokens and a frozen MiniLM, and trains only a small transformer and a linear layer on 1,500 photos.
@@ -2627,16 +2673,75 @@ We now have five trained encoders, each with its three controls. Each row of the
 | photo and caption | which caption belongs to this photo, among 2,500? | 1 minus top-1 retrieval on 500 held-out photos |
 | language | does the model write the regular expression? | 1 minus exact matches on 300 unseen descriptions |
 
-A **normalised error** of 0 reads the factor perfectly and 1 is no better than the average, and for the last two rows 1 minus accuracy plays the same role: 1 means nothing learned.
+The rows have **different metrics**, and the figure gives each its own scale. For the three probed rows the number is a normalised error: 0 reads the factor perfectly, and 1 is what answering with the average every time gives. For the last two rows it is 1 minus an accuracy: 1 means every attempt failed. A 1 in one row is not the same thing as a 1 in another, so compare bars **within a row**, and read each row's own baselines: its shuffled-pair twin, its collapsed twin and its random (or untuned) encoder, and for language the model fine-tuned on next-token loss alone.
 For every probed row, all four encoders get **the same probe** (ridge, strength chosen on a validation slice), **the same examples and split** and **the same number of features**, and the error is measured on a test slice that neither the fit nor the ridge choice saw.
-A row compares its own four encoders. Rows are not comparable with each other: different questions, different data.
 
 Why not one probe for all five rows?
 We tried: reading the *meaning of a caption* out of VL-JEPA's latent and the *length of the regular expression* out of GPT-2's embedding works about as well for a random encoder as for the trained one, because the inputs (CLIP's tokens, a pretrained language model) already carry those factors.
 A probe can't tell what training added when the input already says it, and the lesson's [Bonus](#bonus) asks you to find which questions a probe *can* answer there.
 
-Each claim "the trained encoder beats the control" comes with **the paired difference**: for every test example, the difference of the two encoders' errors, averaged, with a 95% interval from resampling the test examples.
-This interval says how much the *test set* could move the difference. It doesn't include seed-to-seed variation: the quiz's runs use two seeds, and the Bonus asks about more.
+Each claim "the trained encoder beats a control" comes with **the paired difference**: for every test example, the difference of the two encoders' errors, averaged, with a 95% interval from resampling the test examples.
+We report it against **two** controls: the random encoder, which says whether training learned anything, and the **shuffled-pair twin, which says whether the relation between the views is what taught it**. The second is the scientifically interesting one.
+The interval says how much the *test set* could move the difference. It doesn't include seed-to-seed variation: the quiz's runs use two seeds.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `paired_difference`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10-15 minutes on this exercise.
+> ```
+
+A comparison of two encoders needs an interval, and the right one is **paired**: both encoders are tested on the same examples, so what varies is the *difference* on each example, not each encoder's error on its own. Given two arrays of per-example errors, return the mean of `errors_a - errors_b` and a 95% interval for it, from resampling **the examples** (the same indices for both arrays) `n_boot` times and taking the 2.5th and 97.5th percentiles of the resampled means.
+
+Resample the *differences*. If you resampled the two arrays independently, the interval would include the variation between examples that the pairing removes, and it would be far too wide.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
+    """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    difference = errors_a - errors_b
+    rng = np.random.default_rng(0)
+    means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
+    return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_paired_difference(paired_difference)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+`difference = errors_a - errors_b`, then `difference[rng.integers(0, len(difference), len(difference))].mean()` is one bootstrap mean. `np.percentile(means, [2.5, 97.5])` gives the interval.
+
+</details>
+
+<details><summary>Expected output</summary>
+
+The test should print `All tests in `test_paired_difference` passed!`.
+
+</details>
 '''
 
 # ! CELL TYPE: code
@@ -2648,14 +2753,6 @@ def per_example_error(features: np.ndarray, factors: np.ndarray, split) -> np.nd
     predict, _ = fit_probe(features, factors, split)
     test = split[2]
     return (((predict(features[test]) - factors[test]) ** 2) / factors[test].var(0)).mean(1)
-
-
-def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
-    """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
-    difference = errors_a - errors_b
-    rng = np.random.default_rng(0)
-    means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
-    return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
 
 
 @t.no_grad()
@@ -2697,9 +2794,8 @@ display(pd.DataFrame(paired_rows).set_index(["row", "trained minus"]).round(3))
 # ! TAGS: []
 
 r'''
-The first four comparisons are far from zero: the trained encoder's error is lower than the random encoder's by 0.118 (frequency), 0.166 (pitch), 0.658 (velocity) and 0.464 (caption retrieval), each with an interval that stays away from zero by a wide margin.
-The language row's first line is a comparison with an untuned GPT-2 that can't write regular expressions at all, which is no test of the JEPA term. The test of the JEPA term is the last line: **-0.030 with an interval from -0.063 to +0.003**.
-The interval includes zero, so the lesson doesn't claim the term helps.
+The comparison with the random encoder is large in the first four rows. The comparison that matters is the one with the **shuffled-pair twin**: it is large for the time series, the sound and the photo rows, where the twin learned nothing from mismatched pairs, and it is **near zero for video**, where (as the counter-motion test showed) the flow loss rewards measuring a displacement even between two different digits.
+The language rows are different in kind: an untuned GPT-2 can't write regular expressions at all, so the comparison with it says nothing about the JEPA term. The comparisons with the **next-token-only** model and with the shuffled-pair twin are the ones that test it: @@LANG_PAIRED@@
 '''
 
 # ! CELL TYPE: code
@@ -2719,14 +2815,14 @@ display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 # ! TAGS: []
 
 r'''
-**Did each collapsed twin collapse?** It depends on the row.
+**Did each collapsed twin collapse?** It depends on the row, and the last column is the new check: the same ridge probe **without standardising** the features, so that a near-constant feature stays near-constant.
 
-- **Time series and sound: yes.** A feature spread of 0.000 and 0.002 against 0.443 and 0.667.
+- **Time series and sound: yes.** A feature spread of 0.000 and 0.002 against 0.443 and 0.673, and read at the raw scale the collapsed twins' error is ⟦1.00⟧ and ⟦?⟧ (nothing learned), while the standardising probe read 0.304 and 0.158. The standardising probe was reading noise-level differences that survive in a nearly constant vector; that is why those two rows looked better than "collapsed" suggests.
 - **Video: partly.** The content branch's spread drops from 0.051 to 0.016, but the motion branch, which the variance terms never touched, is as good as before.
-- **Photo and caption: no.** The no-negatives twin has a spread of 0.774. Its target is a fixed caption embedding, and the twin shows what the negatives are worth (15 points of top-1 retrieval), not what a collapse looks like.
+- **Photo and caption: no.** The no-negatives twin has a spread of 0.774. Its target is a caption embedding passed through a trainable layer, so a constant solution existed, and this run didn't find it.
 - **Language:** not applicable. We check by what the model writes: with no next-token loss it writes nothing.
 
-The effective rank doesn't help in any of them: the collapsed twins' ranks (23.5 and 14.4) are higher than the trained encoders' (4.3 and 11.7), probably because what is left of a near-constant feature vector is noise spread over many directions.
+The effective rank doesn't help: the collapsed twins' ranks (23.5 and 14.3) are higher than the trained encoders' (4.3 and 10.8), because what is left of a near-constant feature vector is noise spread over many directions. The feature spread, and a probe that keeps the scale, are the checks that work.
 '''
 
 # ! CELL TYPE: code
@@ -2762,14 +2858,12 @@ r'''
 # ! TAGS: []
 
 r'''
-What to see in the figure:
+What to see in the figure (each panel has its own scale, so compare bars inside a panel):
 
-1. **The trained encoder is far below the random encoder in the first four rows.** It reads frequency at 0.006 against 0.125 for random, pitch at 0.003 against 0.168, velocity at 0.005 against 0.663, and caption at 0.534 against 0.998.
-2. **The shuffled-pair twin is as bad as a random encoder, or worse.** The time-series and sound twins read about as well as random networks, and the photo twin retrieves nothing (error 1.000).
-   The video twin is the exception: it still reads velocity (0.012), which we haven't explained. A JEPA learns from the *relation between the views*: take the relation away and it learns nothing.
-3. **The collapsed twins don't tell one story.** Time series: collapsed, and much worse than random (0.304). Sound: collapsed (spread 0.002), yet read as well as a random network (0.149) because the probe standardises. Photo: not collapsed, and retrieving 31%.
-   Video: as good as the trained encoder on velocity (0.003 against 0.005), because the flow loss doesn't need the terms that were removed. "Collapsed" means a different thing in each world, and the table above says which ones actually collapsed.
-4. **The language row is a null result.** The JEPA term is within noise of next-token loss alone (error 0.747 against 0.777 without it, paired interval -0.063 to +0.003). A figure that kept only the rows where the recipe wins would have told a better story.
+1. **The trained encoder is far below the random encoder in the first four panels.** It reads frequency at 0.006 against 0.125 for random, pitch at 0.003 against 0.178, velocity at 0.006 against 0.729, and caption retrieval fails for 53% of photos against 99.8%. The panel titles say by how many times it is below its best baseline.
+2. **The shuffled-pair twin is as bad as a random encoder, or worse, in three panels.** The time-series and sound twins read about as well as random networks, and the photo twin retrieves nothing. **The video twin is the exception**, for the reason in Part 3: the flow objective rewards measuring a displacement, whether or not the two frames show the same digit. So a shuffled-pair control isolates the *relation between views* only where the objective needs that relation.
+3. **The collapsed twins don't tell one story.** Time series and sound: collapsed in spread, but a standardising probe still reads something from them, and a probe that keeps the scale does not (table above). Photo: not collapsed. Video: as good as the trained encoder on velocity, because the flow loss doesn't need the terms that were removed.
+4. **The language panel is the hardest to read, and we keep it.** @@LANG_PANEL@@
 '''
 
 # ! CELL TYPE: markdown
@@ -2845,7 +2939,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
-Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.168; MC-JEPA's content branch read the digit with error 0.694 and the random encoder 0.937;
+Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.168; MC-JEPA's content branch read the digit with error 0.694;
 VL-JEPA's top-1 retrieval on 500 held-out photos was 0.466 after training on 1,500 photos; GPT-2 fine-tuned with the JEPA term at weight 1 wrote 76 of 300 regular expressions exactly, and 67 without the term.
 '''
 
@@ -2904,14 +2998,14 @@ r'''
 
 **From the lesson.** In Part 3 you read the digit's class out of MC-JEPA's content branch and the velocity out of its motion branch.
 
-**This question changes.** The probe reads the **digit's class from three different features**: A is the content branch (as before), B is the motion branch's readout of the same clips, and C is the random encoder's content readout.
+**This question changes.** The probe reads the **digit's class from three different features**: A is the content branch (as before), B is the motion branch's readout of the same clips, and C is the motion branch of a random encoder (initial weights).
 
 ```diff
 - mc_readouts(model, probe_clips)[0]  # content branch, digit probe
 + mc_readouts(model, probe_clips)[1]  # B: the motion branch, digit probe
 ```
 
-**Rank the digit probes' normalised errors of A, B and C, lowest to highest** (mean of two seeds for A and B; C is the random encoder at its initial weights), writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
+**Rank the digit probes' normalised errors of A, B and C, lowest to highest** (mean of two seeds for A and B), writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other.
 '''
 
 # ! CELL TYPE: markdown
@@ -2930,7 +3024,7 @@ r'''
 + train_vl_jepa(photos, fraction=0.25)
 ```
 
-**What is the photo-to-caption top-1 retrieval accuracy on the 500 held-out photos?** (Chance is 0.002 for any caption and 0.002 x 5 for the photo's own five.)
+**What is the photo-to-caption top-1 retrieval accuracy on the 500 held-out photos?** (Chance is 5 / 2,500 = 0.002: any one of the photo's five own captions among the 2,500.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -3030,7 +3124,7 @@ With one visible patch the frequency error is **0.039** (seeds 0.039 and 0.040),
 
 **Answer: b.**
 
-**The mental model.** One visible patch is still a tenth of the series, and the slow wave repeats inside it, so the frequency can still be inferred. It is read with about six times the error of three patches, not lost: the task got harder, not impossible.
+**The mental model.** One visible patch is a tenth of the series, so it holds between a fifth of a cycle and one whole cycle of the slow wave (2 to 10 cycles across the series): a piece of the wave, not several repetitions of it. What changes is only the *training* task, one patch to predict nine from; at test time the encoder reads all ten patches, so it still sees the whole wave. It is read with about six times the error of three patches, not lost: the task got harder, not impossible.
 The shuffled-pair twin, which had no usable targets at all, was at 0.118, so 0.039 is still much better than learning nothing.
 
 If you chose a, you expected the extra patches to add nothing. If you chose c, d or e, you expected one patch to cost most of what the model had learned.

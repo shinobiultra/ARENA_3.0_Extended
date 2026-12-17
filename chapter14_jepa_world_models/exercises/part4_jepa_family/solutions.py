@@ -516,7 +516,7 @@ def train_mc_jepa(
         other = lambda x: x.roll(1, 0) if shuffled_pairs else x
         flow, _ = model.flow(frame0, other(frame1))
         warped = warp(other(frame1), flow)
-        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - blur(warped)).abs().mean()  # fine and coarse
+        photometric = (frame0 - warped).abs().mean() + (blur(frame0) - warp(blur(other(frame1)), flow)).abs().mean()  # fine, and coarse: warp the *pre-blurred* frame, so the sampling sees a smooth image
         smooth = (flow[:, :, 1:] - flow[:, :, :-1]).abs().mean() + (flow[..., 1:] - flow[..., :-1]).abs().mean()
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
@@ -571,6 +571,16 @@ if MAIN:
             "content effective rank": collapse_statistics(content)[1],
         })  # fmt: skip
     display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
+
+# %%
+
+if MAIN:
+    seed_errors = {0: mc_rows[0]["motion branch: velocity error"]}
+    for seed in [2, 3, 4, 5]:
+        other_model = train_mc_jepa(train_digits, seed=seed, show_progress=False)
+        seed_errors[seed] = probe_error(mc_readouts(other_model, probe_clips)[1], velocity_np, PROBE_SPLIT)
+        del other_model
+    print("velocity error of the trained model by seed:", {seed: round(float(error), 3) for seed, error in seed_errors.items()})
 
 # %%
 
@@ -975,20 +985,25 @@ if MAIN:
 
 # %%
 
+def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
+    """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
+    difference = errors_a - errors_b
+    rng = np.random.default_rng(0)
+    means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
+    return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
+
+
+if MAIN:
+    tests.test_paired_difference(paired_difference)
+
+# %%
+
 if MAIN:
     def per_example_error(features: np.ndarray, factors: np.ndarray, split) -> np.ndarray:
         """Each test example's squared error of the probe, divided by the factor's variance on the test slice (averaged over factors)."""
         predict, _ = fit_probe(features, factors, split)
         test = split[2]
         return (((predict(features[test]) - factors[test]) ** 2) / factors[test].var(0)).mean(1)
-    
-    
-    def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
-        """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
-        difference = errors_a - errors_b
-        rng = np.random.default_rng(0)
-        means = [difference[rng.integers(0, len(difference), len(difference))].mean() for _ in range(n_boot)]
-        return float(difference.mean()), *map(float, np.percentile(means, [2.5, 97.5]))
     
     
     @t.no_grad()
