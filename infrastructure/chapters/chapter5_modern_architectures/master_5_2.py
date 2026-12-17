@@ -2507,7 +2507,8 @@ r'''
 
 - **routing**: the fraction of each operation's tokens the router sends to each expert, on dev data;
 - **ablation**: your `expert_ablation_loss_map` on the final data, and from it the loss change when each token loses its own expert;
-- **the control**: accuracy with every expert removed, which says how much of the task the attention road can do alone.
+- **the control**: accuracy with every expert removed, which says how much of the task the attention road can do alone;
+- the fraction of operation tokens dropped for lack of room.
 '''
 
 # ! CELL TYPE: code
@@ -2556,7 +2557,7 @@ def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStream
 
     capacity = model.config.capacity_factor
     ablation = expert_ablation_loss_map(model, streams.final_test_sequences)
-    accuracy, _ = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
+    accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
     no_expert_accuracy, _ = evaluate_sparse(
         model, streams.final_test_sequences, capacity_factor=capacity, ablate_experts=range(model.config.n_experts)
     )
@@ -2565,6 +2566,7 @@ def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStream
         "loss_change": ablation.loss_change,
         "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
         "accuracy": accuracy,
+        "dropped_fraction": moe_output.capacity.dropped_fraction,
         "no_expert_accuracy": no_expert_accuracy,
     }
 
@@ -2597,7 +2599,8 @@ if MAIN:
         print(
             f"{routing:>8s} router, road {road:>6s}: accuracy {[round(r['accuracy'], 3) for r in runs]}, "
             f"own-expert loss change {[round(r['own_expert_loss_change'], 3) for r in runs]}, "
-            f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}"
+            f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}, "
+            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}"
         )
     for routing in ("learned", "planted"):
         paired = [
@@ -3278,14 +3281,15 @@ If you ranked prose highest, you used "prose has the highest loss" as "prose is 
 <details>
 <summary>Reveal - Q4: one expert from every layer</summary>
 
-Removing each layer's most-used expert, all 24 at once, raised the prose loss by **@@Q4PROSE@@** nats on texts 101, 102 and 103 (mean **@@Q4MEAN@@**). Code and arithmetic rose by about as much (@@Q4OTHERS@@). The control, one random expert removed from every layer, moved prose by **@@Q4RANDOM@@**.
+Removing each layer's most-used expert, all 24 at once, raised the prose loss by **@@Q4PROSE@@** nats on texts 101, 102 and 103 (mean **@@Q4MEAN@@**). Code and arithmetic rose by about as much (@@Q4OTHERS@@). The control, one random expert removed from every layer, raised prose by **@@Q4RANDOM@@**.
 
 **Answer: b.**
 
-**The mental model.** One expert at one layer cost about 0.01 nats, close to noise. But 24 such cuts together cost an order of magnitude more, on every kind of text, not only the one an expert seemed to serve, while 24 random cuts cost close to nothing.
-A cut that looks negligible on its own can still be part of a large effect, and the most-used experts matter more than random ones even when no single one of them is necessary. "No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
+**The mental model.** One expert at one layer cost about 0.01 nats, close to noise. Twenty-four such cuts together cost more than ten times that, on every kind of text, not only the one an expert seemed to serve.
+The control says this isn't about which experts you pick: a random expert from every layer cost prose @@Q4RANDOMRANGE@@ nats, depending on the draw. Each cut makes some tokens settle for their ninth-favourite expert in that layer; one layer's stand-in is nearly as good, but the small errors pile up through 24 layers.
+"No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
 
-If you chose a, you treated one negligible cut as evidence that every combination of such cuts is negligible. If you chose c or above, you expected the layers to compound rather than add up, or a layer without its favourite expert to break; the other 31 experts still stand in at every layer.
+If you chose a, you treated one negligible cut as evidence that every combination of such cuts is negligible. If you chose c or above, you expected a layer without its favourite expert to break; the other 31 experts still stand in at every layer.
 </details>
 
 <details>
@@ -3340,10 +3344,24 @@ def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
 def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
     """How often each layer's router picks each expert over all three kinds of text, shape (layers, experts)."""
     counts = t.zeros(GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
-    for enc in encode_domains(granite_tokenizer, texts, real_device).values():
-        for layer in range(GRANITE_LAYERS):
-            picks = router_choices(granite, enc.input_ids, layer)[enc.attention_mask.bool()]
-            counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+    captured = {}
+    handles = [  # router_choices for every layer in one forward pass
+        moe_block(granite, layer).router.register_forward_hook(
+            lambda module, inputs, output, layer=layer: captured.__setitem__(layer, output[2])
+        )
+        for layer in range(GRANITE_LAYERS)
+    ]
+    try:
+        for enc in encode_domains(granite_tokenizer, texts, real_device).values():
+            with t.inference_mode():
+                granite(enc.input_ids)
+            real_tokens = enc.attention_mask.bool().reshape(-1)
+            for layer in range(GRANITE_LAYERS):
+                picks = captured[layer][real_tokens]
+                counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+    finally:
+        for handle in handles:
+            handle.remove()
     return counts
 
 

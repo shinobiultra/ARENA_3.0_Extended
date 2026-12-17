@@ -1132,7 +1132,7 @@ def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStream
 
     capacity = model.config.capacity_factor
     ablation = expert_ablation_loss_map(model, streams.final_test_sequences)
-    accuracy, _ = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
+    accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
     no_expert_accuracy, _ = evaluate_sparse(
         model, streams.final_test_sequences, capacity_factor=capacity, ablate_experts=range(model.config.n_experts)
     )
@@ -1141,6 +1141,7 @@ def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStream
         "loss_change": ablation.loss_change,
         "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
         "accuracy": accuracy,
+        "dropped_fraction": moe_output.capacity.dropped_fraction,
         "no_expert_accuracy": no_expert_accuracy,
     }
 
@@ -1161,7 +1162,8 @@ if MAIN:
         print(
             f"{routing:>8s} router, road {road:>6s}: accuracy {[round(r['accuracy'], 3) for r in runs]}, "
             f"own-expert loss change {[round(r['own_expert_loss_change'], 3) for r in runs]}, "
-            f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}"
+            f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}, "
+            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}"
         )
     for routing in ("learned", "planted"):
         paired = [
@@ -1406,10 +1408,24 @@ def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
 def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
     """How often each layer's router picks each expert over all three kinds of text, shape (layers, experts)."""
     counts = t.zeros(GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
-    for enc in encode_domains(granite_tokenizer, texts, real_device).values():
-        for layer in range(GRANITE_LAYERS):
-            picks = router_choices(granite, enc.input_ids, layer)[enc.attention_mask.bool()]
-            counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+    captured = {}
+    handles = [  # router_choices for every layer in one forward pass
+        moe_block(granite, layer).router.register_forward_hook(
+            lambda module, inputs, output, layer=layer: captured.__setitem__(layer, output[2])
+        )
+        for layer in range(GRANITE_LAYERS)
+    ]
+    try:
+        for enc in encode_domains(granite_tokenizer, texts, real_device).values():
+            with t.inference_mode():
+                granite(enc.input_ids)
+            real_tokens = enc.attention_mask.bool().reshape(-1)
+            for layer in range(GRANITE_LAYERS):
+                picks = captured[layer][real_tokens]
+                counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+    finally:
+        for handle in handles:
+            handle.remove()
     return counts
 
 
