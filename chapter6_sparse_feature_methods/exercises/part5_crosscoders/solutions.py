@@ -120,11 +120,11 @@ if MAIN:
     )
     print(
         "share of examples with each planted feature on:",
-        (pair.true_latents > 0).float().mean(0).round(decimals=2).tolist(),
+        [round(v, 2) for v in (pair.true_latents > 0).float().mean(0).tolist()],
     )
     print(
         "cosine of each shared feature's decoder in A and in B:",
-        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=4).tolist(),
+        [round(v, 4) for v in F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).tolist()],
     )
     print(
         f"behaviour difference: median on training examples {pair.threshold:.2f}; "
@@ -566,13 +566,17 @@ if MAIN:
         )
         layer_acts = {layer: paired_activations(base_model, chat_model, token_rows, layer) for layer in (6, 12, 18)}
         prepared = {layer: prepare_pair(acts) for layer, acts in layer_acts.items()}
-        del base_model, chat_model, layer_acts
+        raw = layer_acts[LAYER]
+        diff_norm = sum((raw[i : i + 8192, 1].float() - raw[i : i + 8192, 0].float()).norm(dim=-1).sum() for i in range(0, len(raw), 8192))
+        base_norm = sum(raw[i : i + 8192, 0].float().norm(dim=-1).sum() for i in range(0, len(raw), 8192))
+        del base_model, chat_model, layer_acts, raw
         gc.collect(), t.cuda.empty_cache()
         x_real_train, x_real_heldout, _ = prepared[LAYER]
         print(
             f"layer {LAYER}: {len(x_real_train):,} training and {len(x_real_heldout):,} held-out token positions, "
             f"d_model {x_real_train.shape[-1]}"
         )
+        print(f"mean norm of (chat - base) as a share of the mean base norm: {(diff_norm / base_norm).item():.3f}")
 
 # %%
 
@@ -706,7 +710,7 @@ if MAIN:
 
 # %%
 
-STRENGTHS, INJECT_RATE = (0.0, 0.2, 0.5, 1.0), 0.1
+STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
 N_MATCH = 32768  # training tokens used to pick the latent
 
 
@@ -864,7 +868,7 @@ if MAIN:
             "median base fraction of the chat scale:",
             {name: round(value.median().item(), 2) for name, value in l1_scaling.items()},
         )
-        CHECK_STRENGTH = FILL_CHECK_STRENGTH  # the planted feature the crosscoder found: a known chat-only answer
+        CHECK_STRENGTH = 0.2  # the planted feature the crosscoder found: a known chat-only answer
         planted = t.tensor([int(calibration.loc[CHECK_STRENGTH, "latent"])])
         planted_scaling = scale_latents(injected_models[CHECK_STRENGTH], injected_heldout[CHECK_STRENGTH][0], planted)
         print(
@@ -897,7 +901,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
-    "Q4": "",  # for example "layer 18 < layer 6 = layer 12"
+    "Q4": "",  # for example "L18 < L6 = L12"
     "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -908,24 +912,18 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q5": "",
 }
 
+# %%
+
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
 from quiz import Interval, Quiz, Ranking
-
-Q4_RUNS = {
-    "layer 6": 0.2192,
-    "layer 12": 0.2684,
-    "layer 18": 0.2602,
-}  # held-out FVU at each layer; the key runs check these
-
-# %%
 
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
-        "Q3": Interval("b", points=3),
-        "Q4": Ranking.from_values(Q4_RUNS, eps=0.02),
-        "Q5": Interval("c", points=4),
+        "Q3": Interval("d", points=3),
+        "Q4": Ranking("L6 < L18 = L12"),
+        "Q5": Interval("a", points=4),
     }
 )
 if MAIN:
@@ -944,71 +942,76 @@ def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
     quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=0)
     train_crosscoder(quiz_model, quiz_x[quiz_pair.train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
     with t.no_grad():
+        quiz_z_train, _ = quiz_model(quiz_x[quiz_pair.train_idx])
         quiz_z, _ = quiz_model(quiz_x[quiz_pair.heldout_idx])
-    quiz_matched, _ = match_planted_features(quiz_z, quiz_pair.true_latents[quiz_pair.heldout_idx])
+    quiz_matched, _ = match_planted_features(quiz_z_train, quiz_pair.true_latents[quiz_pair.train_idx])
     quiz_owners = ownership(decoder_norm_ratio(quiz_model))
     accuracy = sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4
-    auc = utils.signed_auc(quiz_z[:, int(quiz_matched[3])], quiz_pair.labels[quiz_pair.heldout_idx])
+    b_latent = int(quiz_matched[3])
+    auc = utils.oriented_auc(
+        quiz_z_train[:, b_latent], quiz_pair.labels[quiz_pair.train_idx],
+        quiz_z[:, b_latent], quiz_pair.labels[quiz_pair.heldout_idx],
+    )
     return {"ownership accuracy": accuracy, "auc": auc}
 
 
+def planted_run(strength: float, rate: float) -> dict[str, float]:
+    """Plant the B-only feature in the base-against-base pair, train an L1 crosscoder, and calibrate it."""
+    same_train, same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
+    size = strength * typical_norm
+    inj_train, amp_train = inject_b_only_feature(same_train, planted_direction, size, rate, t.Generator().manual_seed(1))
+    del same_train
+    inj_heldout, amp_heldout = inject_b_only_feature(same_heldout, planted_direction, size, rate, t.Generator().manual_seed(2))
+    model, report = train_real("l1", inj_train, inj_heldout)
+    row = calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+    del model, inj_train, inj_heldout
+    gc.collect(), t.cuda.empty_cache()
+    return row | {"FVU": report["fvu"]}
+
+
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
-EDGES_Q2 = [0.6, 0.7, 0.85, 0.95]
-EDGES_Q3 = [0.01, 0.03, 0.05, 0.08]
-EDGES_Q5 = [0.005, 0.01, 0.03, 0.05]
+EDGES_Q2 = [0.6, 0.75, 0.9, 0.97]
+EDGES_Q3 = [0.55, 0.7, 0.85, 0.98]
+EDGES_Q5 = EDGES_Q3
+Q4_EPS = 0.02
 
 if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
-    print(f"Q2: noise 1.0: B-only latent AUC {q2_run['auc']:.3f}")
+    print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
     assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        double_model, double_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=2 * L1_COEF)
-        q3_summary = ratio_summary(
-            decoder_norm_ratio(double_model).cpu(), alive_latents(double_report, n_heldout_tokens)
-        )
-        q3_width = q3_summary["width of middle 98%"]
-        print(
-            f"Q3: twice the penalty: FVU {double_report['fvu']:.3f}, L0 {double_report['l0']:.1f}, "
-            f"width of middle 98% {q3_width:.4f}"
-        )
-        assert letter(q3_width, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-        q4_fvu = {"layer 12": l1_report["fvu"]}
+        q3_run = planted_run(0.1, 0.4)
+        print("Q3: strength 0.1 on 40% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q3_run.items() if k != "latent"))
+        assert letter(q3_run["ratio"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        q4_fvu = {"L12": l1_report["fvu"]}
         for layer in (6, 18):
             layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
-            q4_fvu[f"layer {layer}"] = layer_report["fvu"]
+            q4_fvu[f"L{layer}"] = layer_report["fvu"]
             del layer_model
         gc.collect(), t.cuda.empty_cache()
         for name, fvu in q4_fvu.items():
             print(f"Q4: {name}: held-out FVU {fvu:.4f}")
-        assert Ranking.from_values(q4_fvu, eps=0.02).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
-        x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
-        strong_model, strong_report = train_real("l1", x_same_train, x_same_heldout, l1_coef=4 * L1_COEF)
-        strong_summary = ratio_summary(
-            decoder_norm_ratio(strong_model).cpu(), alive_latents(strong_report, n_heldout_tokens)
-        )
-        q5_width = strong_summary["width of middle 98%"]
-        print(
-            f"Q5: base against base at 4x the penalty: FVU {strong_report['fvu']:.3f}, "
-            f"width of middle 98% {q5_width:.4f}"
-        )
-        assert letter(q5_width, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
-        del x_same_train, x_same_heldout
+        assert Ranking.from_values(q4_fvu, eps=Q4_EPS).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
+        q5_run = planted_run(0.2, 0.01)
+        print("Q5: strength 0.2 on 1% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q5_run.items() if k != "latent"))
+        assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         print("The written key matches these runs.")
 
-        fig, (ax_q3, ax_q4) = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
-        widths_q35 = {
-            "layer 12, L1\n(lesson)": ratio_summary(l1_ratio, l1_alive)["width of middle 98%"],
-            "Q3: 2x penalty": q3_width,
-            "control\n(lesson)": ratio_summary(control_ratio, control_alive)["width of middle 98%"],
-            "Q5: control,\n4x penalty": q5_width,
-        }
-        ax_q3.bar(list(widths_q35), list(widths_q35.values()), color=["#2a6f97", "#2a6f97", "#9aa5b1", "#9aa5b1"])
-        ax_q3.set(ylabel="width of the middle 98% of decoder-norm ratios", title="Q3 and Q5: spread of the ratios")
+        fig, (ax_planted, ax_q4) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        sweep = calibration[calibration.index > 0]
+        ax_planted.plot(INJECT_RATE * sweep.index**2, sweep["ratio"], "o-", color="#2a6f97", label="lesson sweep, 10% of tokens")
+        ax_planted.plot([0.4 * 0.1**2], [q3_run["ratio"]], "s", color="#e0a458", ms=9, label="Q3: strength 0.1 on 40%")
+        ax_planted.plot([0.01 * 0.2**2], [q5_run["ratio"]], "D", color="#c1666b", ms=9, label="Q5: strength 0.2 on 1%")
+        ax_planted.axhline(chat_max, color="#c1666b", ls="--", lw=1, label=f"largest ratio, base vs chat ({chat_max:.2f})")
+        ax_planted.set(xscale="log", xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
+                       ylabel="decoder-norm ratio of the tracking latent", ylim=(0.4, 1.02),
+                       title="Q3 and Q5: what decides whether a planted feature is found")
+        ax_planted.legend(frameon=False, fontsize=8, loc="center left")
         ax_q4.bar(list(q4_fvu), list(q4_fvu.values()), color="#2a6f97")
-        ax_q4.set(ylabel="held-out FVU", title="Q4: reconstruction quality at three depths")
+        ax_q4.set(ylabel="held-out FVU", title="Q4: base-vs-chat crosscoder at three depths")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
 

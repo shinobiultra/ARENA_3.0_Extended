@@ -60,18 +60,28 @@ r'''
 # ! TAGS: []
 
 r'''
-A **crosscoder** is a sparse dictionary shared by two models: one set of latents reads both models' activations and
-has one decoder for each. Compare the two decoder norms of a latent and you learn whether that feature lives in one
-model or both. This is the tool behind "what did chat tuning add?". You build it on a toy pair where the answer is
-planted, then try it on Qwen2.5-0.5B and its Instruct version, where nobody knows the answer in advance.
+Qwen2.5-0.5B-Instruct is Qwen2.5-0.5B after chat tuning. Feed both the same 305k tokens, and at the middle layer their
+residual streams differ by FILL_DIFF_SHARE of an activation's norm. What did chat tuning put there: new features the
+base model doesn't have, or small nudges to features both models share?
+
+A **crosscoder** is built for that question. It is a sparse dictionary shared by two models: one set of latents reads
+both models' activations and has one decoder for each. Compare the two decoder norms of a latent and you learn whether
+that feature lives in one model or both. You build it on a toy pair where the answer is planted, then train it on the
+two Qwen models, where nobody knows the answer in advance. Then you ask the question every null result needs: if there
+*had* been a chat-only feature, would this crosscoder have seen it?
 
 **In this section you will:**
 
-- plant shared and model-specific features in two toy models, and recover their owners with a crosscoder;
-- see a top SVD direction beat the crosscoder at reconstruction, and lose at telling you who owns what;
-- train L1 and BatchTopK crosscoders on a real base and chat pair, and read each latent's **decoder-norm ratio**;
-- check what those ratios mean with a base-against-base control and with **latent scaling**, which asks whether a
-  latent that leans toward the chat model is a feature the base model lacks or one it shares.
+- plant shared and model-specific features in two toy models, recover their owners with a crosscoder, and remove the
+  model-B latent to see what happens to a frozen behaviour readout, against same-size random removals;
+- compare the crosscoder with two SVD baselines: a rank-4 dictionary of both models, and the top direction of the
+  model difference;
+- train L1 and BatchTopK crosscoders on the base and chat pair, and read each latent's **decoder-norm ratio** against a
+  base-against-base control;
+- **calibrate** the crosscoder: plant a model-B-only feature of known strength in the real activations, and plot how
+  much ownership and held-out correlation it recovers at each strength, with strength 0 as the control;
+- check the most chat-leaning latents, and the planted one, with **latent scaling**, which asks whether a latent that
+  leans toward the chat model is a feature the base model lacks or one it shares.
 
 The first three parts use a toy pair where we know the answer, so you can tell a crosscoder failure from a wrong
 reading of its output. The fourth uses [Qwen2.5-0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B) and its chat-tuned
@@ -93,8 +103,8 @@ r'''
 ### 1️⃣ A planted pair
 
 Two toy models whose activations we generate from known features: two that both models have, one only model A has, and
-one only model B has. The B-only feature drives a behaviour difference. Because we planted everything, we can check
-every claim a crosscoder makes.
+one only model B has. A frozen behaviour readout, the same for both models, turns their activations into a behaviour
+difference. Because we planted everything, we can check every claim a crosscoder makes.
 
 > ##### Learning Objectives
 >
@@ -114,24 +124,29 @@ makes it a diffing tool: the ratio of the two decoder norms.
 
 ### 3️⃣ Behaviour and intervention
 
-Does the B-only latent predict the behaviour difference, and does removing it remove the difference? A top SVD direction
-is the baseline that should make you suspicious of reconstruction scores.
+Does the B-only latent predict the behaviour difference, and does removing it remove the difference as the same frozen
+readout measures it? Two SVD baselines, one a dictionary and one a direction of the model difference, show what a
+crosscoder adds and what it doesn't.
 
 > ##### Learning Objectives
 >
 > - Remove one latent's contribution from a reconstruction, and compare it with removing a random direction of the same size
-> - Compare a crosscoder with an SVD baseline on reconstruction and on ownership
+> - Compare a crosscoder with an SVD dictionary on reconstruction and ownership, and with an SVD difference direction on prediction
+> - Choose latents and score orientations on training data, and evaluate them on held-out data
 
 ### 4️⃣ A real base and chat pair
 
 Residual-stream activations from Qwen2.5-0.5B and its Instruct version on the same 305k tokens. You train L1 and BatchTopK
-crosscoders, ask whether any latent belongs to one model alone, and check the answer against a control and latent scaling.
+crosscoders, ask whether any latent belongs to one model alone, and check the answer against a base-against-base
+control. Then you plant a model-B-only feature of known strength in the real activations to measure what the
+crosscoder could have detected, and test the most chat-leaning latents with latent scaling.
 
 > ##### Learning Objectives
 >
 > - Extract paired residual activations from two models on the same tokens
 > - Train L1 and BatchTopK crosscoders and compare their decoder-norm histograms
-> - Implement latent scaling, and use it with a base-against-base control to judge whether a chat-leaning latent is real
+> - Plant a known feature in real activations and measure the ownership and held-out correlation a crosscoder recovers at each strength
+> - Implement latent scaling, separating a latent's own contribution from other latents' and from the error
 
 ### 🎯 Held-out Quiz
 
@@ -139,7 +154,7 @@ Five experiments we ran and didn't show you, each changing one thing in a run yo
 
 > ##### Learning Objectives
 >
-> - Predict how the number of latents, noise, sparsity strength and depth change what a crosscoder reports about ownership and fit
+> - Predict how the number of latents, noise, depth and the planted feature's strength and rarity change what a crosscoder reports
 
 ### ☆ Bonus
 
@@ -379,11 +394,11 @@ if MAIN:
     )
     print(
         "share of examples with each planted feature on:",
-        (pair.true_latents > 0).float().mean(0).round(decimals=2).tolist(),
+        [round(v, 2) for v in (pair.true_latents > 0).float().mean(0).tolist()],
     )
     print(
         "cosine of each shared feature's decoder in A and in B:",
-        F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).round(decimals=4).tolist(),
+        [round(v, 4) for v in F.cosine_similarity(pair.decoders[0, :2], pair.decoders[1, :2], dim=-1).tolist()],
     )
     print(
         f"behaviour difference: median on training examples {pair.threshold:.2f}; "
@@ -1194,7 +1209,18 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_SVD_READING
+Both SVD baselines win on their own numbers. The rank-4 SVD reconstructs held-out activations about eight times better
+than the crosscoder (MSE 2.08e-05 against 1.69e-04): it has a free direction for every planted feature and no sparsity
+penalty to pay. The top direction of the model difference predicts the high-difference label perfectly (AUC 1.000,
+against 0.990 for the crosscoder's latent). That's no accident: the label is a linear readout of $a^B - a^A$, and the
+difference has only two big directions, $u_3$ and $u_2$, which its SVD finds.
+
+What neither can do is say who owns what. The SVD dictionary's four components have ratios 0.60, 0.50, 0.50 and 0.40:
+each mixes both models, because the A-only and B-only features are anti-correlated here (when one is strong the other is
+weak) and SVD rotates them together. The difference direction has no owner by construction: "model B gained $u_3$" and
+"model A lost $u_3$" give the same difference. The crosscoder gives 0.00 and 1.00 for those two features. The
+label-shuffled control sits at 0.457; its sign was fixed on shuffled training labels, so it lands below 0.5 as easily as
+above.
 </details>
 '''
 
@@ -1278,7 +1304,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_INTERVENTION_READING
+On the true activations the held-out high-difference examples have a mean $\Delta$ of 2.137, and the crosscoder's
+reconstruction keeps almost all of it (2.081). Removing the B-only latent takes the reconstruction's $\Delta$ to
+-0.108: 105% of it is gone. The extra 5% is model A's feature. The readout $w$ reads it with weight -0.75, and about a
+fifth of these examples have it on, so once model B's feature is removed what's left is slightly negative.
+
+Removing a random direction of the same norm *raises* $\Delta$ to 2.273 (-9% removed), and removing a same-norm
+direction orthogonal to the latent's own changes it by under 1%. So the effect belongs to this latent's decoder, not to
+subtracting something of that size. And because the readout is the one that defined the labels, the removal takes away
+the behaviour difference we defined, not a stand-in for it. The random direction's negative share is a reminder that a
+control has to be measured, not assumed to be zero.
 </details>
 
 > **Common bug:** low reconstruction error and a large SVD direction don't establish a model-specific mechanism. The
@@ -1481,13 +1516,17 @@ if MAIN:
         )
         layer_acts = {layer: paired_activations(base_model, chat_model, token_rows, layer) for layer in (6, 12, 18)}
         prepared = {layer: prepare_pair(acts) for layer, acts in layer_acts.items()}
-        del base_model, chat_model, layer_acts
+        raw = layer_acts[LAYER]
+        diff_norm = sum((raw[i : i + 8192, 1].float() - raw[i : i + 8192, 0].float()).norm(dim=-1).sum() for i in range(0, len(raw), 8192))
+        base_norm = sum(raw[i : i + 8192, 0].float().norm(dim=-1).sum() for i in range(0, len(raw), 8192))
+        del base_model, chat_model, layer_acts, raw
         gc.collect(), t.cuda.empty_cache()
         x_real_train, x_real_heldout, _ = prepared[LAYER]
         print(
             f"layer {LAYER}: {len(x_real_train):,} training and {len(x_real_heldout):,} held-out token positions, "
             f"d_model {x_real_train.shape[-1]}"
         )
+        print(f"mean norm of (chat - base) as a share of the mean base norm: {(diff_norm / base_norm).item():.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1686,7 +1725,14 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_CONTROL_READING
+BatchTopK with k = 121 gives a middle 98% of 0.486 to 0.516, a width of 0.030, and nothing above 0.9, but it
+reconstructs worse (FVU 0.534 against 0.268). The base model against itself gives a middle 98% of 0.489 to 0.512, a
+width of 0.023, and its largest ratio is 0.523, against 0.549 for base versus chat. So the base-versus-chat histogram is
+only a little wider than that of a pair with no difference at all.
+
+That leaves two readings open. Either chat tuning added no feature a crosscoder could give its own latent, or it added
+some that this crosscoder, at this size and on this much data, couldn't see. The control can't tell them apart: it only
+says what "nothing" looks like.
 </details>
 
 ## How big a difference could this crosscoder see?
@@ -1778,21 +1824,22 @@ do the addition in float and cast back with `.to(x.dtype)`, because the real act
 # ! TAGS: []
 
 r'''
-The sweep below plants the feature at strengths 0, 0.2, 0.5 and 1, trains one crosscoder for each (strength 0 reuses the
-control you just trained, since nothing is added), and reads off the latent that tracks it. The training tokens get
+The sweep below plants the feature at strengths 0, 0.05, 0.1, 0.2 and 0.5, trains one crosscoder for each (strength 0
+reuses the control you just trained, since nothing is added), and reads off the latent that tracks it. The training tokens get
 one on/off pattern and the held-out tokens another, so the held-out correlation is a fair test of the choice. It takes
 about FILL_SWEEP_MINUTES minutes.
 
-**Make a prediction first:** at strength 0.2 the planted feature has a fifth of a typical activation's norm and is on at
-one token in ten. Will the crosscoder give it a latent with a decoder-norm ratio above 0.9? And what will the held-out
-correlation of the chosen latent be at strength 0, where nothing was planted?
+**Make a prediction first:** sketch the decoder-norm ratio of the chosen latent against the strength, from 0 to 0.5.
+Does it climb steadily from 0.5 toward 1 as the planted feature gets bigger, or does it do something else? At strength
+0.2 the feature has a fifth of a typical activation's norm and is on at one token in ten: will it get a latent with a
+ratio above 0.9? And what will the held-out correlation be at strength 0, where nothing was planted?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-STRENGTHS, INJECT_RATE = (0.0, 0.2, 0.5, 1.0), 0.1
+STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
 N_MATCH = 32768  # training tokens used to pick the latent
 
 
@@ -1911,7 +1958,19 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-FILL_SIGNATURE_READING
+The ratio doesn't climb, it jumps. At strengths 0, 0.05 and 0.1 the latent that best tracks the planted amplitude has a
+ratio of 0.50 to 0.51, inside the control's range, and a held-out correlation of 0.00, 0.01 and 0.09: the crosscoder
+gave the planted feature no latent of its own and spread it over shared latents and the error. At 0.2 one latent takes
+it whole, with a ratio of 0.98 and a held-out correlation of 0.99, and at 0.5 the same. In between there is nothing: a
+feature is either missed, and then it looks exactly like "shared", or found at a ratio near 1.
+
+At strength 0 the training correlation (0.02) is above the held-out one (0.00). That is what choosing the best of 8,192
+latents on the same tokens does, and why the choice is scored on other tokens.
+
+Now read the base-versus-chat result against this. Its most chat-leaning latent has a ratio of 0.549: nowhere near the
+0.98 that a planted feature of strength 0.2 or more gets, and just above the 0.51 to 0.52 of the misses. So chat tuning
+did not add a feature like this one (a single direction, on at one token in ten) with a fifth of an activation's norm or
+more. A feature half that size would have been invisible, and the ratios would not have warned you.
 </details>
 
 ## Latent scaling
@@ -2070,7 +2129,7 @@ if MAIN:
             "median base fraction of the chat scale:",
             {name: round(value.median().item(), 2) for name, value in l1_scaling.items()},
         )
-        CHECK_STRENGTH = FILL_CHECK_STRENGTH  # the planted feature the crosscoder found: a known chat-only answer
+        CHECK_STRENGTH = 0.2  # the planted feature the crosscoder found: a known chat-only answer
         planted = t.tensor([int(calibration.loc[CHECK_STRENGTH, "latent"])])
         planted_scaling = scale_latents(injected_models[CHECK_STRENGTH], injected_heldout[CHECK_STRENGTH][0], planted)
         print(
@@ -2139,7 +2198,7 @@ r'''
 
 r'''
 You've planted features in a toy pair, built a crosscoder and read its decoder norms, and tested the claim "these latents
-exist only in the chat model" three ways on Qwen2.5-0.5B. We ran five more experiments, each changing one thing, and we
+exist only in the chat model" against a control, a planted feature and latent scaling on Qwen2.5-0.5B. We ran five more experiments, each changing one thing, and we
 haven't shown you any of them. Before you see them, predict them.
 
 This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding:
@@ -2192,7 +2251,8 @@ the right owner for each planted feature's latent.
 + toy_model = Crosscoder(d_model=12, n_latents=4, seed=0)
 ```
 
-The fraction of the four planted features whose matched latent gets the right owner from `ownership(ratio)` is in:
+The fraction of the four planted features whose latent (chosen on the training examples) gets the right owner from
+`ownership(ratio)` is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
@@ -2201,68 +2261,72 @@ The fraction of the four planted features whose matched latent gets the right ow
 ## Q2. Much more noise &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
 **From the lesson.** At `noise_std=0.005`, the B-only latent separated the high-difference examples from the rest with a
-held-out AUC of 0.968. A top SVD direction of the model difference did about as well.
+held-out AUC of 0.990.
 
-**This question changes.** You make the activations two hundred times noisier than you ran.
+**This question changes.** You make the activations two hundred times noisier.
 
 ```diff
 - pair = make_planted_pair(noise_std=0.005)
 + pair = make_planted_pair(noise_std=1.0)
 ```
 
-The B-only latent's held-out AUC (with six latents, `l1_coef=0.05`) is in:
+The B-only latent's held-out AUC (six latents, `l1_coef=0.05`, latent chosen and sign fixed on the training examples)
+is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.6 | 0.6 to 0.7 | 0.7 to 0.85 | 0.85 to 0.95 | 0.95 or more |
+| below 0.6 | 0.6 to 0.75 | 0.75 to 0.9 | 0.9 to 0.97 | 0.97 or more |
 
-## Q3. Twice the sparsity penalty &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q3. A weak feature that fires often &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Your layer-12 L1 crosscoder's ratios had a middle 98% of width 0.027.
+**From the lesson.** You planted a model-B-only feature in the base-against-base activations at strengths 0, 0.05, 0.1,
+0.2 and 0.5, always on 10% of tokens. At strength 0.1 the latent that tracked it best had a decoder-norm ratio of
+FILL_RATIO_01 and a held-out correlation of FILL_CORR_01.
 
-**This question changes.** You double the L1 coefficient.
+**This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
 ```diff
-- l1_model, l1_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=L1_COEF)
-+ l1_model, l1_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=2 * L1_COEF)
+- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
++ STRENGTHS, INJECT_RATE = (0.1,), 0.4
 ```
 
-The width of the middle 98% of the decoder-norm ratios (`"width of middle 98%"` in `ratio_summary`) is in:
+The decoder-norm ratio of the latent that tracks the planted feature (chosen on training tokens) is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.01 | 0.01 to 0.03 | 0.03 to 0.05 | 0.05 to 0.08 | 0.08 or more |
+| below 0.55 | 0.55 to 0.7 | 0.7 to 0.85 | 0.85 to 0.98 | 0.98 or more |
 
-## Q4. The same measurement at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. The same crosscoder at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** At layer 12 your L1 crosscoder had a held-out FVU of 0.268.
+**From the lesson.** At layer 12 your base-versus-chat L1 crosscoder had a held-out FVU of FILL_L12_FVU.
 
-**This question changes.** You repeat the whole pipeline (activations, L1 crosscoder, ratios) at layers 6 and 18.
+**This question changes.** You repeat the whole pipeline (activations, L1 crosscoder, held-out FVU) at layers 6 and 18.
 
 ```diff
 - LAYER = 12
 + for LAYER in (6, 12, 18):
 ```
 
-Rank the three layers by the held-out FVU of their crosscoders, from lowest to highest, with `=` between two layers whose
-FVU differs by less than 0.02, for example `"layer 18 < layer 6 = layer 12"`.
+Rank the three layers, written `L6`, `L12` and `L18`, by the held-out FVU of their crosscoders, from lowest to highest,
+with `=` between two layers whose FVU differs by 0.02 or less, for example `"L18 < L6 = L12"`.
 
-## Q5. The control, but harder &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
+## Q5. Rarer and weaker &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Your base-against-base control, with an L1 crosscoder, had ratios with a middle 98% of width 0.023.
+**From the lesson.** At strength 0.2 on 10% of tokens, the planted feature got a latent with a decoder-norm ratio of
+FILL_RATIO_02 and a held-out correlation of FILL_CORR_02.
 
-**This question changes.** You quadruple the L1 coefficient and train the same control.
+**This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- control_model, control_report = train_real("l1", x_same_train, x_same_heldout)
-+ control_model, control_report = train_real("l1", x_same_train, x_same_heldout, l1_coef=4 * L1_COEF)
+- STRENGTHS, INJECT_RATE = (0.0, 0.05, 0.1, 0.2, 0.5), 0.1
++ STRENGTHS, INJECT_RATE = (0.2,), 0.01
 ```
 
-The width of the middle 98% of its ratios is in:
+The decoder-norm ratio of the latent that tracks the planted feature (chosen on training tokens) is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.005 | 0.005 to 0.01 | 0.01 to 0.03 | 0.03 to 0.05 | 0.05 or more |
+| below 0.55 | 0.55 to 0.7 | 0.7 to 0.85 | 0.85 to 0.98 | 0.98 or more |
 
 ## Your answers
 
@@ -2280,7 +2344,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
-    "Q4": "",  # for example "layer 18 < layer 6 = layer 12"
+    "Q4": "",  # for example "L18 < L6 = L12"
     "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -2290,15 +2354,6 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
     "Q4": "",
     "Q5": "",
 }
-
-sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
-
-Q4_RUNS = {
-    "layer 6": 0.2192,
-    "layer 12": 0.2684,
-    "layer 18": 0.2602,
-}  # held-out FVU at each layer; the key runs check these
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2312,13 +2367,16 @@ r'''
 # ! FILTERS: []
 # ! TAGS: []
 
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
-        "Q3": Interval("b", points=3),
-        "Q4": Ranking.from_values(Q4_RUNS, eps=0.02),
-        "Q5": Interval("c", points=4),
+        "Q3": Interval("d", points=3),
+        "Q4": Ranking("L6 < L18 = L12"),
+        "Q5": Interval("a", points=4),
     }
 )
 if MAIN:
@@ -2335,49 +2393,73 @@ r'''
 <summary>Reveal - Q1: four latents for four features</summary>
 
 **Key: e (1.00).** With four latents for four features, every planted feature gets its own latent, and the ratios read
-off the right owner for all four, so all four are right. The six-latent toy already had spare latents it didn't need.
-Fewer latents didn't hurt here because the features are few and clean.
+off the right owner for all four. The six-latent toy already had spare latents it didn't need, and the planted features
+are few, clean and nearly orthogonal, so nothing has to share.
+
+*If you chose c or d:* you expected the crosscoder to merge a model-specific feature into a shared latent when latents
+are scarce. That happens when there are fewer latents than features (try `n_latents=3`), not at exactly enough.
 </details>
 
 <details>
 <summary>Reveal - Q2: much more noise</summary>
 
-**Key: c (AUC 0.78).** The B-only latent still carries signal at noise 1.0, but a lot is lost: the AUC drops from 0.97
-to 0.78. At this noise level the ownership accuracy from the ratios also falls, because the feature directions are
-partly hidden in the noise. Reading the ratio is the fragile part, not the idea.
+**Key: c (AUC FILL_Q2_AUC).** The noise now has 200 times the standard deviation, so each of the 12 dimensions carries
+noise about as large as a planted feature's amplitude. The B-only latent still carries signal, and its held-out AUC
+falls from 0.990 to FILL_Q2_AUC. The ownership read-out suffers too: only FILL_Q1_NOISE_ACC of the four planted features'
+latents get the right owner at this noise (the key runs print it).
+
+*Mental model:* the AUC is limited by how much of the latent's amplitude is the planted feature rather than noise; the
+behaviour label itself is computed from noisy activations, so even a perfect feature detector couldn't reach 1.
 </details>
 
 <details>
-<summary>Reveal - Q3: twice the sparsity penalty</summary>
+<summary>Reveal - Q3: a weak feature that fires often</summary>
 
-**Key: b (width 0.024).** Doubling the penalty narrows the ratios from a width of 0.027 to 0.024 and the
-reconstruction gets worse (FVU 0.379, L0 37.0). A stronger penalty makes the crosscoder sparser and gives each latent
-less room to carry a small difference between the two decoders, so the ratios crowd at 0.5 even more. The width stays
-far from 0.1 or more because nothing in the data pushes latents to one side.
+**Key: d (ratio FILL_Q3_RATIO).** At strength 0.1 on 10% of tokens the crosscoder gave the planted feature no latent.
+On 40% of tokens, at the same strength, one latent takes it: ratio FILL_Q3_RATIO, held-out correlation FILL_Q3_CORR.
+Nothing about the feature's size changed; what changed is how much of the activations' energy it carries, the rate
+times the squared strength. That product is 0.004 here, the same as strength 0.2 on 10% of tokens, which the sweep
+found.
+
+*Mental model:* a crosscoder that leaves more than a quarter of the variance unexplained spends its latents where they
+buy the most reconstruction. A feature's claim on a latent grows with how often it fires as well as with how big it is.
+
+*If you chose a:* you read the sweep as a threshold on strength alone.
 </details>
 
 <details>
-<summary>Reveal - Q4: the same test at three depths</summary>
+<summary>Reveal - Q4: the same crosscoder at three depths</summary>
 
-**Key: layer 6 < layer 18 = layer 12.** The held-out FVU is 0.219 at layer 6, 0.268 at layer 12 and 0.260 at layer 18. Layers 12 and 18 are within the 0.02 tolerance, and layer 6 is clearly easier to reconstruct. The same 8,192 latents and the same penalty fit the earlier layer better.
+**Key: L6 < L18 = L12.** The held-out FVU is FILL_FVU_L6 at layer 6, FILL_L12_FVU at layer 12 and FILL_FVU_L18 at layer 18.
+Layers 12 and 18 are within the 0.02 tolerance, and layer 6 is clearly easier to reconstruct. The same 8,192 latents and
+the same penalty fit the earlier layer better.
+
+*If you ranked L18 highest:* "deeper is always harder" gets two of the three pairs; the last layers are not harder to
+reconstruct than the middle here.
 </details>
 
 <details>
-<summary>Reveal - Q5: the control, but harder</summary>
+<summary>Reveal - Q5: rarer and weaker</summary>
 
-**Key: c (width 0.019).** With four times the penalty, the base-against-base control has a middle 98% only 0.019 wide,
-narrower than at the lesson's penalty (0.023), and its reconstruction is much worse (FVU 0.632). So the penalty alone
-does not widen the ratios. The spread you see in the base-versus-chat run is mostly training noise plus a small real
-difference, and no penalty strength makes exclusive latents out of nothing.
+**Key: a (ratio FILL_Q5_RATIO).** Strength 0.2 on 10% of tokens got a latent with a ratio of FILL_RATIO_02. On 1% of
+tokens the same feature gets none: the best-tracking latent has a ratio of FILL_Q5_RATIO, inside the control's range,
+and a held-out correlation of FILL_Q5_CORR. Rate times squared strength is 0.0004, below the 0.001 of strength 0.1 on
+10%, which the sweep missed. The figure below puts every planted run on that one axis.
+
+*Mental model:* the same as Q3, run the other way. A rare chat feature has to be correspondingly stronger before a
+crosscoder of this size will give it a latent, and when it doesn't, its decoder-norm ratios look exactly like a shared
+feature's.
+
+*If you chose e:* you carried over "strength 0.2 is found" without asking how often it fires.
 </details>
 
 ## What this quiz tested
 
 - **Q1** checks that you can read an owner off a decoder-norm ratio when there's no spare latent.
-- **Q2** asks which of the toy's three results survives noise, and which is limited by something else.
-- **Q3** asks how the sparsity penalty changes how far the ratios spread.
+- **Q2** asks how much behaviour prediction survives noise that swamps the planted features.
+- **Q3** asks whether a feature too weak to be found can be found when it fires four times as often.
 - **Q4** asks how hard the residual stream is to reconstruct at different depths.
-- **Q5** asks how much of the spread in the ratios is made by the penalty alone, with no chat tuning to find.
+- **Q5** asks the same in reverse: a strength the lesson found easily, on ten times fewer tokens.
 
 ## The key runs
 
@@ -2399,71 +2481,76 @@ def toy_run(n_latents: int = 6, noise_std: float = 0.005) -> dict[str, float]:
     quiz_model = Crosscoder(d_model=12, n_latents=n_latents, seed=0)
     train_crosscoder(quiz_model, quiz_x[quiz_pair.train_idx], l1_coef=0.05, steps=1500, lr=3e-3)
     with t.no_grad():
+        quiz_z_train, _ = quiz_model(quiz_x[quiz_pair.train_idx])
         quiz_z, _ = quiz_model(quiz_x[quiz_pair.heldout_idx])
-    quiz_matched, _ = match_planted_features(quiz_z, quiz_pair.true_latents[quiz_pair.heldout_idx])
+    quiz_matched, _ = match_planted_features(quiz_z_train, quiz_pair.true_latents[quiz_pair.train_idx])
     quiz_owners = ownership(decoder_norm_ratio(quiz_model))
     accuracy = sum(quiz_owners[j] == o for j, o in zip(quiz_matched.tolist(), quiz_pair.owners)) / 4
-    auc = utils.signed_auc(quiz_z[:, int(quiz_matched[3])], quiz_pair.labels[quiz_pair.heldout_idx])
+    b_latent = int(quiz_matched[3])
+    auc = utils.oriented_auc(
+        quiz_z_train[:, b_latent], quiz_pair.labels[quiz_pair.train_idx],
+        quiz_z[:, b_latent], quiz_pair.labels[quiz_pair.heldout_idx],
+    )
     return {"ownership accuracy": accuracy, "auc": auc}
 
 
+def planted_run(strength: float, rate: float) -> dict[str, float]:
+    """Plant the B-only feature in the base-against-base pair, train an L1 crosscoder, and calibrate it."""
+    same_train, same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
+    size = strength * typical_norm
+    inj_train, amp_train = inject_b_only_feature(same_train, planted_direction, size, rate, t.Generator().manual_seed(1))
+    del same_train
+    inj_heldout, amp_heldout = inject_b_only_feature(same_heldout, planted_direction, size, rate, t.Generator().manual_seed(2))
+    model, report = train_real("l1", inj_train, inj_heldout)
+    row = calibrate(model, inj_train, amp_train.to(device), inj_heldout, amp_heldout.to(device))
+    del model, inj_train, inj_heldout
+    gc.collect(), t.cuda.empty_cache()
+    return row | {"FVU": report["fvu"]}
+
+
 EDGES_Q1 = [0.125, 0.375, 0.625, 0.875]
-EDGES_Q2 = [0.6, 0.7, 0.85, 0.95]
-EDGES_Q3 = [0.01, 0.03, 0.05, 0.08]
-EDGES_Q5 = [0.005, 0.01, 0.03, 0.05]
+EDGES_Q2 = [0.6, 0.75, 0.9, 0.97]
+EDGES_Q3 = [0.55, 0.7, 0.85, 0.98]
+EDGES_Q5 = EDGES_Q3
+Q4_EPS = 0.02
 
 if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
-    print(f"Q2: noise 1.0: B-only latent AUC {q2_run['auc']:.3f}")
+    print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
     assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        double_model, double_report = train_real("l1", x_real_train, x_real_heldout, l1_coef=2 * L1_COEF)
-        q3_summary = ratio_summary(
-            decoder_norm_ratio(double_model).cpu(), alive_latents(double_report, n_heldout_tokens)
-        )
-        q3_width = q3_summary["width of middle 98%"]
-        print(
-            f"Q3: twice the penalty: FVU {double_report['fvu']:.3f}, L0 {double_report['l0']:.1f}, "
-            f"width of middle 98% {q3_width:.4f}"
-        )
-        assert letter(q3_width, EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-        q4_fvu = {"layer 12": l1_report["fvu"]}
+        q3_run = planted_run(0.1, 0.4)
+        print("Q3: strength 0.1 on 40% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q3_run.items() if k != "latent"))
+        assert letter(q3_run["ratio"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        q4_fvu = {"L12": l1_report["fvu"]}
         for layer in (6, 18):
             layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
-            q4_fvu[f"layer {layer}"] = layer_report["fvu"]
+            q4_fvu[f"L{layer}"] = layer_report["fvu"]
             del layer_model
         gc.collect(), t.cuda.empty_cache()
         for name, fvu in q4_fvu.items():
             print(f"Q4: {name}: held-out FVU {fvu:.4f}")
-        assert Ranking.from_values(q4_fvu, eps=0.02).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
-        x_same_train, x_same_heldout = (x[:, :1].expand(-1, 2, -1).contiguous() for x in (x_real_train, x_real_heldout))
-        strong_model, strong_report = train_real("l1", x_same_train, x_same_heldout, l1_coef=4 * L1_COEF)
-        strong_summary = ratio_summary(
-            decoder_norm_ratio(strong_model).cpu(), alive_latents(strong_report, n_heldout_tokens)
-        )
-        q5_width = strong_summary["width of middle 98%"]
-        print(
-            f"Q5: base against base at 4x the penalty: FVU {strong_report['fvu']:.3f}, "
-            f"width of middle 98% {q5_width:.4f}"
-        )
-        assert letter(q5_width, EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
-        del x_same_train, x_same_heldout
+        assert Ranking.from_values(q4_fvu, eps=Q4_EPS).key_text == quiz.questions["Q4"].key_text, "Q4 key has drifted"
+        q5_run = planted_run(0.2, 0.01)
+        print("Q5: strength 0.2 on 1% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q5_run.items() if k != "latent"))
+        assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         print("The written key matches these runs.")
 
-        fig, (ax_q3, ax_q4) = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
-        widths_q35 = {
-            "layer 12, L1\n(lesson)": ratio_summary(l1_ratio, l1_alive)["width of middle 98%"],
-            "Q3: 2x penalty": q3_width,
-            "control\n(lesson)": ratio_summary(control_ratio, control_alive)["width of middle 98%"],
-            "Q5: control,\n4x penalty": q5_width,
-        }
-        ax_q3.bar(list(widths_q35), list(widths_q35.values()), color=["#2a6f97", "#2a6f97", "#9aa5b1", "#9aa5b1"])
-        ax_q3.set(ylabel="width of the middle 98% of decoder-norm ratios", title="Q3 and Q5: spread of the ratios")
+        fig, (ax_planted, ax_q4) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        sweep = calibration[calibration.index > 0]
+        ax_planted.plot(INJECT_RATE * sweep.index**2, sweep["ratio"], "o-", color="#2a6f97", label="lesson sweep, 10% of tokens")
+        ax_planted.plot([0.4 * 0.1**2], [q3_run["ratio"]], "s", color="#e0a458", ms=9, label="Q3: strength 0.1 on 40%")
+        ax_planted.plot([0.01 * 0.2**2], [q5_run["ratio"]], "D", color="#c1666b", ms=9, label="Q5: strength 0.2 on 1%")
+        ax_planted.axhline(chat_max, color="#c1666b", ls="--", lw=1, label=f"largest ratio, base vs chat ({chat_max:.2f})")
+        ax_planted.set(xscale="log", xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
+                       ylabel="decoder-norm ratio of the tracking latent", ylim=(0.4, 1.02),
+                       title="Q3 and Q5: what decides whether a planted feature is found")
+        ax_planted.legend(frameon=False, fontsize=8, loc="center left")
         ax_q4.bar(list(q4_fvu), list(q4_fvu.values()), color="#2a6f97")
-        ax_q4.set(ylabel="held-out FVU", title="Q4: reconstruction quality at three depths")
+        ax_q4.set(ylabel="held-out FVU", title="Q4: base-vs-chat crosscoder at three depths")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -2482,12 +2569,14 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-Left: the width of the middle 98% of the ratios, for the lesson's L1 crosscoder and the same with twice the penalty,
-and for the control and the same with four times the penalty. The widths are all between 0.019 and 0.027, so no run
-gives anything near the toy's spread. Right: the held-out FVU at layers 6, 12 and 18, which is what the Q4 ranking
-asked about.
+Left: the decoder-norm ratio of the latent that tracks each planted feature, against rate times squared strength on a
+log axis. The lesson's sweep (blue, strength 0 left out) and the two quiz runs fall on one step: below about 0.001 the
+feature gets no latent and the ratio sits near 0.5, from 0.004 up it gets one near 1. The dashed line is the largest
+ratio any base-versus-chat latent reaches. Right: the held-out FVU of the base-versus-chat crosscoder at layers 6, 12
+and 18, which is what the Q4 ranking asked about.
 </details>
 '''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2529,8 +2618,12 @@ what happens, including if nothing does.
 - **Decoder norms read an owner, not a cause.** A latent that survives latent scaling is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
-- **Latent scaling's cut-off is a choice.** We flag a latent when the base model's scale is at least half the chat
-  model's. Move that number and the flagged fraction moves.
+- **Latent scaling's cut-off is a choice.** We call a latent chat-specific when the base model shows less than half of
+  the chat model's scale. Move that number and the verdicts move.
+- **The planted feature is an easy kind of difference.** It is one random direction, nearly orthogonal to everything the
+  base model writes, switched on at a fixed rate. A feature chat tuning adds may lie along directions the base model
+  already uses, or fire on tokens that are rare in this data, and the calibration says nothing about those. It also
+  uses one direction and one seed per strength.
 - **Same tokens, no generation.** We compare the models on text we fed them, not on text they write, and chat tuning may
   mostly show up in what a model writes.
 - **Not the papers' model.** The papers study Gemma 2 2B base and chat with much larger crosscoders and billions of tokens.
