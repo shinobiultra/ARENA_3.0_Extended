@@ -252,17 +252,21 @@ if MAIN:
     gen = t.Generator(device=device).manual_seed(123)
     eval_images, eval_masks, eval_colour, eval_shape = utils.make_scenes(200, gen, device)
     eval_truth = F.avg_pool2d(eval_masks[:, 0].float()[:, None], 2)[:, 0] > 0.5  # [200, 16, 16] exact patch masks of the named object
-    TIME = 0.3  # how noisy the pictures are when we read them: 30% of the way to noise
+    eval_other = F.avg_pool2d(eval_masks[:, 1].float()[:, None], 2)[:, 0] > 0.5  # ... and of the grey object the prompt does not name
+    TIME = 0.1  # how noisy the pictures are when we read them: 10% of the way to noise
     eval_noisy = (1 - TIME) * eval_images + TIME * t.randn(eval_images.shape, device=device, generator=gen)
     eval_times = t.full((200,), TIME, device=device)
     
     colour_words = dit.concept_embeddings(colours=[0, 1, 2, 3])  # the model's own embeddings of "red", "green", "blue", "yellow"
+    t.backends.cuda.matmul.allow_tf32 = False  # full-precision matrix products, so rounding doesn't hide the comparison
     with t.no_grad():
         plain = dit(eval_noisy, eval_times, eval_colour, eval_shape)
         with_a, records = dit(eval_noisy, eval_times, eval_colour, eval_shape, concepts=colour_words, readonly_fn=readonly_concept_attention)
         with_b, _ = dit(eval_noisy, eval_times, eval_colour, eval_shape, concepts=t.randn_like(colour_words) * 3, readonly_fn=readonly_concept_attention)
     print("two different concept sets, same prediction bit for bit:", t.equal(with_a, with_b))
     print(f"concepts vs no concepts, largest difference: {(with_a - plain).abs().max().item():.1e} (the prediction's scale is {plain.abs().mean().item():.2f})")
+    t.backends.cuda.matmul.allow_tf32 = True
+    del plain, with_a, with_b, records  # free the memory of the check
 
 # %%
 
@@ -282,22 +286,25 @@ if MAIN:
     random_words = t.randn(colour_words.shape, generator=t.Generator().manual_seed(1)).to(device) * colour_words.std()
     
     
-    def tiny_scores(layers=None):
+    def tiny_scores(layers=None, truth=None):
+        truth = eval_truth if truth is None else truth
         n = t.arange(eval_noisy.shape[0], device=device)
         out, raw, prompt = tiny_maps(eval_noisy, eval_times, eval_colour, eval_shape, colour_words, layers)
         random_out, _, _ = tiny_maps(eval_noisy, eval_times, eval_colour, eval_shape, random_words, layers)
         return {
-            "ConceptAttention (output space)": mean_iou(out[n, :, eval_colour], eval_truth),
-            "key-space map": mean_iou(raw[n, :, eval_colour], eval_truth),
-            "prompt's own attention": mean_iou(prompt, eval_truth),
-            "swapped concept": mean_iou(out[n, :, (eval_colour + 1) % 4], eval_truth),
-            "random concept": mean_iou(random_out[n, :, eval_colour], eval_truth),
+            "ConceptAttention (output space)": mean_iou(out[n, :, eval_colour], truth),
+            "key-space map": mean_iou(raw[n, :, eval_colour], truth),
+            "prompt's own attention": mean_iou(prompt, truth),
+            "swapped concept": mean_iou(out[n, :, (eval_colour + 1) % 4], truth),
+            "random concept": mean_iou(random_out[n, :, eval_colour], truth),
         }
     
     
     tiny_result = tiny_scores()
+    tiny_other = tiny_scores(truth=eval_other)  # the same maps scored against the object the prompt does NOT name
+    print(f"{'':34s} named  distractor")
     for name, value in tiny_result.items():
-        print(f"{name:34s} IoU {value:.3f}")
+        print(f"{name:34s} {value:.3f}  {tiny_other[name]:.3f}")
     per_layer = [tiny_scores([i]) for i in range(6)]
     print("per layer, output space:", [round(r["ConceptAttention (output space)"], 3) for r in per_layer])
     print("per layer, key space:   ", [round(r["key-space map"], 3) for r in per_layer])
@@ -331,9 +338,12 @@ if MAIN:
 if MAIN:
     fig, axes = plt.subplots(1, 2, figsize=(12, 4), gridspec_kw={"width_ratios": [1.2, 1]})
     names = list(tiny_result)
-    axes[0].bar(range(len(names)), [tiny_result[k] for k in names], color=["tab:blue", "tab:orange", "tab:green", "tab:gray", "tab:gray"])
+    colors = ["tab:blue", "tab:orange", "tab:green", "tab:gray", "tab:gray"]
+    axes[0].bar(np.arange(5) - 0.2, [tiny_result[k] for k in names], width=0.4, color=colors, label="the named object")
+    axes[0].bar(np.arange(5) + 0.2, [tiny_other[k] for k in names], width=0.4, color=colors, alpha=0.4, hatch="//", label="the grey distractor (not named)")
+    axes[0].legend(fontsize=8, loc="upper right")
     axes[0].set_xticks(range(len(names)), [k.replace(" (", "\n(").replace("'s ", "'s\n") for k in names], fontsize=8)
-    axes[0].set(ylabel="mean IoU with the exact mask", title="All six layers", ylim=(0, 1))
+    axes[0].set(ylabel="mean IoU with the exact mask", title="All six layers", ylim=(0, 1.05))
     for name, color in (("ConceptAttention (output space)", "tab:blue"), ("key-space map", "tab:orange"), ("prompt's own attention", "tab:green")):
         axes[1].plot(range(6), [r[name] for r in per_layer], "o-", color=color, label=name)
     axes[1].axhline(tiny_result["random concept"], color="tab:gray", ls=":", label="random concept (all layers)")
@@ -376,6 +386,7 @@ if MAIN:
     CONCEPTS = OBJECTS + ["background", "~random_a", "~random_b"]
     PROMPT = "a photo of a {} on a plain white background"
     
+    t.cuda.empty_cache()
     pipe = utils.load_sd35(device)
     state = concept_attention_hook(pipe, CONCEPTS, list(range(24)))
     t.cuda.reset_peak_memory_stats()
@@ -535,11 +546,11 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("KEY1", points=2),
-    "Q2": Interval("KEY2", points=3),
-    "Q3": Ranking("KEY3"),
-    "Q4": Interval("KEY4", points=4),
-    "Q5": Word("KEY5", points=4, choices=("dog", "background")),
+    "Q1": Interval("a", points=2),
+    "Q2": Interval("e", points=3),
+    "Q3": Ranking("C < B < A"),
+    "Q4": Interval("c", points=4),
+    "Q5": Word("dog", points=4, choices=("dog", "background")),
 })
 quiz.score(my_answers)
 
@@ -599,7 +610,7 @@ if MAIN:
         q5={"dog > background": q5_value, "background > dog": 1 - q5_value},
     )
     # The written key must match what these runs produced.
-    EDGES = {"Q1": EDGE1, "Q2": EDGE2, "Q4": EDGE4}
+    EDGES = {"Q1": [0.15, 0.25, 0.35, 0.5], "Q2": [0.25, 0.35, 0.45, 0.55], "Q4": [0.25, 0.35, 0.45, 0.55]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

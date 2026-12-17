@@ -146,7 +146,7 @@ def concept_block(block: JointBlock, img, txt, con, cond, readonly_fn):
     img_out, txt_out, con_out, img_probs, con_probs = readonly_fn(qkv["img"], qkv["txt"], qkv["con"])
     record = {
         "image_out": merge_heads(img_out), "concept_out": merge_heads(con_out), "concept_q": qkv["con"][0], "image_k": qkv["img"][1],
-        "image_to_text": img_probs[..., img.shape[1] :],
+        "image_to_text": img_probs[..., img.shape[1] :].clone(),
     }
     img = img + mods["img"][:, None] * block.project("img", img_out)
     txt = txt + mods["txt"][:, None] * block.project("txt", txt_out)
@@ -364,7 +364,7 @@ def plot_quiz_runs(q1: dict, q2: dict, q3: dict, q4: dict, q5: dict):
         labels = list(values)
         ax.bar(range(len(labels)), [values[k] for k in labels], color=["tab:gray" if i == 0 and "Q3" not in title and "Q5" not in title else "tab:blue" for i in range(len(labels))], width=0.65)
         ax.set_xticks(range(len(labels)), labels, rotation=20, ha="right", fontsize=8)
-        ax.set(title=title, ylim=(0, 1), ylabel="mean IoU" if "Q5" not in title else "share of the cat's patches")
+        ax.set(title=title, ylim=(0, 1.1), ylabel="mean IoU" if "Q5" not in title else "share of the cat's patches")
         ax.title.set_fontsize(9)
         for i, k in enumerate(labels):
             ax.text(i, values[k] + 0.02, f"{values[k]:.2f}", ha="center", fontsize=8)

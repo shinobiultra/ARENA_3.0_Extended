@@ -1446,8 +1446,8 @@ chapters:
       exercise_dir: part5_dit_concept_attention
       page_file: 05_[13.5]_Diffusion_Transformers_and_ConceptAttention.md
       header_image: https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-05.png
-      streamlit_description: Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending.
-      streamlit_description_short: Build patchification, adaLN and read-only concept attention; compare output-space segmentation with raw-key and swapped-concept controls in an exact CPU organism, while pretrained DiT/ConceptAttention and optional SDXL/FLUX validation remain pending
+      streamlit_description: Train a tiny MM-DiT (patchify, adaLN-Zero, joint attention) on 13.1's shape world, add read-only concept tokens and compare output-space ConceptAttention maps with key-space and prompt-attention maps against exact masks, then hook Stable Diffusion 3.5 Medium and score the maps on generated single-object pictures.
+      streamlit_description_short: Train a tiny MM-DiT (patchify, adaLN-Zero, joint attention) on 13.1's shape world, add read-only concept tokens and compare output-space ConceptAttention maps with key-space and prompt-attention maps against exact masks, then hook Stable Diffusion 3.5 Medium and score the maps on generated single-object pictures
     - id: 6_autoregressive_image_tokens
       number: '13.6'
       title: Autoregressive Image Tokens
