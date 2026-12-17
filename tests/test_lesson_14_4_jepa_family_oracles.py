@@ -1,0 +1,132 @@
+"""14.4 The JEPA Family: the section's tests against the solutions, and wrong variants that must fail.
+
+No model is downloaded: every test uses hand-worked numbers, stand-in encoders and tiny networks.
+"""
+
+from __future__ import annotations
+
+import importlib
+import inspect
+import textwrap
+
+import pytest
+import torch as t
+
+PART = "chapter14_jepa_world_models.exercises.part4_jepa_family"
+
+
+@pytest.fixture(scope="module")
+def sol():
+    return importlib.import_module(PART + ".solutions")
+
+
+@pytest.fixture(scope="module")
+def tests_mod():
+    return importlib.import_module(PART + ".tests")
+
+
+@pytest.fixture(scope="module")
+def utils_mod():
+    return importlib.import_module(PART + ".utils")
+
+
+@pytest.fixture(autouse=True)
+def cpu_float32():
+    previous, threads = t.get_default_dtype(), t.get_num_threads()
+    t.set_default_dtype(t.float32)
+    t.set_num_threads(min(threads, 4))
+    yield
+    t.set_default_dtype(previous)
+    t.set_num_threads(threads)
+
+
+def variant(sol, name, old, new):
+    """The solution `name` (a function or class) with one piece of its source replaced: a deliberately wrong version."""
+    source = textwrap.dedent(inspect.getsource(getattr(sol, name)))
+    assert old in source, f"{old!r} not found in {name}; update this wrong variant"
+    namespace = dict(vars(sol))
+    exec(compile(source.replace(old, new), name, "exec"), namespace)
+    return namespace[name]
+
+
+def fails(test, *args):
+    try:
+        test(*args)
+    except Exception:  # a wrong variant may fail by assertion or by crashing
+        return True
+    return False
+
+
+# test name, the solution it checks, and wrong variants: (old source, new source)
+CASES = [
+    ("test_masked_mean", "masked_mean", [("count = weights.sum(dim=1)", "count = float(tokens.shape[1])")]),
+    ("test_jepa_mse", "jepa_mse", [("target.detach()", "target")]),
+    ("test_ema_update", "ema_update", [("target.mul_(momentum).add_(source, alpha=1 - momentum)", "target.mul_(1 - momentum).add_(source, alpha=momentum)")]),
+    ("test_collapse_statistics", "collapse_statistics", [("np.linalg.svd(centered, compute_uv=False)", "np.linalg.svd(embeddings, compute_uv=False)")]),
+    (
+        "test_jepa_core",
+        "JEPACore",
+        [
+            ('if self.teacher_kind == "ema":', 'if self.teacher_kind in ("ema", "frozen"):'),
+            ("(1 - F.cosine_similarity(prediction, target, dim=-1)).mean()", "(-F.cosine_similarity(prediction, target, dim=-1)).mean()"),
+            ("self.teacher = encoder", "self.teacher = copy.deepcopy(encoder)"),
+            ("for p in self.teacher.parameters():\n                p.requires_grad_(False)", "pass"),
+        ],
+    ),
+    ("test_random_patch_masks", "random_patch_masks", [("t.rand(batch, n_patches, generator=generator, device=device_)", "t.rand(1, n_patches, generator=generator, device=device_).expand(batch, -1)")]),
+    ("test_time_views", "time_views", [("t.arange(160, device=freq1.device) / 160", "t.arange(160, device=freq1.device)")]),
+    (
+        "test_masked_step",
+        "masked_step",
+        [
+            ('if teacher_sees == "visible":', "if True:"),
+            ("target = F.layer_norm(target, target.shape[-1:])", "pass"),
+            ("gather(core.target(teacher_input), hidden)", "gather(core.target(teacher_input), visible)"),
+        ],
+    ),
+    ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
+    ("test_motion_content_views", "motion_content_views", [("utils.render_digits(digits, start + velocity)", "utils.render_digits(digits, start)")]),
+    ("test_ablate_motion", "ablate_motion", [("frames[:, :1]", "frames[:, 1:]")]),
+    ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h")]),
+    ("test_vicreg_loss", "vicreg_loss", [("25 * (variance(z1) + variance(z2))", "0 * (variance(z1) + variance(z2))"), ("+ covariance(z1) + covariance(z2)", "")]),
+    ("test_visual_language_views", "visual_language_views", [("captions[index, choice]", "captions[index.roll(1), choice]"), ("tokens[index], captions", "tokens[index.roll(1)], captions")]),
+    ("test_infonce_loss", "infonce_loss", [("(F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2", "F.cross_entropy(logits, labels)")]),
+    ("test_retrieval_accuracy", "retrieval_accuracy", [("F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T", "predicted @ candidates.T")]),
+    ("test_text_views", "text_views", [("pred_token * k_pred", "pred_token")]),
+    ("test_last_token_embedding", "last_token_embedding", [("attention_mask.sum(dim=1) - 1", "attention_mask.sum(dim=1) // 2")]),
+    ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))")]),
+    ("test_fit_affine", "fit_affine", [("penalty[-1, -1] = 0", "penalty[-1, -1] = ridge * len(inputs)"), ("ridge * len(inputs) * np.eye", "0 * np.eye")]),
+    ("test_normalized_probe_error", "normalized_probe_error", [("np.mean((prediction - truth) ** 2, axis=0) / variance", "np.mean((prediction - truth) ** 2, axis=0)")]),
+]
+FLAT = [(name, solution, old, new) for name, solution, wrongs in CASES for old, new in wrongs]
+
+
+def call(test, fn, sol, utils_mod):
+    """Run a section test with the extra arguments some of them take."""
+    if test.__name__ == "test_log_mel_patches":
+        return test(fn, sol.utils.mel_filterbank())
+    if test.__name__ == "test_motion_content_views":
+        return test(fn, sol.utils.render_digits)
+    return test(fn)
+
+
+@pytest.mark.parametrize("case", [c[0] for c in CASES])
+def test_solution_passes(sol, tests_mod, utils_mod, case):
+    solution = next(s for name, s, _ in CASES if name == case)
+    call(getattr(tests_mod, case), getattr(sol, solution), sol, utils_mod)
+
+
+@pytest.mark.parametrize("name,solution,old,new", FLAT, ids=[f"{n}:{i}" for i, (n, _, _, _) in enumerate(FLAT)])
+def test_wrong_variant_fails(sol, tests_mod, utils_mod, name, solution, old, new):
+    wrong = variant(sol, solution, old, new)
+    try:
+        call(getattr(tests_mod, name), wrong, sol, utils_mod)
+    except Exception:
+        return
+    raise AssertionError(f"{name} accepted a wrong {solution} (replacing {old!r})")
+
+
+def test_every_section_test_has_a_wrong_variant(tests_mod):
+    covered = {c[0] for c in CASES}
+    all_tests = {n for n in dir(tests_mod) if n.startswith("test_") and callable(getattr(tests_mod, n))}
+    assert all_tests == covered, f"tests without a wrong variant: {sorted(all_tests - covered)}"

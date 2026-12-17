@@ -1,28 +1,43 @@
 # %%
 
 
-from pathlib import Path
+import copy
+import math
 import sys
-import itertools
-import numpy as np
-import torch as t
-import torch.nn.functional as F
+import time
+from pathlib import Path
+
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import torch as t
+import torch.nn as nn
+import torch.nn.functional as F
+from IPython.display import display
+from tqdm.auto import tqdm
+
+device = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
+
+# Make sure exercises are in the path
 chapter = "chapter14_jepa_world_models"
 section = "part4_jepa_family"
 root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
 exercises_dir = root_dir / chapter / "exercises"
 section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
-    sys.path.insert(0, str(exercises_dir))
+    sys.path.append(str(exercises_dir))
+
 import part4_jepa_family.tests as tests
+import part4_jepa_family.utils as utils
+
+pd.set_option("display.width", 200)
+
 MAIN = __name__ == "__main__"
-device = t.device("cpu")
-np.set_printoptions(precision=4, suppress=True)
 
 # %%
 
 def masked_mean(tokens, visible):
+    """tokens: (batch, n_tokens, features); visible: (batch, n_tokens) bools. Returns (batch, features)."""
     weights = visible.to(tokens.dtype)[..., None]
     count = weights.sum(dim=1)
     if t.any(count == 0):
@@ -36,7 +51,8 @@ if MAIN:
 # %%
 
 def jepa_mse(prediction, target):
-    return ((prediction - target.detach())**2).mean()
+    """The squared-L2 latent loss with a stop-gradient on the target."""
+    return ((prediction - target.detach()) ** 2).mean()
 
 
 if MAIN:
@@ -45,11 +61,12 @@ if MAIN:
 # %%
 
 def ema_update(teacher, student, momentum):
+    """In place: teacher <- momentum * teacher + (1 - momentum) * student, parameter by parameter."""
     if not 0 <= momentum <= 1:
         raise ValueError("momentum must be in [0,1]")
     with t.no_grad():
         for target, source in zip(teacher, student, strict=True):
-            target.mul_(momentum).add_(source, alpha=1-momentum)
+            target.mul_(momentum).add_(source, alpha=1 - momentum)
 
 
 if MAIN:
@@ -58,10 +75,10 @@ if MAIN:
 # %%
 
 def collapse_statistics(embeddings):
+    """Return (per-coordinate variance, effective rank) of an (n, d) array."""
     centered = embeddings - embeddings.mean(axis=0, keepdims=True)
     variance = np.mean(centered**2, axis=0)
-    singular = np.linalg.svd(centered, compute_uv=False)
-    energy = singular**2
+    energy = np.linalg.svd(centered, compute_uv=False) ** 2
     if energy.sum() < 1e-20:
         return variance, 0.0
     p = energy[energy > 1e-20] / energy.sum()
@@ -73,107 +90,58 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    t.manual_seed(4)
-    encoder = t.nn.Linear(4,2,bias=False,device="cpu")
-    teacher = t.nn.Linear(4,2,bias=False,device="cpu")
-    teacher.load_state_dict(encoder.state_dict())
-    predictor = t.nn.Linear(2,2,bias=False,device="cpu")
-    x=t.tensor([[1.,0.,1.,0.],[0.,1.,0.,1.],[1.,1.,1.,1.]])
-    optimizer=t.optim.SGD(list(encoder.parameters())+list(predictor.parameters()),lr=.05)
-    loss=jepa_mse(predictor(encoder(x)),teacher(x));optimizer.zero_grad();loss.backward();optimizer.step()
-    ema_update(list(teacher.parameters()),list(encoder.parameters()),.9)
-    print("finite one-update loss:",round(float(loss.detach()),6))
-    print("collapsed target loss:",float(jepa_mse(t.zeros(3,2),t.zeros(3,2))))
+class JEPACore(nn.Module):
+    """A context encoder, a predictor and a teacher, with the teacher's update and the distance as switches."""
 
-# %%
+    def __init__(self, encoder, predictor, teacher="ema", loss="l2", momentum=0.996, teacher_encoder=None):
+        super().__init__()
+        self.encoder, self.predictor, self.loss_kind, self.momentum, self.teacher_kind = encoder, predictor, loss, momentum, teacher
+        if teacher == "shared":
+            self.teacher = encoder
+        elif teacher == "frozen" and teacher_encoder is not None:
+            self.teacher = teacher_encoder
+        elif teacher in ("ema", "frozen"):
+            self.teacher = copy.deepcopy(encoder)
+        else:
+            raise ValueError(f"unknown teacher {teacher!r}")
+        if teacher != "shared":
+            for p in self.teacher.parameters():
+                p.requires_grad_(False)
 
-def time_views(intercept, slope):
-    times = np.arange(8, dtype=float)
-    series = np.asarray(intercept)[:, None] + np.asarray(slope)[:, None] * times
-    return series[:, :4], series[:, 4:]
+    def target(self, inputs):
+        """The teacher's representation of `inputs` (no gradient unless the teacher is shared)."""
+        if self.teacher_kind == "shared":
+            return self.teacher(inputs)
+        with t.no_grad():
+            return self.teacher(inputs)
 
+    def distance(self, prediction, target):
+        """The scalar loss between a prediction and a target, for `self.loss_kind`."""
+        if self.loss_kind == "l1":
+            return (prediction - target).abs().mean()
+        if self.loss_kind == "l2":
+            return ((prediction - target) ** 2).mean()
+        if self.loss_kind == "cos":
+            return (1 - F.cosine_similarity(prediction, target, dim=-1)).mean()
+        raise ValueError(f"unknown loss {self.loss_kind!r}")
 
-if MAIN:
-    tests.test_time_views(time_views)
-
-# %%
-
-def audio_views(amplitude1, amplitude2):
-    time = np.arange(32, dtype=float) / 32
-    views = []
-    for phase in [0., np.pi/3]:
-        signal = np.asarray(amplitude1)[:,None]*np.sin(2*np.pi*3*time+phase) + np.asarray(amplitude2)[:,None]*np.sin(2*np.pi*7*time+phase)
-        magnitude = np.abs(np.fft.rfft(signal, axis=1)) / 16
-        views.append(magnitude[:, [3,7,10,12]])
-    return tuple(views)
-
-
-if MAIN:
-    tests.test_audio_views(audio_views)
-
-# %%
-
-def motion_content_views(content, velocity):
-    content, velocity = np.asarray(content), np.asarray(velocity)
-    context = np.stack([content, content+velocity, content, np.ones_like(content)],axis=1)
-    target = np.stack([content+2*velocity, content+3*velocity, content, np.ones_like(content)],axis=1)
-    return context, target
+    def update_teacher(self):
+        """One teacher update: an EMA step for "ema", nothing otherwise."""
+        if self.teacher_kind == "ema":
+            ema_update(self.teacher.parameters(), self.encoder.parameters(), self.momentum)
 
 
 if MAIN:
-    tests.test_motion_content_views(motion_content_views)
+    tests.test_jepa_core(JEPACore)
 
 # %%
 
-def text_views(count_red, count_blue):
-    count_red, count_blue = np.asarray(count_red), np.asarray(count_blue)
-    context = np.stack([count_red, count_blue, count_red+count_blue, np.ones_like(count_red)],axis=1)
-    target = np.stack([count_blue, count_red, count_red+count_blue, np.ones_like(count_red)],axis=1)
-    return context, target
-
-
-if MAIN:
-    tests.test_text_views(text_views)
-
-# %%
-
-def visual_language_views(red, blue):
-    red, blue = np.asarray(red), np.asarray(blue)
-    images = np.zeros((len(red),2,4,4))
-    images[:,0,:,:2] = red[:,None,None]
-    images[:,1,:,2:] = blue[:,None,None]
-    context = np.stack([images[:,0].mean((1,2)), images[:,1].mean((1,2)), np.ones_like(red), np.zeros_like(red)],axis=1)
-    answer_embeddings = np.stack([red, blue, red-blue, np.ones_like(red)],axis=1)
-    return context, answer_embeddings
-
-
-if MAIN:
-    tests.test_visual_language_views(visual_language_views)
-
-# %%
-
-if MAIN:
-    ctime,ytime=time_views(np.array([.5]),np.array([.2]))
-    caudio,yaudio=audio_views(np.array([.8]),np.array([.3]))
-    cmotion,ymotion=motion_content_views(np.array([.5]),np.array([.2]))
-    fig,axs=plt.subplots(1,3,figsize=(12,3.2))
-    axs[0].plot(range(4),ctime[0],"o-",label="visible context");axs[0].plot(range(4,8),ytime[0],"o-",label="future target")
-    axs[0].plot(range(8),np.repeat(ctime[0,-1],8),"--",label="persistence baseline")
-    axs[0].set(xlabel="time",ylabel="position",title="Time-series causal split")
-    axs[1].bar(np.arange(4)-.15,caudio[0],.3,label="phase 0");axs[1].bar(np.arange(4)+.15,yaudio[0],.3,label="phase-shift control")
-    axs[1].set(xticks=range(4),xticklabels=[3,7,10,12],xlabel="Fourier bin",ylabel="amplitude",title="Audio target invariance")
-    axs[2].plot(range(4),np.r_[cmotion[0,:2],ymotion[0,:2]],"o-",label="moving marker")
-    axs[2].plot(range(4),np.repeat(cmotion[0,0],4),"--",label="static control")
-    axs[2].set(xlabel="frame",ylabel="position",title="Content fixed, motion changes")
-    for ax in axs:ax.legend(fontsize=7);ax.grid(alpha=.2)
-    fig.tight_layout();plt.show()
-
-# %%
-
-def fit_affine(inputs, targets):
+def fit_affine(inputs, targets, ridge=1e-3):
+    """Ridge regression with an unpenalised intercept. Returns weights of shape (d + 1, k), intercept last."""
     design = np.c_[inputs, np.ones(len(inputs))]
-    return np.linalg.lstsq(design, targets, rcond=None)[0]
+    penalty = ridge * len(inputs) * np.eye(design.shape[1])
+    penalty[-1, -1] = 0
+    return np.linalg.solve(design.T @ design + penalty + 1e-12 * np.eye(design.shape[1]), design.T @ targets)
 
 
 if MAIN:
@@ -182,11 +150,11 @@ if MAIN:
 # %%
 
 def normalized_probe_error(prediction, truth):
-    mse = np.mean((prediction-truth)**2, axis=0)
+    """Per-column mean squared error divided by the column's variance. (n, k) arrays in, (k,) array out."""
     variance = np.var(truth, axis=0)
     if np.any(variance < 1e-12):
         raise ValueError("probe factors must vary")
-    return mse / variance
+    return np.mean((prediction - truth) ** 2, axis=0) / variance
 
 
 if MAIN:
@@ -194,53 +162,281 @@ if MAIN:
 
 # %%
 
+RIDGES = (1e-4, 1e-3, 1e-2, 1e-1, 1.0)
+
+
+def fit_probe(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice]):
+    """Fit the lesson's probe. Returns (a function from features to predicted factors, the normalised error on the test slice).
+
+    The features are standardised with the training slice's statistics, the ridge strength is chosen on the validation slice, and the
+    error is measured on the test slice, which neither the fit nor the choice has seen.
+    """
+    train, val, test = split
+    mean, std = features[train].mean(0), features[train].std(0) + 1e-6
+    predict = lambda f, w: np.c_[(f - mean) / std, np.ones(len(f))] @ w
+    errors = {r: normalized_probe_error(predict(features[val], fit_affine((features[train] - mean) / std, factors[train], r)), factors[val]).mean() for r in RIDGES}
+    weights = fit_affine((features[train] - mean) / std, factors[train], min(errors, key=errors.get))
+    return (lambda f: predict(f, weights)), float(normalized_probe_error(predict(features[test], weights), factors[test]).mean())
+
+
+def probe_error(features: np.ndarray, factors: np.ndarray, split: tuple[slice, slice, slice]) -> float:
+    """The test error of `fit_probe`: 0 is a perfect read-out and 1 is no better than the average."""
+    return fit_probe(features, factors, split)[1]
+
+
+PROBE_SPLIT = (slice(0, 2000), slice(2000, 2500), slice(2500, 3500))  # train, validation, test
+
+# %%
+
+def time_views(freq1, phase1, amp1, freq2, phase2, amp2):
+    """Two sine waves, 160 samples over one unit of time, cut into (n, 10, 16) patches."""
+    time = t.arange(160, device=freq1.device) / 160
+    wave = lambda f, p, a: a[:, None] * t.sin(2 * math.pi * f[:, None] * time[None] + p[:, None])
+    return (wave(freq1, phase1, amp1) + wave(freq2, phase2, amp2)).reshape(-1, 10, 16)
+
+
 if MAIN:
-    factors=np.array(list(itertools.product(np.linspace(.2,1.,8),repeat=2)))
-    fit=np.arange(len(factors))%2==0
-    check=~fit
-    E=np.array([[1.,.2],[-.3,1.],[.5,-.4],[.1,.2]])
-    adapters={"time":time_views,"audio":audio_views,"motion/content":motion_content_views,"paired text":text_views,"vision→answer":visual_language_views}
-    rows=[];ranks=[];latent_errors=[];retrieval_pairs={}
-    for name,adapter in adapters.items():
-        adapter_factors = np.rint((factors-.2)*7/.8)+1 if name == "paired text" else factors
-        c,y=adapter(*adapter_factors.T);teacher_y=y@E
-        affine=fit_affine(c[fit],teacher_y[fit])
-        predicted=np.c_[c,np.ones(len(c))]@affine
-        shuffle=np.random.default_rng(23).permutation(fit.sum())
-        bad=fit_affine(c[fit],teacher_y[fit][shuffle])
-        bad_pred=np.c_[c,np.ones(len(c))]@bad
-        outputs=[]
-        for representation in [predicted,bad_pred,np.zeros_like(predicted)]:
-            probe=fit_affine(representation[fit],factors[fit])
-            decoded=np.c_[representation[check],np.ones(check.sum())]@probe
-            outputs.append(normalized_probe_error(decoded,factors[check]).mean())
-        # A shuffled teacher can remain an invertible linear map: audit direct target prediction too.
-        latent_errors.append([np.mean((predicted[check]-teacher_y[check])**2),np.mean((bad_pred[check]-teacher_y[check])**2),0.])
-        rows.append(outputs);ranks.append(collapse_statistics(predicted)[1]);retrieval_pairs[name]=(predicted[check],teacher_y[check])
-    rows=np.asarray(rows);latent_errors=np.asarray(latent_errors)
-    print("probe normalized errors [aligned, shuffled-fit, collapsed]:")
-    for name,row in zip(adapters,rows):print(name,np.round(row,4))
-    print("target latent MSE [aligned, shuffled-fit, collapsed target]:")
-    print(np.round(latent_errors,4))
+    tests.test_time_views(time_views)
+
+# %%
+
+def make_series(n: int, generator: t.Generator, noise: float = 0.1) -> tuple[t.Tensor, dict[str, t.Tensor]]:
+    """`n` noisy series as (n, 10, 16) patches, and the factors that made them."""
+    factors = utils.sample_series_factors(n, generator, device)
+    series = time_views(factors["freq1"], factors["phase1"], factors["amp1"], factors["freq2"], factors["phase2"], factors["amp2"])
+    return series + noise * t.randn(series.shape, device=device, generator=generator), factors
 
 # %%
 
 if MAIN:
-    fig,axs=plt.subplots(1,2,figsize=(11,4))
-    for ax,values,title in [(axs[0],rows,"Can a supervised probe recover the factors?"),(axs[1],latent_errors,"Latent fit (collapsed uses zero targets)")]:
-        im=ax.imshow(values,aspect="auto",cmap="magma",vmin=0)
-        ax.set(xticks=range(3),xticklabels=["aligned","shuffled fit","collapsed"],yticks=range(5),yticklabels=list(adapters),title=title,xlabel="predictor/control")
-        for i in range(5):
-            for j in range(3):ax.text(j,i,f"{values[i,j]:.3f}",ha="center",va="center",color="white" if values[i,j]<values.max()*.5 else "black")
-        fig.colorbar(im,ax=ax,label="normalized factor MSE" if ax is axs[0] else "latent MSE")
-    fig.tight_layout();plt.show()
+    utils.plot_series_examples(make_series, t.Generator(device).manual_seed(5))
 
 # %%
 
-def ablate_motion(context):
-    out=np.array(context,copy=True)
-    out[:,1]=out[:,0]
-    return out
+class Block(nn.Module):
+    """A pre-norm transformer block: attention, then an MLP, each with a residual connection."""
+
+    def __init__(self, d: int, heads: int = 4):
+        super().__init__()
+        self.norm1, self.norm2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.attention = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
+
+    def forward(self, x):
+        h = self.norm1(x)
+        x = x + self.attention(h, h, h, need_weights=False)[0]
+        return x + self.mlp(self.norm2(x))
+
+
+def gather(x, idx):
+    """x: (batch, n, d), idx: (batch, k) -> (batch, k, d): the rows of x named by idx."""
+    return x.gather(1, idx[..., None].expand(-1, -1, x.shape[-1]))
+
+
+class TokenEncoder(nn.Module):
+    """Patches -> latents. Given `idx` (the positions of the patches it is shown), it adds the right position embeddings."""
+
+    def __init__(self, patch_dim: int, n_tokens: int, d: int = 64, depth: int = 3):
+        super().__init__()
+        self.embed = nn.Linear(patch_dim, d)
+        self.pos = nn.Parameter(t.randn(1, n_tokens, d) * 0.02)
+        self.blocks = nn.ModuleList(Block(d) for _ in range(depth))
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, patches, idx=None):
+        pos = self.pos if idx is None else gather(self.pos.expand(len(patches), -1, -1), idx)
+        x = self.embed(patches) + pos
+        for block in self.blocks:
+            x = block(x)
+        return self.norm(x)
+
+
+class TokenPredictor(nn.Module):
+    """Latents of the visible patches (+ a mask token at each hidden position) -> guesses for the hidden patches' latents."""
+
+    def __init__(self, n_tokens: int, d: int = 64, depth: int = 2):
+        super().__init__()
+        self.mask_token = nn.Parameter(t.zeros(1, 1, d))
+        self.pos = nn.Parameter(t.randn(1, n_tokens, d) * 0.02)
+        self.blocks = nn.ModuleList(Block(d) for _ in range(depth))
+        self.norm = nn.LayerNorm(d)
+
+    def forward(self, context, visible, hidden):
+        pos = lambda idx: gather(self.pos.expand(len(context), -1, -1), idx)
+        x = t.cat([context + pos(visible), self.mask_token.expand(len(context), hidden.shape[1], -1) + pos(hidden)], dim=1)
+        for block in self.blocks:
+            x = block(x)
+        return self.norm(x)[:, context.shape[1] :]
+
+# %%
+
+def random_patch_masks(batch, n_patches, n_visible, generator=None):
+    """Uniformly random visible/hidden patch indices, sorted, one split per row."""
+    device_ = generator.device if generator is not None else None
+    order = t.rand(batch, n_patches, generator=generator, device=device_).argsort(dim=1)
+    return order[:, :n_visible].sort(dim=1).values, order[:, n_visible:].sort(dim=1).values
+
+
+if MAIN:
+    tests.test_random_patch_masks(random_patch_masks)
+
+# %%
+
+def masked_step(core, patches, visible, hidden, teacher_sees="all"):
+    """The loss of one batch of masked prediction. `core` is a JEPACore over TokenEncoder and TokenPredictor."""
+    context = core.encoder(gather(patches, visible), visible)
+    prediction = core.predictor(context, visible, hidden)
+    teacher_input = patches
+    if teacher_sees == "visible":
+        keep = t.zeros(patches.shape[:2], device=patches.device, dtype=patches.dtype).scatter_(1, visible, 1.0)
+        teacher_input = patches * keep[..., None]
+    target = gather(core.target(teacher_input), hidden)
+    target = F.layer_norm(target, target.shape[-1:])
+    return core.distance(prediction, target)
+
+
+if MAIN:
+    tests.test_masked_step(masked_step)
+
+# %%
+
+def train_masked_jepa(
+    make_batch, mask_fn, n_tokens: int, patch_dim: int, *, teacher: str = "ema", loss: str = "l2", momentum: float = 0.996,
+    teacher_sees: str = "all", shuffled_targets: bool = False, steps: int = 2500, seed: int = 0, batch_size: int = 128, show_progress: bool = True,
+) -> JEPACore:
+    """Train a masked-prediction JEPA on freshly generated batches. `make_batch(n, generator)` returns patches; `mask_fn(n, generator)` returns (visible, hidden).
+
+    `shuffled_targets=True` is the control: the teacher reads another series' patches (rolled by one in the batch), so the targets say nothing about the visible context.
+    """
+    t.manual_seed(seed)
+    generator = t.Generator(device).manual_seed(seed)
+    core = JEPACore(TokenEncoder(patch_dim, n_tokens), TokenPredictor(n_tokens), teacher=teacher, loss=loss, momentum=momentum).to(device)
+    if shuffled_targets:
+        core.teacher = utils.RolledTeacher(core.teacher)
+    optimiser = t.optim.AdamW([p for p in core.parameters() if p.requires_grad], lr=1e-3, weight_decay=0.04)
+    for _ in tqdm(range(steps), disable=not show_progress, desc="training"):
+        patches = make_batch(batch_size, generator)
+        visible, hidden = mask_fn(batch_size, generator)
+        step_loss = masked_step(core, patches, visible, hidden, teacher_sees)
+        optimiser.zero_grad()
+        step_loss.backward()
+        optimiser.step()
+        core.update_teacher()
+    return core.eval()
+
+
+@t.no_grad()
+def encode_tokens(core: JEPACore, patches: t.Tensor) -> np.ndarray:
+    """The encoder's latents for whole inputs, averaged over the patches: one vector per example. (The probe reads these.)"""
+    return core.encoder(patches).mean(1).cpu().numpy()
+
+# %%
+
+if MAIN:
+    make_series_patches = lambda n, generator: make_series(n, generator)[0]
+    ts_mask = lambda n, generator: random_patch_masks(n, 10, 3, generator)  # 3 of 10 patches visible
+    
+    generator = t.Generator(device).manual_seed(1000)  # the probe set: the same series for every encoder
+    probe_patches, probe_factors = make_series(3500, generator)
+    slow_frequency = probe_factors["freq1"].cpu().numpy()[:, None]
+    slow_phase = np.c_[probe_factors["phase1"].cos().cpu().numpy(), probe_factors["phase1"].sin().cpu().numpy()]
+    
+    ts_models = {
+        "TS-JEPA (EMA, L1)": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998),
+        "shuffled-pair twin": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="ema", loss="l1", momentum=0.998, shuffled_targets=True),
+        "collapsed twin": train_masked_jepa(make_series_patches, ts_mask, 10, 16, teacher="shared", loss="l1"),
+    }
+    t.manual_seed(0)
+    ts_models["random encoder"] = JEPACore(TokenEncoder(16, 10), TokenPredictor(10)).to(device).eval()
+    ts_features = {name: encode_tokens(core, probe_patches) for name, core in ts_models.items()}
+    ts_rows = []
+    for name, features in ts_features.items():
+        spread, rank = features.std(0).mean(), collapse_statistics(features)[1]
+        ts_rows.append({"encoder": name, "frequency error": probe_error(features, slow_frequency, PROBE_SPLIT), "phase error": probe_error(features, slow_phase, PROBE_SPLIT), "feature spread": spread, "effective rank": rank})
+    display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
+
+# %%
+
+if MAIN:
+    utils.plot_frequency_readout(ts_features, slow_frequency, PROBE_SPLIT, fit_probe)
+
+# %%
+
+def log_mel_patches(wave, bank):
+    """Waveforms (n, 8000) and a mel filter bank (32, 257) -> standardised log-mel spectrogram patches (n, 64, 16)."""
+    spectrum = t.stft(wave, 512, 250, window=t.hann_window(512, device=wave.device), return_complex=True).abs() ** 2
+    mel = t.log(bank @ spectrum + 1e-3)[:, :, :32]
+    mel = (mel - mel.mean((1, 2), keepdim=True)) / (mel.std((1, 2), keepdim=True) + 1e-5)
+    return mel.reshape(-1, 8, 4, 8, 4).permute(0, 1, 3, 2, 4).reshape(-1, 64, 16)
+
+
+if MAIN:
+    tests.test_log_mel_patches(log_mel_patches, utils.mel_filterbank())
+
+# %%
+
+MEL_BANK = utils.mel_filterbank(device)
+
+
+def make_audio(n: int, generator: t.Generator) -> tuple[t.Tensor, dict[str, t.Tensor]]:
+    """`n` sounds as log-mel patches (n, 64, 16), and their factors (the kind of sound, the root note in Hz)."""
+    wave, factors = utils.synthesise_audio(n, generator, device)
+    return log_mel_patches(wave, MEL_BANK), factors
+
+
+def block_masks(n: int, generator: t.Generator, n_hidden: int = 40) -> tuple[t.Tensor, t.Tensor]:
+    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches."""
+    score = t.rand(n, 64, device=device, generator=generator)
+    rows, cols = t.arange(8, device=device)[None, :, None], t.arange(8, device=device)[None, None, :]
+    for _ in range(3):
+        top, left = (t.randint(0, 6, (n, 1, 1), device=device, generator=generator) for _ in range(2))
+        score = score + 2 * ((rows >= top) & (rows < top + 3) & (cols >= left) & (cols < left + 3)).reshape(n, 64)
+    order = score.argsort(dim=1, descending=True)
+    return order[:, n_hidden:].sort(dim=1).values, order[:, :n_hidden].sort(dim=1).values
+
+# %%
+
+if MAIN:
+    utils.plot_audio_examples(make_audio, block_masks, t.Generator(device).manual_seed(6))
+
+# %%
+
+if MAIN:
+    au_mask = lambda n, generator: block_masks(n, generator, 40)
+    make_audio_patches = lambda n, generator: make_audio(n, generator)[0]
+    generator = t.Generator(device).manual_seed(2000)
+    probe_audio, audio_factors = make_audio(3500, generator)
+    pitch = audio_factors["root"].log().cpu().numpy()[:, None]
+    kind = F.one_hot(audio_factors["kind"], 3).float().cpu().numpy()
+    
+    au_models = {
+        "A-JEPA (EMA, L2)": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996),
+        "shuffled-pair twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="ema", loss="l2", momentum=0.996, shuffled_targets=True),
+        "collapsed twin": train_masked_jepa(make_audio_patches, au_mask, 64, 16, teacher="shared", loss="l2"),
+    }
+    t.manual_seed(0)
+    au_models["random encoder"] = JEPACore(TokenEncoder(16, 64), TokenPredictor(64)).to(device).eval()
+    au_features = {name: encode_tokens(core, probe_audio) for name, core in au_models.items()}
+    au_rows = []
+    for name, features in au_features.items():
+        au_rows.append({"encoder": name, "pitch error": probe_error(features, pitch, PROBE_SPLIT), "kind error": probe_error(features, kind, PROBE_SPLIT), "feature spread": features.std(0).mean(), "effective rank": collapse_statistics(features)[1]})
+    display(pd.DataFrame(au_rows).set_index("encoder").round(3))
+
+# %%
+
+def motion_content_views(digits, start, velocity):
+    """Two frames (n, 2, 1, 64, 64) of each digit: at `start`, then at `start + velocity`."""
+    return t.stack([utils.render_digits(digits, start), utils.render_digits(digits, start + velocity)], dim=1)
+
+
+if MAIN:
+    tests.test_motion_content_views(motion_content_views, utils.render_digits)
+
+# %%
+
+def ablate_motion(frames):
+    """Clips (n, frames, ...) in which every frame is a copy of the first."""
+    return frames[:, :1].expand_as(frames).clone()
 
 
 if MAIN:
@@ -248,10 +444,218 @@ if MAIN:
 
 # %%
 
-def retrieval_accuracy(predicted, candidates, correct_indices):
-    distance=((predicted[:,None,:]-candidates[None,:,:])**2).sum(axis=-1)
-    retrieved=np.argmin(distance,axis=1)
-    return float(np.mean(retrieved==correct_indices)), distance
+def warp(image, flow):
+    """Backward-warp `image` (n, c, h, w) by `flow` (n, 2, h, w) given in pixels (x first)."""
+    n, _, h, w = image.shape
+    base = F.affine_grid(t.eye(2, 3, device=image.device).expand(n, -1, -1), (n, 1, h, w), align_corners=False)
+    shift = t.stack([flow[:, 0] * 2 / w, flow[:, 1] * 2 / h], dim=-1)
+    return F.grid_sample(image, base + shift, align_corners=False, padding_mode="zeros")
+
+
+if MAIN:
+    tests.test_warp(warp)
+
+# %%
+
+def vicreg_loss(z1, z2):
+    """VICReg: invariance + variance + covariance, for two (n, d) batches of embeddings."""
+    invariance = F.mse_loss(z1, z2)
+
+    def variance(z):
+        return F.relu(1 - (z.var(0) + 1e-4).sqrt()).mean()
+
+    def covariance(z):
+        z = z - z.mean(0)
+        c = z.T @ z / (len(z) - 1)
+        return (c.pow(2).sum() - c.diag().pow(2).sum()) / z.shape[1]
+
+    return 25 * invariance + 25 * (variance(z1) + variance(z2)) + covariance(z1) + covariance(z2)
+
+
+if MAIN:
+    tests.test_vicreg_loss(vicreg_loss)
+
+# %%
+
+class MCJEPA(nn.Module):
+    """One shared convolutional encoder with a flow head (motion) and a projector (content)."""
+
+    def __init__(self, width: int = 48):
+        super().__init__()
+        self.encoder = nn.Sequential(
+            nn.Conv2d(1, width, 5, 2, 2), nn.GELU(), nn.Conv2d(width, width, 3, 2, 1), nn.GELU(),
+            nn.Conv2d(width, width, 3, 1, 1), nn.GELU(), nn.Conv2d(width, width, 3, 2, 1), nn.GELU(), nn.Conv2d(width, 64, 3, 1, 1),
+        )  # fmt: skip
+        self.flow_hidden = nn.Sequential(nn.Conv2d(64 * 3, 64, 3, 1, 1), nn.GELU())
+        self.flow_out = nn.Conv2d(64, 2, 3, 1, 1)
+        self.projector = nn.Sequential(nn.Linear(64, 256), nn.GELU(), nn.Linear(256, 256))
+
+    def flow(self, frame0, frame1):
+        """Flow field (n, 2, 64, 64) in pixels and the flow head's hidden map (n, 64, 8, 8)."""
+        f0, f1 = self.encoder(frame0), self.encoder(frame1)
+        hidden = self.flow_hidden(t.cat([f0, f1, f0 - f1], dim=1))
+        return F.interpolate(self.flow_out(hidden), size=frame0.shape[-1], mode="bilinear", align_corners=False) * 8, hidden
+
+    def content_readout(self, frame):
+        return self.encoder(frame).mean((2, 3))  # the content branch's representation
+
+    def motion_readout(self, frame0, frame1):
+        return self.flow(frame0, frame1)[1].mean((2, 3))  # the motion branch's representation
+
+
+def augment(frames: t.Tensor, generator: t.Generator, max_shift: float = 8.0) -> t.Tensor:
+    """A random shift (up to 8 pixels each way) and brightness change per frame."""
+    n = len(frames)
+    theta = t.eye(2, 3, device=frames.device)[None].repeat(n, 1, 1)
+    theta[:, :, 2] = (t.rand(n, 2, device=frames.device, generator=generator) * 2 - 1) * max_shift / 32
+    shifted = F.grid_sample(frames, F.affine_grid(theta, frames.shape, align_corners=False), align_corners=False)
+    return shifted * (0.7 + 0.6 * t.rand(n, 1, 1, 1, device=frames.device, generator=generator))
+
+
+def train_mc_jepa(
+    digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, batch_size: int = 128, show_progress: bool = True,
+) -> MCJEPA:
+    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
+    t.manual_seed(seed)
+    generator = t.Generator(device).manual_seed(seed)
+    model = MCJEPA().to(device)
+    optimiser = t.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-4)
+    for _ in tqdm(range(steps), disable=not show_progress, desc="training"):
+        index = t.randint(0, len(digits), (batch_size,), device=device, generator=generator)
+        start, velocity = utils.sample_motion(batch_size, generator, device)
+        frames = motion_content_views(digits[index], start, velocity)
+        frame0, frame1 = frames[:, 0], frames[:, 1]
+        other = lambda x: x.roll(1, 0) if shuffled_pairs else x
+        flow, _ = model.flow(frame0, other(frame1))
+        photometric = (frame0 - warp(other(frame1), flow)).abs().mean()
+        smooth = (flow[:, :, 1:] - flow[:, :, :-1]).abs().mean() + (flow[..., 1:] - flow[..., :-1]).abs().mean()
+        view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
+        z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
+        content_loss = vicreg_loss(z1, z2) if variance_terms else 25 * F.mse_loss(z1, z2)
+        loss = 20 * photometric + 0.5 * smooth + content_loss
+        optimiser.zero_grad()
+        loss.backward()
+        optimiser.step()
+    return model.eval()
+
+# %%
+
+if MAIN:
+    all_digits, all_labels = utils.load_mnist(9500, device=device)
+    train_digits = all_digits[:6000]  # the digits MC-JEPA trains on; the probe's 3,500 digits are different ones
+    probe_digits, probe_labels = all_digits[6000:], all_labels[6000:]
+    
+    generator = t.Generator(device).manual_seed(3000)
+    probe_start, probe_velocity = utils.sample_motion(3500, generator, device)
+    probe_clips = motion_content_views(probe_digits, probe_start, probe_velocity)
+    digit_onehot = F.one_hot(probe_labels, 10).float().cpu().numpy()
+    velocity_np = probe_velocity.cpu().numpy()
+    
+    mc_models = {
+        "MC-JEPA (flow + VICReg)": train_mc_jepa(train_digits),
+        "shuffled-pair twin": train_mc_jepa(train_digits, shuffled_pairs=True),
+        "collapsed twin (no variance terms)": train_mc_jepa(train_digits, variance_terms=False),
+    }
+    t.manual_seed(0)
+    mc_models["random encoder"] = MCJEPA().to(device).eval()
+    
+    
+    @t.no_grad()
+    def mc_readouts(model: MCJEPA, clips: t.Tensor) -> tuple[np.ndarray, np.ndarray]:
+        """(content branch features of frame 0, motion branch features of the clip), as numpy."""
+        content, motion = [], []
+        for i in range(0, len(clips), 500):
+            batch = clips[i : i + 500]
+            content.append(model.content_readout(batch[:, 0]).cpu())
+            motion.append(model.motion_readout(batch[:, 0], batch[:, 1]).cpu())
+        return t.cat(content).numpy(), t.cat(motion).numpy()
+    
+    
+    mc_features = {name: mc_readouts(model, probe_clips) for name, model in mc_models.items()}
+    mc_rows = []
+    for name, (content, motion) in mc_features.items():
+        mc_rows.append({
+            "encoder": name,
+            "content branch: digit error": probe_error(content, digit_onehot, PROBE_SPLIT),
+            "motion branch: velocity error": probe_error(motion, velocity_np, PROBE_SPLIT),
+            "content feature spread": content.std(0).mean(),
+            "content effective rank": collapse_statistics(content)[1],
+        })  # fmt: skip
+    display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
+
+# %%
+
+if MAIN:
+    intervention_rows = []
+    generator = t.Generator(device).manual_seed(3001)
+    test = PROBE_SPLIT[2]
+    digits_a, labels_a, start_a, velocity_a = probe_digits[test], probe_labels[test], probe_start[test], probe_velocity[test]
+    digits_b, velocity_b = digits_a.roll(1, 0), velocity_a.roll(1, 0)  # clip B: the next clip's velocity
+    swapped = motion_content_views(digits_a, start_a, velocity_b)  # A's digit moving as B
+    ablated = ablate_motion(probe_clips[test])
+    for name, model in mc_models.items():
+        content_features, motion_features = mc_features[name]
+        read_content = fit_probe(content_features, digit_onehot, PROBE_SPLIT)[0]
+        read_velocity = fit_probe(motion_features, velocity_np, PROBE_SPLIT)[0]
+        row = {"encoder": name}
+        for label, clips in (("ordinary", probe_clips[test]), ("motion ablated", ablated), ("swapped", swapped)):
+            content_f, motion_f = mc_readouts(model, clips)
+            digit_hit = (read_content(content_f).argmax(1) == labels_a.cpu().numpy()).mean()
+            velocity_pred = read_velocity(motion_f)
+            row[f"{label}: reads digit A"] = digit_hit
+            row[f"{label}: velocity error vs own"] = np.abs(velocity_pred - (velocity_b if label == "swapped" else velocity_a).cpu().numpy()).mean()
+            if label == "swapped":
+                row["swapped: velocity error vs A's old"] = np.abs(velocity_pred - velocity_a.cpu().numpy()).mean()
+        intervention_rows.append(row)
+    display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
+
+# %%
+
+if MAIN:
+    utils.plot_swapped_clips(mc_models["MC-JEPA (flow + VICReg)"], motion_content_views, probe_digits, probe_start, probe_velocity, PROBE_SPLIT[2], device)
+
+# %%
+
+if MAIN:
+    photos = utils.load_photo_caption_features(device)
+    N_TRAIN = utils.N_TRAIN_PHOTOS
+    print(f"{len(photos['captions'])} photos, {photos['tokens'].shape[1]} CLIP tokens each, {photos['minilm'].shape[1]} captions each; the last {len(photos['captions']) - N_TRAIN} are held out")
+
+# %%
+
+if MAIN:
+    utils.plot_photo_captions(photos, indices=[N_TRAIN + i for i in (0, 1, 2, 3)])
+
+# %%
+
+def visual_language_views(tokens, captions, index, generator):
+    """The tokens of the photos in `index`, and a random one of each photo's five caption embeddings."""
+    choice = t.randint(0, captions.shape[1], (len(index),), generator=generator, device=generator.device)
+    return tokens[index], captions[index, choice]
+
+
+if MAIN:
+    tests.test_visual_language_views(visual_language_views)
+
+# %%
+
+def infonce_loss(predicted, target, temperature=0.07):
+    """Bidirectional InfoNCE between predictions and targets (matching rows are positives, all other rows negatives)."""
+    logits = F.normalize(predicted, dim=-1) @ F.normalize(target, dim=-1).T / temperature
+    labels = t.arange(len(logits), device=logits.device)
+    return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
+
+
+if MAIN:
+    tests.test_infonce_loss(infonce_loss)
+
+# %%
+
+def retrieval_accuracy(predicted, candidates, candidate_owner, true_index, k=1):
+    """The fraction of queries whose top-k cosine-nearest candidates include a caption of their own photo."""
+    similarity = F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T
+    top = similarity.topk(k, dim=1).indices
+    return (candidate_owner[top] == true_index[:, None]).any(dim=1).float().mean().item()
 
 
 if MAIN:
@@ -259,32 +663,220 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    p,y=retrieval_pairs["vision→answer"]
-    accuracy,dist=retrieval_accuracy(p,y,np.arange(len(p)))
-    wrong=np.roll(np.arange(len(p)),1)
-    bad_accuracy,bad_dist=retrieval_accuracy(p,y[wrong],np.arange(len(p)))
-    c,y_motion=motion_content_views(*factors.T)
-    wm=fit_affine(c[fit],(y_motion@E)[fit])
-    true_predictions=np.c_[c,np.ones(len(c))]@wm
-    ablated_predictions=np.c_[ablate_motion(c),np.ones(len(c))]@wm
-    target=y_motion@E
-    print("vision-answer top-one:",accuracy,"permuted-answer control:",bad_accuracy)
-    print("motion target MSE aligned/ablated:",round(float(np.mean((true_predictions-target)**2)),6),round(float(np.mean((ablated_predictions-target)**2)),6))
-    fig,axs=plt.subplots(1,2,figsize=(10,4))
-    for ax,d,title in [(axs[0],dist,"Aligned answer candidates"),(axs[1],bad_dist,"Permuted answer candidates")]:
-        im=ax.imshow(d,cmap="viridis",aspect="auto");fig.colorbar(im,ax=ax,label="squared embedding distance")
-        ax.set(xlabel="candidate index",ylabel="query index",title=title)
-    fig.tight_layout();plt.show()
+class VLEncoder(nn.Module):
+    """CLIP patch tokens (50, 768) -> a transformer -> a 384-number prediction of the caption's embedding. `features` is the class-token latent the probe reads."""
+
+    def __init__(self, width: int = 256):
+        super().__init__()
+        self.inp = nn.Linear(768, width)
+        self.pos = nn.Parameter(t.randn(1, 50, width) * 0.02)
+        self.blocks = nn.ModuleList(Block(width) for _ in range(2))
+        self.norm = nn.LayerNorm(width)
+        self.head = nn.Linear(width, 384)
+
+    def features(self, tokens):
+        x = self.inp(tokens) + self.pos
+        for block in self.blocks:
+            x = block(x)
+        return self.norm(x)[:, 0]
+
+    def forward(self, tokens):
+        return self.head(self.features(tokens))
+
+
+def train_vl_jepa(
+    photos: dict, fraction: float = 1.0, seed: int = 0, *, steps: int = 1500, shuffled_captions: bool = False, negatives: bool = True, show_progress: bool = True,
+) -> tuple[VLEncoder, nn.Linear]:
+    """Train VL-JEPA on the first `fraction` of the 1,500 training photos. `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control."""
+    t.manual_seed(seed)
+    generator = t.Generator(device).manual_seed(seed)
+    n_photos = int(N_TRAIN * fraction)
+    tokens, captions = photos["tokens"][:n_photos].to(device).float(), photos["minilm"][:n_photos].to(device)
+    encoder, text_layer = VLEncoder().to(device), nn.Linear(384, 384).to(device)
+    with t.no_grad():
+        text_layer.weight.copy_(t.eye(384))
+        text_layer.bias.zero_()
+    optimiser = t.optim.AdamW(
+        [{"params": encoder.parameters(), "lr": 5e-4}, {"params": text_layer.parameters(), "lr": 5e-4 * 0.05}], weight_decay=0.01
+    )
+    for _ in tqdm(range(steps), disable=not show_progress, desc="training"):
+        index = t.randperm(n_photos, device=device, generator=generator)[:128]
+        image_tokens, caption = visual_language_views(tokens, captions, index, generator)
+        target = text_layer(caption)
+        if shuffled_captions:
+            target = target.roll(1, 0)
+        prediction = encoder(image_tokens)
+        loss = infonce_loss(prediction, target) if negatives else (1 - F.cosine_similarity(prediction, target, dim=-1)).mean()
+        optimiser.zero_grad()
+        loss.backward()
+        optimiser.step()
+    return encoder.eval(), text_layer.eval()
+
+
+@t.no_grad()
+def evaluate_retrieval(photos: dict, encoder: VLEncoder, text_layer: nn.Linear, k: int = 1) -> float:
+    """Photo-to-caption retrieval on the 500 held-out photos: candidates are their 2,500 captions, a hit is any of the photo's own five."""
+    tokens = photos["tokens"][N_TRAIN:].to(device).float()
+    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
+    n = len(tokens)
+    owner = t.arange(n, device=device).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
+    return retrieval_accuracy(encoder(tokens), captions, owner, t.arange(n, device=device), k)
+
+
+@t.no_grad()
+def clip_zero_shot(photos: dict, k: int = 1) -> float:
+    """The control: CLIP's own image and text embeddings (the pair it was trained on), same photos, same candidates."""
+    n = len(photos["tokens"]) - N_TRAIN
+    owner = t.arange(n).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
+    return retrieval_accuracy(photos["clip_image"][N_TRAIN:], photos["clip_text"][N_TRAIN:].reshape(-1, 512), owner, t.arange(n), k)
 
 # %%
 
 if MAIN:
-    play_context, play_target=audio_views(np.array([.8]),np.array([.3]))
-    play_target[:,2]=.6  # genuinely new target-only tone
-    baseline_context,baseline_target=audio_views(*factors.T)
-    audio_predictor=fit_affine(baseline_context[fit],(baseline_target@E)[fit])
-    play_prediction=np.c_[play_context,np.ones(1)]@audio_predictor
-    print("new-tone latent squared error:",float(np.mean((play_prediction-play_target@E)**2)))
+    vl_models = {
+        "VL-JEPA (InfoNCE)": train_vl_jepa(photos),
+        "shuffled-caption twin": train_vl_jepa(photos, shuffled_captions=True),
+        "collapsed twin (no negatives)": train_vl_jepa(photos, negatives=False),
+    }
+    t.manual_seed(0)
+    vl_models["random encoder"] = (VLEncoder().to(device).eval(), vl_models["VL-JEPA (InfoNCE)"][1])
+    vl_rows = [{"encoder": name, "photo-to-caption top-1": evaluate_retrieval(photos, *pair, k=1), "top-5": evaluate_retrieval(photos, *pair, k=5)} for name, pair in vl_models.items()]
+    vl_rows.append({"encoder": "CLIP zero-shot (control)", "photo-to-caption top-1": clip_zero_shot(photos), "top-5": clip_zero_shot(photos, 5)})
+    display(pd.DataFrame(vl_rows).set_index("encoder").round(3))
+
+# %%
+
+if MAIN:
+    utils.plot_retrieved_captions(photos, vl_models["VL-JEPA (InfoNCE)"], device)
+
+# %%
+
+if MAIN:
+    for description, regex in utils.regex_pairs(5, seed=123):
+        print(f"{description:<95} =>  {regex}")
+
+# %%
+
+def text_views(pairs, k_pred, pred_token):
+    """(text views with `k_pred` predictor tokens appended, code views) for a list of (description, regex) pairs."""
+    return [description + " =>" + pred_token * k_pred for description, regex in pairs], [regex for description, regex in pairs]
+
+
+if MAIN:
+    tests.test_text_views(text_views)
+
+# %%
+
+def last_token_embedding(hidden, attention_mask):
+    """The hidden state at the last non-padding token of each (right-padded) sequence."""
+    last = attention_mask.sum(dim=1) - 1
+    return hidden[t.arange(len(hidden)), last]
+
+
+if MAIN:
+    tests.test_last_token_embedding(last_token_embedding)
+
+# %%
+
+def llm_jepa_loss(lm_loss, text_embedding, code_embedding, weight):
+    """Next-token loss plus `weight` times the mean cosine distance between the two views' embeddings."""
+    return lm_loss + weight * (1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()
+
+
+if MAIN:
+    tests.test_llm_jepa_loss(llm_jepa_loss)
+
+# %%
+
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+PRED_TOKEN = "<pred>"
+
+
+def load_gpt2():
+    """GPT-2 (124M) with one extra token, `<pred>`, for the predictor."""
+    tokenizer = AutoTokenizer.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION)
+    tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.add_special_tokens({"additional_special_tokens": [PRED_TOKEN]})
+    model = AutoModelForCausalLM.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION).to(device)
+    model.resize_token_embeddings(len(tokenizer))
+    return model, tokenizer
+
+
+def embed(model, tokenizer, texts: list[str]) -> t.Tensor:
+    """Last-layer hidden state of the last token of each text (right-padded)."""
+    tokenizer.padding_side = "right"
+    batch = tokenizer(texts, return_tensors="pt", padding=True).to(device)
+    return last_token_embedding(model(**batch, output_hidden_states=True).hidden_states[-1], batch.attention_mask)
+
+
+def train_llm_jepa(
+    jepa_weight: float = 1.0, seed: int = 0, *, n_train: int = 300, epochs: int = 8, shuffled_pairs: bool = False, lm_weight: float = 1.0, show_progress: bool = True,
+):
+    """Fine-tune GPT-2 to write the regular expression after the arrow, with the LLM-JEPA term at weight `jepa_weight`.
+
+    `shuffled_pairs=True` pairs each description with another pair's regular expression in the JEPA term only. `lm_weight=0` drops the next-token loss (the control that can collapse).
+    """
+    t.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    model, tokenizer = load_gpt2()
+    pairs = utils.regex_pairs(n_train + 300, seed=123)
+    train_pairs = pairs[:n_train]
+    optimiser = t.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.01)
+    batch_size, steps = 16, epochs * (n_train // 16)
+    scheduler = t.optim.lr_scheduler.LambdaLR(optimiser, lambda step: 1 - step / steps)
+    model.train()
+    with tqdm(total=steps, disable=not show_progress, desc="fine-tuning") as bar:
+        for _ in range(epochs):
+            order = rng.permutation(n_train)
+            for b in range(n_train // batch_size):
+                batch = [train_pairs[i] for i in order[b * batch_size : (b + 1) * batch_size]]
+                tokenizer.padding_side = "right"
+                full = tokenizer([d + " => " + r + tokenizer.eos_token for d, r in batch], return_tensors="pt", padding=True).to(device)
+                labels = full.input_ids.clone()
+                labels[full.attention_mask == 0] = -100
+                for i, (d, _) in enumerate(batch):
+                    labels[i, : len(tokenizer(d + " =>").input_ids)] = -100  # next-token loss on the regular expression only
+                with t.autocast(device.type, dtype=t.bfloat16, enabled=device.type == "cuda"):
+                    lm_loss = lm_weight * model(**full, labels=labels).loss
+                    if jepa_weight > 0:
+                        text_views_, code_views = text_views(batch, 1, PRED_TOKEN)
+                        code_embedding = embed(model, tokenizer, code_views).float()
+                        if shuffled_pairs:
+                            code_embedding = code_embedding.roll(1, 0)
+                        loss = llm_jepa_loss(lm_loss, embed(model, tokenizer, text_views_).float(), code_embedding, jepa_weight)
+                    else:
+                        loss = lm_loss
+                optimiser.zero_grad()
+                loss.backward()
+                t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimiser.step()
+                scheduler.step()
+                bar.update(1)
+    return model.eval(), tokenizer
+
+
+@t.no_grad()
+def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
+    """Exact-match accuracy on 300 unseen descriptions (greedy decoding), and the retrieval of each regex from its description's embedding among the 300."""
+    test_pairs = utils.regex_pairs(n_train + 300, seed=123)[n_train:]
+    hits = 0
+    for i in range(0, 300, 100):
+        chunk = test_pairs[i : i + 100]
+        tokenizer.padding_side = "left"
+        batch = tokenizer([d + " => " for d, _ in chunk], return_tensors="pt", padding=True).to(device)
+        out = model.generate(**batch, max_new_tokens=40, do_sample=False, pad_token_id=tokenizer.eos_token_id)
+        hits += sum(tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out))
+    text_views_, code_views = text_views(test_pairs, 1, PRED_TOKEN)
+    text_embedding = t.cat([embed(model, tokenizer, text_views_[i : i + 100]) for i in range(0, 300, 100)]).float()
+    code_embedding = t.cat([embed(model, tokenizer, code_views[i : i + 100]) for i in range(0, 300, 100)]).float()
+    similarity = F.normalize(text_embedding, dim=-1) @ F.normalize(code_embedding, dim=-1).T
+    retrieval = (similarity.argmax(1) == t.arange(300, device=device)).float().mean().item()
+    return {"exact match": hits / 300, "regex retrieval": retrieval, "text embedding": text_embedding.cpu().numpy()}
+
+# %%
+
+if MAIN:
+    print('todo')
 
 # %%
