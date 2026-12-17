@@ -1772,7 +1772,7 @@ the same three noise draws as the lesson's figure.
 2. Run the cell to score yourself with `quiz.score(my_answers)`.
 3. Open each **Reveal** for the real numbers and what a good mental model would have said.
 
-Interval questions give full points for the right interval and half for a neighbouring one.
+Interval questions give full points for the right interval and nothing for any other.
 '''
 
 # ! CELL TYPE: markdown

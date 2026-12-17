@@ -715,20 +715,20 @@ All tests in `test_tree_shap` passed!
 #         if donor.shape != x.shape:
 #             raise ValueError("Each query needs exactly one paired donor row.")
 #     phi = np.zeros(x.shape, dtype=np.float64)
-#
+
 #     def visit(node, rows, features, zeros, ones, weights):
 #         left, right = tree["left"][node], tree["right"][node]
 #         if left == -1:
 #             # TODO 1: unwind each feature, sum its remaining weights, and add this leaf's contribution into phi.
 #             raise NotImplementedError("TODO: contract the leaf path")
-#
+
 #         feature = tree["feature"][node]
 #         features, zeros, ones = list(features), list(zeros), list(ones)
 #         incoming_zero = incoming_one = np.ones(len(rows))
 #         if feature in features:
 #             # TODO 2: remove this feature's earlier extension and fractions.
 #             raise NotImplementedError("TODO: unwind a repeated feature")
-#
+
 #         query_left = x[rows, feature] <= tree["threshold"][node]
 #         if donor is not None:
 #             donor_left = donor[rows, feature] <= tree["threshold"][node]
@@ -737,7 +737,7 @@ All tests in `test_tree_shap` passed!
 #             # TODO 4: combine them with the incoming fractions and prune dead rows.
 #             # TODO 5: slice every batched path array, extend once, and recurse.
 #             raise NotImplementedError("TODO: recurse into live child paths")
-#
+
 #     visit(0, np.arange(len(x)), [], [], [], np.ones((len(x), 1)))
 #     return phi
 # END EXERCISE
@@ -2393,7 +2393,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪

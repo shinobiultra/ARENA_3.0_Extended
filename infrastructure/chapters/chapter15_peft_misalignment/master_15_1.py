@@ -374,14 +374,14 @@ Keep `self.base = base` so the base weight keeps working, and store `r` and `alp
 # EXERCISE
 # class LoRALinear(nn.Module):
 #     """A frozen nn.Linear plus a trainable low-rank update (alpha / r) * B @ A."""
-#
+
 #     def __init__(self, base: nn.Linear, r: int, alpha: float):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def forward(self, x: t.Tensor) -> t.Tensor:
 #         raise NotImplementedError()
-#
+
 #     def merged_weight(self) -> t.Tensor:
 #         """The weight this layer computes with: W + (alpha / r) B A."""
 #         raise NotImplementedError()
@@ -533,8 +533,8 @@ Walk `model.modules()`, and for each module walk `named_children()`. Make a list
 # def apply_lora(model: nn.Module, targets: tuple[str, ...], r: int, alpha: float, adapter: type = LoRALinear) -> nn.Module:
 #     """Freeze `model`, then wrap every nn.Linear named in `targets` with `adapter(layer, r, alpha)`."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def count_trainable(model: nn.Module) -> int:
 #     """The number of parameters that receive gradients."""
 #     raise NotImplementedError()
@@ -991,14 +991,14 @@ The test checks that at initialisation the layer is the base layer, that the mer
 # EXERCISE
 # class DoRALinear(LoRALinear):
 #     """LoRA on the direction of each weight row, plus a learned length per row."""
-#
+
 #     def __init__(self, base: nn.Linear, r: int, alpha: float):
 #         super().__init__(base, r, alpha)
 #         raise NotImplementedError()
-#
+
 #     def merged_weight(self) -> t.Tensor:
 #         raise NotImplementedError()
-#
+
 #     def forward(self, x: t.Tensor) -> t.Tensor:
 #         raise NotImplementedError()
 # END EXERCISE
@@ -1273,8 +1273,8 @@ A zero singular value must not produce NaN.
 # def update_spectrum(delta: t.Tensor) -> t.Tensor:
 #     """Singular values of `delta`, descending, as float64 on the CPU."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def effective_rank(s: t.Tensor) -> t.Tensor:
 #     """exp(entropy) of the normalised squared singular values."""
 #     raise NotImplementedError()
@@ -1797,7 +1797,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪

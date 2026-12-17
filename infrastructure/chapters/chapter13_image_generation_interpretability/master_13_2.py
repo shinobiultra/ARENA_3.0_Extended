@@ -1053,8 +1053,8 @@ Two test groups pass.
 # def apply_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, mix: float = 1.0) -> Tensor:
 #     """Replace the masked cells of `recipient` by (a `mix` of) `donor`; every other cell stays bit-exact."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def apply_random_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, seed: int) -> Tensor:
 #     """Replace the masked cells by Gaussian noise with the per-channel mean and standard deviation of the donor's masked cells."""
 #     raise NotImplementedError()
@@ -1810,7 +1810,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪

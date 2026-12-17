@@ -300,8 +300,8 @@ Cosine similarity of unit vectors is a matrix product. `argmax(-1)` over the lab
 # def clip_margin(image_features: Tensor, positive: Tensor, negative: Tensor) -> Tensor:
 #     """100 x (cosine to the positive text - cosine to the negative text), one per image."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def zero_shot_rate(image_features: Tensor, label_features: Tensor, target: int) -> float:
 #     """The fraction of images whose most similar label is label number `target`."""
 #     raise NotImplementedError()
@@ -365,8 +365,8 @@ Redness is `img[0] - (img[1] + img[2]) / 2`, a [H, W] map. For the background, `
 # def colour_mask(image_a: Tensor, image_b: Tensor, threshold: float = 0.25, window: int = 9) -> Tensor:
 #     """A boolean [H, W] mask of where two images differ by more than `threshold`, smoothed over a window."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def region_change(base: Tensor, edited: Tensor, mask: Tensor) -> tuple[float, float]:
 #     """(mean redness change inside the mask, RMS pixel change outside the mask)."""
 #     raise NotImplementedError()
@@ -456,18 +456,18 @@ Don't edit the output in place: `output = output.clone()` first. The hook's own 
 # def record_midblock_hook(store: list):
 #     """A forward hook that appends a copy of the conditional half of the mid block's output to `store` at every call."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def steer_midblock_hook(direction: Tensor, scale: float, steps: set[int]):
 #     """A forward hook that adds scale * direction[k] to the conditional half of the mid block's output at call k, for k in `steps`."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def hspace_direction(acts_a: Tensor, acts_b: Tensor) -> Tensor:
 #     """Difference of means over generations: [generations, steps, C, h, w] x 2 -> [steps, C, h, w]."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def random_direction_like(direction: Tensor, seed: int) -> Tensor:
 #     """A Gaussian direction with the same norm as `direction` at every step."""
 #     raise NotImplementedError()
@@ -877,8 +877,8 @@ Multiply the loss by `LOSS_SCALE = 1024` before `.backward()`. The UNet runs in 
 
 # EXERCISE
 # LOSS_SCALE = 1024.0
-#
-#
+
+
 # def train_slider(unet, lora, loss_fn, latents: Tensor, alphas_cumprod: Tensor, steps: int = 300, lr: float = 2e-4, seed: int = 0) -> list[float]:
 #     """Train the adapter's parameters to minimise loss_fn(x_t, timesteps, index) on noised copies of `latents`."""
 #     raise NotImplementedError()
@@ -1168,8 +1168,8 @@ Take the SVD `Us, S, Vsh` of the small 4 x 4 matrix Rb Ra<sup>T</sup>, and then 
 # def lora_update_svd(lora: dict[str, utils.LoRALinear]) -> dict[str, tuple[Tensor, Tensor, Tensor]]:
 #     """{name: (U, S, Vh)}: the thin SVD of each layer's update B @ A."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def rank_truncate(svds: dict[str, tuple[Tensor, Tensor, Tensor]], k: int) -> dict[str, tuple[Tensor, Tensor]]:
 #     """{name: (B_k, A_k)} with B_k @ A_k the best rank-k approximation of each update."""
 #     raise NotImplementedError()
@@ -1802,7 +1802,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
