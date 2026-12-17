@@ -152,6 +152,13 @@ def test_interval_outside_the_options_is_malformed():
     assert "a, b, c, d or e" in result.note
 
 
+@pytest.mark.parametrize("bad", ["bc", "ab", "abcde", "cd"])
+def test_interval_several_letters_are_malformed_not_a_substring_match(bad):
+    result = Quiz({"Q": Interval("b", points=2)}).grade({"Q": bad})[0]
+    assert result.points == 0
+    assert "a, b, c, d or e" in result.note
+
+
 def test_unknown_question_id_is_reported_not_ignored(capsys):
     Quiz({"Q1": Interval("c", points=2)}).score({"Q1": "c", "Q7": "a"})
     out = capsys.readouterr().out

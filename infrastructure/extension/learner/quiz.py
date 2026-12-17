@@ -65,7 +65,7 @@ class Interval:
 
     def grade(self, answer: str) -> tuple[float, str]:
         answer = answer.lower()
-        if answer not in OPTIONS:
+        if len(answer) != 1 or answer not in OPTIONS:
             return 0, "answer a, b, c, d or e"
         gap = abs(OPTIONS.index(answer) - OPTIONS.index(self.key))
         return self.points * {0: 1, 1: 0.5}.get(gap, 0), ""
