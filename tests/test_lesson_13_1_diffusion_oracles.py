@@ -74,6 +74,7 @@ def test_make_schedule_wrong_variants_fail(sol, tests_mod):
     assert fails(tests_mod.test_make_schedule, bad("alpha_bar = t.cat([t.ones(1), t.cumprod(alphas, dim=0)])", "alpha_bar = t.cat([t.cumprod(alphas, dim=0), t.ones(1)])")), "the 1 at the wrong end"
     assert fails(tests_mod.test_make_schedule, bad("alphas = 1 - betas", "alphas = betas")), "alphas = betas"
     assert fails(tests_mod.test_make_schedule, bad("t.cumprod(alphas, dim=0)", "t.cumsum(alphas, dim=0)")), "a running sum"
+    assert fails(tests_mod.test_make_schedule, bad(', "T": T}', '}')), "no T entry, which the training loss and samplers read"
 
 
 def test_q_sample_wrong_variants_fail(sol, tests_mod):
