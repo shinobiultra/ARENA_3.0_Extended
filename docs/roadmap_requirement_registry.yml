@@ -740,7 +740,7 @@ requirements:
     note: 'Missing: an ultrasound JEPA adapter with a safety-scoped analysis.'
 
   - id: jepa.time_series_jepa
-    topic: T-JEPA and TC-JEPA time-series representations
+    topic: TS-JEPA time-series representations
     roadmap_refs: [Extension-Roadmap.md:1751-1787, Extension-Roadmap.md:2840-2880]
     status: open
     note: 'Missing: a time-series latent-prediction adapter and state-probe exercise.'

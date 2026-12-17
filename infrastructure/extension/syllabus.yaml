@@ -789,10 +789,10 @@ chapters:
         description: "Implement latent-prediction mechanics and five modality-specific view fixtures with collapse, shuffled-pair and retrieval controls; published deep models and native modality benchmarks remain pending."
         sources: []
         requirements: [jepa.vljepa, jepa.audio_jepa, jepa.mc_jepa, jepa.3d_jepa, jepa.us_jepa, jepa.time_series_jepa, jepa.mjepa, jepa.bijepa, jepa.llm_jepa, jepa.demo_jepa, jepa.sparse_jepa]
-        prerequisites: ["14.1"]
+        prerequisites: ["14.1", "14.2"]
         brief: >
           New section. One reusable JEPA core (context encoder, EMA target encoder, predictor, collapse diagnostics),
-          instantiated on several modalities with tiny models: time series (T-JEPA), audio spectrograms (A-JEPA),
+          instantiated on several modalities with tiny models: time series (TS-JEPA), audio spectrograms (A-JEPA),
           motion/content split (MC-JEPA), text (LLM-JEPA auxiliary loss), and vision-language embedding prediction (VL-JEPA).
           Compare what each learns with the same probe suite; brief reading notes for 3D-, US-, Bi-, MJEPA, Demo-JEPA and
           SparseJEPA.
