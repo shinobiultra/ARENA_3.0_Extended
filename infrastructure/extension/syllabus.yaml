@@ -739,10 +739,10 @@ chapters:
       - number: "13.6"
         title: Autoregressive Image Tokens
         dir: part6_autoregressive_image_tokens
-        description: "Implement image quantization, VQ gradients and causal token generation; compare local and regenerated image-token edits with pixel-level controls in an exact CPU copy organism, with neural tokenizer/transformer training still pending."
+        description: "Build a VQ-VAE (nearest code, straight-through gradient, VQ objective, dead-code restarts) and a four-layer class-conditional transformer over its 8 x 8 tokens, train both on the coloured-shape world, read the codes, the attention over the token grid and code usage, then edit one token mid-generation and compare decoding the edit with regenerating the future, with colour-mask scoring and random-code and after-object controls."
         sources: []
         requirements: [image.autoregressive_image_tokens]
-        prerequisites: ["1.1"]
+        prerequisites: ["0.5.1", "1.1"]
         brief: >
           New section. Train a VQ-VAE tokenizer on a small image dataset, train an autoregressive transformer over image
           tokens, then interpret it: codebook usage and what codes mean, attention over the 2D token grid, and patching
