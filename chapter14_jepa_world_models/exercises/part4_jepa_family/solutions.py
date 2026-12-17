@@ -420,7 +420,13 @@ if MAIN:
     au_features = {name: encode_tokens(core, probe_audio) for name, core in au_models.items()}
     au_rows = []
     for name, features in au_features.items():
-        au_rows.append({"encoder": name, "pitch error": probe_error(features, pitch, PROBE_SPLIT), "kind error": probe_error(features, kind, PROBE_SPLIT), "feature spread": features.std(0).mean(), "effective rank": collapse_statistics(features)[1]})
+        au_rows.append({
+            "encoder": name,
+            "pitch error": probe_error(features, pitch, PROBE_SPLIT),
+            "kind error": probe_error(features, kind, PROBE_SPLIT),
+            "feature spread": features.std(0).mean(),
+            "effective rank": collapse_statistics(features)[1],
+        })
     display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 
 # %%
@@ -688,7 +694,10 @@ class VLEncoder(nn.Module):
 def train_vl_jepa(
     photos: dict, fraction: float = 1.0, seed: int = 0, *, steps: int = 1500, shuffled_captions: bool = False, negatives: bool = True, show_progress: bool = True,
 ) -> tuple[VLEncoder, nn.Linear]:
-    """Train VL-JEPA on the first `fraction` of the 1,500 training photos. `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control."""
+    """Train VL-JEPA on the first `fraction` of the 1,500 training photos.
+
+    `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control.
+    """
     t.manual_seed(seed)
     generator = t.Generator(device).manual_seed(seed)
     n_photos = int(N_TRAIN * fraction)
@@ -1063,7 +1072,10 @@ if MAIN:
         q5_retrieval.append(result["regex retrieval"])
         del model
     q5_value = float(np.mean(q5_seeds))
-    print(f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']} and {llm_rows[0]['exact match (of 300)']} without")
+    print(
+        f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
+        f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
+    )
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")

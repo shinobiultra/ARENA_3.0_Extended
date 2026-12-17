@@ -39,11 +39,15 @@ r'''
 r'''
 Five papers, five kinds of data, one recipe: predict, in a space of learned features, the part of the input you can't see from the part you can. Does the recipe really stay the same, and what does it learn in each world?
 
-We ask it on worlds we generate, with small models we train ourselves. A linear probe reads the slow wave's frequency out of a time-series JEPA with a normalised error of 0.006. Out of a twin trained on the same series but with each target taken from *another* series, it reads 0.118, no better than the 0.125 of a random network.
-The sound instance reads a note's pitch with error 0.003 against 0.168 for a random network. The motion branch of MC-JEPA reads a moving digit's velocity with error 0.012 against 0.663, and a model that predicts caption embeddings from a photo picks one of the photo's five captions out of 2,500 for 46.6% of 500 held-out photos (a random network: 0.2%).
+We ask it on worlds we generate, with small models we train ourselves. A linear probe reads the slow wave's frequency out of a time-series JEPA with a normalised error of 0.006.
+Out of a twin trained on the same series but with each target taken from *another* series, it reads 0.118, no better than the 0.125 of a random network.
+The sound instance reads a note's pitch with error 0.003 against 0.168 for a random network.
+The motion branch of MC-JEPA reads a moving digit's velocity with error 0.012 against 0.663, and a model that predicts caption embeddings from a photo picks one of the photo's five captions out of 2,500 for 46.6% of 500 held-out photos (a random network:
+0.2%).
 Then the recipe's last instance, an extra embedding-prediction term next to GPT-2's next-token loss, writes 76 of 300 regular expressions exactly, against 67 without it, and that difference is within what the test set could produce by chance: we keep that result too.
 
-You will build one JEPA core, whose teacher and loss are switches, and train five instances of it, each with the objective and the teacher update of its own paper. You will find out what each one learned in one figure, *One core, five worlds*, beside a shuffled-pair twin, a collapsed twin and a random encoder.
+You will build one JEPA core, whose teacher and loss are switches, and train five instances of it, each with the objective and the teacher update of its own paper.
+You will find out what each one learned in one figure, *One core, five worlds*, beside a shuffled-pair twin, a collapsed twin and a random encoder.
 
 In this section you will:
 
@@ -210,7 +214,8 @@ r'''
 r'''
 ## The shape of every JEPA
 
-Every model in this lesson does the same thing. It takes two views of one example (a signal's past and its future, a spectrogram with a hole in it, a photo and its caption) and trains a network to **predict the representation of one view from the other**. Not the pixels, not the samples: the representation.
+Every model in this lesson does the same thing. It takes two views of one example (a signal's past and its future, a spectrogram with a hole in it, a photo and its caption) and trains a network to **predict the representation of one view from the other**.
+Not the pixels, not the samples: the representation.
 
 Three parts do the work:
 
@@ -245,7 +250,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Compute the average of the visible tokens, shape `(batch, features)`. A hidden token must contribute neither to the sum nor to the count: a zero-filled hidden token would dilute the mean and leak how many tokens were hidden. Keep it differentiable for the visible values, and raise a `ValueError` if a row has no visible token.
+Compute the average of the visible tokens, shape `(batch, features)`. A hidden token must contribute neither to the sum nor to the count: a zero-filled hidden token would dilute the mean and leak how many tokens were hidden.
+Keep it differentiable for the visible values, and raise a `ValueError` if a row has no visible token.
 '''
 
 # ! CELL TYPE: code
@@ -351,7 +357,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Move every teacher parameter towards the matching student parameter, in place: $\bar\theta \leftarrow m\,\bar\theta + (1-m)\,\theta$. It is an update of numbers, not a step of an optimiser, so it must not build a gradient graph. A momentum of 1 must leave the teacher unchanged, and 0 must copy the student.
+Move every teacher parameter towards the matching student parameter, in place: $\bar\theta \leftarrow m\,\bar\theta + (1-m)\,\theta$. It is an update of numbers, not a step of an optimiser, so it must not build a gradient graph.
+A momentum of 1 must leave the teacher unchanged, and 0 must copy the student.
 
 `teacher` and `student` are iterables of tensors (for example `net.parameters()`).
 '''
@@ -405,7 +412,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Given embeddings `(n, d)` as a numpy array, return the **variance of each coordinate** and the **effective rank** $\exp(H(p))$, where $p_i \propto \sigma_i^2$ are the normalised squared singular values of the centred matrix and $H$ is their entropy. A constant embedding (even a non-zero one) has variance 0 and effective rank 0. Two equally spread directions have rank 2.
+Given embeddings `(n, d)` as a numpy array, return the **variance of each coordinate** and the **effective rank** $\exp(H(p))$, where $p_i \propto \sigma_i^2$ are the normalised squared singular values of the centred matrix and $H$ is their entropy.
+A constant embedding (even a non-zero one) has variance 0 and effective rank 0. Two equally spread directions have rank 2.
 
 The effective rank counts the directions in which the representation varies, and it is the second collapse check of 14.1 (the first was the feature spread). Both are diagnostics, not scores: a representation can have a high rank and still be useless.
 '''
@@ -589,7 +597,9 @@ Here is the part of every paper's contract that this lesson reproduces. Each tra
 | **VL-JEPA** (image and text) | a caption's embedding from a photo | a text encoder (a frozen one here; trained jointly, at a small learning rate, in the paper) | bidirectional InfoNCE | the whole caption is the target |
 | **LLM-JEPA** (language) | a regular expression's embedding from its description, next to next-token loss | none: the same weights embed both views | 1 - cosine | one extra predictor token |
 
-Two entries need a word. MC-JEPA is the odd one out: it is in the family because it learns content and motion in a shared embedding space with no pixel decoder, but it has no EMA teacher and no mask, and collapse is prevented by VICReg's variance and covariance terms instead. And in VL-JEPA's paper the text encoder is trained along with the predictor; here it is a frozen MiniLM sentence encoder with a small trainable linear layer on top, which keeps the idea (predict a text embedding, with negatives to prevent collapse) while costing one download of 90 MB.
+Two entries need a word.
+MC-JEPA is the odd one out: it is in the family because it learns content and motion in a shared embedding space with no pixel decoder, but it has no EMA teacher and no mask, and collapse is prevented by VICReg's variance and covariance terms instead.
+And in VL-JEPA's paper the text encoder is trained along with the predictor; here it is a frozen MiniLM sentence encoder with a small trainable linear layer on top, which keeps the idea (predict a text embedding, with negatives to prevent collapse) while costing one download of 90 MB.
 '''
 
 # ! CELL TYPE: markdown
@@ -607,7 +617,9 @@ r'''
 r'''
 ## Reading a representation with a probe
 
-Before we train anything, we need a way to ask what a representation knows. We'll use the same one for every instance in this lesson, so that results are comparable: a **linear probe**. Take the encoder's output for a set of examples, fit a ridge regression from it to a **factor** we know (a frequency, a pitch, a velocity), and measure the error on examples the probe never saw. The error is divided by the factor's variance, so $0$ means "read perfectly" and $1$ means "no better than guessing the average".
+Before we train anything, we need a way to ask what a representation knows. We'll use the same one for every instance in this lesson, so that results are comparable: a **linear probe**.
+Take the encoder's output for a set of examples, fit a ridge regression from it to a **factor** we know (a frequency, a pitch, a velocity), and measure the error on examples the probe never saw.
+The error is divided by the factor's variance, so $0$ means "read perfectly" and $1$ means "no better than guessing the average".
 
 A probe doesn't say that the encoder *uses* the factor, only that it is there to be read by something linear. That is why we'll always put the same probe on three other encoders: one that was trained on mismatched pairs, one that collapsed, and one that was never trained.
 '''
@@ -626,7 +638,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Fit a ridge regression with an intercept, in closed form. `inputs` is `(n, d)`, `targets` is `(n, k)`; return weights of shape `(d + 1, k)` where the last row is the intercept. The ridge penalty is `ridge * n` times the identity on the weights, and **the intercept is not penalised**. With `ridge=0` and exact data the fit must recover the true weights.
+Fit a ridge regression with an intercept, in closed form. `inputs` is `(n, d)`, `targets` is `(n, k)`; return weights of shape `(d + 1, k)` where the last row is the intercept.
+The ridge penalty is `ridge * n` times the identity on the weights, and **the intercept is not penalised**. With `ridge=0` and exact data the fit must recover the true weights.
 '''
 
 # ! CELL TYPE: code
@@ -719,7 +732,9 @@ r'''
 # ! TAGS: []
 
 r'''
-Now the protocol, which we write once and use for every encoder. It standardises the features with the training set's statistics, **chooses the ridge strength on a separate validation set** and reports the error on a **test set** that neither the fit nor the choice has seen. It takes a fixed split of the examples (`2,000 / 500 / 1,000`), so every encoder is read with the same data, the same probe and the same ridge grid.
+Now the protocol, which we write once and use for every encoder.
+It standardises the features with the training set's statistics, **chooses the ridge strength on a separate validation set** and reports the error on a **test set** that neither the fit nor the choice has seen.
+It takes a fixed split of the examples (`2,000 / 500 / 1,000`), so every encoder is read with the same data, the same probe and the same ridge grid.
 '''
 
 # ! CELL TYPE: code
@@ -757,7 +772,8 @@ PROBE_SPLIT = (slice(0, 2000), slice(2000, 2500), slice(2500, 3500))  # train, v
 r'''
 ## The first world: a time series nobody labelled
 
-Our first world is a series of 160 samples made of **two sine waves**: a slow one (2 to 10 cycles over the series) and a fast one (12 to 24 cycles), each with its own phase and amplitude, plus a little noise. The series is cut into **ten patches of sixteen samples**. We never give the network a frequency, a phase or an amplitude: only the samples.
+Our first world is a series of 160 samples made of **two sine waves**: a slow one (2 to 10 cycles over the series) and a fast one (12 to 24 cycles), each with its own phase and amplitude, plus a little noise.
+The series is cut into **ten patches of sixteen samples**. We never give the network a frequency, a phase or an amplitude: only the samples.
 
 TS-JEPA (2025, linked at the end) masks 70% of the patches at random, encodes the visible ones, and trains a predictor to produce what an **EMA** copy of the encoder says about each *hidden* patch, with an **L1** loss. That is the instance we build.
 '''
@@ -847,7 +863,9 @@ r'''
 r'''
 ## The model
 
-The encoder is a small transformer over patches: a linear map from a 16-sample patch to 64 numbers, a learned position, three transformer layers. The predictor gets the encoder's output for the visible patches, adds a **mask token** with the position of each hidden patch, runs two transformer layers and returns a guess for every hidden patch. Both are the plain building blocks of [14.1] and [1.1] and they're given here: what we care about is the loss around them.
+The encoder is a small transformer over patches: a linear map from a 16-sample patch to 64 numbers, a learned position, three transformer layers.
+The predictor gets the encoder's output for the visible patches, adds a **mask token** with the position of each hidden patch, runs two transformer layers and returns a guess for every hidden patch.
+Both are the plain building blocks of [14.1] and [1.1] and they're given here: what we care about is the loss around them.
 '''
 
 # ! CELL TYPE: code
@@ -916,7 +934,8 @@ class TokenPredictor(nn.Module):
 r'''
 ## Masks, and the teacher's contract
 
-Which patches are hidden is a design choice, and TS-JEPA's is the simplest: pick the visible patches uniformly at random, the same number for every series. We need indices, not booleans, because the encoder only *sees* the visible patches (they are gathered before it runs: hidden patches cost nothing and can't leak).
+Which patches are hidden is a design choice, and TS-JEPA's is the simplest: pick the visible patches uniformly at random, the same number for every series.
+We need indices, not booleans, because the encoder only *sees* the visible patches (they are gathered before it runs: hidden patches cost nothing and can't leak).
 '''
 
 # ! CELL TYPE: markdown
@@ -933,7 +952,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-For each of `batch` series choose `n_visible` of the `n_patches` patch positions uniformly at random, without replacement. Return `(visible, hidden)`: two integer tensors of shape `(batch, n_visible)` and `(batch, n_patches - n_visible)`, each row **sorted**, together covering every patch exactly once. Draw the random numbers from `generator` so runs can be repeated.
+For each of `batch` series choose `n_visible` of the `n_patches` patch positions uniformly at random, without replacement.
+Return `(visible, hidden)`: two integer tensors of shape `(batch, n_visible)` and `(batch, n_patches - n_visible)`, each row **sorted**, together covering every patch exactly once. Draw the random numbers from `generator` so runs can be repeated.
 '''
 
 # ! CELL TYPE: code
@@ -974,7 +994,9 @@ Argsort a matrix of uniform random numbers: the first `n_visible` positions of e
 # ! TAGS: []
 
 r'''
-Now the loss that makes it a JEPA. For a batch of patches, the **student** sees only the visible patches. The **teacher** supplies the targets: the latents of the hidden patches. And here is the first place two papers disagree. In TS-JEPA and A-JEPA, as in I-JEPA, **the teacher reads the whole input** and we then *select* the hidden positions of its output. Its latent for a hidden patch has therefore been computed with the help of everything else in the series. That's what makes the target worth predicting.
+Now the loss that makes it a JEPA. For a batch of patches, the **student** sees only the visible patches. The **teacher** supplies the targets: the latents of the hidden patches. And here is the first place two papers disagree.
+In TS-JEPA and A-JEPA, as in I-JEPA, **the teacher reads the whole input** and we then *select* the hidden positions of its output. Its latent for a hidden patch has therefore been computed with the help of everything else in the series.
+That's what makes the target worth predicting.
 
 Following I-JEPA's code, we layer-normalise the target latents (no learned scale) before the loss, so that the loss compares the shape of a latent and not its overall scale.
 
@@ -1130,7 +1152,9 @@ display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The trained encoder reads the slow wave's frequency with a normalised error of **0.006**. The **shuffled-pair twin**, whose targets come from another series, reads **0.118**: about as badly as the **random encoder**'s **0.125**, so a teacher whose targets say nothing about the context teaches the encoder nothing. The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network: its features are a constant (spread 0.000), and the probe has almost nothing to read.
+The trained encoder reads the slow wave's frequency with a normalised error of **0.006**.
+The **shuffled-pair twin**, whose targets come from another series, reads **0.118**: about as badly as the **random encoder**'s **0.125**, so a teacher whose targets say nothing about the context teaches the encoder nothing.
+The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network: its features are a constant (spread 0.000), and the probe has almost nothing to read.
 
 The phase of the wave is a different matter. The trained encoder reads it with error 0.441, the random encoder 0.570: the model learned *what the wave's frequency is* much better than *where in its cycle it is*.
 '''
@@ -1164,9 +1188,11 @@ Each dot is a held-out series. A perfect read-out lies on the dotted line. The t
 r'''
 ## The second world: sound
 
-Time series are the easy case, because the patches are one-dimensional. Sound is usually a picture: a **spectrogram**, which has time along one axis and frequency along the other. A-JEPA (Fei et al., 2023) treats the log-mel spectrogram of a recording like an image and masks **blocks** of it, so a hidden patch is surrounded by hidden patches in both time and frequency, and the encoder can't fill it in by interpolating.
+Time series are the easy case, because the patches are one-dimensional. Sound is usually a picture: a **spectrogram**, which has time along one axis and frequency along the other.
+A-JEPA (Fei et al., 2023) treats the log-mel spectrogram of a recording like an image and masks **blocks** of it, so a hidden patch is surrounded by hidden patches in both time and frequency, and the encoder can't fill it in by interpolating.
 
-We generate one second of sound at 8 kHz in three kinds: a **tone** (a note with two quiet overtones), a **chord** (a major triad, three notes at ratios 1, 1.26 and 1.5 of a root) and a **chirp** (a note gliding up by 80%), with the root note between 200 and 800 Hz. The **log-mel spectrogram** is the power in 32 frequency bands spaced like our hearing (mel), over 32 time frames, with the log taken so that loud and quiet matter alike. You write it yourself.
+We generate one second of sound at 8 kHz in three kinds: a **tone** (a note with two quiet overtones), a **chord** (a major triad, three notes at ratios 1, 1.26 and 1.5 of a root) and a **chirp** (a note gliding up by 80%), with the root note between 200 and 800 Hz.
+The **log-mel spectrogram** is the power in 32 frequency bands spaced like our hearing (mel), over 32 time frames, with the log taken so that loud and quiet matter alike. You write it yourself.
 '''
 
 # ! CELL TYPE: markdown
@@ -1267,7 +1293,9 @@ r'''
 # ! TAGS: []
 
 r'''
-A-JEPA's contract differs from TS-JEPA's in three ways: **L2** loss, EMA at 0.996, and a mask made of blocks. And one more thing that matters most: the teacher encodes the **whole** spectrogram and we select the hidden positions of its output, just as in `masked_step`'s default. We train it, with the same three controls as before, and read out the **pitch** of the root note (log frequency).
+A-JEPA's contract differs from TS-JEPA's in three ways: **L2** loss, EMA at 0.996, and a mask made of blocks.
+And one more thing that matters most: the teacher encodes the **whole** spectrogram and we select the hidden positions of its output, just as in `masked_step`'s default.
+We train it, with the same three controls as before, and read out the **pitch** of the root note (log frequency).
 '''
 
 # ! CELL TYPE: code
@@ -1291,7 +1319,13 @@ au_models["random encoder"] = JEPACore(TokenEncoder(16, 64), TokenPredictor(64))
 au_features = {name: encode_tokens(core, probe_audio) for name, core in au_models.items()}
 au_rows = []
 for name, features in au_features.items():
-    au_rows.append({"encoder": name, "pitch error": probe_error(features, pitch, PROBE_SPLIT), "kind error": probe_error(features, kind, PROBE_SPLIT), "feature spread": features.std(0).mean(), "effective rank": collapse_statistics(features)[1]})
+    au_rows.append({
+        "encoder": name,
+        "pitch error": probe_error(features, pitch, PROBE_SPLIT),
+        "kind error": probe_error(features, kind, PROBE_SPLIT),
+        "feature spread": features.std(0).mean(),
+        "effective rank": collapse_statistics(features)[1],
+    })
 display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 
 # ! CELL TYPE: markdown
@@ -1299,9 +1333,12 @@ display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.147**, the collapsed twin **0.149** and the random encoder **0.168**. The kind of sound (tone, chord or chirp) is easy for everyone: 0.004 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
+The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.147**, the collapsed twin **0.149** and the random encoder **0.168**. The kind of sound (tone, chord or chirp) is easy for everyone:
+0.004 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
 
-**Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.667 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.149, about as well as from a random network. The probe **standardises** its features before it fits, which blows a constant-plus-noise vector up to unit variance and lets it read whatever tiny differences are left. A probe that standardises can hide a collapse, and so can the effective rank: the collapsed twin's 14.4 is higher than the trained encoder's 11.7. The feature spread is the number that shows the collapse.
+**Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.667 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.149, about as well as from a random network.
+The probe **standardises** its features before it fits, which blows a constant-plus-noise vector up to unit variance and lets it read whatever tiny differences are left.
+A probe that standardises can hide a collapse, and so can the effective rank: the collapsed twin's 14.4 is higher than the trained encoder's 11.7. The feature spread is the number that shows the collapse.
 '''
 
 # ! CELL TYPE: markdown
@@ -1319,7 +1356,8 @@ r'''
 r'''
 ## Two things move through a video, and one of them doesn't change
 
-Watch a digit slide across a canvas. Two kinds of facts describe the clip: **what** is moving (a 7), which doesn't change from frame to frame, and **how** it moves (3 pixels right, 2 up per frame), which doesn't depend on which digit it is. MC-JEPA (Bardes et al., 2023) trains one encoder to carry both, with two objectives that share it:
+Watch a digit slide across a canvas. Two kinds of facts describe the clip: **what** is moving (a 7), which doesn't change from frame to frame, and **how** it moves (3 pixels right, 2 up per frame), which doesn't depend on which digit it is.
+MC-JEPA (Bardes et al., 2023) trains one encoder to carry both, with two objectives that share it:
 
 - a **flow branch** looks at two consecutive frames and predicts, for every pixel, where it went. We train it without any label for motion, by **warping**: if the predicted flow is right, pulling the second frame back along the flow must reproduce the first;
 - a **content branch** looks at two differently distorted views of the same picture and is trained to give them the same embedding, with VICReg's variance and covariance terms stopping the embedding from becoming a constant.
@@ -1343,7 +1381,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-A clip is a digit, a start position and a velocity. Return its two frames, stacked on dimension 1: shape `(n, 2, 1, 64, 64)`. Frame 0 shows the digit centred at `start`, and frame 1 shows the **same** digit at `start + velocity`. Use `utils.render_digits(digits, centres)`, which takes `(n, 28, 28)` digits and `(n, 2)` centres in pixels (x, y).
+A clip is a digit, a start position and a velocity. Return its two frames, stacked on dimension 1: shape `(n, 2, 1, 64, 64)`. Frame 0 shows the digit centred at `start`, and frame 1 shows the **same** digit at `start + velocity`.
+Use `utils.render_digits(digits, centres)`, which takes `(n, 28, 28)` digits and `(n, 2)` centres in pixels (x, y).
 
 Because content and motion are separate arguments, we can mix them: the digit from one clip and the velocity from another is one call away. We'll do that in a moment.
 '''
@@ -1434,7 +1473,8 @@ Index `frames[:, :1]` and expand it back to the original shape.
 r'''
 ## The flow branch: warp one frame onto the other
 
-The flow branch outputs a **flow field**: for every pixel $(x, y)$ of frame 0, a displacement $(u, v)$ in pixels saying where to look in frame 1. If it's right, frame 1 *sampled* at $(x+u, y+v)$ reproduces frame 0. That is a **backward warp**, and the difference between frame 0 and the warped frame 1 is an unsupervised signal for motion: no one told the network what a velocity is.
+The flow branch outputs a **flow field**: for every pixel $(x, y)$ of frame 0, a displacement $(u, v)$ in pixels saying where to look in frame 1. If it's right, frame 1 *sampled* at $(x+u, y+v)$ reproduces frame 0.
+That is a **backward warp**, and the difference between frame 0 and the warped frame 1 is an unsupervised signal for motion: no one told the network what a velocity is.
 
 `torch.nn.functional.grid_sample` does the sampling, with bilinear interpolation (so half-pixel flows work and gradients flow into the flow field). It wants a grid in $[-1, 1]$ coordinates, where one pixel is $2/\text{width}$ across.
 '''
@@ -1453,7 +1493,8 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-`image` is `(n, c, h, w)` and `flow` is `(n, 2, h, w)` in **pixels**, with `flow[:, 0]` the horizontal and `flow[:, 1]` the vertical displacement. Return the image sampled at (pixel position + flow): output pixel $(y, x)$ equals `image` at $(y + v, x + u)$. Pixels that look outside the image are zero.
+`image` is `(n, c, h, w)` and `flow` is `(n, 2, h, w)` in **pixels**, with `flow[:, 0]` the horizontal and `flow[:, 1]` the vertical displacement. Return the image sampled at (pixel position + flow): output pixel $(y, x)$ equals `image` at $(y + v, x + u)$.
+Pixels that look outside the image are zero.
 
 Build the identity grid with `F.affine_grid(identity, (n, 1, h, w), align_corners=False)` (identity is `torch.eye(2, 3)` repeated), add the flow converted to normalised units, and call `F.grid_sample(..., align_corners=False, padding_mode="zeros")`. A flow of zero must return the image.
 '''
@@ -1654,7 +1695,8 @@ def train_mc_jepa(
 # ! TAGS: []
 
 r'''
-We train MC-JEPA and the same three controls as before. The **shuffled-pair twin** gets, for the flow, frame 1 of *another* clip (so no motion can be recovered) and, for the content branch, a *different digit* as the second view. The **collapsed twin** drops VICReg's variance and covariance terms and keeps only the invariance term, which a constant embedding satisfies perfectly. The **random encoder** is the network at its initial weights.
+We train MC-JEPA and the same three controls as before. The **shuffled-pair twin** gets, for the flow, frame 1 of *another* clip (so no motion can be recovered) and, for the content branch, a *different digit* as the second view.
+The **collapsed twin** drops VICReg's variance and covariance terms and keeps only the invariance term, which a constant embedding satisfies perfectly. The **random encoder** is the network at its initial weights.
 
 We read two things out of the two branches: the **digit's class** (one-hot, ten values) from the content branch's representation of frame 0, and the **velocity** (two numbers) from the motion branch's, which is the flow head's hidden map pooled over space.
 '''
@@ -1710,9 +1752,12 @@ display(pd.DataFrame(mc_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-The content branch reads the digit with error **0.712**, not much better than the shuffled-pair twin (0.732) and the collapsed twin (0.678), and the random encoder is at **0.937**: the content branch has learned something about the digit, but it is the weakest reading in this lesson. The motion branch is the opposite: velocity error **0.012** for MC-JEPA against **0.663** for the random encoder and **0.071** for the shuffled-pair twin. That last number is a surprise we haven't dissected: a twin trained on mismatched frames still reads velocity better than a random network does. The swap test below is the clean evidence for the trained model.
+The content branch reads the digit with error **0.712**, not much better than the shuffled-pair twin (0.732) and the collapsed twin (0.678), and the random encoder is at **0.937**: the content branch has learned something about the digit, but it is the weakest reading in this lesson.
+The motion branch is the opposite: velocity error **0.012** for MC-JEPA against **0.663** for the random encoder and **0.071** for the shuffled-pair twin.
+That last number is a surprise we haven't dissected: a twin trained on mismatched frames still reads velocity better than a random network does. The swap test below is the clean evidence for the trained model.
 
-**The collapsed twin has not collapsed on velocity.** Dropping VICReg's variance and covariance terms shrinks the content branch's feature spread from 0.081 to 0.016, but the motion branch is trained by the flow loss, which doesn't need them: its velocity error is 0.004, the best in the table. VICReg's two terms protect the content branch; the flow branch needs no protection, because a constant can't predict a flow.
+**The collapsed twin has not collapsed on velocity.** Dropping VICReg's variance and covariance terms shrinks the content branch's feature spread from 0.081 to 0.016, but the motion branch is trained by the flow loss, which doesn't need them: its velocity error is 0.004, the best in the table.
+VICReg's two terms protect the content branch; the flow branch needs no protection, because a constant can't predict a flow.
 '''
 
 # ! CELL TYPE: markdown
@@ -1725,7 +1770,8 @@ r'''
 A probe that reads velocity out of the motion branch doesn't show that the model *uses* the motion between the frames: perhaps the digit's position in frame 0 predicts the velocity in this world. Two interventions settle it, and `motion_content_views` and `ablate_motion` are the tools.
 
 1. **Ablate the motion**: show the model frame 0 twice. The velocity reading should go to the average velocity (zero), and the content reading should not change.
-2. **Swap**: build a clip from the **digit of clip A and the velocity of clip B** (`motion_content_views(digits_A, start_A, velocity_B)`). A model that separates content from motion reads A's digit and B's velocity. A model that has only learned a correlation between this digit and this speed will read A's velocity.
+2. **Swap**: build a clip from the **digit of clip A and the velocity of clip B** (`motion_content_views(digits_A, start_A, velocity_B)`). A model that separates content from motion reads A's digit and B's velocity.
+   A model that has only learned a correlation between this digit and this speed will read A's velocity.
 
 We fit one probe per branch on the ordinary clips of the training part of the probe set (the same rule as before) and apply it unchanged to the intervened clips, for the trained model and for each control.
 '''
@@ -1806,7 +1852,8 @@ r'''
 r'''
 ## VL-JEPA: predict a caption's embedding from a photo
 
-The fourth view pair is a photograph and its caption. VL-JEPA (2025) predicts the **embedding of the caption** from the image, instead of generating the caption word by word; the text only has to be produced later, and only if you ask for it. A prediction in embedding space can say "something like these captions" without committing to one wording, which is exactly what a latent prediction is for.
+The fourth view pair is a photograph and its caption. VL-JEPA (2025) predicts the **embedding of the caption** from the image, instead of generating the caption word by word; the text only has to be produced later, and only if you ask for it.
+A prediction in embedding space can say "something like these captions" without committing to one wording, which is exactly what a latent prediction is for.
 
 Our version, at the scale of one notebook:
 
@@ -1856,7 +1903,9 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-A training pair is a photo's tokens and **one random caption's** embedding. Given `tokens` `(n_photos, 50, 768)`, `captions` `(n_photos, 5, d)` and the photo indices `index` `(batch,)`, return `(tokens[index], one caption embedding per photo)`, choosing which of the five captions uniformly at random with `generator`. The caption must belong to the same photo.
+A training pair is a photo's tokens and **one random caption's** embedding.
+Given `tokens` `(n_photos, 50, 768)`, `captions` `(n_photos, 5, d)` and the photo indices `index` `(batch,)`, return `(tokens[index], one caption embedding per photo)`, choosing which of the five captions uniformly at random with `generator`.
+The caption must belong to the same photo.
 '''
 
 # ! CELL TYPE: code
@@ -1905,7 +1954,8 @@ r'''
 > You should spend up to 15-20 minutes on this exercise.
 > ```
 
-Normalise `predicted` and `target` (both `(n, d)`), compute the `(n, n)` matrix of cosine similarities divided by `temperature`, and return the average of two cross-entropies: **rows** (each prediction must pick its own target: label $i$ for row $i$) and **columns** (each target must pick its own prediction).
+Normalise `predicted` and `target` (both `(n, d)`), compute the `(n, n)` matrix of cosine similarities divided by `temperature`, and return the average of two cross-entropies:
+**rows** (each prediction must pick its own target: label $i$ for row $i$) and **columns** (each target must pick its own prediction).
 '''
 
 # ! CELL TYPE: code
@@ -1955,7 +2005,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-For each query in `predicted` `(q, d)`, find the `k` candidates in `candidates` `(m, d)` with the highest **cosine** similarity. `candidate_owner` `(m,)` says which photo each candidate caption belongs to, and `true_index` `(q,)` is each query's own photo. Return the fraction of queries for which at least one of the `k` retrieved captions belongs to the query's photo.
+For each query in `predicted` `(q, d)`, find the `k` candidates in `candidates` `(m, d)` with the highest **cosine** similarity. `candidate_owner` `(m,)` says which photo each candidate caption belongs to, and `true_index` `(q,)` is each query's own photo.
+Return the fraction of queries for which at least one of the `k` retrieved captions belongs to the query's photo.
 '''
 
 # ! CELL TYPE: code
@@ -2019,7 +2070,10 @@ class VLEncoder(nn.Module):
 def train_vl_jepa(
     photos: dict, fraction: float = 1.0, seed: int = 0, *, steps: int = 1500, shuffled_captions: bool = False, negatives: bool = True, show_progress: bool = True,
 ) -> tuple[VLEncoder, nn.Linear]:
-    """Train VL-JEPA on the first `fraction` of the 1,500 training photos. `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control."""
+    """Train VL-JEPA on the first `fraction` of the 1,500 training photos.
+
+    `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control.
+    """
     t.manual_seed(seed)
     generator = t.Generator(device).manual_seed(seed)
     n_photos = int(N_TRAIN * fraction)
@@ -2076,7 +2130,9 @@ def clip_zero_shot(photos: dict, k: int = 1) -> float:
 # ! TAGS: []
 
 r'''
-We train VL-JEPA and three controls. A **shuffled-caption twin** gets every photo paired with a random other photo's caption, so there is nothing to learn. A **collapsed twin** keeps the pairs but takes away the negatives: it just pulls each prediction towards its caption's embedding (a cosine distance), and the target layer is trainable, so nothing stops both from agreeing on a constant. The **random encoder** is the same network untrained. As a ceiling we add **CLIP's own zero-shot retrieval**, which was trained on 400 million pairs with a model about forty times larger than ours.
+We train VL-JEPA and three controls. A **shuffled-caption twin** gets every photo paired with a random other photo's caption, so there is nothing to learn.
+A **collapsed twin** keeps the pairs but takes away the negatives: it just pulls each prediction towards its caption's embedding (a cosine distance), and the target layer is trainable, so nothing stops both from agreeing on a constant.
+The **random encoder** is the same network untrained. As a ceiling we add **CLIP's own zero-shot retrieval**, which was trained on 400 million pairs with a model about forty times larger than ours.
 '''
 
 # ! CELL TYPE: code
@@ -2099,9 +2155,12 @@ display(pd.DataFrame(vl_rows).set_index("encoder").round(3))
 # ! TAGS: []
 
 r'''
-VL-JEPA retrieves one of a held-out photo's five captions at rank 1 for **46.6%** of the photos (79.0% within the top five), against 0.2% (1.0%) for the random encoder. For the shuffled-caption twin, which paired each photo with another photo's caption, it is **0.000** (chance is 0.002): it was trained on mismatched pairs and retrieves nothing.
+VL-JEPA retrieves one of a held-out photo's five captions at rank 1 for **46.6%** of the photos (79.0% within the top five), against 0.2% (1.0%) for the random encoder.
+For the shuffled-caption twin, which paired each photo with another photo's caption, it is **0.000** (chance is 0.002): it was trained on mismatched pairs and retrieves nothing.
 
-**The collapsed twin has not collapsed.** Without negatives it retrieves 31.2% (59.6% in the top five): its feature spread is 0.774, close to the trained encoder's 0.979. Its target is a fixed embedding of the caption (the trainable layer moves at 5% of the rate), so predicting it by cosine distance has no constant solution to fall into. The negatives bought **15 points of top-1 retrieval**, not the avoidance of a collapse. We did not test a text encoder trained jointly, as in the paper, where the target can move and a collapse is possible.
+**The collapsed twin has not collapsed.** Without negatives it retrieves 31.2% (59.6% in the top five): its feature spread is 0.774, close to the trained encoder's 0.979.
+Its target is a fixed embedding of the caption (the trainable layer moves at 5% of the rate), so predicting it by cosine distance has no constant solution to fall into. The negatives bought **15 points of top-1 retrieval**, not the avoidance of a collapse.
+We did not test a text encoder trained jointly, as in the paper, where the target can move and a collapse is possible.
 
 The **CLIP zero-shot control** (76.2% top-1) uses CLIP's own trained text tower. Ours uses CLIP's frozen image tokens and a frozen MiniLM, and trains only a small transformer and a linear layer on 1,500 photos.
 '''
@@ -2125,7 +2184,8 @@ r'''
 # ! TAGS: []
 
 r'''
-Each panel shows the three captions the prediction is closest to among the 2,500; `OWN` marks a caption written for that photo. The captions retrieved for the wrong photos are not random: the street-sign photo retrieves captions about street signs, and the fire-hydrant photo captions about a dog on the ground.
+Each panel shows the three captions the prediction is closest to among the 2,500; `OWN` marks a caption written for that photo.
+The captions retrieved for the wrong photos are not random: the street-sign photo retrieves captions about street signs, and the fire-hydrant photo captions about a dog on the ground.
 '''
 
 # ! CELL TYPE: markdown
@@ -2135,13 +2195,17 @@ Each panel shows the three captions the prediction is closest to among the 2,500
 r'''
 ## LLM-JEPA: an embedding-prediction term next to next-token prediction
 
-The last instance is a language model. LLM-JEPA (Huang, LeCun and Balestriero, 2025) fine-tunes a language model on pairs of **views** of the same thing, such as a description and its code, and adds one term to the usual next-token loss: the embedding of the description (plus a few extra "predictor" tokens) should be close, in cosine distance, to the embedding of the code.
+The last instance is a language model.
+LLM-JEPA (Huang, LeCun and Balestriero, 2025) fine-tunes a language model on pairs of **views** of the same thing, such as a description and its code, and adds one term to the usual next-token loss: the embedding of the description (plus a few extra "predictor" tokens) should be close, in cosine distance, to the embedding of the code.
 
 $$L \;=\; \underbrace{\textstyle\sum_{\ell} L_{\text{LLM}}(\text{Text}_{1:\ell-1},\ \text{Text}_\ell)}_{\text{next-token loss}} \;+\; \lambda \cdot d\big(\operatorname{Pred}(\operatorname{Enc}(\text{Text})),\ \operatorname{Enc}(\text{Code})\big)$$
 
-Here $\operatorname{Enc}$ is **the last-layer hidden state of the last token**; $\operatorname{Pred}$ appends $k$ extra "predictor" tokens to the text and takes the embedding of the last of them (so it is the model itself, with the same weights, and it's the identity when $k=0$); and $d$ is a cosine distance. There is **no EMA teacher and no stop-gradient**: the same weights embed both views, and the next-token loss is what keeps the embeddings from collapsing.
+Here $\operatorname{Enc}$ is **the last-layer hidden state of the last token**;
+$\operatorname{Pred}$ appends $k$ extra "predictor" tokens to the text and takes the embedding of the last of them (so it is the model itself, with the same weights, and it's the identity when $k=0$); and $d$ is a cosine distance.
+There is **no EMA teacher and no stop-gradient**: the same weights embed both views, and the next-token loss is what keeps the embeddings from collapsing.
 
-Our task is a toy language, small enough to generate: a description like *A line that ends with the word "box", then three digits* paired with its regular expression, `box\d{3}$`. We fine-tune GPT-2 (124M parameters) on 300 pairs and test it on 300 others it never saw: the model writes the regular expression after the arrow, greedily, and **a hit is an exact match**.
+Our task is a toy language, small enough to generate: a description like *A line that ends with the word "box", then three digits* paired with its regular expression, `box\d{3}$`.
+We fine-tune GPT-2 (124M parameters) on 300 pairs and test it on 300 others it never saw: the model writes the regular expression after the arrow, greedily, and **a hit is an exact match**.
 '''
 
 # ! CELL TYPE: code
@@ -2165,7 +2229,8 @@ r'''
 > You should spend up to 5-10 minutes on this exercise.
 > ```
 
-Given `pairs` of `(description, regex)`, return the two views as lists of strings. The **text view** is the description, then the arrow `" =>"`, then the predictor token `pred_token` repeated `k_pred` times (so `k_pred=0` is just the description and the arrow). The **code view** is the bare regular expression.
+Given `pairs` of `(description, regex)`, return the two views as lists of strings.
+The **text view** is the description, then the arrow `" =>"`, then the predictor token `pred_token` repeated `k_pred` times (so `k_pred=0` is just the description and the arrow). The **code view** is the bare regular expression.
 '''
 
 # ! CELL TYPE: code
@@ -2393,7 +2458,9 @@ def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
 r'''
 ### Make a prediction first
 
-Does adding the JEPA term help GPT-2 write the regular expression? Write down your guess (better, worse, the same, and by roughly how much in exact matches out of 300) and a second guess: what does the JEPA term do to **how close the description's embedding sits to its own regular expression's embedding**, measured as retrieval among the 300 test regular expressions? Then run the cell.
+Does adding the JEPA term help GPT-2 write the regular expression?
+Write down your guess (better, worse, the same, and by roughly how much in exact matches out of 300) and a second guess: what does the JEPA term do to **how close the description's embedding sits to its own regular expression's embedding**, measured as retrieval among the 300 test regular expressions?
+Then run the cell.
 '''
 
 # ! CELL TYPE: code
@@ -2422,7 +2489,8 @@ display(pd.DataFrame(llm_rows).set_index("model").round(3))
 # ! TAGS: []
 
 r'''
-Fine-tuned for 8 epochs on 300 pairs, GPT-2 writes **67 of the 300** unseen regular expressions exactly with next-token loss alone and **76** with the LLM-JEPA term at weight 1. The **shuffled-pair twin**, whose embedding term pulls each description toward another description's regex, gets **73**. The **collapsed twin** (the embedding term only, no next-token loss) writes **0**, as does the untuned GPT-2.
+Fine-tuned for 8 epochs on 300 pairs, GPT-2 writes **67 of the 300** unseen regular expressions exactly with next-token loss alone and **76** with the LLM-JEPA term at weight 1.
+The **shuffled-pair twin**, whose embedding term pulls each description toward another description's regex, gets **73**. The **collapsed twin** (the embedding term only, no next-token loss) writes **0**, as does the untuned GPT-2.
 
 **The embedding term did not move retrieval.** From the description's embedding, picking its own regex among the 300 is at chance with and without the term (0.007 and 0.010; chance is 0.003): we did not dig into why; a candidate is that GPT-2's last-layer states are very alike across texts (an effective rank of about four), so a cosine distance has little to separate.
 '''
@@ -2432,7 +2500,8 @@ Fine-tuned for 8 epochs on 300 pairs, GPT-2 writes **67 of the 300** unseen regu
 # ! TAGS: []
 
 r'''
-**What the prediction asked for.** 76 against 67 is a difference the 300 test descriptions cannot tell from zero (the next section puts an interval on it), so "about the same" is the answer the data supports, and "better" and "worse" are not. The paper's gains come with larger models, more data and its own tuning of the weight and the number of predictor tokens, and the quiz asks what a louder term does here.
+**What the prediction asked for.** 76 against 67 is a difference the 300 test descriptions cannot tell from zero (the next section puts an interval on it), so "about the same" is the answer the data supports, and "better" and "worse" are not.
+The paper's gains come with larger models, more data and its own tuning of the weight and the number of predictor tokens, and the quiz asks what a louder term does here.
 '''
 
 # ! CELL TYPE: markdown
@@ -2460,11 +2529,16 @@ We now have five trained encoders, each with its three controls. Each row of the
 | photo and caption | which caption belongs to this photo, among 2,500? | 1 minus top-1 retrieval on 500 held-out photos |
 | language | does the model write the regular expression? | 1 minus exact matches on 300 unseen descriptions |
 
-A **normalised error** of 0 reads the factor perfectly and 1 is no better than the average, and for the last two rows 1 minus accuracy plays the same role: 1 means nothing learned. For every probed row, all four encoders get **the same probe** (ridge, strength chosen on a validation slice), **the same examples and split** and **the same number of features**, and the error is measured on a test slice that neither the fit nor the ridge choice saw. A row compares its own four encoders. Rows are not comparable with each other: different questions, different data.
+A **normalised error** of 0 reads the factor perfectly and 1 is no better than the average, and for the last two rows 1 minus accuracy plays the same role: 1 means nothing learned.
+For every probed row, all four encoders get **the same probe** (ridge, strength chosen on a validation slice), **the same examples and split** and **the same number of features**, and the error is measured on a test slice that neither the fit nor the ridge choice saw.
+A row compares its own four encoders. Rows are not comparable with each other: different questions, different data.
 
-Why not one probe for all five rows? We tried: reading the *meaning of a caption* out of VL-JEPA's latent and the *length of the regular expression* out of GPT-2's embedding works about as well for a random encoder as for the trained one, because the inputs (CLIP's tokens, a pretrained language model) already carry those factors. A probe can't tell what training added when the input already says it, and the lesson's [Bonus](#bonus) asks you to find which questions a probe *can* answer there.
+Why not one probe for all five rows?
+We tried: reading the *meaning of a caption* out of VL-JEPA's latent and the *length of the regular expression* out of GPT-2's embedding works about as well for a random encoder as for the trained one, because the inputs (CLIP's tokens, a pretrained language model) already carry those factors.
+A probe can't tell what training added when the input already says it, and the lesson's [Bonus](#bonus) asks you to find which questions a probe *can* answer there.
 
-Each claim "the trained encoder beats the control" comes with **the paired difference**: for every test example, the difference of the two encoders' errors, averaged, with a 95% interval from resampling the test examples. This interval says how much the *test set* could move the difference. It doesn't include seed-to-seed variation: the quiz's runs use two seeds, and the Bonus asks about more.
+Each claim "the trained encoder beats the control" comes with **the paired difference**: for every test example, the difference of the two encoders' errors, averaged, with a 95% interval from resampling the test examples.
+This interval says how much the *test set* could move the difference. It doesn't include seed-to-seed variation: the quiz's runs use two seeds, and the Bonus asks about more.
 '''
 
 # ! CELL TYPE: code
@@ -2523,7 +2597,9 @@ print(f"{'language: JEPA term':<30} LLM-JEPA minus next-token only: {difference:
 # ! TAGS: []
 
 r'''
-The first four comparisons are far from zero: the trained encoder's error is lower than the random encoder's by 0.118 (frequency), 0.166 (pitch), 0.650 (velocity) and 0.464 (caption retrieval), each with an interval that stays away from zero by a wide margin. The language row's first line is a comparison with an untuned GPT-2 that can't write regular expressions at all, which is no test of the JEPA term. The test of the JEPA term is the last line: **-0.030 with an interval from -0.063 to +0.003**. The interval includes zero, so the lesson doesn't claim the term helps.
+The first four comparisons are far from zero: the trained encoder's error is lower than the random encoder's by 0.118 (frequency), 0.166 (pitch), 0.650 (velocity) and 0.464 (caption retrieval), each with an interval that stays away from zero by a wide margin.
+The language row's first line is a comparison with an untuned GPT-2 that can't write regular expressions at all, which is no test of the JEPA term. The test of the JEPA term is the last line: **-0.030 with an interval from -0.063 to +0.003**.
+The interval includes zero, so the lesson doesn't claim the term helps.
 '''
 
 # ! CELL TYPE: code
@@ -2581,7 +2657,8 @@ What to see in the figure:
 
 1. **The trained encoder is far below its twins in every row but the last.** It reads frequency at 0.006 against 0.125 for random, pitch at 0.003 against 0.168, velocity at 0.012 against 0.663, and caption at 0.534 against 0.998.
 2. **The shuffled-pair twin is as bad as a random encoder, or worse.** The time-series and sound twins read about as well as random networks, and the photo twin retrieves nothing (error 1.000). A JEPA learns from the *relation between the views*: take the relation away and it learns nothing.
-3. **The collapsed twins don't tell one story.** Time series: collapsed, and much worse than random (0.304). Sound: collapsed (spread 0.002), yet read as well as a random network (0.149) because the probe standardises. Photo: not collapsed, and retrieving 31%. Video: **better** than the trained encoder on velocity (0.004), because the flow loss doesn't need the terms that were removed. "Collapsed" means a different thing in each world, and the table above says which ones actually collapsed.
+3. **The collapsed twins don't tell one story.** Time series: collapsed, and much worse than random (0.304). Sound: collapsed (spread 0.002), yet read as well as a random network (0.149) because the probe standardises. Photo: not collapsed, and retrieving 31%.
+   Video: **better** than the trained encoder on velocity (0.004), because the flow loss doesn't need the terms that were removed. "Collapsed" means a different thing in each world, and the table above says which ones actually collapsed.
 4. **The language row is a null result.** The JEPA term is within noise of next-token loss alone (error 0.747 against 0.777 without it, paired interval -0.063 to +0.003). A figure that kept only the rows where the recipe wins would have told a better story.
 '''
 
@@ -2590,7 +2667,9 @@ What to see in the figure:
 # ! TAGS: []
 
 r'''
-**What changed from one world to the next** was the objective (L1, L2, flow, InfoNCE, cosine), the teacher (an EMA copy, none, a frozen sentence encoder), the masks and the data. **What stayed the same** was the question: can a prediction made in feature space, with no labels, be read by a simple probe? In four of five worlds the answer is yes, by a margin of 0.12 to 0.65 in normalised error. In the fifth the answer is "not that we can tell", and the family's recipe is a way of asking the question rather than an answer to it.
+**What changed from one world to the next** was the objective (L1, L2, flow, InfoNCE, cosine), the teacher (an EMA copy, none, a frozen sentence encoder), the masks and the data.
+**What stayed the same** was the question: can a prediction made in feature space, with no labels, be read by a simple probe? In four of five worlds the answer is yes, by a margin of 0.12 to 0.65 in normalised error.
+In the fifth the answer is "not that we can tell", and the family's recipe is a way of asking the question rather than an answer to it.
 '''
 
 # ! CELL TYPE: markdown
@@ -2600,7 +2679,8 @@ r'''
 r'''
 ## Try it yourself
 
-Every instance is one call. Change the teacher (`"ema"`, `"frozen"` or `"shared"`), the distance (`"l1"`, `"l2"` or `"cos"`) or the momentum of the time-series instance, retrain it (about 15 seconds on a GPU) and read the same probes. A frozen teacher here is a copy of the **untrained** encoder, which is a different thing from 3D-JEPA's pretrained frozen teacher: the Bonus asks what that difference means.
+Every instance is one call. Change the teacher (`"ema"`, `"frozen"` or `"shared"`), the distance (`"l1"`, `"l2"` or `"cos"`) or the momentum of the time-series instance, retrain it (about 15 seconds on a GPU) and read the same probes.
+A frozen teacher here is a copy of the **untrained** encoder, which is a different thing from 3D-JEPA's pretrained frozen teacher: the Bonus asks what that difference means.
 '''
 
 # ! CELL TYPE: code
@@ -2616,7 +2696,8 @@ print(f"frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}
 # ! TAGS: []
 
 r'''
-With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, twice the 0.006 of the default and far below the 0.125 of a random encoder. A target that is a random function of the input is enough to learn from, as long as the encoder has to predict it from *other* patches.
+With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, twice the 0.006 of the default and far below the 0.125 of a random encoder.
+A target that is a random function of the input is enough to learn from, as long as the encoder has to predict it from *other* patches.
 '''
 
 # ! CELL TYPE: markdown
@@ -2654,7 +2735,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
-Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.168; MC-JEPA's content branch read the digit with error 0.712 and the random encoder 0.937; VL-JEPA's top-1 retrieval on 500 held-out photos was 0.466 after training on 1,500 photos; GPT-2 fine-tuned with the JEPA term at weight 1 wrote 76 of 300 regular expressions exactly, and 67 without the term.
+Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.168; MC-JEPA's content branch read the digit with error 0.712 and the random encoder 0.937;
+VL-JEPA's top-1 retrieval on 500 held-out photos was 0.466 after training on 1,500 photos; GPT-2 fine-tuned with the JEPA term at weight 1 wrote 76 of 300 regular expressions exactly, and 67 without the term.
 '''
 
 # ! CELL TYPE: markdown
@@ -2851,7 +2933,10 @@ With a visible-only teacher the pitch error is **0.282** (seeds 0.321 and 0.244)
 
 **Answer: d.**
 
-**The mental model.** The student has to predict the teacher's features of the *hidden* patches. When the teacher only reads the visible ones, it has no information about the hidden patches, so the target for a hidden patch is a function of the context the student already has, and the loss can be driven down without learning to predict anything. The result is not just a failure to improve: it is **worse than a random network** (0.282 against 0.168). We did not dissect why; a plausible reading is that the encoder learns whatever makes these self-consistent targets easy to predict, which isn't a code of the sound.
+**The mental model.** The student has to predict the teacher's features of the *hidden* patches.
+When the teacher only reads the visible ones, it has no information about the hidden patches, so the target for a hidden patch is a function of the context the student already has, and the loss can be driven down without learning to predict anything.
+The result is not just a failure to improve: it is **worse than a random network** (0.282 against 0.168).
+We did not dissect why; a plausible reading is that the encoder learns whatever makes these self-consistent targets easy to predict, which isn't a code of the sound.
 The contract in A-JEPA is that the teacher reads everything and the student reads part. It's the difference between predicting and copying.
 
 If you chose a or b, you expected a visible-only teacher to be about as good as the one that sees everything. If you chose c, you expected it to learn nothing, but not to do harm.
@@ -2864,7 +2949,8 @@ The digit probes' errors: A (content branch) **0.741** (seeds 0.714 and 0.768), 
 
 **Answer: A < B < C.**
 
-**The mental model.** The content branch is trained so that two views of a digit have the same embedding, which makes it the best of the three, and it is the weakest reading in this lesson. The motion branch's hidden map is computed from both frames, so it contains the digit's shape, and a probe finds it: a little better than a random network, much worse than the content branch.
+**The mental model.** The content branch is trained so that two views of a digit have the same embedding, which makes it the best of the three, and it is the weakest reading in this lesson.
+The motion branch's hidden map is computed from both frames, so it contains the digit's shape, and a probe finds it: a little better than a random network, much worse than the content branch.
 "The motion branch knows nothing about the digit" is wrong; so is "it knows as much as the content branch".
 
 If you tied A and B, you expected the two branches to share the digit. If you put C below B, you expected a random network to beat trained features.
@@ -2877,7 +2963,8 @@ With 375 training photos the top-1 retrieval is **0.308** (seeds 0.310 and 0.306
 
 **Answer: c.**
 
-**The mental model.** Four times fewer photos costs a third of the retrieval, not three quarters: one reading is that the frozen CLIP and MiniLM features already carry most of what is needed and 375 photos are enough to align the two spaces roughly. Retrieval among 2,500 captions is far above the chance of 0.002 even then.
+**The mental model.** Four times fewer photos costs a third of the retrieval, not three quarters: one reading is that the frozen CLIP and MiniLM features already carry most of what is needed and 375 photos are enough to align the two spaces roughly.
+Retrieval among 2,500 captions is far above the chance of 0.002 even then.
 The CLIP zero-shot control (0.762), trained on 400 million pairs, shows how much more there is to get from more data.
 
 If you chose a or b, you expected the model to fail without data. If you chose d or e, you expected the quarter to cost little.
@@ -2890,7 +2977,8 @@ With the JEPA term at weight 10, GPT-2 writes **98** of the 300 regular expressi
 
 **Answer: e.**
 
-**The mental model.** At weight 1 the term was within noise of nothing (paired interval -0.063 to +0.003 on the error). With the term ten times louder, retrieval rises from 0.007 to about 0.03 and exact matches from 76 to about 98: the next-token loss is still there to keep the model writing, and the embedding term is no longer negligible next to it.
+**The mental model.** At weight 1 the term was within noise of nothing (paired interval -0.063 to +0.003 on the error).
+With the term ten times louder, retrieval rises from 0.007 to about 0.03 and exact matches from 76 to about 98: the next-token loss is still there to keep the model writing, and the embedding term is no longer negligible next to it.
 That is a result about this task and this weight: we didn't tune it, and the paper reports its own tuning.
 
 If you chose a or b, you expected a loud term to crowd out the next-token loss. If you chose c or d, you expected the weight to change nothing.
@@ -2967,7 +3055,10 @@ for seed in [0, 1]:
     q5_retrieval.append(result["regex retrieval"])
     del model
 q5_value = float(np.mean(q5_seeds))
-print(f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']} and {llm_rows[0]['exact match (of 300)']} without")
+print(
+    f"Q5: exact matches (of 300) with the JEPA term at weight 10: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
+    f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
+)
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -3007,9 +3098,13 @@ r'''
 
 Five tiny instances on generated data, one real-data instance and one GPT-2 fine-tune. They show that **one piece of code, with a few switches, learns something readable in five very different kinds of data**. They don't show:
 
-- **That these are the published models.** Our encoders have well under a million trained parameters (VL-JEPA's and LLM-JEPA's learned parts are bigger, with a frozen CLIP and a pretrained GPT-2 under them) and none of them saw more than a few thousand examples. A probe error of 0.01 on a two-sine world says that the mechanism works, not how well TS-JEPA does on real series.
-- **That the papers' own recipes were followed beyond the three switches.** We reproduced the **teacher update, the distance and the mask** of each source as the Part 1 table lists them. We didn't reproduce their architectures, their data, their schedules or their benchmarks, and we didn't train any of them for long enough to compare numbers with the papers.
-- **That a probe means "used".** A linear probe finds what a linear map can read. The collapsed twin shows that a probe error can be high because the representation is empty, and the random encoder shows that it can be low because the *architecture* already carries the factor. Neither says what a downstream model would do with the representation.
+- **That these are the published models.** Our encoders have well under a million trained parameters (VL-JEPA's and LLM-JEPA's learned parts are bigger, with a frozen CLIP and a pretrained GPT-2 under them) and none of them saw more than a few thousand examples.
+  A probe error of 0.01 on a two-sine world says that the mechanism works, not how well TS-JEPA does on real series.
+- **That the papers' own recipes were followed beyond the three switches.** We reproduced the **teacher update, the distance and the mask** of each source as the Part 1 table lists them.
+  We didn't reproduce their architectures, their data, their schedules or their benchmarks, and we didn't train any of them for long enough to compare numbers with the papers.
+- **That a probe means "used".** A linear probe finds what a linear map can read.
+  The collapsed twin shows that a probe error can be high because the representation is empty, and the random encoder shows that it can be low because the *architecture* already carries the factor.
+  Neither says what a downstream model would do with the representation.
 - **Anything about other seeds beyond the quiz's two.** The signature table is one seed per cell. The quiz runs use two seeds and tell you how much to trust differences of a given size.
 - **A fair comparison of the five objectives.** The five rows differ in their data, their probes and their scales, so their errors are not comparable *across* rows: each row is a comparison between its own four encoders.
 - **What happens at scale.** Whether an EMA teacher or a frozen one, an L1 or an L2, is better for a given modality is decided by experiments the papers ran at a scale we can't.
@@ -3032,15 +3127,20 @@ Each card says what the paper predicts, what its teacher is and how it is update
 
 Three things in the table are easy to get wrong:
 
-- **Three different papers have nearly the same name.** TS-JEPA ([2509.25449](https://arxiv.org/abs/2509.25449)) is the time-series model we built an instance of. **T-JEPA** is about satellite image time series and **TC-JEPA** is a text-conditional I-JEPA for images: neither is a time-series model, and neither is TS-JEPA.
-- **A-JEPA and Audio-JEPA are different papers.** A-JEPA (Fei et al., [2311.15830](https://arxiv.org/abs/2311.15830)) uses block masks that move from I-JEPA's random blocks to time-frequency ones. Audio-JEPA (Tuncay et al.) masks patches at random. In both, the teacher reads the whole spectrogram, which is the contract Part 2's `masked_step` writes.
+- **Three different papers have nearly the same name.** TS-JEPA ([2509.25449](https://arxiv.org/abs/2509.25449)) is the time-series model we built an instance of.
+  **T-JEPA** is about satellite image time series and **TC-JEPA** is a text-conditional I-JEPA for images: neither is a time-series model, and neither is TS-JEPA.
+- **A-JEPA and Audio-JEPA are different papers.** A-JEPA (Fei et al., [2311.15830](https://arxiv.org/abs/2311.15830)) uses block masks that move from I-JEPA's random blocks to time-frequency ones. Audio-JEPA (Tuncay et al.) masks patches at random.
+  In both, the teacher reads the whole spectrogram, which is the contract Part 2's `masked_step` writes.
 - **SparseJEPA is only partly specified.** Its group-norm penalty is defined. The distribution behind its KL term, and how its teacher is updated, are not defined in the paper.
 
 And the one summary the table gives for free, grouped by what the teacher is. **EMA**: TS-, T-, A-, Audio-, MJEPA, BiJEPA and TC-JEPA. **Frozen**: 3D- and US-JEPA. **A jointly trained target**: VL-JEPA. **None**: MC-JEPA and LLM-JEPA. **Unspecified**: SparseJEPA.
 
 ## Questions to try
 
-1. **Build 3D-JEPA's setup.** Generate point clouds of three shapes (a sphere, a cube, a torus; a few hundred points each), cut each into patches of nearby points, and train a masked-prediction JEPA with `JEPACore(..., teacher="frozen", loss="cos", teacher_encoder=...)`, where the frozen teacher is a **pretrained patch autoencoder** you train first and freeze (3D-JEPA's teacher produces discrete tokens; a continuous bottleneck will do). Reuse `masked_step`, with three target blocks and the context's overlap removed. Read the shape class out with the lesson's probe against a random encoder. Predict first: does a frozen teacher that was never trained to be easy to predict still give a readable student?
+1. **Build 3D-JEPA's setup.** Generate point clouds of three shapes (a sphere, a cube, a torus; a few hundred points each), cut each into patches of nearby points,
+   and train a masked-prediction JEPA with `JEPACore(..., teacher="frozen", loss="cos", teacher_encoder=...)`, where the frozen teacher is a **pretrained patch autoencoder** you train first and freeze (3D-JEPA's teacher produces discrete tokens; a continuous bottleneck will do).
+   Reuse `masked_step`, with three target blocks and the context's overlap removed. Read the shape class out with the lesson's probe against a random encoder.
+   Predict first: does a frozen teacher that was never trained to be easy to predict still give a readable student?
 2. **Which switch matters most?** Take the time-series instance and turn each switch alone (teacher: `"ema"`, `"frozen"`, `"shared"`; loss: `"l1"`, `"l2"`, `"cos"`; momentum: 0.9, 0.998). Which one changes the frequency probe by the most? Which changes the feature spread?
 3. **A frozen teacher that is random.** The Try-it cell below uses `teacher="frozen"` with a copy of the *untrained* encoder. What does it mean that a student can learn to predict a random network's features, and why is that not the same as 3D-JEPA's frozen teacher?
 4. **Phase.** The slow wave's phase is much harder to read than its frequency. Why is the mean of the patch latents a bad place to look for it? Fit the probe on the latent of the first patch only.
