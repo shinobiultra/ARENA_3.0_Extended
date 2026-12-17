@@ -997,7 +997,10 @@ if MAIN:
         per_example[row] = dict(zip(ENCODERS, [per_example_error(f, factors, PROBE_SPLIT) for f in features.values()]))
         signature[row] = {name: float(e.mean()) for name, e in per_example[row].items()}  # (the mean of the per-example errors is the probe's normalised error)
     per_example["photo: caption retrieval"] = dict(zip(ENCODERS, vl_miss.values()))
-    language_names = {"trained": "LLM-JEPA (weight 1)", "shuffled-pair twin": "shuffled-pair twin", "collapsed twin": "collapsed twin (JEPA term only)", "random / untuned": "untuned GPT-2", "next-token only": "next-token only (no JEPA term)"}
+    language_names = {
+        "trained": "LLM-JEPA (weight 1)", "shuffled-pair twin": "shuffled-pair twin", "collapsed twin": "collapsed twin (JEPA term only)",
+        "random / untuned": "untuned GPT-2", "next-token only": "next-token only (no JEPA term)",
+    }  # fmt: skip
     per_example["language: regex written"] = {name: llm_miss[key] for name, key in language_names.items()}
     for row in ("photo: caption retrieval", "language: regex written"):
         signature[row] = {name: float(e.mean()) for name, e in per_example[row].items()}
@@ -1115,7 +1118,8 @@ if MAIN:
         q3_velocity.append(probe_error(motion, velocity_np, PROBE_SPLIT))
     q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
     q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": q3_c}
-    print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder's motion branch {q3_values['C']:.3f}")
+    print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
+          f"B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder's motion branch {q3_values['C']:.3f}")
     print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
     # Q4: a quarter of the photos, two seeds.
     q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
