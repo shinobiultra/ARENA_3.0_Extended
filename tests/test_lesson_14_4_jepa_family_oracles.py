@@ -59,8 +59,6 @@ def fails(test, *args):
 
 # test name, the solution it checks, and wrong variants: (old source, new source)
 CASES = [
-    ("test_masked_mean", "masked_mean", [("count = weights.sum(dim=1)", "count = float(tokens.shape[1])")]),
-    ("test_jepa_mse", "jepa_mse", [("target.detach()", "target")]),
     ("test_ema_update", "ema_update", [("target.mul_(momentum).add_(source, alpha=1 - momentum)", "target.mul_(1 - momentum).add_(source, alpha=momentum)")]),
     ("test_collapse_statistics", "collapse_statistics", [("np.linalg.svd(centered, compute_uv=False)", "np.linalg.svd(embeddings, compute_uv=False)")]),
     (
@@ -71,6 +69,7 @@ CASES = [
             ("(1 - F.cosine_similarity(prediction, target, dim=-1)).mean()", "(-F.cosine_similarity(prediction, target, dim=-1)).mean()"),
             ("self.teacher = encoder", "self.teacher = copy.deepcopy(encoder)"),
             ("for p in self.teacher.parameters():\n                p.requires_grad_(False)", "pass"),
+            ('return ((prediction - target) ** 2).mean()', "return (prediction - target).abs().mean()"),
         ],
     ),
     ("test_random_patch_masks", "random_patch_masks", [("t.rand(batch, n_patches, generator=generator, device=device_)", "t.rand(1, n_patches, generator=generator, device=device_).expand(batch, -1)")]),
@@ -82,19 +81,22 @@ CASES = [
             ('if teacher_sees == "visible":', "if True:"),
             ("target = F.layer_norm(target, target.shape[-1:])", "pass"),
             ("gather(core.target(teacher_input), hidden)", "gather(core.target(teacher_input), visible)"),
+            ("core.encoder(gather(patches, visible), visible)", "core.encoder(patches, visible)"),
+            ("core.predictor(context, visible, hidden)", "core.predictor(context.detach(), visible, hidden)"),
         ],
     ),
     ("test_log_mel_patches", "log_mel_patches", [("t.log(bank @ spectrum + 1e-3)", "(bank @ spectrum)"), ("/ (mel.std((1, 2), keepdim=True) + 1e-5)", ""), ("permute(0, 1, 3, 2, 4)", "permute(0, 3, 1, 2, 4)")]),
     ("test_motion_content_views", "motion_content_views", [("utils.render_digits(digits, start + velocity)", "utils.render_digits(digits, start)")]),
     ("test_ablate_motion", "ablate_motion", [("frames[:, :1]", "frames[:, 1:]")]),
-    ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h")]),
+    ("test_warp", "warp", [("flow[:, 0] * 2 / w, flow[:, 1] * 2 / h", "flow[:, 1] * 2 / w, flow[:, 0] * 2 / h"), ("flow[:, 0] * 2 / w", "flow[:, 0] * 2 / h"), ("base + shift", "base + shift.detach()")]),
+    ("test_two_digit_clip", "two_digit_clip", [("+ motion_content_views(digits_b, start_b, velocity_b)).clamp(0, 1)", "+ motion_content_views(digits_b, start_b, velocity_a)).clamp(0, 1)"), (".clamp(0, 1)", "")]),
     ("test_vicreg_loss", "vicreg_loss", [("25 * (variance(z1) + variance(z2))", "0 * (variance(z1) + variance(z2))"), ("+ covariance(z1) + covariance(z2)", "")]),
     ("test_visual_language_views", "visual_language_views", [("captions[index, choice]", "captions[index.roll(1), choice]"), ("tokens[index], captions", "tokens[index.roll(1)], captions")]),
     ("test_infonce_loss", "infonce_loss", [("(F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2", "F.cross_entropy(logits, labels)")]),
     ("test_retrieval_accuracy", "retrieval_accuracy", [("F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T", "predicted @ candidates.T")]),
     ("test_text_views", "text_views", [("pred_token * k_pred", "pred_token")]),
     ("test_last_token_embedding", "last_token_embedding", [("attention_mask.sum(dim=1) - 1", "attention_mask.sum(dim=1) // 2")]),
-    ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))")]),
+    ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()")]),
     ("test_fit_affine", "fit_affine", [("penalty[-1, -1] = 0", "penalty[-1, -1] = ridge * len(inputs)"), ("ridge * len(inputs) * np.eye", "0 * np.eye")]),
     ("test_normalized_probe_error", "normalized_probe_error", [("np.mean((prediction - truth) ** 2, axis=0) / variance", "np.mean((prediction - truth) ** 2, axis=0)")]),
 ]
@@ -107,6 +109,8 @@ def call(test, fn, sol, utils_mod):
         return test(fn, sol.utils.mel_filterbank())
     if test.__name__ == "test_motion_content_views":
         return test(fn, sol.utils.render_digits)
+    if test.__name__ == "test_two_digit_clip":
+        return test(fn, sol.motion_content_views)
     return test(fn)
 
 

@@ -24,32 +24,6 @@ def passed(name: str) -> None:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_masked_mean(fn: Callable):
-    x = t.tensor([[[1.0, 3.0], [99.0, 99.0], [5.0, 7.0]]], requires_grad=True)
-    y = fn(x, t.tensor([[True, False, True]]))
-    t.testing.assert_close(y, t.tensor([[3.0, 5.0]]))
-    y.sum().backward()
-    t.testing.assert_close(x.grad[0, 1], t.zeros(2))
-    try:
-        fn(x, t.zeros(1, 3, dtype=t.bool))
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("A context with no visible token must raise a ValueError")
-    passed("test_masked_mean")
-
-
-def test_jepa_mse(fn: Callable):
-    p = t.tensor([[1.0, 3.0]], requires_grad=True)
-    q = t.tensor([[2.0, 1.0]], requires_grad=True)
-    loss = fn(p, q)
-    assert abs(loss.item() - 2.5) < 1e-7, f"Expected mean squared error 2.5, got {loss.item()}"
-    loss.backward()
-    t.testing.assert_close(p.grad, t.tensor([[-1.0, 2.0]]))
-    assert q.grad is None, "The target must not receive a gradient"
-    passed("test_jepa_mse")
-
-
 def test_ema_update(fn: Callable):
     teacher = [t.tensor([2.0, 4.0], requires_grad=True)]
     student = [t.tensor([6.0, 0.0], requires_grad=True)]
@@ -86,8 +60,8 @@ def _identity_model(d: int) -> nn.Linear:
 def test_jepa_core(core_class: Callable):
     t.manual_seed(0)
     # the loss kinds, against numbers worked out by hand
-    p, q = t.tensor([[1.0, 0.0], [0.0, 2.0]]), t.tensor([[0.0, 1.0], [0.0, 1.0]])
-    for kind, expected in (("l1", 0.75), ("l2", 0.75), ("cos", 0.5)):
+    p, q = t.tensor([[1.0, 0.0], [0.0, 2.0]]), t.tensor([[0.0, 3.0], [0.0, 1.0]])  # differences (1, -3) and (0, 1): L1 and L2 differ
+    for kind, expected in (("l1", 1.25), ("l2", 2.75), ("cos", 0.5)):
         core = core_class(_identity_model(2), _identity_model(2), teacher="ema", loss=kind)
         got = core.distance(p, q).item()
         assert abs(got - expected) < 1e-6, f'loss="{kind}": expected {expected}, got {got}'
@@ -191,15 +165,15 @@ def test_masked_step(fn: Callable):
     patches = t.randn(3, 6, 5) * 2 + 1
     visible = t.tensor([[0, 2], [1, 3], [0, 5]])
     hidden = t.tensor([[1, 3, 4, 5], [0, 2, 4, 5], [1, 2, 3, 4]])
-    taught = {"sees": []}
+    taught = {"sees": [], "encoded": []}
 
     class Core(nn.Module):
-        """A stand-in core whose encoder, predictor and teacher are trivial, so the loss can be worked out by hand."""
+        """A stand-in core: identity encoder and teacher, a predictor that averages the context, so the loss can be worked out by hand."""
 
         def __init__(self):
             super().__init__()
-            self.encoder = _Stub(lambda x, idx=None: x)
-            self.predictor = _Stub(lambda ctx, vis, hid: t.zeros(ctx.shape[0], hid.shape[1], ctx.shape[2]))
+            self.encoder = _Stub(lambda x, idx=None: taught["encoded"].append(x.detach().clone()) or x)
+            self.predictor = _Stub(lambda ctx, vis, hid: ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
             self.teacher = nn.Identity()
 
         def target(self, x):
@@ -212,22 +186,25 @@ def test_masked_step(fn: Callable):
 
     core = Core()
     loss = fn(core, patches, visible, hidden)
+    context = t.stack([patches[i, visible[i]] for i in range(3)])
     target = t.stack([F.layer_norm(patches[i, hidden[i]], (5,)) for i in range(3)])
-    expected = (target**2).mean()
+    expected = ((context.mean(1, keepdim=True) - target) ** 2).mean()
     assert abs(loss.item() - expected.item()) < 1e-5, (
         f"Expected {expected.item():.4f}, got {loss.item():.4f}. "
-        "By default the teacher sees the whole input, and the target (the hidden patches' latents) is layer-normalised before the loss."
+        "The student gets only the visible patches; by default the teacher sees the whole input, and the target (the hidden patches' latents) is layer-normalised before the loss."
     )
+    assert t.equal(taught["encoded"][-1], context), "The context encoder must be given the visible patches only, gathered with `visible`"
     assert t.equal(taught["sees"][-1], patches), 'With teacher_sees="all" the teacher must be given the whole, unmasked input'
     loss.backward()
     assert core.predictor.w.grad is not None, "The gradient must reach the predictor"
+    assert core.encoder.w.grad is not None and core.encoder.w.grad.abs().sum() > 0, "The gradient must reach the context encoder through the prediction (don't detach the context)"
     # the other contract: the teacher sees only what the student sees (hidden patches blanked out)
     loss_visible = fn(core, patches, visible, hidden, teacher_sees="visible")
     seen = taught["sees"][-1]
     for i in range(3):
         assert t.equal(seen[i, visible[i]], patches[i, visible[i]]), 'With teacher_sees="visible" the visible patches must be unchanged'
         assert seen[i, hidden[i]].abs().sum() == 0, 'With teacher_sees="visible" the hidden patches must be zeroed before the teacher reads them'
-    assert loss_visible.item() < 1e-6, "Blanked patches carry no signal, so their layer-normalised latents are zero here"
+    assert abs(loss_visible.item() - (context.mean(1, keepdim=True) ** 2).mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the squared prediction"
     passed("test_masked_step")
 
 
@@ -269,6 +246,21 @@ def test_motion_content_views(fn: Callable, render_digits: Callable):
     passed("test_motion_content_views")
 
 
+def test_two_digit_clip(fn: Callable, motion_content_views: Callable):
+    digits_a, digits_b = t.rand(2, 28, 28), t.rand(2, 28, 28)
+    start_a, start_b = t.tensor([[18.0, 32.0]] * 2), t.tensor([[46.0, 32.0]] * 2)
+    velocity_a, velocity_b = t.tensor([[0.0, -4.0], [1.0, 2.0]]), t.tensor([[0.0, 4.0], [-3.0, 0.5]])
+    clips = fn(digits_a, digits_b, start_a, start_b, velocity_a, velocity_b)
+    assert clips.shape == (2, 2, 1, 64, 64), f"Expected (clips, 2 frames, 1, 64, 64), got {tuple(clips.shape)}"
+    only_a = motion_content_views(digits_a, start_a, velocity_a)
+    only_b = motion_content_views(digits_b, start_b, velocity_b)
+    t.testing.assert_close(clips, (only_a + only_b).clamp(0, 1), msg="Each digit moves with its own velocity: the clip is the two single-digit clips combined")
+    assert (clips[:, 1] - clips[:, 0]).abs().sum() > 0, "The digits must move between the frames"
+    big = fn(t.ones(1, 28, 28), t.ones(1, 28, 28), start_a[:1], start_a[:1], velocity_a[:1], velocity_a[:1])
+    assert big.max() <= 1.0 + 1e-6, "Where the digits overlap the picture must stay within [0, 1]"
+    passed("test_two_digit_clip")
+
+
 def test_ablate_motion(fn: Callable):
     frames = t.rand(3, 2, 1, 8, 8)
     out = fn(frames)
@@ -295,6 +287,9 @@ def test_warp(fn: Callable):
     flow = t.full((1, 2, 6, 8), 0.5)
     out = fn(image, flow)
     assert abs(out.sum().item() - 1.0) < 0.3 and out[0, 0, 3, 4] < 0.9, "Half-pixel flows interpolate between pixels (bilinear sampling)"
+    flow = t.zeros(1, 2, 6, 8, requires_grad=True)
+    fn(image, flow)[0, 0, 3, 3].backward()  # the pixel just left of the bright one
+    assert flow.grad is not None and flow.grad.abs().sum() > 0, "The photometric loss trains the flow through the warp: the sampling position must stay in the graph (don't detach the flow)"
     passed("test_warp")
 
 
@@ -399,9 +394,10 @@ def test_llm_jepa_loss(fn: Callable):
     assert abs(fn(lm, text, code, 0.0).item() - 2.0) < 1e-7, "With weight 0 the loss is the language-model loss alone"
     scaled = fn(lm, text * 7, code * 0.1, 0.5).item()
     assert abs(scaled - got) < 1e-6, "The JEPA term is a cosine distance: it ignores the length of the embeddings"
-    text = text.clone().requires_grad_(True)
+    text, code = text.clone().requires_grad_(True), code.clone().requires_grad_(True)
     fn(lm, text, code, 1.0).backward()
-    assert text.grad is not None, "The gradient must flow into the text embedding (and, in training, into the model)"
+    assert text.grad is not None and text.grad.abs().sum() > 0, "The gradient must flow into the text embedding (and, in training, into the model)"
+    assert code.grad is not None and code.grad.abs().sum() > 0, "No stop-gradient here: the code embedding comes from the same model and is trained too"
     passed("test_llm_jepa_loss")
 
 

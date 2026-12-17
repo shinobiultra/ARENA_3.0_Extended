@@ -93,7 +93,7 @@ def synthesise_audio(n: int, generator: t.Generator, device: t.device | str = "c
     ratios = t.tensor([[1, 2, 3], [1, 1.26, 1.5], [1, 1, 1]], device=device)[kind]
     amps = t.tensor([[1, 0.3, 0.1], [1, 0.9, 0.9], [1, 0, 0]], device=device)[kind]
     glide = (kind == 2).float()[:, None, None]
-    phase = 2 * math.pi * root[:, None, None] * ratios[:, :, None] * time_axis[:, None] * (1 + glide * 0.8 * time_axis[:, None])
+    phase = 2 * math.pi * root[:, None, None] * ratios[:, :, None] * time_axis[:, None] * (1 + glide * 0.4 * time_axis[:, None])
     offsets = 2 * math.pi * t.rand(n, 3, 1, device=device, generator=generator)
     wave = (amps[:, :, None] * t.sin(phase + offsets)).sum(1) + 0.1 * t.randn(n, SAMPLE_RATE, device=device, generator=generator)
     return wave, {"kind": kind, "root": root}
@@ -253,8 +253,8 @@ def _clause(rng: random.Random) -> tuple[str, str]:
 
 
 def regex_pairs(n: int, seed: int) -> list[tuple[str, str]]:
-    """`n` distinct (description, regular expression) pairs, e.g. ('A line that ends with the word "box", then three digits', 'box\\d{3}$')."""
-    rng, seen, pairs = random.Random(seed), set(), []
+    """`n` pairs with distinct descriptions and distinct regular expressions (so no target string appears in both train and test), e.g. ('A line that ends with the word "box", then three digits', 'box\\d{3}$')."""
+    rng, seen, seen_regex, pairs = random.Random(seed), set(), set(), []
     while len(pairs) < n:
         clauses = [_clause(rng) for _ in range(rng.choice([2, 3]))]
         glue, anchor = rng.choice([" followed by ", " then ", ", then "]), rng.choice(["", "starts", "ends"])
@@ -265,8 +265,9 @@ def regex_pairs(n: int, seed: int) -> list[tuple[str, str]]:
             pair = (f"A line that ends with {description}", regex + "$")
         else:
             pair = (f"A line containing {description}", regex)
-        if pair[0] not in seen:
+        if pair[0] not in seen and pair[1] not in seen_regex:  # distinct descriptions *and* distinct regular expressions
             seen.add(pair[0])
+            seen_regex.add(pair[1])
             pairs.append(pair)
     return pairs
 
@@ -342,26 +343,34 @@ def plot_audio_examples(make_audio, block_masks, generator) -> None:
     plt.show()
 
 
-def plot_swapped_clips(model, motion_content_views, digits, start, velocity, test: slice, device) -> None:
-    """Clip A, clip B, and the clip with A's digit and B's motion. Frame 0 is drawn in magenta and frame 1 in green over it; arrows are the flow the model predicts on the digit's pixels."""
-    a_index, b_index = 3, 11
-    d, s, v = digits[test], start[test], velocity[test]
-    clips = [(d[a_index], s[a_index], v[a_index], "A: its own digit and motion"), (d[b_index], s[b_index], v[b_index], "B: its own digit and motion"), (d[a_index], s[a_index], v[b_index], "swap: A's digit, B's motion")]
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4.6))
-    for ax, (digit, st, vel, title) in zip(axes, clips):
-        frames = motion_content_views(digit[None], st[None], vel[None])
+def plot_counter_motion(models: dict, clips: dict, device, example: int = 0) -> None:
+    """Two digits moving in opposite directions, in two conditions. One row per condition; the columns are the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green."""
+    names = list(models)
+    fig, axes = plt.subplots(len(clips), 1 + len(names), figsize=(4.2 * (1 + len(names)), 4.2 * len(clips)), squeeze=False)
+    for row, (condition, batch) in zip(axes, clips.items()):
+        frames = batch[example : example + 1].to(device)
         f0, f1 = frames[0, 0, 0].cpu(), frames[0, 1, 0].cpu()
-        with t.no_grad():
-            flow = model.flow(frames[:, 0], frames[:, 1])[0][0].cpu()
-        ax.imshow(t.stack([f0, f1, f0], dim=-1).clamp(0, 1).numpy(), origin="upper")
-        on_digit = f0 > 0.3
-        ys, xs = np.nonzero(on_digit.numpy())
-        keep = slice(None, None, max(1, len(ys) // 40))
-        ax.quiver(xs[keep], ys[keep], flow[0][on_digit][keep], -flow[1][on_digit][keep], color="white", angles="xy", scale_units="xy", scale=1, width=0.005)
-        mean = flow[:, on_digit].mean(1)
-        ax.set_title(f"{title}\ntrue velocity ({vel[0]:.1f}, {vel[1]:.1f}), flow ({mean[0]:.1f}, {mean[1]:.1f})", fontsize=9)
-        ax.axis("off")
-    fig.suptitle("Frame 0 in magenta, frame 1 in green, predicted flow in white: the swap's flow follows B, not the digit", y=1.0)
+        ink = f0 > 0.3
+        ys, xs = np.nonzero(ink.numpy())
+        keep = slice(None, None, max(1, len(ys) // 70))
+        shift = (frames[0, 1, 0] - frames[0, 0, 0]).abs().sum().item()
+        columns = [("truth", None)] + [(name, model) for name, model in models.items()]
+        for ax, (name, model) in zip(row, columns):
+            ax.imshow(t.stack([f0, f1, f0], dim=-1).clamp(0, 1).numpy(), origin="upper")
+            if model is None:
+                left_true = -4.0 if condition.startswith("A up") else 4.0
+                dy = np.where(xs < 32, left_true, -left_true)
+                ax.quiver(xs[keep], ys[keep], np.zeros(len(xs))[keep], dy[keep], color="white", angles="xy", scale_units="xy", scale=1, width=0.006)
+                ax.set_title(f"{condition}\ntruth: left digit {left_true:+.0f}, right digit {-left_true:+.0f}", fontsize=9)
+            else:
+                with t.no_grad():
+                    flow = model.flow(frames[:, 0], frames[:, 1])[0][0].cpu()
+                # the image axis already points down (origin="upper"), so a positive y flow is drawn downwards as it is
+                ax.quiver(xs[keep], ys[keep], flow[0][ink][keep], flow[1][ink][keep], color="white", angles="xy", scale_units="xy", scale=1, width=0.006)
+                left, right = flow[1][ink & (t.arange(64) < 32)[None]].mean().item(), flow[1][ink & (t.arange(64) >= 32)[None]].mean().item()
+                ax.set_title(f"{name}\nmean vertical flow: left {left:+.1f}, right {right:+.1f}", fontsize=9)
+            ax.axis("off")
+    fig.suptitle("Two digits move in opposite directions, so the picture's centre of brightness stays put: does the flow see both?", y=1.0)
     plt.tight_layout()
     plt.show()
 
@@ -399,29 +408,26 @@ def plot_retrieved_captions(photos: dict, pair, device, n_train: int = N_TRAIN_P
     plt.show()
 
 
-def plot_signature(errors: dict[str, list[float]], choices: dict[str, str], names: list[str]) -> None:
-    """The signature: normalised probe error of the trained encoder and its three controls, one row per world, with the row's native choices printed beside it."""
+def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str], metrics: dict[str, str]) -> None:
+    """One panel per world, each with its own scale and metric. `errors[row]` maps an encoder's name to its error; the trained encoder's factor below the row's best baseline is written on the panel."""
     rows = list(errors)
-    colours = [BLUE, "#dd8452", RED, GREY]
-    fig, ax = plt.subplots(figsize=(13, 0.95 * len(rows) + 1.6))
-    height = 0.8 / len(names)
-    for k, (name, colour) in enumerate(zip(names, colours)):
-        y = np.arange(len(rows)) + (k - (len(names) - 1) / 2) * height
-        values = [errors[row][k] for row in rows]
-        ax.barh(y, values, height * 0.9, color=colour, label=name)
-        for yi, v in zip(y, values):
-            ax.text(v + 0.01, yi, f"{v:.3f}", va="center", fontsize=7)
-    ax.set_yticks(np.arange(len(rows)), rows)
-    ax.invert_yaxis()
-    ax.axvline(1.0, color="black", lw=0.7, ls=":")
-    ax.text(0.99, -0.72, "1 = nothing learned", ha="right", fontsize=7)
-    ax.set(xlabel="error on held-out examples: normalised probe error, or 1 minus accuracy for the last two rows (0 = perfect, 1 = nothing learned)", xlim=(0, 1.9))
-    for i, row in enumerate(rows):
-        ax.text(1.12, i, choices[row], va="center", fontsize=7.5)
-    ax.text(1.12, -0.72, "the row's native choices", fontsize=7.5, style="italic")
-    ax.set_ylim(len(rows) - 0.4, -0.95)
-    ax.legend(loc="lower right", fontsize=8, ncol=2)
-    ax.set_title("One core, five worlds: each trained encoder against its three controls, on the question its world asks", loc="left")
+    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "random / untuned": GREY, "next-token only": "#55a868"}
+    fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.55 * len(rows) + 0.8), squeeze=False)
+    for ax, row in zip(axes[:, 0], rows):
+        names = list(errors[row])
+        values = [errors[row][n] for n in names]
+        ax.barh(np.arange(len(names)), values, 0.75, color=[colours.get(n, GREY) for n in names])
+        for i, v in enumerate(values):
+            ax.text(v + 0.01 * max(values), i, f"{v:.3f}", va="center", fontsize=7.5)
+        ax.set_yticks(np.arange(len(names)), names, fontsize=7.5)
+        ax.invert_yaxis()
+        ax.set_xlim(0, max(values) * 1.18)
+        baseline = min(v for n, v in errors[row].items() if n != "trained")
+        trained = errors[row]["trained"]
+        ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}", loc="left", fontsize=8.5)
+        ax.text(0.99, 0.08, f"trained is {baseline / max(trained, 1e-9):.1f}x lower than the best baseline" if trained < baseline else "trained is not below the best baseline", transform=ax.transAxes, ha="right", fontsize=8, style="italic")
+    axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale and its own metric, so compare bars within a panel")
+    fig.suptitle("One core, five worlds: each trained encoder against its controls, on the question its world asks", y=1.0)
     plt.tight_layout()
     plt.show()
 
@@ -430,11 +436,11 @@ def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature,
     """The five quiz questions' key runs, each beside the number the lesson already showed."""
     fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
     ts, au = signature["time series: slow frequency"], signature["sound: pitch"]
-    axes[0].bar(["3 visible", "1 visible"], [ts[0], float(np.mean(q1_seeds))], color=[BLUE, RED])
+    axes[0].bar(["3 visible", "1 visible"], [ts["trained"], float(np.mean(q1_seeds))], color=[BLUE, RED])
     axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
-    axes[1].bar(["sees all", "sees visible", "random"], [au[0], float(np.mean(q2_seeds)), au[3]], color=[BLUE, RED, GREY])
+    axes[1].bar(["sees all", "sees visible", "random"], [au["trained"], float(np.mean(q2_seeds)), au["random / untuned"]], color=[BLUE, RED, GREY])
     axes[1].set(title="Q2: pitch error")
-    axes[2].bar(["A content", "B motion", "C random"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
+    axes[2].bar(["A content", "B motion", "C random motion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
     axes[2].set(title="Q3: digit error")
     axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
     axes[3].set(title="Q4: caption retrieval, top-1")
