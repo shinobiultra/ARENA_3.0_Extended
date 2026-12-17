@@ -107,6 +107,15 @@ def test_ranking_malformed_answers_score_zero_with_a_reason(bad):
     assert result.note  # says what was wrong
 
 
+def test_ranking_from_values_accepts_labels_with_spaces_and_lower_case():
+    # 6.5's Q4 ran "layer 12" etc.; grading the key itself used to raise KeyError (Astra review, 2026-12-17)
+    key = Ranking.from_values({"layer 6": 0.30, "layer 12": 0.10, "layer 18": 0.50}, eps=0.02)
+    assert key.key_text == "LAYER12 < LAYER6 < LAYER18"
+    assert key.grade("layer 12 < layer 6 < layer 18") == (3, "")
+    assert key.grade(key.key_text) == (3, "")
+    assert key.grade("layer 6 < layer 12 < layer 18")[0] == 2
+
+
 def test_ranking_needs_at_least_two_runs():
     with pytest.raises(ValueError, match="two"):
         Ranking("A")

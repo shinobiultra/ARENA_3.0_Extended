@@ -113,6 +113,7 @@ class Ranking:
         """Order runs by value, ascending. Runs closer than or equal to ``eps`` tie."""
         if len(values) < 2:
             raise ValueError("a ranking needs at least two runs")
+        values = {"".join(label.upper().split()): value for label, value in values.items()}  # as answers are read
         runs = sorted(values.items(), key=lambda item: item[1])
         text = runs[0][0]
         for (_, previous), (label, value) in pairwise(runs):
