@@ -1561,6 +1561,7 @@ if MAIN:
     print(f"Q1: object-token recovery at layer 4 on 20 new colour pairs: {q1_mean[4]:.3f} (95% band {q1_low[4]:.3f} to {q1_high[4]:.3f}); layers 0-8 range {q1_mean[:9].min():.3f} to {q1_mean[:9].max():.3f}")
     
     # Q2: four objects
+    count_ids = t.tensor([vlm.to_single_token(w) for w in [" one", " two", " three", " four"]], device=device)
     rng4 = np.random.default_rng(777)
     scenes4 = [utils.sample_scene(rng4, n_objects=4) for _ in range(500)]
     tokens4, lens4 = utils.tokenize_prompts(vlm, [" Question: How many shapes are there? Answer:"] * len(scenes4))
