@@ -752,7 +752,7 @@ if MAIN:
     MODEL_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
 
 if MAIN:
-    tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=MODEL_REVISION, local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=MODEL_REVISION)
 
 if MAIN:
     tokenizer.pad_token = tokenizer.eos_token
@@ -761,7 +761,7 @@ if MAIN:
     tokenizer.padding_side = "right"
 
 if MAIN:
-    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=MODEL_REVISION, local_files_only=True,
+    model = AutoModelForCausalLM.from_pretrained("gpt2", revision=MODEL_REVISION,
         torch_dtype=torch.float32, attn_implementation="eager").to("cpu").eval().requires_grad_(False)
 
 if MAIN:
