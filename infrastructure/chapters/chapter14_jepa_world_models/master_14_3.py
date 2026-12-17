@@ -48,9 +48,9 @@ r'''
 # ! TAGS: []
 
 r'''
-Here is a picture of a two-jointed arm, and here is a second picture of the same arm bent differently. Nobody tells the computer *how* to get from one to the other. It has a frozen video model that has never seen this arm, a small predictor we train on a few thousand frames of the arm moving at random, and a search that asks one question again and again: *if I did these actions, would the picture end up looking like the goal?*
+Take a picture of a two-jointed arm, and a second picture of the same arm bent differently. Nobody tells the computer *how* to get from one to the other. It has a frozen video model that has never seen this arm, a small predictor we train on a few thousand frames of the arm moving at random, and a search that asks one question again and again: *if I did these actions, would the picture end up looking like the goal?*
 
-That is enough. Given a goal picture, the planner we build here brings every joint to within 0.15 radians of the goal in @@mpc_success@@ of 120 held-out problems, where the blob in the goal picture sits somewhere other than where the blob is now. The same planner on a predictor trained with shuffled actions succeeds in @@shuf_success@@, and random actions in @@rand_success@@. Part 3 ends with a figure that puts the two planners side by side, and a strip of frames in which you can watch one of them reach the drawn goal.
+That is enough. Given a goal picture, the planner we build here brings every joint to within 0.15 radians of the goal in @@mpc_pct@@% of 120 held-out problems, where the blob in the goal picture sits somewhere other than where the blob is now. The same planner on a predictor trained with shuffled actions succeeds in @@shuf_pct@@%, and random actions in @@rand_pct@@%. Part 3 ends with a figure that puts the two planners side by side, and a strip of frames in which you can watch one of them reach the drawn goal.
 
 We use a world we can draw ourselves: a two-jointed arm on a 64 x 64 picture, with a grey blob drifting about that the arm can't touch. The encoder is the released **V-JEPA 2**, frozen, as in V-JEPA 2-AC. The predictor is a small transformer *you* train, with teacher-forced and rollout losses on the frozen encoder's features of the frames. Everything the planner uses was learned from random movement.
 
@@ -69,9 +69,9 @@ In this section you will:
 # ! TAGS: []
 
 r'''
-**Prerequisites:** [14.1] I-JEPA from Scratch, [14.2] V-JEPA and Video World Models, and [2.5] Policy Gradients and PPO.
+**Prerequisites:** [14.1] I-JEPA from Scratch, [14.2] V-JEPA and Video World Models, and [2.5] MCTS & AlphaZero.
 
-If you've met planning with a learned model before, [2.1] Intro to RL has the vocabulary of states, actions and rollouts.
+If the words state, action and rollout are new, [2.1] Intro to RL has them.
 '''
 
 
@@ -172,6 +172,7 @@ import torch as t
 import torch.nn.functional as F
 from IPython import get_ipython
 from torch import Tensor, nn
+from torch.nn.attention import SDPBackend, sdpa_kernel
 from tqdm.auto import tqdm
 
 if MAIN:
@@ -587,7 +588,7 @@ print(f"encoded {z_train.shape[0] * z_train.shape[1] + z_test.shape[0] * z_test.
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_encode@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ENCODE</pre>
 
 </details>
 '''
@@ -836,7 +837,7 @@ print(f"shuffled-action predictor trained in {time.perf_counter() - start:.0f} s
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_train@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRAIN</pre>
 
 </details>
 '''
@@ -888,7 +889,7 @@ for name, value in step_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_onestep@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ONESTEP</pre>
 
 </details>
 '''
@@ -1304,10 +1305,10 @@ def final_error(path: Tensor, goal: Tensor) -> Tensor:
     return (path[:, -1] - goal).abs().amax(-1)
 
 
-def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor = goal_latent, gain: float = 1.0, horizon: int = 4, seed: int = 0) -> Tensor:
+def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor = goal_latent, gain: float = 1.0, horizon: int = 4, seed: int = 0, n_samples: int = 48, n_elites: int = 8, steps: int = STEPS) -> Tensor:
     """Run a planner on every problem in `probs`: joint-angle paths [n, STEPS + 1, 2]."""
     generator = t.Generator(device=device).manual_seed(seed)
-    path = run_planner(m, latent_of, probs["theta0"], probs["blob0"], probs["vel0"], goal_lat, mode, horizon, iterations, 48, 8, STEPS, gain, generator)
+    path = run_planner(m, latent_of, probs["theta0"], probs["blob0"], probs["vel0"], goal_lat, mode, horizon, iterations, n_samples, n_elites, steps, gain, generator)
     return path.cpu()
 
 
@@ -1373,7 +1374,7 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_gain@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GAIN</pre>
 
 </details>
 '''
@@ -1439,7 +1440,7 @@ print(f"({time.perf_counter() - start:.0f} s)")
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_sweep@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SWEEP</pre>
 
 </details>
 '''
@@ -1487,6 +1488,9 @@ paired = {}
 for label, a, b in pairs:
     paired[label] = paired_bootstrap(success[a][2], success[b][2])
     print(f"{label:<40} {paired[label][0]:+.2f}  [{paired[label][1]:+.2f}, {paired[label][2]:+.2f}]")
+same_blob = (final_error(cached("learned, goal blob copied from the start", model, "receding", 4, goal_lat=latent_of(problems["goal"], problems["blob0"])), problems["goal"]) < TOLERANCE).float().numpy()
+paired["goal blob copied from the start"] = paired_bootstrap(same_blob, success["receding horizon, learned"][2])
+print(f"{'goal picture shows the start blob, not another':<40} {paired['goal blob copied from the start'][0]:+.2f}  [{paired['goal blob copied from the start'][1]:+.2f}, {paired['goal blob copied from the start'][2]:+.2f}]  (success {same_blob.mean():.2f})")
 print()
 print("Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):")
 print(f"{'tolerance (rad)':<22}" + "".join(f"{tol:>8}" for tol in (0.05, 0.15, 0.3, 0.6)))
@@ -1501,7 +1505,7 @@ for name in ("receding horizon, learned", "random actions", "do nothing"):
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_paired@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PAIRED</pre>
 
 </details>
 '''
@@ -1527,7 +1531,7 @@ r'''
 r'''
 ## One plan, frame by frame
 
-The numbers say how often. The strip below shows *what it looks like*. It picks the first problem that the learned receding-horizon planner solves and the shuffled-action planner doesn't, and shows the real arm at steps 0, 2, ..., 10 with the goal arm drawn faintly over every frame. The blob in the goal picture is somewhere else than the blob in the frames, so you can see the nuisance the planner had to ignore.
+The numbers say how often. The strip below shows *what it looks like*. It picks the first problem that starts at least 0.5 radians from its goal, that the learned receding-horizon planner solves and that the shuffled-action planner doesn't, and shows the real arm at steps 0, 2, ..., 10 with the goal arm drawn faintly over every frame. The blob in the goal picture is somewhere else than the blob in the frames, so you can see the nuisance the planner had to ignore.
 '''
 
 
@@ -1535,8 +1539,9 @@ The numbers say how often. The strip below shows *what it looks like*. It picks 
 # ! FILTERS: []
 # ! TAGS: [main]
 
-ok = (errors["receding horizon, learned"][2] < TOLERANCE) & (errors["receding horizon, shuffled actions"][2] >= TOLERANCE)
-pick = int(np.flatnonzero(ok)[0])
+far_start = (problems["theta0"] - problems["goal"]).abs().amax(-1).numpy() >= 0.5
+ok = (errors["receding horizon, learned"][2] < TOLERANCE) & (errors["receding horizon, shuffled actions"][2] >= TOLERANCE) & far_start
+pick = int(np.flatnonzero(ok if ok.any() else ok | far_start)[0])
 rows, row_errors = {}, {}
 single = {k: v[pick : pick + 1] for k, v in problems.items()}
 blob_path, vel = [single["blob0"]], single["vel0"]
@@ -1559,19 +1564,6 @@ plt.show()
 
 r'''
 <img src="media/filmstrip.png" width="900">
-'''
-
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Expected output</summary>
-
-@@expected_filmstrip@@
-
-</details>
 '''
 
 
@@ -1608,9 +1600,9 @@ r'''
 # ! TAGS: []
 
 r'''
-The goal picture has a different blob in it. Our planner still works, and it's worth asking why. Two things are happening in the L1 distance between the imagined latent and the goal latent. Part of it depends on the arm: actions can reduce it. Part of it depends on the blob, which the actions can't touch: it is a floor under the cost that no plan can lower, and it doesn't change which plan is best *as long as it doesn't interact with the arm's part*.
+The goal picture has a different blob in it, and our planner still works. Why? Part of the L1 distance between an imagined latent and the goal latent depends on the arm, and actions can reduce it. Part of it depends on the blob, which no action can touch: to a first approximation it is a floor under every candidate's cost, and a floor doesn't change which candidate is cheapest. "To a first approximation" matters: the latent is not a sum of an arm part and a blob part, and Part 3's result (the goal's blob can be elsewhere, at no measurable cost) is something we measure, not something we assume.
 
-We can test that with two kinds of interventions on a picture, and measure the latent distance to the original picture:
+First, how big is the blob's share? We can test that with two kinds of interventions on a picture, and measure the latent distance to the original picture:
 
 - move **only the blob**, by 0.3 of the picture width, with the arm untouched;
 - move **only the arm** (joint 1), by 0.3 radians, with the blob untouched.
@@ -1651,7 +1643,7 @@ for name, value in intervention_rows.items():
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_intervention@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INTERVENTION</pre>
 
 </details>
 '''
@@ -1758,7 +1750,7 @@ r'''
 > ```
 
 
-`action_jacobian(model, z, a0)` returns the Jacobian `[2, D]` of the predicted next latent, flattened to `D` numbers, with respect to the action, for one frame's latent `z` (without a batch axis) at the action `a0` `[2]`. `torch.autograd.functional.jacobian` returns `[D, 2]` for a function of the action, so transpose it. The model expects a batch axis: give it `z[None]` and `a[None]`.
+`action_jacobian(model, z, a0)` returns the Jacobian `[2, D]` of the predicted next latent, flattened to `D` numbers, with respect to the action, for one frame's latent `z` (without a batch axis) at the action `a0` `[2]`. Two inputs and $D=16384$ outputs is a job for *forward-mode* autodiff: `torch.func.jacfwd` returns `[D, 2]` for a function of the action, so transpose it (reverse mode would need one backward pass per output). The model expects a batch axis: give it `z[None]` and `a[None]`. Forward mode isn't implemented for the fused attention kernels, so run it inside `with sdpa_kernel(SDPBackend.MATH):`, imported in the setup cell.
 '''
 
 
@@ -1772,7 +1764,8 @@ def action_jacobian(model: nn.Module, z: Tensor, a0: Tensor) -> Tensor:
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    return t.autograd.functional.jacobian(lambda a: model(z[None], a[None]).flatten(), a0).T
+    with sdpa_kernel(SDPBackend.MATH):  # the fused attention kernels have no forward-mode derivative
+        return t.func.jacfwd(lambda a: model(z[None], a[None]).flatten())(a0).T.detach()
     # END SOLUTION
 
 
@@ -1865,48 +1858,52 @@ Now put the pieces together. We fit four probes on the training latents (the pen
 # ! FILTERS: []
 # ! TAGS: [main]
 
-def probe_table(m: ACPredictor) -> dict[str, dict[str, float]]:
-    """Ridge probes for the joints and the blob on frozen latents, and their relation to the action Jacobian of `m`."""
-    x_all = z_train[:, :-1].flatten(0, 1).float().flatten(1)
-    labels = {
-        "joint 1 (controllable)": train_data["theta"][:, :-1, 0],
-        "joint 2 (controllable)": train_data["theta"][:, :-1, 1],
-        "blob x (nuisance)": train_data["blob"][:, :-1, 0],
-        "blob y (nuisance)": train_data["blob"][:, :-1, 1],
-    }
-    test_labels = {
-        "joint 1 (controllable)": test_data["theta"][:, :-1, 0],
-        "joint 2 (controllable)": test_data["theta"][:, :-1, 1],
-        "blob x (nuisance)": test_data["blob"][:, :-1, 0],
-        "blob y (nuisance)": test_data["blob"][:, :-1, 1],
-    }
+def fit_probes() -> dict[str, dict]:
+    """Ridge probes (penalty picked on the last 20% of the training rows) for the joints and the blob, on frozen latents, with their test R2."""
+    rows = t.arange(0, z_train.shape[0] * (z_train.shape[1] - 1), 4)  # every 4th frame keeps the n x n system small
+    x_all = z_train[:, :-1].flatten(0, 1)[rows].float().flatten(1)
     x_test = z_test[:, :-1].flatten(0, 1).float().flatten(1)
     cut = int(0.8 * len(x_all))
-    jac_rows = []
-    for i in range(40):
-        z0 = z_test[i, 0].float()
-        jac_rows.append(action_jacobian(m, z0, t.zeros(2, device=device)))
-    J = t.stack(jac_rows)  # [40, 2, D]
+    sources = {
+        "joint 1 (controllable)": lambda d: d["theta"][:, :-1, 0],
+        "joint 2 (controllable)": lambda d: d["theta"][:, :-1, 1],
+        "blob x (nuisance)": lambda d: d["blob"][:, :-1, 0],
+        "blob y (nuisance)": lambda d: d["blob"][:, :-1, 1],
+    }
+    out = {}
+    for name, label in sources.items():
+        y = label(train_data).flatten()[rows].to(device)
+        dev_errors = {}
+        for ridge in (1e-3, 1e-2, 1e-1, 1.0):
+            w, b = fit_probe(x_all[:cut], y[:cut], ridge)
+            dev_errors[ridge] = float(((x_all[cut:] @ w + b - y[cut:]) ** 2).mean())
+        w, b = fit_probe(x_all, y, min(dev_errors, key=dev_errors.get))
+        y_test = label(test_data).flatten().to(device)
+        r2 = 1 - float(((x_test @ w + b - y_test) ** 2).sum() / ((y_test - y_test.mean()) ** 2).sum())
+        out[name] = {"w": w, "R2": r2}
+    return out
+
+
+def probe_table(m: ACPredictor, probes: dict[str, dict]) -> dict[str, dict[str, float]]:
+    """How each probe direction relates to the action Jacobian of `m`, averaged over 40 test frames."""
+    J = t.stack([action_jacobian(m, z_test[i, 0].float(), t.zeros(2, device=device)) for i in range(40)])  # [40, 2, D]
     generator = t.Generator(device=device).manual_seed(0)
     out = {}
-    for name, y_train in labels.items():
-        y = y_train.flatten().to(device)
-        best = min((1e-3, 1e-2, 1e-1, 1.0), key=lambda r: float(((x_all[cut:] @ fit_probe(x_all[:cut], y[:cut], r)[0] + fit_probe(x_all[:cut], y[:cut], r)[1] - y[cut:]) ** 2).mean()))
-        w, b = fit_probe(x_all, y, best)
-        y_test = test_labels[name].flatten().to(device)
-        pred = x_test @ w + b
-        r2 = 1 - float(((pred - y_test) ** 2).sum() / ((y_test - y_test.mean()) ** 2).sum())
-        overlap = float(np.mean([jacobian_overlap(Ji, w) for Ji in J]))
-        sensitivity = float((J @ w).abs().amax(-1).mean())  # per action dimension, the larger of the two
-        out[name] = {"R2": r2, "overlap": overlap, "sensitivity": sensitivity}
+    for name, p in probes.items():
+        out[name] = {
+            "R2": p["R2"],
+            "overlap": float(np.mean([jacobian_overlap(Ji, p["w"]) for Ji in J])),
+            "sensitivity": float((J @ p["w"]).abs().amax(-1).mean()),  # readout change per unit action: the larger of the two action dimensions
+        }
     random_overlap = float(np.mean([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)]))
     out["random direction"] = {"R2": float("nan"), "overlap": random_overlap, "sensitivity": float("nan")}
     return out
 
 
-probes = probe_table(model)
+probes = fit_probes()
+probe_rows = probe_table(model, probes)
 print(f"{'probe':<26}{'test R2':>9}{'overlap with action span':>26}{'readout change per unit action':>32}")
-for name, row in probes.items():
+for name, row in probe_rows.items():
     print(f"{name:<26}{row['R2']:>9.2f}{row['overlap']:>26.3f}{row['sensitivity']:>32.4f}")
 
 
@@ -1917,7 +1914,7 @@ for name, row in probes.items():
 r'''
 <details><summary>Expected output</summary>
 
-@@expected_probes@@
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROBES</pre>
 
 </details>
 '''
@@ -1963,7 +1960,7 @@ Draw your own goal. Pick the arm's goal joint angles (`GOAL_THETA`, joint 1 betw
 # ! FILTERS: []
 # ! TAGS: [main]
 
-GOAL_THETA, GOAL_BLOB, START_THETA = [-1.0, 1.0], [0.25, 0.25], [-2.2, -0.8]
+GOAL_THETA, GOAL_BLOB, START_THETA = [-1.4, 0.4], [0.25, 0.25], [-2.0, -0.6]
 USER_GAIN, USER_MODEL = 1.0, model
 
 user = dict(theta0=t.tensor([START_THETA]), blob0=t.tensor([[0.7, 0.7]]), vel0=t.tensor([[0.014, -0.01]]), goal=t.tensor([GOAL_THETA]), goal_blob=t.tensor([GOAL_BLOB]))
@@ -2006,6 +2003,386 @@ r'''
 # ! TAGS: []
 
 r'''
+You've built a planner and watched it reach a picture. We ran five more experiments and haven't shown you any of them. Before you see the results, predict them.
+
+This is how Stanford's CS 312 *[Deep Learning Alchemy](https://deep-learning-alchemy.github.io/)* tests understanding: if you understand a system, you can say what it will do in a setting you haven't tried. A wrong answer here isn't a failure.
+It's the most useful thing that can happen in this lesson, because it shows you exactly which part of your picture is off.
+
+**How it works.**
+
+1. Each question shows its change as a diff against a call you made in this lesson.
+2. Write your answers, and one sentence of reasoning for each, in the answer cell. The reasoning should name a result from this lesson. Don't run any new experiments first.
+3. Run `quiz.score(my_answers)`, then open the **Reveal** dropdowns. Each has the real numbers and what a good mental model would have said.
+
+**Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
+
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are @@quiz_points@@ points in total. The score is for you: it isn't saved or sent anywhere.
+
+> ```yaml
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 25 minutes on this quiz.
+> ```
+
+**The baseline.** Every question changes one call from this lesson. Your runs, on the @@n_eval@@ held-out problems (success means both joints within 0.15 radians of the goal after 10 steps): the receding-horizon planner with 4 CEM iterations, 48 candidates per iteration and the learned predictor, @@base_success@@; the same planner on the shuffled-action predictor, @@shuf_success@@; and the random-action control, @@rand_success@@. Success moves by about 0.05 from one run to another, so only differences much larger than that mean anything.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q1. Fewer candidates &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+
+**From the lesson.** In Part 3 `cem_plan` drew 48 candidate action sequences per iteration and kept the 8 best.
+
+**This question changes.** The search: 4 candidates per iteration, keeping the best 2; everything else as in the baseline (receding horizon, learned predictor, 4 iterations).
+
+```diff
+- run(model, "receding", 4)
++ run(model, "receding", 4, n_samples=4, n_elites=2)
+```
+
+**What is the success rate?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.10 | 0.10 to 0.25 | 0.25 to 0.55 | 0.55 to 0.65 | 0.65 or above |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q2. A much stronger arm &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 3 you made the real arm 30% stronger without telling the model, and the receding-horizon planner coped.
+
+**This question changes.** The real actuator gain: 2.0, so every action moves a joint twice as far as the model believes (the arm's joint limits are the same).
+
+```diff
+- run(model, "receding", 4, gain=1.3)
++ run(model, "receding", 4, gain=2.0)
+```
+
+**What is the success rate of the receding-horizon planner?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.12 | 0.12 to 0.45 | 0.45 to 0.60 | 0.60 to 0.80 | 0.80 or above |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q3. Fewer steps &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 3 every episode gave the arm 10 steps, and a step moves a joint by at most 0.3 radians. Every goal in the problem set is at least 0.3 radians away in some joint and at most 0.8 in each.
+
+**This question changes.** The length of the episode: 1, 2 or 4 steps, with the receding-horizon planner and the same problems and tolerance. (The planner's horizon is the smaller of 4 and the steps left.)
+
+```diff
+- run(model, "receding", 4)
++ run(model, "receding", 4, steps=1)   # and steps=2
+```
+
+**Rank the three success rates, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.05 of each other. A is 1 step, B is 2 steps, C is 4 steps.
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q4. A blob that looks like the arm &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** The blob in every picture was a small grey disc, and moving it in the goal picture cost the planner nothing measurable.
+
+**This question changes.** The look of the blob, in every picture the planner sees (the model and the encoder are unchanged): a red disc of radius 0.14 (twice the size), the colour of the upper arm.
+
+```diff
+- BLOB_RADIUS, BLOB_COLOR = 0.07, (0.45, 0.45, 0.45)
++ BLOB_RADIUS, BLOB_COLOR = 0.14, (0.9, 0.2, 0.2)
+```
+
+**What is the success rate of the receding-horizon planner?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.03 | 0.03 to 0.08 | 0.08 to 0.15 | 0.15 to 0.45 | 0.45 or above |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Q5. The shuffled model's Jacobian &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** In Part 4 you computed the action Jacobian of the learned predictor and its overlap with the joint-1 probe's direction.
+
+**This question changes.** The predictor: the shuffled-action one, whose training never saw which action belonged to which transition. The probe and the frames are the same.
+
+```diff
+- probe_table(model, probes)
++ probe_table(model_shuffled, probes)
+```
+
+**What is the overlap of the shuffled predictor's action span with the joint-1 probe direction** (mean over the 40 test frames)? For scale: a random direction overlaps a two-dimensional span by about 0.011.
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.02 | 0.02 to 0.04 | 0.04 to 0.08 | 0.08 to 0.15 | 0.15 or above |
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+Fill in every answer before you open any Reveal below.
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The key is in the next cell, with your score. If you haven't answered yet, answer first.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("b", points=3),
+    "Q3": Ranking("A < B < C"),
+    "Q4": Interval("d", points=3),
+    "Q5": Interval("a", points=3),
+})
+quiz.score(my_answers)
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Reveal - Q1: fewer candidates</summary>
+
+@@reveal_q1@@
+
+</details>
+
+<details>
+<summary>Reveal - Q2: a much stronger arm</summary>
+
+@@reveal_q2@@
+
+</details>
+
+<details>
+<summary>Reveal - Q3: fewer steps</summary>
+
+@@reveal_q3@@
+
+</details>
+
+<details>
+<summary>Reveal - Q4: a blob that looks like the arm</summary>
+
+@@reveal_q4@@
+
+</details>
+
+<details>
+<summary>Reveal - Q5: the shuffled model's Jacobian</summary>
+
+@@reveal_q5@@
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Try it yourself - reproduce one result
+
+Q2 is the cheapest: it needs only the planner you already built.
+
+```python
+print((final_error(run(model, "receding", 4, gain=2.0), problems["goal"]) < TOLERANCE).float().mean())
+```
+
+## The runs behind this quiz
+
+Every number in the reveals above comes from the next cell, which reruns all the key runs and draws the figure below. You don't need to run it.
+It's here so that you can check any answer, and so that the quiz can never drift from the code: the cell ends by checking that the key above matches what the runs produced.
+'''
+
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+from bisect import bisect_right
+from contextlib import contextmanager
+
+
+def interval_of(value: float, edges: list[float]) -> str:
+    """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+    return "abcde"[bisect_right(edges, value)]
+
+
+def success_of(path: Tensor, probs: dict = problems) -> float:
+    return float((final_error(path, probs["goal"]) < TOLERANCE).float().mean())
+
+
+@contextmanager
+def blob_look(radius: float, color: tuple):
+    old = utils.BLOB_RADIUS, utils.BLOB_COLOR
+    utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
+    try:
+        yield
+    finally:
+        utils.BLOB_RADIUS, utils.BLOB_COLOR = old
+
+
+started = time.perf_counter()
+q_base = success_of(cached("learned", model, "receding", 4))
+q1_value = success_of(run(model, "receding", 4, n_samples=4, n_elites=2))
+q2_value = success_of(run(model, "receding", 4, gain=2.0))
+q3_values = {"A": success_of(run(model, "receding", 4, steps=1)), "B": success_of(run(model, "receding", 4, steps=2)), "C": success_of(run(model, "receding", 4, steps=4))}
+with blob_look(0.14, (0.9, 0.2, 0.2)):
+    red_goal_latent = latent_of(problems["goal"], problems["goal_blob"])
+    q4_value = success_of(run(model, "receding", 4, goal_lat=red_goal_latent))
+    q4_shuffled = success_of(run(model_shuffled, "receding", 4, goal_lat=red_goal_latent))
+q5_rows = probe_table(model_shuffled, probes)
+q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
+print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}")
+print(f"Q1: 4 candidates, 2 elites: {q1_value:.3f}")
+print(f"Q2: gain 2.0: {q2_value:.3f}   (gain 1.3: {float(gain_rows[('receding', 1.3)].mean()):.3f})")
+print(f"Q3: success with 1 / 2 / 4 steps: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
+print(f"Q4: big red blob: {q4_value:.3f}   (shuffled-action predictor: {q4_shuffled:.3f})")
+print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
+print(f"key runs took {time.perf_counter() - started:.0f} s")
+if t.cuda.is_available():
+    print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+fig, axes = plt.subplots(1, 5, figsize=(16, 3.4))
+axes[0].bar(["48 candidates", "4 candidates"], [q_base, q1_value], color=["#6aa6d8", "#1b6ca8"])
+axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
+axes[1].bar(["gain 1.3", "gain 2.0"], [float(gain_rows[("receding", 1.3)].mean()), q2_value], color=["#6aa6d8", "#c0392b"])
+axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
+axes[2].bar(["1 step", "2 steps", "4 steps"], [q3_values[k] for k in "ABC"], color=["#e59866", "#6aa6d8", "#1b6ca8"])
+axes[2].set(title="Q3: episode length", ylim=(0, 1))
+axes[3].bar(["grey, small", "red, large"], [q_base, q4_value], color=["#6aa6d8", "#c0392b"])
+axes[3].set(title="Q4: look of the blob", ylim=(0, 1))
+axes[4].bar(["learned", "shuffled", "random direction"], [q5_learned, q5_value, q5_rows["random direction"]["overlap"]], color=["#1b6ca8", "#c0392b", "#7f8c8d"])
+axes[4].set(title="Q5: overlap with joint-1 probe")
+fig.tight_layout()
+plt.show()
+# The written key must match what these runs produced.
+EDGES = {"Q1": [0.1, 0.25, 0.55, 0.65], "Q2": [0.12, 0.45, 0.6, 0.8], "Q4": [0.03, 0.08, 0.15, 0.45], "Q5": [0.02, 0.04, 0.08, 0.15]}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+for name, value in measured.items():
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/quiz_runs.png" width="1300">
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
+
+</details>
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I read this figure?</summary>
+
+One panel per question. **Q1:** success with 48 and with 4 candidates. **Q2:** success at gain 1.3 and 2.0. **Q3:** success with episodes of 1, 2 and 4 steps. **Q4:** success with the grey and with the red blob. **Q5:** the overlap of the joint-1 probe with the action span of the learned and the shuffled predictor, and of a random direction.
+
+</details>
+
+## What this quiz tested
+
+@@quiz_tested@@
+'''
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # ☆ Bonus
 '''
 
@@ -2015,8 +2392,31 @@ r'''
 # ! TAGS: []
 
 r'''
+## What have we learned?
+
+- A frozen video encoder and a small predictor trained on random movement are enough to plan to a goal *picture*: the receding-horizon planner reached the goal in @@mpc_pct@@% of @@n_eval@@ problems, against @@shuf_pct@@% for a predictor whose actions were shuffled and @@rand_pct@@% for random actions.
+- Re-planning from the real arm at every step is what let the planner cope with an arm that was stronger than its model believed.
+- Most of the latent distance to a goal picture comes from things the actions don't control, and the planner still worked: the goal's blob being somewhere else cost it nothing measurable.
+- More search did not rescue the receding-horizon planner: it was already at its ceiling with a couple of CEM iterations. The open-loop planner did benefit.
+
 ## What this lesson doesn't show
 
-- **One rendered world.** A two-jointed arm and one grey blob on a dark background. The released V-JEPA 2 was trained on real video.
-- **No real robot.** The actions are joint-angle increments in a simulator.
+- **One rendered world.** A two-jointed arm and one grey blob on a dark background. V-JEPA 2 was trained on real video, and real robot cameras show clutter, shadows and other arms.
+- **No real robot.** The actions are joint-angle increments in a simulator with a known gain. V-JEPA 2-AC trains its predictor on robot data and plans end-effector motions with a real arm, and its released checkpoint is a different model from the predictor you trained here.
+- **A ceiling we didn't explain.** About a quarter of the problems fail at a 0.15 radian tolerance even with plenty of search, while almost all succeed at 0.3. We didn't test whether it's the pooled 4 x 4 cells, the amount of training data or the L1 cost.
+- **Success is a threshold.** We report success at one tolerance and the median final error, and we controlled for do-nothing and random actions. A different tolerance, a different goal distribution or a longer episode would move every number.
+
+## Further research
+
+- **Find the ceiling.** Pool to 8 x 8 cells, train on four times the data, or replace the L1 goal cost with one that ignores the cells where the blob is. Which of them moves the 0.15 radian success rate?
+- **Replace the frozen encoder.** Train the I-JEPA of [14.1](../part1_ijepa_from_scratch/14.1_I-JEPA_from_Scratch_exercises.ipynb) on this world's frames, plan in its latent, and compare with V-JEPA 2 on the same problems.
+- **Make the nuisance hard.** The blob became a problem only when it looked like the arm (Q4). Which colour, size and speed of the blob breaks the planner, and does an action-conditioned model trained *with* that blob recover?
+- **Learn a cost.** The planner scores imagined latents by L1 distance to the goal. Train a small head to predict the true joint error from a pair of latents and plan with that instead.
+
+## Reading
+
+- Assran et al., *V-JEPA 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning* (2025): the action-conditioned V-JEPA 2-AC that this lesson imitates, with its teacher-forcing and rollout losses and its CEM planner.
+- *JEPA-VLA: Video Predictive Embedding is Needed for VLA Models* (arXiv 2602.11832): predictive video embeddings such as V-JEPA 2 help vision-language-action models learn robot policies.
+- *ACT-JEPA: Novel Joint-Embedding Predictive Architecture for Efficient Policy Representation Learning* (arXiv 2501.14622): imitation learning with a JEPA objective on action and observation sequences.
+- *Contrastive World Models* (arXiv 2609.22175v1): a contrastive alternative to reconstruction for training a latent world model, relevant to the question of what makes a latent distance a good planning cost.
 '''

@@ -299,7 +299,7 @@ Optional, in any order:
 
 - [[1.5.3] OthelloGPT](https://learn.arena.education/chapter1_transformer_interp/33_othellogpt/) (original ARENA)
 - [[14.2] V-JEPA and Video World Models](../chapter14_jepa_world_models/instructions/pages/02_%5B14.2%5D_V-JEPA_and_Video_World_Models.md) (after [0.7] Foundations Toolkit)
-- [[14.3] Action-Conditioned World Models and Latent Planning](../chapter14_jepa_world_models/instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) (after [14.2] V-JEPA and Video World Models)
+- [[14.3] Action-Conditioned World Models and Latent Planning](../chapter14_jepa_world_models/instructions/pages/03_%5B14.3%5D_Action-Conditioned_World_Models_and_Latent_Planning.md) (after [14.2] V-JEPA and Video World Models and [2.5] MCTS & AlphaZero)
 - [[14.4] The JEPA Family](../chapter14_jepa_world_models/instructions/pages/04_%5B14.4%5D_The_JEPA_Family.md)
 - [[14.5] Maze Transformers and World Models](../chapter14_jepa_world_models/instructions/pages/05_%5B14.5%5D_Maze_Transformers_and_World_Models.md) (after [1.5.3] OthelloGPT)
 - [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md)

@@ -775,10 +775,10 @@ chapters:
       - number: "14.3"
         title: Action-Conditioned World Models and Latent Planning
         dir: part3_action_conditioned_planning
-        description: "Fit an action-conditioned cart predictor, optimize bounded action sequences and inspect feedback and controllability interventions; released video encoders and robot qualification remain pending."
-        sources: [chapter14_jepa_world_models/exercises/part1_jepa_world_model_controls, arena_ext/jepa_world_models.py]
+        description: "Plan to a picture: train an action-conditioned predictor on a frozen V-JEPA 2's features of a rendered two-jointed arm, search for actions that make the imagined latent match a goal image with CEM, open-loop and receding-horizon, against shuffled-action and random controls, then ask with action Jacobians and probes which directions of the latent the actions can reach."
+        sources: []
         requirements: [jepa.vjepa2_action_conditioned, world.latent_planning, world.controllable_variables, jepa.jepa_vla, jepa.act_jepa, world.large_robot_models]
-        prerequisites: ["14.1", "14.2", "2.1"]
+        prerequisites: ["14.1", "14.2", "2.5"]
         brief: >
           Action-conditioned latent predictors (V-JEPA 2-AC style) on a toy gridworld/physics environment, planning by
           optimising actions in latent space (CEM / MPC), and separating controllable from nuisance latent variables.

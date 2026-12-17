@@ -20,7 +20,7 @@ THETA_LOW, THETA_HIGH = (-2.6, -2.2), (-0.5, 2.2)
 MAX_STEP = 0.3  # radians moved by an action of 1 at gain 1
 # The nuisance: a grey disc drifting around the frame. It has nothing to do with the arm.
 BLOB_RADIUS, BLOB_SPEED, BLOB_LOW, BLOB_HIGH = 0.07, 0.02, 0.12, 0.88
-ARM_WIDTH, BLOB_GRAY = 0.06, 0.45
+ARM_WIDTH, BLOB_COLOR = 0.06, (0.45, 0.45, 0.45)
 ARM_COLORS = [(0.9, 0.2, 0.2), (0.2, 0.5, 1.0)]
 HAND_COLOR, BACKGROUND = (0.2, 0.9, 0.3), 0.06
 
@@ -74,7 +74,7 @@ def render_arm(elbow: Tensor, hand: Tensor, blob: Tensor, size: int = 64) -> Ten
         return img * (1 - mask) + t.tensor(color, device=img.device).view(1, 3, 1, 1) * mask
 
     disc = ((xs - blob[:, 0, None, None]) ** 2 + (ys - blob[:, 1, None, None]) ** 2).sqrt() <= BLOB_RADIUS
-    img = paint(img, disc, (BLOB_GRAY,) * 3)
+    img = paint(img, disc, BLOB_COLOR)
     base = t.tensor(BASE, device=elbow.device).expand(n, 2)
     for p, q, color in ((base, elbow, ARM_COLORS[0]), (elbow, hand, ARM_COLORS[1])):
         img = paint(img, _segment_distance(xs, ys, p, q) <= ARM_WIDTH, color)
@@ -137,6 +137,6 @@ def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: 
     ax.set_ylabel("success rate (every joint within 0.15 rad of the goal)")
     ax.set_ylim(-0.02, 1.02)
     ax.set_title(title)
-    ax.legend(fontsize=8, loc="center right")
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
     fig.tight_layout()
     return fig

@@ -17,6 +17,7 @@ import torch as t
 import torch.nn.functional as F
 from IPython import get_ipython
 from torch import Tensor, nn
+from torch.nn.attention import SDPBackend, sdpa_kernel
 from tqdm.auto import tqdm
 
 if MAIN:
@@ -350,10 +351,10 @@ if MAIN:
         return (path[:, -1] - goal).abs().amax(-1)
     
     
-    def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor = goal_latent, gain: float = 1.0, horizon: int = 4, seed: int = 0) -> Tensor:
+    def run(m: ACPredictor, mode: str, iterations: int, probs: dict = problems, goal_lat: Tensor = goal_latent, gain: float = 1.0, horizon: int = 4, seed: int = 0, n_samples: int = 48, n_elites: int = 8, steps: int = STEPS) -> Tensor:
         """Run a planner on every problem in `probs`: joint-angle paths [n, STEPS + 1, 2]."""
         generator = t.Generator(device=device).manual_seed(seed)
-        path = run_planner(m, latent_of, probs["theta0"], probs["blob0"], probs["vel0"], goal_lat, mode, horizon, iterations, 48, 8, STEPS, gain, generator)
+        path = run_planner(m, latent_of, probs["theta0"], probs["blob0"], probs["vel0"], goal_lat, mode, horizon, iterations, n_samples, n_elites, steps, gain, generator)
         return path.cpu()
     
     
@@ -437,6 +438,9 @@ if MAIN:
     for label, a, b in pairs:
         paired[label] = paired_bootstrap(success[a][2], success[b][2])
         print(f"{label:<40} {paired[label][0]:+.2f}  [{paired[label][1]:+.2f}, {paired[label][2]:+.2f}]")
+    same_blob = (final_error(cached("learned, goal blob copied from the start", model, "receding", 4, goal_lat=latent_of(problems["goal"], problems["blob0"])), problems["goal"]) < TOLERANCE).float().numpy()
+    paired["goal blob copied from the start"] = paired_bootstrap(same_blob, success["receding horizon, learned"][2])
+    print(f"{'goal picture shows the start blob, not another':<40} {paired['goal blob copied from the start'][0]:+.2f}  [{paired['goal blob copied from the start'][1]:+.2f}, {paired['goal blob copied from the start'][2]:+.2f}]  (success {same_blob.mean():.2f})")
     print()
     print("Success of the controls as the tolerance is loosened (a tolerance this loose rewards wandering):")
     print(f"{'tolerance (rad)':<22}" + "".join(f"{tol:>8}" for tol in (0.05, 0.15, 0.3, 0.6)))
@@ -446,8 +450,9 @@ if MAIN:
 # %%
 
 if MAIN:
-    ok = (errors["receding horizon, learned"][2] < TOLERANCE) & (errors["receding horizon, shuffled actions"][2] >= TOLERANCE)
-    pick = int(np.flatnonzero(ok)[0])
+    far_start = (problems["theta0"] - problems["goal"]).abs().amax(-1).numpy() >= 0.5
+    ok = (errors["receding horizon, learned"][2] < TOLERANCE) & (errors["receding horizon, shuffled actions"][2] >= TOLERANCE) & far_start
+    pick = int(np.flatnonzero(ok if ok.any() else ok | far_start)[0])
     rows, row_errors = {}, {}
     single = {k: v[pick : pick + 1] for k, v in problems.items()}
     blob_path, vel = [single["blob0"]], single["vel0"]
@@ -505,7 +510,8 @@ if MAIN:
 
 def action_jacobian(model: nn.Module, z: Tensor, a0: Tensor) -> Tensor:
     """d(predicted next latent) / d(action): [2, D], one row per action dimension."""
-    return t.autograd.functional.jacobian(lambda a: model(z[None], a[None]).flatten(), a0).T
+    with sdpa_kernel(SDPBackend.MATH):  # the fused attention kernels have no forward-mode derivative
+        return t.func.jacfwd(lambda a: model(z[None], a[None]).flatten())(a0).T.detach()
 
 
 if MAIN:
@@ -525,54 +531,58 @@ if MAIN:
 # %%
 
 if MAIN:
-    def probe_table(m: ACPredictor) -> dict[str, dict[str, float]]:
-        """Ridge probes for the joints and the blob on frozen latents, and their relation to the action Jacobian of `m`."""
-        x_all = z_train[:, :-1].flatten(0, 1).float().flatten(1)
-        labels = {
-            "joint 1 (controllable)": train_data["theta"][:, :-1, 0],
-            "joint 2 (controllable)": train_data["theta"][:, :-1, 1],
-            "blob x (nuisance)": train_data["blob"][:, :-1, 0],
-            "blob y (nuisance)": train_data["blob"][:, :-1, 1],
-        }
-        test_labels = {
-            "joint 1 (controllable)": test_data["theta"][:, :-1, 0],
-            "joint 2 (controllable)": test_data["theta"][:, :-1, 1],
-            "blob x (nuisance)": test_data["blob"][:, :-1, 0],
-            "blob y (nuisance)": test_data["blob"][:, :-1, 1],
-        }
+    def fit_probes() -> dict[str, dict]:
+        """Ridge probes (penalty picked on the last 20% of the training rows) for the joints and the blob, on frozen latents, with their test R2."""
+        rows = t.arange(0, z_train.shape[0] * (z_train.shape[1] - 1), 4)  # every 4th frame keeps the n x n system small
+        x_all = z_train[:, :-1].flatten(0, 1)[rows].float().flatten(1)
         x_test = z_test[:, :-1].flatten(0, 1).float().flatten(1)
         cut = int(0.8 * len(x_all))
-        jac_rows = []
-        for i in range(40):
-            z0 = z_test[i, 0].float()
-            jac_rows.append(action_jacobian(m, z0, t.zeros(2, device=device)))
-        J = t.stack(jac_rows)  # [40, 2, D]
+        sources = {
+            "joint 1 (controllable)": lambda d: d["theta"][:, :-1, 0],
+            "joint 2 (controllable)": lambda d: d["theta"][:, :-1, 1],
+            "blob x (nuisance)": lambda d: d["blob"][:, :-1, 0],
+            "blob y (nuisance)": lambda d: d["blob"][:, :-1, 1],
+        }
+        out = {}
+        for name, label in sources.items():
+            y = label(train_data).flatten()[rows].to(device)
+            dev_errors = {}
+            for ridge in (1e-3, 1e-2, 1e-1, 1.0):
+                w, b = fit_probe(x_all[:cut], y[:cut], ridge)
+                dev_errors[ridge] = float(((x_all[cut:] @ w + b - y[cut:]) ** 2).mean())
+            w, b = fit_probe(x_all, y, min(dev_errors, key=dev_errors.get))
+            y_test = label(test_data).flatten().to(device)
+            r2 = 1 - float(((x_test @ w + b - y_test) ** 2).sum() / ((y_test - y_test.mean()) ** 2).sum())
+            out[name] = {"w": w, "R2": r2}
+        return out
+    
+    
+    def probe_table(m: ACPredictor, probes: dict[str, dict]) -> dict[str, dict[str, float]]:
+        """How each probe direction relates to the action Jacobian of `m`, averaged over 40 test frames."""
+        J = t.stack([action_jacobian(m, z_test[i, 0].float(), t.zeros(2, device=device)) for i in range(40)])  # [40, 2, D]
         generator = t.Generator(device=device).manual_seed(0)
         out = {}
-        for name, y_train in labels.items():
-            y = y_train.flatten().to(device)
-            best = min((1e-3, 1e-2, 1e-1, 1.0), key=lambda r: float(((x_all[cut:] @ fit_probe(x_all[:cut], y[:cut], r)[0] + fit_probe(x_all[:cut], y[:cut], r)[1] - y[cut:]) ** 2).mean()))
-            w, b = fit_probe(x_all, y, best)
-            y_test = test_labels[name].flatten().to(device)
-            pred = x_test @ w + b
-            r2 = 1 - float(((pred - y_test) ** 2).sum() / ((y_test - y_test.mean()) ** 2).sum())
-            overlap = float(np.mean([jacobian_overlap(Ji, w) for Ji in J]))
-            sensitivity = float((J @ w).abs().amax(-1).mean())  # per action dimension, the larger of the two
-            out[name] = {"R2": r2, "overlap": overlap, "sensitivity": sensitivity}
+        for name, p in probes.items():
+            out[name] = {
+                "R2": p["R2"],
+                "overlap": float(np.mean([jacobian_overlap(Ji, p["w"]) for Ji in J])),
+                "sensitivity": float((J @ p["w"]).abs().amax(-1).mean()),  # readout change per unit action: the larger of the two action dimensions
+            }
         random_overlap = float(np.mean([jacobian_overlap(J[i % 40], t.randn(J.shape[-1], device=device, generator=generator)) for i in range(200)]))
         out["random direction"] = {"R2": float("nan"), "overlap": random_overlap, "sensitivity": float("nan")}
         return out
     
     
-    probes = probe_table(model)
+    probes = fit_probes()
+    probe_rows = probe_table(model, probes)
     print(f"{'probe':<26}{'test R2':>9}{'overlap with action span':>26}{'readout change per unit action':>32}")
-    for name, row in probes.items():
+    for name, row in probe_rows.items():
         print(f"{name:<26}{row['R2']:>9.2f}{row['overlap']:>26.3f}{row['sensitivity']:>32.4f}")
 
 # %%
 
 if MAIN:
-    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.0, 1.0], [0.25, 0.25], [-2.2, -0.8]
+    GOAL_THETA, GOAL_BLOB, START_THETA = [-1.4, 0.4], [0.25, 0.25], [-2.0, -0.6]
     USER_GAIN, USER_MODEL = 1.0, model
     
     user = dict(theta0=t.tensor([START_THETA]), blob0=t.tensor([[0.7, 0.7]]), vel0=t.tensor([[0.014, -0.01]]), goal=t.tensor([GOAL_THETA]), goal_blob=t.tensor([GOAL_BLOB]))
@@ -590,5 +600,106 @@ if MAIN:
     errors = {"your goal": [float((path[0, k] - user["goal"][0]).abs().max()) for k in range(11)]}
     utils.plot_filmstrip({"your goal": video}, goal_picture, (0, 2, 4, 6, 8, 10), "Receding-horizon plan to a goal you drew (the goal is drawn faintly over every frame)", errors)
     plt.show()
+
+# %%
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking, Word
+
+# Fill in every answer before you open any Reveal below.
+my_answers = {
+    "Q1": "",  # "a" to "e"
+    "Q2": "",
+    "Q3": "",  # e.g. "C < B = A", from lowest to highest
+    "Q4": "",
+    "Q5": "",
+}
+my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+    "Q1": "",
+    "Q2": "",
+    "Q3": "",
+    "Q4": "",
+    "Q5": "",
+}
+
+# %%
+
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("b", points=3),
+    "Q3": Ranking("A < B < C"),
+    "Q4": Interval("d", points=3),
+    "Q5": Interval("a", points=3),
+})
+quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    from bisect import bisect_right
+    from contextlib import contextmanager
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    def success_of(path: Tensor, probs: dict = problems) -> float:
+        return float((final_error(path, probs["goal"]) < TOLERANCE).float().mean())
+    
+    
+    @contextmanager
+    def blob_look(radius: float, color: tuple):
+        old = utils.BLOB_RADIUS, utils.BLOB_COLOR
+        utils.BLOB_RADIUS, utils.BLOB_COLOR = radius, color
+        try:
+            yield
+        finally:
+            utils.BLOB_RADIUS, utils.BLOB_COLOR = old
+    
+    
+    started = time.perf_counter()
+    q_base = success_of(cached("learned", model, "receding", 4))
+    q1_value = success_of(run(model, "receding", 4, n_samples=4, n_elites=2))
+    q2_value = success_of(run(model, "receding", 4, gain=2.0))
+    q3_values = {"A": success_of(run(model, "receding", 4, steps=1)), "B": success_of(run(model, "receding", 4, steps=2)), "C": success_of(run(model, "receding", 4, steps=4))}
+    with blob_look(0.14, (0.9, 0.2, 0.2)):
+        red_goal_latent = latent_of(problems["goal"], problems["goal_blob"])
+        q4_value = success_of(run(model, "receding", 4, goal_lat=red_goal_latent))
+        q4_shuffled = success_of(run(model_shuffled, "receding", 4, goal_lat=red_goal_latent))
+    q5_rows = probe_table(model_shuffled, probes)
+    q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
+    print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}")
+    print(f"Q1: 4 candidates, 2 elites: {q1_value:.3f}")
+    print(f"Q2: gain 2.0: {q2_value:.3f}   (gain 1.3: {float(gain_rows[('receding', 1.3)].mean()):.3f})")
+    print(f"Q3: success with 1 / 2 / 4 steps: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
+    print(f"Q4: big red blob: {q4_value:.3f}   (shuffled-action predictor: {q4_shuffled:.3f})")
+    print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
+    print(f"key runs took {time.perf_counter() - started:.0f} s")
+    if t.cuda.is_available():
+        print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+    fig, axes = plt.subplots(1, 5, figsize=(16, 3.4))
+    axes[0].bar(["48 candidates", "4 candidates"], [q_base, q1_value], color=["#6aa6d8", "#1b6ca8"])
+    axes[0].set(title="Q1: search size", ylabel="success rate", ylim=(0, 1))
+    axes[1].bar(["gain 1.3", "gain 2.0"], [float(gain_rows[("receding", 1.3)].mean()), q2_value], color=["#6aa6d8", "#c0392b"])
+    axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
+    axes[2].bar(["1 step", "2 steps", "4 steps"], [q3_values[k] for k in "ABC"], color=["#e59866", "#6aa6d8", "#1b6ca8"])
+    axes[2].set(title="Q3: episode length", ylim=(0, 1))
+    axes[3].bar(["grey, small", "red, large"], [q_base, q4_value], color=["#6aa6d8", "#c0392b"])
+    axes[3].set(title="Q4: look of the blob", ylim=(0, 1))
+    axes[4].bar(["learned", "shuffled", "random direction"], [q5_learned, q5_value, q5_rows["random direction"]["overlap"]], color=["#1b6ca8", "#c0392b", "#7f8c8d"])
+    axes[4].set(title="Q5: overlap with joint-1 probe")
+    fig.tight_layout()
+    plt.show()
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0.1, 0.25, 0.55, 0.65], "Q2": [0.12, 0.45, 0.6, 0.8], "Q4": [0.03, 0.08, 0.15, 0.45], "Q5": [0.02, 0.04, 0.08, 0.15]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    for name, value in measured.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
+    assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
