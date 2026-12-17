@@ -1053,8 +1053,8 @@ Two test groups pass.
 # def apply_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, mix: float = 1.0) -> Tensor:
 #     """Replace the masked cells of `recipient` by (a `mix` of) `donor`; every other cell stays bit-exact."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def apply_random_latent_patch(recipient: Tensor, donor: Tensor, mask: Tensor, seed: int) -> Tensor:
 #     """Replace the masked cells by Gaussian noise with the per-channel mean and standard deviation of the donor's masked cells."""
 #     raise NotImplementedError()

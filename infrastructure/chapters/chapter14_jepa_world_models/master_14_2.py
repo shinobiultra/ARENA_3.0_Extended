@@ -637,7 +637,7 @@ r'''
 #     def __init__(self, d_model: int, tubelet: tuple[int, int, int] = (2, 4, 4)):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def forward(self, videos: Tensor) -> Tensor:
 #         """[n, frames, 3, H, W] -> [n, tokens, d_model]."""
 #         raise NotImplementedError()
@@ -797,7 +797,7 @@ r'''
 #     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, tubelet: tuple[int, int, int] = (2, 4, 4)):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def forward(self, videos: Tensor, visible_idx: Tensor | None = None) -> Tensor:
 #         raise NotImplementedError()
 # END EXERCISE
@@ -882,7 +882,7 @@ r'''
 #     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, d_pred: int = 64, depth: int = 2, heads: int = 4, out_dim: int | None = None):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def forward(self, context: Tensor, visible_idx: Tensor, masked_idx: Tensor) -> Tensor:
 #         raise NotImplementedError()
 # END EXERCISE
@@ -969,8 +969,8 @@ r'''
 # def ema_update(target: nn.Module, online: nn.Module, momentum: float) -> None:
 #     """target <- momentum * target + (1 - momentum) * online, parameter by parameter."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def vjepa_l1_loss(pred: Tensor, target: Tensor) -> Tensor:
 #     """Mean absolute error between the prediction and the (detached) target."""
 #     raise NotImplementedError()
@@ -1060,14 +1060,14 @@ r'''
 #     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4, momentum: float = 0.99, target_norm: str = "batch"):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def loss(self, videos: Tensor, mask: Tensor) -> Tensor:
 #         """One V-JEPA loss on a batch; `mask` is a flat boolean [tokens], True = masked."""
 #         raise NotImplementedError()
-#
+
 #     def after_step(self) -> None:
 #         raise NotImplementedError()
-#
+
 #     def features(self, videos: Tensor) -> Tensor:
 #         raise NotImplementedError()
 # END EXERCISE
@@ -1339,14 +1339,14 @@ The encoder sees the visible tokens only; the decoder predicts normalised pixels
 #     def __init__(self, grid: tuple[int, int, int], d_model: int = 96, depth: int = 3, heads: int = 4):
 #         super().__init__()
 #         raise NotImplementedError()
-#
+
 #     def loss(self, videos: Tensor, mask: Tensor) -> Tensor:
 #         """Mean squared error between decoded and per-tubelet-normalised pixels of the masked tubelets."""
 #         raise NotImplementedError()
-#
+
 #     def after_step(self) -> None:
 #         pass
-#
+
 #     def features(self, videos: Tensor) -> Tensor:
 #         raise NotImplementedError()
 # END EXERCISE
@@ -2056,8 +2056,8 @@ It returns a `long` tensor of the flat indices (time slice, then row, then colum
 # def bbox_to_tokens(box: tuple[float, float, float, float], frames: tuple[int, int], grid: tuple[int, int, int], tubelet_t: int = 2) -> Tensor:
 #     """Flat token indices touched by a box in a range of frames."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def paired_cosine(a: Tensor, b: Tensor) -> float:
 #     """Mean cosine similarity between matching rows of `a` and `b` (arrays [..., width])."""
 #     raise NotImplementedError()

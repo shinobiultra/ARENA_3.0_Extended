@@ -2167,13 +2167,13 @@ Match with the current rotation, then rotate with `fit_procrustes(x, y[match])["
 # def match_rows(a: t.Tensor, b: t.Tensor) -> t.Tensor:
 #     """For each row of a, the index of its partner in b under an optimal one-to-one matching."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def wasserstein_procrustes(x: t.Tensor, y: t.Tensor, start: t.Tensor, steps: int = 30) -> t.Tensor:
 #     """Alternate a one-to-one matching with a Procrustes fit, starting from the rotation `start`."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def retrieval_accuracy(x: t.Tensor, y: t.Tensor, rotation: t.Tensor, true_match: t.Tensor) -> float:
 #     """Share of rows whose nearest row of y after the rotation is their true partner."""
 #     raise NotImplementedError()

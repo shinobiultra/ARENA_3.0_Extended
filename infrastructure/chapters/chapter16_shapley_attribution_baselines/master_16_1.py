@@ -284,8 +284,8 @@ All tests in `test_complete_table_normalization` passed!
 # def all_coalitions(num_players: int) -> tuple[Coalition, ...]:
 #     """Every subset of range(num_players) as a frozenset, ordered by size."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def normalize_coalition_values(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -293,8 +293,8 @@ All tests in `test_complete_table_normalization` passed!
 # ) -> dict[Coalition, float]:
 #     """The same table with frozenset keys in canonical order. Raise ValueError if a coalition is missing or extra."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def coalition_values_from_function(
 #     num_players: int,
 #     value_fn: Callable[[Coalition], float],
@@ -429,8 +429,8 @@ For each coalition, sum `dividend` whenever `term.issubset(coalition)`. For the 
 # ) -> dict[Coalition, float]:
 #     """The coalition table: baseline plus every dividend whose players are all in the coalition."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def shapley_from_dividends(
 #     num_players: int,
 #     dividends: Mapping[Coalition | tuple[int, ...], float],
@@ -637,8 +637,8 @@ All tests in `test_exact_shapley_requires_a_complete_coalition_table` passed!
 # ) -> tuple[tuple[Coalition, float, float], ...]:
 #     """Rows (coalition S without `player`, v(S + player) - v(S), weight |S|!(n-|S|-1)!/n!), in canonical order."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def exact_shapley_values(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -646,8 +646,8 @@ All tests in `test_exact_shapley_requires_a_complete_coalition_table` passed!
 # ) -> t.Tensor:
 #     """Exact Shapley values from the weighted marginal rows. Shape (num_players,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def additive_game(weights: t.Tensor) -> dict[Coalition, float]:
 #     """The game v(S) = sum of weights[i] for i in S."""
 #     raise NotImplementedError()
@@ -801,8 +801,8 @@ Efficiency compares `exact_shapley_values(...).sum()` with `v(full) - v(empty)`.
 # def conjunction_game(num_players: int) -> dict[Coalition, float]:
 #     """The game that is worth 1 only when every player is present, and 0 otherwise."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def shapley_efficiency_report(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -934,8 +934,8 @@ All tests in `test_permutation_parity_report_matches_exact_formula` passed!
 # ) -> t.Tensor:
 #     """Average each player's entry marginal over `orderings` (default: all n! orderings)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def permutation_parity_report(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
@@ -1094,8 +1094,8 @@ For each player, remove that player from the full coalition (`full - {player}`).
 # ) -> t.Tensor:
 #     """v(full) - v(full without i) for every player i. Shape (num_players,)."""
 #     raise NotImplementedError()
-#
-#
+
+
 # def interaction_gap_report(
 #     coalition_values: Mapping[Coalition | tuple[int, ...], float],
 #     *,
