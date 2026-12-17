@@ -34,9 +34,8 @@ if str(exercises_dir) not in sys.path:
 import part2_mixture_of_experts.tests as tests
 from part2_mixture_of_experts.utils import (
     PLANTED_OPERATION_DIMS,
-    restrict_planted_shortcuts,
-    measure_model,
-    render_accuracy_hides_routing,
+    FACTORIAL_CONDITIONS,
+    ROAD_CONDITIONS,
     sequence_signatures,
     operation_rows,
     BOS_TOKEN,
@@ -47,7 +46,7 @@ from part2_mixture_of_experts.utils import (
     VOCAB_SIZE,
     TASK_EVALUATOR_SUPPORT,
     TASK_CHANCE_ACCURACY,
-    ROUTER_PROBE_CHANCE_ACCURACY,
+    prefix_only_operation_accuracy,
     RouterOutput,
     CapacityState,
     MoEForwardOutput,
@@ -56,8 +55,7 @@ from part2_mixture_of_experts.utils import (
     TrainingConfig,
     TrainingTrace,
     MixedSequenceStreams,
-    CausalInterventionResult,
-    SignatureResult,
+    AblationLossMap,
     CausalSelfAttention,
     sinusoidal_position_table,
     next_token_accuracy,
@@ -74,8 +72,9 @@ from part2_mixture_of_experts.utils import (
     count_parameters,
     clone_factorial_models,
     measured_compute_accounting,
-    run_cpu_experiment,
-    render_signature_result,
+    use_block_class,
+    plot_accuracy_hides_routing,
+    plot_routing_vs_ablation,
 )
 
 if MAIN:
@@ -804,66 +803,45 @@ if MAIN:
 
 # %%
 
-def next_token_accuracy_by_regime(logits: t.Tensor, sequences: t.Tensor) -> t.Tensor:
-    """Accuracy for each operation, even when every sequence mixes operations."""
+def next_token_loss_by_regime(logits: t.Tensor, sequences: t.Tensor) -> t.Tensor:
+    """Mean cross-entropy at the copy, successor and predecessor tokens, shape (3,)."""
 
-    targets = sequences[:, 1:]
-    inputs = sequences[:, :-1]
-    predictions = logits.argmax(dim=-1)
+    inputs, targets = sequences[:, :-1], sequences[:, 1:]
+    losses = F.cross_entropy(logits.transpose(1, 2), targets, reduction="none")
     labels = inputs - REGIME_TOKEN_OFFSET
     values = []
     for regime in range(len(REGIME_NAMES)):
         mask = labels.eq(regime)
         if not bool(mask.any()):
             raise ValueError(f"No {REGIME_NAMES[regime]} events are present in this evaluation stream.")
-        values.append(predictions[mask].eq(targets[mask]).float().mean())
+        values.append(losses[mask].mean())
     return t.stack(values)
 
 
 @t.inference_mode()
-def evaluate_sparse_by_regime(
+def expert_ablation_loss_map(
     model: SparseMoETransformer,
     sequences: t.Tensor,
-    *,
-    force_expert: int | None = None,
-    ablate_experts: Iterable[int] = (),
-) -> t.Tensor:
+    capacity_factor: float | None = None,
+) -> AblationLossMap:
+    """Loss change per (operation, removed expert), all at one capacity: the model's own unless given."""
+
+    factor = model.config.capacity_factor if capacity_factor is None else capacity_factor
     inputs = sequences[:, :-1]
-    moe_mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
-    output = model(
-        inputs,
-        capacity_factor=math.inf,
-        force_expert=force_expert,
-        ablate_experts=ablate_experts,
-        moe_token_mask=moe_mask,
-    )
-    return next_token_accuracy_by_regime(output.logits, sequences)
+    mask = inputs.ge(REGIME_TOKEN_OFFSET) & inputs.lt(DATA_TOKEN_OFFSET)
 
+    def loss(ablate_experts=()):
+        logits = model(inputs, capacity_factor=factor, ablate_experts=ablate_experts, moe_token_mask=mask).logits
+        return next_token_loss_by_regime(logits, sequences)
 
-@t.inference_mode()
-def causal_expert_intervention_table(
-    model: SparseMoETransformer,
-    sequences: t.Tensor,
-) -> CausalInterventionResult:
-    """Exhaustively ablate and force every expert on a fixed trained model.
-
-    These effects establish dependence only for this trained toy model and
-    evaluation stream. They do not identify a universal expert concept.
-    """
-
-    intact = evaluate_sparse_by_regime(model, sequences)
-    ablated = t.stack(
-        [evaluate_sparse_by_regime(model, sequences, ablate_experts=(expert,)) for expert in range(model.config.n_experts)],
-        dim=1,
-    )
-    forced = t.stack(
-        [evaluate_sparse_by_regime(model, sequences, force_expert=expert) for expert in range(model.config.n_experts)],
-        dim=1,
-    )
-    return CausalInterventionResult(intact, ablated, forced)
+    intact = loss()
+    change = t.stack([loss((expert,)) - intact for expert in range(model.config.n_experts)], dim=1)
+    return AblationLossMap(intact, change)
 
 if MAIN:
-    tests.test_causal_intervention_table_matches_direct_runs(causal_expert_intervention_table)
+    tests.test_next_token_loss_by_regime_matches_tokenwise_cross_entropy(next_token_loss_by_regime)
+if MAIN:
+    tests.test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity(expert_ablation_loss_map)
 
 # %%
 
@@ -883,15 +861,11 @@ def train_sparse_model(
     aux_coefficient: float,
     z_coefficient: float,
     device: t.device,
-    train_batches: t.Tensor | None = None,
-    dev_sequences: t.Tensor | None = None,
+    train_batches: t.Tensor,
+    dev_sequences: t.Tensor,
 ) -> TrainingTrace:
     model.to(device).train()
     optimizer = t.optim.AdamW(model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
-    if train_batches is None or dev_sequences is None:
-        streams = build_disjoint_mixed_streams(config, seed=config.seed, device=device)
-        train_batches = streams.train_batches
-        dev_sequences = streams.dev_sequences
     if train_batches.shape[:2] != (config.steps, config.batch_size):
         raise ValueError("train_batches must have shape (steps, batch_size, sequence).")
     trace_steps, losses, accuracies, soft_entropies, hard_entropies, dropped, log_partition_rms = (
@@ -957,94 +931,143 @@ def train_sparse_model(
 
 # %%
 
-if MAIN:
-    figure_path = root_dir / chapter / "exercises" / "part2_mixture_of_experts" / "media" / "mixture_of_experts_signature.png"
-if MAIN:
-    signature_started = time.perf_counter()
-if MAIN:
-    signature = run_cpu_experiment(steps=180, seeds=(7, 19, 31), save_path=figure_path)
-if MAIN:
-    signature_seconds = time.perf_counter() - signature_started
+FACTORIAL_COEFFICIENTS = {
+    "aux+z": (0.2, 1e-3),
+    "aux-only": (0.2, 0.0),
+    "z-only": (0.0, 1e-3),
+    "neither": (0.0, 0.0),
+}
+
+
+def context_probe_accuracy(
+    model: SparseMoETransformer, dev_sequences: t.Tensor, final_sequences: t.Tensor, seed: int
+) -> tuple[float, float]:
+    """Probe accuracy (fit on dev, scored on final) and the mean over 16 shuffled-label probes."""
+
+    dev_features, dev_labels = delexicalized_router_event_features(model, dev_sequences)
+    final_features, final_labels = delexicalized_router_event_features(model, final_sequences)
+    weights = fit_router_probe(dev_features, dev_labels)
+    accuracy = float(predict_router_probe(final_features, weights).eq(final_labels).float().mean())
+    generator = t.Generator().manual_seed(seed)
+    shuffled = []
+    for _ in range(16):
+        permuted = dev_labels[t.randperm(dev_labels.numel(), generator=generator)]
+        shuffled_weights = fit_router_probe(dev_features, permuted)
+        shuffled.append(float(predict_router_probe(final_features, shuffled_weights).eq(final_labels).float().mean()))
+    return accuracy, float(np.mean(shuffled))
+
+
+def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 180) -> dict:
+    """Train the four aux/z conditions and the dense control per seed, and measure them at one capacity."""
+
+    rows, effects, probes = [], [], []
+    example = {}
+    for seed in seeds:
+        training = TrainingConfig(steps=steps, seed=seed)
+        streams = build_disjoint_mixed_streams(training, seed=seed, device=device, make_sequences=make_regime_sequences)
+        sparse_models, dense = clone_factorial_models(MoEConfig(), seed=seed, model_class=SparseMoETransformer)
+        final_inputs = streams.final_test_sequences[:, :-1]
+        final_mask = final_inputs.ge(REGIME_TOKEN_OFFSET) & final_inputs.lt(DATA_TOKEN_OFFSET)
+        measured = {}
+        for name, model in sparse_models.items():
+            aux_coefficient, z_coefficient = FACTORIAL_COEFFICIENTS[name]
+            train_sparse_model(
+                model,
+                training,
+                aux_coefficient=aux_coefficient,
+                z_coefficient=z_coefficient,
+                device=device,
+                train_batches=streams.train_batches,
+                dev_sequences=streams.dev_sequences,
+            )
+            capacity = model.config.capacity_factor
+            accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
+            ablation = expert_ablation_loss_map(model, streams.final_test_sequences)  # the same capacity as accuracy
+            measured[name] = {
+                "accuracy": accuracy,
+                "load_entropy": normalized_load_entropy(moe_output.capacity.requested_counts),
+                "dropped_fraction": moe_output.capacity.dropped_fraction,
+                "log_partition_rms": router_log_partition_rms(moe_output.router.logits, final_mask),
+                "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
+            }
+            rows.append({"seed": seed, "condition": name, **measured[name]})
+            if seed == seeds[0] and name == "aux+z":
+                example = {
+                    "dev_routing": routing_by_regime(model, streams.dev_sequences),
+                    "loss_change": ablation.loss_change,
+                    "accounting": measured_compute_accounting(model, moe_output, final_mask),
+                }
+        train_dense_model(
+            dense,
+            training,
+            device=device,
+            loss_fn=next_token_loss,
+            train_batches=streams.train_batches,
+            dev_sequences=streams.dev_sequences,
+        )
+        with t.no_grad():
+            dense_accuracy = next_token_accuracy(dense(final_inputs, final_mask), streams.final_test_sequences)
+        rows.append({"seed": seed, "condition": "dense", "accuracy": dense_accuracy})
+        for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
+            values = {name: measured[name][outcome] for name in FACTORIAL_CONDITIONS}
+            effects.append({"seed": seed, "outcome": outcome, **paired_factorial_effects(values)})
+        probes.append((seed, *context_probe_accuracy(sparse_models["aux+z"], streams.dev_sequences, streams.final_test_sequences, seed)))
+    return {"rows": rows, "effects": effects, "probes": probes, "example": example}
+
+# %%
 
 if MAIN:
-    headline_keys = (
-        "aux_z_final_test_accuracy",
-        "neither_final_test_accuracy",
-        "aux_z_hard_load_entropy",
-        "neither_hard_load_entropy",
-        "neither_dropped_fraction",
-        "context_only_router_probe_accuracy",
-        "context_only_shuffled_label_probe_accuracy",
-        "factorial_aux_main_effect_hard_load_entropy",
-        "factorial_aux_main_effect_dropped_fraction",
-        "factorial_z_main_effect_router_log_partition_rms",
-        "preferred_expert_ablation_drop",
-        "mean_nonpreferred_expert_ablation_drop",
-        "preferred_expert_forcing_drop",
-        "mean_nonpreferred_expert_forcing_drop",
-        "router_evaluated_positions",
-        "sparse_router_matmul_flops",
+    factorial_started = time.perf_counter()
+    factorial = run_factorial_experiment(seeds=(7, 19, 31))
+    print(f"CPU wall time: {time.perf_counter() - factorial_started:.1f}s")
+    columns = ("accuracy", "load_entropy", "dropped_fraction", "log_partition_rms", "own_expert_loss_change")
+    print(f"{'condition':>10s}" + "".join(f"{c:>24s}" for c in columns))
+    for name in (*FACTORIAL_CONDITIONS, "dense"):
+        cells = []
+        for column in columns:
+            values = [row[column] for row in factorial["rows"] if row["condition"] == name and column in row]
+            cells.append(f"{np.mean(values):>24.3f}" if values else f"{'-':>24s}")
+        print(f"{name:>10s}" + "".join(cells))
+    for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
+        rows_for = [e for e in factorial["effects"] if e["outcome"] == outcome]
+        print(f"paired effects on {outcome:>17s}: aux {[round(e['aux_main_effect'], 3) for e in rows_for]}, z {[round(e['z_main_effect'], 3) for e in rows_for]}")
+    print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
+    print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
+    print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
+    accounting = factorial["example"]["accounting"]
+    print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
+    accuracy_figure = plot_accuracy_hides_routing(
+        factorial["rows"], root_dir / chapter / "exercises" / section / "media" / "accuracy_hides_routing.png"
     )
-if MAIN:
-    for name in headline_keys:
-        print(f"{name:55s} mean={signature.metrics[name]:.6f} seeds={signature.seed_metrics[name]}")
-if MAIN:
-    print(f"CPU wall time: {signature_seconds:.3f}s")
-if MAIN:
-    print("dev routing by operation:\n", signature.dev_routing_by_regime)
-if MAIN:
-    print("dev-selected preferred experts:", signature.preferred_experts.tolist())
-if MAIN:
-    print("final routing by operation:\n", signature.routing_by_regime)
-if MAIN:
-    print("requested / kept counts:", signature.requested_counts.tolist(), signature.kept_counts.tolist())
-if MAIN:
-    print("intact accuracy:", signature.intervention.intact_accuracy.tolist())
-if MAIN:
-    print("all-expert ablated accuracy:\n", signature.intervention.ablated_accuracy)
-if MAIN:
-    print("all-expert forced accuracy:\n", signature.intervention.forced_accuracy)
-if MAIN:
-    display(Image(filename=str(figure_path)))
+    plt.show()
+
+# %%
+
+class ClosedRoadBlock(MoETransformerBlock):
+    """Attention informs the experts but never writes to the residual stream."""
+
+    def forward(
+        self,
+        hidden: t.Tensor,
+        *,
+        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
+        token_mask: t.Tensor | None = None,
+        capacity_factor: float | None = None,
+        force_expert: int | None = None,
+        ablate_experts: Iterable[int] = (),
+    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
+        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+        moe_output = self.moe(
+            self.moe_norm(hidden + attention_output),
+            token_mask=token_mask,
+            capacity_factor=capacity_factor,
+            force_expert=force_expert,
+            ablate_experts=ablate_experts,
+        )
+        return hidden + moe_output.output, cache, moe_output
 
 if MAIN:
-    assert signature.metrics["aux_z_final_test_accuracy"] >= 0.98
-if MAIN:
-    assert signature.metrics["dense_equal_width_final_test_accuracy"] >= 0.98
-if MAIN:
-    assert signature.metrics["aux_z_long_mixed_accuracy"] >= 0.60
-if MAIN:
-    assert signature.metrics["aux_z_hard_load_entropy"] >= 0.95
-if MAIN:
-    assert signature.metrics["neither_hard_load_entropy"] <= 0.05
-if MAIN:
-    assert signature.metrics["neither_dropped_fraction"] >= 0.60
-if MAIN:
-    assert signature.metrics["context_only_router_probe_accuracy"] <= ROUTER_PROBE_CHANCE_ACCURACY + 0.12
-if MAIN:
-    assert signature.metrics["context_only_shuffled_label_probe_accuracy"] <= ROUTER_PROBE_CHANCE_ACCURACY + 0.12
-if MAIN:
-    assert signature.metrics["factorial_aux_main_effect_hard_load_entropy"] > 0.20
-if MAIN:
-    assert signature.metrics["factorial_aux_main_effect_dropped_fraction"] < -0.20
-if MAIN:
-    assert signature.metrics["factorial_z_main_effect_router_log_partition_rms"] < 0
-if MAIN:
-    specialization_supported = signature.metrics["preferred_expert_ablation_drop"] > signature.metrics["mean_nonpreferred_expert_ablation_drop"]
-if MAIN:
-    print("Preferred-expert ablation hypothesis:", "SUPPORTED" if specialization_supported else "REJECTED")
-if MAIN:
-    assert signature.metrics["mean_nonpreferred_expert_forcing_drop"] > signature.metrics["preferred_expert_forcing_drop"]
-if MAIN:
-    assert signature.metrics["coherent_expert_permutation_max_diff"] <= 3e-6
-if MAIN:
-    assert signature.metrics["sparse_executed_ffn_slots"] == 1620, "Account for per-sequence capacity rounding."
-if MAIN:
-    assert signature.metrics["sparse_ffn_matmul_flops"] / signature.metrics["dense_ffn_matmul_flops"] == 1.125, "Padded sparse work exceeds this equal-width dense control."
-if MAIN:
-    assert signature.metrics["router_evaluated_positions"] > signature.metrics["active_operation_tokens"]
-if MAIN:
-    print("Mechanics and regularizer checks passed; inspect the specialization verdict above.")
+    tests.test_closed_road_block_sends_attention_only_to_the_experts(ClosedRoadBlock)
 
 # %%
 
@@ -1067,26 +1090,35 @@ if MAIN:
 
 # %%
 
-def planted_specialist_model(
-    seed: int = 0,
-    steps: int = 150,
-    router_ignores_operation: bool = False,
+def train_road_condition(
+    seed: int,
+    *,
+    routing: str,
+    road: str,
+    capacity_factor: float = 1.0,
+    steps: int = 180,
+    aux_coefficient: float = 0.2,
 ) -> tuple[SparseMoETransformer, MixedSequenceStreams]:
-    """Train experts on a hand-set router, and return the model with its data streams."""
+    """Train one cell of the 2 x 2: a learned or planted router, behind an open or closed attention road."""
 
+    if routing not in ("learned", "planted") or road not in ("open", "closed"):
+        raise ValueError("routing is 'learned' or 'planted'; road is 'open' or 'closed'.")
     t.manual_seed(seed)
-    model = plant_operation_router(SparseMoETransformer(MoEConfig(capacity_factor=math.inf, router_bias_init=0.0)))
-    if router_ignores_operation:
-        with t.no_grad():  # the wrong control: expert 0 for everything
-            model.blocks[0].moe.router.weight.zero_()
-            model.blocks[0].moe.router.bias.copy_(t.tensor([20.0, 0.0, 0.0]))
-    restrict_planted_shortcuts(model)
+    model = SparseMoETransformer(MoEConfig(capacity_factor=capacity_factor, router_bias_init=0.0))
+    random_router = copy.deepcopy(model.blocks[0].moe.router.state_dict())
+    plant_operation_router(model)  # both routings get the same operation-token embeddings
+    if routing == "learned":
+        model.blocks[0].moe.router.load_state_dict(random_router)  # back to its random start; it trains
+    else:
+        model.blocks[0].moe.router.requires_grad_(False)  # the hand-set router stays as planted
+    if road == "closed":
+        use_block_class(model, ClosedRoadBlock)
     training = TrainingConfig(steps=steps, seed=seed)
-    streams = build_disjoint_mixed_streams(training, seed=seed, device=device)
+    streams = build_disjoint_mixed_streams(training, seed=seed, device=device, make_sequences=make_regime_sequences)
     train_sparse_model(
         model,
         training,
-        aux_coefficient=0.0,
+        aux_coefficient=aux_coefficient,
         z_coefficient=0.0,
         device=device,
         train_batches=streams.train_batches,
@@ -1094,96 +1126,65 @@ def planted_specialist_model(
     )
     return model, streams
 
+
+def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStreams) -> dict:
+    """Routing on dev data; ablation, accuracy and the no-expert control on final data, all at the model's capacity."""
+
+    capacity = model.config.capacity_factor
+    ablation = expert_ablation_loss_map(model, streams.final_test_sequences)
+    accuracy, _ = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
+    no_expert_accuracy, _ = evaluate_sparse(
+        model, streams.final_test_sequences, capacity_factor=capacity, ablate_experts=range(model.config.n_experts)
+    )
+    return {
+        "routing": routing_by_regime(model, streams.dev_sequences),
+        "loss_change": ablation.loss_change,
+        "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
+        "accuracy": accuracy,
+        "no_expert_accuracy": no_expert_accuracy,
+    }
+
 if MAIN:
-    tests.test_planted_specialists_lose_exactly_their_operation_when_ablated(planted_specialist_model)
+    tests.test_planted_specialists_behind_a_closed_road_lose_their_own_operation(train_road_condition)
 
 # %%
 
 if MAIN:
-    planted_measures = [measure_model(*planted_specialist_model(seed=seed)) for seed in (7, 19, 31)]
-if MAIN:
-    for name in ("accuracy", "load_entropy", "ablation_drop"):
-        print(f"planted {name:14s}", [round(row[name], 3) for row in planted_measures])
-if MAIN:
-    hides_routing_path = root_dir / chapter / "exercises" / "part2_mixture_of_experts" / "media" / "accuracy_hides_routing.png"
-if MAIN:
-    hides_routing_figure = render_accuracy_hides_routing(signature, planted_measures, hides_routing_path)
-if MAIN:
+    road_started = time.perf_counter()
+    road_results = {condition: [] for condition in ROAD_CONDITIONS}
+    for seed in (7, 19, 31):
+        for routing, road in ROAD_CONDITIONS:
+            road_model, road_streams = train_road_condition(seed, routing=routing, road=road)
+            road_results[(routing, road)].append(measure_road_model(road_model, road_streams))
+    print(f"CPU wall time: {time.perf_counter() - road_started:.1f}s")
+    for (routing, road), runs in road_results.items():
+        print(
+            f"{routing:>8s} router, road {road:>6s}: accuracy {[round(r['accuracy'], 3) for r in runs]}, "
+            f"own-expert loss change {[round(r['own_expert_loss_change'], 3) for r in runs]}, "
+            f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}"
+        )
+    for routing in ("learned", "planted"):
+        paired = [
+            closed["own_expert_loss_change"] - opened["own_expert_loss_change"]
+            for opened, closed in zip(road_results[(routing, "open")], road_results[(routing, "closed")])
+        ]
+        print(f"{routing} router, closed minus open, same seed: {[round(d, 3) for d in paired]}")
+    for (routing, road), runs in road_results.items():
+        print(f"{routing}/{road}, seed 7 routing:\n{runs[0]['routing']}\nloss change:\n{runs[0]['loss_change']}")
+    road_figure = plot_routing_vs_ablation(
+        road_results, root_dir / chapter / "exercises" / section / "media" / "routing_vs_ablation.png"
+    )
     plt.show()
 
 # %%
 
 if MAIN:
-    play_seed = 43
-if MAIN:
-    play_aux = 0.2
-if MAIN:
-    play_z = 0.0
-if MAIN:
-    play_capacity = 0.75
-if MAIN:
-    play_training = TrainingConfig(steps=60, batch_size=63, train_data_tokens=9, eval_every=20, seed=play_seed)
-if MAIN:
-    play_streams = build_disjoint_mixed_streams(play_training, seed=play_seed, device=device)
-if MAIN:
-    play_models, _ = clone_factorial_models(MoEConfig(capacity_factor=play_capacity), seed=play_seed)
-if MAIN:
-    play_model = play_models["aux-only"]
-if MAIN:
-    play_trace = train_sparse_model(
-        play_model,
-        play_training,
-        aux_coefficient=play_aux,
-        z_coefficient=play_z,
-        device=device,
-        train_batches=play_streams.train_batches,
-        dev_sequences=play_streams.dev_sequences,
-    )
-if MAIN:
-    play_accuracy, play_moe = evaluate_sparse(
-        play_model,
-        play_streams.final_test_sequences,
-        capacity_factor=play_capacity,
-    )
-if MAIN:
-    play_inputs = play_streams.final_test_sequences[:, :-1]
-if MAIN:
-    play_mask = play_inputs.ge(REGIME_TOKEN_OFFSET) & play_inputs.lt(DATA_TOKEN_OFFSET)
-if MAIN:
-    play_dev_routing = routing_by_regime(play_model, play_streams.dev_sequences)
-if MAIN:
-    play_final_routing = routing_by_regime(play_model, play_streams.final_test_sequences)
-if MAIN:
-    play_preferred = play_dev_routing.argmax(dim=-1)
-if MAIN:
-    play_intervention = causal_expert_intervention_table(play_model, play_streams.final_test_sequences)
-if MAIN:
-    print("trace steps:", play_trace.steps)
-if MAIN:
-    print("trace hard-load entropy:", play_trace.hard_load_entropies)
-if MAIN:
-    print("trace drop fraction:", play_trace.dropped_fractions)
-if MAIN:
-    print("trace log-partition RMS:", play_trace.router_log_partition_rms)
-if MAIN:
-    print({
-        "final_test_accuracy": play_accuracy,
-        "soft_probability_entropy": normalized_router_entropy(play_moe.router.probabilities, play_mask),
-        "hard_load_entropy": normalized_load_entropy(play_moe.capacity.requested_counts),
-        "dropped_fraction": play_moe.capacity.dropped_fraction,
-        "requested_counts": play_moe.capacity.requested_counts.tolist(),
-        "kept_counts": play_moe.capacity.kept_counts.tolist(),
-    })
-if MAIN:
-    print("dev routing:\n", play_dev_routing)
-if MAIN:
-    print("dev-selected preferred experts:", play_preferred.tolist())
-if MAIN:
-    print("final routing:\n", play_final_routing)
-if MAIN:
-    print("all-expert ablated accuracy:\n", play_intervention.ablated_accuracy)
-if MAIN:
-    print("all-expert forced accuracy:\n", play_intervention.forced_accuracy)
+    play_seed, play_routing, play_road, play_aux = 43, "learned", "closed", 0.0
+    play_model, play_streams = train_road_condition(play_seed, routing=play_routing, road=play_road, aux_coefficient=play_aux)
+    play_measures = measure_road_model(play_model, play_streams)
+    print("routing (dev):\n", play_measures["routing"])
+    print("loss change when removed (final):\n", play_measures["loss_change"])
+    print({k: round(play_measures[k], 3) for k in ("accuracy", "own_expert_loss_change", "no_expert_accuracy")})
 
 # %%
 
@@ -1195,6 +1196,7 @@ from part2_mixture_of_experts.utils import (
     loss_by_domain,
     make_domain_texts,
     moe_block,
+    plot_quiz_runs,
 )
 
 if MAIN:
@@ -1346,56 +1348,161 @@ if MAIN:
     
     # Fill in every answer before you open any Reveal below.
     my_answers = {
-        "Q1": "",  # a ranking such as "PROSE < CODE = ARITHMETIC"
+        "Q1": "",  # "a" to "e"
         "Q2": "",  # "a" to "e"
+        "Q3": "",  # a ranking such as "PROSE < CODE = ARITHMETIC"
+        "Q4": "",  # "a" to "e"
+        "Q5": "",  # "a" to "e"
     }
     my_reasons = {  # one sentence each: which result from this lesson are you relying on?
         "Q1": "",
         "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
     }
 
 # %%
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Ranking("CODE < PROSE < ARITHMETIC"),
-        "Q2": Interval("d", points=3),
+        "Q1": Interval("c", points=2),
+        "Q2": Interval("e", points=3),
+        "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
+        "Q4": Interval("b", points=4),
+        "Q5": Interval("d", points=4),
     })
     quiz.score(my_answers)
 
 # %%
 
-if MAIN:
-    QUIZ_LAYER = 20
-    key_runs = {"Q1": {name: [] for name in ("CODE", "PROSE", "ARITHMETIC")}}
-    for s in (0, 1, 2):
-        quiz_texts = make_domain_texts(n=48, seed=s)
-        quiz_batches = encode_domains(granite_tokenizer, quiz_texts, real_device)
-        routed = t.cat([
-            router_choices(granite, enc.input_ids, QUIZ_LAYER)[enc.attention_mask.bool()] for enc in quiz_batches.values()
-        ])
-        top8 = t.bincount(routed.flatten(), minlength=GRANITE_EXPERTS).topk(GRANITE_TOP_K).indices.tolist()
-        intact = loss_by_domain(granite, granite_tokenizer, quiz_texts)
+from contextlib import ExitStack
+
+
+def interval_letter(value: float, edges: Sequence[float]) -> str:
+    """The interval a to e that `value` falls in; each interval includes its lower edge."""
+    return "abcde"[sum(value >= edge for edge in edges)]
+
+
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.1, 0.3, 0.7, 1.5), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_LAYER = 20
+
+
+def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
+    """Q2 and Q5 for each seed: the planted open road at unlimited capacity, the planted closed road at 0.5."""
+    runs = {"Q2": [], "Q2_no_expert": [], "Q5": [], "Q5_dropped": []}
+    for seed in seeds:
+        model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=math.inf)
+        measures = measure_road_model(model, streams)
+        runs["Q2"].append(measures["own_expert_loss_change"])
+        runs["Q2_no_expert"].append(measures["no_expert_accuracy"])
+        model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
+        accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
+        runs["Q5"].append(accuracy)
+        runs["Q5_dropped"].append(moe_output.capacity.dropped_fraction)
+    return runs
+
+
+def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
+    """How often each layer's router picks each expert over all three kinds of text, shape (layers, experts)."""
+    counts = t.zeros(GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
+    for enc in encode_domains(granite_tokenizer, texts, real_device).values():
+        for layer in range(GRANITE_LAYERS):
+            picks = router_choices(granite, enc.input_ids, layer)[enc.attention_mask.bool()]
+            counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+    return counts
+
+
+def granite_quiz_runs(selection_seed: int, evaluation_seeds: Sequence[int]) -> dict[str, dict[str, list[float]]]:
+    """Q3 and Q4: experts chosen on one set of texts, loss changes measured on others."""
+    usage_counts = granite_usage(make_domain_texts(n=48, seed=selection_seed))
+    top8 = usage_counts[QUIZ_LAYER].topk(GRANITE_TOP_K).indices.tolist()
+    most_used_at = usage_counts.argmax(dim=1).tolist()
+    generator = t.Generator().manual_seed(selection_seed)
+    random_at = [  # the control for Q4: one random expert per layer, never that layer's most-used one
+        (most + int(t.randint(1, GRANITE_EXPERTS, (1,), generator=generator))) % GRANITE_EXPERTS for most in most_used_at
+    ]
+    runs = {question: {d.upper(): [] for d in DOMAINS} for question in ("Q3", "Q4", "Q4_random")}
+    for seed in evaluation_seeds:
+        texts = make_domain_texts(n=48, seed=seed)
+        intact = loss_by_domain(granite, granite_tokenizer, texts)
         with ablate_experts(granite, QUIZ_LAYER, top8):
-            cut = loss_by_domain(granite, granite_tokenizer, quiz_texts)
+            cut = loss_by_domain(granite, granite_tokenizer, texts)
+        with ExitStack() as stack:
+            for layer, expert in enumerate(most_used_at):
+                stack.enter_context(ablate_experts(granite, layer, expert))
+            every = loss_by_domain(granite, granite_tokenizer, texts)
+        with ExitStack() as stack:
+            for layer, expert in enumerate(random_at):
+                stack.enter_context(ablate_experts(granite, layer, expert))
+            every_random = loss_by_domain(granite, granite_tokenizer, texts)
         for d in DOMAINS:
-            key_runs["Q1"][d.upper()].append(cut[d] - intact[d])
-    print("Q1", {k: [round(v, 3) for v in vs] for k, vs in key_runs["Q1"].items()})
+            runs["Q3"][d.upper()].append(cut[d] - intact[d])
+            runs["Q4"][d.upper()].append(every[d] - intact[d])
+            runs["Q4_random"][d.upper()].append(every_random[d] - intact[d])
+    return runs
+
+
+def mean(values):
+    return sum(values) / len(values)
+
 
 if MAIN:
-    def mean(values):
-        return sum(values) / len(values)
+    quiz_started = time.perf_counter()
+    if real_device.type == "cuda":
+        t.cuda.reset_peak_memory_stats()
+    one_sided = load_balancing_loss(t.tensor([[0.5, 0.25, 0.25]]).repeat(12, 1), t.zeros(12, 1, dtype=t.long))
+    key_runs = {"Q1": float(one_sided)}
+    toy_sets = {"key": (11, 23, 47, 59, 71), "check 1": (101, 113, 127, 139, 151), "check 2": (211, 223, 227, 229, 233)}
+    granite_sets = {"key": (100, (101, 102, 103)), "check 1": (200, (201, 202, 203)), "check 2": (300, (301, 302, 303))}
+    toy_runs = {name: toy_quiz_runs(seeds) for name, seeds in toy_sets.items()}
+    granite_runs = {name: granite_quiz_runs(*seeds) for name, seeds in granite_sets.items()}
+    print(f"Q1 load-balancing loss: {key_runs['Q1']:.4f}")
+    for name in toy_sets:
+        print(f"{name:>8} Q2 own-expert loss change: {[round(v, 3) for v in toy_runs[name]['Q2']]}, mean {mean(toy_runs[name]['Q2']):.3f}; no-expert accuracy {[round(v, 3) for v in toy_runs[name]['Q2_no_expert']]}")
+        print(f"{name:>8} Q5 accuracy: {[round(v, 3) for v in toy_runs[name]['Q5']]}, mean {mean(toy_runs[name]['Q5']):.3f}; dropped {mean(toy_runs[name]['Q5_dropped']):.3f}")
+    for name in granite_sets:
+        for question in ("Q3", "Q4", "Q4_random"):
+            print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in granite_runs[name][question].items()})
+    print(f"Quiz runs: {time.perf_counter() - quiz_started:.0f}s" + (
+        f", peak GPU memory {t.cuda.max_memory_allocated() / 2**30:.1f} GB" if real_device.type == "cuda" else ""))
 
-    q1_means = {k: mean(v) for k, v in key_runs["Q1"].items()}
-    biggest = max(q1_means.values())
-    measured_key = {
-        "Q1": Ranking.from_values(q1_means, eps=0.02).key_text,
-        "Q2": "abcde"[sum(biggest >= edge for edge in (0.03, 0.10, 0.25, 0.60))],
-    }
-    print("measured key:", measured_key, f"(biggest mean rise {biggest:.3f})")
-    for question, written in quiz.questions.items():
-        points, _ = written.grade(measured_key[question])
-        assert points == written.out_of, f"{question}: the key says {written.key_text}, the runs say {measured_key[question]}"
-    print("The written key matches the key runs.")
+if MAIN:
+    def measured_key(toy: dict, granite_part: dict) -> dict[str, str]:
+        return {
+            "Q1": interval_letter(key_runs["Q1"], QUIZ_EDGES["Q1"]),
+            "Q2": interval_letter(mean(toy["Q2"]), QUIZ_EDGES["Q2"]),
+            "Q3": Ranking.from_values({d: mean(v) for d, v in granite_part["Q3"].items()}, eps=0.02).key_text,
+            "Q4": interval_letter(mean(granite_part["Q4"]["PROSE"]), QUIZ_EDGES["Q4"]),
+            "Q5": interval_letter(mean(toy["Q5"]), QUIZ_EDGES["Q5"]),
+        }
+
+    for name in toy_sets:
+        key = measured_key(toy_runs[name], granite_runs[name])
+        print(f"{name:>8} key:", key)
+        for question, written in quiz.questions.items():
+            points, _ = written.grade(key[question])
+            assert points == written.out_of, f"{question} ({name} runs): the key says {written.key_text}, the runs say {key[question]}"
+    print("The written key matches the key runs and both check runs.")
+
+    quiz_figure = plot_quiz_runs(
+        [
+            {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
+             "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
+            {"title": "Q2: planted, open road, unlimited capacity", "ylabel": "own-expert loss change (nats)",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
+             "ylim": (0.03, 8.0), "log": True},
+            {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
+             "values": granite_runs["key"]["Q3"]},
+            {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",
+             "values": {name: runs["Q4"]["PROSE"] for name, runs in granite_runs.items()}, "edges": QUIZ_EDGES["Q4"],
+             "key": quiz.questions["Q4"].key, "ylim": (0.02, 2.5), "log": True},
+            {"title": "Q5: planted, closed road, capacity 0.5", "ylabel": "accuracy on final data",
+             "values": {name: runs["Q5"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q5"], "key": "d",
+             "ylim": (0.1, 1.0)},
+        ],
+        root_dir / chapter / "exercises" / section / "media" / "quiz_runs.png",
+    )
+    plt.show()
 
 # %%

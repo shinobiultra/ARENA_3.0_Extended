@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import copy
-import json
 import math
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
 import torch as t
@@ -569,9 +566,12 @@ def test_chance_baselines_match_evaluator_support():
     solutions = _solutions()
     assert solutions.TASK_EVALUATOR_SUPPORT == tuple(range(solutions.MoEConfig().vocab_size))
     assert solutions.TASK_CHANCE_ACCURACY == pytest.approx(1 / 15)
-    assert solutions.ROUTER_PROBE_CHANCE_ACCURACY == pytest.approx(1 / 3)
+    # Three operations, every one present: with four data tokens the three operations are a permutation, so a
+    # prefix-only guesser is right 1/3, 1/2 and 1 of the time at the three positions (mean 11/18).
+    assert solutions.prefix_only_operation_accuracy(4) == pytest.approx(11 / 18)
+    # The lesson's 9-token rows: 5,796 operation strings; the best prefix-only guess is right 36.36% of the time.
+    assert solutions.prefix_only_operation_accuracy(9) == pytest.approx(0.36361, abs=1e-5)
     print("All tests in `test_chance_baselines_match_evaluator_support` passed!")
-
 
 def test_disjoint_streams_are_unique_and_genuinely_mixed():
     solutions = _solutions()
@@ -580,10 +580,9 @@ def test_disjoint_streams_are_unique_and_genuinely_mixed():
         config,
         seed=config.seed,
         device=t.device("cpu"),
+        make_sequences=solutions.make_regime_sequences,
         dev_examples=12,
         final_test_examples=15,
-        long_test_examples=9,
-        long_n_data_tokens=17,
     )
     train = streams.train_batches.reshape(-1, streams.train_batches.shape[-1])
     split_sets = [
@@ -594,19 +593,29 @@ def test_disjoint_streams_are_unique_and_genuinely_mixed():
     assert split_sets[0].isdisjoint(split_sets[1])
     assert split_sets[0].isdisjoint(split_sets[2])
     assert split_sets[1].isdisjoint(split_sets[2])
-    for sequences in (train, streams.dev_sequences, streams.final_test_sequences, streams.long_test_sequences):
+    for sequences in (train, streams.dev_sequences, streams.final_test_sequences):
         operations = solutions.operation_rows(sequences)
         assert all(bool(operations.eq(regime).any(dim=1).all()) for regime in range(3)), (
             "Every training and evaluation row must contain copy, successor, and predecessor events."
         )
-    assert streams.long_test_sequences.shape[1] > streams.final_test_sequences.shape[1]
-    print("All tests in `test_disjoint_streams_are_unique_and_genuinely_mixed` passed!")
 
+    calls = []
+
+    def recording_builder(regimes, starts, n_data_tokens, modulus=5):
+        calls.append(regimes.shape)
+        return solutions.make_regime_sequences(regimes, starts, n_data_tokens, modulus)
+
+    solutions.build_disjoint_mixed_streams(
+        config, seed=config.seed, device=t.device("cpu"), make_sequences=recording_builder,
+        dev_examples=12, final_test_examples=15,
+    )
+    assert calls, "The streams must be built with the sequence builder you pass in, not a copy hidden in utils."
+    print("All tests in `test_disjoint_streams_are_unique_and_genuinely_mixed` passed!")
 
 def test_factorial_models_clone_identical_sparse_initialization_and_align_dense():
     solutions = _solutions()
     config = solutions.MoEConfig(d_model=12, n_heads=3, d_expert=18)
-    sparse, dense = solutions.clone_factorial_models(config, seed=123)
+    sparse, dense = solutions.clone_factorial_models(config, seed=123, model_class=solutions.SparseMoETransformer)
     state_dicts = [model.state_dict() for model in sparse.values()]
     for key in state_dicts[0]:
         for state_dict in state_dicts[1:]:
@@ -620,8 +629,15 @@ def test_factorial_models_clone_identical_sparse_initialization_and_align_dense(
         atol=0,
     )
     assert set(sparse) == {"aux+z", "aux-only", "z-only", "neither"}
-    print("All tests in `test_factorial_models_clone_identical_sparse_initialization_and_align_dense` passed!")
 
+    class MarkedModel(solutions.SparseMoETransformer):
+        pass
+
+    marked, _ = solutions.clone_factorial_models(config, seed=123, model_class=MarkedModel)
+    assert all(type(model) is MarkedModel for model in marked.values()), (
+        "The four conditions must be built from the model class you pass in."
+    )
+    print("All tests in `test_factorial_models_clone_identical_sparse_initialization_and_align_dense` passed!")
 
 def test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate():
     solutions = _solutions()
@@ -693,47 +709,112 @@ def test_delexicalized_router_probe_hides_current_operation_token(
     print("All tests in `test_delexicalized_router_probe_hides_current_operation_token` passed!")
 
 
-def test_causal_intervention_table_matches_direct_runs(
-    causal_expert_intervention_table: Callable | None = None,
+def _direct_loss_by_operation(model, sequences, capacity_factor, ablate_experts=()):
+    """Mean cross-entropy after each operation token, one token at a time: the definition, written out."""
+
+    solutions = _solutions()
+    inputs, targets = sequences[:, :-1], sequences[:, 1:]
+    mask = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
+    with t.no_grad():
+        logits = model(
+            inputs, capacity_factor=capacity_factor, ablate_experts=ablate_experts, moe_token_mask=mask
+        ).logits
+    totals, counts = [0.0, 0.0, 0.0], [0, 0, 0]
+    for row in range(inputs.shape[0]):
+        for position in range(inputs.shape[1]):
+            if bool(mask[row, position]):
+                operation = int(inputs[row, position]) - solutions.REGIME_TOKEN_OFFSET
+                log_probs = logits[row, position].log_softmax(-1)
+                totals[operation] += -float(log_probs[int(targets[row, position])])
+                counts[operation] += 1
+    return t.tensor([total / count for total, count in zip(totals, counts)])
+
+
+def test_next_token_loss_by_regime_matches_tokenwise_cross_entropy(
+    next_token_loss_by_regime: Callable | None = None,
 ):
     solutions = _solutions()
-    causal_expert_intervention_table = (
-        causal_expert_intervention_table or solutions.causal_expert_intervention_table
+    next_token_loss_by_regime = next_token_loss_by_regime or solutions.next_token_loss_by_regime
+    regimes = t.tensor([[0, 1, 2, 0], [1, 2, 0, 1], [2, 2, 0, 1]])
+    sequences = solutions.make_regime_sequences(regimes, t.tensor([0, 3, 4]), 5)
+    uniform = t.zeros(3, sequences.shape[1] - 1, solutions.VOCAB_SIZE)
+    t.testing.assert_close(
+        next_token_loss_by_regime(uniform, sequences), t.full((3,), math.log(15)),
+        msg="Uniform logits over 15 tokens cost log(15) nats per graded token, for every operation.",
     )
-    t.manual_seed(9)
-    model = solutions.SparseMoETransformer(
-        solutions.MoEConfig(d_model=12, n_heads=3, d_expert=18, max_seq_len=20)
-    ).eval()
-    regimes = t.tensor(
-        [
-            [0, 1, 2, 0],
-            [1, 2, 0, 1],
-            [2, 0, 1, 2],
-        ]
+    t.manual_seed(3)
+    logits = t.randn(3, sequences.shape[1] - 1, solutions.VOCAB_SIZE)
+    inputs, targets = sequences[:, :-1], sequences[:, 1:]
+    expected = []
+    for operation in range(3):
+        mask = inputs.eq(solutions.REGIME_TOKEN_OFFSET + operation)
+        expected.append(F.cross_entropy(logits[mask], targets[mask]))
+    t.testing.assert_close(
+        next_token_loss_by_regime(logits, sequences), t.stack(expected),
+        msg="Entry k is the mean cross-entropy of the predictions made at operation-k tokens (and only there).",
     )
-    sequences = solutions.make_regime_sequences(regimes, t.tensor([0, 1, 2]), 5)
-    result = causal_expert_intervention_table(model, sequences)
-    assert result.intact_accuracy.shape == (3,)
-    assert result.ablated_accuracy.shape == (3, 3)
-    assert result.forced_accuracy.shape == (3, 3)
-    for regime in range(3):
-        for expert in range(3):
-            expected = solutions.evaluate_sparse_by_regime(
-                model,
-                sequences,
-                force_expert=expert,
-            )[regime]
-            assert float(result.forced_accuracy[regime, expert]) == pytest.approx(float(expected))
-            direct_ablation = solutions.evaluate_sparse_by_regime(
-                model,
-                sequences,
-                ablate_experts=(expert,),
-            )[regime]
-            assert float(result.ablated_accuracy[regime, expert]) == pytest.approx(
-                float(direct_ablation)
-            )
-    print("All tests in `test_causal_intervention_table_matches_direct_runs` passed!")
+    print("All tests in `test_next_token_loss_by_regime_matches_tokenwise_cross_entropy` passed!")
 
+
+def test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity(
+    expert_ablation_loss_map: Callable | None = None,
+):
+    solutions = _solutions()
+    expert_ablation_loss_map = expert_ablation_loss_map or solutions.expert_ablation_loss_map
+    t.manual_seed(9)
+    # Capacity 0.5 drops tokens, so a map measured at unbounded capacity would differ from one at the model's own.
+    model = solutions.SparseMoETransformer(
+        solutions.MoEConfig(d_model=12, n_heads=3, d_expert=18, max_seq_len=20, capacity_factor=0.5, router_bias_init=1.0)
+    ).eval()
+    regimes = t.tensor([[0, 1, 2, 0], [1, 2, 0, 1], [2, 0, 1, 2], [0, 0, 1, 2], [2, 1, 1, 0]])
+    sequences = solutions.make_regime_sequences(regimes, t.tensor([0, 1, 2, 3, 4]), 5)
+    result = expert_ablation_loss_map(model, sequences)
+    assert result.intact_loss.shape == (3,), "intact_loss has one entry per operation"
+    assert result.loss_change.shape == (3, 3), "loss_change is (operations, experts)"
+    intact = _direct_loss_by_operation(model, sequences, 0.5)
+    t.testing.assert_close(result.intact_loss, intact, rtol=1e-5, atol=1e-5, msg=(
+        "intact_loss must be measured at the model's own capacity_factor, the setting its accuracy is reported at."
+    ))
+    for expert in range(3):
+        ablated = _direct_loss_by_operation(model, sequences, 0.5, (expert,))
+        t.testing.assert_close(result.loss_change[:, expert], ablated - intact, rtol=1e-5, atol=1e-5, msg=(
+            "loss_change[k, e] is operation k's loss with expert e removed minus its intact loss, both at the "
+            "model's capacity_factor (column e is expert e)."
+        ))
+    t.testing.assert_close(
+        expert_ablation_loss_map(model, sequences, capacity_factor=math.inf).loss_change[:, 0],
+        _direct_loss_by_operation(model, sequences, math.inf, (0,)) - _direct_loss_by_operation(model, sequences, math.inf),
+        rtol=1e-5, atol=1e-5, msg="An explicit capacity_factor overrides the model's own.",
+    )
+    print("All tests in `test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity` passed!")
+
+
+def test_closed_road_block_sends_attention_only_to_the_experts(ClosedRoadBlock: type | None = None):
+    solutions = _solutions()
+    ClosedRoadBlock = ClosedRoadBlock or solutions.ClosedRoadBlock
+    t.manual_seed(13)
+    config = solutions.MoEConfig(d_model=12, n_heads=3, d_expert=18, capacity_factor=math.inf)
+    block = ClosedRoadBlock(config).eval()
+    assert set(block.state_dict()) == set(solutions.MoETransformerBlock(config).state_dict()), (
+        "ClosedRoadBlock must have exactly the parameters of MoETransformerBlock: only the wiring changes."
+    )
+    hidden = t.randn(2, 5, config.d_model)
+    with t.no_grad():
+        output, _, _ = block(hidden, ablate_experts=(0, 1, 2))
+    t.testing.assert_close(output, hidden, rtol=0, atol=0, msg=(
+        "With every expert removed nothing may reach the residual stream: attention's output must go only into "
+        "the MoE's input, never straight into the residual."
+    ))
+    with t.no_grad():
+        attention_output, expected_cache = block.attention(block.attention_norm(hidden))
+        expected_logits = block.moe.router(block.moe_norm(hidden + attention_output)).reshape(-1, config.n_experts)
+        output, cache, moe = block(hidden)
+    t.testing.assert_close(moe.router.logits.reshape(-1, config.n_experts), expected_logits, msg=(
+        "The router and experts must read moe_norm(hidden + attention output): attention still informs the experts."
+    ))
+    t.testing.assert_close(output, hidden + moe.output, msg="The block adds only the MoE's output to the residual.")
+    t.testing.assert_close(cache[0], expected_cache[0], msg="Return the attention cache, as MoETransformerBlock does.")
+    print("All tests in `test_closed_road_block_sends_attention_only_to_the_experts` passed!")
 
 def test_plant_operation_router_sends_each_operation_to_its_own_expert(
     plant_operation_router: Callable | None = None,
@@ -758,38 +839,27 @@ def test_plant_operation_router_sends_each_operation_to_its_own_expert(
     print("All tests in `test_plant_operation_router_sends_each_operation_to_its_own_expert` passed!")
 
 
-def test_planted_specialists_lose_exactly_their_operation_when_ablated(
-    planted_specialist_model: Callable | None = None,
+def test_planted_specialists_behind_a_closed_road_lose_their_own_operation(
+    train_road_condition: Callable | None = None,
 ):
-    """Positive control: ablation must be able to find something, and a router that ignores the operation must fail it."""
+    """Positive control: when the experts are the only road, removing one must cost exactly its operation."""
 
     solutions = _solutions()
-    planted_specialist_model = planted_specialist_model or solutions.planted_specialist_model
-    chance = 1 / solutions.VALUE_COUNT
-    model, streams = planted_specialist_model(seed=0)
-    table = solutions.causal_expert_intervention_table(model, streams.final_test_sequences)
+    train_road_condition = train_road_condition or solutions.train_road_condition
+    model, streams = train_road_condition(7, routing="planted", road="closed")
+    result = solutions.expert_ablation_loss_map(model, streams.final_test_sequences)
     for operation in range(3):
-        assert float(table.intact_accuracy[operation]) >= 0.95, (
-            f"The planted model should solve {solutions.REGIME_NAMES[operation]}; its experts were trained for it."
-        )
-        own = float(table.ablated_accuracy[operation, operation])
-        assert own <= chance, (
-            f"Ablating the {solutions.REGIME_NAMES[operation]} expert should push that operation to chance or below "
-            f"(<= {chance:.2f}); got {own:.3f}."
+        own = float(result.loss_change[operation, operation])
+        assert own > 1.0, (
+            f"Removing the {solutions.REGIME_NAMES[operation]} expert should cost that operation more than 1 nat "
+            f"when attention can't reach the answer on its own; got {own:.3f}."
         )
         for other in range(3):
             if other != operation:
-                assert float(table.intact_accuracy[operation] - table.ablated_accuracy[operation, other]) <= 0.05, (
-                    "Ablating another operation's expert must leave this operation intact."
+                assert float(result.loss_change[operation, other]) < 0.25, (
+                    "Removing another operation's expert must leave this operation (almost) intact."
                 )
-    wrong_model, wrong_streams = planted_specialist_model(seed=0, router_ignores_operation=True)
-    wrong = solutions.causal_expert_intervention_table(wrong_model, wrong_streams.final_test_sequences)
-    own_drops = [float(wrong.intact_accuracy[k] - wrong.ablated_accuracy[k, k]) for k in range(3)]
-    assert min(own_drops) <= 0.05, (
-        "A router that ignores the operation must NOT show the planted pattern (each operation losing exactly its own expert)."
-    )
-    print("All tests in `test_planted_specialists_lose_exactly_their_operation_when_ablated` passed!")
-
+    print("All tests in `test_planted_specialists_behind_a_closed_road_lose_their_own_operation` passed!")
 
 def _tiny_granite_moe(seed: int = 0):
     """A randomly initialised 2-layer Granite-MoE (8 experts, top-2) built locally: no download."""

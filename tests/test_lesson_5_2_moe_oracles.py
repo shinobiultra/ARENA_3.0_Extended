@@ -82,3 +82,72 @@ def test_ablate_experts_solution_passes_and_zeroed_gates_fail():
     for wrong in (zero_gates_after_choice, never_restored):
         with pytest.raises(AssertionError):
             tests.test_ablate_experts(wrong, solutions.router_choices)
+
+
+def test_loss_by_regime_rejects_a_pooled_loss():
+    import torch.nn.functional as F
+
+    tests, solutions = _real_moe_parts()
+    tests.test_next_token_loss_by_regime_matches_tokenwise_cross_entropy(solutions.next_token_loss_by_regime)
+
+    def pooled(logits, sequences):  # one loss for every operation: hides which operation an expert serves
+        return solutions.next_token_loss(logits, sequences).expand(3)
+
+    with pytest.raises(AssertionError):
+        tests.test_next_token_loss_by_regime_matches_tokenwise_cross_entropy(pooled)
+
+
+def test_ablation_loss_map_rejects_unbounded_capacity_and_swapped_axes():
+    import math
+
+    tests, solutions = _real_moe_parts()
+    tests.test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity(solutions.expert_ablation_loss_map)
+
+    def unbounded(model, sequences, capacity_factor=None):  # the old mismatch: accuracy at 1.0, ablation at inf
+        return solutions.expert_ablation_loss_map(model, sequences, capacity_factor=math.inf)
+
+    def swapped(model, sequences, capacity_factor=None):
+        result = solutions.expert_ablation_loss_map(model, sequences, capacity_factor)
+        return type(result)(result.intact_loss, result.loss_change.T)
+
+    for wrong in (unbounded, swapped):
+        with pytest.raises(AssertionError):
+            tests.test_expert_ablation_loss_map_matches_direct_runs_at_the_models_capacity(wrong)
+
+
+def test_closed_road_block_rejects_the_open_block_and_a_block_without_attention():
+    tests, solutions = _real_moe_parts()
+    tests.test_closed_road_block_sends_attention_only_to_the_experts(solutions.ClosedRoadBlock)
+
+    class SkipsAttention(solutions.MoETransformerBlock):
+        def forward(self, hidden, *, past_kv=None, token_mask=None, capacity_factor=None, force_expert=None, ablate_experts=()):
+            _, cache = self.attention(self.attention_norm(hidden), past_kv)
+            moe = self.moe(self.moe_norm(hidden), token_mask=token_mask, capacity_factor=capacity_factor,
+                           force_expert=force_expert, ablate_experts=ablate_experts)
+            return hidden + moe.output, cache, moe
+
+    for wrong in (solutions.MoETransformerBlock, SkipsAttention):
+        with pytest.raises(AssertionError):
+            tests.test_closed_road_block_sends_attention_only_to_the_experts(wrong)
+
+
+def test_plant_operation_router_rejects_a_shifted_assignment():
+    tests, solutions = _real_moe_parts()
+    tests.test_plant_operation_router_sends_each_operation_to_its_own_expert(solutions.plant_operation_router)
+
+    def shifted(model):  # copy -> expert 1, successor -> expert 2, predecessor -> expert 0
+        import torch
+
+        solutions.plant_operation_router(model)
+        router = model.blocks[0].moe.router
+        with torch.no_grad():
+            router.weight.copy_(router.weight.roll(1, dims=0))
+        return model
+
+    with pytest.raises(AssertionError):
+        tests.test_plant_operation_router_sends_each_operation_to_its_own_expert(shifted)
+
+
+def test_utils_never_swaps_in_reference_solutions():
+    source = (SECTION / "utils.py").read_text()
+    assert "solutions" not in source, "utils.py must take the learner's functions as arguments, never import solutions.py"
