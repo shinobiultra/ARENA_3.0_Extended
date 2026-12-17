@@ -115,3 +115,31 @@ WRONG = {
 def test_wrong_variant_fails(label):
     name, old, new, test_name = WRONG[label]
     assert fails(getattr(section_tests, test_name), compile_method(name, old, new)), f'{label} should fail {test_name}'
+
+
+def master_assignments(*names):
+    """Run the master's top-level assignments to `names`, in order, and return the resulting values."""
+    path = ROOT / 'infrastructure/chapters' / CHAPTER / MASTER
+    body = [n for n in ast.parse(path.read_text()).body
+            if isinstance(n, ast.Assign) and any(isinstance(target, ast.Name) and target.id in names for target in n.targets)]
+    namespace = {'t': t}
+    exec(compile(ast.Module(body=body, type_ignores=[]), MASTER, 'exec'), namespace)
+    return [namespace[name] for name in names]
+
+
+def test_part3_figure_can_recompute_part1_inputs():
+    """Each part stands alone: Part 3's section figure recomputes Part 1's lens and compression inputs if Part 1 was skipped.
+    The copies in utils.py must be the ones Part 1 uses."""
+    tokens, p_final, lens_a, lens_b, paragraph = master_assignments('TOKENS', 'p_final', 'lens_a', 'lens_b', 'PARAGRAPH')
+    assert section_utils.PARAGRAPH == paragraph
+    copy_tokens, copy_final, copy_a, copy_b = section_utils.lens_toy()
+    assert copy_tokens == tokens
+    for ours, theirs in [(copy_final, p_final), (copy_a, lens_a), (copy_b, lens_b)]:
+        t.testing.assert_close(ours, theirs)
+    kl = compile_method('kl_divergence')
+    expected = {(name, 'fwd'): kl(p_final, lens).item() for name, lens in [('A', lens_a), ('B', lens_b)]}
+    expected |= {(name, 'rev'): kl(lens, p_final).item() for name, lens in [('A', lens_a), ('B', lens_b)]}
+    got = section_utils.lens_kl_reference()
+    assert got.keys() == expected.keys()
+    for key in expected:
+        assert math.isclose(got[key], expected[key], rel_tol=1e-6), (key, got[key], expected[key])

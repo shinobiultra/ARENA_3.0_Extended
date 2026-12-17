@@ -190,6 +190,8 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter11_representation_geometry.exercises.part4_concept_erasure import erasure_methods_tests as tests
 assets_dir = Path(os.environ.get("ARENA_ERASURE_OUTPUT_DIRECTORY", "erasure_outputs"))
+if MAIN:
+    assets_dir.mkdir(parents=True, exist_ok=True)
 # END FILTERS
 
 # ! CELL TYPE: markdown
@@ -1192,11 +1194,7 @@ forced to zero can hide information that remains recoverable on new inputs.
 
 The fixed model is GPT-2 revision `607a30d783dfa663caf39e06633721c8d4cfcd7e`.
 The CPU experiment uses float32 native activations and float64 moment/probe
-fitting. Outcomes are computed batch by batch and only per-row numbers are kept, so it needs under 4 GB of RAM. If the checkpoint is not on your machine, download it once from the repository root:
-
-```bash
-uv run hf download gpt2 --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
-```
+fitting. Outcomes are computed batch by batch and only per-row numbers are kept, so it needs under 4 GB of RAM. The next cell downloads the checkpoint (about 0.5 GB) the first time you run it.
 
 You can stop after the exact examples and return to this part later.
 '''
@@ -1225,11 +1223,11 @@ def plain_metrics(value):
     return value
 
 
-tokenizer = AutoTokenizer.from_pretrained(data.MODEL_ID, revision=data.REVISION, local_files_only=True)
+tokenizer = AutoTokenizer.from_pretrained(data.MODEL_ID, revision=data.REVISION)
 tokenizer.pad_token = tokenizer.eos_token
 tokenizer.padding_side = "left"
 model = AutoModelForCausalLM.from_pretrained(
-    data.MODEL_ID, revision=data.REVISION, local_files_only=True,
+    data.MODEL_ID, revision=data.REVISION,
     dtype=t.float32, attn_implementation="eager",
 ).cpu().eval()
 model.requires_grad_(False)

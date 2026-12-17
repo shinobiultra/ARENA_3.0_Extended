@@ -14,6 +14,7 @@ from typing import Callable
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
+import torch.nn.functional as F
 
 COLOURS = np.array(["#147D7E", "#C73E3A", "#E0A030"])
 CLUSTER_NAMES = ["A (spread 1.0)", "B (spread 0.1)", "C (spread 1.0, far away)"]
@@ -58,6 +59,49 @@ def random_hex(n_chars: int, seed: int = 0) -> str:
     """Random hexadecimal text: 4 bits per character is the best any code can do."""
     rng = np.random.default_rng(seed)
     return "".join(rng.choice(list("0123456789abcdef"), size=n_chars))
+
+
+# Copies of Part 1's inputs, so that the section's figure at the end of Part 3 can be drawn by a learner who skipped Part 1.
+
+PARAGRAPH = (
+    "The keeper of the lighthouse climbed the hundred and twelve steps every evening, carrying a can of oil in one hand and a "
+    "lantern in the other. By the time he reached the top, the sun had usually slipped behind the headland, and the sea below "
+    "had turned the colour of slate. He trimmed the wick, wiped the great lens with a soft cloth, and lit the flame, which "
+    "the glass bent into a single white beam that swept across the water once every ten seconds. Ships passing in the night "
+    "relied on that beam to tell them where the rocks were, though few of the sailors ever learned the keeper's name. On clear "
+    "nights he sat by the window with a cup of tea and a book, glancing up whenever the light came round, and on foggy nights "
+    "he rang the bell by the door until the mist began to lift."
+)
+
+
+def lens_toy() -> tuple[list[str], t.Tensor, t.Tensor, t.Tensor]:
+    """Part 1's toy logit lens: the five tokens, the final layer's distribution and lenses A and B."""
+    TOKENS = [" Paris", " France", " the", " Europe", " a"]
+    p_final = t.tensor([0.85, 0.10, 0.03, 0.01, 0.01])
+    lens_a = t.full((5,), 0.2)
+    lens_b = t.tensor([0.98, 1e-8, 0.01, 0.005, 0.005])
+    lens_b = lens_b / lens_b.sum()
+    return TOKENS, p_final, lens_a, lens_b
+
+
+def lens_kl_reference() -> dict[tuple[str, str], float]:
+    """Part 1's lens KLs in both directions, computed with `F.kl_div` instead of your `kl_divergence`."""
+    _, p_final, lens_a, lens_b = lens_toy()
+
+    def kl(p: t.Tensor, q: t.Tensor) -> float:
+        return F.kl_div(q.log(), p, reduction="sum").item()  # KL(p || q) in nats
+
+    return {(name, direction): kl(p_final, lens) if direction == "fwd" else kl(lens, p_final)
+            for name, lens in [("A", lens_a), ("B", lens_b)] for direction in ("fwd", "rev")}
+
+
+def part1_results(device: t.device) -> tuple[dict[tuple[str, str], float], dict[str, tuple[float, float]]]:
+    """Part 1's two results for the section's figure, `lens_kl` and `compression`, recomputed for a learner who skipped
+    Part 1. Loads GPT-2 Small (about 0.5 GB the first time)."""
+    gpt2, tokenizer = load_gpt2(device)
+    texts = {"English paragraph": PARAGRAPH, "random hex (control)": random_hex(len(PARAGRAPH))}
+    compression = {name: (gpt2_bits_per_byte(gpt2, tokenizer, text), gzip_bits_per_byte(text)) for name, text in texts.items()}
+    return lens_kl_reference(), compression
 
 
 def plot_kl_weather(p: t.Tensor, q: t.Tensor, fwd_terms: t.Tensor, rev_terms: t.Tensor) -> None:

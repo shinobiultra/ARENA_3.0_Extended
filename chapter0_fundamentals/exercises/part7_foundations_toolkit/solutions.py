@@ -298,6 +298,9 @@ if MAIN:
 # %%
 
 if MAIN:
+    if "lens_kl" not in globals() or "compression" not in globals():  # Part 1 was skipped: recompute its two results
+        lens_kl, compression = utils.part1_results(device)
+    
     X_equal, y_equal = utils.three_clusters(spread_b=1.0)  # the control: B is as spread out as A
     Z_equal = TSNE(n_components=2, perplexity=30, init="pca", random_state=0).fit_transform(X_equal)
     size_equal_data, _ = utils.cluster_stats(X_equal, y_equal)

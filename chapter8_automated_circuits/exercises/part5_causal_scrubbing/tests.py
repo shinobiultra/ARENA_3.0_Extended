@@ -172,12 +172,15 @@ def test_claimed_input(claimed_input: Callable, sender_restricted_input: Callabl
 
 
 def test_refined_results(refined_results: dict, ceiling: float):
-    needed = {"k=[1,2,3]", "q=[0,1,2]", "refined: q=[0,1,2], k=[1,2,3], v=[0]", "control: k=[5]", "control: v=[1]"}
-    assert needed <= set(refined_results), f"refined_results is missing {sorted(needed - set(refined_results))}"
+    needed = {"k=[1,2,3]", "q=[0,1,2]", "refined: q=[0,1,2], k=[1,2,3], v=[0]", "refined+: q=[0..3], k=[0..4], v=[0]",
+              "control: k=[5]", "control: v=[1]"}
+    assert needed <= set(refined_results), f"refined_results is missing {sorted(needed - set(refined_results))} (the hypothesis ladder plots them)"
     for name in ["control: k=[5]", "control: v=[1]"]:
         assert refined_results[name][0] < 0.3, f"'{name}' is wrong on purpose and should score low, got {refined_results[name][0]:.3f}"
     refined = refined_results["refined: q=[0,1,2], k=[1,2,3], v=[0]"][0]
     assert 0.75 < refined < ceiling + 0.05, f"The refined hypothesis should recover most of the ceiling {ceiling:.2f}, got {refined:.3f}"
+    refined_plus = refined_results["refined+: q=[0..3], k=[0..4], v=[0]"][0]
+    assert 0.75 < refined_plus < ceiling + 0.05, f"refined+ should recover most of the ceiling {ceiling:.2f}, got {refined_plus:.3f}"
     assert refined_results["k=[1,2,3]"][0] > refined_results["k=[1,2]"][0] > 0.6 if "k=[1,2]" in refined_results else True
     print("All tests in `test_refined_results` passed!")
 

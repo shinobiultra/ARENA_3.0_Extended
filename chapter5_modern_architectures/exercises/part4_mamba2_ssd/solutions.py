@@ -297,9 +297,12 @@ def official_ssd_reference_parity(
     chunk_size: int = 8,
     device: t.device | str = "cpu",
 ) -> dict[str, float]:
-    """Compare against Listing 1 in the installed official Mamba repository."""
+    """Compare against Listing 1 of the official Mamba repository (the installed package, or its copy in utils.py)."""
 
-    from mamba_ssm.modules.ssd_minimal import ssd_minimal_discrete
+    try:
+        from mamba_ssm.modules.ssd_minimal import ssd_minimal_discrete
+    except ImportError:  # CPU setup without the optional CUDA extra: the same file, copied into utils.py
+        from part4_mamba2_ssd.utils import ssd_minimal_discrete
 
     X, A, B, C = make_ssd_inputs(
         length=length,
@@ -1657,7 +1660,6 @@ def _load_released_state_dict() -> dict[str, t.Tensor]:
         REAL_MAMBA2_MODEL_ID,
         revision=REAL_MAMBA2_REVISION,
         allow_patterns=["config.json", "pytorch_model.bin"],
-        local_files_only=True,
     )
     native = t.load(
         Path(snapshot) / "pytorch_model.bin",
@@ -1710,15 +1712,19 @@ def verify_released_mamba2_parity(device: str | t.device = "cpu") -> ReleasedChe
     input_ids = t.tensor(REAL_MAMBA2_PROMPT_TOKEN_IDS, dtype=t.long, device=device)
     with t.inference_mode():
         learner_logits, learner_hidden = learner(input_ids)
+        learner_embedding = learner.backbone.embeddings(input_ids)
         reference_output = reference(
             input_ids,
             output_hidden_states=True,
             use_cache=False,
             return_dict=True,
         )
+    # Transformers lists the embedding output first, then each layer's output, with the final norm's output in place of
+    # the last layer's: line ours up the same way.
+    learner_states = (learner_embedding, *learner_hidden[:-2], learner_hidden[-1])
     hidden_differences = [
         (left.float() - right.float()).abs()
-        for left, right in zip(learner_hidden, reference_output.hidden_states, strict=True)
+        for left, right in zip(learner_states, reference_output.hidden_states, strict=True)
     ]
     logits_difference = (learner_logits - reference_output.logits).abs()
     learner_top = learner_logits[:, -1].argmax(-1)

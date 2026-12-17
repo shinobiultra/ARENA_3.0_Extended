@@ -147,6 +147,20 @@ def _answer_metrics_full_softmax(logits, candidate_token_ids, labels):
     return result
 
 
+def _answer_metrics_without_count_or_nll(logits, candidate_token_ids, labels):
+    """Wrong: leaves out `count` and `target_full_vocabulary_nll`, which `summarize_native_outputs` reads."""
+    result = _solutions().model_answer_metrics(logits, candidate_token_ids, labels)
+    del result["count"], result["target_full_vocabulary_nll"]
+    return result
+
+
+def _answer_metrics_nll_of_winner(logits, candidate_token_ids, labels):
+    """Wrong: reports the loss of the unrestricted winner instead of the correct candidate token."""
+    result = _solutions().model_answer_metrics(logits, candidate_token_ids, labels)
+    result["target_full_vocabulary_nll"] = float(-logits.double().log_softmax(-1).max(-1).values.mean())
+    return result
+
+
 def _agreement_without_orientation_freedom(scores, truth, claim):
     """Wrong: scores each label against the sign as given, so a flipped reporter looks wrong."""
     result = {}
@@ -178,6 +192,10 @@ CASES = [
      {'paired_opinion_change': _opinion_change_adjacent_rows}, 'adjacent-rows'),
     ('ccs_native_methods_tests', 'test_model_answer_metrics', ['model_answer_metrics'],
      {'model_answer_metrics': _answer_metrics_full_softmax}, 'full-softmax'),
+    ('ccs_native_methods_tests', 'test_model_answer_metrics', ['model_answer_metrics'],
+     {'model_answer_metrics': _answer_metrics_without_count_or_nll}, 'no-count-or-nll'),
+    ('ccs_native_methods_tests', 'test_model_answer_metrics', ['model_answer_metrics'],
+     {'model_answer_metrics': _answer_metrics_nll_of_winner}, 'nll-of-winner'),
     ('ccs_native_methods_tests', 'test_feature_agreement', ['feature_agreement'],
      {'feature_agreement': _agreement_without_orientation_freedom}, 'fixed-orientation'),
 ]

@@ -28,6 +28,7 @@ def _passed(name: str) -> None:
 
 def test_make_schedule(make_schedule: Callable):
     s = make_schedule(10, 0.1, 0.5)
+    assert s.get("T") == 10, 'the schedule also stores the number of steps: s["T"] should be 10 (the loss and samplers read it)'
     betas = t.linspace(0.1, 0.5, 10)
     t.testing.assert_close(s["betas"], betas)
     t.testing.assert_close(s["alphas"], 1 - betas)

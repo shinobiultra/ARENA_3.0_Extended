@@ -22,6 +22,8 @@ if str(root_dir) not in sys.path:
     sys.path.append(str(root_dir))
 from chapter11_representation_geometry.exercises.part4_concept_erasure import erasure_methods_tests as tests
 assets_dir = Path(os.environ.get("ARENA_ERASURE_OUTPUT_DIRECTORY", "erasure_outputs"))
+if MAIN:
+    assets_dir.mkdir(parents=True, exist_ok=True)
 
 # %%
 
@@ -311,11 +313,11 @@ if MAIN:
         return value
     
     
-    tokenizer = AutoTokenizer.from_pretrained(data.MODEL_ID, revision=data.REVISION, local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(data.MODEL_ID, revision=data.REVISION)
     tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
     model = AutoModelForCausalLM.from_pretrained(
-        data.MODEL_ID, revision=data.REVISION, local_files_only=True,
+        data.MODEL_ID, revision=data.REVISION,
         dtype=t.float32, attn_implementation="eager",
     ).cpu().eval()
     model.requires_grad_(False)
