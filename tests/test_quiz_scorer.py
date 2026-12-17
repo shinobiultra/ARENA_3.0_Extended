@@ -34,8 +34,9 @@ def one(question, answer):
 # ----------------------------------------------------------------- intervals
 
 
-@pytest.mark.parametrize("answer, expected", [("c", 4), ("b", 2), ("d", 2), ("a", 0), ("e", 0)])
-def test_interval_full_half_zero(answer, expected):
+@pytest.mark.parametrize("answer, expected", [("c", 4), ("b", 0), ("d", 0), ("a", 0), ("e", 0)])
+def test_interval_right_interval_only(answer, expected):
+    # R7 (2026-12-17): no neighbour credit, so a constant middle letter can't farm half points.
     assert one(Interval("c", points=4), answer) == expected
 
 
@@ -43,9 +44,9 @@ def test_interval_ignores_case_and_spaces():
     assert one(Interval("c", points=4), "  C ") == 4
 
 
-def test_interval_edge_has_only_one_neighbour():
-    assert one(Interval("a", points=4), "b") == 2
-    assert one(Interval("e", points=4), "d") == 2
+def test_interval_neighbours_of_an_edge_key_earn_nothing():
+    assert one(Interval("a", points=4), "b") == 0
+    assert one(Interval("e", points=4), "d") == 0
 
 
 def test_interval_key_must_be_one_of_the_options():
@@ -106,6 +107,15 @@ def test_ranking_malformed_answers_score_zero_with_a_reason(bad):
     assert result.note  # says what was wrong
 
 
+def test_ranking_from_values_accepts_labels_with_spaces_and_lower_case():
+    # 6.5's Q4 ran "layer 12" etc.; grading the key itself used to raise KeyError (Astra review, 2026-12-17)
+    key = Ranking.from_values({"layer 6": 0.30, "layer 12": 0.10, "layer 18": 0.50}, eps=0.02)
+    assert key.key_text == "LAYER12 < LAYER6 < LAYER18"
+    assert key.grade("layer 12 < layer 6 < layer 18") == (3, "")
+    assert key.grade(key.key_text) == (3, "")
+    assert key.grade("layer 6 < layer 12 < layer 18")[0] == 2
+
+
 def test_ranking_needs_at_least_two_runs():
     with pytest.raises(ValueError, match="two"):
         Ranking("A")
@@ -152,6 +162,13 @@ def test_interval_outside_the_options_is_malformed():
     assert "a, b, c, d or e" in result.note
 
 
+@pytest.mark.parametrize("bad", ["bc", "ab", "abcde", "cd"])
+def test_interval_several_letters_are_malformed_not_a_substring_match(bad):
+    result = Quiz({"Q": Interval("b", points=2)}).grade({"Q": bad})[0]
+    assert result.points == 0
+    assert "a, b, c, d or e" in result.note
+
+
 def test_unknown_question_id_is_reported_not_ignored(capsys):
     Quiz({"Q1": Interval("c", points=2)}).score({"Q1": "c", "Q7": "a"})
     out = capsys.readouterr().out
@@ -176,18 +193,18 @@ def test_score_prints_a_table_with_total(capsys):
     assert quiz.score({"Q1": "falls", "Q2": "d"}) is None  # prints, returns nothing to echo
     out = capsys.readouterr().out
     assert "question" in out and "your answer" in out and "points" in out
-    assert "1 / 1" in out and "1 / 2" in out
-    assert "total" in out and "2 / 3" in out
+    assert "1 / 1" in out and "0 / 2" in out  # "d" against key "c": no neighbour credit (R7)
+    assert "total" in out and "1 / 3" in out
 
 
 def test_score_prints_the_best_same_letter_baseline(capsys):
-    # Keys b, c, c: always "c" earns 2 (half of Q1) + 3 + 3 = 8 of 10, the best any single letter can do.
+    # Keys b, c, c: always "c" earns 3 + 3 = 6 of 10, the best any single letter can do.
     quiz = Quiz({"Q1": Interval("b", points=4), "Q2": Interval("c", points=3), "Q3": Interval("c", points=3),
                  "Q4": Word("falls", points=1)})
-    assert quiz.same_letter_baseline() == ("c", 8, 10)
+    assert quiz.same_letter_baseline() == ("c", 6, 10)
     quiz.score({})
     out = capsys.readouterr().out
-    assert "'c' to every interval question would earn 8 / 10" in out
+    assert "'c' to every interval question would earn 6 / 10" in out
 
 
 def test_same_letter_baseline_is_none_without_interval_questions(capsys):
@@ -218,6 +235,6 @@ def test_example_lesson_end_to_end(capsys):
     lines = capsys.readouterr().out.splitlines()
     rows = {line.split()[0]: line for line in lines if line.startswith(("Q1", "Q2", "Q3", "total"))}
     assert rows["Q1"].endswith("1 / 1")
-    assert rows["Q2"].endswith("1 / 2")
+    assert rows["Q2"].endswith("0 / 2")  # a neighbouring interval earns nothing (R7)
     assert rows["Q3"].endswith("5 / 6")  # the A = B tie was called A < B
-    assert rows["total"].endswith("7 / 9")
+    assert rows["total"].endswith("6 / 9")

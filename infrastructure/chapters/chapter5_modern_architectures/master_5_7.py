@@ -1826,7 +1826,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** An interval question gives full points for the right interval and half for a neighbouring one. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 0.05 of each other.
+**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking gives one point for every pair of runs you put in the right order. Write `=` when you think two runs land within 0.05 of each other.
 The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml

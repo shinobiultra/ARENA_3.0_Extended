@@ -2803,7 +2803,7 @@ haven't tried. A wrong answer here isn't a failure. It's the most useful thing t
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and a neighbouring interval earns half. There are 20 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
+**Scoring.** The right interval earns full points and any other interval earns nothing. There are 20 points in total. The score is for you: it isn't saved or sent anywhere. Expect to get around half.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
