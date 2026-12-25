@@ -33,6 +33,8 @@ On a busy week, pause the count or keep just one old idea and one forecast. Retr
 
 Open [Methods from other courses](http://127.0.0.1:18505/?week=W01&guide=courses) for 15 optional comparisons adapted from the [16 teaching sources](experiments/courses.md). In W06, forecast a sixth run from five toy losses. In W43, construct a cue that separates two explanations. In W54 and W55, challenge a review and rebuild one measurement. Each substitution uses the same weekly write-up. MIT's Alchemy listing stays alongside the Stanford forecast exercise for reference.
 
+Choose a [math workshop](guides/math_studio.md) to replace 20–30 minutes of a matching week's investigation. Derive a result by hand, run the NumPy check from the checkout and keep the same weekly write-up.
+
 [Review and transfer](guides/note.md) follows two ideas across fields. After a miss, try a changed example on a later day. If reviews are piling up, take on less new material.
 
 | Start | Experiment | Carry forward |
