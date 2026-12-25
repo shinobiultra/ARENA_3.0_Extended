@@ -5,7 +5,7 @@ The weekly card is a calculation you can do by hand. This page asks the same que
 Put your versions in [exercises.py](exercises.py), check them, and run the week's study with them:
 
 ```bash
-MINE=1 python -m pytest -q research_track/blocks/B10/test_studies.py -k strict_hits
+MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 python -m research_track.blocks.B10.w46_matching --mine
 ```
 

@@ -1,6 +1,6 @@
 """Your versions of the block's key functions. Fill one in, then run its study with --mine.
 
-Check them first: MINE=1 python -m pytest -q research_track/blocks/B10/test_studies.py -k strict_hits
+Check them first: MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 """
 
 from __future__ import annotations
@@ -37,6 +37,40 @@ def two_by_two(hits: dict[tuple[bool, bool], np.ndarray]) -> dict[str, np.ndarra
     `hits[outline, context]` holds one bool per photo. Return three arrays with one number per photo: "outline"
     and "context", each averaged over the two levels of the other factor, and "interaction", which is how much more
     the outline helps when the context is there.
+    """
+    raise NotImplementedError()
+
+
+# ---- W47 -------------------------------------------------------------------------------------------------------------
+
+
+def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
+    """Which share of each image token's square does the object fill?
+
+    mask: (height, width) bools; height is a multiple of `rows` and width of `cols`. Return (rows * cols,) floats in
+    the order of the image tokens: left to right, then top to bottom.
+    """
+    raise NotImplementedError()
+
+
+def nearest_words(
+    queries: torch.Tensor, bank: torch.Tensor, words: list[str], k: int = 1
+) -> list[list[str]]:
+    """The k different words whose vectors point most nearly the same way as each query.
+
+    queries: (q, width). bank: (n, width) unit vectors. words: n strings; a word may own many rows of the bank, and
+    it ranks by its best one. Queries aren't normalised, and their dtype may differ from the bank's. Return q lists of
+    k distinct words, nearest first. The bank can hold 200,000 rows.
+    """
+    raise NotImplementedError()
+
+
+def local_advantage(named: np.ndarray, on: np.ndarray, off: np.ndarray) -> float:
+    """How much more often does the reader name the object at its own patches than elsewhere in the same photo?
+
+    named: (patches,) bools, whether the patch's nearest word names the photo's main object. on, off: (patches,)
+    bools marking patches on the object and patches that touch no annotated object. Patches in neither group are
+    ignored. Return the share named on the object minus the share named off it.
     """
     raise NotImplementedError()
 
