@@ -560,7 +560,7 @@ if MAIN:
         ylabel="draws",
         title="One frozen readout, one latent, 200 same-size alternatives",
     )
-    ax.legend(frameon=False, fontsize=8)
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
     fig.savefig(assets_dir / "toy_intervention.png", dpi=160, bbox_inches="tight")
     plt.show()
 

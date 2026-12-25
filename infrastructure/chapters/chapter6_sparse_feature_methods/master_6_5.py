@@ -2320,7 +2320,44 @@ r'''
 
 FILL_SIGNATURE
 </details>
+'''
 
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - explain a narrow histogram (no code)
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Go back to the real pair with nothing planted: no latent had a ratio above FILL_CHATMAX. Three people explain it.
+
+- **Ana:** chat tuning added no feature at layer 12. It only nudged features the base model already had.
+- **Ben:** it added some, but they are too weak or too rare for this crosscoder.
+- **Chloe:** 2,000 steps from random decoders is too little training for a ratio to move far from 0.5.
+
+For each person, write down what they predict for a run you've already made. Which of the three does the calibration rule out? For the ones still
+standing, name one new run whose result would separate them, and say which result would favour whom.
+
+<details>
+<summary>Answer</summary>
+
+FILL_RIVALS
+</details>
+
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 ## Does the starting point matter?
 
 We started the two decoders in unrelated directions. Minder et al. (2025) do the opposite for model diffing: they give both models **the
@@ -2897,11 +2934,11 @@ feature's.
 
 ## What this quiz tested
 
-- **Q1** checks that you can read an owner off a decoder-norm ratio when there's no spare latent.
+- **Q1** checks what a decoder-norm ratio measures: how loudly each model writes, not whether it has the feature.
 - **Q2** separates predicting a behaviour from recovering the feature behind it.
 - **Q3** asks whether a feature too weak to be tracked at one token in ten can be tracked when it fires four times as often.
-- **Q4** asks how hard the residual stream is to reconstruct at different depths.
-- **Q5** asks the same in reverse: a strength the lesson found easily, on ten times fewer tokens.
+- **Q4** asks when the cheap rival works on two models that already differ.
+- **Q5** asks the same as Q3 in reverse: a strength the lesson found easily, on ten times fewer tokens.
 
 ## The key runs
 
