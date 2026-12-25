@@ -20,7 +20,7 @@ r'''
 # ! TAGS: []
 
 r'''
-# [14.7] Recurrent World Models: Dreamer, TD-MPC2 and IRIS
+# [14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS
 '''
 
 # ! CELL TYPE: markdown
