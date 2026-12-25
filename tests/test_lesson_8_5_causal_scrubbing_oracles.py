@@ -549,6 +549,29 @@ def test_per_position_loss():
         rejects(tests.test_per_position_loss, wrong)
 
 
+# ---- try it yourself ----
+
+
+@pytest.mark.parametrize("distance, gap, senders, side, donor", [
+    (3, 4, ["0.4"], "k", "swap"), (3, 4, ["0.10"], "k", "swap"), (1, 12, ["0.4"], "k", "swap"), (1, 4, ["0.7", "0.4"], "q", "swap"),
+    (3, 12, ["0.7", "0.4"], "q", "filler"), (3, 4, ["0.4"], "k", "filler"),
+])
+def test_suggested_ties_run(distance, gap, senders, side, donor):
+    parts = utils.random_tie_parts(4, BOS, t.Generator().manual_seed(500), "cpu", distance=distance, gap=gap)
+    result = solutions.tie_experiment(MODEL, parts, senders=senders, side=side, donor=donor)
+    assert all(result[name].shape == (4,) and result[name].isfinite().all() for name in ("preference", "right", "wrong"))
+
+
+def test_suggested_hypotheses_run():
+    Claim, hypothesis = solutions.Claim, {"logits": ["embed", "1.4", "1.10"]}
+    for claims in (
+        {(4, "q"): Claim(offsets=[0]), (10, "q"): Claim(offsets=[0, 1, 2])},  # a different claim for each head
+        {(head, "k"): Claim(senders=["0.4", "0.7"], offsets=[1, 2, 3]) for head in (4, 10)},  # senders and positions together
+    ):
+        logits = solutions.scrubbed_logits(MODEL, TOKENS[:2], {**hypothesis, **claims}, t.Generator().manual_seed(0))
+        assert logits.shape == (2, 2 * HALF_LEN + 1, MODEL.cfg.d_vocab) and logits.isfinite().all()
+
+
 # ---- the page ----
 
 
