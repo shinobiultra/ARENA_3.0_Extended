@@ -174,8 +174,8 @@ def contextual_bank(donor, captions: list[str], batch: int = 200) -> Bank:
                 use_cache=False,
             ).hidden_states
         for layer in BANK_LAYERS:
-            chosen = torch.nn.functional.normalize(hidden[layer][rows, columns].float(), dim=-1)
-            chunks[layer].append(chosen.to(torch.bfloat16))
+            # Full precision: rounded similarities would tie, and a tie picks a word by its place in the list.
+            chunks[layer].append(torch.nn.functional.normalize(hidden[layer][rows, columns].float(), dim=-1))
     vectors = torch.cat([torch.cat(chunks[layer]) for layer in BANK_LAYERS])
     return Bank(vectors, words * len(BANK_LAYERS), sources * len(BANK_LAYERS))
 
@@ -188,7 +188,7 @@ def raw_bank(donor, words: list[str]) -> Bank:
     tokens = [donor.tokenizer(" " + w, add_special_tokens=False)["input_ids"] for w in vocabulary]
     single = [(w, ids[0]) for w, ids in zip(vocabulary, tokens, strict=True) if len(ids) == 1]
     rows = donor.model.get_input_embeddings().weight[[i for _, i in single]].detach().float()
-    vectors = torch.nn.functional.normalize(rows, dim=-1).to(torch.bfloat16)
+    vectors = torch.nn.functional.normalize(rows, dim=-1)
     return Bank(vectors, [w for w, _ in single], [""] * len(single))
 
 
