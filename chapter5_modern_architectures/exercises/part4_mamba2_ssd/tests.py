@@ -87,7 +87,8 @@ def test_copy_experiment(copy_experiment: Callable) -> None:
         assert any(t.equal(tokens, batch) for batch in seen), f'the "{name}" tokens you return are not the ones the model saw'
     assert t.equal(repeated[:, :6], repeated[:, 6:]), 'the second half of "repeated" must be a copy of the first half'
     assert t.equal(repeated[:, :6], fresh[:, :6]), "both conditions must share the same first half, so that only the second half differs"
-    assert not (fresh[:, :6] == fresh[:, 6:]).any(), 'the second half of "fresh" must be new random tokens'
+    recycled = int(t.isin(fresh[:, 6:], fresh[:, :6]).sum())  # one accidental repeat among 49,900 tokens is possible
+    assert recycled <= 1, f'the second half of "fresh" must be new random tokens, but {recycled} of its 18 tokens come from the first half'
     assert len({tuple(row) for row in repeated.tolist()}) == 3, "every sequence needs its own random tokens"
     for name in results:
         tokens = results[name]["tokens"]
@@ -212,6 +213,30 @@ def test_ssd_recurrent(ssd_recurrent: Callable) -> None:
     print("All tests in `test_ssd_recurrent` passed!")
 
 
+def _count_torch_calls(ssd_chunked: Callable, inputs: tuple[t.Tensor, ...], chunk_size: int) -> int:
+    """How many torch functions and tensor methods one call uses. `segment_sums` counts as one step, however you wrote it."""
+    import unittest.mock as mock
+
+    from torch.overrides import TorchFunctionMode
+
+    class Counter(TorchFunctionMode):
+        calls = 0
+
+        def __torch_function__(self, function, types, args=(), kwargs=None):
+            Counter.calls += 1
+            return function(*args, **(kwargs or {}))
+
+    def segment_sums(log_decay):
+        seq = log_decay.shape[-1]
+        steps = log_decay[..., :, None] * t.ones(seq, seq, dtype=log_decay.dtype).tril(-1)
+        return steps.cumsum(-2) + t.full((seq, seq), -t.inf, dtype=log_decay.dtype).triu(1)
+
+    names = getattr(ssd_chunked, "__globals__", {})
+    with mock.patch.dict(names, {"segment_sums": segment_sums} if "segment_sums" in names else {}), Counter():
+        ssd_chunked(*inputs, chunk_size)
+    return Counter.calls
+
+
 def test_ssd_chunked(ssd_chunked: Callable) -> None:
     from part4_mamba2_ssd.utils import reference_scan
 
@@ -252,18 +277,27 @@ def test_ssd_chunked(ssd_chunked: Callable) -> None:
     theirs, their_state = reference_scan(X, log_decay, B, C, 4)
     _close(outputs, theirs, "your outputs differ from Transformers' Mamba-2 scan", 1e-4)
     _close(state, their_state, "your final state differs from Transformers' Mamba-2 scan", 1e-4)
+
+    # Three chunks take the same number of torch calls whether they hold 4 or 16 positions, unless something loops over positions.
+    few, many = (_count_torch_calls(ssd_chunked, _ssd_inputs(seq=3 * size), size) for size in (4, 16))
+    assert many <= 1.5 * few, (
+        f"three chunks of 4 positions take {few} torch calls and three chunks of 16 take {many}, so there is a loop over positions "
+        "inside the chunks. The numbers are right, but this is the recurrence again: use the matrix inside a chunk."
+    )
     print("All tests in `test_ssd_chunked` passed!")
 
 
 def test_cut_chunks(ssd_chunked: Callable) -> None:
     X, log_decay, B, C = _ssd_inputs(seq=11)
     start = t.randn(2, 3, 2, 5, generator=t.Generator().manual_seed(1), dtype=t.float64)
-    for cut, erase_before in (((1,), (4,)), ((2,), (8,)), ((1, 2), (4, 8)), ((0,), (0,)), ((), ())):
-        expected, expected_state = _loop_scan(X, log_decay, B, C, start, erase_before)
-        outputs, state = ssd_chunked(X, log_decay, B, C, 4, start, cut_chunks=cut)
-        _close(outputs, expected, f"wrong outputs with cut_chunks={cut}: erase the state that arrives at those chunks, and keep "
-               "what is written after that", 1e-10)
-        _close(state, expected_state, f"wrong final state with cut_chunks={cut}: what was erased must not come back in a later chunk", 1e-10)
+    for initial in (None, start):
+        for cut, erase_before in (((1,), (4,)), ((2,), (8,)), ((1, 2), (4, 8)), ((0,), (0,)), ((), ())):
+            expected, expected_state = _loop_scan(X, log_decay, B, C, initial, erase_before)
+            outputs, state = ssd_chunked(X, log_decay, B, C, 4, initial, cut_chunks=cut)
+            where = f"cut_chunks={cut}, {'no' if initial is None else 'an'} initial state"
+            _close(outputs, expected, f"wrong outputs ({where}): erase the state that arrives at those chunks, and keep "
+                   "what is written after that", 1e-10)
+            _close(state, expected_state, f"wrong final state ({where}): what was erased must not come back in a later chunk", 1e-10)
     print("All tests in `test_cut_chunks` passed!")
 
 
@@ -439,19 +473,65 @@ def test_impulse_response(impulse_response: Callable, inputs_cls: type) -> None:
             broken = impulse_response(inputs, 1, 2, 6)
         _close(broken["measured"], 0.5 * whole[0, 1, :, 2], '"measured" should come from running `ssd_chunked`, not from the matrix', 1e-9)
         _close(broken["predicted"], whole[0, 1, :, 2], '"predicted" should come from the matrix, not from running the scan', 1e-9)
+
+        # Every call of this scan answers on its own scale, so a "cut" that reuses the first run gives itself away.
+        calls = []
+
+        def rescaled(*args, **kwargs):
+            calls.append(None)
+            return len(calls) * scan(*args, **kwargs)[0], None
+
+        with mock.patch.dict(impulse_response.__globals__, {"ssd_chunked": rescaled}):
+            broken = impulse_response(inputs, 1, 2, 6)
+        assert not t.allclose(broken["cut"][2:6], broken["measured"][2:6]), (
+            '"cut" should come from a second run of `ssd_chunked` with the state erased, not from the first run with zeros filled in'
+        )
     print("All tests in `test_impulse_response` passed!")
 
 
 def test_remove_diagonal(remove_diagonal: Callable) -> None:
     matrix = 1 + t.rand(2, 3, 10, 10, generator=t.Generator().manual_seed(0))
     kept = matrix.clone()
-    edited = remove_diagonal(matrix, 4, 5)
-    expected = kept.clone()
-    for reader in range(5, 10):
-        expected[:, :, reader, reader - 4] = 0
-    assert t.equal(matrix, kept), "return a copy; don't modify the matrix in place"
-    assert t.equal(edited, expected), "zero exactly the entries `offset` back from readers `first_reader` and later, in every head"
+    for offset, first_reader in ((4, 5), (2, 3), (3, 8)):
+        edited = remove_diagonal(matrix, offset, first_reader)
+        expected = kept.clone()
+        for reader in range(first_reader, 10):
+            expected[:, :, reader, reader - offset] = 0
+        assert t.equal(matrix, kept), "return a copy; don't modify the matrix in place"
+        assert t.equal(edited, expected), (
+            f"offset={offset}, first_reader={first_reader}: zero exactly the entries `offset` back from readers `first_reader` and later, in every head"
+        )
     print("All tests in `test_remove_diagonal` passed!")
+
+
+def _without_diagonal(matrix: t.Tensor, offset: int, first_reader: int) -> t.Tensor:
+    matrix = matrix.clone()
+    for reader in range(first_reader, matrix.shape[-1]):
+        matrix[:, :, reader, reader - offset] = 0
+    return matrix
+
+
+def _without_successors(matrix: t.Tensor, tokens: t.Tensor) -> t.Tensor:
+    matrix = matrix.clone()
+    for b, row in enumerate(tokens.tolist()):
+        for reader in range(len(row)):
+            for source in range(1, reader + 1):
+                if row[source - 1] == row[reader]:
+                    matrix[b, :, reader, source] = 0
+    return matrix
+
+
+def _without_same_weight(matrix: t.Tensor, edited: t.Tensor) -> t.Tensor:
+    """Entry by entry: spare what `edited` removed, and remove the largest others until as much weight is gone."""
+    result = matrix.clone()
+    for row, without, out in zip(matrix.flatten(0, 2), edited.flatten(0, 2), result.flatten(0, 2)):
+        budget, spent = (row - without).abs().sum().item(), 0.0
+        for index in without.abs().argsort(descending=True).tolist():
+            if spent >= budget or without[index] == 0:
+                break
+            spent += without[index].abs().item()
+            out[index] = 0
+    return result
 
 
 @t.no_grad()
@@ -466,22 +546,19 @@ def test_knockout_study(knockout_study: Callable, lm_cls: type, config_cls: type
         log_probs = logits.log_softmax(-1)
         return t.stack([t.stack([log_probs[b, i, tokens[b, i + 1]] for i in range(period + 4, 2 * period - 1)]).mean() for b in range(3)])
 
-    def edited(layer, offset):
-        def edit(matrix):
-            matrix = matrix.clone()
-            for reader in range(period, 2 * period):
-                matrix[:, :, reader, reader - offset] = 0
-            return matrix
-        return score(model(tokens, edit_matrix={layer: edit}))
+    def diagonal(matrix):
+        return _without_diagonal(matrix, period - 1, period)
 
     layers = [2, 0]
     result = knockout_study(model, tokens, period, layers)
     assert set(result) == {"diagonal", "control"}, 'return the keys "diagonal" and "control"'
-    for name, offset in (("diagonal", period - 1), ("control", period - 4)):
-        expected = t.stack([edited(layer, offset) - score(model(tokens)) for layer in layers])
+    for name, edit, what in (
+        ("diagonal", diagonal, f"remove the diagonal {period - 1} back"),
+        ("control", lambda matrix: _without_same_weight(matrix, diagonal(matrix)), "keep that diagonal and remove the same weight elsewhere"),
+    ):
+        expected = t.stack([score(model(tokens, edit_matrix={layer: edit})) - score(model(tokens)) for layer in layers])
         assert expected.abs().max() > 1e-4
-        _close(result[name], expected, f'"{name}": for one layer at a time, remove the diagonal {offset - period} from the period and '
-               "subtract the untouched copy score of the same sequence")
+        _close(result[name], expected, f'"{name}": for one layer at a time, {what}, and subtract the untouched copy score of the same sequence')
     print("All tests in `test_knockout_study` passed!")
 
 
@@ -500,29 +577,74 @@ def test_shift_keys(shift_keys: Callable, inputs_cls: type) -> None:
     print("All tests in `test_shift_keys` passed!")
 
 
-def test_candidate_log_probs(candidate_log_probs: Callable) -> None:
-    generator = t.Generator().manual_seed(0)
-    logits = 2 * t.randn(3, 24, 40, generator=generator)
-    tokens = t.randint(0, 40, (3, 12), generator=generator).repeat(1, 2)
-    for steps in ((0, 1, 2, 3), (2, 1)):
-        expected = t.zeros(3, len(steps))
-        for row in range(3):
-            for column, step in enumerate(steps):
-                values = [logits[row, r].log_softmax(-1)[tokens[row, r + step]] for r in range(16, 24 - max(steps))]
-                expected[row, column] = sum(values) / len(values)
-        _close(candidate_log_probs(logits, tokens, 12, steps), expected,
-               "average the log-prob of tokens[t + k] at position t, over t from period + 4 to 2 * period - max(steps) - 1")
-    print("All tests in `test_candidate_log_probs` passed!")
+def test_successor_mask(successor_mask: Callable) -> None:
+    mask = successor_mask(t.tensor([[7, 8, 9, 8, 7]]))
+    assert isinstance(mask, t.Tensor) and mask.dtype == t.bool, "return a boolean tensor"
+    assert mask.shape == (1, 5, 5), f"expected shape [batch, seq, seq] = (1, 5, 5), got {tuple(mask.shape)}"
+    found = {tuple(entry) for entry in mask[0].nonzero().tolist()}
+    # The second 8 (position 3) looks at what followed the first 8: position 2. The second 7 (position 4) looks at position 1.
+    assert found == {(3, 2), (4, 1)}, f"for the tokens 7 8 9 8 7 the true entries [t, s] are (3, 2) and (4, 1), got {sorted(found)}"
+    tokens = t.randint(0, 4, (3, 12), generator=t.Generator().manual_seed(0))
+    expected = t.zeros(3, 12, 12, dtype=t.bool)
+    for b in range(3):
+        for reader in range(12):
+            for source in range(1, reader + 1):
+                expected[b, reader, source] = tokens[b, source - 1] == tokens[b, reader]
+    assert t.equal(successor_mask(tokens), expected), "true where s <= t and tokens[s - 1] == tokens[t], separately for every sequence"
+    print("All tests in `test_successor_mask` passed!")
+
+
+@t.no_grad()
+def test_shuffle_study(shuffle_study: Callable, lm_cls: type, config_cls: type) -> None:
+    config = _tiny_config(config_cls, n_layers=3)
+    model = _randomise(lm_cls(config), seed=3)
+    first = t.stack([t.randperm(30, generator=t.Generator().manual_seed(seed))[:9] for seed in range(3)])
+    tokens = t.cat([first, first.unflatten(1, (3, 3))[:, [2, 0, 1]].flatten(1)], dim=1)
+    readers, layers = t.tensor([10, 13, 16]), [2, 0]
+
+    def content(matrix):
+        return _without_successors(matrix, tokens)
+
+    edits = {
+        "untouched": (lambda matrix: matrix, "no edit"),
+        "old distance": (lambda matrix: _without_diagonal(matrix, 8, 9), "the diagonal `period - 1` back, for readers in the second copy"),
+        "same weight": (lambda matrix: _without_same_weight(matrix, content(matrix)), "spare the successor entries, remove the same weight elsewhere"),
+        "content": (content, "the entries of `successor_mask`"),
+    }
+    results = shuffle_study(model, tokens, 9, readers, layers)
+    assert set(results) == set(edits), f"return the keys {list(edits)}"
+    seen = []
+    for name, (edit, what) in edits.items():
+        log_probs = model(tokens, edit_matrix=dict.fromkeys(layers, edit)).log_softmax(-1)
+        expected = t.stack([t.stack([log_probs[b, r, tokens[b, r + 1]] for r in readers]) for b in range(3)])
+        top = t.stack([t.stack([log_probs[b, r].argmax() == tokens[b, r + 1] for r in readers]) for b in range(3)])
+        assert all((expected - other).abs().max() > 1e-4 for other in seen)
+        seen.append(expected)
+        assert len(results[name]) == 2, f'"{name}" should hold what `score_successors` returns: the log-probs and whether they are the top guess'
+        _close(results[name][0], expected, f'"{name}": {what}, in all of `layers` at once, scored at `readers`', 1e-4)
+        assert t.equal(results[name][1], top), f'"{name}": the top guesses are not those of the edited model'
+    print("All tests in `test_shuffle_study` passed!")
+
+
+def _segments(axis) -> list[t.Tensor]:
+    """The straight lines drawn on an axis, as [points, 2] tensors: `plot`, `axvline`, `vlines` and error bars."""
+    lines = [t.as_tensor(line.get_xydata().copy(), dtype=t.float64) for line in axis.lines]
+    for collection in axis.collections:
+        if hasattr(collection, "get_segments"):
+            lines += [t.as_tensor(segment.copy(), dtype=t.float64) for segment in collection.get_segments()]
+    return [line for line in lines if len(line) > 1]
 
 
 def test_plot_evidence(plot_evidence: Callable) -> None:
     import matplotlib.pyplot as plt
 
+    from part4_mamba2_ssd.utils import bootstrap_interval
+
     generator = t.Generator().manual_seed(0)
     matrix = t.randn(20, 20, generator=generator).tril()
     echo = {name: t.randn(20, generator=generator) for name in ("predicted", "measured", "cut")}
-    candidates = {name: -5 * t.rand(6, 4, generator=generator) for name in ("one", "two", "three")}
-    figure = plot_evidence(matrix, echo, 3, candidates)
+    study = {name: (-5 * t.rand(6, 4, generator=generator) - 1, t.rand(6, 4, generator=generator) < 0.5) for name in ("one", "two", "three")}
+    figure = plot_evidence(matrix, echo, 3, study)
     try:
         assert isinstance(figure, plt.Figure), "return the matplotlib figure"
         axes = [axis for axis in figure.axes if axis.get_label() != "<colorbar>"]
@@ -537,14 +659,20 @@ def test_plot_evidence(plot_evidence: Callable) -> None:
         drawn += [t.as_tensor(points.get_offsets()[:, 1].copy(), dtype=t.float32) for points in axes[1].collections]
         for name, curve in echo.items():
             assert any(line.shape == curve.shape and t.allclose(line, curve) for line in drawn), f'the "{name}" curve is missing from the second axis'
-        bars = t.tensor([[float(bar.get_x()), float(bar.get_height())] for bar in axes[2].patches])
-        assert len(bars) == 6, f"three conditions and two tokens make six bars, got {len(bars)}"
-        expected = t.stack([values.mean(0)[1:3] for values in candidates.values()]).flatten()
-        actual = bars[bars[:, 0].argsort(), 1]
-        both_orders = (expected, expected.reshape(3, 2).T.flatten())  # grouped by condition, or by token
-        assert any(t.allclose(actual, order, atol=1e-4) for order in both_orders), (
-            "the bars should be the means over sequences for k = 1 and k = 2, in the order of `candidates`"
-        )
+        assert any((line[:, 0] - 3).abs().max() < 1e-6 for line in _segments(axes[1])), "mark `source` on the second axis with a vertical line"
+
+        stats = t.tensor([bootstrap_interval(values.mean(1)) for values, _ in study.values()], dtype=t.float64)
+        bars = sorted(axes[2].patches, key=lambda bar: bar.get_x())
+        assert len(bars) == 3, f"three conditions make three upright bars on the third axis, got {len(bars)}"
+        heights = t.tensor([bar.get_height() for bar in bars], dtype=t.float64)
+        assert t.allclose(heights, stats[:, 0], atol=1e-4), "the bars should be the mean log-probs, in the order of `study`"
+        for bar, name, (_, low, high) in zip(bars, study, stats.tolist()):
+            on_the_bar = [line for line in _segments(axes[2])
+                          if (line[:, 0] >= bar.get_x()).all() and (line[:, 0] <= bar.get_x() + bar.get_width()).all()]
+            allowed = 0.15 * (high - low)  # your bootstrap may use other random picks
+            assert any(abs(line[:, 1].min() - low) < allowed and abs(line[:, 1].max() - high) < allowed for line in on_the_bar), (
+                f'the bar of "{name}" needs its 95% interval over sequences, from {low:.2f} to {high:.2f}: average each sequence first'
+            )
     finally:
         plt.close("all")
     print("All tests in `test_plot_evidence` passed!")

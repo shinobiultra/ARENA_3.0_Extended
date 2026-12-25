@@ -37,7 +37,10 @@ if MAIN:
 
 if MAIN:
     reference_model = utils.load_reference_model()
-    print(f"{sum(p.numel() for p in reference_model.parameters()) / 1e6:.0f}M parameters, {len(reference_model.backbone.layers)} layers")
+    total = sum(p.numel() for p in reference_model.parameters())
+    embedding, unembedding = reference_model.backbone.embeddings.weight, reference_model.lm_head.weight
+    print(f"{total / 1e6:.0f}M numbers in {len(reference_model.backbone.layers)} layers, an embedding and an unembedding")
+    print(f"the unembedding repeats the embedding: {t.equal(embedding, unembedding)}; counted once, that's {(total - unembedding.numel()) / 1e6:.0f}M parameters")
 
 # %%
 
@@ -338,11 +341,11 @@ class Mamba2Mixer(nn.Module):
         inputs = self.scan_inputs(hidden)
         if edit_inputs is not None:
             inputs = edit_inputs(inputs)
-        written = inputs.X * inputs.dt[..., None]
         if edit_matrix is None:
+            written = inputs.X * inputs.dt[..., None]
             Y, _ = ssd_chunked(written, inputs.log_decay, inputs.B, inputs.C, self.config.chunk_size)
-        else:
-            Y = t.einsum("bhts,bshp->bthp", edit_matrix(ssd_matrix(inputs.log_decay, inputs.B, inputs.C)), written)
+        else:  # the same operator as one matrix per head; you'll write `layer_matrices` in Exercise 10
+            Y = t.einsum("bhts,bshp->bthp", edit_matrix(layer_matrices(inputs)), inputs.X)
         return self.read_out(Y, inputs)
 
 
@@ -603,16 +606,29 @@ def copy_score(logits: Tensor, tokens: Tensor, start: int) -> Tensor:
     return next_token_log_probs(logits, tokens)[:, start + 4 :].mean(dim=1)
 
 
+def remove_same_weight(matrix: Tensor, edited: Tensor) -> Tensor:
+    """The control for an edit that set some entries of `matrix` to zero. Those entries stay. For every head and reader, other
+    entries are set to zero instead, largest first, until at least as much weight |M| is gone (or nothing else is left)."""
+    budget = (matrix - edited).abs().sum(dim=-1, keepdim=True)
+    others, order = edited.abs().sort(dim=-1, descending=True)
+    chosen = (others.cumsum(dim=-1) - others < budget) & (others > 0)
+    return matrix.masked_fill(t.zeros_like(chosen).scatter(-1, order, chosen), 0)
+
+
 def knockout_study(model: Mamba2LM, tokens: Tensor, period: int, layers: Sequence[int]) -> dict[str, Tensor]:
-    """Change of the copy score when one diagonal is removed from one layer: {"diagonal", "control"} -> [layers, seqs]."""
+    """Change of the copy score when one layer loses its diagonal, or the same weight elsewhere: {"diagonal", "control"} -> [layers, seqs]."""
     hidden = model.residuals(tokens)
     untouched = copy_score(model(tokens), tokens, period)
+    without_diagonal = lambda matrix: remove_diagonal(matrix, period - 1, period)
+    edits = {
+        "diagonal": without_diagonal,
+        "control": lambda matrix: remove_same_weight(matrix, without_diagonal(matrix)),
+    }
     changes = {}
-    for name, offset in {"diagonal": period - 1, "control": period - 4}.items():
+    for name, edit in edits.items():
         rows = []
         for layer in layers:
-            edit = {layer: lambda matrix, offset=offset: remove_diagonal(matrix, offset, period)}
-            logits = model.run_from(hidden[layer], layer, edit_matrix=edit)
+            logits = model.run_from(hidden[layer], layer, edit_matrix={layer: edit})
             rows.append(copy_score(logits, tokens, period) - untouched)
         changes[name] = t.stack(rows)
     return changes
@@ -626,7 +642,7 @@ if MAIN:
 if MAIN:
     eval_tokens = evaluation["tokens"]
     knockouts = knockout_study(model, eval_tokens, PERIOD, range(24))
-    labels = {"diagonal": "the diagonal removed", "control": "a diagonal three steps to the side removed (control)"}
+    labels = {"diagonal": "the diagonal removed", "control": "at least the same weight removed elsewhere (control)"}
     damage = {labels[name]: [utils.bootstrap_interval(row) for row in rows] for name, rows in knockouts.items()}
     utils.plot_knockouts(damage, panels["period 40"][:, 3])
     print(f"untouched copy score: {copy_score(model(eval_tokens), eval_tokens, PERIOD).mean():.2f}")
@@ -636,57 +652,94 @@ if MAIN:
 
 # %%
 
-def shift_keys(inputs: ScanInputs, by: int) -> ScanInputs:
-    """File the value of position s under the key of position s - by."""
-    keys = t.zeros_like(inputs.B)
-    keys[:, by:] = inputs.B[:, : inputs.B.shape[1] - by]
-    return replace(inputs, B=keys)
+def shuffle_blocks(first_copy: Tensor, order: Sequence[int]) -> Tensor:
+    """The first copy, followed by its equally long blocks in a new order."""
+    blocks = first_copy.unflatten(1, (len(order), -1))
+    return t.cat([first_copy, blocks[:, list(order)].flatten(1)], dim=1)
 
+# %%
 
-def candidate_log_probs(logits: Tensor, tokens: Tensor, period: int, steps: Sequence[int]) -> Tensor:
-    """Mean log-prob, over readers in the second copy, of the token k positions after the reader: [n_seqs, len(steps)]."""
-    readers = t.arange(period + 4, 2 * period - max(steps))
+if MAIN:
+    BLOCK_ORDER = (2, 0, 3, 1)
+    shuffled_tokens = shuffle_blocks(eval_tokens[:, :PERIOD], BLOCK_ORDER)
+    utils.plot_matrices({
+        f"layer {ECHO_LAYER}, head {ECHO_HEAD}: {name}": layer_matrices(model.scan_inputs(sequence[:1], ECHO_LAYER))[0, ECHO_HEAD]
+        for name, sequence in {"same order": eval_tokens, "blocks C A D B": shuffled_tokens}.items()
+    })
+
+# %%
+
+def score_successors(logits: Tensor, tokens: Tensor, readers: Tensor, step: int = 1) -> tuple[Tensor, Tensor]:
+    """For every reader, the log-prob of the token `step` positions on, and whether it is the model's top guess: [n_seqs, readers] each."""
     log_probs = logits[:, readers].log_softmax(dim=-1)
-    columns = [log_probs.gather(-1, tokens[:, readers + step, None]).squeeze(-1).mean(dim=1) for step in steps]
-    return t.stack(columns, dim=1)
+    targets = tokens[:, readers + step]
+    return log_probs.gather(-1, targets[..., None]).squeeze(-1), log_probs.argmax(dim=-1) == targets
 
 
-if MAIN:
-    tests.test_shift_keys(shift_keys, ScanInputs)
-    tests.test_candidate_log_probs(candidate_log_probs)
+def successor_mask(tokens: Tensor) -> Tensor:
+    """True at [b, t, s] if s <= t and the token just before s equals the token at t: [batch, seq, seq]."""
+    batch, seq = tokens.shape
+    mask = t.zeros(batch, seq, seq, dtype=t.bool)
+    mask[:, :, 1:] = tokens[:, :, None] == tokens[:, None, :-1]
+    return mask.tril()
 
-# %%
 
-if MAIN:
-    STEPS = (0, 1, 2, 3)
-    
-    
-    def edited_candidates(layers: Sequence[int], edit_inputs=None, edit_matrix=None) -> Tensor:
-        """Candidate log-probs on the evaluation sequences with the same edit in every layer of `layers`: [n_seqs, steps]."""
-        edits = {"edit_inputs": edit_inputs, "edit_matrix": edit_matrix}
-        logits = model(eval_tokens, **{name: dict.fromkeys(layers, edit) for name, edit in edits.items() if edit is not None})
-        return candidate_log_probs(logits, eval_tokens, PERIOD, STEPS)
-    
-    
-    candidates = {
-        "intact": edited_candidates([]),
-        "control\ndiagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 4, PERIOD)),
-        "diagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 1, PERIOD)),
-        "keys shifted,\nother layers": edited_candidates(OTHERS, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
-        "keys\nshifted": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+def shuffle_study(
+    model: Mamba2LM, tokens: Tensor, period: int, readers: Tensor, layers: Sequence[int]
+) -> dict[str, tuple[Tensor, Tensor]]:
+    """Scores at `readers` when entries at the old distance, with the same weight, or with the same content are removed."""
+    mask = successor_mask(tokens)[:, None]  # the same for every head
+    without_content = lambda matrix: matrix.masked_fill(mask, 0)
+    edits = {
+        "untouched": None,
+        "old distance": lambda matrix: remove_diagonal(matrix, period - 1, period),
+        "same weight": lambda matrix: remove_same_weight(matrix, without_content(matrix)),
+        "content": without_content,
     }
-    print("mean log-prob of the token k positions after the one just read")
-    print(f"{'':>26s}" + "".join(f"  k = {step}  " for step in STEPS))
-    for name, values in candidates.items():
-        print(f"{name.replace(chr(10), ' '):>26s}" + "".join(f"{value:8.2f} " for value in values.mean(0)))
-    shifted = candidates["keys\nshifted"]
-    print("keys shifted, k = 2 minus k = 1: {:+.2f} (95% interval {:+.2f} to {:+.2f})".format(*utils.bootstrap_interval(shifted[:, 2] - shifted[:, 1])))
+    results = {}
+    for name, edit in edits.items():
+        logits = model(tokens, edit_matrix=None if edit is None else dict.fromkeys(layers, edit))
+        results[name] = score_successors(logits, tokens, readers)
+    return results
+
+
+if MAIN:
+    tests.test_successor_mask(successor_mask)
+    tests.test_shuffle_study(shuffle_study, Mamba2LM, Mamba2Config)
 
 # %%
 
-def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidates: dict[str, Tensor]) -> plt.Figure:
-    """The pattern, one write followed through it, and the model's expectations after each edit."""
-    figure, (left, middle, right) = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.3, 1.5))
+if MAIN:
+    block_length = PERIOD // len(BLOCK_ORDER)
+    READERS = t.cat([t.arange(start + 4, start + block_length - 1) for start in range(PERIOD, 2 * PERIOD, block_length)])
+    shuffle_results = shuffle_study(model, shuffled_tokens, PERIOD, READERS, MATCHING)
+    print(f"{'removed':>14s}   mean log-prob (95% interval)   right token is the top guess")
+    for name, (log_probs, is_top) in shuffle_results.items():
+        mean, low, high = utils.bootstrap_interval(log_probs.mean(dim=1))
+        print(f"{name:>14s}   {mean:7.2f} ({low:.2f} to {high:.2f}){'':8s}   {int(is_top.sum())} of {is_top.numel()}")
+    
+    # How much weight does each edit remove? Measured in the untouched model, for readers in the second copy.
+    by_content, removed = successor_mask(shuffled_tokens)[:, None], {"old distance": 0.0, "same weight": 0.0, "content": 0.0}
+    for layer, hidden in enumerate(model.residuals(shuffled_tokens)):
+        if layer in MATCHING:
+            block = model.backbone.layers[layer]
+            matrix = layer_matrices(block.mixer.scan_inputs(block.norm(hidden)))
+            without_content = matrix.masked_fill(by_content, 0)
+            for name, edited in {
+                "old distance": remove_diagonal(matrix, PERIOD - 1, PERIOD),
+                "same weight": remove_same_weight(matrix, without_content),
+                "content": without_content,
+            }.items():
+                removed[name] += float((matrix - edited).abs()[:, :, PERIOD:].sum() / matrix.abs()[:, :, PERIOD:].sum()) / len(MATCHING)
+    print("share of the weight removed, mean over layers: " + ", ".join(f"{name} {share:.0%}" for name, share in removed.items()))
+
+# %%
+
+def plot_evidence(
+    matrix: Tensor, echo: dict[str, Tensor], source: int, study: dict[str, tuple[Tensor, Tensor]]
+) -> plt.Figure:
+    """The pattern, one write followed through it, and the model's guesses after each edit."""
+    figure, (left, middle, right) = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.4, 1.2))
     size = matrix.abs()
     left.imshow(size, cmap="magma", vmin=0, vmax=float(size.quantile(0.995)))
     left.set(title="Where the head looks: |M|", xlabel="written position s", ylabel="reading position t")
@@ -697,16 +750,14 @@ def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidat
     middle.set(title=f"One value, written at position {source}", xlabel="reading position t", ylabel="response per unit written")
     middle.legend(frameon=False)
 
-    for step, color, shift in ((1, "#2a6f97", -0.19), (2, "#e08e2b", 0.19)):
-        stats = t.tensor([utils.bootstrap_interval(values[:, step]) for values in candidates.values()])
-        places = [index + shift for index in range(len(candidates))]
-        label = {1: "the next token", 2: "the one after it"}[step]
-        right.bar(places, stats[:, 0], width=0.36, color=color, label=f"{label} (k = {step})")
-        right.vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
-    right.set_xticks(range(len(candidates)), list(candidates))
-    right.set(title="What the model expects in the second copy", ylabel="mean log-prob (0 = certain)")
-    right.set_ylim(top=0, bottom=1.3 * right.get_ylim()[0])
-    right.legend(frameon=False, loc="lower center", ncols=2)
+    for place, (name, (log_probs, is_top)) in enumerate(study.items()):
+        mean, low, high = utils.bootstrap_interval(log_probs.mean(dim=1))
+        right.bar(place, mean, width=0.6, color="#d1495b" if name == "content" else "#8d99ae")
+        right.vlines(place, low, high, color="black", lw=1.5)
+        right.text(place, 0.3, f"{is_top.float().mean():.0%} right", ha="center")
+    right.set_xticks(range(len(study)), [name.replace(" ", "\n") for name in study])
+    right.set(title="Blocks reordered: which entries does the model need?", xlabel="entries removed", ylabel="mean log-prob of the right token")
+    right.set_ylim(top=1.5)
     figure.tight_layout()
     return figure
 
@@ -717,16 +768,59 @@ if MAIN:
 # %%
 
 if MAIN:
-    figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, candidates)
+    figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, shuffle_results)
     plt.show()
+
+# %%
+
+def shift_keys(inputs: ScanInputs, by: int) -> ScanInputs:
+    """File the value of position s under the key of position s - by."""
+    keys = t.zeros_like(inputs.B)
+    keys[:, by:] = inputs.B[:, : inputs.B.shape[1] - by]
+    return replace(inputs, B=keys)
+
+
+if MAIN:
+    tests.test_shift_keys(shift_keys, ScanInputs)
+
+# %%
+
+if MAIN:
+    STEPS = (0, 1, 2, 3)
+    SECOND_COPY = t.arange(PERIOD + 4, 2 * PERIOD - max(STEPS))
+    
+    
+    def edited_candidates(layers: Sequence[int], edit_inputs=None, edit_matrix=None) -> dict[int, tuple[Tensor, Tensor]]:
+        """With one edit in every layer of `layers`: `score_successors` for the token k positions after the reader, for k in STEPS."""
+        edits = {"edit_inputs": edit_inputs, "edit_matrix": edit_matrix}
+        logits = model(eval_tokens, **{name: dict.fromkeys(layers, edit) for name, edit in edits.items() if edit is not None})
+        return {step: score_successors(logits, eval_tokens, SECOND_COPY, step) for step in STEPS}
+    
+    
+    candidates = {
+        "intact": edited_candidates([]),
+        "diagonal removed": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 1, PERIOD)),
+        "keys shifted, other layers": edited_candidates(OTHERS, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+        "keys shifted": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+    }
+    print(f"the token k positions after the one just read: mean log-prob (top guess at how many of {SECOND_COPY.numel() * len(eval_tokens)} positions)")
+    print(f"{'':>26s}" + "".join(f"{f'k = {step}':>15s}" for step in STEPS))
+    for name, scores in candidates.items():
+        print(f"{name:>26s}" + "".join(f"{log_probs.mean():9.2f} ({int(is_top.sum()):3d})" for log_probs, is_top in scores.values()))
+    (right, _), (one_too_far, _), (before, _) = candidates["keys shifted"][1], candidates["keys shifted"][2], candidates["intact"][2]
+    print("keys shifted: k = 2 beats k = 1 at {} positions, on average by {:.2f} (95% interval {:.2f} to {:.2f})".format(
+        int((one_too_far > right).sum()), *utils.bootstrap_interval((one_too_far - right).mean(dim=1))
+    ))
+    print(f"k = 2 before and after the shift: geometric mean probability x{(one_too_far - before).mean().exp():.0f}, "
+          f"ordinary mean x{one_too_far.exp().mean() / before.exp().mean():.0f}")
 
 # %%
 
 if MAIN:
     TRY_BY, TRY_LAYERS = 2, MATCHING
-    tried = edited_candidates(TRY_LAYERS, edit_inputs=lambda inputs: shift_keys(inputs, TRY_BY)).mean(0)
+    tried = edited_candidates(TRY_LAYERS, edit_inputs=lambda inputs: shift_keys(inputs, TRY_BY))
     print(f"keys shifted by {TRY_BY} in layers {TRY_LAYERS}")
-    print("   ".join(f"k = {step}: {value:.2f}" for step, value in zip(STEPS, tried)))
+    print("   ".join(f"k = {step}: {log_probs.mean():.2f} ({int(is_top.sum())})" for step, (log_probs, is_top) in tried.items()))
 
 # %%
 

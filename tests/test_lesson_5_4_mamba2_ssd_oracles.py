@@ -77,7 +77,22 @@ def alt_segment_sums(log_decay):
 
 
 def alt_chunked(X, log_decay, B, C, chunk_size, initial_state=None, cut_chunks=()):
-    """The recurrence inside every chunk: slow, and correct."""
+    """One chunk at a time, without padding: a small matrix for what the chunk wrote, a carried state for the rest."""
+    state = X.new_zeros(X.shape[0], X.shape[2], X.shape[3], B.shape[-1]) if initial_state is None else initial_state
+    outputs = []
+    for chunk, part in enumerate(t.arange(X.shape[1]).split(chunk_size)):
+        x, a, b, c = X[:, part], log_decay[:, part], B[:, part], C[:, part]
+        if chunk in cut_chunks:
+            state = state * 0
+        arriving = a.cumsum(1).exp()
+        to_end = S.segment_sums(a.mT)[:, :, -1].exp()
+        outputs.append(S.ssd_quadratic(x, a, b, c) + t.einsum("bqh,bhpn,bqn->bqhp", arriving, state, c))
+        state = arriving[:, -1, :, None, None] * state + t.einsum("bhk,bkhp,bkn->bhpn", to_end, x, b)
+    return t.cat(outputs, dim=1), state
+
+
+def chunked_by_recurrence(X, log_decay, B, C, chunk_size, initial_state=None, cut_chunks=()):
+    """Right numbers, wrong algorithm: a loop over positions inside every chunk."""
     state = X.new_zeros(X.shape[0], X.shape[2], X.shape[3], B.shape[-1]) if initial_state is None else initial_state
     outputs = []
     for chunk, start in enumerate(range(0, X.shape[1], chunk_size)):
@@ -87,6 +102,22 @@ def alt_chunked(X, log_decay, B, C, chunk_size, initial_state=None, cut_chunks=(
         out, state = S.ssd_recurrent(X[:, part], log_decay[:, part], B[:, part], C[:, part], state)
         outputs.append(out)
     return t.cat(outputs, dim=1), state
+
+
+def cuts_only_with_initial_state(X, log_decay, B, C, chunk_size, initial_state=None, cut_chunks=()):
+    return S.ssd_chunked(X, log_decay, B, C, chunk_size, initial_state, () if initial_state is None else cut_chunks)
+
+
+def alt_plot(matrix, echo, source, study):
+    """Another good figure: markers only, a dashed source line drawn by hand, and matplotlib's own error bars."""
+    figure, (left, middle, right) = S.plt.subplots(1, 3)
+    left.pcolormesh(matrix.abs())
+    for curve in echo.values():
+        middle.scatter(range(len(curve)), curve)
+    middle.plot([source, source], [-1, 1], "--")
+    stats = t.tensor([S.utils.bootstrap_interval(values.mean(1)) for values, _ in study.values()])
+    right.bar(list(study), stats[:, 0], yerr=t.stack([stats[:, 0] - stats[:, 1], stats[:, 2] - stats[:, 0]]).numpy())
+    return figure
 
 
 def alt_edit_gap(inputs, gap, fade, write):
@@ -117,6 +148,7 @@ def alt_impulse(inputs, head, source, chunk_size):
     ("test_cut_chunks", alt_chunked),
     ("test_edit_gap", alt_edit_gap),
     ("test_impulse_response", alt_impulse),
+    ("test_plot_evidence", alt_plot),
 ])
 def test_other_correct_answers_pass(test_name, answer):
     run(test_name, answer)
@@ -141,12 +173,14 @@ def log_probs_first_sequence(logits, tokens):
     return S.next_token_log_probs(logits, tokens)[:1].expand(len(tokens), -1)
 
 
-def copy_variant(*, same_sequence=False, fresh_first=False, ignore_seed=False, swap=False, one_run=False):
+def copy_variant(*, recycled=False, same_sequence=False, fresh_first=False, ignore_seed=False, swap=False, one_run=False):
     def answer(logits_fn, period, n_seqs, seed):
         generator = t.Generator().manual_seed(0 if ignore_seed else seed)
         first = t.randint(100, 50_000, (1 if same_sequence else n_seqs, period), generator=generator).expand(n_seqs, -1)
         new = t.randint(100, 50_000, (n_seqs, period), generator=generator)
         halves = {"repeated": (first, first), "fresh": (new, new.roll(1, 0)) if fresh_first else (first, new)}
+        if recycled:
+            halves["fresh"] = (first, first.roll(1, 1))
         if swap:
             halves = {"repeated": halves["fresh"], "fresh": halves["repeated"]}
         results = {}
@@ -388,20 +422,33 @@ def impulse_variant(kind):
     return answer
 
 
+def in_solutions(function):
+    """The function as if it had been written in the learner's notebook: it looks names up next to the solutions."""
+    return types.FunctionType(function.__code__, S.__dict__, function.__name__, function.__defaults__, function.__closure__)
+
+
+@in_solutions
 def impulse_copied(inputs, head, source, chunk_size):
-    curves = impulse_response(inputs, head, source, chunk_size)  # noqa: F821 (runs in the solutions' namespace)
+    curves = impulse_response(inputs, head, source, chunk_size)  # noqa: F821
     curves["measured"] = curves["predicted"].clone()
     return curves
 
 
-# The lesson test swaps `ssd_chunked` where the answer looks it up, as it would in the learner's notebook.
-impulse_copied = types.FunctionType(impulse_copied.__code__, S.__dict__)
+@in_solutions
+def impulse_cut_fabricated(inputs, head, source, chunk_size):
+    """No second measurement: the uncut one with zeros from chunk 1 on."""
+    curves = impulse_response(inputs, head, source, chunk_size)  # noqa: F821
+    curves["cut"] = curves["measured"].clone()
+    if source < chunk_size:
+        curves["cut"][chunk_size:] = 0
+    return curves
 
 
 def remove_variant(kind):
     def answer(matrix, offset, first_reader):
         edited = matrix if kind == "in place" else matrix.clone()
-        readers = t.arange(offset if kind == "all readers" else first_reader, matrix.shape[-1])
+        first = {"all readers": offset, "second half": matrix.shape[-1] // 2}.get(kind, first_reader)
+        readers = t.arange(first, matrix.shape[-1])
         if kind == "first head":
             edited[:, 0, readers, readers - offset] = 0
         elif kind == "transposed":
@@ -417,22 +464,67 @@ def remove_variant(kind):
 
 def knockout_variant(kind):
     def answer(model, tokens, period, layers):
+        offset = period if kind == "whole period" else period - 1
+        without = lambda m: S.remove_diagonal(m, offset, period)
+        control = {
+            "neighbouring diagonal": lambda m: S.remove_diagonal(m, period - 4, period),
+            "same edit twice": without,
+            "nothing removed": lambda m: m,
+        }.get(kind, lambda m: S.remove_same_weight(m, without(m)))
         hidden, start = model.residuals(tokens), S.copy_score(model(tokens), tokens, period)
         result = {}
-        for name, offset in {"diagonal": period - 1, "control": period - (1 if kind == "same control" else 4)}.items():
-            if kind == "whole period":
-                offset += 1
+        for name, edit in {"diagonal": without, "control": control}.items():
             rows = []
             for layer in layers:
                 edited = list(layers) if kind == "all at once" else [0 if kind == "always layer 0" else layer]
-                edit = dict.fromkeys(edited, lambda m, offset=offset: S.remove_diagonal(m, offset, period))
                 first = min(edited)
-                score = S.copy_score(model.run_from(hidden[first], first, edit_matrix=edit), tokens, period)
+                score = S.copy_score(model.run_from(hidden[first], first, edit_matrix=dict.fromkeys(edited, edit)), tokens, period)
                 if kind == "sequence mean":
                     score = score.mean().expand_as(score)
                 rows.append(score if kind == "no baseline" else (start - score if kind == "sign" else score - start))
             result[name] = t.stack(rows)
         return result
+    return answer
+
+
+def successor_variant(kind):
+    def answer(tokens):
+        batch, seq = tokens.shape
+        mask = t.zeros(batch, seq, seq, dtype=t.bool)
+        if kind == "the token itself":
+            return (tokens[:, :, None] == tokens[:, None, :]).tril(-1)
+        if kind == "reader's previous token":
+            mask[:, 1:] = tokens[:, :-1, None] == tokens[:, None, :]
+            return mask.tril()
+        mask[:, :, 1:] = tokens[:, :, None] == tokens[:, None, :-1]
+        if kind == "sees the future":
+            return mask
+        if kind == "first sequence":
+            return mask[:1].tril().expand(batch, -1, -1)
+        if kind == "transposed":
+            return mask.tril().mT
+        return mask.tril() & (t.arange(seq)[:, None] - t.arange(seq) == seq // 2 - 1)  # fixed distance
+    return answer
+
+
+def shuffle_variant(kind):
+    def answer(model, tokens, period, readers, layers):
+        mask = S.successor_mask(tokens)[:, None]
+        content = lambda m: m.masked_fill(mask, 0)
+        old = lambda m: S.remove_diagonal(m, period if kind == "whole period" else period - 1, period)
+        edits = {"untouched": None, "old distance": old, "same weight": lambda m: S.remove_same_weight(m, content(m)), "content": content}
+        if kind == "control spares the wrong entries":
+            edits["same weight"] = lambda m: S.remove_same_weight(m, old(m))
+        if kind == "control is random diagonal":
+            edits["same weight"] = lambda m: S.remove_diagonal(m, period - 4, period)
+        if kind == "names swapped":
+            edits["same weight"], edits["content"] = edits["content"], edits["same weight"]
+        edited = {"one layer": list(layers)[:1], "all layers": range(3)}.get(kind, layers)
+        results = {}
+        for name, edit in edits.items():
+            logits = model(tokens, edit_matrix=None if edit is None else dict.fromkeys(edited, edit))
+            results[name] = S.score_successors(logits, tokens, t.arange(period, 2 * period - 1) if kind == "all readers" else readers)
+        return results
     return answer
 
 
@@ -450,22 +542,6 @@ def shift_variant(kind):
             return replace(inputs, C=S.shift_keys(replace(inputs, B=inputs.C), by).B)
         shifted = S.shift_keys(inputs, by)
         return replace(shifted, X=S.shift_keys(replace(inputs, B=inputs.X.flatten(2)), by).B.unflatten(2, inputs.X.shape[2:]))
-    return answer
-
-
-def candidate_variant(kind):
-    def answer(logits, tokens, period, steps):
-        last = 2 * period - (max(steps) if kind != "own range" else 0)
-        readers = t.arange(0 if kind == "all readers" else period + 4, last)
-        columns = []
-        for step in steps:
-            if kind == "own range":
-                readers = t.arange(period + 4, last - step)
-            values = logits[:, readers] if kind == "raw logits" else logits[:, readers].log_softmax(-1)
-            target = tokens[:, readers + (-step if kind == "backwards" else step)]
-            columns.append(values.gather(-1, target[..., None]).squeeze(-1).mean(1))
-        result = t.stack(columns, 1)
-        return result.mean(0, keepdim=True).expand_as(result) if kind == "batch mean" else result
     return answer
 
 
@@ -501,22 +577,39 @@ def gap_study_variant(kind):
 
 
 def plot_variant(kind):
-    def answer(matrix, echo, source, candidates):
+    def answer(matrix, echo, source, study):
         if kind == "signed matrix":
-            return S.plot_evidence(matrix.relu(), echo, source, candidates)
+            return S.plot_evidence(matrix.relu(), echo, source, study)
         if kind == "transposed":
-            return S.plot_evidence(matrix.T, echo, source, candidates)
+            return S.plot_evidence(matrix.T, echo, source, study)
         if kind == "cut missing":
-            return S.plot_evidence(matrix, {**echo, "cut": echo["measured"]}, source, candidates)
-        if kind == "wrong tokens":
-            return S.plot_evidence(matrix, echo, source, {name: values.roll(1, 1) for name, values in candidates.items()})
-        return S.plot_evidence(matrix, echo, source, {name: values[:1].expand_as(values) for name, values in candidates.items()})
+            return S.plot_evidence(matrix, {**echo, "cut": echo["measured"]}, source, study)
+        if kind == "source not used":
+            return S.plot_evidence(matrix, echo, 0, study)
+        if kind == "first sequence":
+            return S.plot_evidence(matrix, echo, source, {name: (v[:1].expand_as(v), top) for name, (v, top) in study.items()})
+        figure = S.plot_evidence(matrix, echo, source, study)
+        middle, right = figure.axes[1:3]
+        if kind == "no source marker":
+            for line in list(middle.lines):
+                if len(set(map(float, line.get_xdata()))) == 1:
+                    line.remove()
+        if kind == "no intervals":
+            for collection in list(right.collections):
+                collection.remove()
+        if kind == "intervals of the standard error":
+            for collection in list(right.collections):
+                collection.remove()
+            for place, (values, _) in enumerate(study.values()):
+                row = values.mean(1)
+                right.errorbar(place, row.mean(), yerr=row.std() / len(row) ** 0.5)
+        return figure
     return answer
 
 
 WRONG = {
     "test_next_token_log_probs": [log_probs_unshifted, log_probs_raw_logits, log_probs_over_positions, log_probs_first_sequence],
-    "test_copy_experiment": [copy_variant(**{flag: True}) for flag in ("same_sequence", "fresh_first", "ignore_seed", "swap", "one_run")],
+    "test_copy_experiment": [copy_variant(**{flag: True}) for flag in ("recycled", "same_sequence", "fresh_first", "ignore_seed", "swap", "one_run")],
     "test_poke_layer": [
         poke_variant(layer_of=lambda layer: 0), poke_variant(positions=lambda s: slice(s, None)), poke_variant(positions=lambda s: slice(None)),
         poke_variant(norm=False), poke_variant(whole_model=True), poke_variant(keep_hooks=True),
@@ -527,8 +620,9 @@ WRONG = {
     "test_ssd_recurrent": [recurrent_variant(kind) for kind in ("ignores start", "reads first", "fades the write", "old state")],
     "test_ssd_chunked": [
         chunked_variant(kind) for kind in ("running totals", "swapped fades", "first fade missing", "padding fades", "detached")
-    ],
-    "test_cut_chunks": [chunked_variant(kind) for kind in ("ignores cut", "cut returns later", "cuts everything after")],
+    ] + [chunked_by_recurrence],
+    "test_cut_chunks": [chunked_variant(kind) for kind in ("ignores cut", "cut returns later", "cuts everything after")]
+    + [cuts_only_with_initial_state],
     "test_mixer_by_hand": [MixerCentred] + [
         mixer_variant(kind) for kind in ("B and C swapped", "dt already in X", "positive A", "A_log not exponentiated", "no skip",
                                          "norm before gate", "sigmoid gate")
@@ -548,18 +642,24 @@ WRONG = {
     ],
     "test_impulse_response": [
         impulse_variant(kind) for kind in ("no dt", "row", "norm", "cut not measured", "cut is zero", "head zero")
-    ] + [impulse_copied],
-    "test_remove_diagonal": [remove_variant(kind) for kind in ("in place", "all readers", "first head", "transposed", "everything before")],
+    ] + [impulse_copied, impulse_cut_fabricated],
+    "test_remove_diagonal": [remove_variant(kind) for kind in ("in place", "all readers", "second half", "first head", "transposed", "everything before")],
     "test_knockout_study": [
-        knockout_variant(kind) for kind in ("same control", "whole period", "all at once", "always layer 0", "sequence mean",
+        knockout_variant(kind) for kind in ("neighbouring diagonal", "same edit twice", "nothing removed", "whole period", "all at once", "always layer 0", "sequence mean",
                                             "no baseline", "sign")
     ],
     "test_shift_keys": [shift_variant(kind) for kind in ("wrong way", "roll", "always one", "queries", "values too")],
-    "test_candidate_log_probs": [
-        candidate_variant(kind) for kind in ("own range", "all readers", "raw logits", "backwards", "batch mean")
+    "test_successor_mask": [
+        successor_variant(kind) for kind in ("the token itself", "reader's previous token", "sees the future", "first sequence",
+                                             "transposed", "fixed distance")
+    ],
+    "test_shuffle_study": [
+        shuffle_variant(kind) for kind in ("whole period", "control spares the wrong entries", "control is random diagonal",
+                                           "names swapped", "one layer", "all layers", "all readers")
     ],
     "test_plot_evidence": [
-        plot_variant(kind) for kind in ("signed matrix", "transposed", "cut missing", "wrong tokens", "first sequence")
+        plot_variant(kind) for kind in ("signed matrix", "transposed", "cut missing", "source not used", "first sequence",
+                                        "no source marker", "no intervals", "intervals of the standard error")
     ],
     "test_edit_gap": [gap_variant(kind) for kind in ("everywhere", "fade inverted", "wipes", "zeroes X", "always writes")],
     "test_gap_study": [
@@ -625,3 +725,28 @@ def test_lesson_never_uses_the_gpu():
     for path in [folder / "solutions.py", *folder.glob("5.4_*_solutions.ipynb")]:
         source = path.read_text()
         assert ".cuda(" not in source and '"cuda"' not in source and 'cuda\\"' not in source, f"{path.name} runs something on the GPU"
+
+
+def test_same_weight_control_spares_the_edit_and_removes_enough():
+    """The control used in Part 4: entry by entry against a plain loop, on rows with and without anything to remove."""
+    matrix = t.randn(2, 3, 9, 9, generator=t.Generator().manual_seed(0)).tril()
+    mask = t.rand(2, 3, 9, 9, generator=t.Generator().manual_seed(1)) < 0.2
+    edited = matrix.masked_fill(mask, 0)
+    control = S.remove_same_weight(matrix, edited)
+    assert t.equal(control[mask], matrix[mask]), "the entries of the edit must stay"
+    for row, without, kept in zip(matrix.flatten(0, 2), edited.flatten(0, 2), control.flatten(0, 2)):
+        budget, spent, expected = float((row - without).abs().sum()), 0.0, row.clone()
+        for index in without.abs().argsort(descending=True).tolist():
+            if spent >= budget or without[index] == 0:
+                break
+            spent, expected[index] = spent + float(without[index].abs()), 0.0
+        assert t.allclose(kept, expected)
+    assert t.equal(S.remove_same_weight(matrix, matrix), matrix), "nothing removed, nothing to match"
+
+
+def test_block_order_moves_every_block_off_the_old_distance():
+    """In the lesson's reordered sequence no entry is both 'one period back, minus one' and a true successor."""
+    tokens = S.shuffle_blocks(t.arange(100, 140)[None], (2, 0, 3, 1))
+    assert tokens[0, 40:].tolist() == [*range(120, 130), *range(100, 110), *range(130, 140), *range(110, 120)]
+    readers = t.arange(40, 80)
+    assert not S.successor_mask(tokens)[0, readers, readers - 39].any()
