@@ -278,7 +278,7 @@ if MAIN:
     subject_train, subject_new = subjects_of(PICTURE_SETS["train"]), subjects_of(PICTURE_SETS["new"])
     shuffled_new = subject_new[t.randperm(len(subject_new), generator=t.Generator("cpu").manual_seed(0))]
     
-    readable = [f for f in range(N_FEATURES) if (peak_train[:, 0, f] > 0).sum() >= 8]  # fires in at least 8 training pictures
+    readable = [f for f in range(N_FEATURES) if (peak_train[:, 0, f] > 0).sum() >= 16]  # fires in at least 16 training pictures
     named = {}  # feature -> (subject, share on new pictures, share on new pictures with shuffled subjects)
     for f in tqdm(readable, desc="naming features"):
         subject, share = subject_share(peak_train, f, subject_train)
@@ -286,7 +286,7 @@ if MAIN:
             named[f] = (subject, subject_share(peak_new, f, subject_new, subject=subject)[1], subject_share(peak_new, f, shuffled_new, subject=subject)[1])
     new_shares = np.array([v[1] for v in named.values()])
     shuffled_shares = np.array([v[2] for v in named.values()])
-    print(f"{len(readable)} features fire in at least 8 training pictures; {len(named)} of them ({len(named) / len(readable):.0%}) look consistent there")
+    print(f"{len(readable)} features fire in at least 16 training pictures; {len(named)} of them ({len(named) / len(readable):.0%}) look consistent there")
     print(f"on new pictures the name holds for {(new_shares >= 0.75).mean():.0%} of those (subjects shuffled: {(shuffled_shares >= 0.75).mean():.0%})")
     print(f"mean share of the 8 strongest new pictures that show the named subject: {new_shares.mean():.2f} (shuffled: {shuffled_shares.mean():.2f})")
     fig, ax = plt.subplots(figsize=(7, 3.4))
@@ -307,7 +307,7 @@ if MAIN:
         strength = float(peak_new[:, 0, f].topk(8).values.mean())
         if share >= 0.75 and strength > best_by_subject.get(subject, (0.0, -1))[0]:
             best_by_subject[subject] = (strength, f)
-    GALLERY = {name: best_by_subject[SUBJECTS.index(name)][1] for name in ["a castle", "a flower", "a forest", "a train", "a bird", "a football match"]}
+    GALLERY = {name: best_by_subject[SUBJECTS.index(name)][1] for name in ["a castle", "a park", "a cat", "a market", "a library", "a bird"]}
     rows, titles = [], []
     for name, f in GALLERY.items():
         images, positions = top_patches(Z_new, f, 8)
@@ -349,16 +349,6 @@ if MAIN:
 
 # %%
 
-def similarity_changes(before: Tensor, after: Tensor, target: Tensor, source: Tensor) -> dict[str, Tensor]:
-    """Changes in 100 x cosine to the target text, to the source text, and in the margin (target - source), one per picture."""
-    to_target = 100 * (after - before) @ target
-    to_source = 100 * (after - before) @ source
-    return {"target": to_target, "source": to_source, "margin": to_target - to_source}
-if MAIN:
-    tests.test_similarity_changes(similarity_changes)
-
-# %%
-
 def matched_random_direction(direction: Tensor, seed: int) -> Tensor:
     """A random vector [d] orthogonal to `direction` [d] and of the same length."""
     direction = direction.detach().cpu().float()
@@ -375,10 +365,14 @@ if MAIN:
     ALL_STEPS = {0, 1, 2, 3}  # paint at every denoising step
     ACT_LENGTH = float(train_acts[BLOCK][STEP].float().norm(dim=-1).mean())  # typical length of the block's own vectors
     block = BLOCKS[BLOCK]
-    STONE = GALLERY["a castle"]
-    stone = sae.W_dec[STONE].detach().cpu()  # the feature's decoder row, a unit vector
-    no_stone = matched_random_direction(stone, seed=0)
-    STREET, STREET_SEEDS = "a photo of a street", list(range(100, 116))
+    PARK = GALLERY["a park"]
+    feature = sae.W_dec[PARK].detach().cpu()  # the feature's decoder row, a unit vector
+    DIRECTIONS = {"feature": feature, "random": matched_random_direction(feature, seed=0)}
+    SCENES = ["a photo of a street", "a photo of a beach", "a photo of a kitchen"]
+    PAINT_SEEDS = list(range(100, 116))
+    BRUSH = 1.5  # strength of the edit, as a share of ACT_LENGTH
+    columns = t.arange(GRID * GRID) % GRID
+    SIDES = {"left": columns < GRID // 2, "right": columns >= GRID // 2}
     
     
     def draw(prompt: str, seeds: list[int], make_hook=None, batch: int = 8) -> Tensor:
@@ -387,36 +381,59 @@ if MAIN:
         return t.cat([utils.generate(pipe, [prompt] * len(c), c, hooks=[(block, make_hook())] if make_hook else []) for c in chunks])
     
     
-    def painted(direction: Tensor, strength: float, positions: Tensor | None = None, prompt: str = STREET, seeds: list[int] = STREET_SEEDS, steps: set[int] = ALL_STEPS) -> Tensor:
-        """The pictures with `direction` painted at `positions`; `strength` is a share of the block's typical vector length."""
+    def painted(direction: Tensor, strength: float, positions: Tensor | None, prompt: str, seeds: list[int] = PAINT_SEEDS, steps: set[int] = ALL_STEPS) -> Tensor:
+        """The pictures with `direction` painted at `positions` (None: everywhere). `strength` is a share of ACT_LENGTH."""
         return draw(prompt, seeds, lambda: paint_hook(direction, strength * ACT_LENGTH, steps, positions))
     
     
-    CASTLE_TEXT, STREET_TEXT = utils.clip_text_features(clip, ["a photo of a castle", STREET])
-    street = draw(STREET, STREET_SEEDS)
+    untouched = {scene: draw(scene, PAINT_SEEDS) for scene in SCENES}
+    halves = {(scene, name, side): painted(direction, BRUSH, positions, scene) for scene in SCENES for name, direction in DIRECTIONS.items() for side, positions in SIDES.items()}
+    pictures, titles = [], []
+    for scene in SCENES:  # the first seed of every scene
+        pictures += [untouched[scene][0]] + [halves[(scene, name, side)][0] for name in DIRECTIONS for side in SIDES]
+        titles += [f"'{scene}'"] + [f"feature {PARK} on the {side} half" for side in SIDES] + [f"random direction, {side} half" for side in SIDES]
+    fig = utils.show_images(pictures, titles, title="One feature as paint: same prompt, same seed, only the painted half differs", per_row=5, size=2.5)
+    utils.show(fig)
+
+# %%
+
+def similarity_changes(before: Tensor, after: Tensor, target: Tensor, source: Tensor) -> dict[str, Tensor]:
+    """Changes in 100 x cosine to the target text, to the source text, and in the margin (target - source), one per picture."""
+    to_target = 100 * (after - before) @ target
+    to_source = 100 * (after - before) @ source
+    return {"target": to_target, "source": to_source, "margin": to_target - to_source}
+if MAIN:
+    tests.test_similarity_changes(similarity_changes)
+
+# %%
+
+if MAIN:
+    TREE_TEXT, STREET_TEXT = utils.clip_text_features(clip, ["a photo of a tree", "a photo of a street"])
+    street = untouched["a photo of a street"]
     street_features = utils.clip_image_features(clip, street)
-    STRENGTHS = [0.25, 0.5, 1.0, 1.5, 2.0]
+    STRENGTHS = [0.5, 1, 2, 4, 8]
     full = {}
-    print("painting everywhere; change in 100 x CLIP similarity, mean of 16 streets")
-    for name, direction in (("stonework feature", stone), ("random direction", no_stone)):
+    print("painting everywhere: change in 100 x CLIP similarity, mean of 16 streets")
+    for name, direction in DIRECTIONS.items():
         for s in STRENGTHS:
-            images = painted(direction, s)
-            change = similarity_changes(street_features, utils.clip_image_features(clip, images), CASTLE_TEXT, STREET_TEXT)
+            images = painted(direction, s, None, "a photo of a street")
+            change = similarity_changes(street_features, utils.clip_image_features(clip, images), TREE_TEXT, STREET_TEXT)
             full[(name, s)] = {k: float(v.mean()) for k, v in change.items()} | {"image": images[0]}
-            print(f"{name:18s} strength {s:4.2f}: margin {full[(name, s)]['margin']:+5.1f} = castle {full[(name, s)]['target']:+5.1f} minus street {full[(name, s)]['source']:+5.1f}")
-    fig = utils.show_images(
-        [street[0]] + [full[("stonework feature", s)]["image"] for s in STRENGTHS] + [street[0]] + [full[("random direction", s)]["image"] for s in STRENGTHS],
-        ["untouched"] + [f"stonework, strength {s}\nmargin {full[('stonework feature', s)]['margin']:+.1f}" for s in STRENGTHS]
-        + ["untouched"] + [f"random, strength {s}\nmargin {full[('random direction', s)]['margin']:+.1f}" for s in STRENGTHS],
-        title="Painting everywhere: a feature, and a random direction of the same length", per_row=len(STRENGTHS) + 1, size=1.9,
-    )
+            print(f"{name:7s} strength {s:3}: margin {full[(name, s)]['margin']:+5.1f}   (tree {full[(name, s)]['target']:+5.1f}, street {full[(name, s)]['source']:+5.1f})")
+    pictures, titles = [], []
+    for name in DIRECTIONS:
+        pictures += [street[0]] + [full[(name, s)]["image"] for s in STRENGTHS]
+        titles += ["untouched"] + [f"{name}, strength {s}\nmargin {full[(name, s)]['margin']:+.1f}" for s in STRENGTHS]
+    fig = utils.show_images(pictures, titles, title="Painting everywhere: the feature, and a random direction of the same length", per_row=len(STRENGTHS) + 1, size=2)
     utils.show(fig)
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.4), sharey=True)
-    for ax, key, title in zip(axes, ("margin", "target", "source"), ("margin (castle minus street)", "similarity to 'castle'", "similarity to 'street'")):
-        for name, colour in (("stonework feature", "tab:red"), ("random direction", "tab:gray")):
-            ax.plot(STRENGTHS, [full[(name, s)][key] for s in STRENGTHS], "o-", color=colour, label=name)
+    for ax, key, title in zip(axes, ("margin", "target", "source"), ("margin (tree minus street)", "similarity to 'tree'", "similarity to 'street'")):
+        for name, colour in (("feature", "tab:green"), ("random", "tab:gray")):
+            ax.plot(STRENGTHS, [full[(name, s)][key] for s in STRENGTHS], "o-", color=colour, label={"feature": f"feature {PARK}", "random": "random direction, same length"}[name])
         ax.axhline(0, color="k", lw=0.8)
-        ax.set(xlabel="strength (share of the vectors' length)", title=title)
+        ax.set(xlabel="strength (share of the vectors' typical length)", title=title, xscale="log")
+        ax.set_xticks(STRENGTHS, [str(s) for s in STRENGTHS])
+        ax.minorticks_off()
     axes[0].set_ylabel("change in 100 x CLIP similarity")
     axes[0].legend(fontsize=8)
     fig.tight_layout()
@@ -433,25 +450,6 @@ def inside_outside_change(before: Tensor, after: Tensor, positions: Tensor) -> t
     return change[:, mask].mean(1), change[:, ~mask].mean(1)
 if MAIN:
     tests.test_inside_outside_change(inside_outside_change)
-
-# %%
-
-if MAIN:
-    columns = t.arange(GRID * GRID) % GRID
-    SIDES = {"left": columns < GRID // 2, "right": columns >= GRID // 2}
-    BRUSH = 1.0  # the strength we paint with
-    DIRECTIONS = {"stonework": stone, "random": no_stone}
-    halves = {(name, side): painted(direction, BRUSH, positions) for name, direction in DIRECTIONS.items() for side, positions in SIDES.items()}
-    for (name, side), images in halves.items():
-        inside, outside = inside_outside_change(street, images, SIDES[side])
-        print(f"{name:9s} on the {side:5s} half: mean pixel change {float(inside.mean()):.3f} inside, {float(outside.mean()):.3f} outside")
-    conditions = [("untouched", street)] + [(f"{name}, {side} half", halves[(name, side)]) for name in DIRECTIONS for side in SIDES]
-    show_seeds = [0, 1, 2]
-    fig = utils.show_images(
-        [images[i] for i in show_seeds for _, images in conditions], [title for _ in show_seeds for title, _ in conditions],
-        title="Painting with one feature: same prompt, same seed, only the painted half differs", per_row=5, size=2.4,
-    )
-    utils.show(fig)
 
 # %%
 
@@ -474,17 +472,32 @@ if MAIN:
         return sum(100 * utils.clip_image_features(clip, half[..., rows, :]) @ text for rows in (slice(0, 256), slice(256, 512))) / 2
     
     
-    table, own_half, other_half = {}, {}, {}
+    def half_changes(edited: dict, before: Tensor) -> dict:
+        """{(painted side, measured side): change in tree-likeness [n]} for the pictures `edited[side]` painted on each side."""
+        return {(p, m): half_similarity(edited[p], m, TREE_TEXT) - half_similarity(before, m, TREE_TEXT) for p in SIDES for m in SIDES}
+    
+    
+    def localised(change: dict) -> Tensor:
+        """Change in the painted half minus change in the other half, one number per picture (mean over painting left and right)."""
+        return (change[("left", "left")] + change[("right", "right")] - change[("left", "right")] - change[("right", "left")]) / 2
+    
+    
+    table, tree_scores = {}, {}
     for name in DIRECTIONS:
-        change = {(p, m): half_similarity(halves[(name, p)], m, CASTLE_TEXT) - half_similarity(street, m, CASTLE_TEXT) for p in SIDES for m in SIDES}
-        table[name] = np.array([[float(change[(p, m)].mean()) for m in SIDES] for p in SIDES])
-        # one number per picture, averaged over the two sides we can paint
-        own_half[name] = (change[("left", "left")] + change[("right", "right")]) / 2
-        other_half[name] = (change[("left", "right")] + change[("right", "left")]) / 2
-        print(f"{name:9s}: similarity to 'castle' changes by {float(own_half[name].mean()):+.2f} in the painted half and {float(other_half[name].mean()):+.2f} in the other half")
-    localised = {name: own_half[name] - other_half[name] for name in DIRECTIONS}
-    gain = paired_interval(localised["stonework"], localised["random"])
-    print("painted half minus other half, stonework minus random: {:+.2f}, 95% interval [{:+.2f}, {:+.2f}]".format(*gain))
+        per_scene = []
+        for scene in SCENES:
+            change = half_changes({side: halves[(scene, name, side)] for side in SIDES}, untouched[scene])
+            per_scene.append(change)
+            tree_scores[(name, scene)] = localised(change)
+        table[name] = np.array([[float(t.cat([c[(p, m)] for c in per_scene]).mean()) for m in SIDES] for p in SIDES])
+        pixels = [inside_outside_change(untouched[scene], halves[(scene, name, side)], SIDES[side]) for scene in SCENES for side in SIDES]
+        inside, outside = (float(t.cat([p[i] for p in pixels]).mean()) for i in (0, 1))
+        print(f"{name:7s}: tree-likeness {np.diag(table[name]).mean():+.2f} in the painted half, {(table[name][0, 1] + table[name][1, 0]) / 2:+.2f} in the other half; pixel change {inside:.3f} inside, {outside:.3f} outside")
+    print("painted half minus other half, feature minus random (mean, 95% interval):")
+    for scene in SCENES:
+        print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene, *paired_interval(tree_scores[("feature", scene)], tree_scores[("random", scene)])))
+    everything = [t.cat([tree_scores[(name, scene)] for scene in SCENES]) for name in DIRECTIONS]
+    print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format("all 48 pictures", *paired_interval(*everything)))
     fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
     limit = max(abs(v).max() for v in table.values())
     for ax, (name, values) in zip(axes, table.items()):
@@ -493,19 +506,19 @@ if MAIN:
             for col in range(2):
                 ax.text(col, row, f"{values[row, col]:+.1f}", ha="center", va="center", fontsize=15, color="white" if abs(values[row, col]) > 0.6 * limit else "black")
         ax.set(xticks=[0, 1], xticklabels=["left half", "right half"], yticks=[0, 1], yticklabels=["left", "right"], xlabel="where we measure", ylabel="where we paint",
-               title={"stonework": "stonework feature", "random": "random direction, same length"}[name])
+               title={"feature": f"feature {PARK}", "random": "random direction, same length"}[name])
         ax.grid(False)
-    fig.colorbar(image, ax=axes, label="change in similarity to 'castle'")
+    fig.colorbar(image, ax=axes, label="change in similarity to 'tree'")
     plt.show()
 
 # %%
 
 if MAIN:
-    MY_FEATURE = GALLERY["a castle"]  # or any other feature of the gallery, or any f in `named`
+    MY_FEATURE = GALLERY["a market"]  # or any other feature of the gallery, or any f in `named`
     MY_PROMPT = "a photo of a street"
-    MY_STRENGTH = 1.0
+    MY_STRENGTH = BRUSH
     rows, cols = t.meshgrid(t.arange(GRID), t.arange(GRID), indexing="ij")
-    my_mask = (rows - 7.5) ** 2 + (cols - 7.5) ** 2 < 5**2  # a disk. Try: rows >= 8, (cols // 4) % 2 == 0, ...
+    my_mask = cols >= 10  # a strip of six columns on the right. Try: rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
     mine = painted(sae.W_dec[MY_FEATURE].detach().cpu(), MY_STRENGTH, my_mask.flatten(), MY_PROMPT, seeds=[100, 101])
     plain = draw(MY_PROMPT, [100, 101])
     mask_picture = my_mask.float()[None].repeat(3, 1, 1)
@@ -671,7 +684,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    ON_MULTIPLE = 20
+    ON_MULTIPLES = (5, 20)
     SAY_IT = {"street": "a photo of a rainy street", "doctor": "a photo of a female doctor"}
     typical = Z_train.float().sum((0, 1)) / (Z_train > 0).sum((0, 1)).clamp_min(1)  # each feature's mean non-zero code
     
@@ -694,29 +707,31 @@ if MAIN:
     for (prompt_name, key), s in search.items():
         frequent = (audit[prompt_name]["pooled"] > 0).float().mean(0).topk(300).indices
         frequent = frequent[~t.isin(frequent, s["top"])]
-        on_values = ON_MULTIPLE * typical[s["top"]]
-        length = edit_length(s["top"], on_values)
-        runs = {"untouched": run_condition(prompt_name, key), "10 on": run_condition(prompt_name, key, features=s["top"], values=on_values)}
-        for i in range(3):
-            pick = frequent[t.randperm(len(frequent), generator=t.Generator("cpu").manual_seed(i))[:HOW_MANY]]
-            values = ON_MULTIPLE * typical[pick]
-            runs[f"10 random on, set {i + 1}"] = run_condition(prompt_name, key, features=pick, values=values * length / edit_length(pick, values))
+        runs = {"untouched": run_condition(prompt_name, key)}
+        for multiple in ON_MULTIPLES:
+            on_values = multiple * typical[s["top"]]
+            length = edit_length(s["top"], on_values)
+            runs[f"10 on, x{multiple}"] = run_condition(prompt_name, key, features=s["top"], values=on_values)
+            for i in range(3):
+                pick = frequent[t.randperm(len(frequent), generator=t.Generator("cpu").manual_seed(i))[:HOW_MANY]]
+                values = typical[pick] * length / edit_length(pick, typical[pick])
+                runs[f"10 random on, set {i + 1}, as long as x{multiple}"] = run_condition(prompt_name, key, features=pick, values=values)
         runs["30 off"] = run_condition(prompt_name, key, features=s["bottom"], values=t.zeros(30))
         runs["say it in the prompt"] = run_condition(prompt_name, key, prompt=SAY_IT[prompt_name])
         results[(prompt_name, key)] = runs
-        print(f"'{AUDIT_PROMPTS[prompt_name]}', pushing towards '{key}' (length of the 'on' edits: {length:.0f})")
+        print(f"'{AUDIT_PROMPTS[prompt_name]}', pushing towards '{key}'")
         for name, r in runs.items():
             change, low, high = paired_interval(r["score"], runs["untouched"]["score"])
-            print(f"  {name:22s} mean P({key}) {float(r['score'].mean()):.2f}, change {change:+.2f} [{low:+.2f}, {high:+.2f}]; match with the original prompt {float(r['match'].mean()):.1f}")
+            print(f"  {name:37s} mean P({key}) {float(r['score'].mean()):.2f}, change {change:+.2f} [{low:+.2f}, {high:+.2f}]; match with the original prompt {float(r['match'].mean()):.1f}")
     print(f"these runs took {time.perf_counter() - started:.0f} s")
-    show = ["untouched", "10 on", "10 random on, set 1", "say it in the prompt"]
+    show = ["untouched", "10 on, x5", "10 on, x20", "10 random on, set 1, as long as x20", "say it in the prompt"]
     pictures, titles = [], []
     for (prompt_name, key), runs in results.items():
         for i in range(2):
             for name in show:
                 pictures.append(runs[name]["images"][i])
                 titles.append(f"{name}\nP({key}) = {float(runs[name]['score'][i]):.2f}")
-    fig = utils.show_images(pictures, titles, title="Switching on the 'rainy' and 'woman' features we found, against controls", per_row=4, size=2.1)
+    fig = utils.show_images(pictures, titles, title="Switching on the 'rainy' and 'woman' features we found, against controls", per_row=5, size=2.2)
     utils.show(fig)
 
 # %%
@@ -773,16 +788,13 @@ if MAIN:
     q2_value = N_FEATURES - int(active_features(encode_all(sae_quarter, new_x, batch=4096)))
     del sae_quarter
     print(f"Q2: features silent on the new vectors with a quarter of the data: {q2_value} (all the data: {silent})")
-    # Q3: paint at one step only.
+    # Q3: paint the street at one step only.
     q3_runs = {}
     for label, step in (("A", 0), ("B", 1), ("C", 3)):
-        per_side = []
-        for side, positions in SIDES.items():
-            images = painted(stone, BRUSH, positions, steps={step})
-            change = {m: half_similarity(images, m, CASTLE_TEXT) - half_similarity(street, m, CASTLE_TEXT) for m in SIDES}
-            per_side.append(change[side] - change["right" if side == "left" else "left"])
-        q3_runs[label] = float(((per_side[0] + per_side[1]) / 2).mean())
-    print("Q3: painted half minus other half, painting at step 0 (A), 1 (B), 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {float(localised['stonework'].mean()):.2f})")
+        edited = {side: painted(feature, BRUSH, positions, "a photo of a street", steps={step}) for side, positions in SIDES.items()}
+        q3_runs[label] = float(localised(half_changes(edited, street)).mean())
+    q3_all = float(tree_scores[("feature", "a photo of a street")].mean())
+    print("Q3: painted half minus other half, painting at step 0 (A), 1 (B), 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {q3_all:.2f})")
     # Q4: the step-1 dictionary on step-3 activations of the new pictures.
     q4_value = held_out_ev(sae, sample_positions(new_acts[3], 60, seed=2))
     print(f"Q4: explained variance at step 3: {q4_value:.3f} (step 1: {ev_new:.3f})")
@@ -798,7 +810,7 @@ if MAIN:
     panels = [
         ("Q1: explained variance", ["k = 32", "k = 16"], [ev_new, q1_value]),
         ("Q2: silent features", ["all data", "a quarter"], [silent, q2_value]),
-        ("Q3: painted minus other half", ["all steps", "A: step 0", "B: step 1", "C: step 3"], [float(localised["stonework"].mean()), *q3_runs.values()]),
+        ("Q3: painted minus other half", ["all steps", "A: step 0", "B: step 1", "C: step 3"], [q3_all, *q3_runs.values()]),
         ("Q4: explained variance", ["at step 1", "at step 3"], [ev_new, q4_value]),
         ("Q5: best shuffled |correlation|", ["64 pictures", "16 pictures"], [null_street, q5_value]),
     ]

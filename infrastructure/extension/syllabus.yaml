@@ -717,7 +717,7 @@ chapters:
       - number: "13.4"
         title: Sparse Autoencoders for Diffusion Models
         dir: part4_diffusion_saes
-        description: "Record a cross-attention block of SDXL-Turbo, train a top-k sparse autoencoder on about 100,000 of its activation vectors, read features through the picture patches that light them up, and steer generation with error-preserving feature edits against random-feature and reconstruction-only controls. Then audit weather and the perceived sex, age and ethnicity that neutral prompts leave open, find the features that track them, and rebalance them DiffLens-style against prompt fidelity."
+        description: "Record a transformer block of SDXL-Turbo, train a top-k sparse autoencoder on about 97,000 of its activation vectors, name its features and check the names on new pictures, then paint: add one feature to the left or right half of a picture and measure where it lands, against a random direction of the same length. Then search for features behind the weather and the perceived sex that neutral prompts leave open, and see from shuffled labels, new pictures and matched controls why the search fails."
         sources: []
         requirements: [image.diffusion_saes_difflens]
         prerequisites: ["1.3.3", "6.1", "13.1"]
