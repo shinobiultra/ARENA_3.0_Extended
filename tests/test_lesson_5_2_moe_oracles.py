@@ -39,11 +39,15 @@ def test_router_choices_solution_passes_and_wrong_layer_fails():
     tests, solutions = _real_moe_parts()
     tests.test_router_choices(solutions.router_choices)
 
-    def wrong_layer(model, tokens, layer):
-        return solutions.router_choices(model, tokens, 1 - layer)
+    def wrong_layer(model, tokens, layer, attention_mask=None):
+        return solutions.router_choices(model, tokens, 1 - layer, attention_mask)
 
-    with pytest.raises(AssertionError):
-        tests.test_router_choices(wrong_layer)
+    def ignores_padding(model, tokens, layer, attention_mask=None):
+        return solutions.router_choices(model, tokens, layer)
+
+    for wrong in (wrong_layer, ignores_padding):
+        with pytest.raises(AssertionError):
+            tests.test_router_choices(wrong)
 
 
 def test_ablate_experts_solution_passes_and_zeroed_gates_fail():
@@ -151,3 +155,132 @@ def test_plant_operation_router_rejects_a_shifted_assignment():
 def test_utils_never_swaps_in_reference_solutions():
     source = (SECTION / "utils.py").read_text()
     assert "solutions" not in source, "utils.py must take the learner's functions as arguments, never import solutions.py"
+
+
+def test_combine_rejects_renormalized_surviving_gates():
+    tests, solutions = _real_moe_parts()
+
+    def renormalized(expert_outputs, topk_indices, topk_gates, capacity):
+        combined, weight = solutions.combine_expert_outputs(expert_outputs, topk_indices, topk_gates, capacity)
+        return combined / weight.clamp_min(1e-9)[..., None], weight
+
+    with pytest.raises(AssertionError):
+        tests.test_dispatch_and_combine_manual(solutions.dispatch_tokens, renormalized)
+
+
+def test_router_losses_reject_soft_only_load_and_squared_mean():
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    def soft_only(probabilities, indices, token_mask=None):
+        importance = probabilities.mean(0)
+        return probabilities.shape[1] * (importance * importance.detach()).sum()
+
+    def squared_mean(logits, token_mask=None):
+        return torch.logsumexp(logits, -1).mean().square()
+
+    for losses in ((soft_only, solutions.router_z_loss), (solutions.load_balancing_loss, squared_mean)):
+        with pytest.raises(AssertionError):
+            tests.test_router_losses_have_semantic_controls(*losses)
+
+
+def test_permutation_rejects_the_unchanged_model():
+    tests, _ = _real_moe_parts()
+    with pytest.raises(AssertionError):
+        tests.test_coherent_expert_permutation_is_invariant(lambda moe, permutation: moe)
+
+
+def test_probe_features_reject_hiding_only_the_first_operation():
+    import math
+
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    def first_only(model, sequences):
+        inputs = sequences[:, :-1]
+        mask = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
+        rows, positions = torch.nonzero(mask, as_tuple=True)
+        events = inputs[rows].clone()
+        ids = torch.arange(len(rows))
+        events[ids, mask.int().argmax(1)[rows]] = solutions.BOS_TOKEN
+        with torch.inference_mode():
+            route = model(events, capacity_factor=math.inf, moe_token_mask=mask[rows]).moe_outputs[-1].router
+        return route.probabilities[ids, positions], inputs[rows, positions] - solutions.REGIME_TOKEN_OFFSET
+
+    with pytest.raises(AssertionError):
+        tests.test_delexicalized_router_probe_hides_current_operation_token(first_only)
+
+
+def test_ablate_experts_rejects_uniform_gates():
+    from contextlib import contextmanager
+
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    @contextmanager
+    def uniform(model, layer, experts):
+        with solutions.ablate_experts(model, layer, experts):
+            router = model.model.layers[layer].block_sparse_moe.router
+            handle = router.register_forward_hook(
+                lambda module, inputs, output: (output[0], torch.full_like(output[1], 1 / output[1].shape[-1]), output[2])
+            )
+            try:
+                yield model
+            finally:
+                handle.remove()
+
+    with pytest.raises(AssertionError):
+        tests.test_ablate_experts(uniform, solutions.router_choices)
+
+
+class _LeftPaddingTokenizer:
+    """Texts are strings of digits, one token each; shorter ones are padded on the left with token 0."""
+
+    def __call__(self, texts, return_tensors, padding):
+        import torch
+        from transformers import BatchEncoding
+
+        width = max(map(len, texts))
+        ids = [[0] * (width - len(text)) + [int(c) + 10 for c in text] for text in texts]
+        mask = [[0] * (width - len(text)) + [1] * len(text) for text in texts]
+        return BatchEncoding({"input_ids": torch.tensor(ids), "attention_mask": torch.tensor(mask)})
+
+
+def test_domain_loss_ignores_padding():
+    import torch
+    import torch.nn.functional as F
+
+    tests, _ = _real_moe_parts()
+    utils = importlib.import_module(MODULE + ".utils")
+    model = tests._tiny_granite_moe()
+    texts = ["314", "2718281", "16180"]
+    total = count = 0
+    for text in texts:  # one text at a time: no padding anywhere
+        ids = torch.tensor([[int(c) + 10 for c in text]])
+        with torch.no_grad():
+            total += float(F.cross_entropy(model(ids).logits[0, :-1].float(), ids[0, 1:], reduction="sum"))
+        count += len(text) - 1
+    tokenizer = _LeftPaddingTokenizer()
+    assert utils.loss_by_domain(model, tokenizer, {"x": texts})["x"] == pytest.approx(total / count, abs=1e-5)
+
+    enc = tokenizer(texts, return_tensors="pt", padding=True)
+    with torch.no_grad():
+        losses = F.cross_entropy(model(**enc).logits[:, :-1].transpose(1, 2).float(), enc.input_ids[:, 1:], reduction="none")
+    target_only = float(losses[enc.attention_mask[:, 1:].bool()].mean())  # also scores padding -> first real token
+    assert abs(target_only - total / count) > 1e-3, "this check must be able to see the padding mistake"
+
+
+def test_domain_text_sets_are_disjoint_and_unique():
+    utils = importlib.import_module(MODULE + ".utils")
+    names = ("select", "evaluate", "more")
+    sets = utils.make_disjoint_domain_texts(names, n=48, seed=0)
+    assert tuple(sets) == names
+    for domain in utils.DOMAINS:
+        texts = [text for name in names for text in sets[name][domain]]
+        assert len(texts) == len(set(texts)) == 3 * 48
+    utils.assert_disjoint_texts(sets)
+    with pytest.raises(AssertionError):
+        utils.assert_disjoint_texts({"a": sets["select"], "b": sets["select"]})

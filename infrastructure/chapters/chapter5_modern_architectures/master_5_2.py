@@ -77,8 +77,9 @@ We'll train a small mixture-of-experts model on a task that mixes three operatio
 It looks like a clean division of labour: the router sends 89% of the copy tokens to expert 0, 91% of the successor tokens to expert 1 and 84% of the predecessor tokens to expert 2. So expert 0 *does* copy, surely? Remove it and measure what copy loses.
 
 This lesson is about the gap between where a router sends tokens and what its experts are needed for.
-You'll build every piece of a sparse MoE layer, train it four ways, and then run one matched experiment that crosses a learned router against a hand-planted one with an attention "road" left open or closed, to find out when a routing map predicts an ablation map.
-Then you'll take the same measurements on a real 32-expert model.
+You'll build every piece of a sparse MoE layer, train it four ways, and run one matched experiment that crosses a learned router against a hand-planted one, with an attention "road" around the experts left open or closed.
+Then you'll ask a second question about the open road: a shortcut being *available* is one thing, a model having *learned to rely on it* is another. What makes a model learn it?
+Finally you'll take the same measurements on a real 32-expert model.
 
 The toy is a 1-layer decoder with 3 experts, trained for 180 steps on each of 3 seeds. The router, capacity, dispatch, both router losses and the ablation measurement are yours to build, test and then use: every experiment on this page runs your code.
 
@@ -87,6 +88,7 @@ The toy is a 1-layer decoder with 3 experts, trained for 180 steps on each of 3 
 - build a top-k router, finite capacity, dispatch and combine, the load-balancing and z-losses, and a measurement of what removing each expert costs;
 - train four load-balancing/z-loss conditions over three seeds and ask whether accuracy can tell a balanced router from a collapsed one;
 - run the signature experiment: learned and planted routers behind an open or closed attention road, with each routing map beside its ablation map and a no-expert control;
+- change one training setting and find out what teaches a model to go around its experts;
 - read the routes of a real 32-expert MoE (Granite-3.1 1B-A400M) on code, prose and sums, and remove its experts with random experts as the control.
 
 **Prerequisites:** [1.1] Transformers from Scratch and [5.1] Gemma from Scratch.
@@ -130,13 +132,14 @@ You'll stack the layer into a decoder with a KV cache, build the mixed-operation
 
 ### 4️⃣ When does routing tell you what an expert does?
 
-You'll train the toy four ways and find that accuracy looks the same however the router behaves. Then you'll run the lesson's signature experiment: a learned or hand-planted router, behind an attention road that is open or closed, with each routing map beside its ablation map.
+You'll train the toy four ways and find that accuracy looks the same however the router behaves. Then you'll run the lesson's signature experiment: a learned or hand-planted router, behind an attention road that is open or closed, with each routing map beside its ablation map. A capacity sweep then shows where the models' use of that road comes from.
 
 > ##### Learning Objectives
 >
 > - Train paired load-balancing/z-loss conditions over three seeds and compare accuracy, load balance and ablation at one capacity.
 > - Write a block whose attention can only reach the answer through the experts, and a router planted by hand.
-> - Find when a routing map predicts an ablation map, with a no-expert control on the same figure.
+> - Separate what a routing map tells you (which expert an operation uses) from what it can't (how much the model needs it), with a no-expert control on the same figure.
+> - Tell an available shortcut from a learned one, by varying capacity in training and in measurement separately.
 
 ### 5️⃣ Look inside a real MoE
 
@@ -183,7 +186,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -251,6 +254,7 @@ from part2_mixture_of_experts.utils import (
     use_block_class,
     plot_accuracy_hides_routing,
     plot_routing_vs_ablation,
+    plot_learned_shortcut,
 )
 
 if MAIN:
@@ -272,18 +276,27 @@ r'''
 # ! TAGS: []
 
 r'''
-## Cold Open: a top-1 gate must still train its router
+## Cold open: how does the router learn?
 
-For logits `[log(0.6), log(0.3), log(0.1)]`, top-2 selects experts 0 and 1.
-Our top-k convention renormalizes their gates to `[2/3, 1/3]`. Switch top-1
-instead keeps the selected full-softmax probability `0.6`: the expert's
-contribution is `0.6 * expert_0(x)`. Its task-loss derivative reaches the router
-through an ordinary softmax derivative.
+A router picks experts with a top-k, and top-k is a discrete choice: nudge a logit a little and the same experts win, so no gradient flows through the choice itself. The router can only learn through the **gates**, the numbers that multiply the chosen experts' outputs.
 
-Normalizing a single retained probability to one would erase this gradient.
-We do not use a straight-through estimator. Expert selection itself remains
-discrete; the gradient differentiates the selected probability, not argmax.
-Equal logits choose the lower expert index, so ties have a portable meaning.
+With `top_k=2` a natural choice is to keep the two largest probabilities and rescale them to sum to one. For router probabilities `[0.5, 0.3, 0.2]` that gives gates `[0.625, 0.375]`, and raising expert 0's logit raises its gate at expert 1's expense.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** now apply the same rule, "keep the winner and rescale to sum to one", with `top_k=1` and probabilities `[0.6, 0.3, 0.1]`. What is the gate, and what is its gradient with respect to the router's logits? What would you use as the gate instead?
+
+<details><summary>Check your prediction</summary>
+
+Rescaling a single number to sum to one always gives 1, whatever the logits are. A constant has zero gradient, so the task loss would never reach the router.
+
+The Switch Transformer's fix is to skip the rescaling for top-1: the gate is the winner's own softmax probability, here 0.6, so the expert contributes `0.6 * expert_0(x)`. That gate moves whenever any logit moves, and the router learns through an ordinary softmax derivative. The choice of expert stays discrete; no straight-through estimator is needed.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -300,9 +313,8 @@ r'''
 > You should spend up to 18 minutes on this exercise.
 > ```
 
-Return full probabilities, deterministic top-k indices, selected affinities,
-and retained gates. Use the selected probability for top-1; normalize only
-when selecting more than one expert.
+Write `topk_router(router_logits, top_k)`, which returns a `RouterOutput` with the logits, the full softmax probabilities, the indices of the `top_k` largest logits (largest first), the chosen experts' probabilities (`topk_affinities`), and the gates.
+The gates follow the rule you just worked out: rescale to sum to one when `top_k > 1`, and use the chosen probability unchanged when `top_k == 1`. If two logits are equal, the lower expert index wins, so ties give the same answer on every machine.
 
 <details><summary>Expected output</summary>
 
@@ -323,14 +335,6 @@ Sparse selection and a task-loss gradient can coexist. The Switch convention
 makes the selected expert's contribution depend on router confidence.
 
 </details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-**Make a prediction first:** For router probabilities [0.6, 0.3, 0.1], what gate value does top-1 routing give the chosen expert, and does the task loss reach the router through it?
 '''
 
 # ! CELL TYPE: code
@@ -861,8 +865,26 @@ r'''
 > You should spend up to 24 minutes on this exercise.
 > ```
 
-Implement the Switch-style soft-importance times detached hard-load loss, squared log-partition z-loss, and signed effects for the paired 2x2 experiment. A main effect is
-`mean(with factor) - mean(without factor)` within one shared initialization.
+You'll write three small functions. Here is each one worked by hand.
+
+**1. Load balancing.** For each expert take its *importance* (its mean router probability over tokens) and its *load* (the fraction of tokens that actually chose it), multiply, sum over experts, and multiply by the number of experts. Four tokens and two experts:
+
+| token | probabilities | chosen expert |
+|---|---|---|
+| 0 | 0.7, 0.3 | 0 |
+| 1 | 0.7, 0.3 | 0 |
+| 2 | 0.6, 0.4 | 0 |
+| 3 | 0.4, 0.6 | 1 |
+
+Importance is `[0.6, 0.4]`, load is `[0.75, 0.25]`, and the loss is `2 * (0.6 * 0.75 + 0.4 * 0.25) = 1.1`. Choices can't be differentiated, so load is treated as a constant (`.detach()`): it says *which* experts are too busy, and the gradient flows through importance, lowering the probability of exactly those.
+
+**2. z-loss.** For each token compute `logsumexp(logits)`, square it, and then average over tokens. For two tokens with logits `[1, 0]` and `[0, 0]`: `logsumexp` gives 1.313 and 0.693, the squares are 1.724 and 0.480, and the loss is 1.102. It keeps the logits themselves from growing large.
+
+**3. Paired effects.** Part 4 trains the same initialization four ways: with both losses, with each alone, with neither. Say some outcome comes out as `aux+z` 0.9, `aux-only` 0.8, `z-only` 0.3 and `neither` 0.1.
+Adding the aux loss changes it by `0.9 - 0.3 = 0.6` when z-loss is on and by `0.8 - 0.1 = 0.7` when it's off, so the **main effect** of aux is their average, 0.65. The main effect of z is `((0.9 - 0.8) + (0.3 - 0.1)) / 2 = 0.15`.
+The **interaction** is how much z-loss changes the effect of aux: `0.6 - 0.7 = -0.1`.
+
+Return those three numbers as `aux_main_effect`, `z_main_effect` and `aux_z_interaction`. The first two functions also take an optional `token_mask`; average over the tokens where it's true.
 
 <details><summary>Expected output</summary>
 
@@ -1674,8 +1696,15 @@ r'''
 > You should spend up to 25 minutes on this exercise.
 > ```
 
-Build one row per operation event, preserve its causal prefix, replace the current operation token with `BOS_TOKEN`, and extract the router probabilities at that position. Then fit
-a closed-form ridge probe with a bias column on dev and evaluate on disjoint final data.
+Does the router already know which operation is coming *before* it sees the operation token? To find out, hide that token and try to read the operation off the router's probabilities.
+
+**Hiding the token.** `delexicalized_router_event_features` makes one copy of the row for every operation token in it ("event"), replaces only that one token with `BOS_TOKEN`, runs the model, and keeps the router probabilities at that position. Everything before it stays, so the router still sees the context.
+
+**Reading it off.** A linear probe gives each operation a score: a weighted sum of the router probabilities plus a constant (the bias). Its guess is the operation with the highest score. To choose the weights, ask for a score of 1 for the right operation and 0 for the other two (one-hot targets `Y`), and minimise the squared error. That has a one-line answer:
+$$W = (X^\top X + \lambda I)^{-1} X^\top Y$$
+where each row of `X` is one event's features with a 1 appended for the bias. The small $\lambda$ (the "ridge") isn't decoration here: the router probabilities always sum to 1, so they add up to exactly the bias column, and without $\lambda I$ the matrix $X^\top X$ can't be inverted.
+
+Fit on the dev data and score on the final data, so the probe can't be right by memorising.
 
 <details><summary>Expected output</summary>
 
@@ -2309,6 +2338,8 @@ if MAIN:
     print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
     print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
+    print("aux+z, seed 7, loss change on final data when each expert (column) is removed:\n", factorial["example"]["loss_change"])
+    print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
     accounting = factorial["example"]["accounting"]
     print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
     accuracy_figure = plot_accuracy_hides_routing(
@@ -2335,11 +2366,12 @@ r'''
 - **Panel B:** the routing is not alike at all. With a load-balancing loss the router's choices are spread evenly (load entropy 0.998 to 0.999). With neither loss every token goes to one expert (0.000) and 62.5% of the tokens are dropped for lack of room.
   `z-only` lands in between (0.353 on average) and varies from seed to seed.
   The paired effects say the same thing within each initialization: adding the aux loss raises load entropy by 0.73 to 0.91 and lowers the dropped fraction by 0.34 to 0.44 in every seed, and adding z-loss lowers the router's log-partition RMS by 1.7 to 2.0, which is what z-loss is for.
-- **Panel C:** taking each token's own expert away costs it 0.04 to 0.09 nats on average, in every condition. The balanced router sends 89% of the copy tokens to expert 0 (printed above), and removing a token's expert barely matters.
+- **Panel C:** taking each token's own expert away costs it 0.04 to 0.09 nats on average, in every condition. Here is the answer to the question this lesson opened with: the balanced router sends 89% of the copy tokens to expert 0, and removing expert 0 raises the copy loss by 0.074 nats (both printed above).
+  For scale, guessing among the five values would cost 1.6 nats.
 - **The probe:** fit on dev and scored on final data, the context-only probe gets 0.33 to 0.35, below the 0.364 a prefix-only guesser can reach and level with its shuffled-label control.
-  The router's state *before* the operation token carries no usable information about the operation: the routes are decided by the operation token itself.
+  So this linear probe finds nothing in the router's probabilities that predicts the coming operation. That's a statement about this probe and these three features: a nonlinear probe, or one that reads the residual stream, might still find something.
 
-So accuracy can't tell a collapsed router from a healthy one, and routes that look specialized don't make their experts necessary. The next section asks why.
+So accuracy can't tell a collapsed router from a balanced one, and a clean-looking route didn't make its expert necessary. The next section asks why.
 
 </details>
 '''
@@ -2349,7 +2381,7 @@ So accuracy can't tell a collapsed router from a healthy one, and routes that lo
 # ! TAGS: []
 
 r'''
-## Signature: when does a routing map predict an ablation map?
+## Signature: what does a routing map tell you about an ablation map?
 
 Panel C is the puzzle. The balanced router sends most copy tokens to one expert and most successor tokens to another, yet taking a token's own expert away costs it almost nothing. Two stories fit. Either the experts are interchangeable, or something other than the experts is answering.
 
@@ -2357,7 +2389,7 @@ There is a candidate for that something. The answer at an operation token needs 
 But attention can do more than fetch: with one head per operation, each head's OV circuit can map the value it reads straight to `value`, `value + 1` or `value - 1` and write the answer into the residual stream. Call that the **attention road**.
 If it exists, the experts can be skipped.
 
-We'll test this with a matched 2 x 2 experiment. One factor is the router: **learned** (trained from a random start, as before) or **planted** (set by hand to send copy to expert 0, successor to expert 1 and predecessor to expert 2, then frozen).
+We'll test this with a matched 2 x 2 experiment. One factor is the router: **learned** (trained from a random start, as before) or **planted** (set by hand to send copy to expert 0, successor to expert 1 and predecessor to expert 2, then frozen; what attention adds to its input can still tip a few tokens elsewhere).
 The other is the road: **open** (the block you built) or **closed** (a block whose attention output goes only into the experts' input, never into the residual stream).
 All four models start from the same initialization, see the same batches, train with the same loss (load balancing on; z-loss off, because a planted router's logits are large on purpose and z-loss would fight them) and are measured at the same capacity.
 '''
@@ -2531,7 +2563,8 @@ Both routers get the same planted operation-token embeddings, so the learned and
 - **routing**: the fraction of each operation's tokens the router sends to each expert, on dev data;
 - **ablation**: your `expert_ablation_loss_map` on the final data, and from it the loss change when each token loses its own expert;
 - **the control**: accuracy with every expert removed, which says how much of the task the attention road can do alone;
-- the fraction of operation tokens dropped for lack of room.
+- the fraction of operation tokens dropped for lack of room;
+- **the rank check**: for how many of the three operations the busiest expert is also the most damaging one to remove.
 '''
 
 # ! CELL TYPE: code
@@ -2575,18 +2608,22 @@ def train_road_condition(
     return model, streams
 
 
-def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStreams) -> dict:
-    """Routing on dev data; ablation, accuracy and the no-expert control on final data, all at the model's capacity."""
+def measure_road_model(
+    model: SparseMoETransformer, streams: MixedSequenceStreams, capacity_factor: float | None = None
+) -> dict:
+    """Routing on dev data; ablation, accuracy and the no-expert control on final data, at one capacity (the model's)."""
 
-    capacity = model.config.capacity_factor
-    ablation = expert_ablation_loss_map(model, streams.final_test_sequences)
+    capacity = model.config.capacity_factor if capacity_factor is None else capacity_factor
+    ablation = expert_ablation_loss_map(model, streams.final_test_sequences, capacity_factor=capacity)
+    routing = routing_by_regime(model, streams.dev_sequences)
     accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
     no_expert_accuracy, _ = evaluate_sparse(
         model, streams.final_test_sequences, capacity_factor=capacity, ablate_experts=range(model.config.n_experts)
     )
     return {
-        "routing": routing_by_regime(model, streams.dev_sequences),
+        "routing": routing,
         "loss_change": ablation.loss_change,
+        "busiest_is_most_damaging": int(routing.argmax(dim=1).eq(ablation.loss_change.argmax(dim=1)).sum()),
         "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
         "accuracy": accuracy,
         "dropped_fraction": moe_output.capacity.dropped_fraction,
@@ -2603,8 +2640,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** the planted router sends every copy token to expert 0 and no other token goes there. Behind the **open** road, how much will removing expert 0 raise the copy loss: under 0.5 nats, 0.5 to 2, or more than 2?
-And in which of the four models will the red ablation map look like the blue routing map?
+**Make a prediction first:** the planted router sends almost every copy token to expert 0, and almost nothing else goes there. Behind the **open** road, how much will removing expert 0 raise the copy loss: under 0.5 nats, 0.5 to 2, or more than 2?
+And with the road open, will the busiest expert for an operation still be the most damaging one to remove?
 '''
 
 # ! CELL TYPE: code
@@ -2624,7 +2661,8 @@ if MAIN:
             f"{routing:>8s} router, road {road:>6s}: accuracy {[round(r['accuracy'], 3) for r in runs]}, "
             f"own-expert loss change {[round(r['own_expert_loss_change'], 3) for r in runs]}, "
             f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}, "
-            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}"
+            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}, "
+            f"busiest expert is the most damaging: {sum(r['busiest_is_most_damaging'] for r in runs)}/9"
         )
     for routing in ("learned", "planted"):
         paired = [
@@ -2656,18 +2694,119 @@ r'''
 
 Read each blue and red pair as "where the router sends each operation" beside "what removing each expert costs each operation". The heatmaps are seed 7; the right-hand panels have every seed.
 
-- **Open road (top row).** The planted router sends each operation to its own expert (0.95 to 1.00 on the diagonal), and the red map is nearly blank: removing the copy expert raises the copy loss by 0.078 nats.
+- **Open road (top row).** The planted router sends nearly every token to its own operation's expert (0.95 to 1.00 on the diagonal), and the red map is nearly blank: removing the copy expert raises the copy loss by 0.078 nats.
   Over three seeds, a token that loses its own expert pays 0.07 to 0.34 nats behind a planted router and 0.02 to 0.08 behind a learned one.
   The control says why: with *every* expert removed, the open models still get 0.88 to 1.00 of the answers right. Attention answers on its own, and the experts are a spare road.
-- **Closed road (bottom row).** Now the red map is a copy of the blue one, whatever the router did. The planted router's diagonal becomes a damage diagonal of 2.2 to 2.5 nats.
-  The learned router didn't split the work by operation at all (it sends copy tokens to experts 1 and 2 in proportions 0.37 and 0.62), and the damage follows it cell by cell.
+- **Closed road (bottom row).** Now the red map is dark where the blue one is. The planted router's diagonal becomes a damage diagonal of 2.2 to 2.5 nats. It isn't perfectly clean: attention's output tips 8% of the copy tokens to expert 2, and removing expert 2 duly costs copy 0.08 nats.
+  The learned router didn't split the work by operation (it sends copy tokens to experts 1 and 2 in proportions 0.37 and 0.62), and the damage is spread over those same experts.
   A token that loses its own expert pays 1.9 to 3.0 nats, and with every expert removed accuracy falls to guessing among the five values (0.17 to 0.22).
 - **Paired by seed,** closing the road raises the own-expert loss change by 1.86 to 2.07 nats for the learned router and by 2.17 to 2.68 for the planted one: in every seed, for both routers.
+- **The rank check.** Look closely at the pale maps on top. Their numbers are small, but they're in the right cells: with the road *open*, the busiest expert is the most damaging one in 9 of 9 cases for both routers.
+  Behind a closed road it's 9 of 9 for the planted router and 6 of 9 for the learned one, whose routes are split between experts with similar shares (copy above: 0.37 and 0.62 of the tokens, 0.98 and 0.97 nats).
 - The closed models are less accurate (0.79 to 0.90). At `capacity_factor=1.0` some tokens are dropped, and behind a closed road a dropped token has neither an expert nor attention to answer it.
 
-So a routing map predicts an ablation map only when the experts are the only road to the answer, and whether the router was learned or planted doesn't decide it.
-Exercise 12 showed why the *pattern* always matches where there is damage: removing an expert can only hurt the tokens routed to it. This experiment shows that the *amount* is set by the other roads.
-"Expert 0 gets the copy tokens" and "expert 0 does copy" are different claims. Only an ablation, read beside a control for the other roads, tells them apart.
+So routing and ablation answer different questions. The routing map says **which** expert an operation uses, with the road open or closed. Exercise 12 showed why it has to in this model: removing an expert can only hurt the tokens sent to it.
+What the routing map can't say is **how much** the model needs that expert. The same clean diagonal goes with 0.08 nats or with more than 2, depending on whether there's another road to the answer.
+
+But "there's another road" isn't the end of it. The open road is only wiring. Something taught these models to use it.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Where did the shortcut come from?
+
+All the open-road models had an attention road *available*. The no-expert control showed that they also *rely* on it. Nothing in the task asks for that: the experts alone can solve it.
+
+One suspect is capacity. At `capacity_factor=1.0`, 11 to 13% of the planted router's tokens find their expert full and are dropped. A dropped token still counts in the loss, and with the road open there's one way left to get it right: attention has to answer by itself.
+
+So keep the road open and change only the training capacity, from 0.5 (many drops) to unlimited (none). There's a trap here. Capacity also matters when you *measure*: a token that was dropped anyway can't lose its expert a second time. To keep the two apart, the cell below measures every model at unlimited capacity, and then measures the same trained weights again at 1.0.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** take the planted router with the road open, trained with unlimited capacity. When a token loses its own expert, does it pay under 0.5 nats (as at capacity 1.0), 0.5 to 2, or more than 2 (as behind the closed road)?
+And if you change capacity only when measuring, on the same weights, how much of that difference comes back?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def run_capacity_sweep(
+    seeds: Sequence[int] = (7, 19, 31), capacities: Sequence[float] = (0.5, 1.0, 1.5, math.inf)
+) -> list[dict]:
+    """Open-road models trained at each capacity, then measured twice: at unlimited capacity and at 1.0."""
+
+    rows = []
+    for routing in ("planted", "learned"):
+        for seed in seeds:
+            for capacity in capacities:
+                model, streams = train_road_condition(seed, routing=routing, road="open", capacity_factor=capacity)
+                unlimited = measure_road_model(model, streams, capacity_factor=math.inf)
+                limited = measure_road_model(model, streams, capacity_factor=1.0)
+                rows.append({
+                    "routing": routing,
+                    "seed": seed,
+                    "train_capacity": capacity,
+                    "dropped_in_training": measure_road_model(model, streams)["dropped_fraction"],
+                    "own_expert_loss_change": unlimited["own_expert_loss_change"],
+                    "no_expert_accuracy": unlimited["no_expert_accuracy"],
+                    "own_expert_loss_change_at_1": limited["own_expert_loss_change"],
+                })
+    return rows
+
+
+if MAIN:
+    sweep_started = time.perf_counter()
+    sweep = run_capacity_sweep()
+    print(f"CPU wall time: {time.perf_counter() - sweep_started:.1f}s")
+    print("own-expert loss change (nats), one value per seed")
+    print(f"{'router':>8} {'trained at':>10} {'dropped':>8}   {'measured at unlimited':<24}{'measured at 1.0':<24}no-expert accuracy")
+    for routing in ("planted", "learned"):
+        for capacity in (0.5, 1.0, 1.5, math.inf):
+            chosen = [row for row in sweep if row["routing"] == routing and row["train_capacity"] == capacity]
+            cells = [
+                " ".join(f"{row[key]:.2f}" for row in chosen)
+                for key in ("own_expert_loss_change", "own_expert_loss_change_at_1", "no_expert_accuracy")
+            ]
+            dropped = np.mean([row["dropped_in_training"] for row in chosen])
+            print(f"{routing:>8} {capacity:>10} {dropped:>8.1%}   {cells[0]:<24}{cells[1]:<24}{cells[2]}")
+    shortcut_figure = plot_learned_shortcut(
+        sweep, root_dir / chapter / "exercises" / section / "media" / "learned_shortcut.png"
+    )
+    plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/learned_shortcut.png" width="1100">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+- **With no drops, the planted models need their experts.** Trained at unlimited capacity, a token that loses its own expert pays 2.12 to 2.86 nats, against 0.07 to 0.37 for the models trained at 1.0. The road is just as open and the routing just as clean.
+  With every expert removed they get 0.36 to 0.56 of the answers right, where the models trained at 1.0 got 0.88 to 0.99.
+- **It's what happened in training that counts, not the capacity you measure at.** Measured at 1.0, the same unlimited-capacity weights still pay 1.83 to 2.45 nats. The two middle columns of the table are close to each other in every row; the rows are far apart.
+- **A few drops are enough.** At a training capacity of 1.5 only about 3% of the planted router's tokens are dropped, and the own-expert loss change is already down to 0.18 to 0.66 nats.
+- **Drops aren't the only teacher.** The learned router moves the same way, but less: 0.37 to 0.91 nats at unlimited capacity, and attention alone still gets 0.84 to 0.87 of the answers right. One possible reason is that early in training a learned router keeps changing its mind about which expert gets a token, which makes attention the steadier route. This run doesn't test that.
+
+So a road can be *available* without being *used*. In the planted models a full expert now and then is what teaches attention to answer alone, and once it can, the experts become a spare.
+This is also why the wiring diagram, like the routing map, can't tell you how much a model needs an expert. You have to remove it and look.
 
 </details>
 '''
@@ -2737,10 +2876,9 @@ r'''
 ## Summary of 4️⃣
 
 - Four ways of training the router, from balanced to fully collapsed, all score 0.99 to 1.00, and removing each token's own expert costs 0.04 to 0.09 nats. Accuracy can't see routing, and neither can a single ablation on its own.
-- The matched 2 x 2 shows when routing predicts function.
-  Behind an open attention road a token that loses its own expert pays 0.02 to 0.34 nats, even behind a perfect planted router; behind a closed road it pays 1.9 to 3.0 nats, for learned and planted routers alike.
-  The no-expert control (0.88 to 1.00 open, about 0.2 closed) shows the road is the reason.
-- A router's traffic is a description. Necessity is a causal claim, and it needs an ablation plus a control for the other roads.
+- A routing map tells you **which** expert an operation uses. With the road open, the busiest expert was the most damaging one to remove in 9 of 9 cases for both routers, though the damage was small.
+- It doesn't tell you **how much** the model needs that expert. Behind an open road a token that lost its own expert paid 0.02 to 0.34 nats; behind a closed one, 1.9 to 3.0.
+- An available shortcut isn't yet a learned one. With the road open but no drops in training, the planted models paid 2.12 to 2.86 nats: they had never needed to learn to go around their experts.
 '''
 
 # ! CELL TYPE: markdown
@@ -2769,6 +2907,7 @@ Its router is the same thing you built in Part 1: a linear map from the token's 
 The model downloads about 2.7 GB the first time. It runs in about 3 GB of GPU memory in bfloat16; on CPU it runs in float32 and the cells below take a few minutes instead of seconds.
 
 We'll feed it three kinds of text, all templated so they're comparable within a kind: 48 short Python functions, 48 two-sentence stories, and 48 columns of two-digit sums.
+We'll need several sets of them: one to look at the routes and choose which experts to remove, and others to score the removal on. If one set did both jobs, "the most-used expert" would be picked on the very texts it's judged by. No text appears in two sets, and the cell below checks that.
 '''
 
 # ! CELL TYPE: code
@@ -2780,8 +2919,9 @@ from part2_mixture_of_experts.utils import (
     encode_domains,
     expert_load_entropy,
     load_granite_moe,
+    assert_disjoint_texts,
     loss_by_domain,
-    make_domain_texts,
+    make_disjoint_domain_texts,
     moe_block,
     plot_quiz_runs,
 )
@@ -2792,7 +2932,14 @@ if MAIN:
     GRANITE_LAYERS = len(granite.model.layers)
     GRANITE_EXPERTS = granite.config.num_local_experts
     GRANITE_TOP_K = granite.config.num_experts_per_tok
-    domain_texts = make_domain_texts(n=48, seed=0)
+    QUIZ_SETS = ("key", "check 1", "check 2")
+    TEXT_SETS = make_disjoint_domain_texts(
+        ["lesson: choose", "lesson: score"]
+        + [f"{name}: {use}" for name in QUIZ_SETS for use in ("choose", "score 1", "score 2", "score 3")],
+        n=48,
+    )
+    assert_disjoint_texts(TEXT_SETS)  # no text is ever used both to choose experts and to score their removal
+    domain_texts = TEXT_SETS["lesson: choose"]
     domain_batches = encode_domains(granite_tokenizer, domain_texts, real_device)
     print(f"{GRANITE_LAYERS} layers, {GRANITE_EXPERTS} experts, top-{GRANITE_TOP_K}, on {real_device}")
     print(domain_texts["arithmetic"][0])
@@ -2811,7 +2958,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write `router_choices(model, tokens, layer)`, which runs the model once on `tokens` (shape `(batch, seq)`) and returns the experts the router of `layer` picked for every token, shape `(batch, seq, top_k)`.
+Write `router_choices(model, tokens, layer, attention_mask=None)`, which runs the model once on `tokens` (shape `(batch, seq)`) and returns the experts the router of `layer` picked for every token, shape `(batch, seq, top_k)`.
+
+Texts in a batch have different lengths, so the tokenizer fills the shorter ones up with padding tokens, for this model on the left. `attention_mask` is 1 at real tokens and 0 at padding. Pass it on to the model: without it, real tokens attend to the padding in front of them, their hidden states change, and so do their routes.
 
 Register a forward hook on `moe_block(model, layer).router`, keep its third output, and remove the hook afterwards, even if the forward pass fails. The router flattens batch and sequence into one axis, so reshape at the end.
 
@@ -2827,12 +2976,12 @@ A forward hook that returns anything other than `None` replaces the module's out
 
 # EXERCISE
 # @t.inference_mode()
-# def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
+# def router_choices(model, tokens: t.Tensor, layer: int, attention_mask: t.Tensor | None = None) -> t.Tensor:
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
 @t.inference_mode()
-def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
+def router_choices(model, tokens: t.Tensor, layer: int, attention_mask: t.Tensor | None = None) -> t.Tensor:
     """Top-k expert ids, shape (batch, seq, top_k), that the router of `layer` picks for every token."""
     captured = {}
 
@@ -2841,7 +2990,7 @@ def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
 
     handle = moe_block(model, layer).router.register_forward_hook(hook)
     try:
-        model(tokens)
+        model(tokens, attention_mask=attention_mask)
     finally:
         handle.remove()
     return captured["index"].reshape(tokens.shape[0], tokens.shape[1], -1)
@@ -2871,7 +3020,7 @@ It also asks which experts are most enriched for digit tokens: how much more oft
 if MAIN:
     PROBE_LAYER = 12
     domain_choices = {
-        d: router_choices(granite, enc.input_ids, PROBE_LAYER)[enc.attention_mask.bool()]
+        d: router_choices(granite, enc.input_ids, PROBE_LAYER, enc.attention_mask)[enc.attention_mask.bool()]
         for d, enc in domain_batches.items()
     }
     usage = t.stack([t.bincount(domain_choices[d].flatten(), minlength=GRANITE_EXPERTS).float() for d in DOMAINS])
@@ -2994,12 +3143,13 @@ The next cell removes the most-used expert, then three random experts one at a t
 # ! TAGS: []
 
 if MAIN:
-    base_loss = loss_by_domain(granite, granite_tokenizer, domain_texts)
+    score_texts = TEXT_SETS["lesson: score"]  # not the texts `most_used` was chosen on
+    base_loss = loss_by_domain(granite, granite_tokenizer, score_texts)
     print("intact loss (nats):", {d: round(v, 3) for d, v in base_loss.items()})
 
     def loss_change(layer, experts):
         with ablate_experts(granite, layer, experts):
-            ablated = loss_by_domain(granite, granite_tokenizer, domain_texts)
+            ablated = loss_by_domain(granite, granite_tokenizer, score_texts)
         return {d: ablated[d] - base_loss[d] for d in DOMAINS}
 
     random_experts = [e for e in t.randperm(GRANITE_EXPERTS, generator=t.Generator().manual_seed(0)).tolist()
@@ -3031,7 +3181,7 @@ r'''
 
 Every bar is within about 0.013 nats of zero, against intact losses of 1.7 to 2.8 nats. Removing the most-used expert (13) raises the arithmetic loss by 0.0105 and *lowers* the code loss by 0.0124; the three random experts move the losses by up to 0.0077.
 Popular or not, no single expert here is one the model can't do without.
-That's the same picture as the trained toy in Part 4: routes that clearly depend on the input, and no single expert the model can't do without.
+The toy behind its open road looked similar from the outside: routes that clearly depend on the input, and small damage. But similar maps don't mean the same cause, and nothing here shows what stands in for the missing expert in Granite.
 
 Two readings fit. The experts may overlap so much that the next-best expert stands in, or one expert out of 8 per token is simply too small a cut to show. These single-expert numbers can't tell them apart; the quiz asks what happens when you cut deeper.
 </details>
@@ -3062,7 +3212,7 @@ r'''
 ## Summary of 5️⃣
 
 In a trained 32-expert MoE, the router's choices depend on the kind of text: sums concentrate on fewer experts (load entropy 0.82) than stories do (0.93), and a handful of experts are enriched for digits.
-Yet removing any single expert, even the most-used one, moves the loss by about 0.01 nats, close to what a random expert does. Routes that look specialised don't make any one expert necessary, just as behind the toy's open road.
+Yet removing any single expert, even the most-used one, moves the loss by about 0.01 nats, close to what a random expert does. As in the toy, routes that look specialised don't tell you how much the model needs an expert; you have to remove it and measure.
 '''
 
 # ! CELL TYPE: markdown
@@ -3122,22 +3272,25 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. An open road with room for everyone &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q2. The room runs out later &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** Behind the open road, the planted router's specialists barely mattered: a token that lost its own expert paid 0.07 to 0.34 nats. Every model trained and was measured at `capacity_factor=1.0`.
+**From the lesson.** Planted router, open road: trained at `capacity_factor=1.0`, a token that lost its own expert paid 0.07 to 0.37 nats. Trained with unlimited capacity, it paid 2.12 to 2.86. Changing the capacity only when *measuring* made little difference.
 
-**This question changes.** The same planted router behind the same open road, but trained and measured with unlimited capacity, so no token is ever dropped. Five new seeds (11, 23, 47, 59 and 71).
+**This question changes.** Train for the usual 180 steps with unlimited capacity. Then set the capacity factor to 1.0 and keep training the same model for another 180 steps on the same batches. Measure at unlimited capacity. Five new seeds (11, 23, 47, 59 and 71).
 
 ```diff
-- train_road_condition(seed, routing="planted", road="open")
-+ train_road_condition(seed, routing="planted", road="open", capacity_factor=math.inf)
+  model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=math.inf)
++ model.config = replace(model.config, capacity_factor=1.0)
++ train_sparse_model(model, ...)   # 180 more steps on the same batches
+  measure_road_model(model, streams, capacity_factor=math.inf)
 ```
 
 **What is the mean, over the five seeds, of the loss change when each token loses its own expert (`own_expert_loss_change`), in nats?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.1 | 0.1 to 0.3 | 0.3 to 0.7 | 0.7 to 1.5 | 1.5 or more |
+| below 0.5 | 0.5 to 1.5 | 1.5 to 2.5 | 2.5 to 4.0 | 4.0 or more |
+
 '''
 
 # ! CELL TYPE: markdown
@@ -3150,11 +3303,11 @@ r'''
 **From the lesson.** In Part 5 you removed one expert at a time at layer 12, and every kind of text barely noticed.
 
 **This question changes.** We move to layer 20 and remove the **8 most-used experts** there at once, as many as a token normally uses.
-"Most used" is counted over all three kinds of text together, on one set of texts (`seed=100`); the loss is then measured on three other sets (`seed` 101, 102 and 103).
+"Most used" is counted over all three kinds of text together, on one set of texts; the loss is then measured on three other sets. No text is in two sets, or was used earlier in the lesson.
 
 ```diff
 - loss_change(PROBE_LAYER, most_used)
-+ loss_change(20, eight_most_used_at_layer_20)   # chosen on make_domain_texts(seed=100), measured on seeds 101 to 103
++ loss_change(20, eight_most_used_at_layer_20)   # chosen on one set of texts, measured on three others
 ```
 
 **Rank `CODE`, `PROSE` and `ARITHMETIC` by the mean rise in loss, smallest first, writing `=` for kinds within 0.02 nats of each other.** For example `PROSE < CODE = ARITHMETIC`.
@@ -3169,7 +3322,7 @@ r'''
 
 **From the lesson.** Removing the most-used expert at layer 12 moved every kind of text by about 0.01 nats.
 
-**This question changes.** We remove the most-used expert of **every** layer at the same time: one expert in each of Granite's 24 MoE layers, each chosen on the `seed=100` texts. The loss is measured on seeds 101, 102 and 103.
+**This question changes.** We remove the most-used expert of **every** layer at the same time: one expert in each of Granite's 24 MoE layers, each chosen on one set of texts. The loss is measured on three other sets.
 
 ```diff
 - with ablate_experts(granite, PROBE_LAYER, most_used):
@@ -3192,7 +3345,7 @@ r'''
 r'''
 ## Q5. A closed road with half the room &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 4 points
 
-**From the lesson.** Behind the closed road, the planted model got 0.89 to 0.90 of the final answers right at `capacity_factor=1.0`.
+**From the lesson.** Behind the closed road, the planted models got @@CLOSEDACC@@ of the final answers right at `capacity_factor=1.0`.
 
 **This question changes.** The same planted router behind the same closed road, trained and measured at `capacity_factor=0.5`. Five new seeds (11, 23, 47, 59 and 71).
 
@@ -3257,7 +3410,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 
 quiz = Quiz({
     "Q1": Interval("c", points=2),
-    "Q2": Interval("e", points=3),
+    "Q2": Interval("a", points=3),
     "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
     "Q4": Interval("b", points=4),
     "Q5": Interval("d", points=4),
@@ -3285,44 +3438,40 @@ If you chose e, you read "every token goes to expert 0" as the worst case; the l
 </details>
 
 <details>
-<summary>Reveal - Q2: an open road with room for everyone</summary>
+<summary>Reveal - Q2: the room runs out later</summary>
 
-With unlimited capacity, a token that loses its own expert pays **4.08, 3.52, 3.33, 3.92 and 4.90** nats over seeds 11, 23, 47, 59 and 71 (mean **3.95**). With every expert removed, these models get **0.19 to 0.43** of the answers right, against 0.88 to 1.00 for the same open road at `capacity_factor=1.0`.
+After the second 180 steps a token that loses its own expert pays **@@Q2V@@** nats over seeds 11, 23, 47, 59 and 71 (mean **@@Q2M@@**), and with every expert removed the models get **@@Q2NE@@** of the answers right.
+The extra training isn't what did it: the same models trained for another 180 steps at *unlimited* capacity pay **@@Q2SAME@@** nats.
 
-**Answer: e.**
+**Answer: a.**
 
-**The mental model.** The attention road isn't a fact about the wiring; training builds it when it needs it.
-At `capacity_factor=1.0` the planted open-road models drop 11 to 13% of the operation tokens (printed in Part 4), and a dropped token can only be answered by attention.
-So training teaches attention to answer on its own, and once it can, the experts become a spare road.
-With unlimited capacity no token is ever dropped, the expert is always there, and nothing pushes attention to do the job alone. Same wiring, same router, and now the experts are needed.
+**The mental model.** The open road was there all along, unused. As soon as experts are sometimes full, the dropped tokens' losses have only one place to go: attention. Attention learns to answer alone, and then removing an expert costs little, even for a model that needed its experts 180 steps earlier.
 
-If you chose a or b, you took "open road means the experts are optional" from Part 4 as a property of the architecture. The no-expert control is what tells you which roads a *trained* model actually uses.
+The order matters, too. The key run also does the reverse: 180 steps at 1.0, then 180 at unlimited capacity. Those models pay **@@Q2REV@@** nats, far less than the ones that never saw a drop. Once attention can answer, the loss is already low, and nothing pushes the model to give the shortcut up.
+
+If you chose d or e, you treated a model's need for its experts as fixed once it's trained. If you chose b or c, you expected the old reliance to fade only part of the way.
 </details>
 
 <details>
 <summary>Reveal - Q3: cut a whole token's worth</summary>
 
-Rise in loss after removing layer 20's 8 most-used experts (chosen on the `seed=100` texts), on texts 101, 102 and 103: **code 0.012, 0.007, 0.009**, **prose 0.058, 0.066, 0.066**, **arithmetic 0.351, 0.352, 0.331**.
+Rise in loss after removing layer 20's 8 most-used experts, on the three scoring sets: **code @@Q3C@@**, **prose @@Q3P@@**, **arithmetic @@Q3A@@**.
 
 **Answer: CODE < PROSE < ARITHMETIC.**
 
-**The mental model.** The usage plot showed arithmetic concentrating on fewer experts than prose or code.
-"Most used over all text" is therefore weighted towards the experts sums rely on, and with all 8 of them gone, sums have no close substitute left, while stories and code had their routes spread over many other experts all along.
-Concentrated routes made the cut land on arithmetic. The experts were chosen on different texts from the ones measured, so this isn't the cut fitting its own data.
+**The mental model.** @@Q3WHY@@
 
-If you ranked prose highest, you used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
+If you ranked prose highest, you may have used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
 </details>
 
 <details>
 <summary>Reveal - Q4: one expert from every layer</summary>
 
-Removing each layer's most-used expert, all 24 at once, raised the prose loss by **0.158, 0.150 and 0.163** nats on texts 101, 102 and 103 (mean **0.157**). Code and arithmetic rose by about as much (code 0.188 to 0.196, arithmetic 0.149 to 0.161). The control, one random expert removed from every layer, raised prose by **0.151, 0.160 and 0.136**.
+Removing each layer's most-used expert, all 24 at once, raised the prose loss by **@@Q4P@@** nats on the three scoring sets (mean **@@Q4M@@**). Code rose by @@Q4C@@ and arithmetic by @@Q4A@@.
 
 **Answer: b.**
 
-**The mental model.** One expert at one layer cost about 0.01 nats, close to noise. Twenty-four such cuts together cost more than ten times that, on every kind of text, not only the one an expert seemed to serve.
-The control says this isn't about which experts you pick: a random expert from every layer cost prose anywhere from 0.00 to 0.16 over the three draws in the key runs below nats, depending on the draw.
-Each cut makes some tokens settle for their ninth-favourite expert in that layer; one layer's stand-in is nearly as good, but the small errors pile up through 24 layers.
+**The mental model.** @@Q4WHY@@
 "No single expert is necessary" is a statement about one cut at a time, not about the experts as a group.
 
 If you chose a, you treated one negligible cut as evidence that every combination of such cuts is negligible. If you chose c or above, you expected a layer without its favourite expert to break; the other 31 experts still stand in at every layer.
@@ -3360,28 +3509,44 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.1, 0.3, 0.7, 1.5), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.5, 1.5, 2.5, 4.0), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
 QUIZ_LAYER = 20
 
 
+def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int, capacity_factor: float) -> dict:
+    """Train the model for another 180 steps over the same batches at a new capacity; measure at unlimited capacity."""
+    model.config = replace(model.config, capacity_factor=capacity_factor)
+    train_sparse_model(
+        model,
+        TrainingConfig(steps=180, seed=seed),
+        aux_coefficient=0.2,
+        z_coefficient=0.0,
+        device=device,
+        train_batches=streams.train_batches,
+        dev_sequences=streams.dev_sequences,
+    )
+    return measure_road_model(model, streams, capacity_factor=math.inf)
+
+
 def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
-    """Q2 and Q5 for each seed: the planted open road at unlimited capacity, the planted closed road at 0.5."""
-    runs = {"Q2": [], "Q2_no_expert": [], "Q5": [], "Q5_dropped": []}
+    """Q2 (and two companions for its Reveal) and Q5, for each seed."""
+    runs = defaultdict(list)
     for seed in seeds:
-        model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=math.inf)
-        measures = measure_road_model(model, streams)
-        runs["Q2"].append(measures["own_expert_loss_change"])
-        runs["Q2_no_expert"].append(measures["no_expert_accuracy"])
+        for question, first, second in (("Q2", math.inf, 1.0), ("Q2 no change", math.inf, math.inf), ("Q2 reversed", 1.0, math.inf)):
+            model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
+            measures = keep_training(model, streams, seed, second)
+            runs[question].append(measures["own_expert_loss_change"])
+            runs[f"{question}: no-expert accuracy"].append(measures["no_expert_accuracy"])
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
         accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
         runs["Q5"].append(accuracy)
-        runs["Q5_dropped"].append(moe_output.capacity.dropped_fraction)
+        runs["Q5 dropped"].append(moe_output.capacity.dropped_fraction)
     return runs
 
 
 def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
-    """How often each layer's router picks each expert over all three kinds of text, shape (layers, experts)."""
-    counts = t.zeros(GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
+    """How often each layer's router picks each expert on each kind of text, shape (kinds, layers, experts)."""
+    counts = t.zeros(len(DOMAINS), GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
     captured = {}
     handles = [  # router_choices for every layer in one forward pass
         moe_block(granite, layer).router.register_forward_hook(
@@ -3390,47 +3555,48 @@ def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
         for layer in range(GRANITE_LAYERS)
     ]
     try:
-        for enc in encode_domains(granite_tokenizer, texts, real_device).values():
+        for kind, enc in enumerate(encode_domains(granite_tokenizer, texts, real_device).values()):
             with t.inference_mode():
-                granite(enc.input_ids)
+                granite(**enc)
             real_tokens = enc.attention_mask.bool().reshape(-1)
             for layer in range(GRANITE_LAYERS):
                 picks = captured[layer][real_tokens]
-                counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+                counts[kind, layer] = t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
     finally:
         for handle in handles:
             handle.remove()
     return counts
 
 
-def granite_quiz_runs(selection_seed: int, evaluation_seeds: Sequence[int]) -> dict[str, dict[str, list[float]]]:
-    """Q3 and Q4: experts chosen on one set of texts, loss changes measured on others."""
-    usage_counts = granite_usage(make_domain_texts(n=48, seed=selection_seed))
+def granite_quiz_runs(name: str, random_draws: int = 5) -> dict[str, dict[str, list[float]]]:
+    """Q3 and Q4: experts chosen on one set of texts, loss changes measured on three others."""
+    usage_counts = granite_usage(TEXT_SETS[f"{name}: choose"]).sum(0)
     top8 = usage_counts[QUIZ_LAYER].topk(GRANITE_TOP_K).indices.tolist()
     most_used_at = usage_counts.argmax(dim=1).tolist()
-    generator = t.Generator().manual_seed(selection_seed)
+    generator = t.Generator().manual_seed(QUIZ_SETS.index(name))
     random_at = [  # the control for Q4: one random expert per layer, never that layer's most-used one
-        (most + int(t.randint(1, GRANITE_EXPERTS, (1,), generator=generator))) % GRANITE_EXPERTS for most in most_used_at
+        [(most + int(t.randint(1, GRANITE_EXPERTS, (1,), generator=generator))) % GRANITE_EXPERTS for most in most_used_at]
+        for _ in range(random_draws)
     ]
-    runs = {question: {d.upper(): [] for d in DOMAINS} for question in ("Q3", "Q4", "Q4_random")}
-    for seed in evaluation_seeds:
-        texts = make_domain_texts(n=48, seed=seed)
-        intact = loss_by_domain(granite, granite_tokenizer, texts)
-        with ablate_experts(granite, QUIZ_LAYER, top8):
-            cut = loss_by_domain(granite, granite_tokenizer, texts)
+    score_sets = [TEXT_SETS[f"{name}: score {k}"] for k in (1, 2, 3)]
+    intact = [loss_by_domain(granite, granite_tokenizer, texts) for texts in score_sets]
+
+    def rises(cuts: dict[int, int | list[int]]) -> dict[str, list[float]]:
+        """The rise in loss on each scoring set with `cuts` = {layer: experts} removed at the same time."""
         with ExitStack() as stack:
-            for layer, expert in enumerate(most_used_at):
-                stack.enter_context(ablate_experts(granite, layer, expert))
-            every = loss_by_domain(granite, granite_tokenizer, texts)
-        with ExitStack() as stack:
-            for layer, expert in enumerate(random_at):
-                stack.enter_context(ablate_experts(granite, layer, expert))
-            every_random = loss_by_domain(granite, granite_tokenizer, texts)
-        for d in DOMAINS:
-            runs["Q3"][d.upper()].append(cut[d] - intact[d])
-            runs["Q4"][d.upper()].append(every[d] - intact[d])
-            runs["Q4_random"][d.upper()].append(every_random[d] - intact[d])
-    return runs
+            for layer, experts in cuts.items():
+                stack.enter_context(ablate_experts(granite, layer, experts))
+            cut = [loss_by_domain(granite, granite_tokenizer, texts) for texts in score_sets]
+        return {d.upper(): [after[d] - before[d] for after, before in zip(cut, intact)] for d in DOMAINS}
+
+    draws = [rises(dict(enumerate(experts))) for experts in random_at]
+    layer_usage = t.stack([granite_usage(texts)[:, QUIZ_LAYER] for texts in score_sets]).sum(0).float()
+    return {
+        "Q3": rises({QUIZ_LAYER: top8}),
+        "Q3 share of slots": {d.upper(): [float(layer_usage[k, top8].sum() / layer_usage[k].sum())] for k, d in enumerate(DOMAINS)},
+        "Q4": rises(dict(enumerate(most_used_at))),
+        "Q4 random": {d.upper(): [mean(draw[d.upper()]) for draw in draws] for d in DOMAINS},  # one value per draw
+    }
 
 
 def mean(values):
@@ -3444,16 +3610,14 @@ if MAIN:
     one_sided = load_balancing_loss(t.tensor([[0.5, 0.25, 0.25]]).repeat(12, 1), t.zeros(12, 1, dtype=t.long))
     key_runs = {"Q1": float(one_sided)}
     toy_sets = {"key": (11, 23, 47, 59, 71), "check 1": (101, 113, 127, 139, 151), "check 2": (211, 223, 227, 229, 233)}
-    granite_sets = {"key": (100, (101, 102, 103)), "check 1": (200, (201, 202, 203)), "check 2": (300, (301, 302, 303))}
     toy_runs = {name: toy_quiz_runs(seeds) for name, seeds in toy_sets.items()}
-    granite_runs = {name: granite_quiz_runs(*seeds) for name, seeds in granite_sets.items()}
+    granite_runs = {name: granite_quiz_runs(name) for name in QUIZ_SETS}
     print(f"Q1 load-balancing loss: {key_runs['Q1']:.4f}")
-    for name in toy_sets:
-        print(f"{name:>8} Q2 own-expert loss change: {[round(v, 3) for v in toy_runs[name]['Q2']]}, mean {mean(toy_runs[name]['Q2']):.3f}; no-expert accuracy {[round(v, 3) for v in toy_runs[name]['Q2_no_expert']]}")
-        print(f"{name:>8} Q5 accuracy: {[round(v, 3) for v in toy_runs[name]['Q5']]}, mean {mean(toy_runs[name]['Q5']):.3f}; dropped {mean(toy_runs[name]['Q5_dropped']):.3f}")
-    for name in granite_sets:
-        for question in ("Q3", "Q4", "Q4_random"):
-            print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in granite_runs[name][question].items()})
+    for name in QUIZ_SETS:
+        for question, values in {**toy_runs[name]}.items():
+            print(f"{name:>8} {question}: {[round(v, 3) for v in values]}, mean {mean(values):.3f}")
+        for question, by_kind in granite_runs[name].items():
+            print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in by_kind.items()})
     print(f"Quiz runs: {time.perf_counter() - quiz_started:.0f}s" + (
         f", peak GPU memory {t.cuda.max_memory_allocated() / 2**30:.1f} GB" if real_device.type == "cuda" else ""))
 
@@ -3479,9 +3643,9 @@ if MAIN:
         [
             {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
              "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
-            {"title": "Q2: planted, open road, unlimited capacity", "ylabel": "own-expert loss change (nats)",
-             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
-             "ylim": (0.03, 8.0), "log": True},
+            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "own-expert loss change (nats)",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "a",
+             "ylim": (0.0, 5.0)},
             {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
              "values": granite_runs["key"]["Q3"]},
             {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",
@@ -3513,20 +3677,20 @@ r'''
 One panel per question. Each dot is one run: a seed for the toy questions, a set of texts for the Granite ones. The bars are means. Where a question has intervals, the letters on the right name them and the green band is the answer.
 Q2, Q4 and Q5 show the key runs beside the two check runs; Q3 shows the three kinds of text on the key texts.
 
-What to notice: Q1 is a single exact number. In Q2 the seeds spread from about 2 to 5 nats, but every one sits well above the 1.5 edge, so the answer doesn't hang on the draw.
-Q3's three kinds of text are separated far more than the 0.02 tie margin. Q4's three sets of texts land within about 0.02 nats of each other, and Q5's fifteen models between 0.73 and 0.76, far from any edge.
+What to notice: Q1 is a single exact number. In Q2 @@Q2FIG@@
+Q3's three kinds of text are separated far more than the 0.02 tie margin. @@Q4FIG@@ Q5's fifteen models land between @@Q5RANGE@@, far from any edge.
 
 </details>
 
 **What this quiz tested.**
 
 - Q1: reading the load-balancing loss as importance times load, not as a collapse alarm.
-- Q2: whether the attention road is a fact about the architecture or something training learns when tokens are dropped.
-- Q3: whether load concentration (Part 5's usage plot) predicts where a large ablation lands.
+- Q2: whether a model's need for its experts is fixed by how it was first trained, or keeps following what training asks of it.
+- Q3: which kind of text a large cut hurts, when small cuts hurt none of them.
 - Q4: whether "no single expert is necessary" adds up when the small cuts are made in every layer at once.
 - Q5: what capacity costs when the experts are the only road.
 
-**Try it yourself.** Train the planted open road at `capacity_factor=0.5` and compare its own-expert loss change with Q2's: more dropping during training should mean a stronger attention road.
+**Try it yourself.** In Q2's code, make the second stage shorter (`steps=20`, then 60). How many steps with drops does it take before attention can answer alone?
 '''
 
 
@@ -3548,6 +3712,7 @@ r'''
 - The task has five target values, three operations, one small decoder layer, and deliberately biased router initialization. It is a controlled model organism.
 - The full-vocabulary uniform chance line is `1/15`; a classifier restricted to the five known target tokens would instead have `1/5` chance. This evaluator applies no such restriction.
 - Current-token delexicalization removes direct operation-token identity but does not erase information in the causal prefix: a prefix-only guesser can reach 36.4% here. A probe at that level is evidence about this generated stream, not a universal guarantee.
+- The capacity sweep changes how often tokens are dropped and nothing else, so it shows that drops teach this toy to use attention. It doesn't show that drops are the only way a model learns such a shortcut, or that large MoEs learn it.
 - The three seeds are genuine independent training repetitions, but three is still too few for population-level uncertainty claims. Expert identities are not aligned across seeds.
 - Ablation establishes fixed-model dependence. It does not identify a unique mechanism when expert outputs can be redundant or compensatory.
 - In a one-layer top-1 model with no rerouting, removing an expert can only hurt the tokens routed to it, so an ablation map can't disagree with its routing map about *where* damage lands; the 2 x 2 tests *how much*.
@@ -3565,7 +3730,7 @@ r'''
 - Replace padded expert loops with a segmented kernel and extend accounting to communication, memory traffic, and measured latency.
 - Repeat the context-only assay on a stream with deliberately predictable operation schedules to see the control rise for a valid reason.
 - Open the road part way: scale attention's write to the residual stream by a factor between 0 and 1 and find where the own-expert loss change collapses.
-- Train the open-road models at `capacity_factor=math.inf` and at 0.5, and track the no-expert accuracy during training: does the attention road appear only when tokens are dropped?
+- The learned router's models use the attention road even when nothing is dropped. Track their routes and no-expert accuracy during training: does attention take over while the router is still changing its mind?
 
 ## Reading
 
@@ -3576,6 +3741,9 @@ r'''
 ## What You Established
 
 You built a sparse MoE layer from the router to the combine step, trained it with and without its router losses, and found that accuracy can't tell a collapsed router from a balanced one.
-The matched 2 x 2 showed when a routing map predicts an ablation map: when the experts are the only road to the answer, whether the router was learned or planted. On Granite, the same measurements found input-dependent routes and no single expert the model couldn't do without.
+Crossing two routers with an open and a closed attention road showed what a routing map is good for. It says which expert an operation uses, and it can't say how much the model needs that expert.
+The capacity sweep showed where the difference comes from: an open road is only a possibility, and tokens dropped in training are one thing that teaches a model to take it.
+On Granite, the same measurements found routes that depend on the text and no single expert at layer 12 that the model couldn't do without.
+
 '''
 

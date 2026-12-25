@@ -614,6 +614,42 @@ def plot_routing_vs_ablation(results: dict[tuple[str, str], list[dict]], save_pa
         fig.savefig(save_path, dpi=140, bbox_inches="tight")
     return fig
 
+
+def plot_learned_shortcut(rows: Sequence[dict], save_path: str | Path | None = None):
+    """Reliance on the experts against training capacity, for open-road models; every line is one seed.
+
+    Each row has `routing`, `seed`, `train_capacity`, `dropped_in_training`, `own_expert_loss_change` and
+    `no_expert_accuracy`, the last two measured at unlimited capacity.
+    """
+
+    capacities = sorted({row["train_capacity"] for row in rows})
+    labels = []
+    for capacity in capacities:
+        dropped = [row["dropped_in_training"] for row in rows if row["train_capacity"] == capacity and row["routing"] == "planted"]
+        labels.append(f"{'unlimited' if math.isinf(capacity) else capacity}\n({np.mean(dropped):.0%} dropped)")
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.4))
+    for axis, key in zip(axes, ("own_expert_loss_change", "no_expert_accuracy")):
+        for routing, color in (("planted", "#d1495b"), ("learned", "#4C78A8")):
+            for index, seed in enumerate(sorted({row["seed"] for row in rows})):
+                values = {row["train_capacity"]: row[key] for row in rows if row["seed"] == seed and row["routing"] == routing}
+                axis.plot(range(len(capacities)), [values[c] for c in capacities], "o-", color=color, alpha=0.75,
+                          label=f"{routing} router (one line per seed)" if index == 0 else None)
+        axis.set_xticks(range(len(capacities)), labels)
+        axis.set_xlabel("capacity_factor during training (share of tokens the planted router's models drop)")
+        axis.grid(axis="y", alpha=0.3)
+    axes[0].set(ylabel="nats", title="Loss change when each token loses its own expert")
+    axes[0].legend(loc="upper left", fontsize=9)
+    axes[1].axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
+    axes[1].set(ylim=(0, 1.05), ylabel="accuracy", title="Accuracy with every expert removed")
+    axes[1].legend(loc="lower left", fontsize=9)
+    fig.suptitle("The attention road is open in all of these models, and all are measured at unlimited capacity", fontsize=12)
+    fig.tight_layout()
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_path, dpi=140, bbox_inches="tight")
+    return fig
+
+
 # ---------------------------------------------------------------------------
 # Part 5: a real MoE (Granite-3.1 1B-A400M). Plumbing only; the exercises live in the lesson.
 # ---------------------------------------------------------------------------
@@ -667,6 +703,23 @@ def make_domain_texts(n: int = 48, seed: int = 0) -> dict[str, list[str]]:
     return {"code": code, "prose": prose, "arithmetic": arithmetic}
 
 
+def make_disjoint_domain_texts(names: Sequence[str], n: int = 48, seed: int = 0) -> dict[str, dict[str, list[str]]]:
+    """One set of texts per name (as from `make_domain_texts`), with no text used twice, within or across sets."""
+    needed = n * len(names)
+    pool = {d: list(dict.fromkeys(texts)) for d, texts in make_domain_texts(needed * 8, seed).items()}
+    if min(map(len, pool.values())) < needed:
+        raise ValueError("The templates don't have that many distinct texts.")
+    return {name: {d: texts[i * n : (i + 1) * n] for d, texts in pool.items()} for i, name in enumerate(names)}
+
+
+def assert_disjoint_texts(text_sets: dict[str, dict[str, list[str]]]) -> None:
+    """Stop if any text appears in two of the sets, so experts are never chosen on texts they're scored on."""
+    for (a, texts_a), (b, texts_b) in itertools.combinations(text_sets.items(), 2):
+        for domain in DOMAINS:
+            shared = set(texts_a[domain]) & set(texts_b[domain])
+            assert not shared, f"{len(shared)} {domain} texts are in both {a!r} and {b!r}"
+
+
 def moe_block(model, layer: int):
     """The sparse MoE block of one Granite decoder layer."""
     return model.model.layers[layer].block_sparse_moe
@@ -678,7 +731,7 @@ def encode_domains(tokenizer, texts: dict[str, list[str]], device: t.device) -> 
 
 @t.inference_mode()
 def loss_by_domain(model, tokenizer, texts: dict[str, list[str]], *, batch_size: int = 16) -> dict[str, float]:
-    """Mean next-token cross-entropy (nats) over the real tokens of each domain."""
+    """Mean next-token cross-entropy (nats) of each domain, over pairs of adjacent real (non-padding) tokens."""
     device = next(model.parameters()).device
     out = {}
     for domain, items in texts.items():
@@ -687,7 +740,8 @@ def loss_by_domain(model, tokenizer, texts: dict[str, list[str]], *, batch_size:
             enc = tokenizer(items[i : i + batch_size], return_tensors="pt", padding=True).to(device)
             logits = model(**enc).logits.float()
             target = enc.input_ids[:, 1:]
-            mask = enc.attention_mask[:, 1:].bool()
+            real = enc.attention_mask.bool()
+            mask = real[:, 1:] & real[:, :-1]  # the tokenizer pads on the left: skip padding -> first real token
             loss = F.cross_entropy(logits[:, :-1].flatten(0, 1), target.flatten(), reduction="none").view_as(target)
             total += float(loss[mask].sum())
             count += int(mask.sum())

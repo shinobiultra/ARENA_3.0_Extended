@@ -154,6 +154,17 @@ def test_dispatch_and_combine_manual(
     expected = t.tensor([[1.25, 12.5], [0.4, 4.0], [1.95, 19.5]])
     t.testing.assert_close(combined, expected)
     t.testing.assert_close(weight, t.ones(3))
+
+    # Token 1 asks for experts 0 and 2, but token 0 has already filled expert 0's only slot.
+    indices = t.tensor([[0, 1], [0, 2]])
+    gates = t.tensor([[0.5, 0.5], [0.8, 0.2]])
+    ledger = solutions.compute_capacity_state(indices, gates, 3, capacity_factor=0.5)
+    assert ledger.keep_mask.tolist() == [[True, True], [False, True]]
+    combined, weight = combine_expert_outputs(t.full((3, 1, 1), 10.0), indices, gates, ledger)
+    t.testing.assert_close(combined, t.tensor([[10.0], [2.0]]), msg=(
+        "A token that keeps only its 0.2-gate route gets 0.2 * expert output: don't renormalize the surviving gates."
+    ))
+    t.testing.assert_close(weight, t.tensor([1.0, 0.2]), msg="combined_weight is the sum of the gates that survived.")
     print("All tests in `test_dispatch_and_combine_manual` passed!")
 
 
@@ -209,6 +220,11 @@ def test_router_losses_have_semantic_controls(
     collapsed = load_balancing_loss(collapsed_probabilities, collapsed_indices)
     assert float(balanced) == pytest.approx(1.0, abs=1e-6)
     assert float(collapsed) > float(balanced) + 1.8
+    # Soft importance [0.3, 0.45, 0.25] and hard load [0.5, 0.5, 0] differ: 3 * (0.3 * 0.5 + 0.45 * 0.5) = 1.125.
+    uneven = load_balancing_loss(t.tensor([[0.5, 0.3, 0.2], [0.1, 0.6, 0.3]]), t.tensor([[0], [1]]))
+    assert float(uneven) == pytest.approx(1.125, abs=1e-6), (
+        "The aux loss multiplies the mean probability by the fraction of hard choices: use both factors."
+    )
     collapsed_logits = t.tensor([[4.0, -2.0, -2.0]]).repeat(6, 1).requires_grad_()
     collapsed_loss = load_balancing_loss(
         collapsed_logits.softmax(dim=-1),
@@ -220,6 +236,10 @@ def test_router_losses_have_semantic_controls(
         "Gradient descent on the aux loss must lower the overloaded expert and raise unused experts."
     )
 
+    two_tokens = t.tensor([[0.0, 0.0, 0.0], [3.0, 3.0, 3.0]])  # log-partitions log(3) and 3 + log(3)
+    assert float(router_z_loss(two_tokens)) == pytest.approx((math.log(3) ** 2 + (3 + math.log(3)) ** 2) / 2, rel=1e-5), (
+        "z-loss is the mean over tokens of the squared log-partition: square first, then average."
+    )
     logits = t.tensor([[1.0, -1.0, 0.0]])
     shifted = logits + 10
     assert float(router_z_loss(shifted)) > float(router_z_loss(logits)) + 50, (
@@ -332,7 +352,16 @@ def test_coherent_expert_permutation_is_invariant(permute_moe_experts: Callable 
     t.manual_seed(3)
     config = solutions.MoEConfig(d_model=8, n_heads=2, n_experts=3, d_expert=10, top_k=2)
     original = solutions.SparseMoE(config).eval()
-    permuted = permute_moe_experts(original, (2, 0, 1)).eval()
+    permutation = (2, 0, 1)
+    permuted = permute_moe_experts(original, permutation).eval()
+    for new, old in enumerate(permutation):
+        t.testing.assert_close(permuted.router.weight[new], original.router.weight[old], msg=(
+            f"New router row {new} must be old row {old}: the relabelling has to actually happen."
+        ))
+        t.testing.assert_close(
+            permuted.expert_mlps.experts[new][0].weight, original.expert_mlps.experts[old][0].weight,
+            msg=f"New expert {new} must be old expert {old}.",
+        )
     hidden = t.randn(2, 5, 8)
     t.testing.assert_close(
         original(hidden, capacity_factor=float("inf")).output,
@@ -706,6 +735,22 @@ def test_delexicalized_router_probe_hides_current_operation_token(
         atol=1e-7,
         msg="Matched prefixes must have identical probe features after hiding the current operation token.",
     )
+    # The same must hold at every event, not only the first one in a row.
+    inputs = sequences[:, :-1]
+    rows, positions = t.nonzero(
+        inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET), as_tuple=True
+    )
+    for event, (row, position) in enumerate(zip(rows.tolist(), positions.tolist())):
+        swapped = sequences.clone()
+        swapped[row, position] = solutions.REGIME_TOKEN_OFFSET + (int(labels[event]) + 1) % 3
+        swapped_features, swapped_labels = delexicalized_router_event_features(model, swapped)
+        assert int(swapped_labels[event]) == (int(labels[event]) + 1) % 3, "labels are the current operations"
+        t.testing.assert_close(features[event], swapped_features[event], rtol=1e-6, atol=1e-7, msg=(
+            f"Event {event} (row {row}, position {position}) leaks its own operation token into its feature."
+        ))
+    assert not t.allclose(features[1], features[events_per_row + 1], atol=1e-6), (
+        "Hide only the current operation: earlier operations are the context the probe is allowed to read."
+    )
     print("All tests in `test_delexicalized_router_probe_hides_current_operation_token` passed!")
 
 
@@ -890,6 +935,17 @@ def test_router_choices(router_choices) -> None:
     assert t.equal(choices.sort(-1).values, expected.sort(-1).values), (
         "router_choices should return the top-k experts of the router of the requested layer"
     )
+
+    # Left-pad a short text next to a long one: real tokens must be routed as if the padding weren't there.
+    short = tokens[0, :4]
+    padded = t.stack([t.cat([t.zeros(6, dtype=t.long), short]), tokens[1]])
+    attention_mask = t.ones_like(padded)
+    attention_mask[0, :6] = 0
+    alone = router_choices(model, short[None], 1)[0]
+    batched = router_choices(model, padded, 1, attention_mask)[0, 6:]
+    assert t.equal(batched.sort(-1).values, alone.sort(-1).values), (
+        "Pass attention_mask to the model: without it the real tokens attend to the padding, and their routes change."
+    )
     print("All tests in `test_router_choices` passed!")
 
 
@@ -910,12 +966,22 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
     assert not t.allclose(ablated, intact), "removing an expert the first token uses should change the logits"
     # gates over the remaining experts still sum to one for every token
     gates = {}
+
+    def store(module, inputs, output):
+        gates.update(logits=output[0].float().clone(), w=output[1], index=output[2])
+
     with ablate_experts(model, 0, removed), t.inference_mode():
-        handle = router.register_forward_hook(lambda module, inputs, output: gates.update(w=output[1]))
+        handle = router.register_forward_hook(store)
         model(tokens)
         handle.remove()
     t.testing.assert_close(
         gates["w"].float().sum(-1), t.ones(gates["w"].shape[0]),
         msg="the gates of the experts each token still uses should be renormalised to sum to one",
+    )
+    removed_columns = t.isin(t.arange(gates["logits"].shape[-1]), t.tensor(removed))
+    surviving = gates["logits"].masked_fill(removed_columns, -float("inf"))
+    t.testing.assert_close(
+        gates["w"].float(), surviving.gather(-1, gates["index"]).softmax(-1),
+        msg="the gates are the softmax of the surviving experts' own router logits, not equal weights",
     )
     print("All tests in `test_ablate_experts` passed!")

@@ -12,7 +12,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -75,6 +75,7 @@ from part2_mixture_of_experts.utils import (
     use_block_class,
     plot_accuracy_hides_routing,
     plot_routing_vs_ablation,
+    plot_learned_shortcut,
 )
 
 if MAIN:
@@ -1034,6 +1035,8 @@ if MAIN:
     print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
     print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
+    print("aux+z, seed 7, loss change on final data when each expert (column) is removed:\n", factorial["example"]["loss_change"])
+    print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
     accounting = factorial["example"]["accounting"]
     print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
     accuracy_figure = plot_accuracy_hides_routing(
@@ -1127,18 +1130,22 @@ def train_road_condition(
     return model, streams
 
 
-def measure_road_model(model: SparseMoETransformer, streams: MixedSequenceStreams) -> dict:
-    """Routing on dev data; ablation, accuracy and the no-expert control on final data, all at the model's capacity."""
+def measure_road_model(
+    model: SparseMoETransformer, streams: MixedSequenceStreams, capacity_factor: float | None = None
+) -> dict:
+    """Routing on dev data; ablation, accuracy and the no-expert control on final data, at one capacity (the model's)."""
 
-    capacity = model.config.capacity_factor
-    ablation = expert_ablation_loss_map(model, streams.final_test_sequences)
+    capacity = model.config.capacity_factor if capacity_factor is None else capacity_factor
+    ablation = expert_ablation_loss_map(model, streams.final_test_sequences, capacity_factor=capacity)
+    routing = routing_by_regime(model, streams.dev_sequences)
     accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=capacity)
     no_expert_accuracy, _ = evaluate_sparse(
         model, streams.final_test_sequences, capacity_factor=capacity, ablate_experts=range(model.config.n_experts)
     )
     return {
-        "routing": routing_by_regime(model, streams.dev_sequences),
+        "routing": routing,
         "loss_change": ablation.loss_change,
+        "busiest_is_most_damaging": int(routing.argmax(dim=1).eq(ablation.loss_change.argmax(dim=1)).sum()),
         "own_expert_loss_change": float(ablation.loss_change.sum(dim=1).mean()),
         "accuracy": accuracy,
         "dropped_fraction": moe_output.capacity.dropped_fraction,
@@ -1163,7 +1170,8 @@ if MAIN:
             f"{routing:>8s} router, road {road:>6s}: accuracy {[round(r['accuracy'], 3) for r in runs]}, "
             f"own-expert loss change {[round(r['own_expert_loss_change'], 3) for r in runs]}, "
             f"no-expert accuracy {[round(r['no_expert_accuracy'], 3) for r in runs]}, "
-            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}"
+            f"dropped {[round(r['dropped_fraction'], 3) for r in runs]}, "
+            f"busiest expert is the most damaging: {sum(r['busiest_is_most_damaging'] for r in runs)}/9"
         )
     for routing in ("learned", "planted"):
         paired = [
@@ -1175,6 +1183,52 @@ if MAIN:
         print(f"{routing}/{road}, seed 7 routing:\n{runs[0]['routing']}\nloss change:\n{runs[0]['loss_change']}")
     road_figure = plot_routing_vs_ablation(
         road_results, root_dir / chapter / "exercises" / section / "media" / "routing_vs_ablation.png"
+    )
+    plt.show()
+
+# %%
+
+def run_capacity_sweep(
+    seeds: Sequence[int] = (7, 19, 31), capacities: Sequence[float] = (0.5, 1.0, 1.5, math.inf)
+) -> list[dict]:
+    """Open-road models trained at each capacity, then measured twice: at unlimited capacity and at 1.0."""
+
+    rows = []
+    for routing in ("planted", "learned"):
+        for seed in seeds:
+            for capacity in capacities:
+                model, streams = train_road_condition(seed, routing=routing, road="open", capacity_factor=capacity)
+                unlimited = measure_road_model(model, streams, capacity_factor=math.inf)
+                limited = measure_road_model(model, streams, capacity_factor=1.0)
+                rows.append({
+                    "routing": routing,
+                    "seed": seed,
+                    "train_capacity": capacity,
+                    "dropped_in_training": measure_road_model(model, streams)["dropped_fraction"],
+                    "own_expert_loss_change": unlimited["own_expert_loss_change"],
+                    "no_expert_accuracy": unlimited["no_expert_accuracy"],
+                    "own_expert_loss_change_at_1": limited["own_expert_loss_change"],
+                })
+    return rows
+
+
+if MAIN:
+    sweep_started = time.perf_counter()
+    sweep = run_capacity_sweep()
+    print(f"CPU wall time: {time.perf_counter() - sweep_started:.1f}s")
+    print("own-expert loss change (nats), one value per seed")
+    print(f"{'router':>8} {'trained at':>10} {'dropped':>8}   {'measured at unlimited':<24}{'measured at 1.0':<24}no-expert accuracy")
+    for routing in ("planted", "learned"):
+        for capacity in (0.5, 1.0, 1.5, math.inf):
+            chosen = [row for row in sweep if row["routing"] == routing and row["train_capacity"] == capacity]
+            cells = [
+                " ".join(f"{row[key]:.2f}" for row in chosen)
+                for key in ("own_expert_loss_change", "own_expert_loss_change_at_1", "no_expert_accuracy")
+            ]
+            dropped = np.mean([row["dropped_in_training"] for row in chosen])
+            print(f"{routing:>8} {capacity:>10} {dropped:>8.1%}   {cells[0]:<24}{cells[1]:<24}{cells[2]}")
+    shortcut_figure = plot_learned_shortcut(
+        sweep, root_dir / chapter / "exercises" / section / "media" / "learned_shortcut.png"
     )
     plt.show()
 
@@ -1195,8 +1249,9 @@ from part2_mixture_of_experts.utils import (
     encode_domains,
     expert_load_entropy,
     load_granite_moe,
+    assert_disjoint_texts,
     loss_by_domain,
-    make_domain_texts,
+    make_disjoint_domain_texts,
     moe_block,
     plot_quiz_runs,
 )
@@ -1207,7 +1262,14 @@ if MAIN:
     GRANITE_LAYERS = len(granite.model.layers)
     GRANITE_EXPERTS = granite.config.num_local_experts
     GRANITE_TOP_K = granite.config.num_experts_per_tok
-    domain_texts = make_domain_texts(n=48, seed=0)
+    QUIZ_SETS = ("key", "check 1", "check 2")
+    TEXT_SETS = make_disjoint_domain_texts(
+        ["lesson: choose", "lesson: score"]
+        + [f"{name}: {use}" for name in QUIZ_SETS for use in ("choose", "score 1", "score 2", "score 3")],
+        n=48,
+    )
+    assert_disjoint_texts(TEXT_SETS)  # no text is ever used both to choose experts and to score their removal
+    domain_texts = TEXT_SETS["lesson: choose"]
     domain_batches = encode_domains(granite_tokenizer, domain_texts, real_device)
     print(f"{GRANITE_LAYERS} layers, {GRANITE_EXPERTS} experts, top-{GRANITE_TOP_K}, on {real_device}")
     print(domain_texts["arithmetic"][0])
@@ -1215,7 +1277,7 @@ if MAIN:
 # %%
 
 @t.inference_mode()
-def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
+def router_choices(model, tokens: t.Tensor, layer: int, attention_mask: t.Tensor | None = None) -> t.Tensor:
     """Top-k expert ids, shape (batch, seq, top_k), that the router of `layer` picks for every token."""
     captured = {}
 
@@ -1224,7 +1286,7 @@ def router_choices(model, tokens: t.Tensor, layer: int) -> t.Tensor:
 
     handle = moe_block(model, layer).router.register_forward_hook(hook)
     try:
-        model(tokens)
+        model(tokens, attention_mask=attention_mask)
     finally:
         handle.remove()
     return captured["index"].reshape(tokens.shape[0], tokens.shape[1], -1)
@@ -1238,7 +1300,7 @@ if MAIN:
 if MAIN:
     PROBE_LAYER = 12
     domain_choices = {
-        d: router_choices(granite, enc.input_ids, PROBE_LAYER)[enc.attention_mask.bool()]
+        d: router_choices(granite, enc.input_ids, PROBE_LAYER, enc.attention_mask)[enc.attention_mask.bool()]
         for d, enc in domain_batches.items()
     }
     usage = t.stack([t.bincount(domain_choices[d].flatten(), minlength=GRANITE_EXPERTS).float() for d in DOMAINS])
@@ -1303,12 +1365,13 @@ if MAIN:
 # %%
 
 if MAIN:
-    base_loss = loss_by_domain(granite, granite_tokenizer, domain_texts)
+    score_texts = TEXT_SETS["lesson: score"]  # not the texts `most_used` was chosen on
+    base_loss = loss_by_domain(granite, granite_tokenizer, score_texts)
     print("intact loss (nats):", {d: round(v, 3) for d, v in base_loss.items()})
 
     def loss_change(layer, experts):
         with ablate_experts(granite, layer, experts):
-            ablated = loss_by_domain(granite, granite_tokenizer, domain_texts)
+            ablated = loss_by_domain(granite, granite_tokenizer, score_texts)
         return {d: ablated[d] - base_loss[d] for d in DOMAINS}
 
     random_experts = [e for e in t.randperm(GRANITE_EXPERTS, generator=t.Generator().manual_seed(0)).tolist()
@@ -1369,7 +1432,7 @@ if MAIN:
 if MAIN:
     quiz = Quiz({
         "Q1": Interval("c", points=2),
-        "Q2": Interval("e", points=3),
+        "Q2": Interval("a", points=3),
         "Q3": Ranking("CODE < PROSE < ARITHMETIC"),
         "Q4": Interval("b", points=4),
         "Q5": Interval("d", points=4),
@@ -1386,28 +1449,44 @@ def interval_letter(value: float, edges: Sequence[float]) -> str:
     return "abcde"[sum(value >= edge for edge in edges)]
 
 
-QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.1, 0.3, 0.7, 1.5), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
+QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.5, 1.5, 2.5, 4.0), "Q4": (0.1, 0.3, 0.6, 1.2), "Q5": (0.3, 0.5, 0.65, 0.85)}
 QUIZ_LAYER = 20
 
 
+def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int, capacity_factor: float) -> dict:
+    """Train the model for another 180 steps over the same batches at a new capacity; measure at unlimited capacity."""
+    model.config = replace(model.config, capacity_factor=capacity_factor)
+    train_sparse_model(
+        model,
+        TrainingConfig(steps=180, seed=seed),
+        aux_coefficient=0.2,
+        z_coefficient=0.0,
+        device=device,
+        train_batches=streams.train_batches,
+        dev_sequences=streams.dev_sequences,
+    )
+    return measure_road_model(model, streams, capacity_factor=math.inf)
+
+
 def toy_quiz_runs(seeds: Sequence[int]) -> dict[str, list[float]]:
-    """Q2 and Q5 for each seed: the planted open road at unlimited capacity, the planted closed road at 0.5."""
-    runs = {"Q2": [], "Q2_no_expert": [], "Q5": [], "Q5_dropped": []}
+    """Q2 (and two companions for its Reveal) and Q5, for each seed."""
+    runs = defaultdict(list)
     for seed in seeds:
-        model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=math.inf)
-        measures = measure_road_model(model, streams)
-        runs["Q2"].append(measures["own_expert_loss_change"])
-        runs["Q2_no_expert"].append(measures["no_expert_accuracy"])
+        for question, first, second in (("Q2", math.inf, 1.0), ("Q2 no change", math.inf, math.inf), ("Q2 reversed", 1.0, math.inf)):
+            model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
+            measures = keep_training(model, streams, seed, second)
+            runs[question].append(measures["own_expert_loss_change"])
+            runs[f"{question}: no-expert accuracy"].append(measures["no_expert_accuracy"])
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)
         accuracy, moe_output = evaluate_sparse(model, streams.final_test_sequences, capacity_factor=0.5)
         runs["Q5"].append(accuracy)
-        runs["Q5_dropped"].append(moe_output.capacity.dropped_fraction)
+        runs["Q5 dropped"].append(moe_output.capacity.dropped_fraction)
     return runs
 
 
 def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
-    """How often each layer's router picks each expert over all three kinds of text, shape (layers, experts)."""
-    counts = t.zeros(GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
+    """How often each layer's router picks each expert on each kind of text, shape (kinds, layers, experts)."""
+    counts = t.zeros(len(DOMAINS), GRANITE_LAYERS, GRANITE_EXPERTS, dtype=t.long)
     captured = {}
     handles = [  # router_choices for every layer in one forward pass
         moe_block(granite, layer).router.register_forward_hook(
@@ -1416,47 +1495,48 @@ def granite_usage(texts: dict[str, list[str]]) -> t.Tensor:
         for layer in range(GRANITE_LAYERS)
     ]
     try:
-        for enc in encode_domains(granite_tokenizer, texts, real_device).values():
+        for kind, enc in enumerate(encode_domains(granite_tokenizer, texts, real_device).values()):
             with t.inference_mode():
-                granite(enc.input_ids)
+                granite(**enc)
             real_tokens = enc.attention_mask.bool().reshape(-1)
             for layer in range(GRANITE_LAYERS):
                 picks = captured[layer][real_tokens]
-                counts[layer] += t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
+                counts[kind, layer] = t.bincount(picks.flatten(), minlength=GRANITE_EXPERTS).cpu()
     finally:
         for handle in handles:
             handle.remove()
     return counts
 
 
-def granite_quiz_runs(selection_seed: int, evaluation_seeds: Sequence[int]) -> dict[str, dict[str, list[float]]]:
-    """Q3 and Q4: experts chosen on one set of texts, loss changes measured on others."""
-    usage_counts = granite_usage(make_domain_texts(n=48, seed=selection_seed))
+def granite_quiz_runs(name: str, random_draws: int = 5) -> dict[str, dict[str, list[float]]]:
+    """Q3 and Q4: experts chosen on one set of texts, loss changes measured on three others."""
+    usage_counts = granite_usage(TEXT_SETS[f"{name}: choose"]).sum(0)
     top8 = usage_counts[QUIZ_LAYER].topk(GRANITE_TOP_K).indices.tolist()
     most_used_at = usage_counts.argmax(dim=1).tolist()
-    generator = t.Generator().manual_seed(selection_seed)
+    generator = t.Generator().manual_seed(QUIZ_SETS.index(name))
     random_at = [  # the control for Q4: one random expert per layer, never that layer's most-used one
-        (most + int(t.randint(1, GRANITE_EXPERTS, (1,), generator=generator))) % GRANITE_EXPERTS for most in most_used_at
+        [(most + int(t.randint(1, GRANITE_EXPERTS, (1,), generator=generator))) % GRANITE_EXPERTS for most in most_used_at]
+        for _ in range(random_draws)
     ]
-    runs = {question: {d.upper(): [] for d in DOMAINS} for question in ("Q3", "Q4", "Q4_random")}
-    for seed in evaluation_seeds:
-        texts = make_domain_texts(n=48, seed=seed)
-        intact = loss_by_domain(granite, granite_tokenizer, texts)
-        with ablate_experts(granite, QUIZ_LAYER, top8):
-            cut = loss_by_domain(granite, granite_tokenizer, texts)
+    score_sets = [TEXT_SETS[f"{name}: score {k}"] for k in (1, 2, 3)]
+    intact = [loss_by_domain(granite, granite_tokenizer, texts) for texts in score_sets]
+
+    def rises(cuts: dict[int, int | list[int]]) -> dict[str, list[float]]:
+        """The rise in loss on each scoring set with `cuts` = {layer: experts} removed at the same time."""
         with ExitStack() as stack:
-            for layer, expert in enumerate(most_used_at):
-                stack.enter_context(ablate_experts(granite, layer, expert))
-            every = loss_by_domain(granite, granite_tokenizer, texts)
-        with ExitStack() as stack:
-            for layer, expert in enumerate(random_at):
-                stack.enter_context(ablate_experts(granite, layer, expert))
-            every_random = loss_by_domain(granite, granite_tokenizer, texts)
-        for d in DOMAINS:
-            runs["Q3"][d.upper()].append(cut[d] - intact[d])
-            runs["Q4"][d.upper()].append(every[d] - intact[d])
-            runs["Q4_random"][d.upper()].append(every_random[d] - intact[d])
-    return runs
+            for layer, experts in cuts.items():
+                stack.enter_context(ablate_experts(granite, layer, experts))
+            cut = [loss_by_domain(granite, granite_tokenizer, texts) for texts in score_sets]
+        return {d.upper(): [after[d] - before[d] for after, before in zip(cut, intact)] for d in DOMAINS}
+
+    draws = [rises(dict(enumerate(experts))) for experts in random_at]
+    layer_usage = t.stack([granite_usage(texts)[:, QUIZ_LAYER] for texts in score_sets]).sum(0).float()
+    return {
+        "Q3": rises({QUIZ_LAYER: top8}),
+        "Q3 share of slots": {d.upper(): [float(layer_usage[k, top8].sum() / layer_usage[k].sum())] for k, d in enumerate(DOMAINS)},
+        "Q4": rises(dict(enumerate(most_used_at))),
+        "Q4 random": {d.upper(): [mean(draw[d.upper()]) for draw in draws] for d in DOMAINS},  # one value per draw
+    }
 
 
 def mean(values):
@@ -1470,16 +1550,14 @@ if MAIN:
     one_sided = load_balancing_loss(t.tensor([[0.5, 0.25, 0.25]]).repeat(12, 1), t.zeros(12, 1, dtype=t.long))
     key_runs = {"Q1": float(one_sided)}
     toy_sets = {"key": (11, 23, 47, 59, 71), "check 1": (101, 113, 127, 139, 151), "check 2": (211, 223, 227, 229, 233)}
-    granite_sets = {"key": (100, (101, 102, 103)), "check 1": (200, (201, 202, 203)), "check 2": (300, (301, 302, 303))}
     toy_runs = {name: toy_quiz_runs(seeds) for name, seeds in toy_sets.items()}
-    granite_runs = {name: granite_quiz_runs(*seeds) for name, seeds in granite_sets.items()}
+    granite_runs = {name: granite_quiz_runs(name) for name in QUIZ_SETS}
     print(f"Q1 load-balancing loss: {key_runs['Q1']:.4f}")
-    for name in toy_sets:
-        print(f"{name:>8} Q2 own-expert loss change: {[round(v, 3) for v in toy_runs[name]['Q2']]}, mean {mean(toy_runs[name]['Q2']):.3f}; no-expert accuracy {[round(v, 3) for v in toy_runs[name]['Q2_no_expert']]}")
-        print(f"{name:>8} Q5 accuracy: {[round(v, 3) for v in toy_runs[name]['Q5']]}, mean {mean(toy_runs[name]['Q5']):.3f}; dropped {mean(toy_runs[name]['Q5_dropped']):.3f}")
-    for name in granite_sets:
-        for question in ("Q3", "Q4", "Q4_random"):
-            print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in granite_runs[name][question].items()})
+    for name in QUIZ_SETS:
+        for question, values in {**toy_runs[name]}.items():
+            print(f"{name:>8} {question}: {[round(v, 3) for v in values]}, mean {mean(values):.3f}")
+        for question, by_kind in granite_runs[name].items():
+            print(f"{name:>8} {question}:", {d: [round(v, 3) for v in vs] for d, vs in by_kind.items()})
     print(f"Quiz runs: {time.perf_counter() - quiz_started:.0f}s" + (
         f", peak GPU memory {t.cuda.max_memory_allocated() / 2**30:.1f} GB" if real_device.type == "cuda" else ""))
 
@@ -1505,9 +1583,9 @@ if MAIN:
         [
             {"title": "Q1: load-balancing loss", "ylabel": "loss", "values": {"computed": [key_runs["Q1"]]},
              "edges": QUIZ_EDGES["Q1"], "key": "c", "ylim": (0.5, 3.3)},
-            {"title": "Q2: planted, open road, unlimited capacity", "ylabel": "own-expert loss change (nats)",
-             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "e",
-             "ylim": (0.03, 8.0), "log": True},
+            {"title": "Q2: unlimited capacity, then 1.0", "ylabel": "own-expert loss change (nats)",
+             "values": {name: runs["Q2"] for name, runs in toy_runs.items()}, "edges": QUIZ_EDGES["Q2"], "key": "a",
+             "ylim": (0.0, 5.0)},
             {"title": "Q3: layer 20, 8 most-used removed", "ylabel": "rise in loss (nats)",
              "values": granite_runs["key"]["Q3"]},
             {"title": "Q4: most-used expert removed in every layer", "ylabel": "prose: rise in loss (nats)",
