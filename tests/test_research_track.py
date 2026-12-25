@@ -42,7 +42,7 @@ def test_heavy_weeks_have_one_primary_investigation(curriculum):
 
 def test_external_methods_are_substitutions_in_their_existing_weeks(curriculum):
     source = (course.ROOT / "experiments" / "courses.md").read_text(encoding="utf-8")
-    sources = re.findall(r"^\d+\. \*\*\[([^\]]+)\]", source, re.M)
+    sources = re.findall(r"^\d+\. \*\*\[([^\]]+)\]", source, re.MULTILINE)
     assert len(sources) == 16
     expected = {
         "W01": "Stanford CS 224C",
