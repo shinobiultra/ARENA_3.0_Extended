@@ -1,10 +1,36 @@
 from contextlib import contextmanager
+from functools import cache
 from typing import Callable
 
 import torch as t
-from transformer_lens import HookedTransformer
+from transformer_lens import HookedTransformer, HookedTransformerConfig
 
 import part5_causal_scrubbing.utils as utils
+
+
+BOS, HALF_LEN = 0, 20
+DEVICE = t.device("mps" if t.backends.mps.is_available() else "cuda" if t.cuda.is_available() else "cpu")
+
+
+@cache
+def _small_model() -> HookedTransformer:
+    """The lesson's architecture with random weights, 12 small heads per layer, and biases that aren't zero.
+
+    It makes the tests fast, and it notices what the real model wouldn't, since all of that model's biases are zero.
+    """
+    model = HookedTransformer(HookedTransformerConfig(
+        d_model=48, d_head=12, n_heads=12, n_layers=2, n_ctx=64, d_vocab=10_000, attention_dir="causal", attn_only=True,
+        normalization_type=None, positional_embedding_type="shortformer", seed=0, device="cpu",
+    ))
+    generator = t.Generator().manual_seed(0)
+    for name, weights in model.named_parameters():
+        scale = 0.3 if ".b_" in name else 0.5 if name.endswith(("W_E", "W_pos")) else weights.shape[-2] ** -0.5
+        weights.data = scale * t.randn(weights.shape, generator=generator)
+    return model.to(DEVICE).requires_grad_(False)
+
+
+def _sequences(n: int, seed: int) -> t.Tensor:
+    return utils.repeated_random_tokens(BOS, (n,), HALF_LEN, t.Generator().manual_seed(seed), DEVICE)
 
 
 # ---- references: the same quantities computed another way (TransformerLens' own attention layer, one donor at a time) ----
@@ -50,7 +76,7 @@ def _layer1(model: HookedTransformer, q_in: t.Tensor, k_in: t.Tensor, v_in: t.Te
 
 def test_tie_preference(tie_preference: Callable, tie_break: Callable):
     n, vocab = 6, 10_000
-    parts = utils.random_tie_parts(n, 0, t.Generator().manual_seed(3), "cpu")
+    parts = utils.random_tie_parts(n, BOS, t.Generator().manual_seed(3), "cpu")
     rows = t.arange(n)
     prior = t.rand(n, vocab, generator=t.Generator().manual_seed(4))
 
@@ -165,7 +191,8 @@ def test_treeified_sum(treeified_sum: Callable):
 
 
 @t.no_grad()
-def test_layer0_outputs(layer0_outputs: Callable, model: HookedTransformer, tokens: t.Tensor):
+def test_layer0_outputs(layer0_outputs: Callable):
+    model, tokens = _small_model(), _sequences(4, 1)
     out = layer0_outputs(model, tokens)
     assert set(out) == {"embed"} | {f"0.{h}" for h in range(model.cfg.n_heads)}, f"Unexpected keys {sorted(out)}"
     for name, expected in _messages(model, tokens).items():
@@ -178,7 +205,8 @@ def test_layer0_outputs(layer0_outputs: Callable, model: HookedTransformer, toke
 
 
 @t.no_grad()
-def test_head1_forward(head1_attention: Callable, head1_forward: Callable, model: HookedTransformer, tokens: t.Tensor):
+def test_head1_forward(head1_attention: Callable, head1_forward: Callable):
+    model, tokens = _small_model(), _sequences(4, 1)
     _, cache = model.run_with_cache(tokens, names_filter="blocks.1.hook_resid_pre")
     q_in = cache["blocks.1.hook_resid_pre"]
     k_in, v_in = q_in.roll(1, 0), q_in.roll(2, 0)  # three different inputs, so that using the wrong one shows
@@ -192,16 +220,15 @@ def test_head1_forward(head1_attention: Callable, head1_forward: Callable, model
 
 
 @t.no_grad()
-def test_sender_restricted_input(sender_restricted_input: Callable, model: HookedTransformer, tokens: t.Tensor, half_len: int):
-    # A seed other than the one the lesson's tokens are drawn with, so a resample can't reproduce the real tokens.
-    bos = model.tokenizer.bos_token_id
+def test_sender_restricted_input(sender_restricted_input: Callable):
+    model, tokens = _small_model(), _sequences(4, 5)
     real = _messages(model, tokens)
     full = sender_restricted_input(model, tokens, None, t.Generator().manual_seed(12345))
     t.testing.assert_close(full, model.b_O[0] + sum(real.values()), atol=1e-3, rtol=1e-4,
                            msg="With senders=None (all senders read the real input), you should get the real input to layer 1")
     for senders in (["embed", "0.7"], ["0.4"], []):
         ours = sender_restricted_input(model, tokens, senders, t.Generator().manual_seed(1))
-        resample = utils.repeated_random_tokens(bos, tokens.shape[:-1], half_len, t.Generator().manual_seed(1), tokens.device)
+        resample = utils.repeated_random_tokens(BOS, tokens.shape[:-1], HALF_LEN, t.Generator().manual_seed(1), tokens.device)
         other = _messages(model, resample)
         expected = model.b_O[0] + sum(real[name] if name in senders else other[name] for name in real)
         t.testing.assert_close(ours, expected, atol=1e-3, rtol=1e-4,
@@ -210,7 +237,8 @@ def test_sender_restricted_input(sender_restricted_input: Callable, model: Hooke
 
 
 @t.no_grad()
-def test_scrubbed_logits(scrubbed_logits: Callable, model: HookedTransformer, tokens: t.Tensor, claim_cls):
+def test_scrubbed_logits(scrubbed_logits: Callable, claim_cls):
+    model, tokens = _small_model(), _sequences(3, 1)
     n_heads, seq = model.cfg.n_heads, tokens.shape[1]
     half = t.randint(1000, 10000, (seq // 2,), generator=t.Generator().manual_seed(77))
     donor = t.cat([tokens[0, :1].cpu(), half, half]).to(tokens.device)
@@ -245,7 +273,7 @@ def test_scrubbed_logits(scrubbed_logits: Callable, model: HookedTransformer, to
             ours = scrubbed_logits(model, tokens, hypothesis, t.Generator().manual_seed(0))
         expected = resid @ model.W_U + model.b_U
         assert ours.shape == expected.shape, f"Expected logits of shape {tuple(expected.shape)}, got {tuple(ours.shape)}"
-        t.testing.assert_close(ours, expected, atol=2e-2, rtol=1e-3, msg=f"Wrong logits for {name}")
+        t.testing.assert_close(ours, expected, atol=1e-3, rtol=1e-3, msg=f"Wrong logits for {name}")
         if not hypothesis:
             assert len(calls) == 2, f"Draw one resample for layer 0 and a separate one for layer 1: expected 2 draws, got {len(calls)}"
     print("All tests in `test_scrubbed_logits` passed!")
@@ -265,10 +293,11 @@ def test_single_claim_results(single_claim_results: dict, reference: float):
 # ---- 4: what the heads read ----
 
 
-def test_per_position_resample(per_position_resample: Callable, tokens: t.Tensor, bos: int, half_len: int):
+def test_per_position_resample(per_position_resample: Callable):
+    tokens, bos, half_len = _sequences(8, 1), BOS, HALF_LEN
     offsets, seq = [0, 2], tokens.shape[1]
     before = tokens.clone()
-    xs = per_position_resample(tokens, offsets, bos, half_len, t.Generator().manual_seed(12345))  # not the seed the tokens were drawn with
+    xs = per_position_resample(tokens, offsets, bos, half_len, t.Generator().manual_seed(0))
     assert xs.shape == (seq, *tokens.shape), f"Expected shape (seq, batch, seq) = {(seq, *tokens.shape)}, got {tuple(xs.shape)}"
     assert t.equal(tokens, before), "Don't change tokens in place"
     assert (xs[:, :, 0] == bos).all(), "Position 0 is always BOS"
@@ -293,7 +322,8 @@ def test_per_position_resample(per_position_resample: Callable, tokens: t.Tensor
 
 
 @t.no_grad()
-def test_claimed_input(claimed_input: Callable, model: HookedTransformer, tokens: t.Tensor, claim_cls):
+def test_claimed_input(claimed_input: Callable, claim_cls):
+    model, tokens = _small_model(), _sequences(3, 1)
     batch, seq = tokens.shape
     n = seq // 2
     half = t.randint(1000, 10000, (n,), generator=t.Generator().manual_seed(77))
@@ -313,7 +343,7 @@ def test_claimed_input(claimed_input: Callable, model: HookedTransformer, tokens
         with _fixed_donor(donor):
             ours = claimed_input(model, tokens, claim_cls(senders=senders, offsets=offsets), t.Generator().manual_seed(0))
         assert ours.shape == (batch, seq, model.cfg.d_model), f"Expected shape {(batch, seq, model.cfg.d_model)}, got {tuple(ours.shape)}"
-        t.testing.assert_close(ours[:, positions], t.stack(expected, dim=1), atol=2e-3, rtol=1e-4,
+        t.testing.assert_close(ours[:, positions], t.stack(expected, dim=1), atol=1e-3, rtol=1e-4,
                                msg=f"Wrong input for Claim(senders={senders}, offsets={offsets if offsets is None or len(offsets) < 5 else 'every position'})")
     print("All tests in `test_claimed_input` passed!")
 
@@ -355,12 +385,13 @@ def _patched_reference(model: HookedTransformer, tokens: t.Tensor, q_donors: dic
 
 
 @t.no_grad()
-def test_patched_run(patched_run: Callable, model: HookedTransformer, tokens: t.Tensor):
+def test_patched_run(patched_run: Callable):
+    model, tokens = _small_model(), _sequences(4, 1)
     donor, second = tokens.roll(1, 0), tokens.roll(2, 0)
     logits, attention = patched_run(model, tokens)
     assert tuple(logits.shape) == (len(tokens), model.cfg.d_vocab), f"Expected logits at the last position only, got shape {tuple(logits.shape)}"
     assert tuple(attention.shape) == tuple(tokens.shape), f"Expected one attention value per position, got shape {tuple(attention.shape)}"
-    t.testing.assert_close(logits, model(tokens)[:, -1], atol=2e-2, rtol=1e-3, msg="Without donors you should get the model's own logits")
+    t.testing.assert_close(logits, model(tokens)[:, -1], atol=1e-3, rtol=1e-3, msg="Without donors you should get the model's own logits")
     cases = {
         "0.4 into the keys from a donor": ({}, {"0.4": donor}),
         "0.7 into the queries from a donor": ({"0.7": donor}, {}),
@@ -370,17 +401,18 @@ def test_patched_run(patched_run: Callable, model: HookedTransformer, tokens: t.
         expected_logits, expected_attention = _patched_reference(model, tokens, q_donors, k_donors)
         logits, attention = patched_run(model, tokens, q_donors=q_donors, k_donors=k_donors)
         t.testing.assert_close(attention, expected_attention, atol=1e-3, rtol=1e-3, msg=f"Wrong attention of 1.4 and 1.10 with {name}")
-        t.testing.assert_close(logits, expected_logits, atol=2e-2, rtol=1e-3, msg=f"Wrong logits with {name}")
+        t.testing.assert_close(logits, expected_logits, atol=1e-3, rtol=1e-3, msg=f"Wrong logits with {name}")
     print("All tests in `test_patched_run` passed!")
 
 
 @t.no_grad()
-def test_tie_experiment(tie_experiment: Callable, model: HookedTransformer, bos: int):
+def test_tie_experiment(tie_experiment: Callable):
+    model = _small_model()
     near = [("k", "none", ["0.4"]), ("k", "swap", ["0.4"]), ("k", "filler", ["0.4", "0.7"]), ("k", "unrelated", ["0.7"]),
             ("q", "swap", ["0.7", "0.4"]), ("q", "filler", ["0.4"]), ("q", "unrelated", ["embed"])]
     far = [("k", "swap", ["0.4"]), ("k", "filler", ["0.4"]), ("q", "swap", ["0.4"]), ("q", "filler", ["0.4"])]
     for distance, seed, cases in [(1, 11, near), (2, 12, far)]:
-        parts = utils.random_tie_parts(3, bos, t.Generator().manual_seed(seed), model.W_E.device, distance=distance)
+        parts = utils.random_tie_parts(3, BOS, t.Generator().manual_seed(seed), DEVICE, distance=distance)
         rows = t.arange(len(parts), device=parts.a.device)
         for side, donor, senders in cases:
             totals = {"preference": [], "right": [], "wrong": []}
@@ -406,7 +438,7 @@ def test_tie_experiment(tie_experiment: Callable, model: HookedTransformer, bos:
             assert set(result) == set(totals), f"Expected the keys {sorted(totals)}, got {sorted(result)}"
             for name, values in totals.items():
                 assert tuple(result[name].shape) == (len(parts),), f"'{name}' should hold one number per set of tokens, got {tuple(result[name].shape)}"
-                t.testing.assert_close(result[name], t.stack(values).mean(0), atol=2e-2, rtol=1e-2,
+                t.testing.assert_close(result[name], t.stack(values).mean(0), atol=1e-3, rtol=1e-3,
                                        msg=f"Wrong '{name}' for senders={senders}, side='{side}', donor='{donor}', distance {distance}")
     print("All tests in `test_tie_experiment` passed!")
 

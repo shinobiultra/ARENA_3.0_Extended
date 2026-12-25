@@ -187,21 +187,21 @@ print(f"Random loss: {toy_random:.4f}")
 
 # %%
 
-toy_donors = {
-    "d doesn't matter": (toy_x, resample(NO_CONSTRAINT)),
-    "s only via its parity": (resample(PARITY_OF_SUM), resample(NO_CONSTRAINT)),
-    "s only via a": (resample(SAME_A), resample(NO_CONSTRAINT)),
-    "d only via c": (toy_x, resample(SAME_C)),
-}
-
 if MAIN:
+    toy_donors = {
+        "d doesn't matter": (toy_x, resample(NO_CONSTRAINT)),
+        "s only via its parity": (resample(PARITY_OF_SUM), resample(NO_CONSTRAINT)),
+        "s only via a": (resample(SAME_A), resample(NO_CONSTRAINT)),
+        "d only via c": (toy_x, resample(SAME_C)),
+    }
+    
     tests.test_toy_donors(toy_donors, toy_x)
-
-toy_scores = {}  # name -> (scrubbed loss, loss recovered)
-for name, (s_from, d_from) in toy_donors.items():
-    scrubbed = scrubbed_toy_loss(toy_x, s_from, d_from)
-    toy_scores[name] = (scrubbed, loss_recovered(scrubbed, toy_original, toy_random))
-    print(f"{name:<24} scrubbed loss {scrubbed:.4f}   loss recovered {toy_scores[name][1]:+.3f}")
+    
+    toy_scores = {}  # name -> (scrubbed loss, loss recovered)
+    for name, (s_from, d_from) in toy_donors.items():
+        scrubbed = scrubbed_toy_loss(toy_x, s_from, d_from)
+        toy_scores[name] = (scrubbed, loss_recovered(scrubbed, toy_original, toy_random))
+        print(f"{name:<24} scrubbed loss {scrubbed:.4f}   loss recovered {toy_scores[name][1]:+.3f}")
 
 # %%
 
@@ -217,20 +217,24 @@ def treeified_sum(
 if MAIN:
     tests.test_treeified_sum(treeified_sum)
 
-d_random = toy_nodes(resample(NO_CONSTRAINT))["d"]
-for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity(a) + anything", NO_CONSTRAINT)]:
-    s = treeified_sum(toy_x, PARITY_OF_A, b_feature, TOY_POOL, toy_generator)
-    scrubbed = mse(toy_output(s, d_random), toy_label(toy_x))
-    print(f"{name:<28} scrubbed loss {scrubbed:.4f}   loss recovered {loss_recovered(scrubbed, toy_original, toy_random):+.3f}")
+# %%
+
+if MAIN:
+    d_random = toy_nodes(resample(NO_CONSTRAINT))["d"]
+    for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity(a) + anything", NO_CONSTRAINT)]:
+        s = treeified_sum(toy_x, PARITY_OF_A, b_feature, TOY_POOL, toy_generator)
+        scrubbed = mse(toy_output(s, d_random), toy_label(toy_x))
+        print(f"{name:<28} scrubbed loss {scrubbed:.4f}   loss recovered {loss_recovered(scrubbed, toy_original, toy_random):+.3f}")
 
 # %%
 
-zero_d = mse(toy_output(nodes["s"], t.zeros_like(nodes["d"])), toy_label(toy_x))
-mean_d = mse(toy_output(nodes["s"], nodes["d"].mean().expand_as(nodes["d"])), toy_label(toy_x))
-losses = {"original": toy_original, "resample d": toy_scores["d doesn't matter"][0], "mean-ablate d": mean_d, "zero-ablate d": zero_d}
-for name, value in losses.items():
-    print(f"{name:<14} loss {value:.4f}   loss recovered {loss_recovered(value, toy_original, toy_random):+.3f}")
-utils.plot_toy_losses(losses, f"Three ways to remove d, on the toy (for scale: the random loss is {toy_random:.2f})")
+if MAIN:
+    zero_d = mse(toy_output(nodes["s"], t.zeros_like(nodes["d"])), toy_label(toy_x))
+    mean_d = mse(toy_output(nodes["s"], nodes["d"].mean().expand_as(nodes["d"])), toy_label(toy_x))
+    losses = {"original": toy_original, "resample d": toy_scores["d doesn't matter"][0], "mean-ablate d": mean_d, "zero-ablate d": zero_d}
+    for name, value in losses.items():
+        print(f"{name:<14} loss {value:.4f}   loss recovered {loss_recovered(value, toy_original, toy_random):+.3f}")
+    utils.plot_toy_losses(losses, f"Three ways to remove d, on the toy (for scale: the random loss is {toy_random:.2f})")
 
 # %%
 
@@ -265,7 +269,7 @@ def layer0_outputs(model: HookedTransformer, tokens: Int[Tensor, "... seq"]) -> 
 
 
 if MAIN:
-    tests.test_layer0_outputs(layer0_outputs, model, tokens[:4])
+    tests.test_layer0_outputs(layer0_outputs)
 
 # %%
 
@@ -302,7 +306,7 @@ def head1_forward(
 
 
 if MAIN:
-    tests.test_head1_forward(head1_attention, head1_forward, model, tokens[:8])
+    tests.test_head1_forward(head1_attention, head1_forward)
 
 # %%
 
@@ -318,7 +322,7 @@ def sender_restricted_input(
 
 
 if MAIN:
-    tests.test_sender_restricted_input(sender_restricted_input, model, tokens[:4], HALF_LEN)
+    tests.test_sender_restricted_input(sender_restricted_input)
 
 # %%
 
@@ -363,7 +367,7 @@ def scrubbed_logits(
 
 
 if MAIN:
-    tests.test_scrubbed_logits(scrubbed_logits, model, tokens[:4], Claim)
+    tests.test_scrubbed_logits(scrubbed_logits, Claim)
 
 # %%
 
@@ -453,7 +457,7 @@ def per_position_resample(
 
 
 if MAIN:
-    tests.test_per_position_resample(per_position_resample, tokens[:8], BOS, HALF_LEN)
+    tests.test_per_position_resample(per_position_resample)
 
 # %%
 
@@ -468,7 +472,7 @@ def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, genera
 
 
 if MAIN:
-    tests.test_claimed_input(claimed_input, model, tokens[:3], Claim)
+    tests.test_claimed_input(claimed_input, Claim)
 
 # %%
 
@@ -572,7 +576,7 @@ def patched_run(
 
 
 if MAIN:
-    tests.test_patched_run(patched_run, model, tokens[:4])
+    tests.test_patched_run(patched_run)
 
 # %%
 
@@ -618,7 +622,7 @@ def tie_experiment(model: HookedTransformer, parts: utils.TieParts, senders: lis
 
 
 if MAIN:
-    tests.test_tie_experiment(tie_experiment, model, BOS)
+    tests.test_tie_experiment(tie_experiment)
 
 # %%
 

@@ -765,7 +765,7 @@ hypothesis keeps the real input, use `toy_x` itself.
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
 # EXERCISE
 # toy_donors = {}  # name -> (s_from, d_from)
@@ -780,8 +780,7 @@ toy_donors = {
 # END SOLUTION
 
 # HIDE
-if MAIN:
-    tests.test_toy_donors(toy_donors, toy_x)
+tests.test_toy_donors(toy_donors, toy_x)
 # END HIDE
 
 toy_scores = {}  # name -> (scrubbed loss, loss recovered)
@@ -886,12 +885,6 @@ if MAIN:
     tests.test_treeified_sum(treeified_sum)
 # END HIDE
 
-d_random = toy_nodes(resample(NO_CONSTRAINT))["d"]
-for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity(a) + anything", NO_CONSTRAINT)]:
-    s = treeified_sum(toy_x, PARITY_OF_A, b_feature, TOY_POOL, toy_generator)
-    scrubbed = mse(toy_output(s, d_random), toy_label(toy_x))
-    print(f"{name:<28} scrubbed loss {scrubbed:.4f}   loss recovered {loss_recovered(scrubbed, toy_original, toy_random):+.3f}")
-
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
@@ -903,6 +896,24 @@ r'''
 If one donor supplied both $a$ and $b$, the claim would be weaker: "any input with this $a$-parity *and* this $b$-parity will do". How many donors does a tree with two branches need?
 </details>
 
+Now the two claims, scored:
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+d_random = toy_nodes(resample(NO_CONSTRAINT))["d"]
+for name, b_feature in [("s = parity(a) + parity(b)", PARITY_OF_B), ("s = parity(a) + anything", NO_CONSTRAINT)]:
+    s = treeified_sum(toy_x, PARITY_OF_A, b_feature, TOY_POOL, toy_generator)
+    scrubbed = mse(toy_output(s, d_random), toy_label(toy_x))
+    print(f"{name:<28} scrubbed loss {scrubbed:.4f}   loss recovered {loss_recovered(scrubbed, toy_original, toy_random):+.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 <details>
 <summary>Expected output</summary>
 
@@ -925,7 +936,7 @@ Most ablation methods replace an activation with zero, or with its mean. Causal 
 
 # ! CELL TYPE: code
 # ! FILTERS: []
-# ! TAGS: []
+# ! TAGS: [main]
 
 zero_d = mse(toy_output(nodes["s"], t.zeros_like(nodes["d"])), toy_label(toy_x))
 mean_d = mse(toy_output(nodes["s"], nodes["d"].mean().expand_as(nodes["d"])), toy_label(toy_x))
@@ -1103,7 +1114,7 @@ def layer0_outputs(model: HookedTransformer, tokens: Int[Tensor, "... seq"]) -> 
 
 # HIDE
 if MAIN:
-    tests.test_layer0_outputs(layer0_outputs, model, tokens[:4])
+    tests.test_layer0_outputs(layer0_outputs)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1207,7 +1218,7 @@ def head1_forward(
 
 # HIDE
 if MAIN:
-    tests.test_head1_forward(head1_attention, head1_forward, model, tokens[:8])
+    tests.test_head1_forward(head1_attention, head1_forward)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1259,7 +1270,7 @@ def sender_restricted_input(
 
 # HIDE
 if MAIN:
-    tests.test_sender_restricted_input(sender_restricted_input, model, tokens[:4], HALF_LEN)
+    tests.test_sender_restricted_input(sender_restricted_input)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1359,7 +1370,7 @@ def scrubbed_logits(
 
 # HIDE
 if MAIN:
-    tests.test_scrubbed_logits(scrubbed_logits, model, tokens[:4], Claim)
+    tests.test_scrubbed_logits(scrubbed_logits, Claim)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1655,7 +1666,7 @@ def per_position_resample(
 
 # HIDE
 if MAIN:
-    tests.test_per_position_resample(per_position_resample, tokens[:8], BOS, HALF_LEN)
+    tests.test_per_position_resample(per_position_resample)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1712,7 +1723,7 @@ def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, genera
 
 # HIDE
 if MAIN:
-    tests.test_claimed_input(claimed_input, model, tokens[:3], Claim)
+    tests.test_claimed_input(claimed_input, Claim)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2117,7 +2128,7 @@ def patched_run(
 
 # HIDE
 if MAIN:
-    tests.test_patched_run(patched_run, model, tokens[:4])
+    tests.test_patched_run(patched_run)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2247,7 +2258,7 @@ def tie_experiment(model: HookedTransformer, parts: utils.TieParts, senders: lis
 
 # HIDE
 if MAIN:
-    tests.test_tie_experiment(tie_experiment, model, BOS)
+    tests.test_tie_experiment(tie_experiment)
 # END HIDE
 
 # ! CELL TYPE: markdown

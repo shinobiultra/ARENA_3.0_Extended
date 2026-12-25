@@ -21,13 +21,10 @@ MASTER = ROOT / "infrastructure" / "chapters" / "chapter8_automated_circuits" / 
 BOS, HALF_LEN = 0, 20
 
 
-@pytest.fixture(scope="module")
-def setup():
-    model = utils.load_attn_only_2l("cpu")
-    assert model.tokenizer.bos_token_id == BOS
-    solutions.BOS, solutions.N_HEADS = BOS, model.cfg.n_heads
-    tokens = utils.repeated_random_tokens(BOS, (8,), HALF_LEN, t.Generator().manual_seed(0), "cpu")
-    return model, tokens
+tests.DEVICE = t.device("cpu")
+solutions.BOS = BOS  # the notebook reads it from the tokenizer
+MODEL = tests._small_model()
+TOKENS = utils.repeated_random_tokens(BOS, (8,), HALF_LEN, t.Generator().manual_seed(0), "cpu")
 
 
 def rejects(check, *args):
@@ -205,9 +202,9 @@ def test_treeified_sum():
 # ---- 3: components ----
 
 
-def test_layer0_outputs(setup):
-    model, tokens = setup
-    tests.test_layer0_outputs(solutions.layer0_outputs, model, tokens[:4])
+def test_layer0_outputs():
+    model = MODEL
+    tests.test_layer0_outputs(solutions.layer0_outputs)
 
     def variant(change):
         def layer0_outputs(model, tokens):
@@ -223,13 +220,13 @@ def test_layer0_outputs(setup):
         "flattened batch": lambda out: {name: value.reshape(-1, *value.shape[-2:]) for name, value in out.items()},
     }
     for change in wrong.values():
-        rejects(tests.test_layer0_outputs, variant(change), model, tokens[:4])
+        rejects(tests.test_layer0_outputs, variant(change))
 
 
-def test_head1_forward(setup):
-    model, tokens = setup
+def test_head1_forward():
+    model = MODEL
     attention, forward = solutions.head1_attention, solutions.head1_forward
-    tests.test_head1_forward(attention, forward, model, tokens[:4])
+    tests.test_head1_forward(attention, forward)
 
     def no_positions(model, head, q_in, k_in):
         pos = model.W_pos[: q_in.shape[1]]
@@ -240,16 +237,16 @@ def test_head1_forward(setup):
 
     for wrong in (no_positions, unscaled, lambda m, h, q, k: attention(m, h, k, q), lambda m, h, q, k: attention(m, h, q, q),
                   lambda m, h, q, k: attention(m, 4, q, k), lambda m, h, q, k: attention(m, h, q, k).transpose(-1, -2)):
-        rejects(tests.test_head1_forward, wrong, forward, model, tokens[:4])
+        rejects(tests.test_head1_forward, wrong, forward)
     for wrong in (lambda m, h, q, k, v: forward(m, h, q, k, q), lambda m, h, q, k, v: forward(m, h, q, k, v + m.W_pos[: v.shape[1]]),
                   lambda m, h, q, k, v: forward(m, h, q, k, v) + m.b_O[1], lambda m, h, q, k, v: forward(m, h, k, q, v)):
-        rejects(tests.test_head1_forward, attention, wrong, model, tokens[:4])
+        rejects(tests.test_head1_forward, attention, wrong)
 
 
-def test_sender_restricted_input(setup):
-    model, tokens = setup
-    args, right = (model, tokens[:4], HALF_LEN), solutions.sender_restricted_input
-    tests.test_sender_restricted_input(right, *args)
+def test_sender_restricted_input():
+    model = MODEL
+    right = solutions.sender_restricted_input
+    tests.test_sender_restricted_input(right)
     everyone = ["embed", *(f"0.{h}" for h in range(12))]
 
     def one_donor_per_sender(model, tokens, senders, generator):
@@ -268,14 +265,13 @@ def test_sender_restricted_input(setup):
         lambda m, x, senders, g: right(m, x, senders, g) - m.b_O[0],
         one_donor_per_sender,
     ):
-        rejects(tests.test_sender_restricted_input, wrong, *args)
+        rejects(tests.test_sender_restricted_input, wrong)
 
 
-def test_scrubbed_logits(setup):
-    model, tokens = setup
+def test_scrubbed_logits():
+    model = MODEL
     right, Claim = solutions.scrubbed_logits, solutions.Claim
-    args = (model, tokens[:2], Claim)
-    tests.test_scrubbed_logits(right, *args)
+    tests.test_scrubbed_logits(right, Claim)
 
     def with_claims(change):
         def scrubbed_logits(model, tokens, hypothesis, generator):
@@ -307,7 +303,7 @@ def test_scrubbed_logits(setup):
         one_donor_for_both_layers,
     ]
     for variant in wrong:
-        rejects(tests.test_scrubbed_logits, variant, *args)
+        rejects(tests.test_scrubbed_logits, variant, Claim)
 
 
 def test_single_claim_results():
@@ -333,10 +329,10 @@ def _pasted(tokens, offsets, bos, half_len, generator):
     return out
 
 
-def test_per_position_resample(setup):
-    _, tokens = setup
-    right, args = solutions.per_position_resample, (tokens, BOS, HALF_LEN)
-    tests.test_per_position_resample(right, *args)
+def test_per_position_resample():
+    tokens = TOKENS
+    right = solutions.per_position_resample
+    tests.test_per_position_resample(right)
 
     def pasted_with_twin(tokens, offsets, bos, half_len, generator):  # another right way to do it
         out = _pasted(tokens, offsets, bos, half_len, generator)
@@ -347,7 +343,7 @@ def test_per_position_resample(setup):
                     out[j, :, p + half_len if p <= half_len else p - half_len] = tokens[:, p]
         return out
 
-    tests.test_per_position_resample(pasted_with_twin, *args)
+    tests.test_per_position_resample(pasted_with_twin)
 
     def same_fresh_sample(tokens, offsets, bos, half_len, generator):
         fresh, seq = utils.repeated_random_tokens(bos, (len(tokens),), half_len, generator, "cpu"), tokens.shape[1]
@@ -358,22 +354,30 @@ def test_per_position_resample(setup):
         finally:
             utils.repeated_random_tokens = original
 
+    def looks_ahead(tokens, offsets, bos, half_len, generator):
+        out = right(tokens, [], bos, half_len, generator)
+        for j in range(len(out)):
+            for p in (j + d for d in offsets if 1 <= j + d < tokens.shape[1]):
+                first = (p - 1) % half_len + 1
+                out[j, :, first] = out[j, :, first + half_len] = tokens[:, p]
+        return out
+
     for wrong in (
         _pasted,
         same_fresh_sample,
-        lambda x, offsets, bos, n, g: right(x, [-d for d in offsets if d] + [0], bos, n, g),
+        looks_ahead,
         lambda x, offsets, bos, n, g: right(x, offsets[:1], bos, n, g),
         lambda x, offsets, bos, n, g: right(x, range(max(offsets) + 1), bos, n, g),  # every token up to the largest offset
         lambda x, offsets, bos, n, g: x[None].repeat(x.shape[1], 1, 1),
         lambda x, offsets, bos, n, g: utils.repeated_random_tokens(bos, (x.shape[1], len(x)), n, g, "cpu"),
         lambda x, offsets, bos, n, g: right(x, offsets, bos, n, g).transpose(0, 1),
     ):
-        rejects(tests.test_per_position_resample, wrong, *args)
+        rejects(tests.test_per_position_resample, wrong)
 
 
-def test_conditional_sampler_has_no_unrepeated_donors(setup):
+def test_conditional_sampler_has_no_unrepeated_donors():
     """The review's finding: pasting tokens leaves no repeated donor at all. The solution's donors are all repeated."""
-    _, tokens = setup
+    tokens = TOKENS
     for offsets in ([0], [1, 2, 3]):
         repeated = lambda donors: (donors[1:, :, 1 : HALF_LEN + 1] == donors[1:, :, HALF_LEN + 1 :]).all(-1).float()
         generator = t.Generator().manual_seed(1)
@@ -381,11 +385,11 @@ def test_conditional_sampler_has_no_unrepeated_donors(setup):
         assert repeated(_pasted(tokens, offsets, BOS, HALF_LEN, generator))[max(offsets) :].max() == 0
 
 
-def test_claimed_input(setup):
-    model, tokens = setup
-    Claim, args = solutions.Claim, (model, tokens[:2], solutions.Claim)
-    tests.test_claimed_input(solutions.claimed_input, *args)
-    positions = t.arange(tokens.shape[1])
+def test_claimed_input():
+    model = MODEL
+    Claim = solutions.Claim
+    tests.test_claimed_input(solutions.claimed_input, Claim)
+    positions = t.arange(2 * HALF_LEN + 1)
 
     def variant(offsets=lambda o: o, senders=lambda s: s, pick=lambda inputs: inputs[positions, :, positions].transpose(0, 1), sampler=None):
         def claimed_input(model, tokens, claim, generator):
@@ -405,7 +409,7 @@ def test_claimed_input(setup):
         variant(pick=lambda inputs: inputs[positions, :, positions]),
         variant(sampler=_pasted),
     ):
-        rejects(tests.test_claimed_input, wrong, *args)
+        rejects(tests.test_claimed_input, wrong, Claim)
     assert Claim().senders is None and Claim().offsets is None
 
 
@@ -425,10 +429,10 @@ def test_refined_results():
 # ---- 5: which head breaks the tie ----
 
 
-def test_patched_run(setup):
-    model, tokens = setup
-    tokens, right = tokens[:3], solutions.patched_run
-    tests.test_patched_run(right, model, tokens)
+def test_patched_run():
+    model = MODEL
+    right = solutions.patched_run
+    tests.test_patched_run(right)
 
     def edited(change):
         def patched_run(model, tokens, q_donors={}, k_donors={}):
@@ -462,13 +466,12 @@ def test_patched_run(setup):
         also_patches_values,
         one_head_only,
     ):
-        rejects(tests.test_patched_run, edited(change), model, tokens)
+        rejects(tests.test_patched_run, edited(change))
 
 
-def test_tie_experiment(setup):
-    model, _ = setup
+def test_tie_experiment():
     right = solutions.tie_experiment
-    tests.test_tie_experiment(right, model, BOS)
+    tests.test_tie_experiment(right)
 
     def with_prompt(change):
         """tie_experiment with a tie_prompt / follower_positions that was called wrongly."""
@@ -509,7 +512,7 @@ def test_tie_experiment(setup):
         "positions of distance 1": distance_one_only,
     }
     for variant in wrong.values():
-        rejects(tests.test_tie_experiment, variant, model, BOS)
+        rejects(tests.test_tie_experiment, variant)
 
 
 def test_tie_prompts_differ_only_where_they_should():
