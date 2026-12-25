@@ -238,6 +238,13 @@
    }
   }
  },
+ "one random matrix for all layers": {
+  "percent": 59.783,
+  "lowest and highest draw": [
+   47.826,
+   73.913
+  ]
+ },
  "by layer": {
   "logit lens": [
    {

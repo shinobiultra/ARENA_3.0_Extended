@@ -150,7 +150,8 @@ class Question:
         self.right = torch.tensor([tokens[0] for tokens in spelled])
         self.own = torch.tensor([core.token(f" {word}") for word in self.answers])
         bare = core.states(core.encode([f" {word}" for word in self.answers]))
-        self.donors = bare[:, READ_AFTER, -1]
+        self.depths = bare[:, :, -1]  # [donor, blocks run, 768]
+        self.donors = self.depths[:, READ_AFTER]
         self.average = others_average(self.donors)
         self.receiver = core.Receiver(text)
         self.patched = self.receiver.read(self.donors, PATCH_BEFORE)
@@ -208,7 +209,7 @@ def experiment(
     questions: Sequence[str] = tuple(QUESTIONS),
 ) -> dict:
     """Compare a Patchscope with a sum of two lists that never met, question by question."""
-    tokenizer, model = core.load()
+    tokenizer, _ = core.load()
     result = {"read after block": READ_AFTER, "patched before block": PATCH_BEFORE}
     result["questions"] = {}
     for name in questions:
@@ -216,8 +217,10 @@ def experiment(
         added = without_patching(asked.receiver_scores, asked.donor_scores)
         relative = asked.donor_scores - others_average(asked.donor_scores)
         wrong_list = asked.donor_scores.roll(asked.shift(), 0)
-        table = model.transformer.wte.weight
-        nearby = table[asked.own] @ table.T  # no block has run
+        by_depth = [
+            rate(asked.hits(without_patching(asked.receiver_scores, core.lens(states))))
+            for states in asked.depths.unbind(1)
+        ]
         patched, summed = asked.hits(asked.patched), asked.hits(added)
         gap = summed.float() - patched.float()
         both = zip(asked.words(asked.patched).tolist(), asked.words(added).tolist(), strict=True)
@@ -231,9 +234,8 @@ def experiment(
             "sum with another donor's list": rate(
                 asked.hits(without_patching(asked.receiver_scores, wrong_list))
             ),
-            "sum with word embeddings": rate(
-                asked.hits(without_patching(asked.receiver_scores, nearby))
-            ),
+            "sum, donor read before any block": by_depth[0],
+            "sum, donor read after its best depth": max(by_depth, key=lambda one: one["rate"]),
             "sum minus Patchscope": {
                 "mean": gap.mean().item(),
                 "interval": core.interval(gap),
@@ -259,7 +261,9 @@ def experiment(
                 "starts differently": [int(summed[~alike].sum()), int((~alike).sum())],
             }
         if name == "capital":
-            row["word embeddings, only the answers compete"] = rate(asked.among_answers(nearby))
+            row["donor read before any block, only the answers compete"] = rate(
+                asked.among_answers(core.lens(asked.depths[:, 0]))
+            )
             result[SHOWN] = asked.lists(SHOWN, added)
     return result
 
@@ -281,7 +285,8 @@ def summary(result: dict) -> str:
         "donor alone": "donor alone",
         "donor minus the others": "donor - others",
         "sum with another donor's list": "sum, other donor",
-        "sum with word embeddings": "sum, embeddings",
+        "sum, donor read before any block": "sum, no block",
+        "sum, donor read after its best depth": "sum, best depth",
     }
     head = "".join(f"  {title}" for title in columns.values())
     questions = result["questions"]
@@ -297,8 +302,8 @@ def summary(result: dict) -> str:
     for name in PLOTTED:
         if row := questions.get(name):
             line = f"  {name:<21}{percent(row['donor list, only the answers compete']):>6}"
-            if nearby := row.get("word embeddings, only the answers compete"):
-                line += f"   (plain word embeddings: {percent(nearby)})"
+            if early := row.get("donor read before any block, only the answers compete"):
+                line += f"   (read before any block: {percent(early)})"
             lines.append(line)
 
     lines += ["", "repeats the donor's own word, if we allow it"]

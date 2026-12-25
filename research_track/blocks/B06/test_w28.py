@@ -154,6 +154,8 @@ def test_guide_quotes_the_saved_result():
 
     low, high = ten[loose]["random matrix"]["lowest and highest draw"]
     chance = {name: w28.percent(value) for name, value in result["chance"].items()}
+    shared = result[w28.SHARED]
+    ends = [w28.percent(end) for end in shared["lowest and highest draw"]]
     hungary = result["examples"]["Hungary"]
     lead = [
         lens["percent"] - logit["percent"]
@@ -169,6 +171,7 @@ def test_guide_quotes_the_saved_result():
         f"The lowest gets {w28.percent(low)} and the highest {w28.percent(high)}",
         f"is {chance['one layer']}",
         f"= {chance['best of all layers']}",
+        f"it gets {w28.percent(shared['percent'])}, somewhere between {ends[0]} and {ends[1]}",
         f"{rate(strict, 'logit lens')} and {rate(strict, 'J-lens')}",
         f"from {rate(strict, 'logit lens', one)} to {rate(masked, 'logit lens', one)}",
         f"{layers['J-lens'][after(4)]} against {layers['logit lens'][after(4)]}",

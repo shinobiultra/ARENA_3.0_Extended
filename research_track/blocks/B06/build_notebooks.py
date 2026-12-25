@@ -23,7 +23,7 @@ WEEKS = {
     "W29": "cross",
     "W30": "choose_threshold",
 }
-BADGE = "### The same question in the badge model"
+BADGE = "### Bonus · The same question in the badge model"
 SETUP = """
 import sys
 from pathlib import Path

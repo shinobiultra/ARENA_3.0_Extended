@@ -158,7 +158,8 @@ def test_guide_quotes_the_saved_result():
     echo = questions["opposite"]["repeats the donor if allowed"]["sum"]
     same = f"{100 * capital['same word from both']:.0f}%"
     answers_only = "donor list, only the answers compete"
-    embeddings = "word embeddings, only the answers compete"
+    early, best = "sum, donor read before any block", "sum, donor read after its best depth"
+    early_answers = "donor read before any block, only the answers compete"
     first = {name: rate("capital, longer names", name) for name in ("Patchscope", "sum")}
     quotes = [
         f"the Patchscope gets {rate('capital', 'Patchscope')} of the capitals",
@@ -171,13 +172,14 @@ def test_guide_quotes_the_saved_result():
         f"on what comes next to {rate('what comes next', 'sum')}",
         f"right for at most {w26.percent(alone['receiver alone'])} of the donors",
         f"the donor's for at most {w26.percent(alone['donor minus the others'])}, even after",
-        f"still gets {rate('capital', 'sum with word embeddings')} of the capitals",
-        f"and {rate('language', 'sum with word embeddings')} of the languages",
+        f"still gets {rate('capital', early)} of the capitals",
+        f"and {rate('language', early)} of the languages",
+        f"gets the sum to {rate('opposite', best)}",
         f"{alike[0]} of the {alike[1]} languages",
         f"{different[0]} of the other {different[1]}",
         f"place {places['receiver']} of one list and place {places['donor minus the others']}",
         f"right one for {rate('capital', answers_only)}",
-        f"manage {rate('capital', embeddings)}",
+        f"picks the right one for {rate('capital', early_answers)}",
         f"do so for {w26.percent(echo)} of these words",
         f"Patchscope drops to {rate('capital, other words', 'Patchscope')}",
         f"it gets {rate('capital, as a list', 'Patchscope')}",

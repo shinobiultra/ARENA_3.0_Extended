@@ -23,6 +23,7 @@ FIXED_LAYER = 4  # the layer of W26 and W27
 K = 10
 DRAWS = 20  # random matrices
 READERS = ("random matrix", "logit lens", "J-lens")
+SHARED = "one random matrix for all layers"
 VOCABULARIES = ("all words", "only the capitals")
 IN_ADVANCE, BEST = "layer chosen in advance", "best layer for each country"
 STRICT = f"all words, {IN_ADVANCE}"
@@ -51,6 +52,7 @@ def readings() -> dict[str, Tensor]:
     matrices = torch.randn(DRAWS, len(LAYERS), core.WIDTH, core.WIDTH, generator=generator)
     return {
         "random matrix": states @ matrices,
+        SHARED: states @ matrices[:, :1],
         "logit lens": states[None],
         "J-lens": torch.stack(pushed)[None],
     }
@@ -74,16 +76,26 @@ def all_ranks() -> dict[tuple[str, str, int], Tensor]:
     """
     capital = torch.tensor([core.token(f" {word}") for word in push.CAPITALS.values()])
     row = torch.arange(len(capital))
+    _, model = core.load()
+    unembed = model.lm_head.weight[capital]
+
+    def capital_scores(resid: Tensor) -> Tensor:
+        return model.transformer.ln_f(resid) @ unembed.T
+
     ranks = {}
     for reader, vectors in readings().items():
         for half, chosen_on in enumerate(halves()):
             relative = vectors - vectors[:, :, chosen_on].mean(2, keepdim=True)
             every, few = [], []
             for draw in relative:
+                if reader == SHARED:  # only one rule needs it, so skip the other words
+                    few.append(push.places(capital_scores(draw), row.expand(len(LAYERS), -1)))
+                    continue
                 scores = core.lens(draw)
                 every.append(push.places(scores, capital.expand(len(LAYERS), -1)))
                 few.append(push.places(scores[..., capital], row.expand(len(LAYERS), -1)))
-            ranks[reader, "all words", half] = torch.stack(every)
+            if every:
+                ranks[reader, "all words", half] = torch.stack(every)
             ranks[reader, "only the capitals", half] = torch.stack(few)
     return ranks
 
@@ -196,6 +208,7 @@ def experiment(recall: Callable[[Tensor, int, int | None], float] = recall) -> d
         }
         for k in (1, K)
     }
+    result[SHARED] = score(recall, SHARED, "only the capitals", best_layer=True)
     result["by layer"] = {reader: by_layer(recall, reader) for reader in ("logit lens", "J-lens")}
     strict = result["scores"][f"top {K}"][STRICT]
     result["J-lens minus logit lens"] = {
@@ -237,10 +250,12 @@ def summary(result: dict) -> str:
             lines.append(f"  {rule:<46}{cells}")
 
     chance = result["chance"]
+    shared = f"{percent(result[SHARED]['percent'])} {spread(result[SHARED])}"
     lines += [
         "",
         f"luck, one try: {K} of {result['countries']} capitals = {percent(chance['one layer'])}",
         f"luck, best of {len(LAYERS)} tries, if independent = {percent(chance['best of all layers'])}",
+        f"luck, best of {len(LAYERS)} layers that share one random matrix = {shared}",
         "",
         f"{'all words, top 10, blocks run':<32}" + "".join(f"{layer:>5}" for layer in LAYERS),
     ]
