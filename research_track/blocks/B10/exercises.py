@@ -128,6 +128,9 @@ def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) 
         that broadcasts against u (one level per network).
     Returns a tensor of 0.0 / 1.0 with u's dtype and device, shape (..., 2 * pairs), ordered first and second object
     of pair 0, then of pair 1, and so on. both = 0 means partners are never together.
+
+    One draw per pair is enough: cut [0, 1) into four stretches (both, only the first, only the second, neither). Which
+    stretch lies where is up to you.
     """
     raise NotImplementedError()
 
@@ -135,6 +138,7 @@ def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) 
 def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control: torch.Tensor) -> torch.Tensor:
     """Measure how much more the partner's pixels move one logit than a control glyph's pixels do.
 
+    Add each glyph's pixels to the target's picture, one glyph at a time, without clipping.
     base, partner, control: (networks, images, pixels). `base` are images holding the target object; `partner` and
         `control` are noise-free stamps of one other glyph each, matched image by image.
     logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images).
@@ -195,7 +199,7 @@ def neighbour_scores(
     Remove the mean of all n rows, then rank by cosine similarity. A picture is never its own neighbour.
 
     Returns (index, same, gap): index (queries, k) integer, nearest first; same: scalar tensor, the fraction of all
-    queries*k neighbours with their query's shape; gap: scalar tensor, the mean angle in degrees (0 to 180) between
-    neighbour hue and query hue.
+    queries*k neighbours with their query's shape; gap: scalar tensor, the angle between neighbour hue and query hue the
+    short way round, in degrees (0 to 180), averaged over the same queries*k neighbours.
     """
     raise NotImplementedError()

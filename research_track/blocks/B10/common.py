@@ -16,6 +16,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 FIGURES = HERE / "figures"
+out = FIGURES  # `arguments` changes it to figures/mine, which git ignores
 DATA = HERE / "data"  # photos are fetched here once; git ignores the folder
 
 # One colour per role in every figure of the block.
@@ -29,13 +30,19 @@ COLORS = {
 
 
 def arguments(description: str, argv: list[str] | None = None, **extra) -> argparse.Namespace:
-    """Every study takes --mine (use your functions from exercises.py) and --no-figure."""
+    """Every study takes --mine (use your functions from exercises.py) and --no-figure.
+
+    With any option set, figures go to figures/mine/, so the page keeps the ones it describes.
+    """
+    global out
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--mine", action="store_true", help="use your versions in exercises.py")
     parser.add_argument("--no-figure", action="store_true", help="print the numbers only")
     for name, options in extra.items():
         parser.add_argument(f"--{name.replace('_', '-')}", **options)
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    out = FIGURES if args == parser.parse_args([]) else FIGURES / "mine"
+    return args
 
 
 def use_mine(module_globals: dict, names: tuple[str, ...]) -> None:
@@ -46,11 +53,13 @@ def use_mine(module_globals: dict, names: tuple[str, ...]) -> None:
 
 
 def save(fig, name: str, show: bool = True) -> Path:
-    """Write figures/<name>.png and close the figure."""
+    """Write <name>.png and close the figure."""
     import matplotlib.pyplot as plt
 
-    FIGURES.mkdir(exist_ok=True)
-    path = FIGURES / f"{name}.png"
+    out.mkdir(parents=True, exist_ok=True)
+    if out != FIGURES:
+        (out / ".gitignore").write_text("*\n")
+    path = out / f"{name}.png"
     fig.savefig(path, dpi=110, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     if show:

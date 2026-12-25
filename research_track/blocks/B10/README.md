@@ -9,7 +9,7 @@ MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 python -m research_track.blocks.B10.w46_matching --mine
 ```
 
-Without `--mine` a study uses the reference functions in its own file. The weekly cards and the checks for W46 and W48 run in the reader's small environment. The studies on this page need the full course environment: run `uv sync --locked` once, then everything from the repository root.
+Your figures land in `figures/mine/`, next to the ones shown here. Without `--mine` a study uses the reference functions in its own file. The weekly cards and the checks for W46 and W48 run in the reader's small environment. The studies on this page need the full course environment: run `uv sync --locked` once, then everything from the repository root.
 
 <details>
 <summary>What does each week download, and where does it run?</summary>
@@ -79,10 +79,10 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 python -m research_track.blocks.B10.w46_matching --mine   # one to two minutes on CPU
 ```
 
-![Six photos under five edits, with the caption CLIP prefers above each picture](figures/w46_holes.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Six photos under five edits, with the caption CLIP prefers above each picture](figures/w46_holes.png)
 
 Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a truck, and the bare black shape a horse. (Look at the puddle too: the horse's reflection isn't part of COCO's outline, so it stays.) Over all 87 photos:
 
@@ -105,10 +105,10 @@ One thing could fool us. A box covers more of the photo than the outline does, s
 
 **Make a prediction first:** Widen every hole by 8 pixels, then by 16. The photo is 224 pixels wide. Which of the two clues fades?
 
-![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Left, the four ways to hide the object. Right, what outline and context add as the hole widens](figures/w46_outline.png)
 
 The outline is worth 20 points with a tight hole and 6 points once the hole is 16 pixels wider. The context stays near 20 throughout. Widening the hole rounds off the shape and barely touches the context, so the clue that fades is the shape.
 
@@ -164,10 +164,10 @@ The obvious dictionary is the embedding matrix, with one row per word. There is 
 python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on a GPU
 ```
 
-![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
 
 On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
 
@@ -185,16 +185,23 @@ So had you stopped at the embedding matrix, you'd have concluded that image patc
 
 </details>
 
-**Is 20% low?** Read what the other patches on the object say. Of all 1,163 of them, 18% name the object, 20% say a colour, 16% say "and", "a" or some other bit of grammar, and 46% say something else. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
+**Read the misses.** Most patches on the object don't name it. Does that mean they're wrong? Look at your word maps and sort a few of the misses by hand before you open this.
+
+<details>
+<summary>What the misses say</summary>
+
+Of all 1,163 patches on an object, 18% name it, 20% say a colour, 16% say "and", "a" or some other bit of grammar, and 46% say something else. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
+
+</details>
 
 **Now paint the object out.** Fill the object with one flat colour and read the patches inside the hole. They show nothing.
 
 **Make a prediction first:** How many of them still name the object? Does it matter whether the hole has the object's shape or is a plain box?
 
-![Left, how often patches name the object at each layer. Right, what empty patches say](figures/w47_empty.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Left, how often patches name the object at each layer. Right, what empty patches say](figures/w47_empty.png)
 
 We only read patches that the hole covers completely.
 
@@ -244,10 +251,10 @@ One more forecast. Suppose the model follows the reports more after four wrong o
 python -m research_track.blocks.B10.w48_witness --mine   # RUNTIME48
 ```
 
-![Three pictures, and how far the report pushes the answer under six track records](figures/w48_witness.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Three pictures, and how far the report pushes the answer under six track records](figures/w48_witness.png)
 
 RESULTS48
 
@@ -286,10 +293,10 @@ One story says they collide. The network squeezes the picture through a narrow b
 python -m research_track.blocks.B10.w49_overlap --mine   # about 4 minutes on CPU for 216 networks
 ```
 
-![Pixel gradients of the detector for glyph A. After training apart, a negative copy of its partner B appears](figures/w49_ghost.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Pixel gradients of the detector for glyph A. After training apart, a negative copy of its partner B appears](figures/w49_ghost.png)
 
 Each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody showed the network a picture labelled "B, so not A". It worked that out from never seeing them together. Train them together often and the ghost turns red.
 
@@ -302,10 +309,10 @@ Each square shows which pixels push the answer "A is there" up (red) or down (bl
 
 **Make a prediction first:** Sketch the movement for two partners against the bottleneck width. Where does retraining the last layer help?
 
-![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
 
 Networks trained with partners apart, pictures with two glyphs:
 
@@ -350,7 +357,7 @@ A few meetings teach the wide network a lot and the narrow one nothing. (Six wor
 
 A contrastive encoder gets two altered copies of a picture and learns to give them the same code, one that no other picture in the batch has. Suppose the alterations include random hue changes. The encoder is now rewarded for treating a red triangle and a green one as the same thing. That's the usual story for why such encoders lose colour. This week tests the story.
 
-We'll train the same small encoder in seven ways, on pictures of one coloured shape, and give all of them the same exam: can a linear readout of the 16-number code recover the shape, and the hue?
+We'll train the same small encoder in seven ways, three of them contrastive, on pictures of one coloured shape, and give all of them the same exam: can a linear readout of the 16-number code recover the shape, and the hue?
 
 **Make a prediction first:** Show each encoder a red triangle and ask for its seven nearest pictures. What do they have in common when it was trained with hue changes? And without? Which objective keeps both shape and hue?
 
@@ -365,10 +372,10 @@ python -m research_track.blocks.B10.w50_objectives --mine                     # 
 python -m research_track.blocks.B10.w50_objectives --mine --seeds 2 --no-real   # a quick look
 ```
 
-![Seven nearest pictures to a red triangle under eight encoders](figures/w50_neighbours.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Seven nearest pictures to a red triangle under four encoders](figures/w50_neighbours.png)
 
 With hue changes the neighbours are triangles and plus signs in every colour. Without them almost any shape will do, as long as it's red. One line in the data pipeline decided which of the two concepts the encoder has.
 
@@ -383,14 +390,14 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 </details>
 
-**Now question the story.** Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The figure has a third contrastive encoder that separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest.
+**Now question the story.** Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. We trained a third contrastive encoder that separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest.
 
 **Make a prediction first:** What does the third encoder keep: shape, hue, both or neither?
 
-![Shape accuracy against hue error for every trained network](figures/w50_shape_vs_hue.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![Shape accuracy against hue error, one dot per network](figures/w50_shape_vs_hue.png)
 
 Shape 72%, hue error 85°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart. Keeping it isn't free either: the loss scales every code to length 1, so a part that all pictures share leaves less room for what differs.
 
@@ -400,7 +407,7 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 
 </details>
 
-**Try it yourself.** In `train`, both copies get the same `turn`. Draw a separate one for each copy, so that they disagree about the hue while it stays useless. Forecast shape and hue before you run it.
+**Try it yourself.** In `train`, the third encoder (`contrast_onehue`) gets one `turn` for both copies. Draw a separate one for each copy, so that they disagree about the hue while it stays useless. Leave the other two encoders at `turn=None`. Forecast shape and hue before you run it.
 
 <details>
 <summary>Check your forecast</summary>
@@ -415,10 +422,10 @@ Be careful with small gaps here. In the figure the third encoder matches the one
 
 **Make a prediction first:** Which of the two has the larger spread of codes? The higher effective rank? The better readout of shape?
 
-![The loss, the spread of the codes, and the codes themselves, for three kinds of target](figures/w50_collapse.png)
-
 <details>
-<summary>Help - how should I interpret this?</summary>
+<summary>What you should see, and how to read it</summary>
+
+![The loss, the spread of the codes, and the codes themselves, for three kinds of target](figures/w50_collapse.png)
 
 | Target | Loss (median) | Spread (std) | Spread after rescaling | Effective rank | Shape | Hue error |
 |---|---:|---:|---:|---:|---:|---:|
@@ -436,6 +443,6 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 
 **Does this hold for real encoders?** Partly. We gave CLIP, SigLIP and DINOv2 the same pictures and the same exam, using all the numbers in each code. All three read shape perfectly. DINOv2 was trained with colour changes and its hue error is 6°, against 3° for CLIP, so it certainly kept colour. Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. Averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
 
-**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Which of the two numbers would you put in a paper? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. The study prints linear CKA, a common similarity score. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then a tenth, and forecast shape and hue each time.
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.

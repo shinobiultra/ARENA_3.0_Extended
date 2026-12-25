@@ -36,9 +36,17 @@ WORLDS = 12
 
 
 def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) -> torch.Tensor:
-    """Turn uniform draws (..., pairs) into presence (..., 2 * pairs), ordered first, second of pair 0, then pair 1.
+    """Sample which objects are in each image, with partners co-occurring at a chosen rate.
 
-    Each object is present with probability `marginal`, and the two of a pair together with probability `both`.
+    u: uniform draws in [0, 1) of shape (..., pairs), one per pair and image. Do not draw more random numbers.
+    marginal: probability that any one object is present (0 <= marginal <= 0.5). It must not depend on `both`.
+    both: probability that the two objects of a pair are present together, 0 <= both <= marginal. A float, or a tensor
+        that broadcasts against u (one level per network).
+    Returns a tensor of 0.0 / 1.0 with u's dtype and device, shape (..., 2 * pairs), ordered first and second object
+    of pair 0, then of pair 1, and so on. both = 0 means partners are never together.
+
+    One draw per pair is enough: cut [0, 1) into four stretches (both, only the first, only the second, neither). Which
+    stretch lies where is up to you.
     """
     both = torch.as_tensor(both, device=u.device, dtype=u.dtype)
     first = u < marginal
@@ -47,10 +55,14 @@ def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) 
 
 
 def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control: torch.Tensor) -> torch.Tensor:
-    """How much more the partner's pixels move a logit than a control glyph's pixels do.
+    """Measure how much more the partner's pixels move one logit than a control glyph's pixels do.
 
-    `base`, `partner` and `control` are (networks, images, pixels); `logit_fn` maps such a tensor to one logit per
-    network and image. Returns (networks,). Negative means: seeing the partner counts against the target.
+    Add each glyph's pixels to the target's picture, one glyph at a time, without clipping.
+    base, partner, control: (networks, images, pixels). `base` are images holding the target object; `partner` and
+        `control` are noise-free stamps of one other glyph each, matched image by image.
+    logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images).
+    Returns (networks,), the mean over images. Negative means that seeing the partner lowers the target's logit more
+    than seeing the control glyph does. A detector that ignores both glyphs gives 0.
     """
     before = logit_fn(base)
     return ((logit_fn(base + partner) - before) - (logit_fn(base + control) - before)).mean(-1)

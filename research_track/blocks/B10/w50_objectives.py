@@ -35,6 +35,16 @@ NAMES = {
     "jepa_no_ema": "latent prediction, target learns",
     "untrained": "untrained",
 }
+PAINT = {
+    "reconstruct": COLORS["main"],
+    "contrast_jitter": COLORS["changed"],
+    "contrast_nojitter": COLORS["extra"],
+    "contrast_onehue": "#e07a9b",
+    "jepa": COLORS["warm"],
+    "jepa_copy": "#8d6e63",
+    "jepa_no_ema": "#7b2cbf",
+    "untrained": COLORS["control"],
+}
 SIZE = 32
 WIDTH = 16  # the representation every objective gets
 BATCH = 128
@@ -332,10 +342,14 @@ def effective_rank(features: torch.Tensor) -> torch.Tensor:
 def neighbour_scores(
     features: torch.Tensor, shape: torch.Tensor, hue: torch.Tensor, queries: int, k: int = 7
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """The k nearest other pictures (cosine, after removing the mean) of the first `queries` pictures.
+    """Nearest neighbours of the first `queries` pictures, and what they share with the query.
 
-    features (n, d), shape (n,), hue (n,) in radians. Returns the indices (queries, k), the share of neighbours with
-    the query's shape, and the mean circular hue distance to the query in degrees.
+    features: (n, d). shape: (n,) integer classes. hue: (n,) radians.
+    Remove the mean of all n rows, then rank by cosine similarity. A picture is never its own neighbour.
+
+    Returns (index, same, gap): index (queries, k) integer, nearest first; same: scalar tensor, the fraction of all
+    queries*k neighbours with their query's shape; gap: scalar tensor, the angle between neighbour hue and query hue the
+    short way round, in degrees (0 to 180), averaged over the same queries*k neighbours.
     """
     unit = F.normalize(features - features.mean(0), dim=-1)
     similarity = unit[:queries] @ unit.T
@@ -505,12 +519,13 @@ def real_table(device: str) -> list[tuple[str, int, dict, dict]]:
 
 
 def neighbour_figure(features, test, pictures, chosen, table):
-    """One row of nearest neighbours per objective, for one query picture."""
+    """One row of nearest neighbours per objective, for one query picture. The others have their own question later."""
     import matplotlib.pyplot as plt
 
     k = 7
-    fig, axes = plt.subplots(len(OBJECTIVES), k + 2, figsize=(10.5, 9.6), width_ratios=[3.4, 1.15] + [1] * (k - 1) + [1])
-    for row, objective in enumerate(OBJECTIVES):
+    shown = ("reconstruct", "contrast_jitter", "contrast_nojitter", "untrained")
+    fig, axes = plt.subplots(len(shown), k + 2, figsize=(10.5, 5.1), width_ratios=[3.4, 1.15] + [1] * k)
+    for row, objective in enumerate(shown):
         index, _, _ = neighbour_scores(features[objective][0], test["shape"][0], test["hue"][0], len(chosen), k)
         label = axes[row, 0]
         same, gap = (table[objective][m].mean() for m in ("same", "gap"))
@@ -540,17 +555,16 @@ def neighbour_figure(features, test, pictures, chosen, table):
 
 
 def scatter_figure(table, rank, spread):
-    """Shape kept against hue kept, one dot per trained network."""
+    """Shape kept against hue kept, one dot per trained network. Latent prediction is judged in the collapse figure."""
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(8.5, 6.4))
-    colours = dict(zip(OBJECTIVES, [COLORS["main"], COLORS["changed"], COLORS["extra"], "#e07a9b", COLORS["warm"], "#8d6e63", "#7b2cbf", COLORS["control"]]))
-    for objective in OBJECTIVES:
+    for objective in ("reconstruct", "contrast_jitter", "contrast_nojitter", "contrast_onehue", "untrained"):
         x, y = table[objective]["hue_test"], table[objective]["shape_test"]
-        ax.scatter(x, y, color=colours[objective], alpha=0.45, s=22)
+        ax.scatter(x, y, color=PAINT[objective], alpha=0.45, s=22)
         (xm, xl, xh), (ym, yl, yh) = paired_interval(x), paired_interval(y)
         ax.errorbar(
-            xm, ym, xerr=[[xm - xl], [xh - xm]], yerr=[[ym - yl], [yh - ym]], fmt="D", color=colours[objective],
+            xm, ym, xerr=[[xm - xl], [xh - xm]], yerr=[[ym - yl], [yh - ym]], fmt="D", color=PAINT[objective],
             label=f"{NAMES[objective]} (rank {rank[objective].mean():.1f}, std {spread[objective].mean():.2g})",
         )
     ax.axvline(90, color="grey", ls=":", lw=1)

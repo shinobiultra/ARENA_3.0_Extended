@@ -122,6 +122,9 @@ def check_added_evidence(fn):
     torch.testing.assert_close(fn(square, one, one, 0 * one), torch.tensor([27.0]))
     # Each glyph is added to the target on its own: (3 + 6)^2 - (3 + 3)^2 = 45.
     torch.testing.assert_close(fn(square, one, 2 * one, one), torch.tensor([45.0]))
+    # Three pictures with a stamp each: 27, 72 and 135 more than an empty control, 78 on average.
+    stamps = torch.stack([one[0, 0], 2 * one[0, 0], 3 * one[0, 0]])[None]
+    torch.testing.assert_close(fn(square, one.expand(1, 3, 3), stamps, 0 * stamps), torch.tensor([78.0]))
 
 
 def test_added_evidence():
@@ -130,13 +133,15 @@ def test_added_evidence():
     rejects(check_added_evidence, lambda f, x, b, c: (f(x + b) - f(x)).mean(-1))
     # Shows each glyph on an empty picture instead of on the target's.
     rejects(check_added_evidence, lambda f, x, b, c: (f(b) - f(c)).mean(-1))
+    # Uses the first picture's stamps for all of them.
+    rejects(check_added_evidence, lambda f, x, b, c: (f(x + b[:, :1]) - f(x + c[:, :1])).mean(-1))
     # Swaps one glyph for the other in a single picture.
     rejects(check_added_evidence, lambda f, x, b, c: (f(x + b - c) - f(x)).mean(-1))
 
 
 def check_interaction(fn):
     def logits(*images):  # one world, one entry per image: (A detected, B detected)
-        return torch.tensor([[[1.0 if d else -1.0 for d in image] for image in images]])
+        return torch.tensor([[[0.2 if d else 0.0 for d in image] for image in images]])  # 0 isn't detected
 
     partner = logits((1, 0), (0, 1), (0, 0), (1, 1))  # 3/4 missed
     control = logits((1, 1), (1, 0))  # 1/2 missed
@@ -170,6 +175,16 @@ def test_interaction():
 
     reference = load("w49_overlap", "interaction")
     rejects(check_interaction, lambda *four: reference(*(x.flatten(0, 1)[None] for x in four)).expand(len(four[0])))
+    def reads_probabilities(p, c, pr, cr):  # a logit of 0.2 is a yes, although it is below one half
+        rate = lambda logits: (~(logits > 0.5).all(-1)).float().mean(-1)
+        return (rate(p) - rate(c)) - (rate(pr) - rate(cr))
+
+    def zero_is_a_yes(p, c, pr, cr):
+        rate = lambda logits: (~(logits >= 0).all(-1)).float().mean(-1)
+        return (rate(p) - rate(c)) - (rate(pr) - rate(cr))
+
+    rejects(check_interaction, reads_probabilities)
+    rejects(check_interaction, zero_is_a_yes)
     rejects(check_interaction, no_strangers)
     rejects(check_interaction, counts_objects)
     rejects(check_interaction, no_reference)
@@ -186,6 +201,7 @@ def check_contrastive_loss(fn):
     assert abs(float(fn(eye, b, 1.0)) - want) < 1e-5
     assert abs(float(fn(3 * eye, 5 * b, 1.0)) - want) < 1e-5  # lengths must not matter
     assert abs(float(fn(eye, eye, 0.5)) - math.log(1 + math.exp(-2))) < 1e-5  # temperature divides
+    assert abs(float(fn(eye, eye)) - math.log(1 + math.exp(-5))) < 1e-5, "the default temperature is 0.2"
     three = torch.eye(3)  # one right answer among three, not three separate yes-or-no questions
     assert abs(float(fn(three, three, 1.0)) - math.log(1 + 2 * math.exp(-1))) < 1e-5
     first, second = (torch.randn(4, 3, generator=torch.Generator().manual_seed(i)).requires_grad_() for i in range(2))
@@ -218,6 +234,7 @@ def test_contrastive_loss():
 
     reference = load("w50_objectives", "contrastive_loss")
     rejects(check_contrastive_loss, pairwise)
+    rejects(check_contrastive_loss, lambda a, b, temperature=1.0: reference(a, b, temperature))
     rejects(check_contrastive_loss, lambda a, b, temperature=0.2: reference(a, b.detach(), temperature))
     rejects(check_contrastive_loss, one_direction)
     rejects(check_contrastive_loss, unnormalised)
@@ -227,7 +244,9 @@ def check_effective_rank(fn):
     x = torch.tensor([[2.0, 0], [-2, 0], [0, 1], [0, -1]])  # axis variances 4 : 1
     assert abs(float(fn(x)) - 25 / 17) < 1e-5
     assert abs(float(fn(x + 10)) - 25 / 17) < 1e-5  # position of the cloud is not spread
+    assert abs(float(fn(x + torch.tensor([10.0, 3.0]))) - 25 / 17) < 1e-5  # each coordinate has its own mean
     assert abs(float(fn(0.01 * x)) - 25 / 17) < 1e-5  # blind to overall scale
+    assert abs(float(fn(1e-4 * x)) - 25 / 17) < 1e-5  # a collapsed cloud still has a shape
     turn = torch.tensor([[0.6, 0.8], [-0.8, 0.6]])
     assert abs(float(fn(x @ turn)) - 25 / 17) < 1e-5  # principal axes, not coordinates
     both = fn(torch.stack([x, torch.tensor([[1.0, 0], [-1, 0], [0, 1], [0, -1]])]))
@@ -254,7 +273,10 @@ def test_effective_rank():
         v = torch.linalg.svdvals(x - x.sum(-2, keepdim=True) / x.shape[-2]) ** 2
         return v.sum(-1) ** 2 / v.square().sum(-1)
 
-    for wrong in (rank_from_singular_values, rank_uncentred, rank_of_coordinates, rank_from_rounding):
+    def rank_one_mean(x):
+        return rank_uncentred(x - x.mean())
+
+    for wrong in (rank_from_singular_values, rank_uncentred, rank_of_coordinates, rank_from_rounding, rank_one_mean):
         rejects(check_effective_rank, wrong)
 
 
@@ -271,6 +293,12 @@ def check_neighbour_scores(fn):
     assert fn(far, torch.zeros(5, dtype=torch.long), torch.zeros(5), 1, 1)[0].tolist() == [[2]]
     index, same, _ = fn(x, shape, hue, 2, 3)
     assert index.shape == (2, 3) and abs(float(same) - 1 / 3) < 1e-6
+    # The mean of all rows, not of the queries only. With k = 2, gaps on either side of a query must not cancel.
+    y = torch.tensor([[1.0, 0], [1, 0.2], [-1, 0.1], [-1, -0.3], [0, 1]]) + 3
+    turns = torch.tensor([0.0, 1.0, 0.0, 0.0, -1.0])
+    index, _, gap = fn(y, torch.zeros(5, dtype=torch.long), turns, 2, 2)
+    assert index.tolist() == [[1, 4], [0, 4]]
+    assert abs(float(gap) - math.degrees((1 + 1 + 1 + 2) / 4)) < 1e-3
 
 
 def test_neighbour_scores():
@@ -292,6 +320,17 @@ def test_neighbour_scores():
 
         return wrong
 
+    def centred_on_the_queries(x):
+        unit = F.normalize(x - x[:2].mean(0), dim=-1)
+        return unit @ unit.T
+
+    def gaps_cancel(x, shape, hue, queries, k):
+        index, same, _ = fn(x, shape, hue, queries, k)
+        d = hue[index] - hue[:queries, None]
+        return index, same, torch.rad2deg(torch.atan2(d.sin(), d.cos()).mean(1).abs().mean())
+
+    rejects(check_neighbour_scores, closest_by(centred_on_the_queries))
+    rejects(check_neighbour_scores, gaps_cancel)
     rejects(check_neighbour_scores, hue_without_wrapping)
     rejects(check_neighbour_scores, finds_itself)
     rejects(check_neighbour_scores, closest_by(lambda x: F.normalize(x, dim=-1) @ F.normalize(x, dim=-1).T))
