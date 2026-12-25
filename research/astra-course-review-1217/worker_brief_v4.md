@@ -109,3 +109,12 @@ findings; anything not done.
 - Speed: keep probe and check scripts to about a minute unless reliability needs longer; split independent test files into
   parts that run at the same time (thread caps: 8 per process, at most 2 processes at once). Still run every check.
 - 30 GB of free disk is the floor (242 GB free now).
+- The user is away, so a permission prompt stops you for hours. Keep reads and writes inside your worktree and SCRATCH. Read
+  long files in ranges of about 250 lines, so the output isn't saved to a file outside those folders. If something still
+  needs approval, skip it, go on with the rest, and name it in your report.
+- Artifact limits other teams check on the combined branch: no code or page line over 240 characters, every notebook under 5 MiB
+  (use a reasonable figure dpi), the figures the page links exist, and no fill-in markers left anywhere. Regenerate the study
+  guide with `route.py --write`. If your quiz's one-letter share is now at or below 35%, remove the lesson from
+  `NOT_YET_RECALIBRATED`.
+- CPU load is above 30 on 24 cores: cap CPU probes and pytest at 4 threads. The GPU queue is long (about 10 jobs), so prototype on
+  CPU or in one short GPU probe that answers several questions, and do the writing and tests while you wait.
