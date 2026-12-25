@@ -20,13 +20,16 @@ from infrastructure.extension import build
         ("12.3", "photo", "webp"),
         ("12.7", "photo", "webp"),
         ("12.7", "sam_edits", "jpeg"),
+        ("13.4", "dose_curves", "webp"),
+        ("13.4", "feature_gallery", "jpeg"),
     ],
 )
 def test_figures_survive_execute_and_rebuild(
     tmp_path, monkeypatch, section, figure_name, format_name
 ):
     """Run the real build branches with a stand-in for an expensive lesson kernel."""
-    chapter_dir = tmp_path / "chapter12"
+    chapter = int(section.split(".")[0])
+    chapter_dir = tmp_path / f"chapter{chapter}"
     section_dir = chapter_dir / "exercises" / "part"
     section_dir.mkdir(parents=True)
     (tmp_path / f"master_{section.replace('.', '_')}.py").touch()
@@ -35,7 +38,7 @@ def test_figures_survive_execute_and_rebuild(
     png_file = section_dir / "media" / f"{figure_name}.png"
     config = {
         "conversion_map": {section: {"exercise_dir": "part", "streamlit_page": "page_[Title]"}},
-        "chapter_names": {12: "chapter12"},
+        "chapter_names": {chapter: chapter_dir.name},
     }
 
     size = (300, 240)
