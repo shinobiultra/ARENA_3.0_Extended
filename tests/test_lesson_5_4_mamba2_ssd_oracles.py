@@ -500,6 +500,20 @@ def gap_study_variant(kind):
     return answer
 
 
+def plot_variant(kind):
+    def answer(matrix, echo, source, candidates):
+        if kind == "signed matrix":
+            return S.plot_evidence(matrix.relu(), echo, source, candidates)
+        if kind == "transposed":
+            return S.plot_evidence(matrix.T, echo, source, candidates)
+        if kind == "cut missing":
+            return S.plot_evidence(matrix, {**echo, "cut": echo["measured"]}, source, candidates)
+        if kind == "wrong tokens":
+            return S.plot_evidence(matrix, echo, source, {name: values.roll(1, 1) for name, values in candidates.items()})
+        return S.plot_evidence(matrix, echo, source, {name: values[:1].expand_as(values) for name, values in candidates.items()})
+    return answer
+
+
 WRONG = {
     "test_next_token_log_probs": [log_probs_unshifted, log_probs_raw_logits, log_probs_over_positions, log_probs_first_sequence],
     "test_copy_experiment": [copy_variant(**{flag: True}) for flag in ("same_sequence", "fresh_first", "ignore_seed", "swap", "one_run")],
@@ -543,6 +557,9 @@ WRONG = {
     "test_shift_keys": [shift_variant(kind) for kind in ("wrong way", "roll", "always one", "queries", "values too")],
     "test_candidate_log_probs": [
         candidate_variant(kind) for kind in ("own range", "all readers", "raw logits", "backwards", "batch mean")
+    ],
+    "test_plot_evidence": [
+        plot_variant(kind) for kind in ("signed matrix", "transposed", "cut missing", "wrong tokens", "first sequence")
     ],
     "test_edit_gap": [gap_variant(kind) for kind in ("everywhere", "fade inverted", "wipes", "zeroes X", "always writes")],
     "test_gap_study": [

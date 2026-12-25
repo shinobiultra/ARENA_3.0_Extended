@@ -339,6 +339,8 @@ r'''
 
 In the first half both curves sit near or below the uniform guess: random tokens can't be predicted. In the second half the control stays down there, and the repeated sequence jumps to almost 0, which means almost certain. It takes the model @@N@@ token of the second copy to notice.
 
+How much better than guessing is that? A model that only knew *which* forty tokens it had seen, but not their order, could do no better than $\log(1/40) = -3.7$ on average. Nearly every dot in the second half is far above that.
+
 So outcome 1 is out. A recurrent network with a fixed-size state holds forty random tokens and reads them back in order.
 
 You can't yet tell 2 from 3. A tape with a delay of forty steps would draw exactly this picture, because we always repeat after forty steps. We'll come back to that in Part 4 with a second period.
@@ -527,7 +529,7 @@ How can a write be silent and then loud? Let's look at what one head of a Mamba-
 
 Think of the state as a notebook that every token both writes in and reads from. At step $t$, a head does three things:
 
-1. **Fade.** Everything already in the notebook is multiplied by one number, $a_t$, between 0 and 1.
+1. **Fade.** Everything already in the notebook is multiplied by one number, $a_t$, between 0 and 1. (The papers write it $\bar{A}_t$ and call it the *decay*, or the discretised transition.)
 2. **Write.** The token has a value $x_t$ (what to remember) and a key $B_t$ (the page to file it under). It adds $x_t B_t^\top$ to the notebook.
 3. **Read.** The token has a query $C_t$ (the page to look at), and reads out whatever is filed there.
 
@@ -1452,7 +1454,7 @@ r'''
 You've seen one layer on one sequence. Now we make it a measurement, and then we try to break the explanation.
 
 What exactly does the second diagonal say? A reader at position $t$ in the second copy looks 39 positions back. The same token stands 40 positions back, so what it reads is **the position after the earlier copy of its own token**. That is where the answer to "what comes next?" stands.
-In Transformers, a head that does this is called an *induction head*.
+In Transformers, a head that does this is called an *induction head*, and the diagonal is its *induction stripe*.
 
 The fade can't produce a diagonal (Exercise 3c), so if this is real it must be in the match $C_t \cdot B_s$. That's good news for a detector: the match is shared by all 24 heads, so there is only one matrix per layer to check.
 '''
@@ -1591,7 +1593,7 @@ r'''
 > You should spend up to 20-25 minutes on this exercise.
 > ```
 
-In Part 1 you measured an echo without knowing where it came from. Now you have a formula, so you should be able to *predict* one.
+In Part 1 you measured an echo (an *impulse response*, in the language of signal processing) without knowing where it came from. Now you have a formula, so you should be able to *predict* one.
 
 We nudge the value $x_s$ of one head at one position and leave $B$, $C$ and every step size exactly as they are. The formula says that head's output at position $t$ changes by $M_{ts}$ times the nudge. So the whole response, with its sign, is column $s$ of the matrix.
 
@@ -1710,7 +1712,7 @@ r'''
 > You should spend up to 30-40 minutes on this exercise.
 > ```
 
-A diagonal in a heatmap can be there without being used. The test is to remove it and look at the model's output. In this exercise you write the whole experiment, including the control.
+A diagonal in a heatmap can be there without being used. The test is to remove it (a *knock-out*, or *ablation*) and look at the model's output. In this exercise you write the whole experiment, including the control.
 
 First, the edit. `remove_diagonal(matrix, offset, first_reader)` returns a copy of `[batch, heads, seq, seq]` matrices in which every entry `offset` positions back from a reader is zero, for readers from `first_reader` on. Nothing else changes.
 '''
@@ -1791,7 +1793,7 @@ Now the full comparison. Write `knockout_study(model, tokens, period, layers)`. 
 
 For each condition, compute the change of `copy_score` (given below) relative to the untouched model **on the same sequences**. Return a dictionary from the condition to a tensor `[len(layers), n_seqs]`. A negative number means the edit hurts copying.
 
-An edit of layer 20 doesn't change what layers 0 to 19 do, so use `model.residuals` and `model.run_from`. With 24 layers and two conditions it makes a big difference.
+An edit of layer 20 doesn't change what layers 0 to 19 do, so use `model.residuals` and `model.run_from`. Running the whole model for 24 layers and two conditions would be 48 model runs. Starting each one at the edited layer costs as much as 25.
 '''
 
 # ! CELL TYPE: code
@@ -1987,26 +1989,72 @@ r'''
 # ! TAGS: []
 
 r'''
-### The result
+### Exercise 15 - your figure
 
-Here are your three pieces of evidence side by side: the pattern, one write followed through it, and what the model says when you remove or move the pattern.
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15-20 minutes on this exercise.
+> ```
+
+You now have three pieces of evidence: the pattern, one write followed through it, and what the model says when you remove or move the pattern. Put them side by side, so that someone who hasn't done this lesson could follow the argument.
+
+Write `plot_evidence(matrix, echo, source, candidates)`. It returns a matplotlib figure with three axes, in this order:
+
+1. the size of one head's matrix entries as a heatmap, with the reading position on the vertical axis;
+2. the three curves of `echo` against the reading position, with a legend. Two of them lie on top of each other, so choose markers that let you see both. Mark `source`;
+3. for every condition in `candidates` (a dictionary to `[n_seqs, steps]`, where column `k` belongs to the token `k` positions on), the mean log-prob for `k = 1` and for `k = 2`, as two bars next to each other. `utils.bootstrap_interval(values)` returns `(mean, low, high)`. Draw the interval too.
+
+The test checks the numbers you draw. Labels, colors and layout are up to you.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidates: dict[str, Tensor]) -> plt.Figure:
+    """The pattern, one write followed through it, and the model's expectations after each edit."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    figure, (left, middle, right) = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.3, 1.5))
+    size = matrix.abs()
+    left.imshow(size, cmap="magma", vmin=0, vmax=float(size.quantile(0.995)))
+    left.set(title="Where the head looks: |M|", xlabel="written position s", ylabel="reading position t")
+
+    for (name, curve), style in zip(echo.items(), ("-", "o", "x")):
+        middle.plot(curve, style, ms=4, label="state erased at the join" if name == "cut" else name)
+    middle.axvline(source, color="black", ls=":", lw=1)
+    middle.set(title=f"One value, written at position {source}", xlabel="reading position t", ylabel="response per unit written")
+    middle.legend(frameon=False)
+
+    for step, color, shift in ((1, "#2a6f97", -0.19), (2, "#e08e2b", 0.19)):
+        stats = t.tensor([utils.bootstrap_interval(values[:, step]) for values in candidates.values()])
+        places = [index + shift for index in range(len(candidates))]
+        label = {1: "the next token", 2: "the one after it"}[step]
+        right.bar(places, stats[:, 0], width=0.36, color=color, label=f"{label} (k = {step})")
+        right.vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
+    right.set_xticks(range(len(candidates)), list(candidates))
+    right.set(title="What the model expects in the second copy", ylabel="mean log-prob (0 = certain)")
+    right.legend(frameon=False, loc="lower right")
+    figure.tight_layout()
+    return figure
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_plot_evidence(plot_evidence)
+# END HIDE
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-bars = {
-    name: {
-        "the next token (k = 1)": utils.bootstrap_interval(values[:, 1]),
-        "the one after it (k = 2)": utils.bootstrap_interval(values[:, 2]),
-    }
-    for name, values in candidates.items()
-}
-utils.plot_signature(
-    layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, bars,
-    (f"|M|, layer {ECHO_LAYER}, head {ECHO_HEAD}", f"One value, written at position {SOURCE}", "What the model expects in the second copy"),
-)
+figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, candidates)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2175,7 +2223,7 @@ r'''
 Distance alone is not the problem: something about the random filler is. Here are two explanations:
 
 - **Forgetting.** Every token fades the state. After enough random tokens, the first copy has faded away.
-- **Crowding.** Every token also writes. The keys have only 128 dimensions, so 320 random tokens can't all have keys that are perpendicular to the first copy's. A query that looks for one page now gets a bit of everything.
+- **Crowding** (the literature says *interference*). Every token also writes. The keys have only 128 dimensions, so 320 random tokens can't all have keys that are perpendicular to the first copy's. A query that looks for one page now gets a bit of everything.
 
 You might think the table has already decided for crowding, since both fillers have the same length. It hasn't. The step size $\Delta$ sets both how much a token fades the state and how much it writes, and the model chooses it token by token:
 '''
@@ -2231,7 +2279,7 @@ To separate the two explanations, we have to change one without the other. In a 
 # ! TAGS: []
 
 r'''
-### Exercise 15 - forgetting or crowding?
+### Exercise 16 - forgetting or crowding?
 
 > ```yaml
 > Difficulty: 🔴🔴🔴🔴⚪
@@ -2393,7 +2441,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one knob turned beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing. The ranking earns one point per correctly ordered pair. There are 19 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing. The ranking earns one point per correctly ordered pair. There are 18 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2430,7 +2478,7 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q2. Half of the heads &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
+## Q2. Half of the heads &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
 **From the lesson.** In Part 4 you removed the diagonal 39 positions back from all 24 heads of every layer your detector found, and copying collapsed.
 
@@ -2564,7 +2612,7 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 
 quiz = Quiz({
     "Q1": Interval("d", points=2),
-    "Q2": Interval("a", points=3),
+    "Q2": Interval("a", points=2),
     "Q3": Ranking("SHUFFLED_320 < SHUFFLED_160 < RANDOM_320 < RANDOM_160"),
     "Q4": Interval("b", points=4),
     "Q5": Interval("e", points=4),
@@ -2751,16 +2799,16 @@ r'''
 r'''
 ## The fused kernel (optional, needs a CUDA GPU)
 
-In practice nobody runs a Python loop over chunks. The authors' `mamba_ssm` package has the whole of Exercise 7 as one compiled GPU kernel. If you have a CUDA GPU and the optional package (`uv sync --extra cuda-kernels`), set `CHECK_FUSED_KERNEL = True` to compare it with your function.
+In practice nobody runs a Python loop over chunks. The authors' `mamba_ssm` package has the whole of Exercise 7 as one compiled GPU kernel. If you have a CUDA GPU and the optional package (`uv sync --extra cuda-kernels`), set `FLAG_CHECK_FUSED_KERNEL = True` to compare it with your function.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-CHECK_FUSED_KERNEL = False
+FLAG_CHECK_FUSED_KERNEL = False
 
-if MAIN and CHECK_FUSED_KERNEL:
+if MAIN and FLAG_CHECK_FUSED_KERNEL:
     from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
 
     X_gpu, log_decay_gpu, B_gpu, C_gpu = (value.cuda() for value in random_ssd_inputs(256))

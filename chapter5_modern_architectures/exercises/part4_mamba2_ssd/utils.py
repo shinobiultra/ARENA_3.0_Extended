@@ -170,8 +170,9 @@ def plot_offset_scores(panels: dict[str, t.Tensor], offsets: dict[str, Sequence[
     plt.show()
 
 
-def draw_impulse(axis: plt.Axes, curves: dict[str, t.Tensor], source: int, title: str) -> None:
+def plot_impulse(curves: dict[str, t.Tensor], source: int, title: str) -> None:
     """Signed response to one nudge: the prediction, the measurement, and the measurement with the state erased."""
+    figure, axis = plt.subplots(figsize=(10, 4))
     axis.axhline(0, color=GREY, lw=0.8)
     axis.plot(curves["predicted"], "-", color=BLUE, lw=1.6, label="predicted: column s of M")
     axis.plot(curves["measured"], "o", color="black", ms=3.5, label="measured")
@@ -180,11 +181,6 @@ def draw_impulse(axis: plt.Axes, curves: dict[str, t.Tensor], source: int, title
     axis.set(title=title, xlabel="reading position t", ylabel="response per unit written")
     axis.legend(frameon=False, fontsize=8)
     _tidy(axis)
-
-
-def plot_impulse(curves: dict[str, t.Tensor], source: int, title: str) -> None:
-    figure, axis = plt.subplots(figsize=(10, 4))
-    draw_impulse(axis, curves, source, title)
     plt.tight_layout()
     plt.show()
 
@@ -206,29 +202,6 @@ def plot_knockouts(damage: dict[str, list[tuple[float, float, float]]], scores: 
     bottom.legend(frameon=False)
     for axis in (top, bottom):
         _tidy(axis)
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_signature(
-    matrix: t.Tensor, curves: dict[str, t.Tensor], source: int, bars: dict[str, dict[str, tuple[float, float, float]]],
-    titles: tuple[str, str, str],
-) -> None:
-    """The lesson's result: one head's matrix, one write followed through it, and what the model says after each edit."""
-    figure, axes = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.35, 1.35))
-    show_matrix(axes[0], matrix, titles[0])
-    draw_impulse(axes[1], curves, source, titles[1])
-    names = list(bars)
-    for index, (step, color) in enumerate(zip(next(iter(bars.values())), (BLUE, ORANGE))):
-        stats = t.tensor([bars[name][step] for name in names])
-        places = [i + 0.38 * index - 0.19 for i in range(len(names))]
-        axes[2].bar(places, stats[:, 0], width=0.36, color=color, label=step)
-        axes[2].vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
-    axes[2].axhline(LOG_CHANCE, color=GREY, ls="--", lw=1, label="uniform guess")
-    axes[2].set_xticks(range(len(names)), names)
-    axes[2].set(ylabel="mean log-prob in the second copy (0 = certain)", title=titles[2])
-    axes[2].legend(frameon=False, fontsize=8, loc="lower left")
-    _tidy(axes[2])
     plt.tight_layout()
     plt.show()
 

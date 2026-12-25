@@ -570,18 +570,34 @@ if MAIN:
 
 # %%
 
-def copy_score(logits: Tensor, tokens: Tensor, start: int) -> Tensor:
-    """Mean log-prob of the second copy, per sequence. `start` is its first position; we skip the first few tokens, where
-    the model can't know yet that a repeat has begun."""
-    return next_token_log_probs(logits, tokens)[:, start + 4 :].mean(dim=1)
-
-
 def remove_diagonal(matrix: Tensor, offset: int, first_reader: int) -> Tensor:
     """Zero the entries `offset` positions back from every reader from `first_reader` on."""
     edited = matrix.clone()
     readers = t.arange(first_reader, matrix.shape[-1])
     edited[..., readers, readers - offset] = 0
     return edited
+
+
+if MAIN:
+    tests.test_remove_diagonal(remove_diagonal)
+
+# %%
+
+if MAIN:
+    one_sequence = evaluation["tokens"][:1]
+    without_layer_4 = model(one_sequence, edit_matrix={4: lambda matrix: remove_diagonal(matrix, PERIOD - 1, PERIOD)})
+    raw_curves = {
+        "untouched": evaluation["log_probs"][0, -PERIOD:],
+        "layer 4 without its second diagonal": next_token_log_probs(without_layer_4, one_sequence)[0, -PERIOD:],
+    }
+    utils.plot_second_copy(raw_curves, "one sequence")
+
+# %%
+
+def copy_score(logits: Tensor, tokens: Tensor, start: int) -> Tensor:
+    """Mean log-prob of the second copy, per sequence. `start` is its first position; we skip the first few tokens, where
+    the model can't know yet that a repeat has begun."""
+    return next_token_log_probs(logits, tokens)[:, start + 4 :].mean(dim=1)
 
 
 def knockout_study(model: Mamba2LM, tokens: Tensor, period: int, layers: Sequence[int]) -> dict[str, Tensor]:
@@ -600,7 +616,6 @@ def knockout_study(model: Mamba2LM, tokens: Tensor, period: int, layers: Sequenc
 
 
 if MAIN:
-    tests.test_remove_diagonal(remove_diagonal)
     tests.test_knockout_study(knockout_study, Mamba2LM, Mamba2Config)
 
 # %%
@@ -654,34 +669,57 @@ if MAIN:
         "intact": edited_candidates([]),
         "control\ndiagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 4, PERIOD)),
         "diagonal\nremoved": edited_candidates(MATCHING, edit_matrix=lambda m: remove_diagonal(m, PERIOD - 1, PERIOD)),
-        "keys shifted\nby one": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+        "keys shifted,\nother layers": edited_candidates(OTHERS, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+        "keys\nshifted": edited_candidates(MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
     }
     print("mean log-prob of the token k positions after the one just read")
     print(f"{'':>26s}" + "".join(f"  k = {step}  " for step in STEPS))
     for name, values in candidates.items():
         print(f"{name.replace(chr(10), ' '):>26s}" + "".join(f"{value:8.2f} " for value in values.mean(0)))
-    shifted = candidates["keys shifted\nby one"]
+    shifted = candidates["keys\nshifted"]
     print("keys shifted, k = 2 minus k = 1: {:+.2f} (95% interval {:+.2f} to {:+.2f})".format(*utils.bootstrap_interval(shifted[:, 2] - shifted[:, 1])))
 
 # %%
 
+def plot_evidence(matrix: Tensor, echo: dict[str, Tensor], source: int, candidates: dict[str, Tensor]) -> plt.Figure:
+    """The pattern, one write followed through it, and the model's expectations after each edit."""
+    figure, (left, middle, right) = plt.subplots(1, 3, figsize=(18, 5), width_ratios=(1, 1.3, 1.5))
+    size = matrix.abs()
+    left.imshow(size, cmap="magma", vmin=0, vmax=float(size.quantile(0.995)))
+    left.set(title="Where the head looks: |M|", xlabel="written position s", ylabel="reading position t")
+
+    for (name, curve), style in zip(echo.items(), ("-", "o", "x")):
+        middle.plot(curve, style, ms=4, label="state erased at the join" if name == "cut" else name)
+    middle.axvline(source, color="black", ls=":", lw=1)
+    middle.set(title=f"One value, written at position {source}", xlabel="reading position t", ylabel="response per unit written")
+    middle.legend(frameon=False)
+
+    for step, color, shift in ((1, "#2a6f97", -0.19), (2, "#e08e2b", 0.19)):
+        stats = t.tensor([utils.bootstrap_interval(values[:, step]) for values in candidates.values()])
+        places = [index + shift for index in range(len(candidates))]
+        label = {1: "the next token", 2: "the one after it"}[step]
+        right.bar(places, stats[:, 0], width=0.36, color=color, label=f"{label} (k = {step})")
+        right.vlines(places, stats[:, 1], stats[:, 2], color="black", lw=1)
+    right.set_xticks(range(len(candidates)), list(candidates))
+    right.set(title="What the model expects in the second copy", ylabel="mean log-prob (0 = certain)")
+    right.legend(frameon=False, loc="lower right")
+    figure.tight_layout()
+    return figure
+
+
 if MAIN:
-    bars = {
-        name: {
-            "the next token (k = 1)": utils.bootstrap_interval(values[:, 1]),
-            "the one after it (k = 2)": utils.bootstrap_interval(values[:, 2]),
-        }
-        for name, values in candidates.items()
-    }
-    utils.plot_signature(
-        layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, bars,
-        (f"|M|, layer {ECHO_LAYER}, head {ECHO_HEAD}", f"One value, written at position {SOURCE}", "What the model expects in the second copy"),
-    )
+    tests.test_plot_evidence(plot_evidence)
 
 # %%
 
 if MAIN:
-    TRY_BY, TRY_LAYERS = 1, OTHERS
+    figure = plot_evidence(layer_matrices(echo_inputs)[0, ECHO_HEAD], echo, SOURCE, candidates)
+    plt.show()
+
+# %%
+
+if MAIN:
+    TRY_BY, TRY_LAYERS = 2, MATCHING
     tried = edited_candidates(TRY_LAYERS, edit_inputs=lambda inputs: shift_keys(inputs, TRY_BY)).mean(0)
     print(f"keys shifted by {TRY_BY} in layers {TRY_LAYERS}")
     print("   ".join(f"k = {step}: {value:.2f}" for step, value in zip(STEPS, tried)))
@@ -689,20 +727,29 @@ if MAIN:
 # %%
 
 if MAIN:
-    def with_gap(first_copy: Tensor, filler: Tensor) -> Tensor:
-        return t.cat([first_copy, filler, first_copy], dim=1)
-    
-    
-    GAPS = [0, 80, 160, 320]
     gap_generator = t.Generator().manual_seed(3)
     first_copy = t.randint(100, 50_000, (4, PERIOD), generator=gap_generator)
-    random_filler = t.randint(100, 50_000, (4, max(GAPS)), generator=gap_generator)
+    random_filler = t.randint(100, 50_000, (4, 320), generator=gap_generator)
     fillers = {"random tokens": random_filler, "one token, repeated": t.full_like(random_filler, 253)}
-    by_filler = {name: [] for name in fillers}
-    for name, filler in fillers.items():
-        for gap in GAPS:
-            gap_tokens = with_gap(first_copy, filler[:, :gap])
-            by_filler[name].append(copy_score(model(gap_tokens), gap_tokens, PERIOD + gap))
+    
+    
+    def second_copy_log_probs(filler: Tensor) -> Tensor:
+        """Per-token log-probs of the second copy, after `filler`: [n_seqs, period]."""
+        gap_tokens = t.cat([first_copy, filler, first_copy], dim=1)
+        return next_token_log_probs(model(gap_tokens), gap_tokens)[:, -PERIOD:]
+    
+    
+    at_320 = {name: second_copy_log_probs(filler) for name, filler in fillers.items()}
+    utils.plot_second_copy({name: curves[0] for name, curves in at_320.items()}, "one sequence, 320 tokens of filler between the copies")
+
+# %%
+
+if MAIN:
+    GAPS = [0, 80, 160, 320]
+    by_filler = {
+        name: [(at_320[name] if gap == 320 else second_copy_log_probs(filler[:, :gap]))[:, 5:].mean(dim=1) for gap in GAPS]
+        for name, filler in fillers.items()
+    }
     print(f"{'gap':>22s}" + "".join(f"{gap:>8d}" for gap in GAPS))
     for name, rows in by_filler.items():
         print(f"{name:>22s}" + "".join(f"{row.mean():8.2f}" for row in rows))
@@ -710,20 +757,25 @@ if MAIN:
 # %%
 
 if MAIN:
-    def surviving_fraction(filler: Tensor) -> Tensor:
-        """What the fades of the filler leave of the first copy, for the 12 longest-lived heads of each matching layer."""
-        gap_tokens = with_gap(first_copy, filler)
-        rows = []
+    def step_sizes_and_survival(filler: Tensor) -> tuple[list[float], float]:
+        """In the matching layers: the mean step size in the first copy, filler and second copy (without the first five tokens of
+        each), and how much of the first copy the filler's fades leave, in the 12 slowest-fading heads of each layer."""
+        gap_tokens = t.cat([first_copy, filler, first_copy], dim=1)
+        steps, survival = [], []
         for layer, hidden in enumerate(model.residuals(gap_tokens)):
             if layer in MATCHING:
                 block = model.backbone.layers[layer]
-                fades = block.mixer.scan_inputs(block.norm(hidden)).log_decay[:, PERIOD:-PERIOD]
-                rows.append(fades.sum(dim=1).exp().mean(dim=0).topk(12).values)
-        return t.stack(rows)
+                inputs = block.mixer.scan_inputs(block.norm(hidden))
+                steps.append(t.stack([part[:, 5:].mean() for part in inputs.dt.split([PERIOD, filler.shape[1], PERIOD], dim=1)]))
+                left = inputs.log_decay[:, PERIOD:-PERIOD].sum(dim=1).exp().mean(dim=0)
+                survival.append(left.topk(12).values.mean())
+        return t.stack(steps).mean(dim=0).tolist(), float(t.stack(survival).mean())
     
     
+    print(f"{'320 tokens of':>22s}   step size: first copy   filler   second copy   | left of the first copy")
     for name, filler in fillers.items():
-        print(f"{name:>22s}: {surviving_fraction(filler).mean():.0%} of the first copy survives {max(GAPS)} tokens (12 longest-lived heads per layer)")
+        (first, middle, second), left = step_sizes_and_survival(filler)
+        print(f"{name:>22s}   {first:21.2f}   {middle:6.2f}   {second:11.2f}   | {left:.0%}")
 
 # %%
 
@@ -766,5 +818,147 @@ if MAIN:
     utils.plot_gaps(GAPS, {name: [utils.bootstrap_interval(row) for row in rows] for name, rows in by_filler.items()}, cells, max(GAPS))
     for name, (mean, low, high) in cells.items():
         print(f"{name.replace(chr(10), ' '):>28s}: {mean:6.2f}  (95% interval {low:.2f} to {high:.2f})")
+
+# %%
+
+if MAIN:
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    
+    # Fill in every answer before you open any Reveal below.
+    my_answers = {
+        "Q1": "",  # "a" to "e"
+        "Q2": "",
+        "Q3": "",  # a ranking, worst first, such as "RANDOM_160 < RANDOM_320 = SHUFFLED_160 < SHUFFLED_320"
+        "Q4": "",
+        "Q5": "",
+    }
+    my_reasons = {  # one sentence each: which result from this lesson are you relying on?
+        "Q1": "",
+        "Q2": "",
+        "Q3": "",
+        "Q4": "",
+        "Q5": "",
+    }
+
+# %%
+
+if MAIN:
+    quiz = Quiz({
+        "Q1": Interval("d", points=2),
+        "Q2": Interval("a", points=2),
+        "Q3": Ranking("SHUFFLED_320 < SHUFFLED_160 < RANDOM_320 < RANDOM_160"),
+        "Q4": Interval("b", points=4),
+        "Q5": Interval("e", points=4),
+    })
+    quiz.score(my_answers)
+
+# %%
+
+if MAIN:
+    quiz_generator = t.Generator().manual_seed(4)
+    quiz_copy = t.randint(100, 50_000, (8, PERIOD), generator=quiz_generator)
+    two_copies, three_copies = quiz_copy.repeat(1, 2), quiz_copy.repeat(1, 3)
+
+    def quiz_score(tokens: Tensor, start: int, layers: Sequence[int] = (), edit_inputs=None, edit_matrix=None) -> Tensor:
+        """Copy score per sequence, with the same edit in every layer of `layers`."""
+        edits = {"edit_inputs": edit_inputs, "edit_matrix": edit_matrix}
+        logits = model(tokens, **{name: dict.fromkeys(layers, edit) for name, edit in edits.items() if edit is not None})
+        return copy_score(logits, tokens, start)
+
+    # Q1: count the entries that the cut removes
+    positions = t.arange(64)
+    before = positions[:, None] >= positions
+    removed = before & (positions[:, None] >= 32) & (positions < 32)
+    q1 = float(removed.sum() / before.sum())
+    print(f"Q1: {int(removed.sum())} of {int(before.sum())} entries = {q1:.3f}")
+
+    # Q2: the diagonal removed from half of each layer's heads
+    half_edits = {"fastest": {}, "slowest": {}}
+    for layer in MATCHING:
+        order = model.scan_inputs(two_copies, layer).log_decay.mean(dim=(0, 1)).argsort()
+        for name, heads in (("fastest", order[:12]), ("slowest", order[12:])):
+            keep = t.ones(24, dtype=t.bool)
+            keep[heads] = False
+            half_edits[name][layer] = lambda matrix, keep=keep: t.where(
+                keep[:, None, None], matrix, remove_diagonal(matrix, PERIOD - 1, PERIOD)
+            )
+    untouched = quiz_score(two_copies, PERIOD)
+    collapsed = quiz_score(two_copies, PERIOD, MATCHING, edit_matrix=lambda matrix: remove_diagonal(matrix, PERIOD - 1, PERIOD))
+    half = {name: copy_score(model(two_copies, edit_matrix=edit), two_copies, PERIOD) for name, edit in half_edits.items()}
+    shares = {name: float((score - untouched).mean() / (collapsed - untouched).mean()) for name, score in half.items()}
+    q2 = shares["fastest"]
+    print(f"Q2: copy score untouched {untouched.mean():.2f}, all 24 heads {collapsed.mean():.2f}, "
+          f"12 fastest {half['fastest'].mean():.2f} (share {q2:.2f}), 12 slowest {half['slowest'].mean():.2f} (share {shares['slowest']:.2f})")
+
+    # Q3: random and shuffled fillers
+    random_tokens = t.randint(100, 50_000, (8, 320), generator=quiz_generator)
+    shuffled_tokens = t.cat(
+        [t.stack([row[t.randperm(PERIOD, generator=quiz_generator)] for row in quiz_copy]) for _ in range(8)], dim=1
+    )
+    q3 = {}
+    for name, filler in {"RANDOM": random_tokens, "SHUFFLED": shuffled_tokens}.items():
+        for length in (160, 320):
+            sequence = t.cat([quiz_copy, filler[:, :length], quiz_copy], dim=1)
+            mean, low, high = utils.bootstrap_interval(quiz_score(sequence, PERIOD + length))
+            q3[f"{name}_{length}"] = mean
+            print(f"Q3: {name}_{length} {mean:.2f} (95% interval {low:.2f} to {high:.2f})")
+
+    # Q4: three copies, with the diagonal to the first or to the second copy removed
+    q4_runs = {"untouched": quiz_score(three_copies, 2 * PERIOD)}
+    for name, offset in {"first copy cut off": 2 * PERIOD - 1, "second copy cut off": PERIOD - 1}.items():
+        q4_runs[name] = quiz_score(
+            three_copies, 2 * PERIOD, MATCHING, edit_matrix=lambda matrix, offset=offset: remove_diagonal(matrix, offset, 2 * PERIOD)
+        )
+    q4 = float(q4_runs["first copy cut off"].mean())
+    print("Q4: third copy " + ", ".join("{} {:.2f} ({:.2f} to {:.2f})".format(name, *utils.bootstrap_interval(v)) for name, v in q4_runs.items()))
+    steps = [part[:, 5:].mean() for layer in MATCHING for part in model.scan_inputs(three_copies, layer).dt.split(PERIOD, dim=1)]
+    print("    mean step size in copies 1, 2 and 3: " + ", ".join(f"{t.stack(steps[copy_index::3]).mean():.2f}" for copy_index in range(3)))
+
+    # Q5: keys and queries shifted together
+    def shift_both(inputs: ScanInputs) -> ScanInputs:
+        queries = shift_keys(replace(inputs, B=inputs.C), 1).B
+        return replace(shift_keys(inputs, 1), C=queries)
+
+    q5_runs = {
+        "untouched": untouched,
+        "keys": quiz_score(two_copies, PERIOD, MATCHING, edit_inputs=lambda inputs: shift_keys(inputs, 1)),
+        "both": quiz_score(two_copies, PERIOD, MATCHING, edit_inputs=shift_both),
+    }
+    q5 = float(q5_runs["both"].mean())
+    print("Q5: copy score " + ", ".join("{} {:.2f} ({:.2f} to {:.2f})".format(name, *utils.bootstrap_interval(v)) for name, v in q5_runs.items()))
+
+    utils.plot_quiz_runs({
+        "Q1: fraction of entries cut": {"cut": q1, "left": 1 - q1},
+        "Q2: diagonal removed from": {"no head": float(untouched.mean()), "12 fastest": float(half["fastest"].mean()),
+                                      "12 slowest": float(half["slowest"].mean()), "all 24": float(collapsed.mean())},
+        "Q3: filler": {name.replace("_", "\n"): value for name, value in q3.items()},
+        "Q4: third copy": {name.replace(" ", "\n", 1): float(value.mean()) for name, value in q4_runs.items()},
+        "Q5: shifted": {name: float(value.mean()) for name, value in q5_runs.items()},
+    })
+
+    # The written key must match what these runs produced.
+    LOG_PROB_EDGES = (-12, -8, -4, -1)
+    edges = {"Q1": (0.15, 0.3, 0.45, 0.6), "Q2": (0.15, 0.35, 0.6, 0.85), "Q4": LOG_PROB_EDGES, "Q5": LOG_PROB_EDGES}
+    for question, value in {"Q1": q1, "Q2": q2, "Q4": q4, "Q5": q5}.items():
+        letter = "abcde"[sum(value >= edge for edge in edges[question])]
+        assert quiz.questions[question].key == letter, f"{question}: the key says {quiz.questions[question].key}, the runs say {letter}"
+    q3_key = Ranking.from_values(q3, eps=0.3).key_text
+    assert quiz.questions["Q3"].key_text == q3_key, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
+    print("The written key matches the key runs.")
+
+# %%
+
+if MAIN:
+    from mamba_ssm.ops.triton.ssd_combined import mamba_chunk_scan_combined
+
+    X_gpu, log_decay_gpu, B_gpu, C_gpu = (value.cuda() for value in random_ssd_inputs(256))
+    ours, _ = ssd_chunked(X_gpu, log_decay_gpu, B_gpu, C_gpu, 64)
+    # The kernel multiplies x and A by dt itself, so we pass A = -1, dt = -log_decay and x / dt.
+    dt_gpu = -log_decay_gpu
+    fused = mamba_chunk_scan_combined(
+        X_gpu / dt_gpu[..., None], dt_gpu, -t.ones(X_gpu.shape[2], device="cuda"), B_gpu[:, :, None], C_gpu[:, :, None], chunk_size=64
+    )
+    print(f"largest difference between your function and the fused kernel: {(ours - fused).abs().max():.1e}")
 
 # %%

@@ -515,6 +515,41 @@ def test_candidate_log_probs(candidate_log_probs: Callable) -> None:
     print("All tests in `test_candidate_log_probs` passed!")
 
 
+def test_plot_evidence(plot_evidence: Callable) -> None:
+    import matplotlib.pyplot as plt
+
+    generator = t.Generator().manual_seed(0)
+    matrix = t.randn(20, 20, generator=generator).tril()
+    echo = {name: t.randn(20, generator=generator) for name in ("predicted", "measured", "cut")}
+    candidates = {name: -5 * t.rand(6, 4, generator=generator) for name in ("one", "two", "three")}
+    figure = plot_evidence(matrix, echo, 3, candidates)
+    try:
+        assert isinstance(figure, plt.Figure), "return the matplotlib figure"
+        axes = [axis for axis in figure.axes if axis.get_label() != "<colorbar>"]
+        assert len(axes) == 3, f"expected three axes, got {len(axes)}"
+        heatmap = [t.as_tensor(image.get_array().copy()) for image in axes[0].images] + [
+            t.as_tensor(mesh.get_array().copy()).reshape(20, 20) for mesh in axes[0].collections if mesh.get_array() is not None
+        ]
+        assert any(drawn.shape == (20, 20) and t.allclose(drawn.float(), matrix.abs()) for drawn in heatmap), (
+            "the first axis should show the absolute values of the matrix, reading position on the vertical axis"
+        )
+        drawn = [t.as_tensor(line.get_ydata(), dtype=t.float32) for line in axes[1].lines]
+        drawn += [t.as_tensor(points.get_offsets()[:, 1].copy(), dtype=t.float32) for points in axes[1].collections]
+        for name, curve in echo.items():
+            assert any(line.shape == curve.shape and t.allclose(line, curve) for line in drawn), f'the "{name}" curve is missing from the second axis'
+        bars = t.tensor([[float(bar.get_x()), float(bar.get_height())] for bar in axes[2].patches])
+        assert len(bars) == 6, f"three conditions and two tokens make six bars, got {len(bars)}"
+        expected = t.stack([values.mean(0)[1:3] for values in candidates.values()]).flatten()
+        actual = bars[bars[:, 0].argsort(), 1]
+        both_orders = (expected, expected.reshape(3, 2).T.flatten())  # grouped by condition, or by token
+        assert any(t.allclose(actual, order, atol=1e-4) for order in both_orders), (
+            "the bars should be the means over sequences for k = 1 and k = 2, in the order of `candidates`"
+        )
+    finally:
+        plt.close("all")
+    print("All tests in `test_plot_evidence` passed!")
+
+
 # ---------------------------------------------------------------- Part 5
 
 
