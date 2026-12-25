@@ -124,11 +124,10 @@ def test_closed_road_block_rejects_the_open_block_and_a_block_without_attention(
     tests.test_closed_road_block_sends_attention_only_to_the_experts(solutions.ClosedRoadBlock)
 
     class SkipsAttention(solutions.MoETransformerBlock):
-        def forward(self, hidden, *, past_kv=None, token_mask=None, capacity_factor=None, force_expert=None, ablate_experts=()):
-            _, cache = self.attention(self.attention_norm(hidden), past_kv)
+        def forward(self, hidden, *, token_mask=None, capacity_factor=None, ablate_experts=()):
             moe = self.moe(self.moe_norm(hidden), token_mask=token_mask, capacity_factor=capacity_factor,
-                           force_expert=force_expert, ablate_experts=ablate_experts)
-            return hidden + moe.output, cache, moe
+                           ablate_experts=ablate_experts)
+            return hidden + moe.output, moe
 
     for wrong in (solutions.MoETransformerBlock, SkipsAttention):
         with pytest.raises(AssertionError):
@@ -421,7 +420,7 @@ def test_sparse_moe_rejects_ignored_token_masks():
 def test_cache_checks_accept_any_error_text_but_not_a_silent_model():
     tests, solutions = _real_moe_parts()
 
-    class Reworded(solutions.SparseMoETransformer):
+    class Reworded(solutions.CachedMoETransformer):
         def forward(self, *args, **kwargs):
             try:
                 return super().forward(*args, **kwargs)
@@ -430,7 +429,7 @@ def test_cache_checks_accept_any_error_text_but_not_a_silent_model():
 
     tests.test_malformed_caches_are_rejected(Reworded)
 
-    class Silent(solutions.SparseMoETransformer):
+    class Silent(solutions.CachedMoETransformer):
         def forward(self, input_ids, *, caches=None, **kwargs):
             try:
                 return super().forward(input_ids, caches=caches, **kwargs)
@@ -452,7 +451,47 @@ def test_model_rejects_learned_positions():
             self.position_embedding = nn.Embedding(config.max_seq_len, config.d_model)
 
     with pytest.raises(AssertionError):
-        tests.test_complete_model_and_cache_parity(LearnedPositions)
+        tests.test_complete_model_uses_positions_and_passes_every_argument(LearnedPositions)
+
+
+@pytest.mark.parametrize("forgotten", ["capacity_factor", "ablate_experts", "moe_token_mask"])
+def test_model_rejects_a_forgotten_argument(forgotten):
+    tests, solutions = _real_moe_parts()
+
+    class Forgets(solutions.SparseMoETransformer):
+        def forward(self, input_ids, **kwargs):
+            kwargs.pop(forgotten, None)
+            return super().forward(input_ids, **kwargs)
+
+    with pytest.raises(AssertionError):
+        tests.test_complete_model_uses_positions_and_passes_every_argument(Forgets)
+
+
+def test_force_expert_rejects_hooks_left_behind_and_the_first_layer_only():
+    from contextlib import contextmanager
+
+    import torch
+
+    tests, solutions = _real_moe_parts()
+
+    def variant(blocks, clean_up):
+        @contextmanager
+        def wrong(model, expert):
+            def hook(module, inputs, logits):
+                forced = torch.full_like(logits, -30.0)
+                forced[:, expert] = 30.0
+                return forced
+
+            handles = [block.moe.router.register_forward_hook(hook) for block in blocks(model)]
+            yield model
+            for handle in handles if clean_up else []:
+                handle.remove()
+
+        return wrong
+
+    for wrong in (variant(lambda m: m.blocks[:1], True), variant(lambda m: m.blocks, False)):
+        with pytest.raises(AssertionError):
+            tests.test_force_expert_sends_every_token_there_and_undoes_itself(wrong)
 
 
 def test_no_expert_accuracy_rejects_removing_one_expert_at_a_time():

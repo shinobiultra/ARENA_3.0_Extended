@@ -1,5 +1,5 @@
 """Plumbing for [5.2] Mixture of Experts from Scratch: shared containers, data streams, the dense baseline,
-evaluation helpers, compute accounting and plotting.
+evaluation helpers and plotting.
 
 Nothing in here is a method you are learning. The routing, capacity, dispatch, expert and loss code, the
 training loop, the experiments and every intervention live in the notebook. Where a helper needs something
@@ -105,8 +105,8 @@ class MoEConfig:
 @dataclass(frozen=True)
 class ModelOutput:
     logits: t.Tensor
-    caches: tuple[tuple[t.Tensor, t.Tensor], ...] | None
     moe_outputs: tuple[MoEForwardOutput, ...]
+    caches: tuple[tuple[t.Tensor, t.Tensor], ...] | None = None  # only the Bonus's cached model fills this in
 
 
 @dataclass(frozen=True)
@@ -417,7 +417,6 @@ def evaluate_sparse(
     sequences: t.Tensor,
     *,
     capacity_factor: float | None = None,
-    force_expert: int | None = None,
     ablate_experts: Iterable[int] = (),
 ) -> tuple[float, MoEForwardOutput]:
     inputs = sequences[:, :-1]
@@ -425,7 +424,6 @@ def evaluate_sparse(
     output = model(
         inputs,
         capacity_factor=capacity_factor,
-        force_expert=force_expert,
         ablate_experts=ablate_experts,
         moe_token_mask=moe_mask,
     )
@@ -461,49 +459,6 @@ def clone_factorial_models(
             dense_block.ffn_norm.load_state_dict(sparse_block.moe_norm.state_dict())
             dense_block.ffn.load_state_dict(sparse_block.moe.expert_mlps.experts[0].state_dict())
     return sparse, dense
-
-
-def measured_compute_accounting(
-    model: nn.Module,
-    moe_output: MoEForwardOutput,
-    token_mask: t.Tensor,
-) -> dict[str, float]:
-    """Count executed FFN slots and matmul FLOPs for this section's implementations.
-
-    Sparse experts execute one padded ``experts x capacity`` buffer per
-    sequence. The dense control gathers exactly the active operation positions.
-    Bias adds and GELU are excluded; router matmul FLOPs are reported separately.
-    """
-
-    if moe_output.router.logits.shape[:-1] != token_mask.shape:
-        raise ValueError("token_mask must match the routed batch and sequence axes.")
-    active_tokens = int(token_mask.sum().item())
-    routed_positions = token_mask.numel()
-    batch = token_mask.shape[0]
-    sparse_slots = (
-        model.config.n_layers
-        * batch
-        * model.config.n_experts
-        * moe_output.capacity.capacity
-    )
-    dense_slots = model.config.n_layers * active_tokens
-    ffn_flops_per_slot = 4 * model.config.d_model * model.config.d_expert
-    router_flops = (
-        2
-        * model.config.n_layers
-        * routed_positions
-        * model.config.d_model
-        * model.config.n_experts
-    )
-    return {
-        "active_operation_tokens": float(active_tokens),
-        "router_evaluated_positions": float(model.config.n_layers * routed_positions),
-        "sparse_executed_ffn_slots": float(sparse_slots),
-        "dense_executed_ffn_slots": float(dense_slots),
-        "sparse_ffn_matmul_flops": float(sparse_slots * ffn_flops_per_slot),
-        "dense_ffn_matmul_flops": float(dense_slots * ffn_flops_per_slot),
-        "sparse_router_matmul_flops": float(router_flops),
-    }
 
 
 # ---------------------------------------------------------------------------------------------

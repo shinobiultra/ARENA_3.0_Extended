@@ -71,7 +71,6 @@ from part2_mixture_of_experts.utils import (
     evaluate_sparse,
     count_parameters,
     clone_factorial_models,
-    measured_compute_accounting,
     use_block_class,
     plot_four_conditions,
     plot_routing_and_damage,
@@ -359,31 +358,8 @@ def router_z_loss(router_logits: t.Tensor, token_mask: t.Tensor | None = None) -
         return router_logits.sum() * 0
     return t.logsumexp(active, dim=-1).square().mean()
 
-
-def paired_factorial_effects(condition_values: dict[str, float]) -> dict[str, float]:
-    """Signed within-initialization effects for the 2x2 aux/z design.
-
-    Main effects are ``mean(with factor) - mean(without factor)``. The
-    interaction is the aux effect with z minus the aux effect without z.
-    """
-
-    required = {"aux+z", "aux-only", "z-only", "neither"}
-    if set(condition_values) != required:
-        raise ValueError(f"condition_values must have exactly {sorted(required)}.")
-    aux_z = float(condition_values["aux+z"])
-    aux_only = float(condition_values["aux-only"])
-    z_only = float(condition_values["z-only"])
-    neither = float(condition_values["neither"])
-    return {
-        "aux_main_effect": 0.5 * ((aux_z - z_only) + (aux_only - neither)),
-        "z_main_effect": 0.5 * ((aux_z - aux_only) + (z_only - neither)),
-        "aux_z_interaction": (aux_z - z_only) - (aux_only - neither),
-    }
-
 if MAIN:
     tests.test_router_losses_have_semantic_controls(load_balancing_loss, router_z_loss)
-if MAIN:
-    tests.test_paired_factorial_effects_are_signed_with_minus_without(paired_factorial_effects)
 
 # %%
 
@@ -405,18 +381,12 @@ class SparseMoE(nn.Module):
         *,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
     ) -> MoEForwardOutput:
         batch, sequence, d_model = hidden.shape
         flat_hidden = hidden.reshape(batch * sequence, d_model)
         flat_mask = None if token_mask is None else token_mask.reshape(-1).bool()
         logits = self.router(flat_hidden)
-        if force_expert is not None:
-            if not 0 <= force_expert < self.config.n_experts:
-                raise ValueError("force_expert is outside the expert range.")
-            logits = t.full_like(logits, -30.0)
-            logits[:, force_expert] = 30.0
         route = topk_router(logits, self.config.top_k)
         factor = self.config.capacity_factor if capacity_factor is None else capacity_factor
         routed_indices = route.topk_indices.reshape(batch, sequence, -1)
@@ -495,22 +465,19 @@ class MoETransformerBlock(nn.Module):
         self,
         hidden: t.Tensor,
         *,
-        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
-    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
-        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+    ) -> tuple[t.Tensor, MoEForwardOutput]:
+        attention_output, _ = self.attention(self.attention_norm(hidden))
         hidden = hidden + attention_output
         moe_output = self.moe(
             self.moe_norm(hidden),
             token_mask=token_mask,
             capacity_factor=capacity_factor,
-            force_expert=force_expert,
             ablate_experts=ablate_experts,
         )
-        return hidden + moe_output.output, cache, moe_output
+        return hidden + moe_output.output, moe_output
 
 if MAIN:
     tests.test_moe_transformer_block_shapes(MoETransformerBlock)
@@ -518,7 +485,7 @@ if MAIN:
 # %%
 
 class SparseMoETransformer(nn.Module):
-    """A complete decoder-only transformer whose FFNs are sparse MoE layers."""
+    """A decoder-only transformer whose FFNs are sparse MoE layers."""
 
     def __init__(self, config: MoEConfig):
         super().__init__()
@@ -536,97 +503,24 @@ class SparseMoETransformer(nn.Module):
         self,
         input_ids: t.Tensor,
         *,
-        caches: Sequence[tuple[t.Tensor, t.Tensor] | None] | None = None,
-        use_cache: bool = False,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
         moe_token_mask: t.Tensor | None = None,
     ) -> ModelOutput:
-        if input_ids.ndim != 2:
-            raise ValueError("input_ids must have shape (batch, sequence).")
-        batch, sequence = input_ids.shape
-        if sequence == 0:
-            raise ValueError("input_ids must contain at least one token.")
-        if caches is None:
-            caches = [None] * len(self.blocks)
-        if len(caches) != len(self.blocks):
-            raise ValueError("One cache entry is required per transformer block.")
-        if any(cache is None for cache in caches) and not all(cache is None for cache in caches):
-            raise ValueError("Caches must be either empty for every layer or populated for every layer.")
-        past_lengths: list[int] = []
-        for cache in caches:
-            if cache is None:
-                past_lengths.append(0)
-                continue
-            if not isinstance(cache, (tuple, list)) or len(cache) != 2:
-                raise ValueError("Each layer cache must be a (key, value) pair.")
-            key, value = cache
-            expected_prefix = (batch, self.config.n_heads)
-            if key.ndim != 4 or value.ndim != 4 or key.shape != value.shape:
-                raise ValueError("Cached keys and values must share shape (batch, heads, time, head_dim).")
-            if key.shape[:2] != expected_prefix or key.shape[-1] != self.config.d_model // self.config.n_heads:
-                raise ValueError("Cache batch, head, or head-dimension does not match the model input.")
-            if key.device != input_ids.device or value.device != input_ids.device:
-                raise ValueError("Caches and input_ids must be on the same device.")
-            past_lengths.append(key.shape[-2])
-        if len(set(past_lengths)) != 1:
-            raise ValueError("Every layer cache must contain the same number of past tokens.")
-        past_length = past_lengths[0]
-        positions = past_length + t.arange(sequence, device=input_ids.device)
-        if int(positions[-1]) >= self.config.max_seq_len:
-            raise ValueError("Sequence exceeds max_seq_len.")
-        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)[None]
-        new_caches, moe_outputs = [], []
-        token_mask = (
-            t.ones((batch, sequence), dtype=t.bool, device=input_ids.device)
-            if moe_token_mask is None
-            else moe_token_mask.to(device=input_ids.device, dtype=t.bool)
-        )
-        if token_mask.shape != input_ids.shape:
-            raise ValueError("moe_token_mask must have the same shape as input_ids.")
-        for block, cache in zip(self.blocks, caches, strict=True):
-            hidden, new_cache, moe_output = block(
-                hidden,
-                past_kv=cache,
-                token_mask=token_mask,
-                capacity_factor=capacity_factor,
-                force_expert=force_expert,
-                ablate_experts=ablate_experts,
+        positions = t.arange(input_ids.shape[1], device=input_ids.device)
+        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)
+        moe_outputs = []
+        for block in self.blocks:
+            hidden, moe_output = block(
+                hidden, token_mask=moe_token_mask, capacity_factor=capacity_factor, ablate_experts=ablate_experts
             )
-            new_caches.append(new_cache)
             moe_outputs.append(moe_output)
-        logits = self.lm_head(self.final_norm(hidden))
-        return ModelOutput(logits, tuple(new_caches) if use_cache else None, tuple(moe_outputs))
-
-    @t.inference_mode()
-    def greedy_generate(self, input_ids: t.Tensor, max_new_tokens: int) -> t.Tensor:
-        if max_new_tokens < 0:
-            raise ValueError("max_new_tokens must be non-negative.")
-        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
-            raise ValueError("input_ids must have shape (batch, nonzero sequence).")
-        if input_ids.shape[1] + max_new_tokens > self.config.max_seq_len:
-            raise ValueError("Requested generation exceeds max_seq_len.")
-        generated = input_ids
-        caches = None
-        next_input = input_ids
-        for _ in range(max_new_tokens):
-            output = self(next_input, caches=caches, use_cache=True, capacity_factor=math.inf)
-            next_input = output.logits[:, -1].argmax(dim=-1, keepdim=True)
-            generated = t.cat([generated, next_input], dim=1)
-            caches = output.caches
-        return generated
+        return ModelOutput(self.lm_head(self.final_norm(hidden)), tuple(moe_outputs))
 
 if MAIN:
     tests.test_causal_attention_has_no_future_leakage(CausalSelfAttention)
-if MAIN:
-    tests.test_complete_model_and_cache_parity(SparseMoETransformer)
-if MAIN:
-    tests.test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(SparseMoETransformer)
-if MAIN:
+    tests.test_complete_model_uses_positions_and_passes_every_argument(SparseMoETransformer)
     tests.test_finite_capacity_decoder_has_prefix_and_batch_invariance(SparseMoETransformer)
-if MAIN:
-    tests.test_malformed_caches_are_rejected(SparseMoETransformer)
 
 # %%
 
@@ -786,26 +680,6 @@ if MAIN:
 
 # %%
 
-def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
-    """Relabel router outputs and experts together, preserving the represented function."""
-
-    permutation = tuple(permutation)
-    if sorted(permutation) != list(range(moe.config.n_experts)):
-        raise ValueError("permutation must contain every expert exactly once.")
-    result = copy.deepcopy(moe)
-    with t.no_grad():
-        result.router.weight.copy_(moe.router.weight[list(permutation)])
-        result.router.bias.copy_(moe.router.bias[list(permutation)])
-    result.expert_mlps.experts = nn.ModuleList(
-        [copy.deepcopy(moe.expert_mlps.experts[index]) for index in permutation]
-    )
-    return result
-
-if MAIN:
-    tests.test_coherent_expert_permutation_is_invariant(permute_moe_experts)
-
-# %%
-
 def next_token_loss_by_regime(logits: t.Tensor, sequences: t.Tensor) -> t.Tensor:
     """Mean cross-entropy at the copy, successor and predecessor tokens, shape (3,)."""
 
@@ -852,8 +726,6 @@ if MAIN:
     tests.test_disjoint_streams_are_unique_and_genuinely_mixed()
 if MAIN:
     tests.test_factorial_models_clone_identical_sparse_initialization_and_align_dense()
-if MAIN:
-    tests.test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate()
 
 # %%
 
@@ -981,7 +853,7 @@ def context_probe_accuracy(
 def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 180) -> dict:
     """Train the four aux/z conditions and the dense control per seed, and measure them at one capacity."""
 
-    rows, effects, probes, favourite_shares = [], [], [], []
+    rows, probes, favourite_shares = [], [], []
     example = {}
     for seed in seeds:
         training = TrainingConfig(steps=steps, seed=seed)
@@ -1018,7 +890,6 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
                 example = {
                     "dev_routing": routing_by_regime(model, streams.dev_sequences),
                     "loss_change": ablation.loss_change,
-                    "accounting": measured_compute_accounting(model, moe_output, final_mask),
                 }
         train_dense_model(
             dense,
@@ -1031,11 +902,8 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
         with t.no_grad():
             dense_accuracy = next_token_accuracy(dense(final_inputs, final_mask), streams.final_test_sequences)
         rows.append({"seed": seed, "condition": "dense", "accuracy": dense_accuracy})
-        for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
-            values = {name: measured[name][outcome] for name in FACTORIAL_CONDITIONS}
-            effects.append({"seed": seed, "outcome": outcome, **paired_factorial_effects(values)})
         probes.append((seed, *context_probe_accuracy(sparse_models["aux+z"], streams.dev_sequences, streams.final_test_sequences, seed)))
-    return {"rows": rows, "effects": effects, "probes": probes, "example": example, "favourite_shares": favourite_shares}
+    return {"rows": rows, "probes": probes, "example": example, "favourite_shares": favourite_shares}
 
 # %%
 
@@ -1051,9 +919,6 @@ if MAIN:
             values = [row[column] for row in factorial["rows"] if row["condition"] == name and column in row]
             cells.append(f"{np.mean(values):>24.3f}" if values else f"{'-':>24s}")
         print(f"{name:>10s}" + "".join(cells))
-    for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
-        rows_for = [e for e in factorial["effects"] if e["outcome"] == outcome]
-        print(f"paired effects on {outcome:>17s}: aux {[round(e['aux_main_effect'], 3) for e in rows_for]}, z {[round(e['z_main_effect'], 3) for e in rows_for]}")
     print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
     print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
@@ -1061,8 +926,6 @@ if MAIN:
     print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
     for seed, shares in factorial["favourite_shares"]:
         print(f"aux+z, seed {seed}: share of copy/successor/predecessor tokens at that operation's favourite expert {[round(v, 2) for v in shares]}")
-    accounting = factorial["example"]["accounting"]
-    print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
     conditions_figure = plot_four_conditions(
         factorial["rows"], root_dir / chapter / "exercises" / section / "media" / "four_conditions.png"
     )
@@ -1077,21 +940,18 @@ class ClosedRoadBlock(MoETransformerBlock):
         self,
         hidden: t.Tensor,
         *,
-        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
-    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
-        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+    ) -> tuple[t.Tensor, MoEForwardOutput]:
+        attention_output, _ = self.attention(self.attention_norm(hidden))
         moe_output = self.moe(
             self.moe_norm(hidden + attention_output),
             token_mask=token_mask,
             capacity_factor=capacity_factor,
-            force_expert=force_expert,
             ablate_experts=ablate_experts,
         )
-        return hidden + moe_output.output, cache, moe_output
+        return hidden + moe_output.output, moe_output
 
 if MAIN:
     tests.test_closed_road_block_sends_attention_only_to_the_experts(ClosedRoadBlock)
@@ -1803,5 +1663,272 @@ if MAIN:
         root_dir / chapter / "exercises" / section / "media" / "quiz_runs.png",
     )
     plt.show()
+
+# %%
+
+class CachedMoETransformerBlock(MoETransformerBlock):
+    """Your block, with the attention cache going in and coming out."""
+
+    def forward(
+        self,
+        hidden: t.Tensor,
+        *,
+        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
+        token_mask: t.Tensor | None = None,
+        capacity_factor: float | None = None,
+        ablate_experts: Iterable[int] = (),
+    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
+        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+        hidden = hidden + attention_output
+        moe_output = self.moe(
+            self.moe_norm(hidden),
+            token_mask=token_mask,
+            capacity_factor=capacity_factor,
+            ablate_experts=ablate_experts,
+        )
+        return hidden + moe_output.output, cache, moe_output
+
+
+class CachedMoETransformer(SparseMoETransformer):
+    """Your model with a key-value cache, and greedy generation on top of it."""
+
+    def __init__(self, config: MoEConfig):
+        super().__init__(config)
+        use_block_class(self, CachedMoETransformerBlock)
+
+    def forward(
+        self,
+        input_ids: t.Tensor,
+        *,
+        caches: Sequence[tuple[t.Tensor, t.Tensor] | None] | None = None,
+        use_cache: bool = False,
+        capacity_factor: float | None = None,
+        ablate_experts: Iterable[int] = (),
+        moe_token_mask: t.Tensor | None = None,
+    ) -> ModelOutput:
+        if input_ids.ndim != 2:
+            raise ValueError("input_ids must have shape (batch, sequence).")
+        batch, sequence = input_ids.shape
+        if sequence == 0:
+            raise ValueError("input_ids must contain at least one token.")
+        if caches is None:
+            caches = [None] * len(self.blocks)
+        if len(caches) != len(self.blocks):
+            raise ValueError("One cache entry is required per transformer block.")
+        if any(cache is None for cache in caches) and not all(cache is None for cache in caches):
+            raise ValueError("Caches must be either empty for every layer or populated for every layer.")
+        past_lengths: list[int] = []
+        for cache in caches:
+            if cache is None:
+                past_lengths.append(0)
+                continue
+            if not isinstance(cache, (tuple, list)) or len(cache) != 2:
+                raise ValueError("Each layer cache must be a (key, value) pair.")
+            key, value = cache
+            expected_prefix = (batch, self.config.n_heads)
+            if key.ndim != 4 or value.ndim != 4 or key.shape != value.shape:
+                raise ValueError("Cached keys and values must share shape (batch, heads, time, head_dim).")
+            if key.shape[:2] != expected_prefix or key.shape[-1] != self.config.d_model // self.config.n_heads:
+                raise ValueError("Cache batch, head, or head-dimension does not match the model input.")
+            if key.device != input_ids.device or value.device != input_ids.device:
+                raise ValueError("Caches and input_ids must be on the same device.")
+            past_lengths.append(key.shape[-2])
+        if len(set(past_lengths)) != 1:
+            raise ValueError("Every layer cache must contain the same number of past tokens.")
+        past_length = past_lengths[0]
+        positions = past_length + t.arange(sequence, device=input_ids.device)
+        if int(positions[-1]) >= self.config.max_seq_len:
+            raise ValueError("Sequence exceeds max_seq_len.")
+        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)[None]
+        new_caches, moe_outputs = [], []
+        token_mask = (
+            t.ones((batch, sequence), dtype=t.bool, device=input_ids.device)
+            if moe_token_mask is None
+            else moe_token_mask.to(device=input_ids.device, dtype=t.bool)
+        )
+        if token_mask.shape != input_ids.shape:
+            raise ValueError("moe_token_mask must have the same shape as input_ids.")
+        for block, cache in zip(self.blocks, caches, strict=True):
+            hidden, new_cache, moe_output = block(
+                hidden,
+                past_kv=cache,
+                token_mask=token_mask,
+                capacity_factor=capacity_factor,
+                ablate_experts=ablate_experts,
+            )
+            new_caches.append(new_cache)
+            moe_outputs.append(moe_output)
+        logits = self.lm_head(self.final_norm(hidden))
+        return ModelOutput(logits, tuple(moe_outputs), tuple(new_caches) if use_cache else None)
+
+    @t.inference_mode()
+    def greedy_generate(self, input_ids: t.Tensor, max_new_tokens: int) -> t.Tensor:
+        if max_new_tokens < 0:
+            raise ValueError("max_new_tokens must be non-negative.")
+        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
+            raise ValueError("input_ids must have shape (batch, nonzero sequence).")
+        if input_ids.shape[1] + max_new_tokens > self.config.max_seq_len:
+            raise ValueError("Requested generation exceeds max_seq_len.")
+        generated = input_ids
+        caches = None
+        next_input = input_ids
+        for _ in range(max_new_tokens):
+            output = self(next_input, caches=caches, use_cache=True, capacity_factor=math.inf)
+            next_input = output.logits[:, -1].argmax(dim=-1, keepdim=True)
+            generated = t.cat([generated, next_input], dim=1)
+            caches = output.caches
+        return generated
+
+if MAIN:
+    tests.test_cached_and_full_passes_agree(CachedMoETransformer)
+    tests.test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(CachedMoETransformer)
+    tests.test_malformed_caches_are_rejected(CachedMoETransformer)
+
+# %%
+
+@contextmanager
+def force_expert(model: SparseMoETransformer, expert: int):
+    """Inside the block, every router sends every token to `expert`."""
+
+    if not 0 <= expert < model.config.n_experts:
+        raise ValueError("expert is outside the expert range.")
+
+    def hook(module, inputs, logits):
+        forced = t.full_like(logits, -30.0)
+        forced[:, expert] = 30.0
+        return forced
+
+    handles = [block.moe.router.register_forward_hook(hook) for block in model.blocks]
+    try:
+        yield model
+    finally:
+        for handle in handles:
+            handle.remove()
+
+if MAIN:
+    tests.test_force_expert_sends_every_token_there_and_undoes_itself(force_expert)
+
+if MAIN:
+    for seed in (7, 19, 31):
+        forced_model, forced_streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=math.inf)
+        forced_inputs, forced_targets = forced_streams.final_test_sequences[:, :-1], forced_streams.final_test_sequences[:, 1:]
+        forced_mask = forced_inputs.ge(REGIME_TOKEN_OFFSET) & forced_inputs.lt(DATA_TOKEN_OFFSET)
+        own_routes = routing_by_regime(forced_model, forced_streams.final_test_sequences)
+        print(f"seed {seed}: accuracy on copy, successor, predecessor tokens when all of them go to one expert")
+        for expert in range(3):
+            with force_expert(forced_model, expert), t.inference_mode():
+                guesses = forced_model(forced_inputs, capacity_factor=math.inf, moe_token_mask=forced_mask).logits.argmax(-1)
+            right = guesses.eq(forced_targets).float()
+            accuracies = [round(float(right[forced_inputs.eq(REGIME_TOKEN_OFFSET + k)].mean()), 2) for k in range(3)]
+            print(f"  expert {expert}: {accuracies}, and its normal share of those tokens {[round(float(v), 2) for v in own_routes[:, expert]]}")
+
+# %%
+
+def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
+    """Relabel router outputs and experts together, preserving the represented function."""
+
+    permutation = tuple(permutation)
+    if sorted(permutation) != list(range(moe.config.n_experts)):
+        raise ValueError("permutation must contain every expert exactly once.")
+    result = copy.deepcopy(moe)
+    with t.no_grad():
+        result.router.weight.copy_(moe.router.weight[list(permutation)])
+        result.router.bias.copy_(moe.router.bias[list(permutation)])
+    result.expert_mlps.experts = nn.ModuleList(
+        [copy.deepcopy(moe.expert_mlps.experts[index]) for index in permutation]
+    )
+    return result
+
+if MAIN:
+    tests.test_coherent_expert_permutation_is_invariant(permute_moe_experts)
+
+# %%
+
+def paired_factorial_effects(condition_values: dict[str, float]) -> dict[str, float]:
+    """Signed within-initialization effects for the 2x2 aux/z design.
+
+    Main effects are ``mean(with factor) - mean(without factor)``. The
+    interaction is the aux effect with z minus the aux effect without z.
+    """
+
+    required = {"aux+z", "aux-only", "z-only", "neither"}
+    if set(condition_values) != required:
+        raise ValueError(f"condition_values must have exactly {sorted(required)}.")
+    aux_z = float(condition_values["aux+z"])
+    aux_only = float(condition_values["aux-only"])
+    z_only = float(condition_values["z-only"])
+    neither = float(condition_values["neither"])
+    return {
+        "aux_main_effect": 0.5 * ((aux_z - z_only) + (aux_only - neither)),
+        "z_main_effect": 0.5 * ((aux_z - aux_only) + (z_only - neither)),
+        "aux_z_interaction": (aux_z - z_only) - (aux_only - neither),
+    }
+
+if MAIN:
+    tests.test_paired_factorial_effects_are_signed_with_minus_without(paired_factorial_effects)
+
+if MAIN:
+    for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
+        effects = []
+        for seed in (7, 19, 31):
+            values = {row["condition"]: row[outcome] for row in factorial["rows"] if row["seed"] == seed and outcome in row}
+            effects.append(paired_factorial_effects(values))
+        print(f"paired effects on {outcome:>17s}: aux {[round(e['aux_main_effect'], 3) for e in effects]}, "
+              f"z {[round(e['z_main_effect'], 3) for e in effects]}")
+
+# %%
+
+def measured_compute_accounting(
+    model: nn.Module,
+    moe_output: MoEForwardOutput,
+    token_mask: t.Tensor,
+) -> dict[str, float]:
+    """Count executed FFN slots and matmul FLOPs for this section's implementations.
+
+    Sparse experts execute one padded ``experts x capacity`` buffer per
+    sequence. The dense control gathers exactly the active operation positions.
+    Bias adds and GELU are excluded; router matmul FLOPs are reported separately.
+    """
+
+    if moe_output.router.logits.shape[:-1] != token_mask.shape:
+        raise ValueError("token_mask must match the routed batch and sequence axes.")
+    active_tokens = int(token_mask.sum().item())
+    routed_positions = token_mask.numel()
+    batch = token_mask.shape[0]
+    sparse_slots = (
+        model.config.n_layers
+        * batch
+        * model.config.n_experts
+        * moe_output.capacity.capacity
+    )
+    dense_slots = model.config.n_layers * active_tokens
+    ffn_flops_per_slot = 4 * model.config.d_model * model.config.d_expert
+    router_flops = (
+        2
+        * model.config.n_layers
+        * routed_positions
+        * model.config.d_model
+        * model.config.n_experts
+    )
+    return {
+        "active_operation_tokens": float(active_tokens),
+        "router_evaluated_positions": float(model.config.n_layers * routed_positions),
+        "sparse_executed_ffn_slots": float(sparse_slots),
+        "dense_executed_ffn_slots": float(dense_slots),
+        "sparse_ffn_matmul_flops": float(sparse_slots * ffn_flops_per_slot),
+        "dense_ffn_matmul_flops": float(dense_slots * ffn_flops_per_slot),
+        "sparse_router_matmul_flops": float(router_flops),
+    }
+
+if MAIN:
+    tests.test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate(measured_compute_accounting)
+
+if MAIN:
+    work_model = SparseMoETransformer(MoEConfig()).eval()
+    work_inputs = forced_inputs
+    work_output = work_model(work_inputs, capacity_factor=1.0, moe_token_mask=forced_mask).moe_outputs[0]
+    work = measured_compute_accounting(work_model, work_output, forced_mask)
+    print(f"executed FFN slots, sparse vs dense: {work['sparse_executed_ffn_slots']:.0f} vs {work['dense_executed_ffn_slots']:.0f}; "
+          f"router positions {work['router_evaluated_positions']:.0f}")
 
 # %%

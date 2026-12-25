@@ -121,15 +121,15 @@ The experts are ordinary MLPs with their own weights. Two extra losses shape the
 > ##### Learning Objectives
 >
 > - Implement independent expert MLPs and the complete sparse layer.
-> - Implement the load-balancing and z-losses, and the signed paired effects of a 2 x 2 experiment.
+> - Implement the load-balancing loss and the z-loss, and say what each one can see.
 
 ### 3️⃣ Compose and interrogate a sparse decoder
 
-You'll stack the layer into a decoder with a KV cache, build the mixed-operation task, and write the tools for asking what the router knows and what each expert is needed for.
+You'll stack the layer into a small decoder, build the mixed-operation task, and write the tools for asking what the router knows and what each expert is needed for.
 
 > ##### Learning Objectives
 >
-> - Compose blocks, cache validation and greedy generation, keeping finite-capacity boundaries explicit.
+> - Compose a decoder block with attention and your MoE, and stack it into a model.
 > - Build exact mixed streams, hide current operation tokens from probes, and measure the loss change when each expert is removed.
 
 ### 4️⃣ When does routing tell you what an expert does?
@@ -161,7 +161,7 @@ Predict five results you haven't run, on the toy and on Granite, then check them
 
 ### ☆ Bonus
 
-Limitations, open questions and the original papers.
+Five more exercises: cached generation, forcing every token through one expert, expert-label symmetry, paired effects and counting the work. Then limitations, open questions and the original papers.
 '''
 
 # ! CELL TYPE: markdown
@@ -255,7 +255,6 @@ from part2_mixture_of_experts.utils import (
     evaluate_sparse,
     count_parameters,
     clone_factorial_models,
-    measured_compute_accounting,
     use_block_class,
     plot_four_conditions,
     plot_routing_and_damage,
@@ -475,10 +474,8 @@ future token identity to change an earlier decoder output.
 <details><summary>Interpretation</summary>
 
 This preserves earlier outputs when later identities change within a fixed
-structural mask and sequence length. Extending that length changes the quota;
-finite-capacity chunked and full-sequence execution need not agree. Use
-unbounded capacity for exact cached generation. This per-sequence teaching
-policy differs from production batch-level expert dispatch.
+structural mask and sequence length. A longer sequence gets a larger quota, so
+the length matters even when the earlier tokens are the same.
 
 </details>
 '''
@@ -924,16 +921,16 @@ The collapsed one: with three experts it approaches 3, and a balanced router get
 # ! TAGS: []
 
 r'''
-### Exercise 5 - implement load balancing, z-loss, and paired effects
+### Exercise 5 - implement the load-balancing loss and z-loss
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 24 minutes on this exercise.
+> You should spend up to 16 minutes on this exercise.
 > ```
 
-You'll write three small functions. Here is each one worked by hand.
+You'll write two small functions. Here is each one worked by hand.
 
 **1. Load balancing.** For each expert take its *importance* (its mean router probability over tokens) and its *load* (the fraction of tokens that actually chose it), multiply, sum over experts, and multiply by the number of experts. Four tokens and two experts:
 
@@ -949,11 +946,7 @@ Choices can't be differentiated, so load is treated as a constant (`.detach()`):
 
 **2. z-loss.** For each token compute `logsumexp(logits)`, square it, and then average over tokens. For two tokens with logits `[1, 0]` and `[0, 0]`: `logsumexp` gives 1.313 and 0.693, the squares are 1.724 and 0.480, and the loss is 1.102. It keeps the logits themselves from growing large.
 
-**3. Paired effects.** Part 4 trains the same initialization four ways: with both losses, with each alone, with neither. Say some outcome comes out as `aux+z` 0.9, `aux-only` 0.8, `z-only` 0.3 and `neither` 0.1.
-Adding the aux loss changes it by `0.9 - 0.3 = 0.6` when z-loss is on and by `0.8 - 0.1 = 0.7` when it's off, so the **main effect** of aux is their average, 0.65. The main effect of z is `((0.9 - 0.8) + (0.3 - 0.1)) / 2 = 0.15`.
-The **interaction** is how much z-loss changes the effect of aux: `0.6 - 0.7 = -0.1`.
-
-Return those three numbers as `aux_main_effect`, `z_main_effect` and `aux_z_interaction`. The first two functions also take an optional `token_mask`; average over the tokens where it's true.
+Both functions also take an optional `token_mask`; average over the tokens where it's true.
 
 <details><summary>Expected output</summary>
 
@@ -962,21 +955,19 @@ balanced aux loss = 1; collapsed aux loss > 2.8
 aux gradient lowers the overloaded expert and raises unused experts
 common +10 logit shift strongly increases z-loss
 one z-loss gradient step lowers log-partition RMS without changing a uniform softmax
-paired aux effect = 5, z effect = 3, interaction = 2
 ```
 
 </details>
 
 <details><summary>Help</summary>
 
-Detach the hard assignment fraction but not soft importance. For the factorial contrast, average the two within-z and within-no-z differences. Do not compare unrelated runs.
+Detach the hard assignment fraction but not soft importance.
 
 </details>
 
 <details><summary>Interpretation</summary>
 
-Load balancing changes relative expert use. z-loss penalizes absolute `logsumexp(router_logits)` scale even when a common logit shift leaves softmax routing unchanged. The
-signature reports both paired effects directly.
+Load balancing changes relative expert use. z-loss penalizes absolute `logsumexp(router_logits)` scale even when a common logit shift leaves softmax routing unchanged.
 
 </details>
 '''
@@ -1028,40 +1019,9 @@ def router_z_loss(router_logits: t.Tensor, token_mask: t.Tensor | None = None) -
     return t.logsumexp(active, dim=-1).square().mean()
 # END SOLUTION
 
-
-# EXERCISE
-# def paired_factorial_effects(condition_values):
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def paired_factorial_effects(condition_values: dict[str, float]) -> dict[str, float]:
-    """Signed within-initialization effects for the 2x2 aux/z design.
-
-    Main effects are ``mean(with factor) - mean(without factor)``. The
-    interaction is the aux effect with z minus the aux effect without z.
-    """
-
-    required = {"aux+z", "aux-only", "z-only", "neither"}
-    if set(condition_values) != required:
-        raise ValueError(f"condition_values must have exactly {sorted(required)}.")
-    aux_z = float(condition_values["aux+z"])
-    aux_only = float(condition_values["aux-only"])
-    z_only = float(condition_values["z-only"])
-    neither = float(condition_values["neither"])
-    return {
-        "aux_main_effect": 0.5 * ((aux_z - z_only) + (aux_only - neither)),
-        "z_main_effect": 0.5 * ((aux_z - aux_only) + (z_only - neither)),
-        "aux_z_interaction": (aux_z - z_only) - (aux_only - neither),
-    }
-# END SOLUTION
-
 # HIDE
 if MAIN:
     tests.test_router_losses_have_semantic_controls(load_balancing_loss, router_z_loss)
-# END HIDE
-# HIDE
-if MAIN:
-    tests.test_paired_factorial_effects_are_signed_with_minus_without(paired_factorial_effects)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -1104,7 +1064,7 @@ r'''
 > Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 30 minutes on this exercise.
+> You should spend up to 25 minutes on this exercise.
 > ```
 
 We've written `__init__`. It holds `self.router`, a linear layer from `d_model` to `n_experts`, and your `ExpertMLPs` as `self.expert_mlps`.
@@ -1116,8 +1076,6 @@ You write `forward`. `hidden` has shape `(batch, sequence, d_model)`:
 2. reshape its indices and probabilities back to `(batch, sequence, top_k)` and call `compute_capacity_state`, with `token_mask` and the capacity factor (`config.capacity_factor` if the argument is `None`);
 3. dispatch, run the experts, set the output buffers of every expert in `ablate_experts` to zero, and combine;
 4. return a `MoEForwardOutput(output, router, capacity, combined_weight, load_balancing_loss, router_z_loss)`. `router` is a `RouterOutput` with every field reshaped to `(batch, sequence, ...)`. Compute both losses over the tokens where `token_mask` is True.
-
-If `force_expert` is given, replace the logits with 30 for that expert and -30 for the others before step 1's top-k.
 
 <details><summary>Expected output</summary>
 
@@ -1167,7 +1125,6 @@ After your implementation passes, the code cell prints one complete overflow led
 #         *,
 #         token_mask=None,
 #         capacity_factor=None,
-#         force_expert=None,
 #         ablate_experts=(),
 #     ):
 #         raise NotImplementedError()
@@ -1191,18 +1148,12 @@ class SparseMoE(nn.Module):
         *,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
     ) -> MoEForwardOutput:
         batch, sequence, d_model = hidden.shape
         flat_hidden = hidden.reshape(batch * sequence, d_model)
         flat_mask = None if token_mask is None else token_mask.reshape(-1).bool()
         logits = self.router(flat_hidden)
-        if force_expert is not None:
-            if not 0 <= force_expert < self.config.n_experts:
-                raise ValueError("force_expert is outside the expert range.")
-            logits = t.full_like(logits, -30.0)
-            logits[:, force_expert] = 30.0
         route = topk_router(logits, self.config.top_k)
         factor = self.config.capacity_factor if capacity_factor is None else capacity_factor
         routed_indices = route.topk_indices.reshape(batch, sequence, -1)
@@ -1327,21 +1278,20 @@ r'''
 > Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 15 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
 We've written `__init__`: `self.attention_norm`, `self.attention` (the supplied `CausalSelfAttention`), `self.moe_norm` and `self.moe` (your `SparseMoE`). You write `forward`:
 
-- attention reads the normalised input and its output is added to `hidden`: `attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)`;
-- the MoE reads the normalised *result*, and its `.output` is added on top. Pass `token_mask`, `capacity_factor`, `force_expert` and `ablate_experts` on to it.
+- attention reads the normalised input and its output is added to `hidden`: `attention_output, _ = self.attention(self.attention_norm(hidden))` (the second thing it returns is a key-value cache, which only the Bonus uses);
+- the MoE reads the normalised *result*, and its `.output` is added on top. Pass `token_mask`, `capacity_factor` and `ablate_experts` on to it.
 
-Return three things: the new hidden states, the attention cache, and the MoE's whole `MoEForwardOutput`.
+Return two things: the new hidden states and the MoE's whole `MoEForwardOutput`.
 
 <details><summary>Expected output</summary>
 
 ```text
-block output and MoE output preserve `(batch, sequence, d_model)`
-cache shape is `(batch, heads, sequence, head_dim)`
+block output and MoE output have shape `(batch, sequence, d_model)`
 ```
 
 </details>
@@ -1372,7 +1322,7 @@ There are two ways past this block for a token: through an expert, or straight a
 #         self.moe_norm = nn.LayerNorm(config.d_model)
 #         self.moe = SparseMoE(config)
 
-#     def forward(self, hidden, *, past_kv=None, token_mask=None, capacity_factor=None, force_expert=None, ablate_experts=()):
+#     def forward(self, hidden, *, token_mask=None, capacity_factor=None, ablate_experts=()):
 #         raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
@@ -1388,22 +1338,19 @@ class MoETransformerBlock(nn.Module):
         self,
         hidden: t.Tensor,
         *,
-        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
-    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
-        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+    ) -> tuple[t.Tensor, MoEForwardOutput]:
+        attention_output, _ = self.attention(self.attention_norm(hidden))
         hidden = hidden + attention_output
         moe_output = self.moe(
             self.moe_norm(hidden),
             token_mask=token_mask,
             capacity_factor=capacity_factor,
-            force_expert=force_expert,
             ablate_experts=ablate_experts,
         )
-        return hidden + moe_output.output, cache, moe_output
+        return hidden + moe_output.output, moe_output
 # END SOLUTION
 
 # HIDE
@@ -1429,69 +1376,28 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-The next exercise stacks your blocks into a full model that can also decode one token at a time, with cached attention keys and values.
-
-**Make a prediction first:** With unbounded capacity, will cached greedy decoding give exactly the same logits as one full forward pass? And with a finite capacity?
-
-<details><summary>Check your prediction</summary>
-
-With unbounded capacity, yes, up to rounding. With a finite one, no: slots are counted within each forward call, so feeding one token at a time gives every token a fresh, empty buffer, and nobody is dropped.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 8 - build and validate the cached MoE transformer
+### Exercise 8 - build the MoE transformer
 
 > ```yaml
-> Difficulty: 🔴🔴🔴🔴⚪
+> Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 30 minutes on this exercise.
+> You should spend up to 10 minutes on this exercise.
 > ```
 
 We've written `__init__`: the embeddings, `self.blocks`, a final LayerNorm, and an unembedding that shares its weights with the token embedding.
 The positions are a fixed table of sines and cosines, `sinusoidal_position_table`, and they aren't trained. Keep it that way: Part 4's numbers depend on it.
 With *learned* position embeddings the main effects there keep their direction but come out weaker. One possible reason is that the fixed table makes it easy for attention to find "the token before this one" from the first step on.
 
-You write two methods.
+You write `forward(input_ids, capacity_factor, ablate_experts, moe_token_mask)`:
 
-**`forward(input_ids, ...)`**
+1. add the token embeddings and the position embeddings of positions 0, 1, 2, ...;
+2. run the blocks one after another, passing the other arguments on. `moe_token_mask` is what the blocks call `token_mask`;
+3. return `ModelOutput(logits, moe_outputs)`: the logits after the final norm and the unembedding, and a tuple with every block's `MoEForwardOutput`.
 
-1. Add token and position embeddings. With caches, the first new position is the number of tokens already cached.
-2. Run the blocks, giving block `i` its own `caches[i]` as `past_kv`, and pass the other arguments on. `moe_token_mask` is the blocks' `token_mask`; `None` means every token counts.
-3. Return `ModelOutput(logits, caches, moe_outputs)`: logits from the final norm and unembedding, a tuple with one new cache per block (or `None` unless `use_cache`), and a tuple with every block's MoE output.
+<details><summary>Hint</summary>
 
-Raise a `ValueError`, worded as you like, if the caches can't be right: some layers have one and others don't, keys and values differ in shape, the batch, head or head-dimension sizes don't fit the model, the layers hold different numbers of tokens, or the sequence would run past `max_seq_len`.
-
-**`greedy_generate(input_ids, max_new_tokens)`** feeds the prompt once, then one new token at a time with the caches, always taking the largest logit, at `capacity_factor=math.inf`. It returns the prompt with the new tokens appended.
-
-<details><summary>Expected output</summary>
-
-```text
-unbounded full and tokenwise cached logits agree
-finite-capacity full pass keeps 4 assignments (2 rows of 6 tokens); token chunks keep 12
-greedy cache output matches full-prefix argmax
-malformed caches raise ValueError
-```
-
-</details>
-
-<details><summary>Help</summary>
-
-All layer caches must be simultaneously empty or populated, have matching `(batch, heads, time, head_dim)` shapes, and share past length. Use `capacity_factor=inf` in greedy
-generation.
-
-</details>
-
-<details><summary>Interpretation</summary>
-
-A finite-capacity router allocates slots within each forward call. Changing chunk boundaries changes the competition set and can change kept assignments, so finite-capacity cache
-parity is not a valid invariant.
+`self.position_embedding(t.arange(sequence, device=input_ids.device))` has shape `(sequence, d_model)` and broadcasts over the batch.
 
 </details>
 '''
@@ -1514,15 +1420,12 @@ parity is not a valid invariant.
 #         self.lm_head = nn.Linear(config.d_model, config.vocab_size, bias=False)
 #         self.lm_head.weight = self.token_embedding.weight
 
-#     def forward(self, input_ids, *, caches=None, use_cache=False, capacity_factor=None, force_expert=None, ablate_experts=(), moe_token_mask=None):
-#         raise NotImplementedError()
-
-#     def greedy_generate(self, input_ids, max_new_tokens):
+#     def forward(self, input_ids, *, capacity_factor=None, ablate_experts=(), moe_token_mask=None):
 #         raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
 class SparseMoETransformer(nn.Module):
-    """A complete decoder-only transformer whose FFNs are sparse MoE layers."""
+    """A decoder-only transformer whose FFNs are sparse MoE layers."""
 
     def __init__(self, config: MoEConfig):
         super().__init__()
@@ -1540,107 +1443,26 @@ class SparseMoETransformer(nn.Module):
         self,
         input_ids: t.Tensor,
         *,
-        caches: Sequence[tuple[t.Tensor, t.Tensor] | None] | None = None,
-        use_cache: bool = False,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
         moe_token_mask: t.Tensor | None = None,
     ) -> ModelOutput:
-        if input_ids.ndim != 2:
-            raise ValueError("input_ids must have shape (batch, sequence).")
-        batch, sequence = input_ids.shape
-        if sequence == 0:
-            raise ValueError("input_ids must contain at least one token.")
-        if caches is None:
-            caches = [None] * len(self.blocks)
-        if len(caches) != len(self.blocks):
-            raise ValueError("One cache entry is required per transformer block.")
-        if any(cache is None for cache in caches) and not all(cache is None for cache in caches):
-            raise ValueError("Caches must be either empty for every layer or populated for every layer.")
-        past_lengths: list[int] = []
-        for cache in caches:
-            if cache is None:
-                past_lengths.append(0)
-                continue
-            if not isinstance(cache, (tuple, list)) or len(cache) != 2:
-                raise ValueError("Each layer cache must be a (key, value) pair.")
-            key, value = cache
-            expected_prefix = (batch, self.config.n_heads)
-            if key.ndim != 4 or value.ndim != 4 or key.shape != value.shape:
-                raise ValueError("Cached keys and values must share shape (batch, heads, time, head_dim).")
-            if key.shape[:2] != expected_prefix or key.shape[-1] != self.config.d_model // self.config.n_heads:
-                raise ValueError("Cache batch, head, or head-dimension does not match the model input.")
-            if key.device != input_ids.device or value.device != input_ids.device:
-                raise ValueError("Caches and input_ids must be on the same device.")
-            past_lengths.append(key.shape[-2])
-        if len(set(past_lengths)) != 1:
-            raise ValueError("Every layer cache must contain the same number of past tokens.")
-        past_length = past_lengths[0]
-        positions = past_length + t.arange(sequence, device=input_ids.device)
-        if int(positions[-1]) >= self.config.max_seq_len:
-            raise ValueError("Sequence exceeds max_seq_len.")
-        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)[None]
-        new_caches, moe_outputs = [], []
-        token_mask = (
-            t.ones((batch, sequence), dtype=t.bool, device=input_ids.device)
-            if moe_token_mask is None
-            else moe_token_mask.to(device=input_ids.device, dtype=t.bool)
-        )
-        if token_mask.shape != input_ids.shape:
-            raise ValueError("moe_token_mask must have the same shape as input_ids.")
-        for block, cache in zip(self.blocks, caches, strict=True):
-            hidden, new_cache, moe_output = block(
-                hidden,
-                past_kv=cache,
-                token_mask=token_mask,
-                capacity_factor=capacity_factor,
-                force_expert=force_expert,
-                ablate_experts=ablate_experts,
+        positions = t.arange(input_ids.shape[1], device=input_ids.device)
+        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)
+        moe_outputs = []
+        for block in self.blocks:
+            hidden, moe_output = block(
+                hidden, token_mask=moe_token_mask, capacity_factor=capacity_factor, ablate_experts=ablate_experts
             )
-            new_caches.append(new_cache)
             moe_outputs.append(moe_output)
-        logits = self.lm_head(self.final_norm(hidden))
-        return ModelOutput(logits, tuple(new_caches) if use_cache else None, tuple(moe_outputs))
-
-    @t.inference_mode()
-    def greedy_generate(self, input_ids: t.Tensor, max_new_tokens: int) -> t.Tensor:
-        if max_new_tokens < 0:
-            raise ValueError("max_new_tokens must be non-negative.")
-        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
-            raise ValueError("input_ids must have shape (batch, nonzero sequence).")
-        if input_ids.shape[1] + max_new_tokens > self.config.max_seq_len:
-            raise ValueError("Requested generation exceeds max_seq_len.")
-        generated = input_ids
-        caches = None
-        next_input = input_ids
-        for _ in range(max_new_tokens):
-            output = self(next_input, caches=caches, use_cache=True, capacity_factor=math.inf)
-            next_input = output.logits[:, -1].argmax(dim=-1, keepdim=True)
-            generated = t.cat([generated, next_input], dim=1)
-            caches = output.caches
-        return generated
+        return ModelOutput(self.lm_head(self.final_norm(hidden)), tuple(moe_outputs))
 # END SOLUTION
 
 # HIDE
 if MAIN:
     tests.test_causal_attention_has_no_future_leakage(CausalSelfAttention)
-# END HIDE
-# HIDE
-if MAIN:
-    tests.test_complete_model_and_cache_parity(SparseMoETransformer)
-# END HIDE
-# HIDE
-if MAIN:
-    tests.test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(SparseMoETransformer)
-# END HIDE
-# HIDE
-if MAIN:
+    tests.test_complete_model_uses_positions_and_passes_every_argument(SparseMoETransformer)
     tests.test_finite_capacity_decoder_has_prefix_and_batch_invariance(SparseMoETransformer)
-# END HIDE
-# HIDE
-if MAIN:
-    tests.test_malformed_caches_are_rejected(SparseMoETransformer)
 # END HIDE
 
 # ! CELL TYPE: markdown
@@ -2015,87 +1837,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-### Exercise 11 - test expert-label symmetry
-
-> ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵🔵
->
-> You should spend up to 12 minutes on this exercise.
-> ```
-
-Deep-copy an MoE and apply the same permutation to router output rows and expert modules.
-
-<details><summary>Expected output</summary>
-
-```text
-coherently permuted and original outputs agree to floating precision
-```
-
-</details>
-
-<details><summary>Help</summary>
-
-If new expert `j` is old expert `permutation[j]`, new router row `j` must be the same old row.
-
-</details>
-
-<details><summary>Interpretation</summary>
-
-Expert numbers have no intrinsic meaning. The signature heatmap is one seed with arbitrary expert labels, not a canonical cross-seed alignment.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-# EXERCISE
-# def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
-#     raise NotImplementedError()
-# END EXERCISE
-# SOLUTION
-def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
-    """Relabel router outputs and experts together, preserving the represented function."""
-
-    permutation = tuple(permutation)
-    if sorted(permutation) != list(range(moe.config.n_experts)):
-        raise ValueError("permutation must contain every expert exactly once.")
-    result = copy.deepcopy(moe)
-    with t.no_grad():
-        result.router.weight.copy_(moe.router.weight[list(permutation)])
-        result.router.bias.copy_(moe.router.bias[list(permutation)])
-    result.expert_mlps.experts = nn.ModuleList(
-        [copy.deepcopy(moe.expert_mlps.experts[index]) for index in permutation]
-    )
-    return result
-# END SOLUTION
-
-# HIDE
-if MAIN:
-    tests.test_coherent_expert_permutation_is_invariant(permute_moe_experts)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Solution</summary>
-
-```python
-SOLUTION
-```
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise 12 - measure what removing each expert costs
+### Exercise 11 - measure what removing each expert costs
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -2216,8 +1958,8 @@ SOLUTION
 r'''
 ## Summary of 3️⃣
 
-You composed blocks into a cached decoder (finite capacity is allocated per forward call, so only unbounded-capacity caching is exact).
-You built mixed-operation streams with exact answers, a probe that can't see the current operation token, an expert-permutation symmetry check, and the measurement the rest of the lesson leans on: the loss change, per operation, when one expert is removed, at the model's own capacity.
+You composed blocks into a small decoder.
+You built mixed-operation streams with exact answers, a probe that can't see the current operation token, and the measurement the rest of the lesson leans on: the loss change, per operation, when one expert is removed, at the model's own capacity.
 Damage can only land where routing points; how much lands there is the open question.
 '''
 
@@ -2236,12 +1978,8 @@ r'''
 r'''
 ## The experiment's plumbing
 
-The experiments need a few pieces that are not the point of the lesson: unique mixed train, dev and final streams, an equal-width dense baseline, accuracy and entropy helpers, compute accounting and the plotting code.
+The experiments need a few pieces that are not the point of the lesson: unique mixed train, dev and final streams, an equal-width dense baseline, accuracy and entropy helpers and the plotting code.
 They live in `utils.py`, and wherever they need something you built (your `make_regime_sequences`, your `SparseMoETransformer`, your `next_token_loss`) you hand it to them as an argument. Everything that trains or measures a model is on this page.
-
-One thing to know about compute. The dense block gathers only graded operation positions before its FFN, while sparse experts execute their padded `(experts, capacity)` buffer.
-Rounding each sequence's capacity up pads the sparse buffer to more slots than the dense block runs, so equal width is not equal executed work; the experiment below prints both counts.
-The router linear layer also evaluates **all input positions**, including those excluded from expert capacity.
 '''
 
 # ! CELL TYPE: code
@@ -2252,8 +1990,6 @@ if MAIN:
     tests.test_disjoint_streams_are_unique_and_genuinely_mixed()
 if MAIN:
     tests.test_factorial_models_clone_identical_sparse_initialization_and_align_dense()
-if MAIN:
-    tests.test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2412,7 +2148,7 @@ def context_probe_accuracy(
 def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 180) -> dict:
     """Train the four aux/z conditions and the dense control per seed, and measure them at one capacity."""
 
-    rows, effects, probes, favourite_shares = [], [], [], []
+    rows, probes, favourite_shares = [], [], []
     example = {}
     for seed in seeds:
         training = TrainingConfig(steps=steps, seed=seed)
@@ -2449,7 +2185,6 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
                 example = {
                     "dev_routing": routing_by_regime(model, streams.dev_sequences),
                     "loss_change": ablation.loss_change,
-                    "accounting": measured_compute_accounting(model, moe_output, final_mask),
                 }
         train_dense_model(
             dense,
@@ -2462,11 +2197,8 @@ def run_factorial_experiment(seeds: Sequence[int] = (7, 19, 31), steps: int = 18
         with t.no_grad():
             dense_accuracy = next_token_accuracy(dense(final_inputs, final_mask), streams.final_test_sequences)
         rows.append({"seed": seed, "condition": "dense", "accuracy": dense_accuracy})
-        for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
-            values = {name: measured[name][outcome] for name in FACTORIAL_CONDITIONS}
-            effects.append({"seed": seed, "outcome": outcome, **paired_factorial_effects(values)})
         probes.append((seed, *context_probe_accuracy(sparse_models["aux+z"], streams.dev_sequences, streams.final_test_sequences, seed)))
-    return {"rows": rows, "effects": effects, "probes": probes, "example": example, "favourite_shares": favourite_shares}
+    return {"rows": rows, "probes": probes, "example": example, "favourite_shares": favourite_shares}
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2492,9 +2224,6 @@ if MAIN:
             values = [row[column] for row in factorial["rows"] if row["condition"] == name and column in row]
             cells.append(f"{np.mean(values):>24.3f}" if values else f"{'-':>24s}")
         print(f"{name:>10s}" + "".join(cells))
-    for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
-        rows_for = [e for e in factorial["effects"] if e["outcome"] == outcome]
-        print(f"paired effects on {outcome:>17s}: aux {[round(e['aux_main_effect'], 3) for e in rows_for]}, z {[round(e['z_main_effect'], 3) for e in rows_for]}")
     print(f"context-only probe on aux+z (seed, probe, shuffled labels): {[tuple(round(v, 3) for v in p) for p in factorial['probes']]}")
     print(f"best prefix-only guess: {prefix_only_operation_accuracy(9):.3f}")
     print("aux+z, seed 7, dev routing by operation (rows copy/successor/predecessor, columns experts):\n", factorial["example"]["dev_routing"])
@@ -2502,8 +2231,6 @@ if MAIN:
     print(f"removing expert 0 from that model raises the copy loss by {float(factorial['example']['loss_change'][0, 0]):+.4f} nats")
     for seed, shares in factorial["favourite_shares"]:
         print(f"aux+z, seed {seed}: share of copy/successor/predecessor tokens at that operation's favourite expert {[round(v, 2) for v in shares]}")
-    accounting = factorial["example"]["accounting"]
-    print(f"executed FFN slots, sparse vs dense: {accounting['sparse_executed_ffn_slots']:.0f} vs {accounting['dense_executed_ffn_slots']:.0f}; router positions {accounting['router_evaluated_positions']:.0f}")
     conditions_figure = plot_four_conditions(
         factorial["rows"], root_dir / chapter / "exercises" / section / "media" / "four_conditions.png"
     )
@@ -2527,7 +2254,6 @@ r'''
 - **Panel A:** all five models get 0.99 to 1.00 of the final data right (chance is 1/15). The collapsed `neither` router (0.997 on average) does as well as the balanced `aux+z` one (0.994).
 - **Panel B:** the routing is not alike at all. With a load-balancing loss the router's choices are spread evenly (load entropy 0.998 to 0.999). With neither loss every token goes to one expert (0.000) and 62.5% of the tokens are dropped for lack of room.
   `z-only` lands in between (0.353 on average) and varies from seed to seed.
-  The paired effects say the same thing within each initialization: adding the aux loss raises load entropy by 0.73 to 0.91 and lowers the dropped fraction by 0.34 to 0.44 in every seed, and adding z-loss lowers the router's log-partition RMS by 1.7 to 2.0, which is what z-loss is for.
 - **Panel C:** taking each token's own expert away costs it 0.04 to 0.09 nats on average, in every condition.
   Here is the answer to the question this lesson opened with: in the seed-7 run the balanced router sends 89% of the copy tokens to expert 0, and removing expert 0 raises the copy loss by 0.074 nats (both printed above).
   That run splits the operations unusually neatly. In the other two seeds the favourite expert of an operation gets between 38% and 85% of its tokens, and the damage is just as small.
@@ -2563,7 +2289,7 @@ All four models start from the same initialization, see the same batches, train 
 # ! TAGS: []
 
 r'''
-### Exercise 13 - close the attention road
+### Exercise 12 - close the attention road
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -2591,7 +2317,7 @@ Copy your `MoETransformerBlock.forward` and change which tensor you add `moe_out
 
 # EXERCISE
 # class ClosedRoadBlock(MoETransformerBlock):
-#     def forward(self, hidden, *, past_kv=None, token_mask=None, capacity_factor=None, force_expert=None, ablate_experts=()):
+#     def forward(self, hidden, *, token_mask=None, capacity_factor=None, ablate_experts=()):
 #         raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
@@ -2602,21 +2328,18 @@ class ClosedRoadBlock(MoETransformerBlock):
         self,
         hidden: t.Tensor,
         *,
-        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
         token_mask: t.Tensor | None = None,
         capacity_factor: float | None = None,
-        force_expert: int | None = None,
         ablate_experts: Iterable[int] = (),
-    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
-        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+    ) -> tuple[t.Tensor, MoEForwardOutput]:
+        attention_output, _ = self.attention(self.attention_norm(hidden))
         moe_output = self.moe(
             self.moe_norm(hidden + attention_output),
             token_mask=token_mask,
             capacity_factor=capacity_factor,
-            force_expert=force_expert,
             ablate_experts=ablate_experts,
         )
-        return hidden + moe_output.output, cache, moe_output
+        return hidden + moe_output.output, moe_output
 # END SOLUTION
 
 # HIDE
@@ -2642,7 +2365,7 @@ SOLUTION
 # ! TAGS: []
 
 r'''
-### Exercise 14 - plant a router that sends each operation to its own expert
+### Exercise 13 - plant a router that sends each operation to its own expert
 
 > ```yaml
 > Difficulty: 🔴🔴⚪⚪⚪
@@ -2877,7 +2600,7 @@ Two of these numbers are checks on our tools, not discoveries. They had to come 
 
 - **The closed road.** With no other road to the answer, removing a token's expert *must* hurt. It does: 1.9 to 3.0 nats for each token's own expert, and guessing among the five values (0.17 to 0.22 right) with every expert removed.
   If these had been small, the ablation would be broken, and the small numbers on the open road would mean nothing. (The closed models are also less accurate, 0.79 to 0.90, because a dropped token has nothing left to answer it.)
-- **The right expert.** For the planted router the busiest expert is the most damaging one in 9 of 9 cases, with the road open or closed. Exercise 12 showed why: removing an expert can only hurt the tokens that were sent to it.
+- **The right expert.** For the planted router the busiest expert is the most damaging one in 9 of 9 cases, with the road open or closed. Exercise 11 showed why: removing an expert can only hurt the tokens that were sent to it.
   It's a real question only when a router splits an operation over several experts. The learned router does, and there it's 9 of 9 with the road open and 6 of 9 with it closed.
 
 So the routing map says **which** expert an operation uses, and it can't say **how much** the model needs it. The same clean blue diagonal goes with 0.08 nats or with more than 2.
@@ -2966,7 +2689,7 @@ And what must the third line do in the control, a model that trains on for 180 m
 # ! TAGS: []
 
 r'''
-### Exercise 15 - switch the capacity, and run the control
+### Exercise 14 - switch the capacity, and run the control
 
 > ```yaml
 > Difficulty: 🔴🔴🔴⚪⚪
@@ -2977,7 +2700,7 @@ r'''
 
 Write three functions.
 
-- `accuracy_without_experts(model, sequences)`: the accuracy on `sequences` when **all** experts are removed in one forward pass, at unlimited capacity. Pass the operation positions as `moe_token_mask`, as you did in Exercise 12, and score with `next_token_accuracy(logits, sequences)`.
+- `accuracy_without_experts(model, sequences)`: the accuracy on `sequences` when **all** experts are removed in one forward pass, at unlimited capacity. Pass the operation positions as `moe_token_mask`, as you did in Exercise 11, and score with `next_token_accuracy(logits, sequences)`.
 - `run_capacity_switch(seed, second_stages, steps=180, probe_every=10)`: build a planted, open-road model with `capacity_factor=math.inf` and train its first stage. Then, for each entry of `second_stages`, train a second stage **from the same step-180 weights**.
   `second_stages` maps a name to the arguments `train_stage` should get, such as `{"capacity_factor": 1.0}`. Return a dictionary from each name to its rows, first stage included.
 - `plot_capacity_switch(runs, ax)`: `runs` is a list with one result of `run_capacity_switch` per seed. Draw the first condition's accuracy and planted share (mean over seeds), and the no-expert accuracy of *every* condition: a thin line for each seed and a thick one for the mean. Mark step 180 and the guessing level.
@@ -3166,7 +2889,7 @@ That's a story that fits the figure. It isn't tested yet.
 # ! TAGS: []
 
 r'''
-### Exercise 16 - test the explanation
+### Exercise 15 - test the explanation
 
 > ```yaml
 > Difficulty: 🔴⚪⚪⚪⚪
@@ -4294,6 +4017,586 @@ print(no_expert_accuracy_by_operation(model, streams))  # copy, successor, prede
 
 r'''
 # ☆ Bonus
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Bonus exercises
+
+None of these is needed for the main lesson, so pick what interests you.
+
+### Bonus exercise 1 - generate text with a cache
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 30 minutes on this exercise.
+> ```
+
+A decoder that generates one token at a time shouldn't recompute the keys and values of the whole prompt at every step. Our supplied attention already accepts and returns them: `self.attention(x, past_kv)` returns `(output, (keys, values))`.
+
+**Make a prediction first:** With unbounded capacity, will decoding one token at a time give the same logits as one full forward pass? And with a finite capacity?
+
+<details><summary>Check your prediction</summary>
+
+With unbounded capacity, yes, up to rounding. With a finite one, no: slots are counted within each forward call, so feeding one token at a time gives every token a fresh, empty buffer, and nobody is dropped.
+
+</details>
+
+Write three methods.
+
+**`CachedMoETransformerBlock.forward`** is your block's `forward` with one more argument, `past_kv`, which goes to the attention. It returns `(hidden, cache, moe_output)`.
+
+**`CachedMoETransformer.forward(input_ids, ...)`**
+
+1. Add token and position embeddings. With caches, the first new position is the number of tokens already cached.
+2. Run the blocks, giving block `i` its own `caches[i]` as `past_kv`, and pass the other arguments on.
+3. Return `ModelOutput(logits, moe_outputs, caches)`, where `caches` is a tuple with one new cache per block, or `None` unless `use_cache`.
+
+Raise a `ValueError`, worded as you like, if the caches can't be right: some layers have one and others don't, keys and values differ in shape, the batch, head or head-dimension sizes don't fit the model, the layers hold different numbers of tokens, or the sequence would run past `max_seq_len`.
+
+**`CachedMoETransformer.greedy_generate(input_ids, max_new_tokens)`** feeds the prompt once, then one new token at a time with the caches, always taking the largest logit, at `capacity_factor=math.inf`. It returns the prompt with the new tokens appended.
+
+<details><summary>Expected output</summary>
+
+```text
+unbounded full and tokenwise cached logits agree
+finite-capacity full pass keeps 4 assignments (2 rows of 6 tokens); token chunks keep 12
+greedy cache output matches full-prefix argmax
+malformed caches raise ValueError
+```
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# class CachedMoETransformerBlock(MoETransformerBlock):
+#     def forward(self, hidden, *, past_kv=None, token_mask=None, capacity_factor=None, ablate_experts=()):
+#         raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+class CachedMoETransformerBlock(MoETransformerBlock):
+    """Your block, with the attention cache going in and coming out."""
+
+    def forward(
+        self,
+        hidden: t.Tensor,
+        *,
+        past_kv: tuple[t.Tensor, t.Tensor] | None = None,
+        token_mask: t.Tensor | None = None,
+        capacity_factor: float | None = None,
+        ablate_experts: Iterable[int] = (),
+    ) -> tuple[t.Tensor, tuple[t.Tensor, t.Tensor], MoEForwardOutput]:
+        attention_output, cache = self.attention(self.attention_norm(hidden), past_kv)
+        hidden = hidden + attention_output
+        moe_output = self.moe(
+            self.moe_norm(hidden),
+            token_mask=token_mask,
+            capacity_factor=capacity_factor,
+            ablate_experts=ablate_experts,
+        )
+        return hidden + moe_output.output, cache, moe_output
+# END SOLUTION
+
+
+# EXERCISE
+# class CachedMoETransformer(SparseMoETransformer):
+#     def __init__(self, config: MoEConfig):
+#         super().__init__(config)
+#         use_block_class(self, CachedMoETransformerBlock)
+
+#     def forward(self, input_ids, *, caches=None, use_cache=False, capacity_factor=None, ablate_experts=(), moe_token_mask=None):
+#         raise NotImplementedError()
+
+#     def greedy_generate(self, input_ids, max_new_tokens):
+#         raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+class CachedMoETransformer(SparseMoETransformer):
+    """Your model with a key-value cache, and greedy generation on top of it."""
+
+    def __init__(self, config: MoEConfig):
+        super().__init__(config)
+        use_block_class(self, CachedMoETransformerBlock)
+
+    def forward(
+        self,
+        input_ids: t.Tensor,
+        *,
+        caches: Sequence[tuple[t.Tensor, t.Tensor] | None] | None = None,
+        use_cache: bool = False,
+        capacity_factor: float | None = None,
+        ablate_experts: Iterable[int] = (),
+        moe_token_mask: t.Tensor | None = None,
+    ) -> ModelOutput:
+        if input_ids.ndim != 2:
+            raise ValueError("input_ids must have shape (batch, sequence).")
+        batch, sequence = input_ids.shape
+        if sequence == 0:
+            raise ValueError("input_ids must contain at least one token.")
+        if caches is None:
+            caches = [None] * len(self.blocks)
+        if len(caches) != len(self.blocks):
+            raise ValueError("One cache entry is required per transformer block.")
+        if any(cache is None for cache in caches) and not all(cache is None for cache in caches):
+            raise ValueError("Caches must be either empty for every layer or populated for every layer.")
+        past_lengths: list[int] = []
+        for cache in caches:
+            if cache is None:
+                past_lengths.append(0)
+                continue
+            if not isinstance(cache, (tuple, list)) or len(cache) != 2:
+                raise ValueError("Each layer cache must be a (key, value) pair.")
+            key, value = cache
+            expected_prefix = (batch, self.config.n_heads)
+            if key.ndim != 4 or value.ndim != 4 or key.shape != value.shape:
+                raise ValueError("Cached keys and values must share shape (batch, heads, time, head_dim).")
+            if key.shape[:2] != expected_prefix or key.shape[-1] != self.config.d_model // self.config.n_heads:
+                raise ValueError("Cache batch, head, or head-dimension does not match the model input.")
+            if key.device != input_ids.device or value.device != input_ids.device:
+                raise ValueError("Caches and input_ids must be on the same device.")
+            past_lengths.append(key.shape[-2])
+        if len(set(past_lengths)) != 1:
+            raise ValueError("Every layer cache must contain the same number of past tokens.")
+        past_length = past_lengths[0]
+        positions = past_length + t.arange(sequence, device=input_ids.device)
+        if int(positions[-1]) >= self.config.max_seq_len:
+            raise ValueError("Sequence exceeds max_seq_len.")
+        hidden = self.token_embedding(input_ids) + self.position_embedding(positions)[None]
+        new_caches, moe_outputs = [], []
+        token_mask = (
+            t.ones((batch, sequence), dtype=t.bool, device=input_ids.device)
+            if moe_token_mask is None
+            else moe_token_mask.to(device=input_ids.device, dtype=t.bool)
+        )
+        if token_mask.shape != input_ids.shape:
+            raise ValueError("moe_token_mask must have the same shape as input_ids.")
+        for block, cache in zip(self.blocks, caches, strict=True):
+            hidden, new_cache, moe_output = block(
+                hidden,
+                past_kv=cache,
+                token_mask=token_mask,
+                capacity_factor=capacity_factor,
+                ablate_experts=ablate_experts,
+            )
+            new_caches.append(new_cache)
+            moe_outputs.append(moe_output)
+        logits = self.lm_head(self.final_norm(hidden))
+        return ModelOutput(logits, tuple(moe_outputs), tuple(new_caches) if use_cache else None)
+
+    @t.inference_mode()
+    def greedy_generate(self, input_ids: t.Tensor, max_new_tokens: int) -> t.Tensor:
+        if max_new_tokens < 0:
+            raise ValueError("max_new_tokens must be non-negative.")
+        if input_ids.ndim != 2 or input_ids.shape[1] == 0:
+            raise ValueError("input_ids must have shape (batch, nonzero sequence).")
+        if input_ids.shape[1] + max_new_tokens > self.config.max_seq_len:
+            raise ValueError("Requested generation exceeds max_seq_len.")
+        generated = input_ids
+        caches = None
+        next_input = input_ids
+        for _ in range(max_new_tokens):
+            output = self(next_input, caches=caches, use_cache=True, capacity_factor=math.inf)
+            next_input = output.logits[:, -1].argmax(dim=-1, keepdim=True)
+            generated = t.cat([generated, next_input], dim=1)
+            caches = output.caches
+        return generated
+# END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_cached_and_full_passes_agree(CachedMoETransformer)
+    tests.test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(CachedMoETransformer)
+    tests.test_malformed_caches_are_rejected(CachedMoETransformer)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Bonus exercise 2 - send every token to one expert
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Removing an expert asks whether the model needs it. You can also ask what an expert *does*: send it every token, its own and the others', and see which ones it gets right.
+
+Write a context manager `force_expert(model, expert)`. Inside the block, every block's router gives logit 30 to `expert` and -30 to the others; afterwards the model is as before. A forward hook that returns a tensor replaces the module's output, so hook `block.moe.router`.
+
+**Make a prediction first:** take the planted model behind a closed road, trained without drops, and send every token to the copy expert. How many successor tokens will come out right?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# @contextmanager
+# def force_expert(model, expert: int):
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+@contextmanager
+def force_expert(model: SparseMoETransformer, expert: int):
+    """Inside the block, every router sends every token to `expert`."""
+
+    if not 0 <= expert < model.config.n_experts:
+        raise ValueError("expert is outside the expert range.")
+
+    def hook(module, inputs, logits):
+        forced = t.full_like(logits, -30.0)
+        forced[:, expert] = 30.0
+        return forced
+
+    handles = [block.moe.router.register_forward_hook(hook) for block in model.blocks]
+    try:
+        yield model
+    finally:
+        for handle in handles:
+            handle.remove()
+# END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_force_expert_sends_every_token_there_and_undoes_itself(force_expert)
+# END HIDE
+
+if MAIN:
+    for seed in (7, 19, 31):
+        forced_model, forced_streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=math.inf)
+        forced_inputs, forced_targets = forced_streams.final_test_sequences[:, :-1], forced_streams.final_test_sequences[:, 1:]
+        forced_mask = forced_inputs.ge(REGIME_TOKEN_OFFSET) & forced_inputs.lt(DATA_TOKEN_OFFSET)
+        own_routes = routing_by_regime(forced_model, forced_streams.final_test_sequences)
+        print(f"seed {seed}: accuracy on copy, successor, predecessor tokens when all of them go to one expert")
+        for expert in range(3):
+            with force_expert(forced_model, expert), t.inference_mode():
+                guesses = forced_model(forced_inputs, capacity_factor=math.inf, moe_token_mask=forced_mask).logits.argmax(-1)
+            right = guesses.eq(forced_targets).float()
+            accuracies = [round(float(right[forced_inputs.eq(REGIME_TOKEN_OFFSET + k)].mean()), 2) for k in range(3)]
+            print(f"  expert {expert}: {accuracies}, and its normal share of those tokens {[round(float(v), 2) for v in own_routes[:, expert]]}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+In seeds 7 and 19 each expert gets its own operation right every time and the other two almost never (0.06 at most). That's below guessing, because an expert doesn't guess: the copy expert confidently copies a value that should have been increased.
+So here the experts really are specialists, and you've seen it by asking what they do instead of what happens without them.
+
+Seed 31 is a warning. Its expert 1 gets successor *and* predecessor tokens right, and the normal routes on the right of the line show why: nearly all predecessor tokens go to expert 1, although we planted them for expert 2.
+The router's weights are frozen, but it reads what attention adds to its input too, and in this run attention tipped a whole operation over. With unlimited room nothing stops that, and one expert learned two jobs. Always look at the routes a model *has*, not at the ones you meant to give it.
+
+</details>
+
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Bonus exercise 3 - test expert-label symmetry
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 12 minutes on this exercise.
+> ```
+
+Expert 0 is only called 0 because of the order in which we stored it. Write `permute_moe_experts(moe, permutation)`: a deep copy of the MoE in which new expert `j` is old expert `permutation[j]`. Move the router's rows (weight and bias) and the expert modules together, and the layer computes exactly what it did before.
+
+<details><summary>Expected output</summary>
+
+```text
+coherently permuted and original outputs agree to floating precision
+```
+
+</details>
+
+<details><summary>Help</summary>
+
+If new expert `j` is old expert `permutation[j]`, new router row `j` must be the same old row.
+
+</details>
+
+<details><summary>Interpretation</summary>
+
+Expert numbers have no intrinsic meaning. That's why you can't average the routing maps of learned routers over seeds: expert 1 in one run may be expert 2 in the next.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def permute_moe_experts(moe: SparseMoE, permutation: Sequence[int]) -> SparseMoE:
+    """Relabel router outputs and experts together, preserving the represented function."""
+
+    permutation = tuple(permutation)
+    if sorted(permutation) != list(range(moe.config.n_experts)):
+        raise ValueError("permutation must contain every expert exactly once.")
+    result = copy.deepcopy(moe)
+    with t.no_grad():
+        result.router.weight.copy_(moe.router.weight[list(permutation)])
+        result.router.bias.copy_(moe.router.bias[list(permutation)])
+    result.expert_mlps.experts = nn.ModuleList(
+        [copy.deepcopy(moe.expert_mlps.experts[index]) for index in permutation]
+    )
+    return result
+# END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_coherent_expert_permutation_is_invariant(permute_moe_experts)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Bonus exercise 4 - paired effects of the two router losses
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Part 4 trained the same initialization four ways: with both losses, with each alone, with neither. Say some outcome comes out as `aux+z` 0.9, `aux-only` 0.8, `z-only` 0.3 and `neither` 0.1.
+Adding the aux loss changes it by `0.9 - 0.3 = 0.6` when z-loss is on and by `0.8 - 0.1 = 0.7` when it's off, so the **main effect** of aux is their average, 0.65. The main effect of z is `((0.9 - 0.8) + (0.3 - 0.1)) / 2 = 0.15`.
+The **interaction** is how much z-loss changes the effect of aux: `0.6 - 0.7 = -0.1`.
+
+Write `paired_factorial_effects(condition_values)`, which takes such a dictionary for one seed and returns the three numbers as `aux_main_effect`, `z_main_effect` and `aux_z_interaction`. Raise a `ValueError` if the four conditions aren't all there.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def paired_factorial_effects(condition_values):
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def paired_factorial_effects(condition_values: dict[str, float]) -> dict[str, float]:
+    """Signed within-initialization effects for the 2x2 aux/z design.
+
+    Main effects are ``mean(with factor) - mean(without factor)``. The
+    interaction is the aux effect with z minus the aux effect without z.
+    """
+
+    required = {"aux+z", "aux-only", "z-only", "neither"}
+    if set(condition_values) != required:
+        raise ValueError(f"condition_values must have exactly {sorted(required)}.")
+    aux_z = float(condition_values["aux+z"])
+    aux_only = float(condition_values["aux-only"])
+    z_only = float(condition_values["z-only"])
+    neither = float(condition_values["neither"])
+    return {
+        "aux_main_effect": 0.5 * ((aux_z - z_only) + (aux_only - neither)),
+        "z_main_effect": 0.5 * ((aux_z - aux_only) + (z_only - neither)),
+        "aux_z_interaction": (aux_z - z_only) - (aux_only - neither),
+    }
+# END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_paired_factorial_effects_are_signed_with_minus_without(paired_factorial_effects)
+# END HIDE
+
+if MAIN:
+    for outcome in ("load_entropy", "dropped_fraction", "log_partition_rms"):
+        effects = []
+        for seed in (7, 19, 31):
+            values = {row["condition"]: row[outcome] for row in factorial["rows"] if row["seed"] == seed and outcome in row}
+            effects.append(paired_factorial_effects(values))
+        print(f"paired effects on {outcome:>17s}: aux {[round(e['aux_main_effect'], 3) for e in effects]}, "
+              f"z {[round(e['z_main_effect'], 3) for e in effects]}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+One number per seed, each compared within one initialization. Adding the aux loss raises load entropy by 0.73 to 0.91 and lowers the dropped fraction by 0.34 to 0.44 in every seed. Adding z-loss lowers the router's log-partition RMS by 1.7 to 2.0, which is what z-loss is for.
+
+</details>
+
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Bonus exercise 5 - count the work
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵⚪⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Part 4 compared the sparse models with a dense one whose single FFN is as wide as one expert. Equal width isn't equal work. Our experts run on their whole buffers, padding included, and the router runs at **every** position, also where `token_mask` is False. The dense FFN runs only at the masked-in positions.
+
+Write `measured_compute_accounting(model, moe_output, token_mask)`. It returns a dictionary of floats:
+
+- `active_operation_tokens`: the number of True entries in the mask;
+- `router_evaluated_positions`: all positions, times the number of layers;
+- `sparse_executed_ffn_slots`: layers × batch × experts × `moe_output.capacity.capacity`;
+- `dense_executed_ffn_slots`: layers × active tokens;
+- `sparse_ffn_matmul_flops` and `dense_ffn_matmul_flops`: slots times `4 * d_model * d_expert` (two matrices, and a multiply and an add per entry);
+- `sparse_router_matmul_flops`: `2 * d_model * n_experts` per router position.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+# EXERCISE
+# def measured_compute_accounting(model, moe_output, token_mask) -> dict[str, float]:
+#     raise NotImplementedError()
+# END EXERCISE
+# SOLUTION
+def measured_compute_accounting(
+    model: nn.Module,
+    moe_output: MoEForwardOutput,
+    token_mask: t.Tensor,
+) -> dict[str, float]:
+    """Count executed FFN slots and matmul FLOPs for this section's implementations.
+
+    Sparse experts execute one padded ``experts x capacity`` buffer per
+    sequence. The dense control gathers exactly the active operation positions.
+    Bias adds and GELU are excluded; router matmul FLOPs are reported separately.
+    """
+
+    if moe_output.router.logits.shape[:-1] != token_mask.shape:
+        raise ValueError("token_mask must match the routed batch and sequence axes.")
+    active_tokens = int(token_mask.sum().item())
+    routed_positions = token_mask.numel()
+    batch = token_mask.shape[0]
+    sparse_slots = (
+        model.config.n_layers
+        * batch
+        * model.config.n_experts
+        * moe_output.capacity.capacity
+    )
+    dense_slots = model.config.n_layers * active_tokens
+    ffn_flops_per_slot = 4 * model.config.d_model * model.config.d_expert
+    router_flops = (
+        2
+        * model.config.n_layers
+        * routed_positions
+        * model.config.d_model
+        * model.config.n_experts
+    )
+    return {
+        "active_operation_tokens": float(active_tokens),
+        "router_evaluated_positions": float(model.config.n_layers * routed_positions),
+        "sparse_executed_ffn_slots": float(sparse_slots),
+        "dense_executed_ffn_slots": float(dense_slots),
+        "sparse_ffn_matmul_flops": float(sparse_slots * ffn_flops_per_slot),
+        "dense_ffn_matmul_flops": float(dense_slots * ffn_flops_per_slot),
+        "sparse_router_matmul_flops": float(router_flops),
+    }
+# END SOLUTION
+
+# HIDE
+if MAIN:
+    tests.test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate(measured_compute_accounting)
+# END HIDE
+
+if MAIN:
+    work_model = SparseMoETransformer(MoEConfig()).eval()
+    work_inputs = forced_inputs
+    work_output = work_model(work_inputs, capacity_factor=1.0, moe_token_mask=forced_mask).moe_outputs[0]
+    work = measured_compute_accounting(work_model, work_output, forced_mask)
+    print(f"executed FFN slots, sparse vs dense: {work['sparse_executed_ffn_slots']:.0f} vs {work['dense_executed_ffn_slots']:.0f}; "
+          f"router positions {work['router_evaluated_positions']:.0f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Help - how should I interpret this?</summary>
+
+The sparse layer runs 1620 FFN slots and the dense one 1440, although both serve the same 1440 operation tokens and the sparse one drops some of them. Each sequence has 8 operation tokens and 3 experts, so every expert gets `ceil(8 / 3) = 3` slots: 9 slots for 8 tokens.
+The router adds a small matrix multiply at all 3060 positions.
+
+</details>
+
+<details><summary>Solution</summary>
+
+```python
+SOLUTION
+```
+</details>
 '''
 
 # ! CELL TYPE: markdown

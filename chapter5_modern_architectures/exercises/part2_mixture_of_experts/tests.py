@@ -503,9 +503,8 @@ def test_moe_transformer_block_shapes(MoETransformerBlock: type | None = None):
     block = MoETransformerBlock(config).eval()
     hidden = t.randn(2, 5, config.d_model)
     mask = t.tensor([[True, False, True, False, True]]).expand(2, -1)
-    output, cache, moe = block(hidden, token_mask=mask, capacity_factor=math.inf)
+    output, moe = block(hidden, token_mask=mask, capacity_factor=math.inf)
     assert output.shape == hidden.shape
-    assert cache[0].shape == (2, config.n_heads, 5, config.d_model // config.n_heads)
     assert moe.output.shape == hidden.shape
     with t.no_grad():
         attention_output, _ = block.attention(block.attention_norm(hidden))
@@ -519,17 +518,43 @@ def test_moe_transformer_block_shapes(MoETransformerBlock: type | None = None):
     print("All tests in `test_moe_transformer_block_shapes` passed!")
 
 
-def test_complete_model_and_cache_parity(SparseMoETransformer: type | None = None):
+def test_complete_model_uses_positions_and_passes_every_argument(SparseMoETransformer: type | None = None):
     solutions = _solutions()
     SparseMoETransformer = SparseMoETransformer or solutions.SparseMoETransformer
     t.manual_seed(5)
-    config = solutions.MoEConfig(d_model=16, n_heads=4, d_expert=24, max_seq_len=20)
+    config = solutions.MoEConfig(d_model=16, n_heads=4, n_layers=2, d_expert=24, max_seq_len=20, router_bias_init=0.5)
     model = SparseMoETransformer(config).eval()
     t.testing.assert_close(
         model.position_embedding.weight.detach(), solutions.sinusoidal_position_table(20, 16),
         msg="Positions come from sinusoidal_position_table; Part 4's numbers depend on it.",
     )
     assert not model.position_embedding.weight.requires_grad, "The position table is fixed: freeze it."
+    tokens = t.randint(0, config.vocab_size, (3, 9))
+    mask = t.rand(3, 9).lt(0.7)
+    for settings in ({}, {"token_mask": mask}, {"capacity_factor": 0.5}, {"ablate_experts": (0, 2)}):
+        hidden = model.token_embedding(tokens) + solutions.sinusoidal_position_table(20, 16)[:9]
+        moe_outputs = []
+        for block in model.blocks:
+            hidden, moe_output = block(hidden, **settings)
+            moe_outputs.append(moe_output)
+        given = {("moe_token_mask" if name == "token_mask" else name): value for name, value in settings.items()}
+        output = model(tokens, **given)
+        t.testing.assert_close(output.logits, model.lm_head(model.final_norm(hidden)), msg=(
+            f"Wrong logits with {list(given) or 'the default arguments'}. Check the positions, the order of the blocks, "
+            "the final norm, and that each argument reaches every block."
+        ))
+        assert len(output.moe_outputs) == 2
+        for ours, expected in zip(output.moe_outputs, moe_outputs):
+            t.testing.assert_close(ours.output, expected.output, msg="moe_outputs holds each block's MoE output, in order.")
+    print("All tests in `test_complete_model_uses_positions_and_passes_every_argument` passed!")
+
+
+def test_cached_and_full_passes_agree(CachedMoETransformer: type | None = None):
+    solutions = _solutions()
+    CachedMoETransformer = CachedMoETransformer or solutions.CachedMoETransformer
+    t.manual_seed(5)
+    config = solutions.MoEConfig(d_model=16, n_heads=4, d_expert=24, max_seq_len=20)
+    model = CachedMoETransformer(config).eval()
     tokens = t.randint(0, config.vocab_size, (2, 7))
     full = model(tokens, capacity_factor=float("inf")).logits
     caches = None
@@ -545,14 +570,14 @@ def test_complete_model_and_cache_parity(SparseMoETransformer: type | None = Non
         caches = output.caches
     cached = t.cat(pieces, dim=1)
     t.testing.assert_close(cached, full, rtol=2e-5, atol=2e-5)
-    print("All tests in `test_complete_model_and_cache_parity` passed!")
+    print("All tests in `test_cached_and_full_passes_agree` passed!")
 
 
 def test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(
-    SparseMoETransformer: type | None = None,
+    CachedMoETransformer: type | None = None,
 ):
     solutions = _solutions()
-    SparseMoETransformer = SparseMoETransformer or solutions.SparseMoETransformer
+    CachedMoETransformer = CachedMoETransformer or solutions.CachedMoETransformer
     t.manual_seed(6)
     config = solutions.MoEConfig(
         d_model=12,
@@ -561,7 +586,7 @@ def test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(
         max_seq_len=20,
         router_bias_init=20.0,
     )
-    model = SparseMoETransformer(config).eval()
+    model = CachedMoETransformer(config).eval()
     tokens = t.randint(0, config.vocab_size, (2, 6))
     full = model(tokens, capacity_factor=1.0)
     caches = None
@@ -592,11 +617,11 @@ def test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact(
     print("All tests in `test_finite_capacity_resets_per_chunk_and_unbounded_greedy_is_exact` passed!")
 
 
-def test_malformed_caches_are_rejected(SparseMoETransformer: type | None = None):
+def test_malformed_caches_are_rejected(CachedMoETransformer: type | None = None):
     solutions = _solutions()
-    SparseMoETransformer = SparseMoETransformer or solutions.SparseMoETransformer
+    CachedMoETransformer = CachedMoETransformer or solutions.CachedMoETransformer
     config = solutions.MoEConfig(d_model=12, n_heads=3, n_layers=2, d_expert=18, max_seq_len=20)
-    model = SparseMoETransformer(config).eval()
+    model = CachedMoETransformer(config).eval()
     tokens = t.randint(0, config.vocab_size, (2, 2))
     valid = model(tokens[:, :1], use_cache=True, capacity_factor=math.inf).caches
     assert valid is not None
@@ -615,6 +640,30 @@ def test_malformed_caches_are_rejected(SparseMoETransformer: type | None = None)
     with pytest.raises(ValueError):
         model.greedy_generate(tokens, max_new_tokens=config.max_seq_len)
     print("All tests in `test_malformed_caches_are_rejected` passed!")
+
+
+def test_force_expert_sends_every_token_there_and_undoes_itself(force_expert: Callable | None = None):
+    solutions = _solutions()
+    force_expert = force_expert or solutions.force_expert
+    t.manual_seed(8)
+    model = solutions.SparseMoETransformer(solutions.MoEConfig(d_model=12, n_heads=3, n_layers=2, d_expert=18, max_seq_len=20)).eval()
+    tokens = t.randint(0, 15, (3, 7))
+    before = model(tokens, capacity_factor=math.inf).logits
+    for expert in range(3):
+        with force_expert(model, expert):
+            output = model(tokens, capacity_factor=math.inf)
+        for layer, moe in enumerate(output.moe_outputs):
+            assert bool(moe.router.topk_indices.eq(expert).all()), f"Layer {layer} sent some tokens to another expert than {expert}."
+            assert bool(moe.router.topk_gates.gt(0.999).all()), "With logits 30 and -30 the gate is practically 1."
+    try:
+        with force_expert(model, 0):
+            raise KeyError
+    except KeyError:
+        pass
+    t.testing.assert_close(model(tokens, capacity_factor=math.inf).logits, before, msg=(
+        "Remove the hooks when the block ends, also after an error (try/finally)."
+    ))
+    print("All tests in `test_force_expert_sends_every_token_there_and_undoes_itself` passed!")
 
 
 def test_regime_dataset_is_exact_and_causal(make_regime_sequences: Callable | None = None):
@@ -737,8 +786,11 @@ def test_factorial_models_clone_identical_sparse_initialization_and_align_dense(
     )
     print("All tests in `test_factorial_models_clone_identical_sparse_initialization_and_align_dense` passed!")
 
-def test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate():
+def test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separate(
+    measured_compute_accounting: Callable | None = None,
+):
     solutions = _solutions()
+    measured_compute_accounting = measured_compute_accounting or solutions.measured_compute_accounting
     config = solutions.MoEConfig(d_model=12, n_heads=3, d_expert=18)
     model = solutions.SparseMoETransformer(config).eval()
     regimes = t.tensor([[0, 1, 2, 0, 1, 2]]).repeat(9, 1)
@@ -746,7 +798,7 @@ def test_measured_ffn_accounting_matches_slots_and_keeps_router_overhead_separat
     inputs = sequences[:, :-1]
     mask = inputs.ge(solutions.REGIME_TOKEN_OFFSET) & inputs.lt(solutions.DATA_TOKEN_OFFSET)
     output = model(inputs, capacity_factor=1.0, moe_token_mask=mask)
-    accounting = solutions.measured_compute_accounting(model, output.moe_outputs[0], mask)
+    accounting = measured_compute_accounting(model, output.moe_outputs[0], mask)
     assert accounting["active_operation_tokens"] == 54
     assert accounting["router_evaluated_positions"] == 117
     assert accounting["sparse_executed_ffn_slots"] == 54
@@ -917,20 +969,19 @@ def test_closed_road_block_sends_attention_only_to_the_experts(ClosedRoadBlock: 
     )
     hidden = t.randn(2, 5, config.d_model)
     with t.no_grad():
-        output, _, _ = block(hidden, ablate_experts=(0, 1, 2))
+        output, _ = block(hidden, ablate_experts=(0, 1, 2))
     t.testing.assert_close(output, hidden, rtol=0, atol=0, msg=(
         "With every expert removed nothing may reach the residual stream: attention's output must go only into "
         "the MoE's input, never straight into the residual."
     ))
     with t.no_grad():
-        attention_output, expected_cache = block.attention(block.attention_norm(hidden))
+        attention_output, _ = block.attention(block.attention_norm(hidden))
         expected_logits = block.moe.router(block.moe_norm(hidden + attention_output)).reshape(-1, config.n_experts)
-        output, cache, moe = block(hidden)
+        output, moe = block(hidden)
     t.testing.assert_close(moe.router.logits.reshape(-1, config.n_experts), expected_logits, msg=(
         "The router and experts must read moe_norm(hidden + attention output): attention still informs the experts."
     ))
     t.testing.assert_close(output, hidden + moe.output, msg="The block adds only the MoE's output to the residual.")
-    t.testing.assert_close(cache[0], expected_cache[0], msg="Return the attention cache, as MoETransformerBlock does.")
     print("All tests in `test_closed_road_block_sends_attention_only_to_the_experts` passed!")
 
 def test_plant_operation_router_sends_each_operation_to_its_own_expert(
@@ -1083,7 +1134,7 @@ def test_accuracy_without_experts(accuracy_without_experts: Callable | None = No
             if removed == {0, 1, 2}:
                 right = input_ids.eq(solutions.REGIME_TOKEN_OFFSET + 1)
             guesses = t.where(right, sequences[:, 1:], 14)
-            return solutions.ModelOutput(20.0 * F.one_hot(guesses, 15).float(), None, (None,))
+            return solutions.ModelOutput(20.0 * F.one_hot(guesses, 15).float(), (None,))
 
     wanted = float(sequences[:, 2::2].eq(solutions.REGIME_TOKEN_OFFSET + 1).float().mean())
     assert accuracy_without_experts(Stub(), sequences) == pytest.approx(wanted, abs=1e-6), (
