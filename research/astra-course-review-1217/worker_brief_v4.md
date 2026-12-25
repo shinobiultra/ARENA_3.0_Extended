@@ -121,3 +121,5 @@ findings; anything not done.
 - Second GPU lane (17:20 CET): jobs that peak at 6 GB or less and take 20 minutes or less run with `SCRATCH/gpu_small.sh <command>` (no flock
   around it; exit 75 = not enough memory, try again). Main lane: stay at 16 GB or less. Don't quote run times from shared runs.
 - If a timebox passes while your run is queued or running, let it finish.
+- `FLAG_...` guards do not work in lessons: the converter removes the flag and its condition, so the guarded cell runs in every notebook.
+  Leave an optional cell out, or test for the thing it needs (for example `torch.cuda.is_available()`), and take the GPU lock first.
