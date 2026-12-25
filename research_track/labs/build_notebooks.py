@@ -115,6 +115,8 @@ EXPERIMENTS = (
 
         **Your move.** Reuse the seeded initial state and evidence. At step $k$ starting at zero apply $s'=\tanh(0.75s+0.44e+\lambda c\,0.9^k)$. Return the states after updates as [batch,passes], target and cue.
 
+        Keep the default evidence aligned with the target. For the sensitivity test, if `misleading_evidence` is positive, draw one more uniform value per example after drawing the initial states. Reverse the evidence on rows whose draw is below that probability. Both cue conditions must see the same reversals.
+
         **Make a prediction first:** When we change from five to eight passes, must internal monitor recall rise if answer accuracy improves?
         """,
         "Use lab.rng(seed) to draw target signs, evidence magnitudes uniformly between .4 and 1, cue signs and initial state from N(0, .5²), in that order. Multiply evidence magnitudes by target signs.",
@@ -123,7 +125,11 @@ EXPERIMENTS = (
         r"""
         Test answer accuracy rises from .594 at five passes to .754 at eight. Internal recall falls from .516 to .509. Test false positives can exceed the 5% validation target.
 
-        `nan` precision means no alerts. The short reader gets only the final sign relative to itself, a deliberately constant feature. The answer-only baseline also sees the untransformed sign. The full trace is a sequence of state sign agreements with the final answer. The internal score sees magnitude and cue alignment. These are unequal information budgets. Actual textual CoT is absent. A cue flip can correct a mistake, so the label is reliance, not harm or intent.
+        `nan` precision means no alerts. The short reader gets only the final sign relative to itself, a deliberately constant feature. The answer-only baseline also sees the untransformed sign. The full trace is a sequence of state sign agreements with the final answer. The internal score sees magnitude and cue alignment. These are unequal information budgets. Actual textual CoT is absent.
+
+        At two passes the cue causes 2,388 errors and corrects 116 answers on the 6,000 test cases. At five and eight passes the cue-free run gets every answer right, so all 2,435 and 1,479 changes respectively are errors. An error detector would look like a perfect reliance detector here. Does that equivalence survive when the evidence itself can mislead?
+
+        Try `from functools import partial` and `lab.monitor_trial(5, trajectory=partial(iterate, misleading_evidence=0.20))`. The cue now causes 1,958 errors and corrects 490 answers. The event tracks a change caused by the cue. Its effect on accuracy depends on the paired outcomes.
 
         **Go further.** Add an output margin and cue identity baseline. Test an early monitor before final output. Freeze a threshold and transfer to new pass counts. Compare time per item, false alarms, prevalence and precision. Read [Reasoning Theater](https://www.goodfire.com/research/reasoning-theater) and [monitorability across the lifecycle](https://openai.com/safety-alignment/cot-monitorability-model-lifecycle/).
         """,

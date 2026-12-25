@@ -56,4 +56,33 @@ Use a miniature family with two pretraining cue frequencies, two matched demonst
 **The claim you want to earn.** “We detected an increased probability of cue-induced error before the answer on unseen scenes at a fixed false-alarm budget. A matched head intervention partly restored the no-cue margin, and an independently randomized data change shifted both effects.” Add the actual effect sizes, uncertainty and conditions. Stop before attributing beliefs, deception or general alignment. Those require independent evidence.
 
 
-Try the prevalence calculation in [M25](math.md#m25) and the controlled recurrent-state comparisons in the [five-experiment notebook](../labs/Five-Experiments_exercises.ipynb).
+## Did the cue fix an answer or make it wrong?
+
+In the fifth [CPU experiment](../labs/Five-Experiments_exercises.ipynb), a changed answer is a sign flip between the cue and no-cue runs from the same initial state. Compare both answers with the independent target. A flip can turn a correct answer into a mistake or correct an existing mistake.
+
+**Make a prediction first:** In the default setup, evidence always points toward the target. As the accumulator uses more of that evidence, will its cue-free answers leave any mistakes for the cue to correct?
+
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The default test split has 6,000 matched cases. At two passes the cue makes 2,388 answers wrong and corrects 116. At five passes it makes 2,435 wrong and corrects zero. At eight passes it makes 1,479 wrong and corrects zero. The change label therefore coincides with induced error at the two longer depths in this setup.
+
+</details>
+
+**Try it yourself.** Change the sign of the evidence with probability 0.20. Both members of each pair still receive exactly the same evidence. Compare this run with the default before interpreting a monitor's recall of changed answers as recall of mistakes.
+
+```python
+from functools import partial
+from research_track.labs import lab
+
+lab.monitor_trial(passes=5, trajectory=partial(lab.iterate, misleading_evidence=0.20))
+```
+
+<details>
+<summary>Check the changed case</summary>
+
+At five passes the cue now makes 1,958 answers wrong and corrects 490 out of 2,448 changed answers. Monitor recall still uses all 2,448 flips as its denominator. To measure harmful reliance specifically, use the 1,958 newly wrong answers as the positive class and recalibrate for that endpoint.
+
+</details>
+
+Try the prevalence calculation in [M25](math.md#m25).
