@@ -335,3 +335,14 @@ def test_block_choice_and_final_score_use_different_pictures():
     assert len(choice) == 1 and len(final) == 1
     assert "choose_x" in choice[0] and "new_x" not in choice[0], "choose the block on the `choose` pictures only"
     assert "ev_new = held_out_ev(sae, new_x)" in final[0] and "choose_x" not in final[0], "report the final number on the `new` pictures only"
+
+
+def test_importing_the_solutions_does_not_print_the_quiz_key():
+    """`import solutions` must not score the quiz: the score table shows every answer."""
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    run = subprocess.run([sys.executable, "-W", "ignore", "-c", f"import {PART}.solutions"], cwd=root, capture_output=True, text=True, timeout=300)
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert "points" not in run.stdout and "answer" not in run.stdout, run.stdout

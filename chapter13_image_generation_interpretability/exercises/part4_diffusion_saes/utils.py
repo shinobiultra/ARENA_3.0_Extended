@@ -155,7 +155,8 @@ def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None 
     n = len(images)
     per_row = per_row or n
     rows = (n + per_row - 1) // per_row
-    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, size * rows + 0.5), squeeze=False)
+    lines = 0 if titles is None else max(str(name).count("\n") + 1 for name in titles)
+    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, (size + 0.17 * lines) * rows + 0.5), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i in range(n):
@@ -171,7 +172,8 @@ def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None 
 def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], title: str = "", size: float = 1.5):
     """A gallery of crops: one row per feature, one crop per column."""
     n_cols = max(len(r) for r in rows)
-    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols, size * len(rows) * 1.25 + 0.5), squeeze=False)
+    height = size * len(rows) * 1.22 + 0.4
+    fig, axes = plt.subplots(len(rows), n_cols, figsize=(size * n_cols, height), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i, (crops, name) in enumerate(zip(rows, row_titles)):
@@ -180,5 +182,5 @@ def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], t
             axes[i, j].imshow(to_numpy(crop))
     if title:
         fig.suptitle(title)
-    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=0.9, wspace=0.05, hspace=0.35)
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=1 - 0.65 / height, wspace=0.05, hspace=0.22)
     return fig

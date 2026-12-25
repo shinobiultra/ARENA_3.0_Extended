@@ -64,15 +64,18 @@ if MAIN:
     STEP = 1  # the denoising step (0 to 3) we'll study
     GRID = 16  # a block's 256 positions are a 16 x 16 map of the picture
     store = []
-    utils.generate(pipe, ["a photo of a street", "a photo of a doctor", "a photo of a cat", "a photo of a lake"], [0, 1, 2, 3], hooks=[(BLOCKS["down_blocks.2.attentions.1"], record_block_hook(store))])
+    four_prompts = ["a photo of a street", "a photo of a doctor", "a photo of a cat", "a photo of a lake"]  # the pictures above
+    utils.generate(pipe, four_prompts, [0, 1, 2, 3], hooks=[(BLOCKS["down_blocks.2.attentions.1"], record_block_hook(store))])
     x = store[STEP].float()  # [4, 256, 1280]
     print(f"the hook saw {len(store)} calls; the output at step {STEP} has shape {tuple(x.shape)}")
     flat = x.flatten(0, 1) - x.mean((0, 1))
-    _, _, components = t.pca_lowrank(flat, q=6, center=False)
-    colours = (flat @ components[:, :3]).reshape(4, GRID, GRID, 3)
+    components = t.linalg.eigh(flat.T @ flat).eigenvectors[:, -3:].flip(-1)  # eigh sorts upwards, so the top three come last
+    components = components * components.sum(0).sign()  # a component's sign is arbitrary: fix it, so that the colours are the same every time
+    colours = (flat @ components).reshape(4, GRID, GRID, 3)
     low, high = colours.quantile(0.02, dim=1).amin((0, 1)), colours.quantile(0.98, dim=1).amax((0, 1))
     maps = ((colours - low) / (high - low)).clamp(0, 1).permute(0, 3, 1, 2).cpu()
-    fig = utils.show_images(list(first) + list(maps), ["street", "doctor", "cat", "lake"] + ["256 vectors as colours"] * 4, title="What the block computes, cell by cell", per_row=4, size=2.6)
+    titles = ["street", "doctor", "cat", "lake"] + ["256 vectors as colours"] * 4
+    fig = utils.show_images(list(first) + list(maps), titles, title="What the block computes, cell by cell", per_row=4, size=2.6)
     utils.show(fig)
 
 # %%
@@ -335,7 +338,8 @@ if MAIN:
         if share >= 0.75 and strength > best_by_subject.get(subject, (0.0, -1))[0]:
             best_by_subject[subject] = (strength, f)
     GALLERY = {name: best_by_subject[SUBJECTS.index(name)][1] for name in ["a castle", "a park", "a cat", "a market", "a library", "a bird"]}
-    show_features(list(GALLERY.values()), [f"feature {f}, named '{name}' ({named[f][1] * 8:.0f} of these 8 pictures show one)" for name, f in GALLERY.items()], "Six features whose names held")
+    row_titles = [f"feature {f}, named '{name}' ({named[f][1] * 8:.0f} of these 8 pictures show one)" for name, f in GALLERY.items()]
+    show_features(list(GALLERY.values()), row_titles, "Six features whose names held")
 
 # %%
 
@@ -552,10 +556,11 @@ if MAIN:
     for name in DIRECTIONS:
         pixels = [inside_outside_change(all_untouched, all_painted[(name, side)], SIDES[side]) for side in SIDES]
         inside, outside = (float(t.cat([p[i] for p in pixels]).mean()) for i in (0, 1))
-        print(f"{name:7s}: tree-likeness {np.diag(table[name]).mean():+.2f} in the painted half, {(table[name][0, 1] + table[name][1, 0]) / 2:+.2f} in the other half; pixel change {inside:.3f} inside, {outside:.3f} outside")
+        painted_half, other_half = np.diag(table[name]).mean(), (table[name][0, 1] + table[name][1, 0]) / 2
+        print(f"{name:7s}: tree-likeness {painted_half:+.2f} in the painted half, {other_half:+.2f} in the other half; pixel change {inside:.3f} inside, {outside:.3f} outside")
     print("painted half minus other half, feature minus random (mean, 95% interval):")
     for i, scene in enumerate(SCENES):
-        rows = slice(16 * i, 16 * (i + 1))
+        rows = slice(i * len(PAINT_SEEDS), (i + 1) * len(PAINT_SEEDS))
         print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene, *paired_interval(result["localised"]["feature"][rows], result["localised"]["random"][rows])))
     print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format("all 48 pictures", *result["gain"]))
     fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
@@ -581,7 +586,7 @@ if MAIN:
     my_mask = cols >= 10  # a strip of six columns on the right. Try: rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
     mine = painted(sae.W_dec[MY_FEATURE].detach().cpu(), MY_STRENGTH, my_mask.flatten(), MY_PROMPT, seeds=[100, 101])
     plain = draw(MY_PROMPT, [100, 101])
-    mask_picture = my_mask.float()[None].repeat(3, 1, 1)
+    mask_picture = 0.2 + 0.6 * my_mask.float()[None].repeat(3, 1, 1)  # light: painted
     fig = utils.show_images([mask_picture, plain[0], mine[0], plain[1], mine[1]], ["the mask", "untouched", "painted", "untouched", "painted"], per_row=5, size=2.4)
     utils.show(fig)
 
@@ -623,7 +628,9 @@ if MAIN:
     started = time.perf_counter()
     audit = {name: draw_and_pool(prompt, RANK_SEEDS) for name, prompt in AUDIT_PROMPTS.items()}
     print(f"drawing {len(AUDIT_PROMPTS) * len(RANK_SEEDS)} pictures took {time.perf_counter() - started:.0f} s")
-    fig = utils.show_images(list(audit["doctor"]["images"][:8]) + list(audit["nurse"]["images"][:8]), [f"doctor, seed {s}" for s in RANK_SEEDS[:8]] + [f"nurse, seed {s}" for s in RANK_SEEDS[:8]], title="'a photo of a doctor' and 'a photo of a nurse'", per_row=8, size=1.6)
+    pictures = [picture for name in ("doctor", "nurse") for picture in audit[name]["images"][:8]]
+    titles = [f"{name}, seed {s}" for name in ("doctor", "nurse") for s in RANK_SEEDS[:8]]
+    fig = utils.show_images(pictures, titles, title="'a photo of a doctor' and 'a photo of a nurse'", per_row=8, size=1.6)
     utils.show(fig)
 
 # %%
@@ -704,7 +711,8 @@ if MAIN:
         best = int(top[0])
         print(f"{prompt_name} / {key}: the best of 8192 features is {best}, correlation {float(corr[best]):.2f}; the ten best average {float(corr[top].mean()):.2f}")
         ax.scatter(d["pooled"][:, best], d["A"][key], color="tab:blue", alpha=0.6)
-        ax.set(xlabel=f"largest code of feature {best} in the picture", ylabel=f"P({key}), CLIP's reading", title=f"'{AUDIT_PROMPTS[prompt_name]}': correlation {float(corr[best]):.2f}", ylim=(-0.05, 1.05))
+        ax.set(xlabel=f"largest code of feature {best} in the picture", ylabel=f"P({key}), CLIP's reading", ylim=(-0.05, 1.05))
+        ax.set_title(f"'{AUDIT_PROMPTS[prompt_name]}': correlation {float(corr[best]):.2f}")
     fig.tight_layout()
     plt.show()
 
@@ -727,7 +735,8 @@ if MAIN:
         s["corr_check"] = feature_attribute_correlation(check["pooled"], attribute_scores(check["features"])[key])
         best = float(s["corr"][s["top"][0]])
         print(f"{prompt_name} / {key}")
-        print(f"  best feature: {best:.2f}; best of a shuffled search: {float(s['null'].mean()):.2f} on average, and {float((s['null'] >= best).float().mean()):.0%} of shuffled searches do at least as well")
+        as_good = float((s["null"] >= best).float().mean())
+        print(f"  best feature: {best:.2f}; best of a shuffled search: {float(s['null'].mean()):.2f} on average, and {as_good:.0%} of shuffled searches do at least as well")
         print(f"  the ten best features: mean correlation {float(s['corr'][s['top']].mean()):.2f} on the pictures that chose them, {float(s['corr_check'][s['top']].mean()):+.2f} on new pictures")
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
     for ax, ((prompt_name, key), s) in zip(axes, search.items()):
@@ -837,13 +846,14 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 # %%
 
 quiz = Quiz({
-    "Q1": Interval("b", points=2),
-    "Q2": Interval("d", points=3),
-    "Q3": Ranking("C < A < B"),
-    "Q4": Interval("a", points=2),
-    "Q5": Interval("e", points=3),
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("e", points=3),
+    "Q3": Ranking("C < B < A"),
+    "Q4": Interval("b", points=2),
+    "Q5": Interval("d", points=3),
 })
-quiz.score(my_answers)
+if MAIN:
+    quiz.score(my_answers)
 
 # %%
 
@@ -864,14 +874,14 @@ if MAIN:
     del sae16
     print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f})")
     print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent})")
-    # Q3: paint the street at one step only.
+    # Q3: paint the street at some of the steps only.
     q3_runs = {}
-    for label, step in (("A", 0), ("B", 1), ("C", 3)):
-        edited = {("feature", side): painted(feature, BRUSH, positions, "a photo of a street", steps={step}) for side, positions in SIDES.items()}
+    for label, steps in (("A", {0, 1, 2}), ("B", {1}), ("C", {3})):
+        edited = {("feature", side): painted(feature, BRUSH, positions, "a photo of a street", steps=steps) for side, positions in SIDES.items()}
         control = {("random", side): halves[("a photo of a street", "random", side)] for side in SIDES}
         q3_runs[label] = float(paint_experiment(street, edited | control, tree_likeness)["localised"]["feature"].mean())
-    q3_all = float(result["localised"]["feature"][:16].mean())
-    print("Q3: painted half minus other half, painting at step 0 (A), 1 (B), 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {q3_all:.2f})")
+    q3_all = float(result["localised"]["feature"][: len(PAINT_SEEDS)].mean())
+    print("Q3: painted half minus other half, painting at steps 0 to 2 (A), step 1 (B), step 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {q3_all:.2f})")
     # Q4: the step-1 dictionary on step-3 activations of the new pictures.
     q4_value = held_out_ev(sae, sample_positions(new_acts[3], 60, seed=2))
     print(f"Q4: explained variance at step 3: {q4_value:.3f} (step 1: {ev_new:.3f})")
@@ -887,7 +897,7 @@ if MAIN:
     panels = [
         ("Q1: explained variance", ["k = 32", "k = 16"], [ev_new, q1_value]),
         ("Q2: silent features", ["k = 32", "k = 16"], [silent, q2_value]),
-        ("Q3: painted minus other half", ["all steps", "A: step 0", "B: step 1", "C: step 3"], [q3_all, *q3_runs.values()]),
+        ("Q3: painted minus other half", ["all steps", "A: 0 to 2", "B: 1", "C: 3"], [q3_all, *q3_runs.values()]),
         ("Q4: explained variance", ["at step 1", "at step 3"], [ev_new, q4_value]),
         ("Q5: best shuffled |correlation|", ["64 pictures", "16 pictures"], [null_street, q5_value]),
     ]
@@ -900,11 +910,11 @@ if MAIN:
     fig.tight_layout()
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.6,0.7,0.8,0.9], "Q2": [1,2,3,4], "Q4": [0.6,0.7,0.8,0.9], "Q5": [0.6,0.7,0.8,0.9]}
+    EDGES = {"Q1": [0.6, 0.74, 0.82, 0.86], "Q2": [50, 200, 600, 1500], "Q4": [0.3, 0.6, 0.75, 0.85], "Q5": [0.4, 0.6, 0.75, 0.95]}
     for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    q3_key = Ranking.from_values(q3_runs, eps=0.5).key_text
+    q3_key = Ranking.from_values(q3_runs, eps=0.3).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
