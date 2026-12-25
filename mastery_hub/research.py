@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 import streamlit as st
 
 from research_track.course import ROOT, STAGES, WEEKS, Course, Stage, block_for, load, practice
-from research_track.labs.weekly import calculation, workbook
+from research_track.labs.weekly import calculation, notebook_pack, workbook
 
 # The URL chooses a key. Only checked-in course materials can supply a file.
 GUIDES = {
@@ -250,13 +250,21 @@ def comparison(course: Course, week: str) -> None:
         st.code(calculation(week), language="python")
         st.caption(f"Full example in research_track/blocks/{block_for(week)}/practice.py")
     st.markdown("**Try it yourself.** " + case.transfer)
-    st.download_button(
-        f"Edit {week} in Jupyter",
-        workbook(course, week),
-        file_name=f"ARENA-{week}.ipynb",
-        mime="application/x-ipynb+json",
-        on_click="ignore",
-    )
+    with st.container(horizontal=True):
+        st.download_button(
+            f"Edit {week} in Jupyter",
+            workbook(course, week),
+            file_name=f"ARENA-{week}.ipynb",
+            mime="application/x-ipynb+json",
+            on_click="ignore",
+        )
+        st.download_button(
+            "Download all 60 notebooks",
+            lambda: notebook_pack(course),
+            file_name="ARENA-60-Week-Notebooks.zip",
+            mime="application/zip",
+            on_click="ignore",
+        )
     st.caption(
         "Includes both conditions, the code to change and the worked checks. Runs offline with NumPy."
     )
