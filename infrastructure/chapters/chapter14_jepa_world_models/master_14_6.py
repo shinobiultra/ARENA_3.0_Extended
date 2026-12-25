@@ -4,7 +4,38 @@
 
 r'''
 ```python
-[{'title': 'Turn a board into constraints', 'icon': '1-circle-fill', 'subtitle': ''}, {'title': 'A tiny attention model with visible state', 'icon': '2-circle-fill', 'subtitle': ''}, {'title': 'From a candidate to a legal trajectory', 'icon': '3-circle-fill', 'subtitle': ''}, {'title': 'Causally edit a candidate representation', 'icon': '4-circle-fill', 'subtitle': ''}, {'title': 'Bonus', 'icon': 'star', 'subtitle': ''}]
+[
+    {
+        "title": "A board as constraints",
+        "icon": "1-circle-fill",
+        "subtitle": ""
+    },
+    {
+        "title": "Two models",
+        "icon": "2-circle-fill",
+        "subtitle": ""
+    },
+    {
+        "title": "Peers and candidates",
+        "icon": "3-circle-fill",
+        "subtitle": ""
+    },
+    {
+        "title": "Edit a candidate",
+        "icon": "4-circle-fill",
+        "subtitle": ""
+    },
+    {
+        "title": "Held-out Quiz",
+        "icon": "bullseye",
+        "subtitle": ""
+    },
+    {
+        "title": "Bonus",
+        "icon": "star",
+        "subtitle": ""
+    }
+]
 ```
 '''
 
@@ -21,6 +52,14 @@ r'''
 # ! TAGS: []
 
 r'''
+<img src="https://raw.githubusercontent.com/info-arena/ARENA_img/main/misc/headers/header-14-1.png" width="350">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
 # Introduction
 '''
 
@@ -29,28 +68,29 @@ r'''
 # ! TAGS: []
 
 r'''
-Consider the row `1, 0, 3, 4`. The missing digit is 2. But on a real Sudoku board, a move must satisfy its column and its 2×2 box as well. **Does an internal “candidate 2” representation merely predict a move, or does changing it actually change the move?**
+Here's an eight-clue puzzle from a 4×4 Sudoku. Dots are the cells to fill.
 
-By the end of this notebook, you will have shown that a visible candidate representation mediates a
-constrained attention model's choice on 4×4 Sudoku, by patching that representation and checking the resulting
-move against an independent legality oracle. The primary result is a board-and-candidate intervention figure
-with legal/illegal outcomes, supported by a solving trajectory and an untrained control.
+```text
+3 1 2 .
+2 4 . .
+. . . 2
+. . 1 3
+```
 
-The default organism is small enough to inspect: uniform attention over Sudoku peers, clue-value features, and
-a learned four-output candidate head. The peer graph is **given as an architectural prior**. We do not claim
-it discovered row/column/box rules. A short, fixed CPU readout fit is ordinary lesson execution, not a native
-large-model experiment. It trains candidate prediction, then uses a visible naked-single policy. Solving
-arbitrary Sudoku with an unconstrained learned transformer remains pending.
+The transformer you train here sees sixteen digits or blanks and learns the rest from completed boards.
+Its attention can connect any two cells.
+Across 768 puzzles from 48 solution grids it never trains on, it solves **764**.
+One head that we pick on a separate validation split puts **73.6%** of its attention on Sudoku peers, versus **41.3%** when we scramble which positions count as peers.
+You'll get to change what an internal state says about a digit and see what the model does.
 
-Zeros denote blanks; digits are 1–4. No downloads or GPU are used.
-'''
+In this section you will:
 
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
+- build an exact checker for the digits a cell can take and enumerate all 288 completed 4×4 grids;
+- train a four-layer transformer to fill a whole board and compare it with a solver whose attention receives the peer graph;
+- find peer-seeking heads and read candidate sets out of hidden states, with scrambled-position and shuffled-label controls;
+- build a two-panel figure of learned peer attention and the model's response to a candidate edit, a random edit and a distant edit.
 
-r'''
-**Prerequisites:** [1.1] Transformers from Scratch and [1.3.1] Linear Probes.
+**Prerequisites:** [1.5.3 OthelloGPT](../../../chapter1_transformer_interp/exercises/part53_othellogpt/1.5.3_OthelloGPT_exercises.ipynb). Optional: [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown
@@ -60,29 +100,58 @@ r'''
 r'''
 ## Content & Learning Objectives
 
-### 1️⃣ Turn a board into constraints
+### 1️⃣ A board as constraints
+
+Take a blank cell and trace three lines of evidence through the clues. Then turn that reasoning into an exact search and a source of held-out puzzles.
 
 > ##### Learning Objectives
 >
-> - Construct Sudoku peers, clue tokens and independently checked candidate sets for a 4×4 board.
+> - Construct the peer graph and compute legal candidate sets.
+> - Solve small boards with backtracking and distinguish local legality from global solvability.
+> - Split by completed grid before sampling clue masks.
 
-### 2️⃣ A tiny attention model with visible state
+### 2️⃣ Two models
 
-> ##### Learning Objectives
->
-> - Implement geometric attention and train a small candidate readout, keeping its architectural prior explicit.
-
-### 3️⃣ From a candidate to a legal trajectory
+Compare a bidirectional board transformer with an attention model that pools over a known peer graph. Both are trained on the same board family with different supervision and decoding.
 
 > ##### Learning Objectives
 >
-> - Extract naked singles, apply moves and compare a constraint rollout with an untrained control and exact search.
+> - Train a four-block transformer with loss on blank cells.
+> - Fit and roll out a graph-constrained candidate head.
+> - Compare exact puzzle solves with rule-breaking controls.
 
-### 4️⃣ Causally edit a candidate representation
+### 3️⃣ Peers and candidates
+
+Inspect where heads attend and ask what a linear reader can recover about local candidate sets.
 
 > ##### Learning Objectives
 >
-> - Patch a candidate state, measure the resulting move and check whether it violates the original puzzle.
+> - Measure attention on a cell's peers against a shuffled grid order.
+> - Fit one four-output probe per residual layer and score it against shuffled labels.
+> - Choose a candidate edit layer using validation boards.
+
+### 4️⃣ Edit a candidate
+
+Cut the score for one candidate in the residual stream and let the rest of the transformer finish computing. Watch whether it switches to the digit the candidate rule predicts.
+
+> ##### Learning Objectives
+>
+> - Build and verify a minimum-norm edit along the probe direction.
+> - Measure predicted move changes and local legality against matched controls.
+> - Type in a puzzle and choose your own edit.
+
+### 🎯 Held-out Quiz
+
+Predict five changes to the experiments, from lighter clues to simultaneous edits.
+
+> ##### Learning Objectives
+>
+> - Use the core plots to predict behavior on new variants.
+> - Compare your reasoning with the rerun answers.
+
+### ☆ Bonus
+
+Solve with shrinking candidate sets on 4×4 and 9×9 puzzles, and think about how you might train a model for bigger boards.
 '''
 
 # ! CELL TYPE: markdown
@@ -92,38 +161,45 @@ r'''
 r'''
 ## Setup code
 
-This study edition uses tiny CPU fixtures: no network, pretrained checkpoint, GPU or additional installation.
+Run locally with PyTorch and Matplotlib. The default uses two CPU threads, no downloads, and takes roughly 30 seconds including the quiz on the reference CPU. Zeros represent blanks.
+Small numerical differences in training can change individual solves. With one CPU thread the same seed solved 765 of 768 puzzles, and all five quiz answers stayed in the same bins or ordering.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-from pathlib import Path
 import sys
-import itertools
+from itertools import permutations
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
-import torch.nn.functional as F
-import matplotlib.pyplot as plt
+from torch import nn
+from torch.nn import functional as F
+from tqdm.auto import tqdm
+
 chapter = "chapter14_jepa_world_models"
 section = "part6_sudoku_transformers"
-root_dir = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / chapter).exists())
+root_dir = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / chapter).is_dir())
 exercises_dir = root_dir / chapter / "exercises"
-section_dir = exercises_dir / section
 if str(exercises_dir) not in sys.path:
     sys.path.insert(0, str(exercises_dir))
+
 import part6_sudoku_transformers.tests as tests
+
 MAIN = __name__ == "__main__"
 device = t.device("cpu")
-np.set_printoptions(precision=4, suppress=True)
+if MAIN:
+    t.set_num_threads(min(2, t.get_num_threads()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-# 1️⃣ Turn a board into constraints
+# 1️⃣ A board as constraints
 '''
 
 # ! CELL TYPE: markdown
@@ -131,10 +207,22 @@ r'''
 # ! TAGS: []
 
 r'''
-Flatten a board in row-major order: cell $(r,c)$ has index $4r+c$. Two distinct cells are peers if they share a row, column or 2×2 box. Each cell has seven distinct peers; do not count a shared row and box twice. A candidate digit is absent from all current peers. Filled cells get **no candidates**, because we do not make a move on them.
+Picture a blank in the upper-left corner. A 3 to its right rules out 3. So does a 3 below it, or a 3 at the opposite corner of its little 2×2 square. A clue that shares both a row and a box only needs to count once. Number each cell from 0 to 15 in reading order. Its **peers** are the seven other cells that can veto a candidate digit.
 
-Keep three objects distinct: the board is the current state; candidate sets are a derived state; and a completed solution is a global constraint witness. A locally allowed digit need not extend to any full solution. We build an exact tiny solver later to expose that difference. No probe gets to look at that solver's answer while constructing candidates.
+Here is the distinction that matters for this lesson. In a row missing 2 and 4, both might be locally allowed at a cell. The full board might admit just one completion, with a 2 in that cell. From the clues alone, a local **candidate** bit asks if a digit is currently absent among the cell's peers. A **solution** answers a different question about choices all over the board.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def peer_relations():
+    row, col = np.divmod(np.arange(16), 4)
+    other = ~np.eye(16, dtype=bool)
+    same_row = (row[:, None] == row) & other
+    same_col = (col[:, None] == col) & other
+    same_box = (row[:, None] // 2 == row // 2) & (col[:, None] // 2 == col // 2) & other
+    return np.stack((same_row, same_col, same_box))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -147,10 +235,10 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 6 minutes on this exercise.
 > ```
 
-Return a Boolean `(16,16)` peer matrix. It is symmetric, has zero diagonal, and treats cells sharing multiple units as one peer. This matrix will be the attention mask, so a geometric mistake here becomes a model mistake rather than a plotting error.
+Return the Boolean array of shape `(16, 16)` whose entry `[query, key]` is true exactly when the two cells are peers.
 '''
 
 # ! CELL TYPE: code
@@ -162,11 +250,7 @@ def sudoku_peers():
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    row, col = np.divmod(np.arange(16), 4)
-    same_row = row[:,None] == row[None,:]
-    same_col = col[:,None] == col[None,:]
-    same_box = (row[:,None]//2 == row[None,:]//2) & (col[:,None]//2 == col[None,:]//2)
-    return (same_row | same_col | same_box) & ~np.eye(16,dtype=bool)
+    return peer_relations().any(axis=0)
     # END SOLUTION
 
 
@@ -180,21 +264,10 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Build row, column and box relations, take their union and remove the diagonal.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_sudoku_peers passed!`. Each of the 16 cells attends to seven unique peers.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+Take the union of the three relations along their relation axis.
 
 </details>
 '''
@@ -210,10 +283,10 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 6 minutes on this exercise.
 > ```
 
-Encode each digit as one of four feature channels and blanks as zero. Input ends in `(4,4)`; output ends in `(16,4)`. Use a temporary five-class encoding then remove the blank channel. A blank must not look like digit one.
+Turn a single grid or batch of grids into four clue features per cell. A 3 becomes `[0, 0, 1, 0]` and a blank becomes four zeros.
 '''
 
 # ! CELL TYPE: code
@@ -226,8 +299,8 @@ def clue_tokens(boards):
     # END EXERCISE
     # SOLUTION
     boards = t.as_tensor(boards, dtype=t.long)
-    flat = boards.reshape(*boards.shape[:-2],16)
-    return F.one_hot(flat,num_classes=5)[...,1:].to(t.float32)
+    flat = boards.reshape(*boards.shape[:-2], 16) if boards.shape[-2:] == (4, 4) else boards
+    return F.one_hot(flat, num_classes=5)[..., 1:].float()
     # END SOLUTION
 
 
@@ -241,21 +314,10 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Keep the batch axes while flattening only row and column.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_clue_tokens passed!`. Digit 3 maps to `[0,0,1,0]`; a blank maps to all zeros.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+Include the blank class in one-hot encoding, then discard that channel.
 
 </details>
 '''
@@ -271,29 +333,26 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 6 minutes on this exercise.
 > ```
 
-Return the exact locally legal candidate matrix `(16,4)`. Filled cells must be false in every channel. This function supplies the transparent training target. The independent test below checks candidates by trying each digit and checking units directly, so an attention-mask bug cannot validate itself.
+For each blank emit four Boolean bits, one per digit. Filled cells emit four false bits. A single board returns `(16, 4)`; a batch returns `(batch, 16, 4)`.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def legal_candidates(board):
+def legal_candidates(boards):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    board=np.asarray(board,dtype=int)
-    out=np.zeros((16,4),dtype=bool)
-    flat=board.ravel();peers=sudoku_peers()
-    for cell in range(16):
-        if flat[cell] == 0:
-            forbidden=set(flat[peers[cell]])
-            out[cell]=[digit not in forbidden for digit in range(1,5)]
-    return out
+    flat = np.asarray(boards).reshape(-1, 16)
+    present = flat[..., None] == np.arange(1, 5)
+    forbidden = np.einsum("ij,bjd->bid", sudoku_peers(), present)
+    candidates = ~forbidden & (flat == 0)[..., None]
+    return candidates[0] if np.asarray(boards).ndim == 1 or np.shape(boards) == (4, 4) else candidates
     # END SOLUTION
 
 
@@ -307,21 +366,10 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Use the set of visible peer digits; zero is never a candidate digit.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_legal_candidates passed!`. The one-blank board has exactly one candidate: cell `(0,1)` digit 2.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+The clue-digit test has axes board × source cell × digit. Combine it with a destination × source peer mask. NumPy's Boolean einsum combines matches with OR.
 
 </details>
 '''
@@ -337,10 +385,10 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 6 minutes on this exercise.
 > ```
 
-Check all rows, columns and boxes for repeated nonzero digits. Return a Python Boolean. This validator is used after interventions; accepting a donor candidate representation does not authorize changing the puzzle constraints themselves.
+Check rows, columns and 2×2 boxes for repeats. A filled duplicate is invalid even when it shares neither a row nor a column with its duplicate.
 '''
 
 # ! CELL TYPE: code
@@ -352,11 +400,11 @@ def valid_partial(board):
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    board=np.asarray(board,dtype=int)
-    if board.shape != (4,4) or np.any((board<0)|(board>4)):
+    board = np.asarray(board)
+    if board.shape != (4, 4) or np.any((board < 0) | (board > 4) | (board != np.floor(board))):
         return False
-    units=list(board)+list(board.T)+[board[r:r+2,c:c+2].ravel() for r in (0,2) for c in (0,2)]
-    return all(len(v[v!=0])==len(set(v[v!=0])) for v in units)
+    units = [*board, *board.T, *(board[r:r+2, c:c+2].ravel() for r in (0, 2) for c in (0, 2))]
+    return all(len(unit[unit != 0]) == len(set(unit[unit != 0])) for unit in units)
     # END SOLUTION
 
 
@@ -370,420 +418,12 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Remove zeros before counting unique digits in every unit.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_valid_partial passed!`. The genuine blank board is valid; a repeated digit in only a box must still fail.
+Build the three sorts of units, then ignore zeros when checking uniqueness.
 
 </details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-solved=np.array([[1,2,3,4],[3,4,1,2],[2,1,4,3],[4,3,2,1]])
-puzzle=solved.copy()
-puzzle.ravel()[[0,1,4,6,9,10,12,15]]=0
-print("Cold-open puzzle:\n",puzzle)
-print("Candidate counts:\n",legal_candidates(puzzle).sum(1).reshape(4,4))
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 1️⃣
-
-Candidate sets are an explicit intermediate representation with independently checkable meaning. They encode local exclusions, not a hidden completed board.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 2️⃣ A tiny attention model with visible state
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-A masked attention head can aggregate peer clues. Set every allowed query/key logit to zero and every forbidden logit to $-\infty$. Softmax therefore assigns weight $1/7$ to each peer. Values are four-dimensional digit indicators. Multiplying the head output by seven gives the number of peer occurrences of each digit:
-$$u_i = 7\sum_{j\in\mathrm{peers}(i)}\alpha_{ij}\,\mathrm{onehot}(b_j).$$
-A legal candidate has count zero. A small affine head maps the four counts to four logits; the target is the legal-candidate indicator on blank cells. We train this readout only. The attention pattern and clue values are fixed, transparent transformer components. This architecture inserts much of the algorithm by hand, so success does not demonstrate learned Sudoku reasoning.
-
-The 96-board fitting fixture uses 24 digit permutations of a valid board, each with four deterministic blank
-masks. A 24-board check fixture uses a different mask. Both are public constructed examples based on the same
-solution orbit. They are not independent generalization data. Fit 120 Adam steps, learning rate `.08`, CPU,
-fixed initialization. This is a small classroom fitting recipe, not a hyperparameter sweep.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `peer_attention`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Implement the full masked attention aggregation, returning count features and the attention matrix. The input ends in `(16,4)`. Multiply by the actual peer count to undo mean pooling. Keep Torch gradients through value features, permitting later causal edits or learned value maps.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def peer_attention(tokens, peers):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    mask=t.as_tensor(peers,dtype=t.bool,device=tokens.device)
-    logits=t.zeros((16,16),dtype=tokens.dtype,device=tokens.device).masked_fill(~mask,-t.inf)
-    attention=logits.softmax(dim=-1)
-    counts=t.einsum("ij,...jd->...id",attention,tokens)*mask.sum(-1)[:,None]
-    return counts, attention
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_peer_attention(peer_attention)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Use `einsum` for query-cell × key-cell attention against key-cell × digit values.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_peer_attention passed!`. In a one-neighbor ring, each cell receives exactly its next neighbor’s four features.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `candidate_bce`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Compute mean binary cross-entropy over blank cells and all four digits. Filled cells are ignored. A blank cell may have multiple legal digits, so softmax cross-entropy would use the wrong target space. Keep the output differentiable.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def candidate_bce(logits, candidate_targets, blank_mask):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    per_digit=F.binary_cross_entropy_with_logits(logits,candidate_targets.to(logits.dtype),reduction="none")
-    mask=blank_mask.to(logits.dtype)[...,None]
-    return (per_digit*mask).sum()/(mask.sum()*logits.shape[-1])
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_candidate_bce(candidate_bce)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Mask per-digit losses before summing and divide by the number of supervised bits.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_candidate_bce passed!`. Zero logits give `log(2)`; the filled cell has no gradient.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `train_candidate_head`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Fit the tiny candidate head and retain its full loss curve. `counts` and targets are fixed fixture tensors; only the 20 head parameters train. Starting from zero makes the untrained control predict 0.5 for every digit. Explain why this is supervised candidate learning, not discovered constraint extraction.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def train_candidate_head(counts, targets, blanks, steps=120):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    head=t.nn.Linear(4,4,device="cpu")
-    with t.no_grad():
-        head.weight.zero_();head.bias.zero_()
-    optimizer=t.optim.Adam(head.parameters(),lr=.08)
-    losses=[]
-    for _ in range(steps):
-        optimizer.zero_grad()
-        loss=candidate_bce(head(counts),targets,blanks)
-        loss.backward();optimizer.step();losses.append(float(loss.detach()))
-    return head,np.array(losses)
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_train_candidate_head(train_candidate_head)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-The loss has independent sigmoid outputs; optimize every head parameter.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_train_candidate_head passed!`. The symmetric four-case fixture learns all four correct candidate bits and reduces loss by at least fivefold.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-# Limit CPU threading for this tiny dense fit; preserve the caller's thread count.
-previous_threads=t.get_num_threads();t.set_num_threads(1)
-fitting=[];checking=[]
-masks=[[0,1,4,6,9,10,12,15],[0,2,5,7,8,11,13,14],[1,3,4,7,8,10,12,14],[0,3,5,6,9,11,12,15]]
-for permutation in itertools.permutations([1,2,3,4]):
-    mapped=np.array([0,*permutation])[solved]
-    for mask in masks:
-        b=mapped.copy();b.ravel()[mask]=0;fitting.append(b)
-    b=mapped.copy();b.ravel()[[0,2,4,5,7,9,11,14]]=0;checking.append(b)
-fitting,checking=np.array(fitting),np.array(checking)
-peers=sudoku_peers()
-train_counts,attention=peer_attention(clue_tokens(fitting),peers)
-train_targets=t.tensor(np.array([legal_candidates(b) for b in fitting]))
-train_blanks=t.tensor(fitting.reshape(-1,16)==0)
-head,losses=train_candidate_head(train_counts,train_targets,train_blanks)
-check_counts,_=peer_attention(clue_tokens(checking),peers)
-check_targets=t.tensor(np.array([legal_candidates(b) for b in checking]))
-check_blanks=t.tensor(checking.reshape(-1,16)==0)
-with t.no_grad():
-    predicted=(head(check_counts)>0)&check_blanks[...,None]
-check_bit_accuracy=float((predicted[check_blanks]==check_targets[check_blanks]).float().mean())
-print("candidate-bit accuracy on public changed-mask check:",check_bit_accuracy)
-print("loss initial/final:",round(float(losses[0]),6),round(float(losses[-1]),6))
-t.set_num_threads(previous_threads)
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: [main]
-
-fig,axs=plt.subplots(1,2,figsize=(10,3.5))
-axs[0].plot(losses,label="fitted candidate head");axs[0].axhline(np.log(2),ls="--",color="grey",label="untrained zero-logit control")
-axs[0].set(xlabel="fixed CPU update",ylabel="blank-cell bit BCE",title="Learn the count→candidate readout");axs[0].legend(fontsize=8)
-im=axs[1].imshow(attention.numpy(),cmap="Blues");fig.colorbar(im,ax=axs[1],label="attention weight")
-axs[1].set(xlabel="source cell",ylabel="destination cell",title="Given row/column/box peer prior")
-fig.tight_layout();plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/candidate_attention_fit.png" width="1100">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-## Summary of 2️⃣
-
-The architecture computes peer counts, while training learns their candidate readout. The learned head is an inspectable model component, and the geometry is an explicit built-in prior. We must not call that prior a discovered circuit.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-# 3️⃣ From a candidate to a legal trajectory
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-A **naked single** is a blank cell with exactly one remaining candidate. Make one move at a time, recompute candidate representations and stop when solved, contradicted or stalled. If multiple singles exist, choose the earliest flattened cell. This frozen tie rule makes the trajectory reproducible.
-
-We use the learned head's positive logits to define predicted candidate bits. The untrained control uses zero
-logits; with the strict `>0` rule it proposes no candidate and stalls immediately. An exact recursive solver
-provides a global completion witness independently of the learned head. It is a baseline/oracle, not the
-model's policy. A board with no naked singles can still have solutions; reporting “unsolved by this policy” is
-different from “unsatisfiable.”
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `naked_single_move`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Return the first single `(flat_cell,digit)`, or `None` if no single exists. Candidate entries are Boolean and digits are one-based. Ignore filled cells even if their representation is corrupted.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def naked_single_move(candidates, board):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    blank=np.asarray(board).ravel()==0
-    counts=candidates.sum(axis=-1)
-    rows=np.flatnonzero(blank & (counts==1))
-    if len(rows)==0:
-        return None
-    cell=int(rows[0]);digit=int(np.flatnonzero(candidates[cell])[0]+1)
-    return cell,digit
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_naked_single_move(naked_single_move)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-Count true entries along the digit axis before selecting the first eligible cell.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_naked_single_move passed!`. The first eligible single is cell 5, digit 3; a two-candidate cell is not a single.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `apply_move`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 10-15 minutes on this exercise.
-> ```
-
-Apply one proposed move to a copied board. Validate the interface (blank cell and valid digit), but do not silently reject a constraint violation here. We need to observe an illegal move after a causal intervention; `valid_partial` measures it explicitly.
 '''
 
 # ! CELL TYPE: code
@@ -791,47 +431,12 @@ Apply one proposed move to a copied board. Validate the interface (blank cell an
 # ! TAGS: []
 
 def apply_move(board, move):
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    out=np.array(board,copy=True)
-    cell,digit=move
-    if out.ravel()[cell] != 0 or digit not in range(1,5):
-        raise ValueError("move must fill a blank with a valid digit")
-    out.ravel()[cell]=digit
+    cell, digit = move
+    out = np.array(board, copy=True, order="C")
+    if cell not in range(16) or out.flat[cell] or digit not in range(1, 5):
+        raise ValueError("A move fills a blank with one digit from 1 to 4.")
+    out.flat[cell] = digit
     return out
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_apply_move(apply_move)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details><summary>Hint</summary>
-
-A flattened view of the copied board permits assignment by flat cell index.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_apply_move passed!`. The move changes exactly cell `(1,1)` and preserves the original board.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
-
-</details>
-'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -841,13 +446,13 @@ r'''
 ### Exercise - implement `solve_exact`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 8 minutes on this exercise.
 > ```
 
-Write a complete depth-first constraint solver for 4×4 boards. Try digits in ascending order, return the first completion, and return `None` for contradictions. This oracle need not be efficient for 9×9: it exists to distinguish local policy failure from lack of a solution.
+Return one full legal completion or `None`. Try each locally legal digit at a blank, branch recursively, and backtrack if the branch fails.
 '''
 
 # ! CELL TYPE: code
@@ -861,14 +466,15 @@ def solve_exact(board):
     # SOLUTION
     if not valid_partial(board):
         return None
-    blank=np.flatnonzero(np.asarray(board).ravel()==0)
-    if not len(blank):
-        return np.array(board,copy=True)
-    cell=int(blank[0]);candidates=legal_candidates(board)[cell]
-    for digit in np.flatnonzero(candidates)+1:
-        answer=solve_exact(apply_move(board,(cell,int(digit))))
-        if answer is not None:
-            return answer
+    blanks = np.flatnonzero(np.asarray(board).ravel() == 0)
+    if not len(blanks):
+        return np.array(board, copy=True)
+    candidates = legal_candidates(board)
+    cell = int(blanks[candidates[blanks].sum(axis=-1).argmin()])
+    for digit in np.flatnonzero(candidates[cell]) + 1:
+        result = solve_exact(apply_move(board, (cell, digit)))
+        if result is not None:
+            return result
     return None
     # END SOLUTION
 
@@ -883,21 +489,360 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Recurse only after validating the current partial board.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_solve_exact passed!`. The one-blank puzzle completes with 2; a contradictory clue board has no completion.
+A blank with zero candidates ends a branch immediately. Choosing the most constrained blank tends to reach such failures early.
 
 </details>
+'''
 
-<details><summary>Help - why this step?</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+r'''
+Building the data takes the same idea in the other direction. Enumerate rows made of the digits 1–4, then extend prefixes that respect columns and the boxes completed so far. Once we have every completed board, a puzzle is a subset of a board's clues. We keep it only if exactly one grid in the full enumeration matches those clues.
+
+This unique-solution check keeps the training objective well-defined.
+It also makes the split meaningful.
+The exact same puzzle cannot label one solution in one split and another in a different split.
+Relabel the digits by order of first appearance and all three splits reduce to the same twelve patterns.
+Every test grid has a relabeled cousin in training.
+We're testing transfer to unseen *exact grids* in this small world.
+Eight clues here means eight clues conditional on a unique completion.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def solution_grids():
+    rows = list(permutations(range(1, 5)))
+    solutions = []
+
+    def extend(prefix):
+        if len(prefix) == 4:
+            solutions.append(prefix)
+            return
+        for row in rows:
+            if len(prefix) % 2 and any(set(row[c:c+2]) & set(prefix[-1][c:c+2]) for c in (0, 2)):
+                continue
+            if all(all(digit != old[c] for old in prefix) for c, digit in enumerate(row)):
+                extend([*prefix, row])
+
+    extend([])
+    return np.asarray(solutions).reshape(-1, 16)
+
+
+def split_grids(grids, seed=146):
+    shuffled = grids[np.random.default_rng(seed).permutation(len(grids))]
+    return shuffled[:192], shuffled[192:240], shuffled[240:]
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+To count matches efficiently, pack each digit into three bits of an integer. A mask selects the bit groups at the clue positions, so integer AND removes the other digits from every solution at once. The result is the same comparison you could make with `(full_grid[shown] == puzzle[shown]).all()`. How many matches should a legal but under-specified puzzle have?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def sample_puzzles(source, all_grids, *, clues=8, per_grid=16, seed=147):
+    if not 6 <= clues <= 16 or per_grid < 1:
+        raise ValueError("Use 6–16 clues and a positive number of puzzles per source grid.")
+    rng = np.random.default_rng(seed)
+    bits = 1 << (3 * np.arange(16, dtype=np.int64))
+    complete_codes = all_grids @ bits
+    puzzles, answers = [], []
+    for answer in source:
+        accepted = {}
+        for _ in range(30):
+            # Random ranks give a uniformly sampled subset of exactly 'clues' cells per row.
+            shown = np.argpartition(rng.random((max(64, per_grid * 2), 16)), clues - 1, axis=-1)[:, :clues]
+            clue_bits = (7 * bits)[shown].sum(axis=-1)
+            clue_codes = (bits * answer)[shown].sum(axis=-1)
+            unique = ((complete_codes[None, :] & clue_bits[:, None]) == clue_codes[:, None]).sum(axis=1) == 1
+            accepted.update((int(code), cells) for code, cells in zip(clue_codes[unique], shown[unique]))
+            if len(accepted) >= per_grid:
+                break
+        if len(accepted) < per_grid:
+            raise ValueError("Too many distinct unique-solution puzzles requested per grid.")
+        for cells in list(accepted.values())[:per_grid]:
+            board = np.zeros(16, dtype=np.int64)
+            board[cells] = answer[cells]
+            puzzles.append(board)
+            answers.append(answer)
+    return np.asarray(puzzles), np.asarray(answers)
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+all_grids = solution_grids()
+train_grids, dev_grids, test_grids = split_grids(all_grids, seed=146)
+train_boards, train_answers = sample_puzzles(train_grids, all_grids, per_grid=128, seed=147)
+dev_boards, dev_answers = sample_puzzles(dev_grids, all_grids, per_grid=16, seed=148)
+test_boards, test_answers = sample_puzzles(test_grids, all_grids, per_grid=16, seed=149)
+puzzle = test_boards[0].reshape(4, 4)
+print("Train / validation / test grids:", *(len(split) for split in (train_grids, dev_grids, test_grids)))
+print("Train / validation / test puzzles:", *(len(split) for split in (train_boards, dev_boards, test_boards)))
+print("Puzzle:\n", puzzle)
+print("Local candidate counts:\n", legal_candidates(puzzle).sum(-1).reshape(4, 4))
+print("Exact completion:\n", solve_exact(puzzle))
+ambiguous = puzzle.ravel().copy()
+ambiguous[ambiguous != 0] = 0
+print("Completions with clues removed:", (all_grids[:, ambiguous != 0] == ambiguous[ambiguous != 0]).all(-1).sum())
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="font-size: 13px; overflow-x: auto;">Train / validation / test grids: 192 48 48
+Train / validation / test puzzles: 24576 768 768
+Puzzle:
+ [[3 1 2 0]
+ [2 4 0 0]
+ [0 0 0 2]
+ [0 0 1 3]]
+Local candidate counts:
+ [[0 0 0 1]
+ [0 0 1 1]
+ [2 1 1 0]
+ [1 1 0 0]]
+Exact completion:
+ [[3 1 2 4]
+ [2 4 3 1]
+ [1 3 4 2]
+ [4 2 1 3]]
+Completions with clues removed: 288</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The clues select one row from the 288-grid catalog. The candidate counts describe a different object: which cells already have a single possible digit and which cells still admit choices. The empty-board control keeps all 288 completions, so every example in our data has considerably more information than the control.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 1️⃣
+
+- Peer constraints define local candidates. Backtracking decides what can happen in the whole puzzle.
+- Splitting before masking prevents the model from training on another masking of a test solution. Validation grids will help us choose a head and edit layer.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 2️⃣ Two models
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The model that knows the rules sends each cell the digits written in its seven peers. Make attention uniform on that neighborhood and multiply the average by seven. The output is a four-number count vector. A count of 0 for 3 leaves 3 available. One or more occurrences rule it out.
+
+We train four linear outputs on those counts, one score per candidate. A positive score means the head predicts the digit is available. The fitting objective is binary cross entropy on blank cells. We deliberately give this model candidate labels and the graph: it is a designed solver, a useful yardstick for the plain transformer.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `peer_attention`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 6 minutes on this exercise.
+> ```
+
+Return the clue digit counts and the attention matrix. Each query assigns equal weight to all its peers and zero weight to every other cell.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def peer_attention(tokens, peers):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mask = t.as_tensor(peers, dtype=t.bool, device=tokens.device)
+    weights = t.zeros_like(mask, dtype=tokens.dtype).masked_fill(~mask, -t.inf).softmax(-1)
+    return (weights @ tokens) * mask.sum(-1, keepdim=True), weights
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_peer_attention(peer_attention)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Mask the zero logits to minus infinity outside the peer graph. Multiply the weighted average by the number of sources.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def candidate_bce(logits, targets, blanks):
+    loss = F.binary_cross_entropy_with_logits(logits, targets.to(logits.dtype), reduction="none")
+    return (loss * blanks[..., None]).sum() / (blanks.sum().clamp(min=1) * logits.shape[-1])
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `train_candidate_head`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+> ```
+
+Fit a linear head from four clue counts to four candidate scores using the provided blank-cell loss. Return the trained head and the training curve.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def train_candidate_head(counts, targets, blanks, steps=120):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    head = nn.Linear(4, 4, device=counts.device)
+    with t.no_grad():
+        head.weight.zero_()
+        head.bias.zero_()
+    optimizer = t.optim.Adam(head.parameters(), lr=0.08)
+    losses = []
+    for _ in range(steps):
+        optimizer.zero_grad(set_to_none=True)
+        loss = candidate_bce(head(counts), targets, blanks)
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.detach())
+    return head, t.stack(losses).cpu().numpy()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_train_candidate_head(train_candidate_head)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Start from a zero-logit head, then minimise the loss with Adam. Keep detached losses so the training history retains only numbers.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+You can play a **naked single** whenever a blank has only one candidate. Write that digit, update candidates and keep going. A confident model can get stuck if it sees no single, and a bad candidate head can write conflicts. Stop when no blank receives a single. Let the independent Sudoku checker judge the final result.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `naked_single_move`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 6 minutes on this exercise.
+> ```
+
+Return the first naked-single move `(flat_cell, digit)` in reading order, or `None` if no blank has one candidate.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def naked_single_move(candidates, board):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    singles = np.flatnonzero((np.asarray(board).ravel() == 0) & (candidates.sum(axis=-1) == 1))
+    if not len(singles):
+        return None
+    cell = int(singles[0])
+    return cell, int(candidates[cell].argmax() + 1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_naked_single_move(naked_single_move)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Check both the candidate count and whether the board cell is actually blank.
 
 </details>
 '''
@@ -910,37 +855,37 @@ r'''
 ### Exercise - implement `solve_by_head`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 9 minutes on this exercise.
 > ```
 
-Implement the complete model-driven trajectory with a fixed move limit. Recompute attention and logits after every move. Stop if the move violates a constraint, retaining the offending state for inspection. Do not replace the learned head with exact candidates in this function.
+Roll out the head on a batch of boards. Fill the first predicted naked single per board each round. Leave every other position untouched and score completion afterward.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def solve_by_head(board, head, limit=16):
+@t.no_grad()
+def solve_by_head(boards, head, *, peer_mask=None):
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    states=[np.array(board,copy=True)];moves=[]
-    for _ in range(limit):
-        counts,_=peer_attention(clue_tokens(states[-1]),sudoku_peers())
-        with t.no_grad():
-            candidates=(head(counts)>0).numpy()
-        move=naked_single_move(candidates,states[-1])
-        if move is None:
+    board = t.as_tensor(boards, device=head.weight.device).reshape(-1, 16).clone()
+    peers = sudoku_peers() if peer_mask is None else peer_mask
+    for _ in range(16):
+        counts, _ = peer_attention(clue_tokens(board), peers)
+        candidates = head(counts) > 0
+        singles = (board == 0) & (candidates.sum(-1) == 1)
+        if not singles.any():
             break
-        next_board=apply_move(states[-1],move)
-        states.append(next_board);moves.append(move)
-        if not valid_partial(next_board):
-            break
-    return np.array(states),moves
+        cell = singles.long().argmax(axis=-1)
+        active = t.where(singles.any(axis=-1))[0]
+        board[active, cell[active]] = candidates[active, cell[active]].long().argmax(-1) + 1
+    return board.cpu().numpy()
     # END SOLUTION
 
 
@@ -954,52 +899,578 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-The head takes count features; only the policy converts its positive logits to candidate decisions.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_solve_by_head passed!`. The analytic head solves the one-blank fixture in one move; zero logits stall.
+Look for one positive bit on a blank. The first true entry is the argmax of a Boolean row cast to integers. Handle rows with no move separately.
 
 </details>
+'''
 
-<details><summary>Help - why this step?</summary>
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+r'''
+The plain transformer has a learned embedding for each digit or blank and an independent learned vector for each of the sixteen positions. At every layer, all positions can exchange messages. The embeddings can learn that position 0 is special to position 5. We never supply their row or box relationship for this model.
+
+Within each block, head attention compares each query to every key.
+An MLP then updates each cell separately.
+Residual connections let each position carry information across layers.
+The first state contains only embeddings.
+Later states have seen the whole puzzle.
+For attention and patching, see [1.2 Intro to Mechanistic Interpretability](../../../chapter1_transformer_interp/exercises/part2_intro_to_mech_interp/1.2_Intro_to_Mech_Interp_exercises.ipynb).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class SudokuBlock(nn.Module):
+    def __init__(self, width, heads):
+        super().__init__()
+        self.heads = heads
+        self.norm1 = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, width * 3)
+        self.out = nn.Linear(width, width)
+        self.norm2 = nn.LayerNorm(width)
+        self.mlp = nn.Sequential(nn.Linear(width, width * 2), nn.GELU(), nn.Linear(width * 2, width))
+
+    def forward(self, state, *, cache=False):
+        batch, cells, width = state.shape
+        q, k, v = self.qkv(self.norm1(state)).reshape(batch, cells, 3, self.heads, -1).permute(2, 0, 3, 1, 4)
+        if cache:
+            weights = ((q @ k.transpose(-2, -1)) / q.size(-1) ** 0.5).softmax(-1)
+            attended = weights @ v
+        else:
+            weights = None
+            attended = F.scaled_dot_product_attention(q, k, v)
+        state = state + self.out(attended.transpose(1, 2).reshape(batch, cells, width))
+        return state + self.mlp(self.norm2(state)), weights
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `SudokuTransformer.forward`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 12 minutes on this exercise.
+> ```
+
+Implement the board forward pass. Add learned digit and position vectors, run the four blocks and map each final state to four digit logits. Cache the embedding state, every block's output and each head's weights when requested.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+class SudokuTransformer(nn.Module):
+    def __init__(self, width=48, heads=4):
+        super().__init__()
+        self.digit = nn.Embedding(5, width)
+        self.position = nn.Embedding(16, width)
+        self.blocks = nn.ModuleList(SudokuBlock(width, heads) for _ in range(4))
+        self.readout = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 4))
+
+    def forward(self, board, *, cache=False):
+        # EXERCISE
+        # raise NotImplementedError()
+        # END EXERCISE
+        # SOLUTION
+        state = self.digit(board) + self.position.weight
+        states, attention = [state], []
+        for block in self.blocks:
+            state, weights = block(state, cache=cache)
+            if cache:
+                states.append(state)
+                attention.append(weights)
+        logits = self.readout(state)
+        return (logits, states, attention) if cache else logits
+        # END SOLUTION
+
+    def resume(self, state, layer):
+        for block in self.blocks[layer:]:
+            state, _ = block(state)
+        return self.readout(state)
+
+
+# HIDE
+if MAIN:
+    tests.test_sudoku_transformer(SudokuTransformer)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The input has shape batch × 16. The position matrix broadcasts across the batch. Keep the cached states in execution order so `resume(states[layer], layer)` reruns exactly the missing blocks.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Give the transformer the answer digit at each of the blanks as its training target. It already sees the clue digits, so fitting predictions at clue sites would reward copying part of the input. We minimise blank-cell cross entropy and evaluate completed grids formed by all blank-cell argmax choices at once. There is no search at this decode step.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `blank_cross_entropy`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 6 minutes on this exercise.
+> ```
+
+Average digit cross entropy over blank positions. Targets are digits 1 through 4 and the four logit columns index from zero.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def blank_cross_entropy(logits, boards, answers):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    cell_loss = F.cross_entropy(logits.transpose(1, 2), answers - 1, reduction="none")
+    blanks = boards == 0
+    return (cell_loss * blanks).sum() / blanks.sum().clamp(min=1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_blank_cross_entropy(blank_cross_entropy)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+PyTorch expects classes in dimension 1. Subtract one from the answer digits and mask the unreduced loss.
 
 </details>
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: []
+
+def train_sudoku_transformer(puzzles, answers, *, steps=800, seed=146, batch_size=128, device="cpu", progress=True):
+    rng = t.Generator().manual_seed(seed)
+    # Seed initialization without replacing the caller's PyTorch RNG stream.
+    with t.random.fork_rng(devices=[]):
+        t.random.default_generator.manual_seed(seed)
+        model = SudokuTransformer().to(device)
+    puzzle, target = (t.as_tensor(x, device=device) for x in (puzzles, answers))
+    optimizer = t.optim.AdamW(model.parameters(), lr=0.002)
+    schedule = t.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=0.0005)
+    losses = []
+    for _ in tqdm(range(steps), desc="Training Sudoku", disable=not progress):
+        batch = t.randint(len(puzzle), (batch_size,), generator=rng).to(device)
+        optimizer.zero_grad(set_to_none=True)
+        loss = blank_cross_entropy(model(puzzle[batch]), puzzle[batch], target[batch])
+        loss.backward()
+        optimizer.step()
+        schedule.step()
+        losses.append(loss.detach())
+    return model.eval(), t.stack(losses).cpu().numpy()
+
+
+@t.no_grad()
+def complete_plain(model, boards):
+    batch = t.as_tensor(boards, dtype=t.long, device=model.position.weight.device)
+    outputs = [t.where(board == 0, model(board).argmax(-1) + 1, board).cpu() for board in batch.split(256)]
+    return t.cat(outputs).numpy()
+
+
+def score_boards(predicted, boards, answers):
+    exact = (predicted == answers).all(axis=-1)
+    legal = np.asarray([valid_partial(row.reshape(4, 4)) and (row != 0).all() for row in predicted])
+    clue_ok = ((boards == 0) | (predicted == boards)).all(axis=-1)
+    return {"solve": float(exact.mean()), "legal": float((legal & clue_ok).mean()),
+            "digit": float((predicted[boards == 0] == answers[boards == 0]).mean())}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** Will the plain transformer reach the designed model's solve rate on the 768 test puzzles? What gap would you expect at the board level if only one digit out of a few thousand is wrong?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
 # ! TAGS: [main]
 
-trajectory,moves=solve_by_head(puzzle,head)
-zero_head=t.nn.Linear(4,4)
-with t.no_grad():zero_head.weight.zero_();zero_head.bias.zero_()
-control_states,control_moves=solve_by_head(puzzle,zero_head)
-print("fitted move trajectory:",moves)
-print("remaining blanks fitted/untrained:",int((trajectory[-1]==0).sum()),int((control_states[-1]==0).sum()))
-print("exact completion exists:",solve_exact(puzzle) is not None)
-fig,axs=plt.subplots(1,2,figsize=(10,3.5))
-axs[0].plot([(b==0).sum() for b in trajectory],"o-",label="learned candidate head")
-axs[0].plot(range(len(trajectory)),np.repeat((puzzle==0).sum(),len(trajectory)),"--",label="untrained control")
-axs[0].set(xlabel="proposed move",ylabel="remaining blanks",title="Visible solving trajectory");axs[0].legend(fontsize=8)
-axs[1].imshow(trajectory[-1],vmin=0,vmax=4,cmap="Blues")
-for r in range(4):
-    for c in range(4):axs[1].text(c,r,str(trajectory[-1,r,c]) or ".",ha="center",va="center")
-axs[1].set(xticks=range(4),yticks=range(4),xlabel="column",ylabel="row",title="Final fitted-policy board")
-fig.tight_layout();plt.show()
+peer_mask = sudoku_peers()
+probe_train = train_boards[np.random.default_rng(153).choice(len(train_boards), 512, replace=False)]
+probe_labels = t.from_numpy(legal_candidates(probe_train))
+probe_blanks = t.from_numpy(probe_train == 0)
+counts, designed_attention = peer_attention(clue_tokens(probe_train), peer_mask)
+head, head_loss = train_candidate_head(counts, probe_labels, probe_blanks)
+model, loss = train_sudoku_transformer(train_boards, train_answers, device=device)
+wrong_order = np.arange(15, -1, -1)
+wrong_graph = peer_mask[wrong_order]
+outputs = {
+    "Plain transformer": complete_plain(model, test_boards),
+    "Peer attention": solve_by_head(test_boards, head),
+    "Wrong peer graph": solve_by_head(test_boards, head, peer_mask=wrong_graph),
+}
+for name, predicted in outputs.items():
+    metrics = score_boards(predicted, test_boards, test_answers)
+    exact = int((predicted == test_answers).all(-1).sum())
+    print(f"{name:19s}  exact {exact:3d}/{len(test_boards)}  blank digit {metrics['digit']:.2%}")
+fig, axes = plt.subplots(1, 2, figsize=(9.5, 3.2), layout="constrained")
+axes[0].plot(np.arange(1, len(loss) + 1), loss, color="#4268aa", alpha=0.7)
+axes[0].axhline(np.log(4), color="#6e7681", linestyle="--", label="Uniform digits")
+axes[0].set(xlabel="Update", ylabel="Blank digit cross entropy", title="Learn from completed grids")
+axes[0].legend()
+colors = ["#4268aa", "#2c8a78", "#8c929c"]
+axes[1].bar(list(outputs), [np.mean((o == test_answers).all(-1)) for o in outputs.values()], color=colors)
+axes[1].set(ylabel="Share of test puzzles exactly solved", ylim=(0, 1.08), title="Unseen solution grids")
+axes[1].tick_params(axis="x", labelsize=8, rotation=12)
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/sudoku_trajectory.png" width="1100">
+<img src="media/sudoku_heldout.png" width="900" alt="Learning curve and held-out exact solve rates against peer attention and a wrong graph">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="font-size: 13px; overflow-x: auto;">Plain transformer    exact 764/768  blank digit 99.92%
+Peer attention       exact 768/768  blank digit 100.00%
+Wrong peer graph     exact  96/768  blank digit 31.04%</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The designed model gets all 768.
+The plain model misses four whole boards despite getting 99.92% of blank digits right.
+The wrong-graph rollout solves 96 boards.
+We reverse the query order only, so a cell reads the peers of a distant cell while each query still receives seven source positions.
+This is different from reversing both axes, which would preserve Sudoku geometry.
+The peer baseline uses candidate labels and a sequential policy, so this is a comparison of two complete solvers and their controls.
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 2️⃣
+
+- Training on blank digits teaches the plain transformer to complete nearly all of the eight-clue test boards.
+- Giving the peer head the correct geometry and a naked-single policy yields a direct, strong baseline. Moving its masks to the wrong query cells harms that solver.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 3️⃣ Peers and candidates
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+A head can assign a lot of attention to position 1 when the query is at position 0. Maybe it has learned to look for clues in the same row. To inspect that idea across the whole board, add up the head's weight on a query's seven peers, then average the resulting mass over queries and puzzles. This keeps within-query probabilities on their original scale.
+
+Some heads give much of their weight to themselves.
+Uniform attention over all sixteen cells would put `7/16` on peers, but that is a poor baseline for a self-focused head.
+Permute the Sudoku relation on both axes with the **same** permutation, then rescore the original attention matrix.
+It still excludes the diagonal and each query still has seven labelled peers.
+This tests where each head places its non-self mass.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+@t.no_grad()
+def cache_puzzles(model, boards):
+    batch = t.as_tensor(boards, device=model.position.weight.device)
+    logits_parts, state_parts, attention_parts = [], [], []
+    for puzzle in batch.split(128):
+        logits, states, attention = model(puzzle, cache=True)
+        logits_parts.append(logits.cpu())
+        state_parts.append(t.stack(states).cpu())
+        attention_parts.append(t.stack(attention).sum(dim=1).cpu())
+    return t.cat(logits_parts), t.cat(state_parts, dim=1), t.stack(attention_parts).sum(0) / len(batch)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `peer_attention_mass`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 6 minutes on this exercise.
+> ```
+
+Reduce a set of attention matrices with shape `(..., 16, 16)` to one number for each leading index, preserving layer and head axes. Mask away non-peers, sum over keys, then average over queries.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def peer_attention_mass(weights, peer_mask):
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    mask = t.as_tensor(peer_mask, dtype=weights.dtype, device=weights.device)
+    return (weights * mask).sum(dim=-1).mean(dim=-1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_peer_attention_mass(peer_attention_mass)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+The probability mass on peers is a sum. Averaging over both axes shrinks it by sixteen.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def random_order_mass(weights, peer_mask, *, draws=32, seed=150):
+    rng = np.random.default_rng(seed)
+    scores = []
+    for _ in range(draws):
+        order = rng.permutation(16)
+        scores.append(peer_attention_mass(weights, peer_mask[np.ix_(order, order)]))
+    return t.stack(scores).mean(0)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Attention tells us where information can flow.
+To see which information is present at a cell, train a **linear probe**.
+Imagine four readers, each with a weight vector and a bias.
+They take the same residual vector and answer four yes/no questions such as “Does this blank locally allow a 3?” There is one affine reader per layer and digit.
+Fit all five layers on 512 training boards while the transformer stays frozen.
+
+Go deeper in [0.7 Foundations Toolkit, Part 4](../../../chapter0_fundamentals/exercises/part7_foundations_toolkit/0.7_Foundations_Toolkit_exercises.ipynb). The key trap here is that well-behaved probe outputs tell us what somebody can *read* from an activation. We'll change the activation to test what the model itself does with it.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `candidate_probe`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 12 minutes on this exercise.
+> ```
+
+Fit independent affine four-bit probes on blank activations at each layer. Return weight `(layer, width, digit)` and bias `(layer, digit)`. For the shuffled-label control, permute the same target rows for every layer.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def candidate_probe(acts, targets, blanks, *, shuffle=False, seed=151, steps=180):
+    # Fit one independent affine four-bit probe per layer. Batch the fits in a single einsum.
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x = acts[:, blanks]
+    y = targets[blanks].float()
+    if shuffle:
+        order = t.randperm(len(y), generator=t.Generator().manual_seed(seed))
+        y = y[order]
+    weight = t.zeros(acts.size(0), acts.size(-1), 4, requires_grad=True)
+    bias = t.zeros(acts.size(0), 4, requires_grad=True)
+    optimizer = t.optim.Adam([weight, bias], lr=0.025)
+    for _ in range(steps):
+        optimizer.zero_grad(set_to_none=True)
+        logits = t.einsum("lnd,ldk->lnk", x, weight) + bias[:, None]
+        F.binary_cross_entropy_with_logits(logits, y.expand_as(logits)).backward()
+        optimizer.step()
+    return weight.detach(), bias.detach()
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_candidate_probe(candidate_probe)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+After selecting blank positions, combine `(layer, example, width)` and `(layer, width, digit)` by summing along width. Four candidates can be simultaneously true, so use four binary losses.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def probe_logits(acts, probe):
+    weight, bias = probe
+    return t.einsum("lbnd,ldk->lbnk", acts, weight) + bias[:, None, None]
+
+
+def probe_scores(acts, probe, boards):
+    target = t.from_numpy(legal_candidates(boards))
+    blanks = t.from_numpy(boards == 0)
+    prediction = (probe_logits(acts, probe) > 0)[:, blanks]
+    truth = target[blanks]
+    sensitivity = prediction[:, truth].float().mean(-1)
+    specificity = (~prediction[:, ~truth]).float().mean(-1)
+    return (sensitivity + specificity) / 2, (prediction == truth).all(-1).float().mean(-1)
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+fit_cache = cache_puzzles(model, probe_train)
+dev_cache = cache_puzzles(model, dev_boards)
+test_cache = cache_puzzles(model, test_boards)
+dev_mass = peer_attention_mass(dev_cache[2], peer_mask)
+dev_random = random_order_mass(dev_cache[2], peer_mask)
+best_head = np.unravel_index(int((dev_mass - dev_random).argmax()), dev_mass.shape)
+test_mass = peer_attention_mass(test_cache[2], peer_mask)
+test_random = random_order_mass(test_cache[2], peer_mask)
+probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks)
+shuffled_probe = candidate_probe(fit_cache[1], probe_labels, probe_blanks, shuffle=True)
+dev_balanced, _ = probe_scores(dev_cache[1], probe, dev_boards)
+edit_layer = 1 + int(dev_balanced[1:4].argmax())
+balanced, exact = probe_scores(test_cache[1], probe, test_boards)
+shuffled_balanced, shuffled_exact = probe_scores(test_cache[1], shuffled_probe, test_boards)
+print(f"Head chosen on validation: block {best_head[0] + 1}, head {best_head[1] + 1}")
+print(f"Test attention on peers: {float(test_mass[best_head]):.2%}, shuffled positions: {float(test_random[best_head]):.2%}")
+print("Edit state chosen on validation: after block", edit_layer)
+print(f"Probe exact candidate sets at that state: {float(exact[edit_layer]):.2%}, shuffled labels: {float(shuffled_exact[edit_layer]):.2%}")
+fig, ax = plt.subplots(figsize=(7.1, 3.6), layout="constrained")
+ax.plot(range(5), balanced, "o-", color="#4268aa", label="Probe, balanced bit accuracy")
+ax.plot(range(5), shuffled_balanced, "o--", color="#6e7681", label="Shuffled labels, balanced")
+ax.plot(range(5), exact, "s-", color="#2c8a78", label="Probe, exact candidate set")
+ax.plot(range(5), shuffled_exact, "s--", color="#a47c51", label="Shuffled labels, exact set")
+ax.set(xticks=range(5), xlabel="Residual state (0 = embedding)", ylabel="Accuracy on test blanks",
+       ylim=(-.025, 1.025), title="Candidate information arrives after attention")
+ax.legend(loc="center right", fontsize=8)
+plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sudoku_candidate_probe.png" width="900" alt="Candidate probe accuracy and exact set match by layer against shuffled labels">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="font-size: 13px; overflow-x: auto;">Head chosen on validation: block 2, head 4
+Test attention on peers: 73.62%, shuffled positions: 41.33%
+Edit state chosen on validation: after block 2
+Probe exact candidate sets at that state: 90.45%, shuffled labels: 0.41%</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+A candidate label is often false, especially when clues are numerous.
+Balanced accuracy gives equal weight to available and forbidden bits.
+A reader that always predicts forbidden scores 50% on this measure.
+Exact set agreement requires getting all four bits right for a blank.
+The embedding reader sees a position and the blank token, so it has little puzzle-specific evidence.
+At the edit layer we can recover about 90% of entire candidate sets and the shuffled control recovers less than 1%.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1009,7 +1480,8 @@ r'''
 r'''
 ## Summary of 3️⃣
 
-The full trajectory is generated from the model's candidate head. A validator and exact solver evaluate the outcome independently. Keeping a failed or stalled trajectory is part of understanding the policy, not an execution failure to hide.
+- The head chosen for large peer preference on validation also shows it on unseen grids.
+- Candidate sets become linearly readable. Keep the layer choice fixed from validation when editing the test boards.
 '''
 
 # ! CELL TYPE: markdown
@@ -1017,7 +1489,7 @@ The full trajectory is generated from the model's candidate head. A validator an
 # ! TAGS: []
 
 r'''
-# 4️⃣ Causally edit a candidate representation
+# 4️⃣ Edit a candidate
 '''
 
 # ! CELL TYPE: markdown
@@ -1025,10 +1497,43 @@ r'''
 # ! TAGS: []
 
 r'''
-We now intervene **after** the head and **before** the move policy. The recipient has one blank at `(0,1)` with digit 2 forced. The donor is an all-blank board, where every digit is locally allowed. Patch a donor-derived digit channel into the recipient representation to make digit 1 the only apparent candidate. The move policy will choose it, and the original board validator should reject it.
+Find a blank with exactly two locally legal candidates. Suppose the clean model writes 3 and the only other candidate is 1. If the remaining computation relies on the candidate representation you're changing, removing 3 could leave 1 as a new naked single. We score that predicted digit switch and also record whether the written digit breaks a printed clue's constraints.
 
-This is a strong causal claim about the **constructed intermediate candidate interface**: the policy uses those bits. It is not a discovered hidden-state circuit in a naturally trained solver, and an off-manifold representation edit does not establish that a real clue edit has the same effect. A wrong-cell patch supplies a control: if the policy ignores that filled cell, the move should remain 2.
+Here is the intervention.
+For the probe score $w^\top h + b$, moving in the direction $-w$ decreases its candidate score.
+A step $\Delta h = -s w / \lVert w \rVert^2$ decreases that score by $s$.
+This is the shortest Euclidean step for that change because the component perpendicular to $w$ leaves its dot product unchanged.
+At each edit site choose $s$ large enough to drive the score to −2 or lower and at least 4.
+We leave the puzzle input fixed and run the transformer forward from the edited state.
+Selecting a state after block 1, 2 or 3 leaves later blocks room to process the edit.
+
+Compare with a random direction of the same length at the target, and with the same vector added to a distant cell.
+Later attention can still carry information from that cell.
+For the spatial control, move two rows and two columns away.
+There is a trap when you edit *two* sites.
+Cells 2 and 8 map to each other!
+In that case we need two different destinations, each outside both targets and their peers.
+We'll give you a helper that handles both settings.
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def control_cells(batch, cell):
+    destinations = 4 * ((cell // 4 + 2) % 4) + (cell % 4 + 2) % 4
+    peer_or_self = sudoku_peers() | np.eye(16, dtype=bool)
+    for board in batch.unique():
+        selected = batch == board
+        targets = cell[selected].tolist()
+        if len(targets) == 1:
+            continue
+        if len(targets) != 2 or targets[0] == targets[1]:
+            raise ValueError("Use one or two distinct target cells per board.")
+        # Every pair on a 4×4 board has at least two common non-peers.
+        free = np.flatnonzero(~peer_or_self[targets].any(axis=0))
+        destinations[selected] = cell.new_tensor(free[:2])
+    return destinations
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1038,28 +1543,37 @@ r'''
 ### Exercise - implement `patch_candidate_state`
 
 > ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
+> Difficulty: 🔴🔴🔴🔴⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 12 minutes on this exercise.
 > ```
 
-Replace the target cell’s candidate representation with one selected donor digit bit. Other cells remain unchanged. The donor digit is one-based. This is a deliberately targeted intervention, so report the exact donor and coordinate rather than calling it a generic activation patch.
+Clone the batch-by-cell-by-width residual tensor. Remove the specified probe score at each indexed site or apply a matched control. `digit` uses 1–4, while `cell` and `batch` are zero-based. Support an independent strength for each site. Use `control_cells(batch, cell)` for the spatial control.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def patch_candidate_state(recipient, donor, cell, donor_digit):
+def patch_candidate_state(state, weight, *, batch, cell, digit, strength=4.0, control="candidate", seed=152):
+    # Single or multiple sites, with digits indexed from 1. Sites are unique per puzzle.
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    out=np.array(recipient,copy=True)
-    out[cell]=False
-    out[cell,donor_digit-1]=donor[cell,donor_digit-1]
-    return out
+    direction = weight[:, digit - 1].T
+    direction = direction / direction.norm(dim=-1, keepdim=True).square().clamp(min=1e-12)
+    delta = -t.as_tensor(strength, device=state.device)[..., None] * direction
+    if control == "random":
+        rng = t.Generator().manual_seed(seed)
+        noise = t.randn(delta.shape, generator=rng).to(delta)
+        delta = F.normalize(noise, dim=-1) * delta.norm(dim=-1, keepdim=True)
+    if control == "nonpeer":
+        cell = control_cells(batch, cell)
+    patched = state.clone()
+    patched[batch, cell] += delta
+    return patched
     # END SOLUTION
 
 
@@ -1073,21 +1587,10 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Clear the chosen recipient row before copying the selected donor bit.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_patch_candidate_state passed!`. The recipient cell changes from candidate 2 to candidate 1; all other rows stay fixed.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+The weights for selected digits form one vector per edit. Divide by the squared norm to get a chosen logit change. Scale random vectors to the same Euclidean length.
 
 </details>
 '''
@@ -1103,23 +1606,25 @@ r'''
 > Difficulty: 🔴🔴⚪⚪⚪
 > Importance: 🔵🔵🔵🔵⚪
 >
-> You should spend up to 10-15 minutes on this exercise.
+> You should spend up to 6 minutes on this exercise.
 > ```
 
-Report exact-set accuracy over blank cells. Bit accuracy can hide an important extra candidate; exact-set agreement requires all four bits to match. The denominator is blank cells only, not every filled cell with an easy all-false target.
+Return two Boolean vectors, one for a change from the clean move to the predicted remaining digit, and one for the local legality of the edited digit.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
-def candidate_agreement(predicted, truth, blanks):
+def candidate_agreement(clean, edited, goal, local_candidates):
+    """The predicted change and local legality at each scored cell."""
     # EXERCISE
     # raise NotImplementedError()
     # END EXERCISE
     # SOLUTION
-    selected=np.asarray(blanks,dtype=bool)
-    return float(np.mean(np.all(np.asarray(predicted)[selected]==np.asarray(truth)[selected],axis=-1)))
+    changed_as_predicted = (edited == goal) & (edited != clean)
+    legal = local_candidates[t.arange(len(edited)), edited - 1]
+    return changed_as_predicted, legal
     # END SOLUTION
 
 
@@ -1133,52 +1638,137 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-<details><summary>Hint</summary>
+<details>
+<summary>Hint</summary>
 
-Compare all digit bits within each blank, then average over blanks.
-
-</details>
-
-<details><summary>Expected output</summary>
-
-The immediate semantic fixture should print `All tests in test_candidate_agreement passed!`. One of two blank-cell candidate sets matches exactly, giving .5.
-
-</details>
-
-<details><summary>Help - why this step?</summary>
-
-Implement the stated operation before continuing. Inspect the fixture if the test fails: it is an independent small example, not a comparison with a hidden solution. The following experiment calls this function, so changing it changes the actual result.
+Index each candidate row at its own edited digit. A legal unchanged move is not a successful intervention.
 
 </details>
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
+# ! TAGS: []
+
+def edit_cases(boards, clean_logits, *, count=1):
+    """Keep local two-candidate cells where the clean model proposes one of the two."""
+    local = t.from_numpy(legal_candidates(boards))
+    clean = clean_logits.argmax(-1) + 1
+    eligible = (local.sum(-1) == 2) & local.gather(-1, (clean - 1).unsqueeze(-1)).squeeze(-1)
+    if count > 1:
+        selected = [(i, ids[:count]) for i, mask in enumerate(eligible)
+                    if len(ids := t.where(mask)[0].tolist()) >= count]
+    else:
+        # Use the first eligible cell so every single-edit puzzle is patched only once.
+        selected = [(i, [int(t.where(mask)[0][0])]) for i, mask in enumerate(eligible) if mask.any()]
+    batch = t.tensor([i for i, ids in selected for _ in ids], dtype=t.long)
+    cell = t.tensor([j for _, ids in selected for j in ids], dtype=t.long)
+    if not len(batch):
+        return batch, cell, batch, batch, local[batch, cell]
+    old = clean[batch, cell]
+    candidates = local[batch, cell]
+    goal = (candidates * t.arange(1, 5)).sum(-1) - old
+    return batch, cell, old, goal, candidates
+
+
+@t.no_grad()
+def run_edits(model, boards, cached, probe, *, layer, count=1):
+    clean_logits, acts, _ = cached
+    batch, cell, old, goal, local = edit_cases(boards, clean_logits, count=count)
+    if not len(batch):
+        raise ValueError("This puzzle sample has no eligible edit sites.")
+    # Run only eligible boards, keeping simultaneous edits in the same forward pass.
+    keep, remap = t.unique(batch, sorted=True, return_inverse=True)
+    weight, bias = probe[0][layer], probe[1][layer]
+    readout_before = (acts[layer, batch, cell] * weight[:, old - 1].T).sum(-1) + bias[old - 1]
+    strength = (readout_before + 2.0).clamp(min=4.0)
+    residual = acts[layer, keep].to(model.position.weight.device)
+    outcomes = {}
+    for control in ("candidate", "random", "nonpeer"):
+        patched = patch_candidate_state(residual, weight.to(residual), batch=remap, cell=cell,
+                                        digit=old, strength=strength, control=control)
+        readout_after = (patched[remap, cell].cpu() * weight[:, old - 1].T).sum(-1) + bias[old - 1]
+        logits = t.cat([model.resume(x, layer=layer).cpu() for x in patched.split(128)])
+        edited = logits.argmax(-1)[remap, cell] + 1
+        flipped, legal = candidate_agreement(old, edited, goal, local)
+        outcomes[control] = {"flip": float(flipped.float().mean()), "legal": float(legal.float().mean()),
+                             "n": len(edited), "puzzles": len(keep),
+                             "probe_before": float((readout_before > 0).float().mean()),
+                             "probe_after": float((readout_after > 0).float().mean())}
+    return outcomes
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** When you remove the model's preferred digit from the probe's candidates, will the transformer usually write the remaining candidate, keep its original digit, or write an illegal digit? Compare that prediction with the shuffled-label gap in Part 3.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
 # ! TAGS: [main]
 
-recipient=solved.copy();recipient[0,1]=0
-counts,_=peer_attention(clue_tokens(recipient),peers)
-with t.no_grad():candidate_state=(head(counts)>0).numpy()
-donor=legal_candidates(np.zeros((4,4),int))
-edited=patch_candidate_state(candidate_state,donor,1,1)
-wrong_cell=patch_candidate_state(candidate_state,donor,0,1)
-conditions=[("clean",candidate_state),("candidate patch",edited),("wrong-cell control",wrong_cell)]
-fig,axs=plt.subplots(1,3,figsize=(12,3.2))
-for ax,(name,candidate) in zip(axs,conditions):
-    move=naked_single_move(candidate,recipient);result=apply_move(recipient,move)
-    ax.imshow(candidate.astype(int),aspect="auto",cmap="Blues",vmin=0,vmax=1)
-    ax.set(xticks=range(4),xticklabels=[1,2,3,4],xlabel="candidate digit",ylabel="flat cell",title=f"{name}: move {move}\nlegal={valid_partial(result)}")
-    print(name,"move",move,"legal",valid_partial(result))
-fig.tight_layout();plt.show()
-check_exact=candidate_agreement(predicted.numpy().reshape(-1,4),check_targets.numpy().reshape(-1,4),check_blanks.numpy().reshape(-1))
-print("changed-mask exact candidate-set agreement:",check_exact)
+edits = run_edits(model, test_boards, test_cache, probe, layer=edit_layer)
+for condition, values in edits.items():
+    print(f"{condition:10s}: {values['flip']:.2%} predicted flips, {values['legal']:.2%} legal, "
+          f"{values['probe_after']:.2%} remain positive in the probe, n={values['n']}")
+print(f"Selected probe bit positive before edits: {edits['candidate']['probe_before']:.2%}")
+fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.9), layout="constrained")
+x = np.arange(test_mass.numel())
+left.bar(x - 0.18, test_mass.flatten(), 0.36, label="Sudoku peers", color="#4268aa")
+left.bar(x + 0.18, test_random.flatten(), 0.36, label="Random grid order", color="#8c929c")
+left.set(xticks=[1.5, 5.5, 9.5, 13.5], xticklabels=["Block 1", "Block 2", "Block 3", "Block 4"],
+         xlabel="Four heads per block", ylabel="Attention mass", ylim=(0, 0.88), title="Where each head reads")
+left.legend(fontsize=8)
+conditions = ["Candidate\nprobe", "Random\ndirection", "Non-peer\ncell"]
+flips = [100 * value["flip"] for value in edits.values()]
+bars = right.bar(conditions, flips, color=["#2c8a78", "#8c929c", "#8c929c"])
+right.set(ylabel="Edits that switched to the predicted digit (%)",
+          ylim=(0, max(1.0, max(flips) * 1.6)), title="What happens when you remove a candidate?")
+for bar, value in zip(bars, edits.values()):
+    right.annotate(f"{value['legal']:.0%} legal", (bar.get_x() + bar.get_width() / 2, bar.get_height()),
+                   xytext=(0, 5), textcoords="offset points", ha="center", fontsize=8)
+fig.suptitle("Rules it found itself")
+plt.show()
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/candidate_intervention.png" width="1100">
+<img src="media/sudoku_rules_it_found.png" width="1050" alt="Head peer mass and shuffled order beside causal candidate flip rates, with legality annotated">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="font-size: 13px; overflow-x: auto;">candidate : 0.66% predicted flips, 100.00% legal, 0.00% remain positive in the probe, n=760
+random    : 0.00% predicted flips, 100.00% legal, 99.87% remain positive in the probe, n=760
+nonpeer   : 0.00% predicted flips, 100.00% legal, 99.87% remain positive in the probe, n=760
+Selected probe bit positive before edits: 99.87%</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+The selected probe reads the removed digit as absent for every edited site. Only five of 760 moves switch to the predicted alternative. Neither control switches a move, and all 760 moves in each condition are locally legal. Notice the scale on the right. The selected direction has a small behavioral effect despite a large effect on the readout.
+
+Here each board has a unique completion. Switching to the alternative candidate obeys the printed peer clues at the target, and it can still make the rest of the board unsolvable. Most perturbations preserve legality by preserving the original move. The probe's “absent” bit and the model's choice are answers to different questions.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1188,41 +1778,341 @@ r'''
 r'''
 ## Try it yourself
 
-Change the donor digit from 1 to 3. Predict which row/column/box will reject it. Then remove additional clues from the recipient until no naked singles remain. Does a stall imply no solution? Use the exact solver to answer that question, preserving the stalled model trajectory.
+Type a puzzle as a flat list of sixteen digits using zero for blanks, or change just the flat cell or the digit you want to remove. The example uses the first blank on a test board. Choose a blank, then compare the four probe scores and the chosen digit before and after the edit.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-play=solved.copy();play[[0,1,2,3],[0,1,2,3]]=0
-play_states,play_moves=solve_by_head(play,head)
-print("play moves:",play_moves)
-print("play remaining blanks:",int((play_states[-1]==0).sum()))
-print("play completion exists:",solve_exact(play) is not None)
+play_board = np.asarray(test_boards[0]).copy()  # Replace the argument to np.asarray with your own list.
+play_cell = int(np.flatnonzero(play_board == 0)[0])
+if play_board[play_cell] != 0:
+    raise ValueError("Choose a blank cell to inspect a move.")
+play_logits, play_states, _ = cache_puzzles(model, play_board[None])
+play_digit = int(play_logits[0, play_cell].argmax()) + 1
+play_weight, play_bias = probe[0][edit_layer], probe[1][edit_layer]
+play_before = play_states[edit_layer, 0, play_cell] @ play_weight + play_bias
+play_after = patch_candidate_state(
+    play_states[edit_layer], play_weight, batch=t.tensor([0]), cell=t.tensor([play_cell]),
+    digit=t.tensor([play_digit]), strength=max(4.0, float(play_before[play_digit-1]) + 2.0),
+)
+play_result = model.resume(play_after, edit_layer).argmax(-1)[0, play_cell].item() + 1
+play_scores = play_after[0, play_cell] @ play_weight + play_bias
+print("Board:\n", play_board.reshape(4, 4))
+print("Candidates:", np.flatnonzero(legal_candidates(play_board)[play_cell]) + 1)
+print(f"Digit {play_digit} probe score: {float(play_before[play_digit-1]):.2f} → {float(play_scores[play_digit-1]):.2f}")
+print("Model move:", int(play_logits[0, play_cell].argmax()) + 1, "→", play_result)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: []
 
 r'''
-## Interpreting the result
+<details>
+<summary>Expected output</summary>
 
-The fixed CPU fit reduces BCE from `0.693147` to `0.050784`; candidate-bit and exact-set check accuracies are
-both `1.0` on the public changed-mask orbit. The fitted head fills all eight blanks in the cold-open puzzle;
-the untrained control leaves eight. The clean forced move is digit 2. The donor candidate edit forces digit 1
-and violates the original puzzle. A patch to a filled wrong cell is ignored by the move policy. These outcomes
-locate the causal dependence at the visible candidate-to-move interface. Exact candidate-set accuracy is
-stricter than bit accuracy; inspect both before describing the learned readout as correct.
+<pre style="font-size: 13px; overflow-x: auto;">Board:
+ [[3 1 2 0]
+ [2 4 0 0]
+ [0 0 0 2]
+ [0 0 1 3]]
+Candidates: [4]
+Digit 4 probe score: 11.47 → -2.00
+Model move: 4 → 4</pre>
 
-## Limitations
+</details>
+'''
 
-This study edition implements 4×4 constraint tokenization, masked attention, a learned candidate readout,
-naked-single rollouts, candidate probes, causal edits and independent legality/search checks. It does **not**
-establish unconstrained transformer discovery of Sudoku, arbitrary multi-step search, transfer to 9×9 or a
-naturally emergent naked-single circuit. The geometry is supplied, readout labels come from the visible
-local-rule oracle, and the finite digit-permutation fitting/check orbit is public. Full small-transformer
-solving and circuit discovery remain pending native work.
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Summary of 4️⃣
+
+- An edit can erase a readable candidate bit while leaving almost every output unchanged.
+- Compare absolute switch counts and the matched controls. Local legality and fidelity to the globally correct solution answer different questions.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+# 🎯 Held-out Quiz
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Spend about 25 minutes. For each question, pick an answer and write one sentence connecting it to a result from the lesson. Then score the predictions and open the reveals.
+
+### Q1 · Easy — remove two more clues
+
+*From the lesson:* The plain model almost always solves an eight-clue puzzle from an unseen solution grid.
+
+*This question changes:* Sample 768 uniquely solvable six-clue puzzles from the same test grids with seed 154. Reuse the same model.
+
+```diff
+- sample_puzzles(test_grids, all_grids, per_grid=16, seed=149)
++ sample_puzzles(test_grids, all_grids, clues=6, per_grid=16, seed=154)
+```
+
+What share of the six-clue puzzles does it solve exactly? (a) below 45%, (b) 45–75%, (c) 75–93%, (d) 93–98%, (e) 98% or above.
+
+### Q2 · Medium — where do candidates become easiest to read?
+
+*From the lesson:* State 2 has the best balanced bit accuracy on eight-clue validation boards.
+
+*This question changes:* Give your trained probes the six-clue test puzzles from Q1.
+
+```diff
+- probe_scores(test_cache[1], probe, test_boards)
++ probe_scores(six_cache[1], probe, six_boards)
+```
+
+Which state has the highest balanced accuracy? The five layer bands are (a) embeddings, (b) after block 1, (c) after block 2, (d) after block 3, (e) after block 4.
+
+### Q3 · Medium — split peer mass by relation
+
+*From the lesson:* On validation, we picked one head by its excess attention on the union of peers.
+
+*This question changes:* In that same head on the six-clue test puzzles, sum separately for row, column and box. Each relation consists of three other cells. Overlapping peers can count once in each relevant measure.
+
+```diff
+- peer_attention_mass(test_cache[2][best_head], peer_mask)
++ [peer_attention_mass(six_cache[2][best_head], mask) for mask in peer_relations()]
+```
+
+Rank `ROW`, `COLUMN` and `BOX` from smallest to largest, with `=` when the two shares differ by at most 0.05.
+
+### Q4 · Hard — train on half of all solution grids
+
+*From the lesson:* The full training split contains 192 distinct solution grids.
+
+*This question changes:* Draw training examples from the first 144 train grids, half of the 288 total grids. Keep the 768 eight-clue test puzzles, update count, batch size and train seed fixed.
+
+```diff
+- sample_puzzles(train_grids, all_grids, per_grid=128, seed=147)
++ sample_puzzles(train_grids[:144], all_grids, per_grid=128, seed=147)
+```
+
+What share of test puzzles does the new model solve exactly? (a) below 60%, (b) 60–80%, (c) 80–90%, (d) 90–95%, (e) 95% or above.
+
+### Q5 · Hard — remove two candidates simultaneously
+
+*From the lesson:* Only a small fraction of single edits switched to the predicted alternative.
+
+*This question changes:* On the eight-clue test set, select puzzles with at least two eligible target cells and apply both edits in the same forward pass. Score each targeted move against its own predicted alternative. The two alternatives can conflict with one another. We score each cell against the printed clues without claiming the two moves form a legal pair.
+
+```diff
+- run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=1)
++ run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2)
+```
+
+What share of targeted moves switches as predicted? (a) below 3%, (b) 3–8%, (c) 8–20%, (d) 20–40%, (e) 40% or above.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Your answers
+
+**On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+my_answers = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+my_reasons = {"Q1": "", "Q2": "", "Q3": "", "Q4": "", "Q5": ""}
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The next cell contains the key and scores your answers.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+from quiz import Interval, Quiz, Ranking
+quiz = Quiz({
+    "Q1": Interval("c", points=2),
+    "Q2": Interval("d", points=2),
+    "Q3": Ranking("ROW < COLUMN = BOX"),
+    "Q4": Interval("e", points=3),
+    "Q5": Interval("a", points=3),
+})
+quiz.score(my_answers)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Reveal
+
+<details>
+<summary>Q1 — fewer clues</summary>
+
+**Answer c.** The seed-146 model solves 661 of 768 six-clue puzzles (86.1%), compared with 764 of 768 eight-clue puzzles. Six-clue masks use seed 154.
+
+**Mental model.** One wrong digit spoils the entire board. In Part 2 the gap between per-digit and exact-grid scores already shows that amplification.
+
+If you chose e, check how the blank-digit score can remain high as exact solves fall.
+
+</details>
+
+<details>
+<summary>Q2 — probe depth</summary>
+
+**Answer d.** Balanced accuracy from embeddings through block 4 is 50.0%, 90.1%, 94.2%, 94.8%, 93.5% for mask seed 154. State 3 leads by 0.56 percentage points over state 2.
+
+**Mental model.** Part 3 already showed candidate information rising and then falling. Later reasoning can help on lighter clues, and the margin here is small.
+
+If you chose c, you transferred the best depth from the eight-clue validation setting. The two middle probes are close on this variant.
+
+</details>
+
+<details>
+<summary>Q3 — peer relations</summary>
+
+**Answer ROW &lt; COLUMN = BOX.** In block 2, head 4, the six-clue row, column and box masses are 27.4%, 39.2% and 38.6%. Within 5 points the last two tie.
+
+**Mental model.** The per-head spread in Part 4 leaves room for asymmetric attention even when the rules treat rows and columns symmetrically.
+
+If you chose a three-way tie, compare the attention weights, not the equal number of peer cells in each relation.
+
+</details>
+
+<details>
+<summary>Q4 — half the full solution catalog</summary>
+
+**Answer e.** With 144 grids and training seed 146, the model solves 757 of 768 eight-clue puzzles (98.6%). The 192-grid reference solves 764.
+
+**Mental model.** Part 2 demonstrates generalisation across solution grids even when cell embeddings are learned. Reusing the update budget with fewer grids still exposes the model to many independently masked examples.
+
+If you chose c, check the variety left after reducing source grids: each supplies 128 distinct puzzles.
+
+</details>
+
+<details>
+<summary>Q5 — two removals</summary>
+
+**Answer a.** The edit switches 14 of 1,334 targeted moves (1.05%) across 667 eight-clue puzzles. The random-direction control switches two and the non-peer control switches zero.
+
+**Mental model.** Part 4 shows that the probe bit is easy to erase while the move is much harder to redirect. Two concurrent perturbations retain that gap.
+
+If you chose d or e, compare the readout change with the move change. Flipping two measured bits still leaves the rest of the computation available.
+
+</details>
+
+### What this quiz tested
+
+- How exact solves respond to clue density and training-set diversity.
+- Which board relationships and residual depths carry the signal under lighter clues.
+- Whether simultaneous intervention changes the picture from the controlled single edit.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Try it yourself - reproduce one result
+
+You can check the six-clue score on fresh masks while keeping the same solution grids and model. This takes a fraction of a second after training.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+try_boards, try_answers = sample_puzzles(test_grids, all_grids, clues=6, per_grid=8, seed=155)
+print(score_boards(complete_plain(model, try_boards), try_boards, try_answers))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this figure?</summary>
+
+The solve bars share a probability scale. The candidate-probe panel shows all five states. Relation masses overlap by construction. The final panel zooms in on a narrow range to show the two-edit controls; use its axis to compare with the absolute effect in the signature figure.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+six_boards, six_answers = sample_puzzles(test_grids, all_grids, clues=6, per_grid=16, seed=154)
+six_cache = cache_puzzles(model, six_boards)
+q1 = score_boards(complete_plain(model, six_boards), six_boards, six_answers)["solve"]
+q2, _ = probe_scores(six_cache[1], probe, six_boards)
+q3 = dict(zip(("ROW", "COLUMN", "BOX"), [
+    float(peer_attention_mass(six_cache[2][best_head], mask)) for mask in peer_relations()
+]))
+half_boards, half_answers = sample_puzzles(train_grids[:144], all_grids, per_grid=128, seed=147)
+half_model, _ = train_sudoku_transformer(half_boards, half_answers, seed=146, device=device)
+q4 = score_boards(complete_plain(half_model, test_boards), test_boards, test_answers)["solve"]
+both = run_edits(model, test_boards, test_cache, probe, layer=edit_layer, count=2)
+q5 = both["candidate"]["flip"]
+print("Q5 switches by arm:", {arm: round(info["flip"] * info["n"]) for arm, info in both.items()})
+print(f"Q1: {q1:.2%} ({round(q1 * len(six_boards))}/{len(six_boards)})")
+print("Q2:", ", ".join(f"{float(value):.2%}" for value in q2))
+print("Q3:", ", ".join(f"{label} {mass:.2%}" for label, mass in q3.items()))
+print(f"Q4: {q4:.2%} ({round(q4 * len(test_boards))}/{len(test_boards)})")
+print(f"Q5: {q5:.2%} ({round(q5 * both['candidate']['n'])}/{both['candidate']['n']})")
+fig, axs = plt.subplots(1, 5, figsize=(13.5, 3.2), layout="constrained")
+baseline_solve = score_boards(outputs["Plain transformer"], test_boards, test_answers)["solve"]
+axs[0].bar(["8 clues", "6 clues"], [baseline_solve, q1], color=["#8c929c", "#4268aa"])
+axs[0].set(title="Q1 · Clue count", ylabel="Exact solves", ylim=(0, 1.05))
+axs[1].plot(range(5), q2, "o-", color="#4268aa", label="6 clues")
+axs[1].plot(range(5), balanced, "o--", color="#8c929c", label="8 clues")
+axs[1].set(title="Q2 · Probe depth", xlabel="Residual state", ylabel="Balanced accuracy", xticks=range(5), ylim=(0.45, 1.0))
+axs[1].legend(fontsize=7)
+axs[2].bar(list(q3), list(q3.values()), color="#4268aa")
+axs[2].set(title="Q3 · Peer relation", ylabel="Attention mass", ylim=(0, 0.5))
+axs[2].tick_params(axis="x", labelsize=7)
+axs[3].bar(["192 grids", "144 grids"], [baseline_solve, q4], color=["#8c929c", "#4268aa"])
+axs[3].set(title="Q4 · Training grids", ylabel="Exact solves", ylim=(0, 1.05))
+axs[4].bar(["Candidate", "Random", "Non-peer"], [100 * value["flip"] for value in both.values()],
+           color=["#2c8a78", "#8c929c", "#8c929c"])
+axs[4].set(title="Q5 · Two edits", ylabel="Predicted flips (%)")
+axs[4].tick_params(axis="x", labelrotation=15, labelsize=8)
+plt.show()
+def interval(value, edges):
+    return "abcde"[sum(value >= edge for edge in edges)]
+for question, actual in {
+    "Q1": interval(q1, (0.45, 0.75, 0.93, 0.98)),
+    "Q2": "abcde"[int(q2.argmax())],
+    "Q3": Ranking.from_values(q3, eps=0.05).key_text,
+    "Q4": interval(q4, (0.60, 0.80, 0.90, 0.95)),
+    "Q5": interval(q5, (0.03, 0.08, 0.20, 0.40)),
+}.items():
+    score, _ = quiz.questions[question].grade(actual)
+    assert score == quiz.questions[question].out_of, f"{question}: key changed to {actual}"
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sudoku_heldout_quiz.png" width="1260" alt="The five rerun quiz variants with their measurements">
 '''
 
 # ! CELL TYPE: markdown
@@ -1238,14 +2128,156 @@ r'''
 # ! TAGS: []
 
 r'''
-**Anomaly hunt:** test an all-blank board. Candidate prediction is easy and complete, yet the naked-single policy cannot move. Explain why better candidate accuracy does not imply better puzzle completion. Contrast a globally unsatisfiable partial board with one that is merely beyond this policy.
+## Solve by shrinking candidate sets
 
-**Changed-condition prediction:** replace the 2×2 box rule with a row/column-only Latin square rule. Predict which peer edges and candidate sets change before rebuilding the mask. Reusing the old mask is a genuine task mismatch, not a harmless model hyperparameter change.
+Start with the candidate sets defined by the clues.
+When a blank has one possible digit left, write it and propagate that new constraint.
+Every propagation can only shrink candidate sets.
+Think of a candidate set as a point in a **lattice** ordered by subset inclusion: ruling out a digit moves down to a smaller set, and finishing means reaching a state where this update cannot shrink any sets.
+That fixed point can still contain blanks.
 
-## Further Reading
+Fill all exposed singles in a round. If a valid completion exists, every singleton is forced, so filling multiple forced values together is sound. A conflict or empty set is a useful diagnostic when someone enters an inconsistent puzzle.
+'''
 
-- [Transformers Linearly Represent Highly Structured World Models](https://arxiv.org/abs/2605.18847): an 8-layer transformer trained on Sudoku traces is analyzed for substructure representations and a naked-single circuit. Our supplied peer graph and explicit candidate interface are a teaching contrast, not a reproduction of that emergent circuit.
-- [Recurrent Relational Networks](https://arxiv.org/abs/1711.08028): learned relational message passing for tasks including Sudoku. Our fixed peer-attention prior is a transparent contrast, not that architecture's reproduction.
-- [The Annotated Transformer](https://nlp.seas.harvard.edu/annotated-transformer/): masked scaled dot-product attention and the distinction between the attention pattern and value path.
-- [SATNet](https://arxiv.org/abs/1905.12149): a different way of integrating satisfiability structure with neural learning; compare a learned constraint module with the exact rules supplied here.
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def lattice_units(n):
+    index = np.arange(n * n)
+    row, col = np.divmod(index, n)
+    box = int(n ** 0.5)
+    return [*(row == k for k in range(n)), *(col == k for k in range(n)),
+            *((row // box == r) & (col // box == c) for r in range(box) for c in range(box))]
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `lattice_deduction`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴🔴⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 14 minutes on this exercise.
+> ```
+
+Implement fixed-point naked-single propagation on 4×4 and 9×9 grids. In each round, remove known digits along every unit, detect contradictions and fill the forced blank cells.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def lattice_deduction(board):
+    """Iterate simultaneous naked-single deductions on a 4×4 or 9×9 grid."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    grid = np.array(board, copy=True)
+    n = len(grid)
+    if grid.shape != (n, n) or n not in (4, 9):
+        raise ValueError("A Sudoku board must be 4×4 or 9×9.")
+    digits = set(range(1, n + 1))
+    units = [np.flatnonzero(mask) for mask in lattice_units(n)]
+    if not np.isin(grid, [0, *digits]).all():
+        raise ValueError("Use zero for blanks and positive digits up to the board size.")
+
+    def candidates():
+        flat = grid.ravel()
+        allowed = [digits.copy() if digit == 0 else {int(digit)} for digit in flat]
+        for unit in units:
+            shown = [int(flat[cell]) for cell in unit if flat[cell] != 0]
+            if len(set(shown)) != len(shown):
+                raise ValueError("The clues conflict.")
+            for cell in unit:
+                if flat[cell] == 0:
+                    allowed[cell].difference_update(shown)
+        if any(not bits for bits in allowed):
+            raise ValueError("Deduction reached an empty candidate set.")
+        return allowed
+
+    while True:
+        allowed = candidates()
+        moves = [(cell, next(iter(bits))) for cell, bits in enumerate(allowed) if not grid.flat[cell] and len(bits) == 1]
+        if not moves:
+            return grid
+        for cell, digit in moves:
+            grid.flat[cell] = digit
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_lattice_deduction(lattice_deduction)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+Generate row, column and box units once. Stop if your pass proposes no new singletons. Since entries are filled at most once, this loop terminates.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+classic = np.array([
+    [5,3,0,0,7,0,0,0,0], [6,0,0,1,9,5,0,0,0], [0,9,8,0,0,0,0,6,0],
+    [8,0,0,0,6,0,0,0,3], [4,0,0,8,0,3,0,0,1], [7,0,0,0,2,0,0,0,6],
+    [0,6,0,0,0,0,2,8,0], [0,0,0,4,1,9,0,0,5], [0,0,0,0,8,0,0,7,9],
+])
+sparse = np.array([
+    [0,0,0,0,0,0,0,1,0], [4,0,0,0,0,0,0,0,0], [0,2,0,0,0,0,0,0,0],
+    [0,0,0,0,5,0,4,0,7], [0,0,8,0,0,0,3,0,0], [0,0,1,0,9,0,0,0,0],
+    [3,0,0,4,0,0,2,0,0], [0,5,0,1,0,0,0,0,0], [0,0,0,8,0,6,0,0,0],
+])
+for name, board in (("4×4 test puzzle", puzzle), ("9×9 classic", classic), ("9×9 sparse", sparse)):
+    result = lattice_deduction(board)
+    print(f"{name}: {int((board == 0).sum())} → {int((result == 0).sum())} blanks")
+print("4×4 peer model matches fixed point:", np.array_equal(outputs["Peer attention"][0].reshape(4,4),
+                                                             lattice_deduction(puzzle)))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="font-size: 13px; overflow-x: auto;">4×4 test puzzle: 8 → 0 blanks
+9×9 classic: 51 → 0 blanks
+9×9 sparse: 64 → 63 blanks
+4×4 peer model matches fixed point: True</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### What this lesson doesn't show
+
+Our model training and intervention use 4×4 puzzles and one model initialization.
+The held-out solution grids come from the complete catalog of this toy.
+The intervention isolates one affine readout direction at one layer, while the rest of the model can represent the same constraints through other directions or other cells.
+A full account of the Sudoku computation would need stronger causal tests.
+For 9×9 training, a natural open question is which clues and overall difficulty to sample when the complete solution catalog is too large to enumerate.
+
+If you want another board-model example, compare the residual interventions in [1.5.3 OthelloGPT](../../../chapter1_transformer_interp/exercises/part53_othellogpt/1.5.3_OthelloGPT_exercises.ipynb) and the edge edits in [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb).
+In Sudoku, rule checking is local, while the correct choice may require reasoning across the board.
+Try a stronger Sudoku deduction rule and see which cells it makes predictable.
 '''
