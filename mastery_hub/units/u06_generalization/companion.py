@@ -48,7 +48,7 @@ def build_cells(kind: str) -> list:
     - Test the limits of both explanations with shuffled labels and unseen settings.
 
     **Prerequisites.** Python array indexing, one-hot encoding, and the training loop from
-    [ARENA 0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+    [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
     Pair this notebook with [CS 312 Unit 6 Generalization](https://deep-learning-alchemy.github.io/assets/assignments/a6_generalization.pdf)
     and its [pinned assignment page](https://github.com/deep-learning-alchemy/assignments/tree/7f0db017cb89e31c7d387b907480f977dd033127).
 
@@ -765,7 +765,9 @@ def build_cells(kind: str) -> list:
     quiz.score(my_answers)
     ''')
     md('''
-    <details><summary>Q1 reveal · c</summary>
+    <details><summary>Reveal Q1</summary>
+
+    The answer is **c**.
 
     The gains in seed order are `+0.235`, `+0.207` and `+0.233`. The median is `+0.233`.
     The gap at 64 families already showed that encountering the same feature at new positions
@@ -775,7 +777,9 @@ def build_cells(kind: str) -> list:
 
     </details>
 
-    <details><summary>Q2 reveal · e</summary>
+    <details><summary>Reveal Q2</summary>
+
+    The answer is **e**.
 
     Recall with wrap is `1.000` for each seed. Without wrap it is `0.039`, `0.089`, `0.303`.
     The median drop is `0.911`. All 380 evaluated views (from 190 families) contain the
@@ -786,7 +790,9 @@ def build_cells(kind: str) -> list:
 
     </details>
 
-    <details><summary>Q3 reveal · a</summary>
+    <details><summary>Reveal Q3</summary>
+
+    The answer is **a**.
 
     The lookup covers `32/80 = 0.400`. The family key in the row-split experiment is
     exactly invariant at every starting position. If you chose **e**, count how many of the
@@ -795,7 +801,9 @@ def build_cells(kind: str) -> list:
 
     </details>
 
-    <details><summary>Q4 reveal · d</summary>
+    <details><summary>Reveal Q4</summary>
+
+    The answer is **d**.
 
     The test accuracies are `0.767`, `0.781`, `0.754` and the median is `0.767`. The lesson
     showed that the flat reader benefits when a given feature is presented in multiple
@@ -805,7 +813,9 @@ def build_cells(kind: str) -> list:
 
     </details>
 
-    <details><summary>Q5 reveal · b</summary>
+    <details><summary>Reveal Q5</summary>
+
+    The answer is **b**.
 
     The test accuracies are `0.524`, `0.533`, `0.441` and the median is `0.524`. Shuffled labels
     preserve their coherence within a family, but their alignment with the compass rule is

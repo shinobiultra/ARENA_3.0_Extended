@@ -67,7 +67,7 @@ def build_cells(kind: str) -> list:
     run them on a separate set of prefixes.
 
     Prerequisites are linear layers and cross-entropy, plus basic PyTorch
-    training. Review [ARENA 0.3 Optimization](../../../chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
+    training. Review [ARENA 0.3 Optimization](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/exercises/part3_optimization/0.3_Optimization_exercises.ipynb).
     The comparisons connect to [CS 312 Capacity, pinned assignment code](https://github.com/deep-learning-alchemy/assignments/tree/d2407116240a41790fa0ff860b96dae3b08b72ec)
     and its [handout](https://deep-learning-alchemy.github.io/assets/assignments/a5_capacity.pdf).
     """)

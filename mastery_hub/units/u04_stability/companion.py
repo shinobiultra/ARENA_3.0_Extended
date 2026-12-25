@@ -55,7 +55,7 @@ def build_cells(kind: str) -> list:
     - train a crossed four-model experiment and use cue erasure to check what the scores mean.
 
     **Prerequisites** Basic PyTorch modules, cross-entropy, and the chain rule. Review
-    [ARENA's optimization chapter](../../../chapter0_fundamentals/instructions/pages/03_%5B0.3%5D_Optimization.md)
+    [ARENA's optimization chapter](https://github.com/shinobiultra/ARENA_3.0_Extended/blob/73fbd6fa98173775dbdb33a63a1c298677aefbe1/chapter0_fundamentals/instructions/pages/03_%5B0.3%5D_Optimization.md)
     and [PyTorch autograd](https://docs.pytorch.org/tutorials/beginner/basics/autogradqs_tutorial.html)
     as needed. Allow about an hour plus the last prediction quiz. The code uses CPU PyTorch,
     NumPy and Matplotlib and trains eight small networks in seconds on one thread.

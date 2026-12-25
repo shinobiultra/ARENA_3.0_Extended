@@ -2,8 +2,11 @@
 
 import ast
 import io
+import json
 import re
 from collections import Counter
+from posixpath import dirname, join, normpath
+from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 import pytest
@@ -46,6 +49,26 @@ def test_shipped_notebooks_match_master_and_recover_all_definitions(unit):
     assert any(isinstance(n, ast.Assert) for n in ast.walk(ast.parse(book.cells[bonus - 1].source)))
 
 
+@pytest.mark.parametrize("unit", alchemy.QUESTIONS)
+def test_collapsed_quiz_reveals_hide_the_answer_letters(unit):
+    answer_suffix = re.compile(r"(?:[·—:=]|\()\s*[a-e]\s*\)?\s*$", re.IGNORECASE)
+    for kind in build.KINDS:
+        book = build.source_book(unit, kind)
+        in_quiz = False
+        for cell in book.cells:
+            if cell.cell_type != "markdown":
+                continue
+            if cell.source == build.QUIZ:
+                in_quiz = True
+            elif cell.source.startswith("## ☆ Bonus"):
+                break
+            if in_quiz:
+                titles = re.findall(r"<summary>(.*?)</summary>", cell.source, re.DOTALL)
+                for title in titles:
+                    if "reveal" in title.lower():
+                        assert not answer_suffix.search(title), (unit, kind, title)
+
+
 def test_portable_download_contains_only_notebooks_and_quiz_scorer():
     study = route.load_cached(build.ROOT)
     payload = alchemy.pack(study, build.ROOT, alchemy.QUESTIONS)
@@ -59,6 +82,19 @@ def test_portable_download_contains_only_notebooks_and_quiz_scorer():
         }
         for f in z.namelist():
             assert z.read(f) == (build.ROOT / f).read_bytes()
+            if f.endswith(".ipynb"):
+                for cell in json.loads(z.read(f))["cells"]:
+                    if cell["cell_type"] != "markdown":
+                        continue
+                    for href in re.findall(r"\]\(([^\s)]+)", "".join(cell["source"])):
+                        target = urlsplit(href)
+                        if not target.scheme and not target.netloc and target.path:
+                            assert (
+                                normpath(join(dirname(f), unquote(target.path))) in z.namelist()
+                            ), (
+                                f,
+                                href,
+                            )
 
 
 def test_drifted_public_solution_fails_even_if_reference_still_runs():
