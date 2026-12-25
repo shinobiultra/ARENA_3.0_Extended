@@ -331,6 +331,8 @@ if MAIN:
         spread, rank = features.std(0).mean(), collapse_statistics(features)[1]
         ts_rows.append({"encoder": name, "frequency error": probe_error(features, slow_frequency, PROBE_SPLIT), "phase error": probe_error(features, slow_phase, PROBE_SPLIT), "feature spread": spread, "effective rank": rank})
     display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
+    spectrum = np.abs(np.fft.rfft(probe_patches.flatten(1).cpu().numpy()))  # no network at all: the size of each Fourier component
+    print(f"the same probe on the series' Fourier magnitudes: frequency error {probe_error(spectrum, slow_frequency, PROBE_SPLIT):.6f}")
 
 # %%
 
@@ -362,7 +364,7 @@ def make_audio(n: int, generator: t.Generator) -> tuple[t.Tensor, dict[str, t.Te
 
 
 def block_masks(n: int, generator: t.Generator, n_hidden: int = 40) -> tuple[t.Tensor, t.Tensor]:
-    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches."""
+    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches. A simplification: the paper's curriculum of masks is left out."""
     score = t.rand(n, 64, device=device, generator=generator)
     rows, cols = t.arange(8, device=device)[None, :, None], t.arange(8, device=device)[None, None, :]
     for _ in range(3):
@@ -404,6 +406,8 @@ if MAIN:
             "effective rank": collapse_statistics(features)[1],
         })
     display(pd.DataFrame(au_rows).set_index("encoder").round(3))
+    pooled = probe_audio.reshape(len(probe_audio), 8, 8, 4, 4).mean((2, 4)).flatten(1).cpu().numpy()  # no network: the average over time of each of the 32 mel bands
+    print(f"the same probe on the 32 time-averaged mel bands: pitch error {probe_error(pooled, pitch, PROBE_SPLIT):.3f}")
 
 # %%
 
@@ -501,9 +505,9 @@ def blur(frames: t.Tensor) -> t.Tensor:
 
 
 def train_mc_jepa(
-    digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, batch_size: int = 128, show_progress: bool = True,
+    digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, content_objective: bool = True, batch_size: int = 128, show_progress: bool = True,
 ) -> MCJEPA:
-    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
+    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `content_objective=False` leaves only the flow losses. `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
     t.manual_seed(seed)
     generator = t.Generator(device).manual_seed(seed)
     model = MCJEPA().to(device)
@@ -521,7 +525,7 @@ def train_mc_jepa(
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
         content_loss = vicreg_loss(z1, z2) if variance_terms else 25 * F.mse_loss(z1, z2)
-        loss = 20 * photometric + 0.5 * smooth + 0.3 * content_loss
+        loss = 20 * photometric + 0.5 * smooth + 0.3 * content_objective * content_loss
         optimiser.zero_grad()
         loss.backward()
         optimiser.step()
@@ -596,14 +600,18 @@ if MAIN:
         read_velocity = fit_probe(motion_features, velocity_np, PROBE_SPLIT)[0]
         ordinary_content, ordinary_motion = mc_readouts(model, probe_clips[test])
         _, ablated_motion = mc_readouts(model, ablated)
+        true_read, still_read = read_velocity(ordinary_motion), read_velocity(ablated_motion)
         displaced_content = mc_readouts(model, probe_clips[test][:, [1, 0]])[0]  # the content branch reads frame 1
         intervention_rows.append({
             "encoder": name,
-            "velocity error, ordinary clips": np.abs(read_velocity(ordinary_motion) - velocity_test).mean(),
-            "velocity error, motion ablated": np.abs(read_velocity(ablated_motion) - velocity_test).mean(),
+            "velocity error, ordinary clips": np.abs(true_read - velocity_test).mean(),
+            "velocity error, motion ablated": np.abs(still_read - velocity_test).mean(),
             "velocity error, always answering zero": zero_guess,
+            "size of the velocity read, ordinary clips": np.abs(true_read).mean(),
+            "size of the velocity read, motion ablated": np.abs(still_read).mean(),
             "digit read from frame 0": (read_content(ordinary_content).argmax(1) == labels_test).mean(),
             "digit read from frame 1 (displaced)": (read_content(displaced_content).argmax(1) == labels_test).mean(),
+            "same answer from both frames, per clip": (read_content(ordinary_content).argmax(1) == read_content(displaced_content).argmax(1)).mean(),
         })
     display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
 
@@ -621,45 +629,92 @@ if MAIN:
 
 if MAIN:
     n_pairs = 300
-    digits_a, digits_b = probe_digits[test][:n_pairs], probe_digits[test][:n_pairs].roll(1, 0)
+    digits_a, digits_b = probe_digits[test][:n_pairs], probe_digits[test][n_pairs : 2 * n_pairs]  # 600 different digits: no digit is in two pairs
     # give the two digits of a pair the same total brightness (dim the brighter one), so that opposite motions leave the picture's centroid where it was
     ink_a, ink_b = digits_a.sum((1, 2), keepdim=True), digits_b.sum((1, 2), keepdim=True)
     digits_a, digits_b = digits_a * (t.minimum(ink_a, ink_b) / ink_a), digits_b * (t.minimum(ink_a, ink_b) / ink_b)
     start_a = t.tensor([18.0, 32.0], device=device).expand(n_pairs, 2)
     start_b = t.tensor([46.0, 32.0], device=device).expand(n_pairs, 2)
     up, down = t.tensor([0.0, -4.0], device=device).expand(n_pairs, 2), t.tensor([0.0, 4.0], device=device).expand(n_pairs, 2)
-    counter_clips = {"A up, B down": two_digit_clip(digits_a, digits_b, start_a, start_b, up, down), "A down, B up": two_digit_clip(digits_a, digits_b, start_a, start_b, down, up)}
+    naive_clips = {"A up, B down": two_digit_clip(digits_a, digits_b, start_a, start_b, up, down), "A down, B up": two_digit_clip(digits_a, digits_b, start_a, start_b, down, up)}
     rows_y = t.arange(64, device=device, dtype=t.float32)[None, :, None]
     centroid_y = lambda frame: (frame[:, 0] * rows_y).sum((1, 2)) / frame[:, 0].sum((1, 2))
-    shifts = [(centroid_y(clips[:, 1]) - centroid_y(clips[:, 0])).abs().max().item() for clips in counter_clips.values()]
+    shifts = [(centroid_y(clips[:, 1]) - centroid_y(clips[:, 0])).abs().max().item() for clips in naive_clips.values()]
     print(f"largest vertical shift of the whole picture's brightness centroid, over all clips: {max(shifts):.4f} pixels")
+    
+    counter_models = dict(mc_models)
+    counter_models["flow loss only, shuffled pairs"] = train_mc_jepa(train_digits, shuffled_pairs=True, content_objective=False, show_progress=False)
     
     
     @t.no_grad()
     def side_flows(model: MCJEPA, clips: t.Tensor) -> tuple[np.ndarray, np.ndarray]:
-        """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`)."""
+        """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`), ignoring the 6 rows at the top and bottom edge."""
         flow = model.flow(clips[:, 0], clips[:, 1])[0][:, 1]  # (n, 64, 64): the vertical flow
         ink = clips[:, 0, 0] > 0.2
+        ink[:, :6], ink[:, -6:] = False, False  # near the edges the warp has nothing to compare with
         columns = t.arange(64, device=clips.device) < 32
         left, right = ink & columns[None, None, :], ink & ~columns[None, None, :]
         mean_over = lambda mask: ((flow * mask).sum((1, 2)) / mask.sum((1, 2)).clamp(min=1)).cpu().numpy()
         return mean_over(left), mean_over(right)
     
     
-    counter_rows, counter_errors = [], {}
-    for name, model in mc_models.items():
-        row = {"encoder": name}
-        errors = []
-        for condition, clips in counter_clips.items():
-            left, right = side_flows(model, clips)
-            truth_left, truth_right = (-4, 4) if condition == "A up, B down" else (4, -4)
-            row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
-            errors += [np.abs(left - truth_left), np.abs(right - truth_right)]
-        counter_errors[name] = np.mean(errors, axis=0)  # one error per pair of digits
-        row["error (truth is -4 and +4)"] = counter_errors[name].mean()
-        counter_rows.append(row)
-    counter_rows.append({"encoder": "a whole-picture shift (the shortcut)", "A up, B down: flow on A / on B": "+0.0 / +0.0", "A down, B up: flow on A / on B": "+0.0 / +0.0", "error (truth is -4 and +4)": 4.0})
-    display(pd.DataFrame(counter_rows).set_index("encoder").round(2))
+    def score_counter_motion(models: dict, clips_by_condition: dict) -> tuple[pd.DataFrame, dict]:
+        """One row per model: its mean flow on each digit, the fraction of clips where it gets the direction right, and its error. Also returns the error per pair of digits."""
+        rows, errors_by_model = [], {}
+        for name, model in models.items():
+            row, errors, right_direction = {"encoder": name}, [], []
+            for condition, clips in clips_by_condition.items():
+                left, right = side_flows(model, clips)
+                sign = 1 if condition == "A up, B down" else -1  # +1: the truth is -4 on A and +4 on B
+                row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
+                right_direction.append(np.sign(right - left) == sign)
+                errors += [np.abs(left + 4 * sign), np.abs(right - 4 * sign)]
+            errors_by_model[name] = np.mean(errors, axis=0)  # one error per pair of digits
+            row["direction right"] = np.mean(right_direction)
+            row["error (truth is -4 and +4)"] = errors_by_model[name].mean()
+            rows.append(row)
+        return pd.DataFrame(rows).set_index("encoder").round(2), errors_by_model
+    
+    
+    naive_table, naive_errors = score_counter_motion(counter_models, naive_clips)
+    display(naive_table)
+
+# %%
+
+def one_frame_guess(frame):
+    """+1 ("A up, B down") or -1 ("A down, B up") for each picture (n, 1, 64, 64), from that one picture alone."""
+    x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5
+    y = x[:, None]
+    moment = (frame[:, 0] * x * y).sum((1, 2))  # positive: brightness in the top left and bottom right
+    return t.where(moment > 0, 1, -1)
+
+
+if MAIN:
+    tests.test_one_frame_guess(one_frame_guess)
+
+# %%
+
+if MAIN:
+    def one_frame_score(clips_by_condition: dict, frame: int) -> float:
+        """The fraction of clips whose direction `one_frame_guess` gets right when it is shown only frame `frame` of each clip."""
+        guesses = [one_frame_guess(clips[:, frame]) == (1 if condition == "A up, B down" else -1) for condition, clips in clips_by_condition.items()]
+        return t.cat(guesses).float().mean().item()
+    
+    
+    print(f"one-frame guess on these clips: from the first frame {one_frame_score(naive_clips, 0):.3f}, from the last frame {one_frame_score(naive_clips, 1):.3f} (chance 0.5)")
+
+# %%
+
+if MAIN:
+    heights = t.Generator(device).manual_seed(6000)
+    shift_a, shift_b = (t.randint(0, 64, (n_pairs,), device=device, generator=heights) for _ in range(2))
+    forwards = (utils.roll_rows(motion_content_views(digits_a, start_a, up), shift_a) + utils.roll_rows(motion_content_views(digits_b, start_b, down), shift_b)).clamp(0, 1)
+    counter_clips = {"A up, B down": forwards, "A down, B up": forwards.flip(1)}
+    print(f"one-frame guess on the new clips: from the first frame {one_frame_score(counter_clips, 0):.3f}, from the last frame {one_frame_score(counter_clips, 1):.3f} (chance 0.5)")
+    
+    
+    counter_table, counter_errors = score_counter_motion(counter_models, counter_clips)
+    display(counter_table)
     gap = counter_errors["MC-JEPA (flow + VICReg)"] - counter_errors["shuffled-pair twin"]  # paired over the same 300 pairs of digits
     boot = np.random.default_rng(0)
     resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
@@ -668,7 +723,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    utils.plot_counter_motion({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin", "random encoder"]}, counter_clips, device)
+    utils.plot_counter_motion({name: counter_models[name] for name in ["MC-JEPA (flow + VICReg)", "flow loss only, shuffled pairs", "random encoder"]}, counter_clips, device)
 
 # %%
 
@@ -1030,8 +1085,10 @@ if MAIN:
     for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}, "photo": vl_features}.items():
         for name, f in features.items():
             raw = {"time series": (slow_frequency, "frequency"), "sound": (pitch, "pitch")}.get(row)
+            one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
             collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_statistics(f)[1],
-                                  "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
+                                  "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan,
+                                  "probe error, one common scale": probe_error(one_scale, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
     display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 
 # %%

@@ -1041,6 +1041,8 @@ for name, features in ts_features.items():
     spread, rank = features.std(0).mean(), collapse_statistics(features)[1]
     ts_rows.append({"encoder": name, "frequency error": probe_error(features, slow_frequency, PROBE_SPLIT), "phase error": probe_error(features, slow_phase, PROBE_SPLIT), "feature spread": spread, "effective rank": rank})
 display(pd.DataFrame(ts_rows).set_index("encoder").round(3))
+spectrum = np.abs(np.fft.rfft(probe_patches.flatten(1).cpu().numpy()))  # no network at all: the size of each Fourier component
+print(f"the same probe on the series' Fourier magnitudes: frequency error {probe_error(spectrum, slow_frequency, PROBE_SPLIT):.6f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1052,6 +1054,8 @@ The **shuffled-pair twin**, whose targets come from another series, reads **0.11
 The **collapsed twin**, whose teacher is the student itself, reads **0.304**, worse than a random network but far from 1.
 Its features are almost constant (a spread of 0.000, against 0.443 for the trained encoder) and yet not exactly constant, and the probe **standardises** each feature before it fits, which blows a tiny variation up to unit size and lets it read what is left.
 Section 5 repeats the read-out without standardising.
+
+Is the frequency hard to get without a network? The same probe on the Fourier magnitudes of the raw series reads it with error 0.039: better than the random encoder, several times worse than the trained one.
 
 The phase of the wave is a different matter. The trained encoder reads it with error 0.441, the random encoder 0.570: the model learned *what the wave's frequency is* much better than *where in its cycle it is*.
 '''
@@ -1087,6 +1091,8 @@ r'''
 
 Time series are the easy case, because the patches are one-dimensional. Sound is usually a picture: a **spectrogram**, which has time along one axis and frequency along the other.
 A-JEPA (Fei et al., 2023) treats the log-mel spectrogram of a recording like an image and masks **blocks** of it, so a hidden patch is surrounded by hidden patches in both time and frequency, and the encoder can't fill it in by interpolating.
+
+Our masks are a simplification of A-JEPA's: the paper uses a masking curriculum, which starts from random blocks and moves towards masks that follow the structure of time and frequency; we keep fixed random blocks throughout.
 
 We generate one second of sound at 8 kHz in three kinds: a **tone** (a note with two quiet overtones), a **chord** (a major triad, three notes at ratios 1, 1.26 and 1.5 of a root) and a **chirp** (a note gliding up by 80%), with the root note between 200 and 800 Hz.
 The **log-mel spectrogram** is the power in 32 frequency bands spaced like our hearing (mel), over 32 time frames, with the log taken so that loud and quiet matter alike. You write it yourself.
@@ -1162,7 +1168,7 @@ def make_audio(n: int, generator: t.Generator) -> tuple[t.Tensor, dict[str, t.Te
 
 
 def block_masks(n: int, generator: t.Generator, n_hidden: int = 40) -> tuple[t.Tensor, t.Tensor]:
-    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches."""
+    """A-JEPA-style masks: three random 3 x 3 blocks of the 8 x 8 patch grid are hidden, topped up (or trimmed) with random patches to exactly `n_hidden` hidden patches. A simplification: the paper's curriculum of masks is left out."""
     score = t.rand(n, 64, device=device, generator=generator)
     rows, cols = t.arange(8, device=device)[None, :, None], t.arange(8, device=device)[None, None, :]
     for _ in range(3):
@@ -1224,6 +1230,8 @@ for name, features in au_features.items():
         "effective rank": collapse_statistics(features)[1],
     })
 display(pd.DataFrame(au_rows).set_index("encoder").round(3))
+pooled = probe_audio.reshape(len(probe_audio), 8, 8, 4, 4).mean((2, 4)).flatten(1).cpu().numpy()  # no network: the average over time of each of the 32 mel bands
+print(f"the same probe on the 32 time-averaged mel bands: pitch error {probe_error(pooled, pitch, PROBE_SPLIT):.3f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1232,6 +1240,7 @@ display(pd.DataFrame(au_rows).set_index("encoder").round(3))
 r'''
 The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone:
 0.006 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
+With no network at all, the same probe on the 32 time-averaged mel bands reads pitch with error 0.046: much better than a random encoder, and far from the trained one's 0.003.
 
 **Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.673 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.158, about as well as from a random network.
 The probe **standardises** its features before it fits, which blows a nearly constant vector up to unit variance and lets it read whatever tiny differences are left.
@@ -1570,9 +1579,9 @@ def blur(frames: t.Tensor) -> t.Tensor:
 
 
 def train_mc_jepa(
-    digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, batch_size: int = 128, show_progress: bool = True,
+    digits: t.Tensor, steps: int = 2500, seed: int = 0, *, variance_terms: bool = True, shuffled_pairs: bool = False, content_objective: bool = True, batch_size: int = 128, show_progress: bool = True,
 ) -> MCJEPA:
-    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
+    """Train MC-JEPA's two objectives together. `variance_terms=False` drops VICReg's variance and covariance terms (invariance only). `content_objective=False` leaves only the flow losses. `shuffled_pairs=True` pairs frame 0 with another clip's frame 1 (flow) and another digit (content)."""
     t.manual_seed(seed)
     generator = t.Generator(device).manual_seed(seed)
     model = MCJEPA().to(device)
@@ -1590,7 +1599,7 @@ def train_mc_jepa(
         view1, view2 = augment(frame0, generator), augment(utils.render_digits(other(digits[index]), start), generator)
         z1, z2 = model.projector(model.content_readout(view1)), model.projector(model.content_readout(view2))
         content_loss = vicreg_loss(z1, z2) if variance_terms else 25 * F.mse_loss(z1, z2)
-        loss = 20 * photometric + 0.5 * smooth + 0.3 * content_loss
+        loss = 20 * photometric + 0.5 * smooth + 0.3 * content_objective * content_loss
         optimiser.zero_grad()
         loss.backward()
         optimiser.step()
@@ -1726,14 +1735,18 @@ for name, model in mc_models.items():
     read_velocity = fit_probe(motion_features, velocity_np, PROBE_SPLIT)[0]
     ordinary_content, ordinary_motion = mc_readouts(model, probe_clips[test])
     _, ablated_motion = mc_readouts(model, ablated)
+    true_read, still_read = read_velocity(ordinary_motion), read_velocity(ablated_motion)
     displaced_content = mc_readouts(model, probe_clips[test][:, [1, 0]])[0]  # the content branch reads frame 1
     intervention_rows.append({
         "encoder": name,
-        "velocity error, ordinary clips": np.abs(read_velocity(ordinary_motion) - velocity_test).mean(),
-        "velocity error, motion ablated": np.abs(read_velocity(ablated_motion) - velocity_test).mean(),
+        "velocity error, ordinary clips": np.abs(true_read - velocity_test).mean(),
+        "velocity error, motion ablated": np.abs(still_read - velocity_test).mean(),
         "velocity error, always answering zero": zero_guess,
+        "size of the velocity read, ordinary clips": np.abs(true_read).mean(),
+        "size of the velocity read, motion ablated": np.abs(still_read).mean(),
         "digit read from frame 0": (read_content(ordinary_content).argmax(1) == labels_test).mean(),
         "digit read from frame 1 (displaced)": (read_content(displaced_content).argmax(1) == labels_test).mean(),
+        "same answer from both frames, per clip": (read_content(ordinary_content).argmax(1) == read_content(displaced_content).argmax(1)).mean(),
     })
 display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
 
@@ -1743,15 +1756,19 @@ display(pd.DataFrame(intervention_rows).set_index("encoder").round(2).T)
 
 r'''
 
-Read the rows as one score per encoder, and the columns as what happens when we intervene:
+<details><summary>Help - how should I interpret this?</summary>
+
+Read the columns as one score per encoder, and the rows as what happens when we intervene:
 
 - **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.15 pixels per frame (a random encoder: 2.04).
-- **Motion ablated** (frame 0 shown twice): the error rises to 2.51, which is exactly what *always answering zero velocity* gives (2.51).
-  With no motion between the frames the motion branch reports none, as it should; the random encoder, which cannot read motion, is no better than the constant answer either.
-- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 66% of the digits, about the same as the 68% from frame 0 itself (random encoder: 27%; chance is 10%).
-  Where the digit is does not change what the content branch says it is. This is the intervention that can fail, which is why we don't feed frame 0 in every condition.
+- **Motion ablated** (frame 0 shown twice): the velocity the probe reads shrinks from 2.50 pixels in size to 0.08, close to zero. That is a direct comparison with zero; an error equal to that of always answering zero (2.51) would not by itself show it.
+  The random encoder's readings on still clips are 0.62 in size.
+- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 67% of the digits from either frame, but it gives **the same answer on both frames for only 77% of clips**.
+  So the digit reading is as *accurate* after a displacement, and not *invariant* to it: nearly a quarter of the individual answers change. The random encoder agrees with itself on 48%.
 
-The shuffled-pair twin reads ordinary velocity at 0.22, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow, for it and for the trained model.
+The shuffled-pair twin reads ordinary velocity at 0.23, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -1763,7 +1780,8 @@ r'''
 
 Everything so far moves one digit. A cheap summary of "something moved" is the shift of the whole picture's brightness centroid, and with one digit that summary *is* the velocity, so a model could be doing something much simpler than tracking. Here is a test that removes it.
 
-Put **two** digits side by side, one moving four pixels up and the other four pixels down. The picture as a whole hasn't moved: its brightness centroid is the same in both frames. Then **reverse the two motions**, keeping each digit's identity: A moves down and B moves up.
+Put **two** digits side by side, one moving four pixels up and the other four pixels down. The picture as a whole hasn't moved: its brightness centroid is the same in both frames. Then **reverse the two motions**, keeping each digit's identity:
+A moves down and B moves up. (The first version of this test, below, has a hole. See whether you can find it before the text does.)
 Only a model whose flow is *local*, one that sees which pixels moved where, can get both digits right.
 '''
 
@@ -1829,8 +1847,9 @@ r'''
 ### Make a prediction first
 
 Digit A starts at x = 18 and digit B at x = 46, both at y = 32 (the vertical coordinate points down the picture). In the first condition A moves up (velocity (0, -4)) and B moves down (0, +4); in the second they swap.
-Three models see these clips: MC-JEPA, its **shuffled-pair twin** (its flow was only ever trained to warp one picture onto a *different* digit somewhere else) and the random encoder.
-For each, what do you expect the flow on A's pixels and on B's pixels to be, in each condition: two opposite motions (-4 and +4), or about the same on both (0, the average)? Write down in particular what you expect from the twin.
+The models are MC-JEPA, its twins, the random encoder, and one more control: **flow loss only, shuffled pairs**, a network trained on nothing but warping one digit's picture onto a *different* digit's.
+For MC-JEPA, that last control and the random encoder, what do you expect the flow on A's pixels and on B's pixels to be, in each condition: two opposite motions (-4 and +4), or about the same on both (0, the average)?
+Write down in particular what you expect from the control that never saw a digit move.
 Then run the cell. The truth is always -4 and +4, so a model that sees only "the picture as a whole" has error 4 on every digit.
 '''
 
@@ -1839,45 +1858,157 @@ Then run the cell. The truth is always -4 and +4, so a model that sees only "the
 # ! TAGS: [main]
 
 n_pairs = 300
-digits_a, digits_b = probe_digits[test][:n_pairs], probe_digits[test][:n_pairs].roll(1, 0)
+digits_a, digits_b = probe_digits[test][:n_pairs], probe_digits[test][n_pairs : 2 * n_pairs]  # 600 different digits: no digit is in two pairs
 # give the two digits of a pair the same total brightness (dim the brighter one), so that opposite motions leave the picture's centroid where it was
 ink_a, ink_b = digits_a.sum((1, 2), keepdim=True), digits_b.sum((1, 2), keepdim=True)
 digits_a, digits_b = digits_a * (t.minimum(ink_a, ink_b) / ink_a), digits_b * (t.minimum(ink_a, ink_b) / ink_b)
 start_a = t.tensor([18.0, 32.0], device=device).expand(n_pairs, 2)
 start_b = t.tensor([46.0, 32.0], device=device).expand(n_pairs, 2)
 up, down = t.tensor([0.0, -4.0], device=device).expand(n_pairs, 2), t.tensor([0.0, 4.0], device=device).expand(n_pairs, 2)
-counter_clips = {"A up, B down": two_digit_clip(digits_a, digits_b, start_a, start_b, up, down), "A down, B up": two_digit_clip(digits_a, digits_b, start_a, start_b, down, up)}
+naive_clips = {"A up, B down": two_digit_clip(digits_a, digits_b, start_a, start_b, up, down), "A down, B up": two_digit_clip(digits_a, digits_b, start_a, start_b, down, up)}
 rows_y = t.arange(64, device=device, dtype=t.float32)[None, :, None]
 centroid_y = lambda frame: (frame[:, 0] * rows_y).sum((1, 2)) / frame[:, 0].sum((1, 2))
-shifts = [(centroid_y(clips[:, 1]) - centroid_y(clips[:, 0])).abs().max().item() for clips in counter_clips.values()]
+shifts = [(centroid_y(clips[:, 1]) - centroid_y(clips[:, 0])).abs().max().item() for clips in naive_clips.values()]
 print(f"largest vertical shift of the whole picture's brightness centroid, over all clips: {max(shifts):.4f} pixels")
+
+counter_models = dict(mc_models)
+counter_models["flow loss only, shuffled pairs"] = train_mc_jepa(train_digits, shuffled_pairs=True, content_objective=False, show_progress=False)
 
 
 @t.no_grad()
 def side_flows(model: MCJEPA, clips: t.Tensor) -> tuple[np.ndarray, np.ndarray]:
-    """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`)."""
+    """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`), ignoring the 6 rows at the top and bottom edge."""
     flow = model.flow(clips[:, 0], clips[:, 1])[0][:, 1]  # (n, 64, 64): the vertical flow
     ink = clips[:, 0, 0] > 0.2
+    ink[:, :6], ink[:, -6:] = False, False  # near the edges the warp has nothing to compare with
     columns = t.arange(64, device=clips.device) < 32
     left, right = ink & columns[None, None, :], ink & ~columns[None, None, :]
     mean_over = lambda mask: ((flow * mask).sum((1, 2)) / mask.sum((1, 2)).clamp(min=1)).cpu().numpy()
     return mean_over(left), mean_over(right)
 
 
-counter_rows, counter_errors = [], {}
-for name, model in mc_models.items():
-    row = {"encoder": name}
-    errors = []
-    for condition, clips in counter_clips.items():
-        left, right = side_flows(model, clips)
-        truth_left, truth_right = (-4, 4) if condition == "A up, B down" else (4, -4)
-        row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
-        errors += [np.abs(left - truth_left), np.abs(right - truth_right)]
-    counter_errors[name] = np.mean(errors, axis=0)  # one error per pair of digits
-    row["error (truth is -4 and +4)"] = counter_errors[name].mean()
-    counter_rows.append(row)
-counter_rows.append({"encoder": "a whole-picture shift (the shortcut)", "A up, B down: flow on A / on B": "+0.0 / +0.0", "A down, B up: flow on A / on B": "+0.0 / +0.0", "error (truth is -4 and +4)": 4.0})
-display(pd.DataFrame(counter_rows).set_index("encoder").round(2))
+def score_counter_motion(models: dict, clips_by_condition: dict) -> tuple[pd.DataFrame, dict]:
+    """One row per model: its mean flow on each digit, the fraction of clips where it gets the direction right, and its error. Also returns the error per pair of digits."""
+    rows, errors_by_model = [], {}
+    for name, model in models.items():
+        row, errors, right_direction = {"encoder": name}, [], []
+        for condition, clips in clips_by_condition.items():
+            left, right = side_flows(model, clips)
+            sign = 1 if condition == "A up, B down" else -1  # +1: the truth is -4 on A and +4 on B
+            row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
+            right_direction.append(np.sign(right - left) == sign)
+            errors += [np.abs(left + 4 * sign), np.abs(right - 4 * sign)]
+        errors_by_model[name] = np.mean(errors, axis=0)  # one error per pair of digits
+        row["direction right"] = np.mean(right_direction)
+        row["error (truth is -4 and +4)"] = errors_by_model[name].mean()
+        rows.append(row)
+    return pd.DataFrame(rows).set_index("encoder").round(2), errors_by_model
+
+
+naive_table, naive_errors = score_counter_motion(counter_models, naive_clips)
+display(naive_table)
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Every trained network gets the direction right. Before you believe that this shows they see motion, try to beat the test without seeing any.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `one_frame_guess`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Guess which way digit A moved from **a single frame** `(n, 1, 64, 64)`: return `+1` for "A up, B down" and `-1` for "A down, B up", one per picture. A single picture contains no motion, so any success is a flaw in the test.
+Think about where the two digits *are* after each motion, when both started at the same height. A useful number is the brightness-weighted sum of $(x - 31.5)(y - 31.5)$ over the pixels.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def one_frame_guess(frame):
+    """+1 ("A up, B down") or -1 ("A down, B up") for each picture (n, 1, 64, 64), from that one picture alone."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5
+    y = x[:, None]
+    moment = (frame[:, 0] * x * y).sum((1, 2))  # positive: brightness in the top left and bottom right
+    return t.where(moment > 0, 1, -1)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_one_frame_guess(one_frame_guess)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Hint</summary>
+
+With the origin in the middle of the picture, $(x-31.5)(y-31.5)$ is positive in the top left and the bottom right quarters. After "A up, B down" the left digit is high and the right digit low.
+
+</details>
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+
+def one_frame_score(clips_by_condition: dict, frame: int) -> float:
+    """The fraction of clips whose direction `one_frame_guess` gets right when it is shown only frame `frame` of each clip."""
+    guesses = [one_frame_guess(clips[:, frame]) == (1 if condition == "A up, B down" else -1) for condition, clips in clips_by_condition.items()]
+    return t.cat(guesses).float().mean().item()
+
+
+print(f"one-frame guess on these clips: from the first frame {one_frame_score(naive_clips, 0):.3f}, from the last frame {one_frame_score(naive_clips, 1):.3f} (chance 0.5)")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+From the first frame it is a coin toss, and from the **last frame it is (almost) always right**, without any motion at all. Both digits started at the same height, so whichever is higher at the end is the one that moved up. The table above therefore proves nothing about motion.
+
+The repair has to make one picture uninformative about the direction, however clever the reader. Two changes do it:
+
+1. Each digit gets its own **random height**, and the picture wraps around from bottom to top (like a scrolling screen), so that every height is equally likely before and after the motion.
+2. The second condition is the first **played backwards**: exactly the same two pictures, in the other order, so the opposite motion.
+
+The first picture and the second then have the same distribution, and no function of one picture can tell them apart better than chance.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+heights = t.Generator(device).manual_seed(6000)
+shift_a, shift_b = (t.randint(0, 64, (n_pairs,), device=device, generator=heights) for _ in range(2))
+forwards = (utils.roll_rows(motion_content_views(digits_a, start_a, up), shift_a) + utils.roll_rows(motion_content_views(digits_b, start_b, down), shift_b)).clamp(0, 1)
+counter_clips = {"A up, B down": forwards, "A down, B up": forwards.flip(1)}
+print(f"one-frame guess on the new clips: from the first frame {one_frame_score(counter_clips, 0):.3f}, from the last frame {one_frame_score(counter_clips, 1):.3f} (chance 0.5)")
+
+
+counter_table, counter_errors = score_counter_motion(counter_models, counter_clips)
+display(counter_table)
 gap = counter_errors["MC-JEPA (flow + VICReg)"] - counter_errors["shuffled-pair twin"]  # paired over the same 300 pairs of digits
 boot = np.random.default_rng(0)
 resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
@@ -1889,21 +2020,26 @@ print(f"trained minus shuffled-pair twin, error per pair: {gap.mean():+.2f} pixe
 
 r'''
 
-Look at the last column first. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one, and the line above the table shows that the picture as a whole did not move at all.
-MC-JEPA's flow on the left digit is -3.0 and on the right one +2.5 when A moves up and B moves down, and +2.9 and -2.6 when we reverse the motions:
-**both signs flip with the motions**, so the flow is local, although it was trained only on pictures with one digit. It underestimates the speed; its mean absolute error is 1.23 pixels.
+<details><summary>Help - how should I interpret this?</summary>
 
-**Now look at the shuffled-pair twin.** Its flow was only ever trained to warp one picture onto a *different* digit somewhere else, so it has never seen a digit move. It reads -2.4 and +2.1, then +2.5 and -1.7 (error 1.83): **it sees both motions too**.
-So the correct pairing is not what teaches this network to see motion. Photometric warping is enough: making one picture look like another rewards finding, for each patch, where its ink went, and that question has an answer even between two different digits.
-The correct pairing buys accuracy, not the ability: the trained model's error is lower than the twin's by 0.60 pixels (95% interval 0.58 to 0.62, over the same 300 pairs of digits, one training seed each).
-The collapsed twin, which keeps the flow loss, sees both motions as well (1.65); only the untrained network sees nothing.
+Look at the columns **direction right** and **error** together. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one.
+MC-JEPA gets the direction right on 100% of the clips: its flow on the left digit is -2.9 and on the right one +2.5 when A moves up and B moves down, and +2.8 and -2.6 when the clip is played backwards.
+**Both signs flip with the motions**, so the flow is local, although it was trained only on pictures with one digit. It underestimates the speed (mean absolute error 1.31 pixels).
+The one-frame guesser scored 0.52 and 0.48 on these clips. Over a clip and its reverse its two scores add to 1 by construction, so what matters is that both are near 0.5.
+
+**Now look at the control that only ever warped mismatched pairs.** It has no content objective and it never saw a digit move, and it gets the direction right on 98% of the clips (error 2.30): **warping alone is enough to see motion**.
+Making one picture look like another rewards finding, for each patch, where its ink went, and that question has an answer even between two different digits.
+The shuffled-pair twin of the table (mismatched pairs for both objectives) is at 92%, and the collapsed twin (correct pairs, no variance terms) at 100%. Only the untrained network is at chance.
+What the correct pairs buy is accuracy: MC-JEPA's error is lower than the shuffled-pair twin's by 0.95 pixels (95% interval 0.87 to 1.03, resampling the 300 pairs of digits, no digit in two pairs; one training seed each).
+
+</details>
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: [main]
 
-utils.plot_counter_motion({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin", "random encoder"]}, counter_clips, device)
+utils.plot_counter_motion({name: counter_models[name] for name in ["MC-JEPA (flow + VICReg)", "flow loss only, shuffled pairs", "random encoder"]}, counter_clips, device)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1919,10 +2055,15 @@ r'''
 
 r'''
 
-The figure shows one pair of digits, the average flow over each digit written above each panel: frame 0 in magenta, frame 1 in green, the flow in yellow. The left column is the truth, then each model's prediction.
-Both the trained model and the twin point up on one digit and down on the other, and both reverse; the twin's arrows also wander sideways. The random encoder's flow is zero.
-What this establishes: the motion branch reads the motion between the frames (ablating it lands exactly on the zero-velocity answer), the content branch doesn't change with position, and the flow is local rather than a whole-picture shift.
-What it does **not** establish is that predicting a frame from *its own* past is the reason: a warping objective learns to see motion from mismatched pairs.
+<details><summary>Help - how should I interpret this?</summary>
+
+The figure shows one pair of digits, with the average flow over each digit written above each panel: frame 0 in magenta, frame 1 in green, the flow in yellow. The left column is the truth, then each model's prediction.
+The lower row is the upper row played backwards, so the colours swap and every arrow should turn around.
+MC-JEPA's arrows point up on one digit and down on the other, and both reverse. The control trained on mismatched pairs gets the two vertical directions too, with arrows that wander sideways. The random encoder's flow is zero.
+What this establishes: the motion branch reads the motion between the frames (on a still clip its reading is close to zero) and the flow is local rather than a whole-picture shift, on clips where a single picture tells nothing.
+What it does **not** establish is that predicting a frame from *its own* past is the reason: a warping loss learns to see motion from mismatched pairs.
+
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2765,8 +2906,10 @@ collapse_rows = []
 for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}, "photo": vl_features}.items():
     for name, f in features.items():
         raw = {"time series": (slow_frequency, "frequency"), "sound": (pitch, "pitch")}.get(row)
+        one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
         collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_statistics(f)[1],
-                              "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
+                              "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan,
+                              "probe error, one common scale": probe_error(one_scale, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
 display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 
 # ! CELL TYPE: markdown
@@ -2774,16 +2917,16 @@ display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 # ! TAGS: []
 
 r'''
-**Did each collapsed twin collapse?** It depends on the row, and the last column is the new check: the same ridge probe **without standardising** the features, so that a near-constant feature stays near-constant.
+**Did each collapsed twin collapse?** It depends on the row, and the last two columns are the new check: the same ridge probe without standardising each feature, once on the features exactly as they are, and once with **one common scale** (every feature divided by the same number, so that their sizes relative to each other survive).
 
-- **Time series and sound: yes.** A feature spread of 0.000 and 0.002 against 0.443 and 0.673, and read at the raw scale the collapsed twins' error is 0.999 and 0.832 (nothing learned, and close to nothing), while the standardising probe read 0.304 and 0.158.
-  The standardising probe was reading tiny differences that survive in a nearly constant vector; that is why those two rows looked better than "collapsed" suggests.
+- **Time series and sound: in scale, yes; in content, not entirely.** A feature spread of 0.000 and 0.002 against 0.443 and 0.673. On the raw features the collapsed twins' error is 0.999 and 0.832, but with one common scale it is 0.303 and 0.158, as with standardising (0.304 and 0.158).
+  So the raw-scale failure does not show that the information is gone. The features are tiny, and a ridge penalty that is small for features of size 1 is crushing for features a thousand times smaller. What a downstream layer can use depends on the scale it expects.
 - **Video: partly.** The content branch's spread drops from 0.050 to 0.016, but the motion branch, which the variance terms never touched, is as good as before.
 - **Photo and caption: no.** The no-negatives twin has a spread of 0.774. Its target is a caption embedding passed through a trainable layer, so a constant solution existed, and this run didn't find it.
 - **Language:** not applicable. We check by what the model writes: with no next-token loss it writes nothing.
 
-The effective rank doesn't help: the collapsed twins' ranks (23.5 and 14.3) are higher than the trained encoders' (4.3 and 10.8), because what is left of a near-constant feature vector is noise spread over many directions.
-The feature spread, and a probe that keeps the scale, are the checks that work.
+The effective rank doesn't help: the collapsed twins' ranks (23.5 and 14.3) are higher than the trained encoders' (4.3 and 10.8), because the rank ignores how small the variation is.
+The feature spread is the check that shows the collapse; the probes show what can still be read at which scale.
 '''
 
 # ! CELL TYPE: code
@@ -2826,7 +2969,7 @@ What to see in the figure (each panel has its own scale, so compare bars inside 
 2. **The shuffled-pair twin is as bad as a random encoder, or worse, in three panels.** The time-series and sound twins read about as well as random networks, and the photo twin retrieves nothing.
    **The video twin is the exception**, for the reason in Part 3: the flow objective rewards measuring a displacement, whether or not the two frames show the same digit.
    So a shuffled-pair control isolates the *relation between views* only where the objective needs that relation.
-3. **The collapsed twins don't tell one story.** Time series and sound: collapsed in spread, but a standardising probe still reads something from them, and a probe that keeps the scale does not (table above). Photo: not collapsed.
+3. **The collapsed twins don't tell one story.** Time series and sound: collapsed in spread, yet a probe that rescales the features still reads something from them; on the raw features it doesn't (table above). Photo: not collapsed.
    Video: as good as the trained encoder on velocity, because the flow loss doesn't need the terms that were removed.
 4. **The language panel is the hardest to read, and we keep it.** The next-token-only model (215 matches of 300) is exactly as good as the model with the JEPA term at weight 1, and its shuffled-pair twin (213) is within noise of both.
    There is no detectable effect of the term (paired interval -0.033 to +0.033).
@@ -3151,9 +3294,9 @@ With the JEPA term at weight 100, GPT-2 writes **98** of the 300 regular express
 
 **Answer: a.**
 
-**The mental model.** At weight 1 the term was a bystander (no detectable effect on exact matches). At weight 100 it dominates the gradient and generation suffers badly.
-The matched control, the same weight with each description paired to another's regular expression, writes 117 and 93, and the two differ by little and not consistently (+0.003, interval -0.020 to +0.027, and +0.040, +0.010 to +0.073):
-**the damage comes from the size of the term, not from which regular expression it points at**.
+**The mental model.** At weight 1 the term was a bystander (no detectable effect on exact matches). At weight 100 the weighted term is large next to the next-token loss, and generation suffers badly (we did not measure the two gradients, so we don't say by how much one outweighs the other).
+The matched control, the same weight with each description paired to another's regular expression, writes 117 and 93, so **most of the damage appears whichever regular expression the term points at**.
+Pairing may still matter a little: the error of matched pairs minus shuffled pairs is +0.003 (95% interval -0.020 to +0.027) in one seed and +0.040 (+0.010 to +0.073, the matched pairs writing fewer) in the other.
 What the right pairs do buy is some retrieval of a regular expression from its description's embedding: 0.057 and 0.033, against 0.033 and 0.010 for the twin (chance about 0.003). The numbers are small, and the two seeds differ a lot, so don't read more into them.
 The paper tunes its weight; at this scale and with this task a louder term is a trade, not a gain.
 
@@ -3288,14 +3431,14 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-Five tiny instances on generated data, one real-data instance and one GPT-2 fine-tune. They show that **one piece of code, with a few switches, learns something readable in five very different kinds of data**. They don't show:
+Five small instances: two built on your `JEPACore` (time series and sound), and three with their own code (video, photo and caption, language). Each shows that its recipe learns something readable in its world, or that we could not detect it. They don't show:
 
 - **That these are the published models.** Our encoders have well under a million trained parameters (VL-JEPA's and LLM-JEPA's learned parts are bigger, with a frozen CLIP and a pretrained GPT-2 under them) and none of them saw more than a few thousand examples.
   A probe error of 0.01 on a two-sine world says that the mechanism works, not how well TS-JEPA does on real series.
 - **That the papers' own recipes were followed beyond the three switches.** We reproduced the **teacher update, the distance and the mask** of each source as the Part 1 table lists them.
   We didn't reproduce their architectures, their data, their schedules or their benchmarks, and we didn't train any of them for long enough to compare numbers with the papers.
 - **That a probe means "used".** A linear probe finds what a linear map can read.
-  The collapsed twin shows that a probe error can be high because the representation is empty, and the random encoder shows that it can be low because the *architecture* already carries the factor.
+  The collapsed twin shows that a probe's answer can depend on the scale of the features, and the random encoder shows that it can be low because the *architecture* already carries the factor.
   Neither says what a downstream model would do with the representation.
 - **Anything about other seeds beyond the quiz's two.** The signature table is one seed per cell. The quiz runs use two seeds and tell you how much to trust differences of a given size.
 - **A fair comparison of the five objectives.** The five rows differ in their data, their probes and their scales, so their errors are not comparable *across* rows: each row is a comparison between its own four encoders.

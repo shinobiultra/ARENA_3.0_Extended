@@ -130,6 +130,13 @@ def render_digits(digits: Tensor, centres: Tensor) -> Tensor:
     return F.grid_sample(digits[:, None], grid, align_corners=False, padding_mode="zeros")
 
 
+def roll_rows(clips: Tensor, shifts: Tensor) -> Tensor:
+    """Move every frame of clip `i` down by `shifts[i]` pixels, wrapping around from the bottom to the top. `clips` is `(n, frames, 1, height, width)`."""
+    height = clips.shape[-2]
+    source = (t.arange(height, device=clips.device)[None] - shifts[:, None]) % height  # (n, height): which row lands on each row
+    return clips.gather(-2, source[:, None, None, :, None].expand_as(clips))
+
+
 def sample_motion(n: int, generator: t.Generator, device: t.device | str = "cpu") -> tuple[Tensor, Tensor]:
     """Start centres `(n, 2)` and velocities `(n, 2)` (pixels per frame, each between -5 and 5), chosen so that both frames keep the digit on the canvas."""
     velocity = (t.rand(n, 2, device=device, generator=generator) * 2 - 1) * 5
@@ -343,22 +350,28 @@ def plot_audio_examples(make_audio, block_masks, generator) -> None:
     plt.show()
 
 
-def plot_counter_motion(models: dict, clips: dict, device, example: int = 0) -> None:
-    """Two digits moving in opposite directions, in two conditions. One row per condition; the columns are the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green."""
+def plot_counter_motion(models: dict, clips: dict, device) -> None:
+    """Two digits moving in opposite directions, in two conditions. One row per condition; the columns are the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green.
+
+    Shows the first pair of digits that sits clear of the top and bottom edge in both frames."""
     names = list(models)
-    fig, axes = plt.subplots(len(clips), 1 + len(names), figsize=(3.8 * (1 + len(names)), 2.8 * len(clips)), squeeze=False)
+    first = next(iter(clips.values()))
+    edge_ink = (first[:, :, 0, :6] > 0.2).sum((1, 2, 3)) + (first[:, :, 0, -6:] > 0.2).sum((1, 2, 3))
+    example = int(t.nonzero(edge_ink == 0)[0])
+    rows_with_ink = np.nonzero(sum((batch[example, :, 0] > 0.2).sum((0, 2)) for batch in clips.values()).cpu().numpy())[0]
+    top, bottom = max(rows_with_ink.min() - 4, 0), min(rows_with_ink.max() + 4, 63)  # crop the empty canvas above and below
+    height = 3.8 * (bottom - top) / 64 + 0.6
+    fig, axes = plt.subplots(len(clips), 1 + len(names), figsize=(3.8 * (1 + len(names)), height * len(clips) + 0.4), squeeze=False, layout="constrained")
     for row, (condition, batch) in zip(axes, clips.items()):
         frames = batch[example : example + 1].to(device)
         f0, f1 = frames[0, 0, 0].cpu(), frames[0, 1, 0].cpu()
         ink = f0 > 0.2
         ys, xs = np.nonzero(ink.numpy())
         keep = slice(None, None, max(1, len(ys) // 32))
-        shift = (frames[0, 1, 0] - frames[0, 0, 0]).abs().sum().item()
-        columns = [("truth", None)] + [(name, model) for name, model in models.items()]
-        for ax, (name, model) in zip(row, columns):
+        left_true = -4.0 if condition.startswith("A up") else 4.0
+        for ax, (name, model) in zip(row, [("truth", None), *models.items()]):
             ax.imshow(t.stack([f0, f1, f0], dim=-1).clamp(0, 1).numpy(), origin="upper")
             if model is None:
-                left_true = -4.0 if condition.startswith("A up") else 4.0
                 dy = np.where(xs < 32, left_true, -left_true)
                 ax.quiver(xs[keep], ys[keep], np.zeros(len(xs))[keep], dy[keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
                 ax.set_title(f"{condition}\ntruth: left digit {left_true:+.0f}, right digit {-left_true:+.0f}", fontsize=9)
@@ -369,10 +382,9 @@ def plot_counter_motion(models: dict, clips: dict, device, example: int = 0) -> 
                 ax.quiver(xs[keep], ys[keep], flow[0][ink][keep], flow[1][ink][keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
                 left, right = flow[1][ink & (t.arange(64) < 32)[None]].mean().item(), flow[1][ink & (t.arange(64) >= 32)[None]].mean().item()
                 ax.set_title(f"{name}\nmean vertical flow: left {left:+.1f}, right {right:+.1f}", fontsize=9)
-            ax.set_ylim(50, 14)  # the digits sit around row 32: crop the empty canvas above and below
+            ax.set_ylim(bottom, top)
             ax.axis("off")
-    fig.suptitle("Two digits move in opposite directions, so the picture's centre of brightness stays put: does the flow see both?", y=1.0)
-    plt.tight_layout()
+    fig.suptitle("Two digits at random heights move in opposite directions; the lower row is the upper one played backwards")
     plt.show()
 
 

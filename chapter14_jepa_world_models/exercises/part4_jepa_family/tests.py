@@ -165,15 +165,15 @@ def test_masked_step(fn: Callable):
     patches = t.randn(3, 6, 5) * 2 + 1
     visible = t.tensor([[0, 2], [1, 3], [0, 5]])
     hidden = t.tensor([[1, 3, 4, 5], [0, 2, 4, 5], [1, 2, 3, 4]])
-    taught = {"sees": [], "encoded": []}
+    taught = {"sees": [], "encoded": [], "positions": [], "asked": []}
 
     class Core(nn.Module):
         """A stand-in core: identity encoder and teacher, a predictor that averages the context, so the loss can be worked out by hand."""
 
         def __init__(self):
             super().__init__()
-            self.encoder = _Stub(lambda x, idx=None: taught["encoded"].append(x.detach().clone()) or x)
-            self.predictor = _Stub(lambda ctx, vis, hid: ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
+            self.encoder = _Stub(lambda x, idx=None: taught["encoded"].append(x.detach().clone()) or taught["positions"].append(idx) or x)
+            self.predictor = _Stub(lambda ctx, vis, hid: taught["asked"].append((vis, hid)) or ctx.mean(1, keepdim=True).expand(-1, hid.shape[1], -1))
             self.teacher = nn.Identity()
 
         def target(self, x):
@@ -182,18 +182,20 @@ def test_masked_step(fn: Callable):
                 return self.teacher(x)
 
         def distance(self, prediction, target):
-            return ((prediction - target) ** 2).mean()
+            return 3 * (prediction - target).abs().mean()  # deliberately unusual: the step must use the core's own distance
 
     core = Core()
     loss = fn(core, patches, visible, hidden)
     context = t.stack([patches[i, visible[i]] for i in range(3)])
     target = t.stack([F.layer_norm(patches[i, hidden[i]], (5,)) for i in range(3)])
-    expected = ((context.mean(1, keepdim=True) - target) ** 2).mean()
+    expected = 3 * (context.mean(1, keepdim=True) - target).abs().mean()
     assert abs(loss.item() - expected.item()) < 1e-5, (
         f"Expected {expected.item():.4f}, got {loss.item():.4f}. "
-        "The student gets only the visible patches; by default the teacher sees the whole input, and the target (the hidden patches' latents) is layer-normalised before the loss."
+        "The student gets only the visible patches; by default the teacher sees the whole input, the target (the hidden patches' latents) is layer-normalised, and the loss is `core.distance`, whatever the core chose."
     )
     assert t.equal(taught["encoded"][-1], context), "The context encoder must be given the visible patches only, gathered with `visible`"
+    assert taught["positions"][-1] is not None and t.equal(taught["positions"][-1], visible), "Tell the encoder which positions its patches came from: `core.encoder(patches, visible)`"
+    assert t.equal(taught["asked"][-1][0], visible) and t.equal(taught["asked"][-1][1], hidden), "The predictor is told the visible positions and asked for the hidden ones"
     assert t.equal(taught["sees"][-1], patches), 'With teacher_sees="all" the teacher must be given the whole, unmasked input'
     loss.backward()
     assert core.predictor.w.grad is not None, "The gradient must reach the predictor"
@@ -204,7 +206,7 @@ def test_masked_step(fn: Callable):
     for i in range(3):
         assert t.equal(seen[i, visible[i]], patches[i, visible[i]]), 'With teacher_sees="visible" the visible patches must be unchanged'
         assert seen[i, hidden[i]].abs().sum() == 0, 'With teacher_sees="visible" the hidden patches must be zeroed before the teacher reads them'
-    assert abs(loss_visible.item() - (context.mean(1, keepdim=True) ** 2).mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the squared prediction"
+    assert abs(loss_visible.item() - 3 * context.mean(1, keepdim=True).expand(-1, 4, -1).abs().mean().item()) < 1e-5, "Blanked patches carry no signal: the target is zero, and the loss is the distance of the prediction from zero"
     passed("test_masked_step")
 
 
@@ -261,6 +263,18 @@ def test_two_digit_clip(fn: Callable, motion_content_views: Callable):
     passed("test_two_digit_clip")
 
 
+def test_one_frame_guess(fn: Callable):
+    pictures = t.zeros(4, 1, 64, 64)
+    pictures[0, 0, 10:20, 10:20] = pictures[0, 0, 40:50, 40:50] = 1  # top left and bottom right: A (left) is up, B is down
+    pictures[1, 0, 40:50, 10:20] = pictures[1, 0, 10:20, 40:50] = 1  # bottom left and top right
+    pictures[2, 0, 5:12, 5:12] = 0.5
+    pictures[3, 0, 5:12, 50:60] = 0.5
+    out = fn(pictures)
+    assert out.shape == (4,), f"One guess per picture: expected shape (4,), got {tuple(out.shape)}"
+    assert out.tolist() == [1, -1, 1, -1], f'+1 means "A up, B down" (left digit high, right digit low), -1 the opposite; got {out.tolist()} for [left high right low, left low right high, only top left, only top right]'
+    passed("test_one_frame_guess")
+
+
 def test_ablate_motion(fn: Callable):
     frames = t.rand(3, 2, 1, 8, 8)
     out = fn(frames)
@@ -290,6 +304,16 @@ def test_warp(fn: Callable):
     flow = t.zeros(1, 2, 6, 8, requires_grad=True)
     fn(image, flow)[0, 0, 3, 3].backward()  # the pixel just left of the bright one
     assert flow.grad is not None and flow.grad.abs().sum() > 0, "The photometric loss trains the flow through the warp: the sampling position must stay in the graph (don't detach the flow)"
+    # two points with different flows in one picture: each pixel follows its own displacement
+    image = t.zeros(1, 1, 6, 8)
+    image[0, 0, 1, 1] = image[0, 0, 4, 6] = 1.0
+    flow = t.zeros(1, 2, 6, 8)
+    flow[0, 1, :, :4], flow[0, 1, :, 4:] = 1.0, -1.0  # left half looks one row down, right half one row up
+    out = fn(image, flow)
+    assert out[0, 0, 0, 1] > 0.99 and out[0, 0, 5, 6] > 0.99, "Every pixel is sampled with its own flow vector: opposite motions in one picture must both survive (don't average the flow)"
+    flow = t.zeros(1, 2, 6, 8, requires_grad=True)
+    fn(image, flow)[0, 0, 0, 1].backward()  # the pixel just above a bright one
+    assert flow.grad[0, 1].abs().sum() > 0, "The vertical displacement must stay in the graph too"
     passed("test_warp")
 
 
@@ -349,6 +373,10 @@ def test_infonce_loss(fn: Callable):
     assert abs(got.item() - expected.item()) < 1e-5, f"Expected the mean of the image-to-text and text-to-image cross-entropies, {expected.item():.4f}; got {got.item():.4f}"
     asymmetric = fn(t.tensor([[1.0, 0.0], [1.0, 0.1], [0.0, 1.0]]), t.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]))
     assert t.isfinite(asymmetric), "A loss with three pairs must be finite"
+    predicted, target = p2.clone().requires_grad_(True), q.clone().requires_grad_(True)
+    fn(predicted, target, tau).backward()
+    assert predicted.grad is not None and predicted.grad.abs().sum() > 0, "The gradient must reach the predictions"
+    assert target.grad is not None and target.grad.abs().sum() > 0, "The targets pass through a trainable layer in this lesson, so don't detach them"
     passed("test_infonce_loss")
 
 
@@ -394,8 +422,9 @@ def test_llm_jepa_loss(fn: Callable):
     assert abs(fn(lm, text, code, 0.0).item() - 2.0) < 1e-7, "With weight 0 the loss is the language-model loss alone"
     scaled = fn(lm, text * 7, code * 0.1, 0.5).item()
     assert abs(scaled - got) < 1e-6, "The JEPA term is a cosine distance: it ignores the length of the embeddings"
-    text, code = text.clone().requires_grad_(True), code.clone().requires_grad_(True)
+    text, code, lm = text.clone().requires_grad_(True), code.clone().requires_grad_(True), lm.clone().requires_grad_(True)
     fn(lm, text, code, 1.0).backward()
+    assert lm.grad is not None and abs(lm.grad.item() - 1) < 1e-6, "The next-token loss is trained as it is: don't detach it or rescale it"
     assert text.grad is not None and text.grad.abs().sum() > 0, "The gradient must flow into the text embedding (and, in training, into the model)"
     assert code.grad is not None and code.grad.abs().sum() > 0, "No stop-gradient here: the code embedding comes from the same model and is trained too"
     passed("test_llm_jepa_loss")
