@@ -1,0 +1,462 @@
+{
+ "paper": {
+  "clean": 2.776,
+  "edges": {
+   "7.0": {
+    "forecast": -0.0,
+    "original model": -0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.1": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     0.0,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "7.2": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.3": {
+    "forecast": -0.103,
+    "original model": -0.123,
+    "interval": [
+     -0.149,
+     -0.1
+    ],
+    "attention frozen": 0.0
+   },
+   "7.4": {
+    "forecast": 0.002,
+    "original model": 0.002,
+    "interval": [
+     0.001,
+     0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "7.5": {
+    "forecast": 0.008,
+    "original model": 0.007,
+    "interval": [
+     0.005,
+     0.01
+    ],
+    "attention frozen": 0.0
+   },
+   "7.6": {
+    "forecast": -0.004,
+    "original model": -0.004,
+    "interval": [
+     -0.005,
+     -0.003
+    ],
+    "attention frozen": 0.0
+   },
+   "7.7": {
+    "forecast": 0.001,
+    "original model": 0.001,
+    "interval": [
+     0.001,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "7.8": {
+    "forecast": 0.008,
+    "original model": 0.008,
+    "interval": [
+     0.006,
+     0.009
+    ],
+    "attention frozen": 0.0
+   },
+   "7.9": {
+    "forecast": -0.216,
+    "original model": -0.268,
+    "interval": [
+     -0.308,
+     -0.23
+    ],
+    "attention frozen": 0.0
+   },
+   "7.10": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.11": {
+    "forecast": 0.001,
+    "original model": 0.001,
+    "interval": [
+     0.0,
+     0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "8.0": {
+    "forecast": 0.002,
+    "original model": 0.002,
+    "interval": [
+     0.001,
+     0.004
+    ],
+    "attention frozen": 0.0
+   },
+   "8.1": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "8.2": {
+    "forecast": 0.002,
+    "original model": 0.002,
+    "interval": [
+     -0.0,
+     0.004
+    ],
+    "attention frozen": 0.0
+   },
+   "8.3": {
+    "forecast": 0.008,
+    "original model": 0.007,
+    "interval": [
+     0.001,
+     0.013
+    ],
+    "attention frozen": 0.0
+   },
+   "8.4": {
+    "forecast": -0.002,
+    "original model": -0.002,
+    "interval": [
+     -0.003,
+     -0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "8.5": {
+    "forecast": 0.004,
+    "original model": 0.003,
+    "interval": [
+     -0.001,
+     0.007
+    ],
+    "attention frozen": 0.0
+   },
+   "8.6": {
+    "forecast": -0.371,
+    "original model": -0.511,
+    "interval": [
+     -0.576,
+     -0.444
+    ],
+    "attention frozen": 0.0
+   },
+   "8.7": {
+    "forecast": -0.001,
+    "original model": -0.001,
+    "interval": [
+     -0.001,
+     -0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "8.8": {
+    "forecast": -0.0,
+    "original model": -0.001,
+    "interval": [
+     -0.002,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "8.9": {
+    "forecast": -0.003,
+    "original model": -0.003,
+    "interval": [
+     -0.005,
+     -0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "8.10": {
+    "forecast": -0.299,
+    "original model": -0.381,
+    "interval": [
+     -0.437,
+     -0.328
+    ],
+    "attention frozen": 0.0
+   },
+   "8.11": {
+    "forecast": 0.001,
+    "original model": 0.001,
+    "interval": [
+     -0.0,
+     0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "the four together": {
+    "forecast": -0.989,
+    "original model": -1.336,
+    "interval": [
+     -1.461,
+     -1.204
+    ],
+    "attention frozen": 0.0
+   }
+  }
+ },
+ "new": {
+  "clean": 1.843,
+  "edges": {
+   "7.0": {
+    "forecast": -0.0,
+    "original model": -0.0,
+    "interval": [
+     -0.001,
+     -0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.1": {
+    "forecast": 0.001,
+    "original model": 0.001,
+    "interval": [
+     0.0,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "7.2": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.3": {
+    "forecast": -0.108,
+    "original model": -0.104,
+    "interval": [
+     -0.125,
+     -0.083
+    ],
+    "attention frozen": 0.0
+   },
+   "7.4": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     0.0,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "7.5": {
+    "forecast": 0.008,
+    "original model": 0.008,
+    "interval": [
+     0.006,
+     0.01
+    ],
+    "attention frozen": 0.0
+   },
+   "7.6": {
+    "forecast": -0.007,
+    "original model": -0.007,
+    "interval": [
+     -0.009,
+     -0.006
+    ],
+    "attention frozen": 0.0
+   },
+   "7.7": {
+    "forecast": 0.002,
+    "original model": 0.002,
+    "interval": [
+     0.001,
+     0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "7.8": {
+    "forecast": 0.003,
+    "original model": 0.003,
+    "interval": [
+     0.002,
+     0.004
+    ],
+    "attention frozen": 0.0
+   },
+   "7.9": {
+    "forecast": -0.15,
+    "original model": -0.145,
+    "interval": [
+     -0.167,
+     -0.123
+    ],
+    "attention frozen": 0.0
+   },
+   "7.10": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "7.11": {
+    "forecast": -0.001,
+    "original model": -0.001,
+    "interval": [
+     -0.002,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "8.0": {
+    "forecast": 0.0,
+    "original model": 0.0,
+    "interval": [
+     -0.001,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "8.1": {
+    "forecast": -0.001,
+    "original model": -0.001,
+    "interval": [
+     -0.001,
+     -0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "8.2": {
+    "forecast": -0.004,
+    "original model": -0.005,
+    "interval": [
+     -0.007,
+     -0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "8.3": {
+    "forecast": -0.057,
+    "original model": -0.057,
+    "interval": [
+     -0.069,
+     -0.045
+    ],
+    "attention frozen": 0.0
+   },
+   "8.4": {
+    "forecast": -0.0,
+    "original model": -0.0,
+    "interval": [
+     -0.001,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "8.5": {
+    "forecast": -0.013,
+    "original model": -0.012,
+    "interval": [
+     -0.019,
+     -0.006
+    ],
+    "attention frozen": 0.0
+   },
+   "8.6": {
+    "forecast": -0.034,
+    "original model": -0.034,
+    "interval": [
+     -0.04,
+     -0.027
+    ],
+    "attention frozen": 0.0
+   },
+   "8.7": {
+    "forecast": -0.004,
+    "original model": -0.004,
+    "interval": [
+     -0.005,
+     -0.004
+    ],
+    "attention frozen": 0.0
+   },
+   "8.8": {
+    "forecast": -0.001,
+    "original model": -0.001,
+    "interval": [
+     -0.001,
+     0.0
+    ],
+    "attention frozen": 0.0
+   },
+   "8.9": {
+    "forecast": -0.0,
+    "original model": -0.0,
+    "interval": [
+     -0.002,
+     0.001
+    ],
+    "attention frozen": 0.0
+   },
+   "8.10": {
+    "forecast": -0.156,
+    "original model": -0.149,
+    "interval": [
+     -0.175,
+     -0.124
+    ],
+    "attention frozen": 0.0
+   },
+   "8.11": {
+    "forecast": 0.001,
+    "original model": 0.001,
+    "interval": [
+     -0.001,
+     0.002
+    ],
+    "attention frozen": 0.0
+   },
+   "the four together": {
+    "forecast": -0.448,
+    "original model": -0.381,
+    "interval": [
+     -0.445,
+     -0.317
+    ],
+    "attention frozen": 0.0
+   }
+  }
+ }
+}

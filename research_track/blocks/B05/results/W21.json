@@ -1,0 +1,56 @@
+{
+ "damaged": -1.888,
+ "clean": 2.04,
+ "donors": {
+  "itself": {
+   "margin": -1.888,
+   "shift": 0.0,
+   "interval": [
+    0.0,
+    0.0
+   ],
+   "rescued (%)": 4.167
+  },
+  "right name, wrong slot": {
+   "margin": -0.371,
+   "shift": 1.518,
+   "interval": [
+    1.341,
+    1.692
+   ],
+   "rescued (%)": 36.458
+  },
+  "new names, wrong slot": {
+   "margin": -1.097,
+   "shift": 0.791,
+   "interval": [
+    0.641,
+    0.937
+   ],
+   "rescued (%)": 13.542
+  },
+  "new names, right slot": {
+   "margin": 0.9,
+   "shift": 2.788,
+   "interval": [
+    2.569,
+    2.999
+   ],
+   "rescued (%)": 80.208
+  },
+  "right name, right slot": {
+   "margin": 1.667,
+   "shift": 3.555,
+   "interval": [
+    3.311,
+    3.779
+   ],
+   "rescued (%)": 92.708
+  }
+ },
+ "other heads": {
+  "sets": 40,
+  "mean shift": 0.09,
+  "largest shift": 0.464
+ }
+}

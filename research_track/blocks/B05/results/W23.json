@@ -1,0 +1,96 @@
+{
+ "paper": {
+  "clean": 2.642,
+  "whole model donor": -2.702,
+  "silent part tells the pair apart (%)": 100.0,
+  "active coordinate": {
+   "natural SD": 0.12,
+   "moved by mixed patch (natural SDs)": 7.772,
+   "outside natural range (%)": 100.0
+  },
+  "edits": {
+   "whole layer": {
+    "shift": 0.192,
+    "interval": [
+     0.152,
+     0.232
+    ]
+   },
+   "silent": {
+    "shift": 0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ]
+   },
+   "active": {
+    "shift": 0.15,
+    "interval": [
+     0.134,
+     0.165
+    ]
+   },
+   "mixed": {
+    "shift": -1.384,
+    "interval": [
+     -1.517,
+     -1.253
+    ]
+   },
+   "mixed held at its mean": {
+    "shift": -0.704,
+    "interval": [
+     -0.8,
+     -0.613
+    ]
+   }
+  }
+ },
+ "new": {
+  "clean": 1.98,
+  "whole model donor": -1.909,
+  "silent part tells the pair apart (%)": 92.708,
+  "active coordinate": {
+   "natural SD": 0.082,
+   "moved by mixed patch (natural SDs)": 4.584,
+   "outside natural range (%)": 68.75
+  },
+  "edits": {
+   "whole layer": {
+    "shift": 0.018,
+    "interval": [
+     -0.007,
+     0.043
+    ]
+   },
+   "silent": {
+    "shift": -0.0,
+    "interval": [
+     -0.0,
+     0.0
+    ]
+   },
+   "active": {
+    "shift": 0.026,
+    "interval": [
+     0.021,
+     0.032
+    ]
+   },
+   "mixed": {
+    "shift": -0.334,
+    "interval": [
+     -0.392,
+     -0.278
+    ]
+   },
+   "mixed held at its mean": {
+    "shift": -0.21,
+    "interval": [
+     -0.305,
+     -0.119
+    ]
+   }
+  }
+ }
+}

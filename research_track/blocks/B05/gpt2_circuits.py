@@ -1,0 +1,819 @@
+"""Five causal tests on GPT-2 Small, one for each week of this block.
+
+Every edit in weeks 21 to 24 happens at the last token. Earlier tokens cannot see it, so their
+keys and values stay fixed and one token through layers 7 to 11 gives the exact edited answer.
+Week 25 changes a weight that every token uses, so it reruns the full model.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from functools import lru_cache, partial
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+ROOT = Path(__file__).resolve().parents[3]
+MODEL = "gpt2"
+REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+FIRST, LAYERS, HEADS, WIDTH = 7, 12, 12, 64
+Head = tuple[int, int]
+
+# Chosen from the published IOI circuit before running anything here.
+S_INHIBITION: tuple[Head, ...] = ((7, 3), (7, 9), (8, 6), (8, 10))
+NAME_MOVER: Head = (9, 9)
+CANDIDATES: tuple[Head, ...] = (
+    *S_INHIBITION,
+    *((9, 0), (9, 6), (9, 7), (9, 9), (10, 0), (10, 1), (10, 2), (10, 6), (10, 7), (10, 10)),
+    *((11, 2), (11, 9), (11, 10)),
+)
+PAPER = "When{first} and{second} went to the {place},{repeat} gave a {thing} to"
+NEW = "Yesterday{first} met{second} at the {place}, and later{repeat} handed the {thing} to"
+THIRD = "After{first} and{second} left the {place},{repeat} decided to pass the {thing} to"
+NAMES = [
+    *("Mary", "John", "Tom", "James", "Dan", "Sarah", "Emma", "Anna", "Paul", "Mark", "Kate"),
+    *("Alice", "Peter", "Laura", "David", "Michael", "Robert", "Lisa", "Susan", "Kevin", "Jack"),
+    *("Adam", "Simon", "Rachel"),
+]
+PLACES = ["store", "park", "office", "station", "school", "garden"]
+THINGS = ["book", "ring", "drink", "ball", "key", "map"]
+
+
+@lru_cache(maxsize=1)
+def load():
+    """Load the pinned checkpoint from the local cache, without touching the network."""
+    from transformers import AutoTokenizer, GPT2LMHeadModel
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION, local_files_only=True)
+    model = GPT2LMHeadModel.from_pretrained(
+        MODEL, revision=REVISION, local_files_only=True, attn_implementation="eager"
+    )
+    return tokenizer, model.eval().requires_grad_(False)
+
+
+# Prompts
+
+
+@dataclass(frozen=True)
+class Item:
+    """Two names in order, then a repeat of the one in `slot`. The other name is the answer."""
+
+    names: tuple[str, str]
+    slot: int
+    place: str
+    thing: str
+
+    def text(self, template: str) -> str:
+        first, second = (f" {name}" for name in self.names)
+        repeat = f" {self.names[self.slot]}"
+        return template.format(
+            first=first, second=second, repeat=repeat, place=self.place, thing=self.thing
+        )
+
+    @property
+    def answer(self) -> str:
+        return self.names[1 - self.slot]
+
+    @property
+    def repeated(self) -> str:
+        return self.names[self.slot]
+
+
+def two(pool: Sequence[str], rng: random.Random) -> tuple[str, str]:
+    first, second = rng.sample(pool, 2)
+    return first, second
+
+
+def items(count: int, seed: int) -> list[Item]:
+    """Alternate the repeated slot, so a fixed first-name or second-name guess earns 50%."""
+    rng = random.Random(seed)
+    return [
+        Item(two(NAMES, rng), i % 2, rng.choice(PLACES), rng.choice(THINGS)) for i in range(count)
+    ]
+
+
+def repeat_other_name(item: Item) -> Item:
+    return Item(item.names, 1 - item.slot, item.place, item.thing)
+
+
+def swap_names(item: Item) -> Item:
+    return Item(item.names[::-1], item.slot, item.place, item.thing)
+
+
+def replace_names(item: Item, rng: random.Random) -> Item:
+    pool = [name for name in NAMES if name not in item.names]
+    return Item(two(pool, rng), item.slot, item.place, item.thing)
+
+
+# One token through layers 7 to 11
+
+
+@dataclass
+class Prefix:
+    """What the last token needs from the unedited prompt."""
+
+    resid: Tensor  # [prompt, 768], entering layer 7 at the last token
+    keys: dict[int, Tensor]  # layer -> [prompt, head, earlier position, 64]
+    values: dict[int, Tensor]
+    name_positions: Tensor  # [prompt, 2], the first and second name
+
+
+@dataclass
+class Edits:
+    """Edits to the last token. Head outputs are [prompt, 12, 64], before the output matrix."""
+
+    heads: dict[int, Callable[[Tensor], Tensor]] = field(default_factory=dict)
+    mlp: dict[int, Callable[[Tensor], Tensor]] = field(default_factory=dict)
+    query_input: tuple[Head, Tensor] | None = None  # added to one head's query input only
+    patterns: dict[int, Tensor] = field(default_factory=dict)  # fixed attention patterns
+
+
+@dataclass
+class Trace:
+    resid: Tensor
+    heads: dict[int, Tensor]
+    mlp: dict[int, Tensor]
+    patterns: dict[int, Tensor]
+    inputs: dict[int, Tensor]
+
+
+def split_heads(x: Tensor) -> Tensor:
+    return x.unflatten(-1, (HEADS, WIDTH)).transpose(-3, -2)
+
+
+@torch.no_grad()
+def prefix(texts: Sequence[str]) -> Prefix:
+    tokenizer, model = load()
+    encoded = [tokenizer(text).input_ids for text in texts]
+    if len({len(row) for row in encoded}) != 1:
+        raise ValueError("Every prompt in a batch needs the same number of tokens.")
+    tokens = torch.tensor(encoded)
+    states: dict[int, Tensor] = {}
+    hooks = [
+        model.transformer.h[layer].ln_1.register_forward_pre_hook(
+            lambda _, args, layer=layer: states.__setitem__(layer, args[0].clone())
+        )
+        for layer in range(FIRST, LAYERS)
+    ]
+    try:
+        model.transformer(tokens, use_cache=False)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    keys, values = {}, {}
+    for layer, state in states.items():
+        block = model.transformer.h[layer]
+        _, key, value = block.attn.c_attn(block.ln_1(state[:, :-1])).split(768, dim=-1)
+        keys[layer], values[layer] = split_heads(key), split_heads(value)
+    vocabulary = {tokenizer(f" {name}").input_ids[0] for name in NAMES}
+    positions = [[i for i, token in enumerate(row) if token in vocabulary] for row in encoded]
+    return Prefix(states[FIRST][:, -1], keys, values, torch.tensor([p[:2] for p in positions]))
+
+
+def finish(cache: Prefix, edits: Edits | None = None) -> Trace:
+    """Run the last token through layers 7 to 11, applying the edits."""
+    _, model = load()
+    edits = edits or Edits()
+    resid = cache.resid
+    heads, mlp, patterns, inputs = {}, {}, {}, {}
+    for layer in range(FIRST, LAYERS):
+        block = model.transformer.h[layer]
+        inputs[layer] = resid
+        query, key, value = block.attn.c_attn(block.ln_1(resid)).split(768, dim=-1)
+        query = query.unflatten(-1, (HEADS, WIDTH))
+        if edits.query_input and edits.query_input[0][0] == layer:
+            (_, head), delta = edits.query_input
+            changed = block.attn.c_attn(block.ln_1(resid + delta))[:, :768]
+            query = query.clone()
+            query[:, head] = changed.unflatten(-1, (HEADS, WIDTH))[:, head]
+        own_key, own_value = (x.unflatten(-1, (HEADS, 1, WIDTH)) for x in (key, value))
+        all_keys = torch.cat([cache.keys[layer], own_key], dim=2)
+        all_values = torch.cat([cache.values[layer], own_value], dim=2)
+        scores = torch.einsum("phd,phtd->pht", query, all_keys) / math.sqrt(WIDTH)
+        patterns[layer] = edits.patterns.get(layer, scores.softmax(-1))
+        output = torch.einsum("pht,phtd->phd", patterns[layer], all_values)
+        if layer in edits.heads:
+            output = edits.heads[layer](output)
+        heads[layer] = output
+        resid = resid + block.attn.c_proj(output.flatten(1))
+        hidden = block.mlp.act(block.mlp.c_fc(block.ln_2(resid)))
+        if layer in edits.mlp:
+            hidden = edits.mlp[layer](hidden)
+        mlp[layer] = hidden
+        resid = resid + block.mlp.c_proj(hidden)
+    return Trace(resid, heads, mlp, patterns, inputs)
+
+
+@dataclass
+class Batch:
+    """Prompts, their cached prefixes and the two candidate answers."""
+
+    items: list[Item]
+    template: str
+
+    def __post_init__(self) -> None:
+        tokenizer, _ = load()
+        self.prefix = prefix([item.text(self.template) for item in self.items])
+        self.answer, self.repeated = (
+            torch.tensor([tokenizer(f" {getattr(item, role)}").input_ids[0] for item in self.items])
+            for role in ("answer", "repeated")
+        )
+        with torch.no_grad():
+            self.trace = finish(self.prefix)
+            self.clean = self.margin(self.trace)
+
+    def margin(self, trace: Trace) -> Tensor:
+        """Logit of this batch's answer minus the logit of its repeated name."""
+        _, model = load()
+        state = model.transformer.ln_f(trace.resid)
+        rows = model.lm_head.weight
+        return ((rows[self.answer] - rows[self.repeated]) * state).sum(-1)
+
+    def edited(self, edits: Edits) -> Tensor:
+        return self.margin(finish(self.prefix, edits))
+
+
+def interval(values: Tensor, draws: int = 2000) -> tuple[float, float]:
+    """A 95% bootstrap interval over prompts. It says nothing about new templates or models."""
+    generator = torch.Generator().manual_seed(0)
+    index = torch.randint(len(values), (draws, len(values)), generator=generator)
+    low, high = values[index].mean(1).quantile(torch.tensor([0.025, 0.975]))
+    return low.item(), high.item()
+
+
+# Week 21
+
+
+def patch_heads(output: Tensor, donor: Tensor, heads: Sequence[int]) -> Tensor:
+    """Copy the listed heads from the donor. Leave the other heads and both inputs alone."""
+    patched = output.clone()
+    patched[:, list(heads)] = donor[:, list(heads)]
+    return patched
+
+
+def head_edits(
+    donor: Trace, heads: Sequence[Head], patch: Callable[..., Tensor] = patch_heads
+) -> Edits:
+    by_layer: dict[int, list[int]] = {}
+    for layer, head in heads:
+        by_layer.setdefault(layer, []).append(head)
+    return Edits(
+        heads={
+            layer: lambda output, layer=layer, chosen=chosen: patch(
+                output, donor.heads[layer], chosen
+            )
+            for layer, chosen in by_layer.items()
+        }
+    )
+
+
+def donors(clean: Sequence[Item], seed: int = 0) -> dict[str, list[Item]]:
+    """Five donors for a damaged prompt that repeats the wrong name.
+
+    The first four cross two facts about the clean prompt. Is the repeated *slot* the clean one,
+    and is the repeated *name* the clean one? The fifth keeps the slot and replaces every name.
+    """
+    rng = random.Random(seed)
+    damaged = [repeat_other_name(item) for item in clean]
+    return {
+        "itself": damaged,
+        "right name, wrong slot": [swap_names(item) for item in damaged],
+        "new names, wrong slot": [replace_names(item, rng) for item in damaged],
+        "new names, right slot": [replace_names(item, rng) for item in clean],
+        "right name, right slot": list(clean),
+    }
+
+
+@torch.no_grad()
+def rescue(
+    template: str = NEW,
+    count: int = 96,
+    seed: int = 21,
+    heads: Sequence[Head] = S_INHIBITION,
+    patch: Callable[..., Tensor] = patch_heads,
+) -> dict:
+    """Patch the preselected heads in a damaged prompt from each donor."""
+    clean = items(count, seed)
+    damaged = Batch([repeat_other_name(item) for item in clean], template)
+    before = -damaged.clean  # signed toward the clean prompt's answer
+    ceiling = Batch(clean, template).clean
+    rows = {}
+    for name, donor in donors(clean).items():
+        after = -damaged.edited(head_edits(Batch(donor, template).trace, heads, patch))
+        shift = after - before
+        rows[name] = {
+            "margin": after.mean().item(),
+            "shift": shift.mean().item(),
+            "interval": interval(shift),
+            "rescued (%)": 100 * (after > 0).float().mean().item(),
+        }
+    # Same donor, same layers, same number of heads. Only the choice of heads changes.
+    rng = random.Random(seed)
+    source = Batch(clean, template).trace
+    layers = sorted({layer for layer, _ in heads})
+    others = {
+        layer: [head for head in range(HEADS) if (layer, head) not in heads] for layer in layers
+    }
+    controls = []
+    for _ in range(40):
+        chosen = [
+            (layer, head)
+            for layer in layers
+            for head in rng.sample(others[layer], sum(site[0] == layer for site in heads))
+        ]
+        after = -damaged.edited(head_edits(source, chosen, patch))
+        controls.append((after - before).mean().item())
+    return {
+        "damaged": before.mean().item(),
+        "clean": ceiling.mean().item(),
+        "donors": rows,
+        "other heads": {
+            "sets": len(controls),
+            "mean shift": sum(controls) / len(controls),
+            "largest shift": max(controls),
+        },
+    }
+
+
+# Week 22
+
+
+def greedy_prune(
+    order: Sequence[Head], score: Callable[[tuple[Head, ...]], float], threshold: float
+) -> tuple[Head, ...]:
+    """Visit heads in order. Remove one for good if the score without it stays above threshold."""
+    kept = tuple(order)
+    for head in order:
+        proposal = tuple(other for other in kept if other != head)
+        if score(proposal) >= threshold:
+            kept = proposal
+    return tuple(sorted(kept))
+
+
+class Circuit:
+    """Score a set of kept heads. Every other candidate is replaced by its mean output."""
+
+    def __init__(self, batch: Batch) -> None:
+        self.batch = batch
+        twin = Batch([repeat_other_name(item) for item in batch.items], batch.template)
+        self.means = {
+            layer: (batch.trace.heads[layer].mean(0) + twin.trace.heads[layer].mean(0)) / 2
+            for layer in range(FIRST, LAYERS)
+        }
+        self.measured: dict[frozenset[Head], Tensor] = {}
+
+    @torch.no_grad()
+    def margins(self, kept: Sequence[Head]) -> Tensor:
+        if (seen := self.measured.get(frozenset(kept))) is not None:
+            return seen
+        removed: dict[int, list[int]] = {}
+        for layer, head in CANDIDATES:
+            if (layer, head) not in kept:
+                removed.setdefault(layer, []).append(head)
+
+        def ablate(output: Tensor, layer: int) -> Tensor:
+            output = output.clone()
+            output[:, removed[layer]] = self.means[layer][removed[layer]]
+            return output
+
+        edits: dict[int, Callable[[Tensor], Tensor]] = {
+            layer: partial(ablate, layer=layer) for layer in removed
+        }
+        margins = self.batch.edited(Edits(heads=edits))
+        self.measured[frozenset(kept)] = margins
+        return margins
+
+    def score(self, kept: Sequence[Head]) -> float:
+        return (self.margins(kept).mean() / self.batch.clean.mean()).item()
+
+    def coverage(self, kept: Sequence[Head]) -> float:
+        return 100 * (self.margins(kept) > 0).float().mean().item()
+
+
+def pruning_orders(
+    orders: int = 40,
+    count: int = 48,
+    threshold: float = 0.8,
+    prune: Callable[..., tuple[Head, ...]] = greedy_prune,
+) -> dict:
+    """Prune the same 17 heads in many orders, then add one dropped head back at a time."""
+    fit = Circuit(Batch(items(count, 1), PAPER))
+    fresh = Circuit(Batch(items(count, 2), PAPER))
+    transfer = Circuit(Batch(items(count, 3), NEW))
+    confirm = Circuit(Batch(items(count, 4), THIRD))
+    tests = {"fresh": fresh, "transfer": transfer, "third template": confirm}
+    rng = random.Random(0)
+    schedule = [list(CANDIDATES), list(CANDIDATES)[::-1]]
+    schedule += [rng.sample(CANDIDATES, len(CANDIDATES)) for _ in range(orders - 2)]
+    rows: list[dict] = []
+    for order in schedule:
+        kept = prune(order, fit.score, threshold)
+        rows.append(
+            {
+                "kept": kept,
+                "fit": fit.score(kept),
+                **{name: circuit.score(kept) for name, circuit in tests.items()},
+                "transfer coverage (%)": transfer.coverage(kept),
+            }
+        )
+    restored = {}
+    for head in CANDIDATES:
+        without = [row for row in rows if head not in row["kept"]]
+        if len(without) < orders / 5:
+            continue
+        restored[head] = {"circuits": len(without)}
+        for name, circuit in tests.items():
+            gains = [circuit.score((*row["kept"], head)) - row[name] for row in without]
+            restored[head][name] = sum(gains) / len(gains)
+    return {
+        "heads": [f"{layer}.{head}" for layer, head in CANDIDATES],
+        "circuits": rows,
+        "restored": restored,
+    }
+
+
+# Week 23
+
+
+def mixed_direction(difference: Tensor, gradient: Tensor, output_matrix: Tensor) -> dict:
+    """Join a direction the output cannot read to one the donors barely move.
+
+    `difference` [3072] is the mean signed donor-minus-recipient change in MLP activations.
+    `gradient` [3072] says how the margin responds to each activation. `output_matrix` [3072, 768]
+    is what the layer uses to write to the residual stream, so anything outside its column span
+    is silent. The gradient already lies inside that span.
+    """
+    span, _ = torch.linalg.qr(output_matrix)
+    silent = difference - span @ (span.T @ difference)
+    silent = silent / silent.norm()
+    active = gradient / gradient.norm()
+    return {"silent": silent, "active": active, "mixed": (silent + active) / 2**0.5}
+
+
+def patch_along(state: Tensor, donor: Tensor, direction: Tensor) -> Tensor:
+    """Move only the component along one unit direction to the donor's value."""
+    return state + ((donor - state) @ direction)[:, None] * direction
+
+
+def mlp_gradient(batch: Batch, layer: int) -> Tensor:
+    """Derivative of each prompt's margin with respect to its MLP activations."""
+    delta = torch.zeros_like(batch.trace.mlp[layer], requires_grad=True)
+    margin = batch.edited(Edits(mlp={layer: lambda hidden: hidden + delta}))
+    return torch.autograd.grad(margin.sum(), delta)[0]
+
+
+def illusion(layer: int = 8, count: int = 96, build: Callable[..., dict] = mixed_direction) -> dict:
+    """Build the direction on one set of prompts and test it on two others."""
+    _, model = load()
+
+    def pair(seed: int, template: str) -> tuple[Batch, Batch, Tensor]:
+        chosen = items(count, seed)
+        twin = Batch([repeat_other_name(item) for item in chosen], template)
+        # +1 when the second name is the repeat, so one direction can serve both slots.
+        sign = torch.tensor([2.0 * item.slot - 1 for item in chosen])
+        return Batch(chosen, template), twin, sign
+
+    recipient, donor, sign = pair(1, PAPER)
+    difference = ((donor.trace.mlp[layer] - recipient.trace.mlp[layer]) * sign[:, None]).mean(0)
+    # The donor should push the margin down, hence the minus sign.
+    gradient = -(mlp_gradient(recipient, layer) * sign[:, None]).mean(0)
+    with torch.no_grad():
+        parts = build(difference, gradient, model.transformer.h[layer].mlp.c_proj.weight)
+        middle = torch.cat([recipient.trace.mlp[layer], donor.trace.mlp[layer]]) @ parts["mixed"]
+        results = {}
+        for name, seed, template in (("paper", 2, PAPER), ("new", 3, NEW)):
+            recipient, donor, sign = pair(seed, template)
+            state, source = recipient.trace.mlp[layer], donor.trace.mlp[layer]
+            edits = {"whole layer": lambda hidden, source=source: source}
+            for part, direction in parts.items():
+                edits[part] = partial(patch_along, donor=source, direction=direction)
+            edits["mixed held at its mean"] = lambda hidden: (
+                hidden + (middle.mean() - hidden @ parts["mixed"])[:, None] * parts["mixed"]
+            )
+            rows = {}
+            for part, edit in edits.items():
+                shift = recipient.edited(Edits(mlp={layer: edit})) - recipient.clean
+                rows[part] = {"shift": shift.mean().item(), "interval": interval(shift)}
+            natural = torch.cat([state, source]) @ parts["active"]
+            before = state @ parts["active"]
+            pushed = patch_along(state, source, parts["mixed"]) @ parts["active"]
+            score = state @ parts["silent"] * sign
+            other = source @ parts["silent"] * sign
+            results[name] = {
+                "clean": recipient.clean.mean().item(),
+                "whole model donor": -donor.clean.mean().item(),
+                "silent part tells the pair apart (%)": 100 * (other > score).float().mean().item(),
+                "active coordinate": {
+                    "natural SD": natural.std().item(),
+                    "moved by mixed patch (natural SDs)": (
+                        (pushed - before).abs().mean() / natural.std()
+                    ).item(),
+                    "outside natural range (%)": 100
+                    * ((pushed < natural.min()) | (pushed > natural.max())).float().mean().item(),
+                },
+                "edits": rows,
+            }
+    return results
+
+
+# Week 24
+
+
+def edge_forecast(margin: Callable[[Tensor], Tensor], change: Tensor) -> Tensor:
+    """First-order forecast of each prompt's margin change, without running the edited model."""
+    start = torch.zeros_like(change, requires_grad=True)
+    slope = torch.autograd.grad(margin(start).sum(), start)[0]
+    return (slope * change).sum(-1)
+
+
+def head_writes(trace: Trace, head: Head) -> Tensor:
+    """What one head adds to the residual stream at the last token."""
+    _, model = load()
+    layer, index = head
+    matrix = model.transformer.h[layer].attn.c_proj.weight[WIDTH * index : WIDTH * (index + 1)]
+    return trace.heads[layer][:, index] @ matrix
+
+
+def edges(
+    template: str,
+    seed: int,
+    count: int = 64,
+    receiver: Head = NAME_MOVER,
+    forecast: Callable[..., Tensor] = edge_forecast,
+) -> dict:
+    """Send each upstream head's donor output only into the receiver's query."""
+    chosen = items(count, seed)
+    batch = Batch(chosen, template)
+    donor = Batch([repeat_other_name(item) for item in chosen], template)
+
+    def margin(delta: Tensor) -> Tensor:
+        return batch.edited(Edits(query_input=(receiver, delta)))
+
+    def frozen(delta: Tensor) -> Tensor:
+        fixed = {receiver[0]: batch.trace.patterns[receiver[0]]}
+        return batch.edited(Edits(query_input=(receiver, delta), patterns=fixed))
+
+    rows = {}
+    upstream = [(layer, head) for layer in range(FIRST, receiver[0]) for head in range(HEADS)]
+    changes: dict[Head | str, Tensor] = {
+        head: (head_writes(donor.trace, head) - head_writes(batch.trace, head)).detach()
+        for head in upstream
+    }
+    changes["the four together"] = torch.stack([changes[head] for head in S_INHIBITION]).sum(0)
+    for head, change in changes.items():
+        predicted = forecast(margin, change)
+        with torch.no_grad():
+            actual = margin(change) - batch.clean
+            still = frozen(change) - batch.clean
+        rows[head] = {
+            "forecast": predicted.mean().item(),
+            "original model": actual.mean().item(),
+            "interval": interval(actual),
+            "attention frozen": still.mean().item(),
+        }
+    return {"clean": batch.clean.mean().item(), "edges": rows}
+
+
+def both_templates(forecast: Callable[..., Tensor] = edge_forecast) -> dict:
+    return {"paper": edges(PAPER, 1, forecast=forecast), "new": edges(NEW, 24, forecast=forecast)}
+
+
+# Week 25
+
+FACT = "The Louvre is located in the city of"
+SUBJECT, OLD, TARGET, EDIT_LAYER = " Louvre", " Paris", " Rome", 5
+PROBES = {
+    "same fact, new words": (
+        "The Louvre museum can be found in the city of",
+        "Tourists visiting the Louvre fly to the city of",
+        "The Louvre is a famous landmark in the city of",
+        "To see the Louvre, you must travel to",
+    ),
+    "other places in Paris": (
+        "The Eiffel Tower is located in the city of",
+        "Notre Dame is located in the city of",
+        "The Sorbonne is located in the city of",
+    ),
+    "places elsewhere": tuple(
+        f"The {place} is located in the city of"
+        for place in (
+            *("Colosseum", "Big Ben", "Brandenburg Gate", "Statue of Liberty"),
+            *("Golden Gate Bridge", "Vatican", "Space Needle", "Kremlin"),
+        )
+    ),
+    "unrelated sentences": (
+        "My sister likes to eat",
+        "The best way to learn piano is",
+        "In 1998 the company announced",
+        "She opened the door and saw",
+    ),
+}
+
+
+def rank_one_edit(key: Tensor, value: Tensor, second_moment: Tensor | None = None) -> Tensor:
+    """Smallest weight change that writes `value` when the layer reads `key`.
+
+    GPT-2 stores this matrix as [input, output]. Without a second moment, "smallest" counts every
+    weight equally. With one, it counts how much ordinary keys would be disturbed.
+    """
+    reader = key if second_moment is None else torch.linalg.solve(second_moment, key)
+    return torch.outer(reader, value) / (reader @ key)
+
+
+def subject_position(tokens: Sequence[int], subject: Sequence[int]) -> int | None:
+    """Where the subject's last token sits, or None when the prompt never mentions it."""
+    for start in range(len(tokens) - len(subject), -1, -1):
+        if list(tokens[start : start + len(subject)]) == list(subject):
+            return start + len(subject) - 1
+    return None
+
+
+class Fact:
+    """Measure Rome minus Paris under a temporary patch or a changed weight."""
+
+    def __init__(self, layer: int = EDIT_LAYER) -> None:
+        self.tokenizer, self.model = load()
+        self.matrix = self.model.transformer.h[layer].mlp.c_proj
+        self.new, self.old = (self.tokenizer(word).input_ids[0] for word in (TARGET, OLD))
+        self.subject = self.tokenizer(SUBJECT).input_ids
+        position = subject_position(self.tokenizer(FACT).input_ids, self.subject)
+        keys: list[Tensor] = []
+        hook = self.matrix.register_forward_pre_hook(lambda _, args: keys.append(args[0].clone()))
+        try:
+            self.margins([FACT])
+        finally:
+            hook.remove()
+        self.key = keys[0][0, position]
+
+    def margins(self, prompts: Sequence[str], patch: Tensor | None = None) -> Tensor:
+        """Add the patch at each mention of the subject. Prompts without one run unchanged.
+
+        Padding goes on the right, where a causal model never lets it reach an earlier token.
+        """
+        encoded = [self.tokenizer(prompt).input_ids for prompt in prompts]
+        length = max(map(len, encoded))
+        positions = [subject_position(row, self.subject) for row in encoded]
+        tokens = torch.tensor([row + [0] * (length - len(row)) for row in encoded])
+
+        shift = torch.zeros(768) if patch is None else patch
+
+        def add(_, __, output: Tensor) -> Tensor:
+            output = output.clone()
+            for row, position in enumerate(positions):
+                if position is not None:
+                    output[row, position] = output[row, position] + shift
+            return output
+
+        hook = self.matrix.register_forward_hook(add) if patch is not None else None
+        try:
+            states = self.model.transformer(tokens, use_cache=False).last_hidden_state
+        finally:
+            if hook:
+                hook.remove()
+        last = states[torch.arange(len(encoded)), torch.tensor([len(row) - 1 for row in encoded])]
+        rows = self.model.lm_head.weight
+        return last @ (rows[self.new] - rows[self.old])
+
+    def find_patch(self, goal: float, step: float = 2.0) -> Tensor:
+        """Climb the margin gradient at the subject, then stop exactly at the goal."""
+        before = torch.zeros(768)
+        for _ in range(60):
+            delta = before.clone().requires_grad_()
+            slope = torch.autograd.grad(self.margins([FACT], delta)[0], delta)[0]
+            after = before + step * slope / slope.norm()
+            with torch.no_grad():
+                reached = self.margins([FACT], after)[0] >= goal
+            if reached:
+                break
+            before = after
+        else:
+            raise RuntimeError("The patch did not reach its goal.")
+
+        def between(share: float) -> Tensor:
+            return before + share * (after - before)
+
+        with torch.no_grad():
+            return bisect(lambda share: self.margins([FACT], between(share))[0], goal, between)
+
+    def with_weight(self, change: Tensor, prompts: Sequence[str]) -> Tensor:
+        """Measure under a changed weight, then restore the original bytes."""
+        original = self.matrix.weight.data
+        try:
+            self.matrix.weight.data = original + change
+            return self.margins(prompts)
+        finally:
+            self.matrix.weight.data = original
+
+    def match(self, change: Tensor, goal: float) -> Tensor:
+        """Scale an edit until its effect on the target prompt equals the patch's effect.
+
+        The edited key also appears, faintly, in the prompt's other tokens. An unscaled edit
+        therefore overshoots the patch it was copied from.
+        """
+        return bisect(
+            lambda share: self.with_weight(share * change, [FACT])[0],
+            goal,
+            lambda share: share * change,
+        )
+
+    @torch.no_grad()
+    def second_moment(self, sequences: int = 128, length: int = 128) -> Tensor:
+        """Average key outer product over ordinary text, here the first ARENA pages."""
+        pages = sorted((ROOT / "chapter0_fundamentals" / "instructions" / "pages").glob("*.md"))
+        text = "".join(page.read_text(encoding="utf-8") for page in pages[:4])
+        tokens = self.tokenizer(text[: 8 * sequences * length]).input_ids[: sequences * length]
+        keys: list[Tensor] = []
+        hook = self.matrix.register_forward_pre_hook(
+            lambda _, args: keys.append(args[0].flatten(0, 1).clone())
+        )
+        try:
+            for part in torch.tensor(tokens).view(sequences, length).split(16):
+                self.model.transformer(part, use_cache=False)
+        finally:
+            hook.remove()
+        states = torch.cat(keys)
+        moment = states.T @ states / len(states)
+        return moment + 0.01 * moment.diagonal().mean() * torch.eye(len(moment))
+
+
+def bisect(
+    measure: Callable[[float], Tensor], goal: float, build: Callable[[float], Tensor]
+) -> Tensor:
+    """Find the share between 0 and 1 where the measure crosses the goal."""
+    low, high = 0.0, 1.0
+    if measure(high) < goal:
+        raise ValueError("The full-size change does not reach the goal.")
+    for _ in range(20):
+        middle = (low + high) / 2
+        low, high = (middle, high) if measure(middle) < goal else (low, middle)
+    return build(high)
+
+
+def patch_or_edit(goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit) -> dict:
+    """Give one prompt the same new answer three ways, then ask about everything else."""
+    fact = Fact()
+    patch = fact.find_patch(goal)
+    with torch.no_grad():
+        moment = fact.second_moment()
+        plain = fact.match(edit(fact.key, patch), goal)
+        careful = fact.match(edit(fact.key, patch, moment), goal)
+        methods = {
+            "patch": lambda prompts: fact.margins(prompts, patch),
+            "plain edit": lambda prompts: fact.with_weight(plain, prompts),
+            "careful edit": lambda prompts: fact.with_weight(careful, prompts),
+        }
+        groups = {"the edited prompt": (FACT,), **PROBES}
+        untouched = {group: fact.margins(prompts) for group, prompts in groups.items()}
+        rows = {
+            name: {
+                group: (measure(prompts) - untouched[group]).tolist()
+                for group, prompts in groups.items()
+            }
+            for name, measure in methods.items()
+        }
+    sizes = {"plain edit": plain.norm().item(), "careful edit": careful.norm().item()}
+    before = untouched["the edited prompt"].item()
+    return {"before": before, "goal": goal, "shifts": rows, "weight change": sizes}
+
+
+EXPERIMENTS: dict[str, Callable[[], dict]] = {
+    "W21": rescue,
+    "W22": pruning_orders,
+    "W23": illusion,
+    "W24": both_templates,
+    "W25": patch_or_edit,
+}
+
+
+def readable(value):
+    if isinstance(value, dict):
+        return {
+            f"{key[0]}.{key[1]}" if isinstance(key, tuple) else key: readable(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        if len(value) == 2 and all(isinstance(item, int) for item in value):
+            return f"{value[0]}.{value[1]}"
+        return [readable(item) for item in value]
+    return round(value, 3) if isinstance(value, float) else value
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("week", choices=EXPERIMENTS)
+    parser.add_argument("--save", action="store_true", help="also update results/WEEK.json")
+    args = parser.parse_args()
+    text = json.dumps(readable(EXPERIMENTS[args.week]()), indent=1)
+    print(text)
+    if args.save:
+        (Path(__file__).parent / "results" / f"{args.week}.json").write_text(text + "\n")
+
+
+if __name__ == "__main__":
+    main()

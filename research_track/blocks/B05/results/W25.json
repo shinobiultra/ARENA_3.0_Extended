@@ -1,0 +1,106 @@
+{
+ "before": -5.078,
+ "goal": 3.0,
+ "shifts": {
+  "patch": {
+   "the edited prompt": [
+    8.078
+   ],
+   "same fact, new words": [
+    7.38,
+    8.846,
+    9.806,
+    4.613
+   ],
+   "other places in Paris": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "places elsewhere": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "unrelated sentences": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "plain edit": {
+   "the edited prompt": [
+    8.078
+   ],
+   "same fact, new words": [
+    7.468,
+    7.999,
+    10.032,
+    4.36
+   ],
+   "other places in Paris": [
+    3.046,
+    2.246,
+    4.509
+   ],
+   "places elsewhere": [
+    2.295,
+    1.764,
+    4.402,
+    3.493,
+    2.882,
+    1.474,
+    1.73,
+    2.662
+   ],
+   "unrelated sentences": [
+    0.563,
+    0.678,
+    0.462,
+    0.126
+   ]
+  },
+  "careful edit": {
+   "the edited prompt": [
+    8.078
+   ],
+   "same fact, new words": [
+    7.406,
+    8.112,
+    9.891,
+    3.916
+   ],
+   "other places in Paris": [
+    1.534,
+    0.63,
+    1.456
+   ],
+   "places elsewhere": [
+    1.315,
+    0.809,
+    2.275,
+    2.294,
+    1.273,
+    0.706,
+    0.557,
+    1.118
+   ],
+   "unrelated sentences": [
+    0.023,
+    0.195,
+    0.045,
+    0.002
+   ]
+  }
+ },
+ "weight change": {
+  "plain edit": 1.268,
+  "careful edit": 2.953
+ }
+}
