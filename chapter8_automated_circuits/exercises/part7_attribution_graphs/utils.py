@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
+import torch.nn.functional as F
 
 GPT2_REVISION = "607a30d783dfa663caf39e06633721c8d4cfcd7e"
 RELEASED_TRANSCODERS = ("jacobdunefsky/gpt2small-transcoders", "8f254a3a8cda641cb078137415b6b9503e10fc6b")
@@ -46,6 +48,171 @@ def load_transcoders(device: str, n_layers: int = 12) -> list[Transcoder]:
         w = load_file(path, device=device)
         transcoders.append(Transcoder(w["W_enc"], w["b_enc"], w["W_dec"], w["b_dec"]))
     return transcoders
+
+
+@dataclass(frozen=True)
+class PlantedCircuit:
+    node_names: tuple[str, ...]
+    weights: t.Tensor  # (nodes, nodes): weights[source, target]
+    clean_inputs: t.Tensor
+    corrupt_inputs: t.Tensor
+    target_node: str
+    ground_truth_path: tuple[str, ...]
+
+
+PLANTED_EDGES = {
+    (0, 1): 1.00,
+    (1, 2): 1.20,
+    (2, 3): 1.10,
+    (3, 6): 1.30,
+    (2, 6): 0.20,
+    (0, 4): 0.35,
+    (4, 5): 0.25,
+    (5, 6): 0.18,
+    (1, 5): 0.12,
+}
+
+
+def make_planted_circuit(extra_edges: dict[tuple[int, int], float] | None = None) -> PlantedCircuit:
+    names = (
+        "feature:France",
+        "head:subject-router",
+        "mlp:relation-lookup",
+        "feature:capital=Paris",
+        "head:syntax-router",
+        "mlp:style-cleanup",
+        "logit:Paris-vs-Rome",
+    )
+    weights = t.zeros(len(names), len(names))
+    for (source, target), weight in {**PLANTED_EDGES, **(extra_edges or {})}.items():
+        weights[source, target] = weight
+    clean = t.zeros(len(names))
+    clean[0] = 1.0
+    path = (names[0], names[1], names[2], names[3], names[6])
+    return PlantedCircuit(names, weights, clean, t.zeros(len(names)), names[6], path)
+
+
+def edge_list(circuit: PlantedCircuit) -> list[tuple[int, int]]:
+    return [(int(s), int(d)) for s, d in zip(*t.where(circuit.weights != 0))]
+
+
+@dataclass
+class Graph:
+    tokens: t.Tensor  # (1, positions)
+    token_strs: list[str]
+    feat_layer: t.Tensor  # (N,) layer of each active feature
+    feat_pos: t.Tensor  # (N,) token position
+    feat_id: t.Tensor  # (N,) index into that layer's transcoder
+    feat_act: t.Tensor  # (N,) activation on this prompt
+    adjacency: t.Tensor  # (N + 1, N + layers * positions + positions); row N is the metric
+    n_layers: int
+    n_pos: int
+    metric_value: float
+
+    @property
+    def n_feat(self) -> int:
+        return len(self.feat_act)
+
+    @property
+    def n_err(self) -> int:
+        return self.n_layers * self.n_pos
+
+
+def run_transcoders(model, transcoders: list[Transcoder], tokens: t.Tensor):
+    """One clean forward pass: the cache, each layer's feature activations (positions, features), and error vectors."""
+
+    def wanted(name: str) -> bool:
+        return name.endswith(("hook_pattern", "hook_scale", "ln2.hook_normalized", "hook_mlp_out"))
+
+    with t.no_grad():  # not inference_mode: these tensors feed the backward passes in build_replacement_graph
+        _, cache = model.run_with_cache(tokens, names_filter=wanted)
+        acts, errors = [], []
+        for layer, tc in enumerate(transcoders):
+            x = cache[f"blocks.{layer}.ln2.hook_normalized"][0]
+            a = F.relu(x @ tc.W_enc + tc.b_enc)
+            a[0] = 0.0  # the transcoders were not trained on the BOS position: its MLP output is all error
+            recon = a @ tc.W_dec + tc.b_dec
+            recon[0] = 0.0
+            acts.append(a)
+            errors.append(cache[f"blocks.{layer}.hook_mlp_out"][0] - recon)
+    return cache, acts, t.stack(errors)
+
+
+def build_replacement_graph(
+    model, transcoders: list[Transcoder], tokens: t.Tensor, metric_fn: Callable, batch_size: int = 128
+) -> Graph:
+    """Direct-effect adjacency of the local replacement model (frozen attention and LayerNorm, fixed error nodes)."""
+    L, P = model.cfg.n_layers, tokens.shape[-1]
+    cache, acts, errors = run_transcoders(model, transcoders, tokens)
+    active = [a.nonzero() for a in acts]  # per layer: (n_l, 2) rows of (position, feature)
+    feat_layer = t.cat([t.full((len(z),), layer, device=tokens.device) for layer, z in enumerate(active)])
+    feat_pos = t.cat([z[:, 0] for z in active])
+    feat_id = t.cat([z[:, 1] for z in active])
+    feat_act = t.cat([acts[layer][z[:, 0], z[:, 1]] for layer, z in enumerate(active)])
+    embed = (model.W_E[tokens[0]] + model.W_pos[:P]).detach()
+    # Per layer: which position each active feature sits at (one-hot), and its decoder row.
+    onehots = [F.one_hot(z[:, 0], P).float() for z in active]
+    decoders = [tc.W_dec[z[:, 1]] for tc, z in zip(transcoders, active)]
+    targets = list(range(len(feat_act))) + ["metric"]
+    rows = []
+    for start in range(0, len(targets), batch_size):
+        chunk = targets[start : start + batch_size]
+        B = len(chunk)
+        with t.enable_grad():
+            # One copy of the prompt per target node. The leaves are scalars that multiply fixed vectors, so a leaf's
+            # gradient times its value is that node's direct contribution to the copy's target.
+            feat_leaves = [acts[l][z[:, 0], z[:, 1]].expand(B, -1).clone().requires_grad_(True) for l, z in enumerate(active)]
+            err_leaves = t.ones(B, L, P, device=tokens.device, requires_grad=True)
+            emb_leaves = t.ones(B, P, device=tokens.device, requires_grad=True)
+            captured = {}
+
+            def frozen(act, hook):
+                return cache[hook.name].expand(B, *cache[hook.name].shape[1:])
+
+            def embed_hook(act, hook):
+                return emb_leaves[..., None] * embed
+
+            def replace_mlp(act, hook):
+                layer, tc = hook.layer(), transcoders[hook.layer()]
+                out = err_leaves[:, layer, :, None] * errors[layer]
+                # (batch, features, positions) @ decoder rows: each feature writes its decoder row at its position
+                placed = (feat_leaves[layer][:, :, None] * onehots[layer]).transpose(1, 2)
+                out = out + placed @ decoders[layer]
+                bias = tc.b_dec.expand(P, -1).clone()
+                bias[0] = 0.0
+                return out + bias
+
+            def capture(act, hook):
+                captured[hook.layer()] = act
+                return act
+
+            hooks = [("hook_embed", embed_hook), ("hook_pos_embed", lambda act, hook: t.zeros_like(act))]
+            for layer in range(L):
+                hooks += [
+                    (f"blocks.{layer}.attn.hook_pattern", frozen),
+                    (f"blocks.{layer}.ln1.hook_scale", frozen),
+                    (f"blocks.{layer}.ln2.hook_scale", frozen),
+                    (f"blocks.{layer}.ln2.hook_normalized", capture),
+                    (f"blocks.{layer}.hook_mlp_out", replace_mlp),
+                ]
+            hooks.append(("ln_final.hook_scale", frozen))
+            logits = model.run_with_hooks(tokens.expand(B, -1), fwd_hooks=hooks)
+            values = []
+            for b, target in enumerate(chunk):
+                if target == "metric":
+                    values.append(metric_fn(logits[b : b + 1]).squeeze())
+                else:
+                    layer, pos, f = feat_layer[target].item(), feat_pos[target].item(), feat_id[target].item()
+                    values.append(captured[layer][b, pos] @ transcoders[layer].W_enc[:, f])
+            leaves = [*feat_leaves, err_leaves, emb_leaves]
+            grads = t.autograd.grad(t.stack(values).sum(), leaves, allow_unused=True)
+        grads = [t.zeros_like(leaf) if g is None else g for g, leaf in zip(grads, leaves)]
+        feature_cols = t.cat([g * leaf.detach() for g, leaf in zip(grads[:L], feat_leaves)], dim=1)
+        rows.append(t.cat([feature_cols, grads[L].flatten(1), grads[L + 1]], dim=1))
+    with t.no_grad():
+        metric_value = float(metric_fn(model(tokens)))
+    token_strs = [model.tokenizer.decode(tok) for tok in tokens[0]]
+    return Graph(tokens, token_strs, feat_layer, feat_pos, feat_id, feat_act, t.cat(rows), L, P, metric_value)
 
 
 def plot_planted_scores(circuit, exact: t.Tensor, ig: t.Tensor):

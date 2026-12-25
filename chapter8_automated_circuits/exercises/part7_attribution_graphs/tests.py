@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 
 import torch as t
@@ -88,6 +89,27 @@ def test_integrated_edge_attribution_scores(integrated: Callable, make_planted_c
     print("All tests in `test_integrated_edge_attribution_scores` passed!")
 
 
+def test_minimality(minimality: Callable, faithfulness: Callable, make_planted_circuit: Callable) -> None:
+    circuit = make_planted_circuit()
+    path = [(0, 1), (1, 2), (2, 3), (3, 6)]
+    t.testing.assert_close(
+        minimality(circuit, path), 1.716 / 1.99335, atol=1e-4, rtol=0,
+        msg="For a chain, removing any edge removes the whole path: minimality equals faithfulness.",
+    )
+    padded = [*path[:2], (0, 4), *path[2:]]
+    t.testing.assert_close(
+        minimality(circuit, padded), 0.0, atol=1e-6, rtol=0,
+        msg="A dead-end edge costs nothing to remove, wherever it is in the list, so the padded circuit's minimality is 0.",
+    )
+    t.testing.assert_close(faithfulness(circuit, padded), faithfulness(circuit, path), atol=1e-6, rtol=0)
+    with_shortcut = [(2, 6), *path]
+    t.testing.assert_close(
+        minimality(circuit, with_shortcut), 0.24 / 1.99335, atol=1e-4, rtol=0,
+        msg="Remove each edge from the *circuit* (not from the full graph): the weakest edge here is the shortcut.",
+    )
+    print("All tests in `test_minimality` passed!")
+
+
 def test_node_influence(node_influence: Callable, Graph) -> None:
     graph = toy_graph(Graph)
     influence = node_influence(graph)
@@ -96,6 +118,15 @@ def test_node_influence(node_influence: Callable, Graph) -> None:
     t.testing.assert_close(
         influence, expected, atol=1e-5, rtol=0,
         msg="Influence counts every path: normalise |A| by row, then sum metric row x A_hat^k over k.",
+    )
+    n = 6  # a chain through six layers: the metric reads only f5, f5 reads only f4, ..., and f0 reads the embedding
+    A = t.zeros(n + 1, n + n + 1)
+    A[0, -1] = 3.0
+    A[range(1, n + 1), range(n)] = t.tensor([2.0, -1.0, 0.5, 4.0, -3.0, 1.5])
+    chain = Graph(t.zeros(1, 1, dtype=t.long), ["x"], t.arange(n), t.zeros(n, dtype=t.long), t.arange(n), t.ones(n), A, n, 1, 1.0)
+    t.testing.assert_close(
+        node_influence(chain), t.cat([t.ones(n), t.zeros(n), t.ones(1)]), atol=1e-5, rtol=0,
+        msg="On a chain through six layers all the credit passes through every feature: follow it to the end, not one or two steps.",
     )
     print("All tests in `test_node_influence` passed!")
 
@@ -124,6 +155,10 @@ def test_group_supernodes(group_supernodes: Callable, Graph) -> None:
     pruned = group_supernodes(graph, t.tensor([2, 0]))
     assert list(pruned) == [(0, 1), (1, 1)], "Keys must be sorted."
     assert pruned == {(0, 1): [0], (1, 1): [2]}, "Feature 1 isn't in `keep`, so it can't be in a supernode."
+    spread = dataclasses.replace(graph, feat_pos=t.tensor([1, 0, 0]))
+    assert group_supernodes(spread, t.tensor([0, 1, 2])) == {(0, 0): [1], (0, 1): [0], (1, 0): [2]}, (
+        "Each feature belongs to its own token position, not to the last one."
+    )
     print("All tests in `test_group_supernodes` passed!")
 
 
@@ -156,6 +191,10 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
         predicted_effect(chain, everything, [0, 2]), -2.75, atol=1e-5, rtol=0,
         msg="A removed feature stays removed (-1), whatever happens to its inputs.",
     )
+    t.testing.assert_close(
+        predicted_effect(chain, t.tensor([0, 1, 3]), [0]), 0.25, atol=1e-5, rtol=0,
+        msg="f2 is pruned here and sits between f0 and f3. Hold it fixed: f3 may react to f0's direct edge only.",
+    )
     strong = toy_chain_graph(Graph)
     strong.adjacency[2, 0], strong.adjacency[2, 1] = 5.0, -6.0  # removing f0 or f1 now moves f2 by more than its activation
     t.testing.assert_close(
@@ -174,7 +213,7 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
 
 
 def tiny_model_and_graph(Graph, Transcoder):
-    """A random 3-layer transformer, random transcoders, and a graph of three features in it."""
+    """A random 3-layer transformer, random transcoders, and a graph of three features that are active in it."""
     from transformer_lens import HookedTransformer, HookedTransformerConfig
 
     cfg = HookedTransformerConfig(
@@ -185,13 +224,18 @@ def tiny_model_and_graph(Graph, Transcoder):
     gen = t.Generator().manual_seed(0)
     rand = lambda *shape, scale=1.0: scale * t.randn(*shape, generator=gen)
     transcoders = [Transcoder(rand(16, 24), rand(24), rand(24, 16, scale=0.3), rand(16, scale=0.1)) for _ in range(3)]
+    tokens = t.tensor([[0, 5, 9, 3, 7]])
+    with t.no_grad():
+        _, cache = model.run_with_cache(tokens)
+        acts = [t.relu(cache[f"blocks.{n}.ln2.hook_normalized"][0] @ tc.W_enc + tc.b_enc) for n, tc in enumerate(transcoders)]
+    strongest = [acts[0][2].topk(2), acts[2][4].topk(1)]
     graph = Graph(
-        tokens=t.tensor([[0, 5, 9, 3, 7]]),
+        tokens=tokens,
         token_strs=["<bos>", "a", "b", "c", "d"],
         feat_layer=t.tensor([0, 0, 2]),
         feat_pos=t.tensor([2, 2, 4]),
-        feat_id=t.tensor([4, 11, 6]),
-        feat_act=t.tensor([2.0, 1.5, 3.0]),
+        feat_id=t.cat([top.indices for top in strongest]),
+        feat_act=t.cat([top.values for top in strongest]),
         adjacency=t.zeros(4, 3 + 15 + 5),
         n_layers=3,
         n_pos=5,
@@ -212,14 +256,14 @@ def test_real_effect(real_effect: Callable, Graph, Transcoder) -> None:
         def restart_after_layer_0(dose: float, freeze: tuple[str, ...] = ()) -> t.Tensor:
             """The oracle: edit the residual stream after layer 0 by hand, and run only layers 1 and 2 on it."""
             resid = cache["blocks.0.hook_resid_post"].clone()
-            resid[0, 2] -= dose * (2.0 * transcoders[0].W_dec[4] + 1.5 * transcoders[0].W_dec[11])
+            resid[0, 2] -= dose * graph.feat_act[:2] @ transcoders[0].W_dec[graph.feat_id[:2]]
             names = [n for n in cache if freeze and n.endswith(freeze) and not n.startswith("blocks.0.")]
             hooks = [(n, lambda act, hook: cache[hook.name]) for n in names]
             return metric(model.run_with_hooks(resid, start_at_layer=1, fwd_hooks=hooks)) - clean
 
         def last_layer(frozen_scale: bool) -> t.Tensor:
             """Removing the layer-2 feature: only the final LayerNorm and the unembedding come after it."""
-            resid = cache["blocks.2.hook_resid_post"][:, -1] - 3.0 * transcoders[2].W_dec[6]
+            resid = cache["blocks.2.hook_resid_post"][:, -1] - graph.feat_act[2] * transcoders[2].W_dec[graph.feat_id[2]]
             resid = resid - resid.mean(-1, keepdim=True)
             scale = cache["ln_final.hook_scale"][:, -1] if frozen_scale else resid.pow(2).mean(-1, keepdim=True).sqrt()
             logits = (resid / scale * model.ln_final.w + model.ln_final.b) @ model.W_U + model.b_U
@@ -243,6 +287,16 @@ def test_real_effect(real_effect: Callable, Graph, Transcoder) -> None:
         for freeze in [("hook_scale",), ("hook_pattern", "hook_scale")]:
             close(real_effect(*args, [[0, 1]], metric, freeze=freeze), restart_after_layer_0(1.0, freeze),
                   f"With freeze={freeze}, hold every hook with such a name, in every layer after the removed features.")
+        close(real_effect(*args, [[0, 1], [2]], metric, freeze=("hook_pattern", "hook_scale")),
+              t.cat([restart_after_layer_0(1.0, ("hook_pattern", "hook_scale")), last_layer(True)]),
+              "With several sets and something frozen, each set still belongs to its own copy of the prompt.")
+        resid = cache["blocks.0.hook_resid_post"].clone()
+        resid[0, 2] -= graph.feat_act[:2] @ transcoders[0].W_dec[graph.feat_id[:2]]
+        late = graph.feat_act[2] * transcoders[2].W_dec[graph.feat_id[2]]
+        remove_late = lambda act, hook: t.cat([act[:, :-1], act[:, -1:] - late], dim=1)
+        two_sites = metric(model.run_with_hooks(resid, start_at_layer=1, fwd_hooks=[("blocks.2.hook_mlp_out", remove_late)])) - clean
+        close(real_effect(*args, [[0, 1, 2]], metric), two_sites,
+              "A set can span layers and positions: subtract each feature's write at its own layer and position.")
         close(real_effect(*args, [[0, 1]], metric, dose=0.25), restart_after_layer_0(0.25),
               "`dose` scales the vector you subtract, not the effect you return.")
         doses = real_effect(*args, [[0, 1], [0, 1]], metric, dose=[1.0, -0.5])
@@ -270,6 +324,13 @@ def test_matched_control(matched_control: Callable, Graph) -> None:
     assert sorted(chosen) == [2, 3], "Match on activation: 5.0 is nearest to 4.0, and 1.0 is nearest to 1.2."
     twins = matched_control(graph, {(1, 3): [0, 2]})[(1, 3)]
     assert sorted(twins) == [3, 5], "5.0 takes 3.0, so 4.0 has to take the next nearest, 1.2: no feature is used twice."
+    act = t.tensor([4.0, 5.0,  4.4, 3.5, 5.9])  # the supernode's features, weakest first, then three candidates
+    site = t.zeros(5, dtype=t.long)
+    graph = Graph(t.zeros(1, 1, dtype=t.long), ["x"], site, site, t.arange(5), act, t.zeros(6, 5), 1, 1, 0.0)
+    chosen = matched_control(graph, {(0, 0): [0, 1]})[(0, 0)]
+    assert sorted(chosen) == [2, 3], (
+        "Go from the largest activation to the smallest, whatever order the supernode lists them in: 5.0 takes 4.4, then 4.0 takes 3.5."
+    )
     print("All tests in `test_matched_control` passed!")
 
 
@@ -325,3 +386,51 @@ def test_leave_one_layer_out(leave_one_layer_out: Callable) -> None:
         )
     assert t.equal(before[0], predicted) and t.equal(before[1], measured), "Don't change the inputs in place."
     print("All tests in `test_leave_one_layer_out` passed!")
+
+
+def test_kept_by_layer(kept_by_layer: Callable) -> None:
+    gen = t.Generator().manual_seed(3)
+    layers = [3, 0, 0, 5, 3, 0, 5, 3, 5, 5, 3, 0]  # not sorted, and layers 1, 2 and 4 are missing
+    keys = [(layer, pos) for pos, layer in enumerate(layers)]
+    predicted = 2 * t.randn(len(keys), generator=gen)
+    measured = 0.7 * predicted + 0.3 * t.randn(len(keys), generator=gen)
+    kept = kept_by_layer(keys, predicted, measured)
+    assert list(kept) == [0, 3, 5], "Return one entry per layer that has supernodes, sorted by layer."
+    for layer, value in kept.items():
+        here = t.tensor([other == layer for other in layers])
+        fit = t.linalg.lstsq(predicted[here][:, None], measured[here][:, None]).solution.item()
+        t.testing.assert_close(
+            float(value), fit, atol=1e-4, rtol=0,
+            msg=f"Entry {layer}: the slope of measured on predicted, over the supernodes *at* layer {layer} (`slope` does the fit).",
+        )
+    print("All tests in `test_kept_by_layer` passed!")
+
+
+def test_put_back(put_back: Callable, replacement_hooks: Callable, Graph, Transcoder) -> None:
+    model, transcoders, graph, metric = tiny_model_and_graph(Graph, Transcoder)
+    frozen, dose = ("hook_pattern", "hook_scale"), 0.02
+    predicted = t.tensor([1.0, -0.5])
+    sets = [[0], [1]]
+
+    def by_hand(stand_ins: list[int]) -> float:
+        """Transcoders at `stand_ins`, GPT-2's own MLPs elsewhere: subtract each write after layer 0 and fit the slope."""
+        with t.no_grad():
+            _, cache = model.run_with_cache(graph.tokens)
+            hold = [(n, lambda act, hook: cache[hook.name].expand_as(act)) for n in cache if n.endswith(frozen)]
+            writes = dose * graph.feat_act[:2, None] * transcoders[0].W_dec[graph.feat_id[:2]]
+            subtract = lambda act, hook: t.cat([act[:, :2], act[:, 2:3] - writes[:, None], act[:, 3:]], dim=1)
+            swaps = replacement_hooks(model, transcoders, graph, stand_ins)
+            out = metric(model.run_with_hooks(graph.tokens.expand(2, -1), fwd_hooks=[*swaps, ("blocks.0.hook_mlp_out", subtract), *hold]))
+            measured = (out - metric(model(graph.tokens))) / dose
+        return float((predicted * measured).sum() / (predicted**2).sum())
+
+    expected = {order: [by_hand([n for n in range(3) if n not in order[:k]]) for k in range(len(order) + 1)] for order in [(1, 2), (2, 1), (2,)]}
+    for order, slopes in expected.items():
+        got = put_back(model, transcoders, graph, sets, predicted, metric, list(order), dose)
+        assert len(got) == len(order) + 1, "Return one slope before any swap, and one after each layer in `order`."
+        t.testing.assert_close(
+            t.tensor([float(x) for x in got]), t.tensor(slopes), atol=2e-3, rtol=2e-2,
+            msg=lambda default: f"order={list(order)}: start with transcoders in every layer, then give one more layer its own MLP back "
+            f"at each step, and keep the earlier ones. Freeze attention and LayerNorm, and divide by the dose.\n{default}",
+        )
+    print("All tests in `test_put_back` passed!")

@@ -169,7 +169,8 @@ MAIN = __name__ == "__main__"
 
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import replace
+from itertools import permutations
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -189,12 +190,20 @@ for path in [root_dir, root_dir / chapter / "exercises"]:
 
 import part7_attribution_graphs.tests as tests
 import part7_attribution_graphs.utils as utils
-from part7_attribution_graphs.utils import Transcoder
+from part7_attribution_graphs.utils import (
+    Graph,
+    PlantedCircuit,
+    Transcoder,
+    build_replacement_graph,
+    edge_list,
+    make_planted_circuit,
+    run_transcoders,
+)
 
 if MAIN:
     device = "cuda" if t.cuda.is_available() else "cpu"
     print(f"torch={t.__version__} | device={device}")
-    RUN_GPT2 = device == "cuda"
+    RUN_GPT2 = device == "cuda"  # without a GPU: set this to True for the slow path, two prompts instead of eleven
     if not RUN_GPT2:
         print("No CUDA GPU found: Part 1 runs on the CPU, and Parts 2 and 3 are skipped.")
 
@@ -226,54 +235,13 @@ plus three weak distractor routes through syntax-router and style-cleanup
 The planted path contributes 1.00 × 1.20 × 1.10 × 1.30 = 1.716 of the logit's 1.993. The `relation-lookup -> logit`
 shortcut adds 0.24 and the distractors 0.037. The corrupt input switches `France` off, so the corrupt logit is 0.
 
-The circuit and its forward pass are given.
+`make_planted_circuit()` returns this graph, with `weights[source, target]` and `clean_inputs` among its fields, and
+`edge_list` lists its edges. Its forward pass is below.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
-
-@dataclass(frozen=True)
-class PlantedCircuit:
-    node_names: tuple[str, ...]
-    weights: t.Tensor  # (nodes, nodes): weights[source, target]
-    clean_inputs: t.Tensor
-    corrupt_inputs: t.Tensor
-    target_node: str
-    ground_truth_path: tuple[str, ...]
-
-
-PLANTED_EDGES = {
-    (0, 1): 1.00,
-    (1, 2): 1.20,
-    (2, 3): 1.10,
-    (3, 6): 1.30,
-    (2, 6): 0.20,
-    (0, 4): 0.35,
-    (4, 5): 0.25,
-    (5, 6): 0.18,
-    (1, 5): 0.12,
-}
-
-
-def make_planted_circuit(extra_edges: dict[tuple[int, int], float] | None = None) -> PlantedCircuit:
-    names = (
-        "feature:France",
-        "head:subject-router",
-        "mlp:relation-lookup",
-        "feature:capital=Paris",
-        "head:syntax-router",
-        "mlp:style-cleanup",
-        "logit:Paris-vs-Rome",
-    )
-    weights = t.zeros(len(names), len(names))
-    for (source, target), weight in {**PLANTED_EDGES, **(extra_edges or {})}.items():
-        weights[source, target] = weight
-    clean = t.zeros(len(names))
-    clean[0] = 1.0
-    path = (names[0], names[1], names[2], names[3], names[6])
-    return PlantedCircuit(names, weights, clean, t.zeros(len(names)), names[6], path)
-
 
 def planted_metric(circuit: PlantedCircuit, edge_mask: t.Tensor | None = None, inputs: t.Tensor | None = None) -> t.Tensor:
     """Run the DAG with each edge's weight multiplied by `edge_mask` (default: all ones); return the target node."""
@@ -284,10 +252,6 @@ def planted_metric(circuit: PlantedCircuit, edge_mask: t.Tensor | None = None, i
         incoming = sum((values[s] * weights[s, node] for s in range(node)), t.tensor(0.0))
         values.append(x[node] + incoming)
     return values[circuit.node_names.index(circuit.target_node)]
-
-
-def edge_list(circuit: PlantedCircuit) -> list[tuple[int, int]]:
-    return [(int(s), int(d)) for s, d in zip(*t.where(circuit.weights != 0))]
 
 
 if MAIN:
@@ -480,132 +444,34 @@ P(year > 32) − P(year ≤ 32). We use logits because, with the last LayerNorm 
 writes, so the metric's edges are exact. A probability goes through a softmax, and no set of edges adds up to it. The two
 metrics have different units, so don't compare numbers between the lessons.
 
-`build_replacement_graph` does all of this and is given: read it once, it's the heart of the method. The graph's columns
-are the features, then the error nodes (one per layer and position), then the embeddings (one per position). Its rows are
-the features, then the metric.
+`build_replacement_graph(model, transcoders, tokens, metric_fn)` does all of this. It's the graph you built by hand in
+[1.4.2], for per-layer transcoders, so we import it. It returns a `Graph` with `N` active features:
+
+| field | what it holds |
+|---|---|
+| `feat_layer`, `feat_pos`, `feat_id`, `feat_act` | for each feature: its layer, token position, index in that layer's transcoder, and activation on this prompt |
+| `adjacency` | shape `(N + 1, N + layers * positions + positions)`: row = target, column = source |
+| `n_feat`, `n_err`, `n_layers`, `n_pos` | the number of features, error nodes, layers and positions |
+| `tokens`, `token_strs`, `metric_value` | the prompt, and the metric GPT-2 gets on it |
+
+The columns are the features, then the error nodes (one per layer and position), then the embeddings (one per position).
+The rows are the features, then the metric.
+
+<details>
+<summary>What happens inside `build_replacement_graph`?</summary>
+
+1. `run_transcoders` runs the prompt once and caches the attention patterns, the LayerNorm scales, every feature's
+   activation and every error `mlp_out - transcoder_out`. The transcoders weren't trained on the first (BOS) position, so
+   its whole MLP output counts as error.
+2. For a batch of target nodes, it copies the prompt once per target. In each copy, the MLP outputs are rebuilt from
+   leaves: one scalar per feature (times its decoder row), per error node and per embedding. Attention patterns and
+   LayerNorm scales are overwritten with the cached ones.
+3. One backward pass from all the targets gives each copy the gradient of its own target. Gradient times value is the row
+   of direct contributions.
+
+The code is in `utils.py`.
+</details>
 '''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-@dataclass
-class Graph:
-    tokens: t.Tensor  # (1, positions)
-    token_strs: list[str]
-    feat_layer: t.Tensor  # (N,) layer of each active feature
-    feat_pos: t.Tensor  # (N,) token position
-    feat_id: t.Tensor  # (N,) index into that layer's transcoder
-    feat_act: t.Tensor  # (N,) activation on this prompt
-    adjacency: t.Tensor  # (N + 1, N + layers * positions + positions); row N is the metric
-    n_layers: int
-    n_pos: int
-    metric_value: float
-
-    @property
-    def n_feat(self) -> int:
-        return len(self.feat_act)
-
-    @property
-    def n_err(self) -> int:
-        return self.n_layers * self.n_pos
-
-
-def run_transcoders(model, transcoders: list[Transcoder], tokens: t.Tensor):
-    """One clean forward pass: the cache, each layer's feature activations (positions, features), and error vectors."""
-
-    def wanted(name: str) -> bool:
-        return name.endswith(("hook_pattern", "hook_scale", "ln2.hook_normalized", "hook_mlp_out"))
-
-    with t.no_grad():  # not inference_mode: these tensors feed the backward passes in build_replacement_graph
-        _, cache = model.run_with_cache(tokens, names_filter=wanted)
-        acts, errors = [], []
-        for layer, tc in enumerate(transcoders):
-            x = cache[f"blocks.{layer}.ln2.hook_normalized"][0]
-            a = F.relu(x @ tc.W_enc + tc.b_enc)
-            a[0] = 0.0  # the transcoders were not trained on the BOS position: its MLP output is all error
-            recon = a @ tc.W_dec + tc.b_dec
-            recon[0] = 0.0
-            acts.append(a)
-            errors.append(cache[f"blocks.{layer}.hook_mlp_out"][0] - recon)
-    return cache, acts, t.stack(errors)
-
-
-def build_replacement_graph(
-    model, transcoders: list[Transcoder], tokens: t.Tensor, metric_fn: Callable, batch_size: int = 256
-) -> Graph:
-    """Direct-effect adjacency of the local replacement model (frozen attention and LayerNorm, fixed error nodes)."""
-    L, P = model.cfg.n_layers, tokens.shape[-1]
-    cache, acts, errors = run_transcoders(model, transcoders, tokens)
-    active = [a.nonzero() for a in acts]  # per layer: (n_l, 2) rows of (position, feature)
-    feat_layer = t.cat([t.full((len(z),), layer, device=tokens.device) for layer, z in enumerate(active)])
-    feat_pos = t.cat([z[:, 0] for z in active])
-    feat_id = t.cat([z[:, 1] for z in active])
-    feat_act = t.cat([acts[layer][z[:, 0], z[:, 1]] for layer, z in enumerate(active)])
-    embed = (model.W_E[tokens[0]] + model.W_pos[:P]).detach()
-    # Per layer: which position each active feature sits at (one-hot), and its decoder row.
-    onehots = [F.one_hot(z[:, 0], P).float() for z in active]
-    decoders = [tc.W_dec[z[:, 1]] for tc, z in zip(transcoders, active)]
-    targets = list(range(len(feat_act))) + ["metric"]
-    rows = []
-    for start in range(0, len(targets), batch_size):
-        chunk = targets[start : start + batch_size]
-        B = len(chunk)
-        with t.enable_grad():
-            # One copy of the prompt per target node. The leaves are scalars that multiply fixed vectors, so a leaf's
-            # gradient times its value is that node's direct contribution to the copy's target.
-            feat_leaves = [acts[l][z[:, 0], z[:, 1]].expand(B, -1).clone().requires_grad_(True) for l, z in enumerate(active)]
-            err_leaves = t.ones(B, L, P, device=tokens.device, requires_grad=True)
-            emb_leaves = t.ones(B, P, device=tokens.device, requires_grad=True)
-            captured = {}
-
-            def frozen(act, hook):
-                return cache[hook.name].expand(B, *cache[hook.name].shape[1:])
-
-            def embed_hook(act, hook):
-                return emb_leaves[..., None] * embed
-
-            def replace_mlp(act, hook):
-                layer, tc = hook.layer(), transcoders[hook.layer()]
-                out = err_leaves[:, layer, :, None] * errors[layer]
-                # (batch, features, positions) @ decoder rows: each feature writes its decoder row at its position
-                placed = (feat_leaves[layer][:, :, None] * onehots[layer]).transpose(1, 2)
-                out = out + placed @ decoders[layer]
-                bias = tc.b_dec.expand(P, -1).clone()
-                bias[0] = 0.0
-                return out + bias
-
-            def capture(act, hook):
-                captured[hook.layer()] = act
-                return act
-
-            hooks = [("hook_embed", embed_hook), ("hook_pos_embed", lambda act, hook: t.zeros_like(act))]
-            for layer in range(L):
-                hooks += [
-                    (f"blocks.{layer}.attn.hook_pattern", frozen),
-                    (f"blocks.{layer}.ln1.hook_scale", frozen),
-                    (f"blocks.{layer}.ln2.hook_scale", frozen),
-                    (f"blocks.{layer}.ln2.hook_normalized", capture),
-                    (f"blocks.{layer}.hook_mlp_out", replace_mlp),
-                ]
-            hooks.append(("ln_final.hook_scale", frozen))
-            logits = model.run_with_hooks(tokens.expand(B, -1), fwd_hooks=hooks)
-            values = []
-            for b, target in enumerate(chunk):
-                if target == "metric":
-                    values.append(metric_fn(logits[b : b + 1]).squeeze())
-                else:
-                    layer, pos, f = feat_layer[target].item(), feat_pos[target].item(), feat_id[target].item()
-                    values.append(captured[layer][b, pos] @ transcoders[layer].W_enc[:, f])
-            leaves = [*feat_leaves, err_leaves, emb_leaves]
-            grads = t.autograd.grad(t.stack(values).sum(), leaves, allow_unused=True)
-        grads = [t.zeros_like(leaf) if g is None else g for g, leaf in zip(grads, leaves)]
-        feature_cols = t.cat([g * leaf.detach() for g, leaf in zip(grads[:L], feat_leaves)], dim=1)
-        rows.append(t.cat([feature_cols, grads[L].flatten(1), grads[L + 1]], dim=1))
-    with t.no_grad():
-        metric_value = float(metric_fn(model(tokens)))
-    token_strs = [model.tokenizer.decode(tok) for tok in tokens[0]]
-    return Graph(tokens, token_strs, feat_layer, feat_pos, feat_id, feat_act, t.cat(rows), L, P, metric_value)
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1224,214 +1090,6 @@ layer 8 on ' 17' (35 features): graph says -1.71, GPT-2 says -2.16</pre>
 # ! TAGS: []
 
 r'''
-## Did the graph find features that matter?
-
-Before asking whether the predictions are *right*, ask something easier: do the graph's supernodes matter more than
-features it threw away? The usual control is a random set of the same number of features from the same layer. It's too
-easy, for two reasons:
-
-- its features are spread over the prompt, while a supernode sits on one token, often the one that decides the answer;
-- the features a graph keeps are the most active ones, so a supernode pushes much harder on the residual stream. Almost
-  anything beats a control that barely pushes.
-
-Fix both. First take the nearest features you can find at the same site, then make them push equally hard.
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-### Exercise - implement `matched_control`
-
-> ```yaml
-> Difficulty: 🔴🔴⚪⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
->
-> You should spend up to 15 minutes on this exercise.
-> ```
-
-For each supernode, pick a control set of the same size from the active features at the **same layer and the same token
-position** that aren't in the supernode. Go through the supernode's features from the largest activation to the smallest,
-and give each one the unused candidate whose activation is nearest. If a site has too few candidates, its control is
-`None`: a smaller set isn't a match. Return a dict with the same keys as `groups`.
-
-These are the nearest *available* features, not equal ones: the graph has often taken the most active features at the site
-already. We'll print how large the difference is.
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def matched_control(graph: Graph, groups: dict[tuple[int, int], list[int]]) -> dict[tuple[int, int], list[int] | None]:
-    """For each supernode, the same number of other features at its site, as close in activation as are available."""
-    # EXERCISE
-    # raise NotImplementedError()
-    # END EXERCISE
-    # SOLUTION
-    act = graph.feat_act.tolist()
-    controls: dict[tuple[int, int], list[int] | None] = {}
-    for (layer, pos), features in groups.items():
-        at_site = (graph.feat_layer == layer) & (graph.feat_pos == pos)
-        candidates = sorted(set(at_site.nonzero().squeeze(-1).tolist()) - set(features))
-        if len(candidates) < len(features):
-            controls[(layer, pos)] = None
-            continue
-        chosen = []
-        for i in sorted(features, key=lambda i: -act[i]):
-            nearest = min(candidates, key=lambda j: abs(act[j] - act[i]))
-            candidates.remove(nearest)
-            chosen.append(nearest)
-        controls[(layer, pos)] = chosen
-    return controls
-    # END SOLUTION
-
-
-# HIDE
-if MAIN:
-    tests.test_matched_control(matched_control, Graph)
-# END HIDE
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-The features left over at a site are the weaker ones, so even the nearest ones push less than the supernode does. Your
-`dose` argument fixes that: scale each control so that its total write is exactly as long as its supernode's. The code
-below runs three controls on the supernodes that have one, from the loosest to the strictest. It adds a second prompt,
-*"Fact: the currency used in the country whose capital is Tokyo is the"*. GPT-2's top answer is ` yen`, and the metric
-is the logit of ` yen` minus ` dollar`.
-
-**Make a prediction first:** supernodes move the metric 30 times (greater-than) and 17 times (Tokyo) as much as random
-features from anywhere in the layer. How much of that factor is left when the control sits at the same site and pushes
-equally hard?
-'''
-
-# ! CELL TYPE: code
-# ! FILTERS: []
-# ! TAGS: []
-
-def control_ladder(
-    model, transcoders, graph: Graph, keep: t.Tensor, metric_fn: Callable, seed: int = 0
-) -> tuple[dict[str, t.Tensor], t.Tensor]:
-    """|metric change| of every supernode that has a control at its site and of three controls for each of them, and
-    the dose that gives each control the same push as its supernode."""
-    groups = group_supernodes(graph, keep)
-    matched = {key: control for key, control in matched_control(graph, groups).items() if control is not None}
-    gen = t.Generator().manual_seed(seed)
-    anywhere = []
-    for layer, pos in matched:
-        pool = sorted(set((graph.feat_layer == layer).nonzero().squeeze(-1).tolist()) - set(keep.tolist()))
-        anywhere.append([pool[i] for i in t.randperm(len(pool), generator=gen)[: len(groups[(layer, pos)])].tolist()])
-    supernodes, controls = [groups[key] for key in matched], list(matched.values())
-    length = lambda features: float(supernode_write(transcoders, graph, features).norm())
-    same_push = [length(s) / length(c) for s, c in zip(supernodes, controls)]
-    run = lambda sets, dose=1.0: real_effect(model, transcoders, graph, sets, metric_fn, dose=dose).abs().cpu()
-    effects = {
-        "graph supernode": run(supernodes),
-        "random, same layer": run(anywhere),
-        "same site, nearest activation": run(controls),
-        "same site, equal push": run(controls, same_push),
-    }
-    return effects, t.tensor(same_push)
-
-
-def bootstrap_ratio(x: t.Tensor, y: t.Tensor, n_boot: int = 4000, seed: int = 0) -> tuple[float, float, float]:
-    """mean(x) / mean(y) with a 95% interval, resampling supernodes (the same ones in x and y)."""
-    idx = t.randint(len(x), (n_boot, len(x)), generator=t.Generator().manual_seed(seed))
-    lo, hi = t.quantile(x[idx].mean(1) / y[idx].mean(1), t.tensor([0.025, 0.975])).tolist()
-    return float(x.mean() / y.mean()), lo, hi
-
-
-if MAIN:
-    if RUN_GPT2:
-        yen_metric = logit_diff_metric(" yen", " dollar")
-        yen_tokens = gpt2.to_tokens("Fact: the currency used in the country whose capital is Tokyo is the")
-        yen_graph = build_replacement_graph(gpt2, transcoders, yen_tokens, yen_metric)
-        yen_keep = prune_graph(yen_graph, 0.8)
-        tasks = {
-            "greater-than (1732 -> 17__)": (gt_graph, gt_keep, greater_than_metric),
-            "currency (Tokyo -> yen)": (yen_graph, yen_keep, yen_metric),
-        }
-        ladders = {}
-        for name, task in tasks.items():
-            ladders[name], doses = control_ladder(gpt2, transcoders, *task)
-            supernode = ladders[name]["graph supernode"]
-            print(f"{name}: {len(supernode)} supernodes have a control at their site")
-            print(f"  a supernode pushes {doses.median():.1f} times as hard as its nearest control (median; largest {doses.max():.1f})")
-            for control, effects in list(ladders[name].items())[1:]:
-                ratio, lo, hi = bootstrap_ratio(supernode, effects)
-                wins, p = (supernode > effects).float().mean(), wilcoxon(supernode, effects).pvalue
-                print(f"  against '{control}': {ratio:4.1f} times the average effect [{lo:.1f}, {hi:.1f}], "
-                      f"larger in {wins:.0%} of pairs (Wilcoxon p = {p:.2g})")
-        fig = utils.plot_control_ladder(ladders)
-        plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/attribution_graphs_control_ladder.png" width="900">
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Expected output</summary>
-
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): 71 supernodes have a control at their site
-  a supernode pushes 3.5 times as hard as its nearest control (median; largest 21.0)
-  against 'random, same layer': 30.3 times the average effect [16.1, 52.5], larger in 89% of pairs (Wilcoxon p = 4.1e-12)
-  against 'same site, nearest activation':  6.4 times the average effect [3.7, 10.9], larger in 82% of pairs (Wilcoxon p = 2.9e-09)
-  against 'same site, equal push':  1.5 times the average effect [0.9, 2.4], larger in 51% of pairs (Wilcoxon p = 0.94)
-currency (Tokyo -&gt; yen): 94 supernodes have a control at their site
-  a supernode pushes 2.8 times as hard as its nearest control (median; largest 46.5)
-  against 'random, same layer': 17.2 times the average effect [10.3, 27.9], larger in 94% of pairs (Wilcoxon p = 2.7e-15)
-  against 'same site, nearest activation':  6.8 times the average effect [4.7, 9.7], larger in 81% of pairs (Wilcoxon p = 6e-12)
-  against 'same site, equal push':  2.1 times the average effect [1.4, 2.9], larger in 65% of pairs (Wilcoxon p = 0.0017)</pre>
-
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-<details>
-<summary>Help - how should I interpret this?</summary>
-
-Against random features from the layer, supernodes look 30 times stronger on greater-than and 17 times on Tokyo. Take
-the nearest features at the same site instead, and that falls to 6 or 7 times. "Nearest" isn't near, though: the graph
-took the strongest features. A supernode typically pushes 3.5 times as hard as its control on greater-than and 2.8
-times on Tokyo, with extremes of 21 and 46.
-
-So give the control a larger dose until it pushes equally hard. **On greater-than, nothing is left.** The supernode
-beats its control in 51% of pairs, a coin flip. (The averages still differ by a factor of 1.5, because a few
-supernodes are very strong, but the interval of 0.9 to 2.4 includes 1.) **On Tokyo a modest advantage survives:** 65%
-of pairs, and twice the average effect. One caution: a control at 21 or 46 times its natural strength is far outside
-anything GPT-2 produces, so this last comparison has a bias of its own.
-
-Most of the headline number was the size of the push. That isn't worthless: finding the features that push hardest is part
-of what influence is for. But "30 times more than random" doesn't show that the graph found the right *directions*, and on
-greater-than we have no evidence that it did.
-
-A few supernodes have no control, because the graph kept so much of their site that too few features were left, ` Tokyo`
-at layer 0 among them. And nothing here says whether the graph's *numbers* are right. That's next.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
 ## What the graph held still
 
 Now for the real test: does each supernode's prediction match what GPT-2 does? Every prediction was made with the
@@ -1511,28 +1169,34 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** we'll do this on eleven prompts, five like *"The war lasted from the year 1732 to the
-year 17"* and six like the Tokyo one. Will freezing attention raise the correlation between predicted and measured
-effects on both tasks, on neither, or on only one of them?
+**Make a prediction first:** we'll do this on eleven prompts, five like *"The war lasted from the year 1732 to the year 17"*
+and six like *"Fact: the currency used in the country whose capital is Tokyo is the"*, where the metric is the logit of
+` yen` minus ` dollar`. Will freezing attention raise the correlation between predicted and measured effects on both
+tasks, on neither, or on only one of them?
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
+MAIN_PROMPTS = {"war 1732": "greater-than (1732 -> 17__)", "Tokyo": "currency (Tokyo -> yen)"}
+
+
 def run_graph_test(model, transcoders, graph: Graph, keep: t.Tensor, metric_fn: Callable) -> dict:
-    """Every supernode's predicted effect, and its effect in the model with attention free and frozen."""
+    """Every supernode's predicted effect, and its effect in the model with nothing, attention, or everything frozen."""
     groups = group_supernodes(graph, keep)
     sets = list(groups.values())
     predict = lambda propagate: t.tensor([predicted_effect(graph, keep, s, propagate) for s in sets])
+    measure = lambda *freeze: real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze).cpu()
     return {
         "keys": list(groups),
         "token_strs": graph.token_strs,
         "above_0": t.tensor([layer > 0 for layer, _ in groups]),  # which supernodes are not at layer 0
         "predicted": predict(True),
         "direct": predict(False),
-        "free": real_effect(model, transcoders, graph, sets, metric_fn).cpu(),
-        "frozen": real_effect(model, transcoders, graph, sets, metric_fn, freeze=(ATTENTION,)).cpu(),
+        "free": measure(),
+        "frozen": measure(ATTENTION),
+        "both": measure(ATTENTION, LAYERNORM),
     }
 
 
@@ -1541,19 +1205,27 @@ if MAIN:
         prompts = {}
         for noun, century, year in [("war", 17, 32), ("plan", 16, 45), ("siege", 18, 56), ("conflict", 17, 62), ("trip", 18, 34)]:
             text = f"The {noun} lasted from the year {century}{year} to the year {century}"
-            prompts[f"{noun} {century}{year}"] = ("greater-than", text, lambda logits, yy=year: greater_than_metric(logits, yy))
+            metric = lambda logits, yy=year: greater_than_metric(logits, yy)
+            prompts[f"{noun} {century}{year}"] = ("greater-than", text, str(year), metric)
         for city, coin in [("Tokyo", " yen"), ("London", " pound"), ("Moscow", " rub"), ("Beijing", " yuan"), ("Berlin", " euro"), ("Paris", " euro")]:
             text = f"Fact: the currency used in the country whose capital is {city} is the"
-            prompts[city] = ("currency", text, logit_diff_metric(coin, " dollar"))
-        tested = {}
-        print(f"{'r(predicted, measured)':<28}{'free':>6}{'frozen':>8}   shift, 95% interval")
-        for name, (task, text, metric) in prompts.items():
-            graph = {"war 1732": gt_graph, "Tokyo": yen_graph}.get(name)
-            graph = graph or build_replacement_graph(gpt2, transcoders, gpt2.to_tokens(text), metric)
-            tested[name] = run_graph_test(gpt2, transcoders, graph, prune_graph(graph, 0.8), metric)
-            r_free, r_frozen, (lo, hi) = agreement_shift(*(tested[name][k] for k in ["predicted", "free", "frozen"]))
-            tested[name] |= {"task": task, "r_free": r_free, "r_frozen": r_frozen}
-            print(f"{task:<14}{name:<14}{r_free:>+6.2f}{r_frozen:>+8.2f}   {r_frozen - r_free:+.2f} [{lo:+.2f}, {hi:+.2f}]")
+            prompts[city] = ("currency", text, f" {city}", logit_diff_metric(coin, " dollar"))
+        tested, tasks = {}, {}
+        for name, (task, text, key_token, metric) in prompts.items():
+            if device == "cpu" and name not in MAIN_PROMPTS:
+                continue  # a graph takes minutes on a CPU
+            graph = gt_graph if name == "war 1732" else build_replacement_graph(gpt2, transcoders, gpt2.to_tokens(text), metric)
+            keep = prune_graph(graph, 0.8)
+            res = run_graph_test(gpt2, transcoders, graph, keep, metric)
+            res["r_free"], res["r_frozen"], (lo, hi) = agreement_shift(res["predicted"], res["free"], res["frozen"])
+            at_key = (graph.feat_layer == 0) & (graph.feat_pos == graph.token_strs.index(key_token))
+            res["key_write"] = supernode_write(transcoders, graph, at_key.nonzero().squeeze(-1).tolist())  # for later
+            tested[name] = res | {"task": task, "metric": metric, "graph": replace(graph, adjacency=None)}
+            if name in MAIN_PROMPTS:
+                tasks[MAIN_PROMPTS[name]] = (graph, keep, metric)
+                print(f"{MAIN_PROMPTS[name]:<29} r(predicted, measured) {res['r_free']:+.2f} with attention free, "
+                      f"{res['r_frozen']:+.2f} frozen: shift {res['r_frozen'] - res['r_free']:+.2f} [{lo:+.2f}, {hi:+.2f}]")
+        results = {MAIN_PROMPTS[name]: tested[name] for name in MAIN_PROMPTS}
         fig = utils.plot_prompt_shifts(tested)
         plt.show()
 
@@ -1582,18 +1254,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured)        free  frozen   shift, 95% interval
-greater-than  war 1732       +0.54   -0.04   -0.58 [-1.14, +0.02]
-greater-than  plan 1645      +0.39   -0.01   -0.40 [-1.08, +0.35]
-greater-than  siege 1856     +0.35   +0.26   -0.09 [-0.30, +0.09]
-greater-than  conflict 1762  +0.40   -0.00   -0.41 [-0.71, +0.01]
-greater-than  trip 1834      +0.21   +0.13   -0.08 [-0.41, +0.18]
-currency      Tokyo          +0.29   +0.75   +0.46 [+0.09, +0.67]
-currency      London         +0.05   +0.67   +0.62 [-0.59, +1.16]
-currency      Moscow         +0.43   +0.91   +0.49 [+0.21, +0.72]
-currency      Beijing        +0.42   +0.87   +0.45 [+0.20, +0.94]
-currency      Berlin         +0.79   +0.59   -0.21 [-0.50, +0.14]
-currency      Paris          +0.74   +0.71   -0.03 [-0.33, +0.17]</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS</pre>
 
 </details>
 '''
@@ -1608,7 +1269,7 @@ r'''
 
 The two tasks go opposite ways. On all five greater-than prompts, taking away attention's reactions makes GPT-2 follow
 the graph *less*: the average correlation falls from 0.38 to 0.07. On four of the six currency prompts it follows the
-graph more, by 0.45 to 0.62. The two prompts with the answer ` euro` start high and don't gain.
+graph more. The two prompts with the answer ` euro` start high and don't gain.
 
 It's tempting to explain this straight away. "On greater-than, the graph was right for the wrong reason: attention's
 reactions, which it knows nothing about, happened to push the same way." Two things should stop you.
@@ -1689,21 +1350,16 @@ it better on Tokyo?
 
 if MAIN:
     if RUN_GPT2:
-        results = {"greater-than (1732 -> 17__)": tested["war 1732"], "currency (Tokyo -> yen)": tested["Tokyo"]}
         left_out = {}
         for name, res in results.items():
             pred, free, frozen, above_0 = (res[k] for k in ["predicted", "free", "frozen", "above_0"])
             left_out[name] = {kind: leave_one_layer_out(res["keys"], pred, res[kind]) for kind in ["free", "frozen"]}
-            two_largest = pred.abs().topk(2).indices
-            not_those_two = t.ones_like(above_0).index_fill(0, two_largest, False)
             print(f"\n{name:<44}{'free':>5}{'frozen':>8}   shift, 95% interval")
-            for label, chosen in [("all", above_0 | True), ("without layer 0", above_0), ("without the two largest predictions", not_those_two)]:
+            for label, chosen in [("all", above_0 | True), ("without layer 0", above_0)]:
                 r_free, r_frozen, (lo, hi) = agreement_shift(pred[chosen], free[chosen], frozen[chosen])
                 print(f"  {f'{label} ({int(chosen.sum())})':<42}{r_free:+.2f}   {r_frozen:+.2f}   {r_frozen - r_free:+.2f} [{lo:+.2f}, {hi:+.2f}]")
             rank = lambda x: x.argsort().argsort().float()
             print(f"  {'rank correlation, all':<42}{pearson(rank(pred), rank(free)):+.2f}   {pearson(rank(pred), rank(frozen)):+.2f}")
-            print(f"  {'direct edges only, without layer 0':<42}{pearson(res['direct'][above_0], free[above_0]):+.2f}   "
-                  f"{pearson(res['direct'][above_0], frozen[above_0]):+.2f}")
             spread = (pred - pred.mean()) ** 2
             print(f"  layer 0 has {(~above_0).sum()} supernodes and {spread[~above_0].sum() / spread.sum():.0%} of the predictions' variance")
         fig = utils.plot_leave_one_layer_out(results, left_out)
@@ -1734,21 +1390,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__)                  free  frozen   shift, 95% interval
-  all (83)                                  +0.54   -0.04   -0.58 [-1.14, +0.02]
-  without layer 0 (71)                      +0.77   +0.78   +0.00 [-0.06, +0.05]
-  without the two largest predictions (81)  +0.75   +0.67   -0.08 [-0.33, +0.11]
-  rank correlation, all                     +0.25   +0.10
-  direct edges only, without layer 0        +0.48   +0.49
-  layer 0 has 12 supernodes and 76% of the predictions' variance
-
-currency (Tokyo -&gt; yen)                      free  frozen   shift, 95% interval
-  all (108)                                 +0.29   +0.75   +0.46 [+0.09, +0.67]
-  without layer 0 (94)                      +0.70   +0.85   +0.15 [+0.03, +0.40]
-  without the two largest predictions (106) +0.44   +0.69   +0.24 [-0.02, +0.59]
-  rank correlation, all                     +0.45   +0.58
-  direct edges only, without layer 0        +0.68   +0.87
-  layer 0 has 14 supernodes and 90% of the predictions' variance</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_ONE_OUT</pre>
 
 </details>
 '''
@@ -1762,16 +1404,14 @@ r'''
 <summary>Help - how should I interpret this?</summary>
 
 **On greater-than, the reversal is gone.** Without layer 0, the correlation is 0.77 with attention free and 0.78 with it
-frozen. Leave out any other layer and you still see the reversal. It doesn't even take all of layer 0: drop only `32`
-and the last ` 17`, and you get 0.75 and 0.67. **On Tokyo, a smaller rise is left**, from 0.70 to 0.85.
+frozen. Leave out any other layer and you still see the reversal. **On Tokyo, a smaller rise is left**, from 0.70 to 0.85.
 
 The bottom row shows how. A point's pull on Pearson's r grows with its distance from the mean, and layer 0 has 76% of
 the variance of the greater-than predictions and 90% on Tokyo. The two labelled orange points lie so far out that they
 tilt the whole line. Rank correlation gives every supernode the same weight, and on greater-than it moves much less,
-from 0.25 to 0.10. (It's also a warning about the 0.77: most supernodes do very little, and the graph barely gets
-*their* order right.)
+from 0.25 to 0.10.
 
-So there was nothing to explain about attention and greater-than as such. A few layer-0 predictions are badly wrong, and
+So the reversal said nothing about attention and greater-than as such. A few layer-0 predictions are badly wrong, and
 freezing attention moves those few effects a long way.
 </details>
 '''
@@ -1781,7 +1421,12 @@ freezing attention moves those few effects a long way.
 # ! TAGS: []
 
 r'''
-Does that hold on the other nine prompts?
+It would be easy to stop here and report: "layer 0 is broken, and for the rest of the graph r = 0.77". You just saw what a
+correlation over all the supernodes can hide. Does the new one hide something too?
+
+**Make a prediction first:** apply your `leave_one_layer_out` to what is left, the supernodes above layer 0. Will r stay near
+0.77 whichever layer you drop? The cell also shows the closest GPT-2 gets to the graph's assumptions, with LayerNorm
+frozen as well as attention.
 '''
 
 # ! CELL TYPE: code
@@ -1790,21 +1435,22 @@ Does that hold on the other nine prompts?
 
 if MAIN:
     if RUN_GPT2:
-        for name, res in tested.items():
-            pred, above_0 = res["predicted"], res["above_0"]
-            res["r_free_above_0"], res["r_frozen_above_0"] = (float(pearson(pred[above_0], res[k][above_0])) for k in ["free", "frozen"])
-            print(f"{res['task']:<14}{name:<14} all: {res['r_free']:+.2f} -> {res['r_frozen']:+.2f}    "
-                  f"without layer 0: {res['r_free_above_0']:+.2f} -> {res['r_frozen_above_0']:+.2f}")
-        fig = utils.plot_prompt_shifts(tested, without_layer_0=True)
-        plt.show()
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: [html]
-
-r'''
-<img src="media/attribution_graphs_prompts_without_layer_0.png" width="1000">
-'''
+        kinds = {"free": "nothing frozen", "frozen": "attention frozen", "both": "both frozen"}
+        for name, res in results.items():
+            above_0, pred = res["above_0"], res["predicted"]
+            keys = [key for key in res["keys"] if key[0] > 0]
+            layers = t.tensor([layer for layer, _ in res["keys"]])
+            spread = (pred - pred[above_0].mean()) ** 2 * above_0
+            share = {layer: float(spread[layers == layer].sum() / spread.sum()) for layer in range(1, 12)}
+            a, b = sorted(sorted(share, key=share.get)[-2:])
+            print(f"\n{name}: r without layer 0, leaving out one more layer")
+            print(f"  {'layer left out':<22}" + "".join(f"{layer:>6}" for layer in range(1, 12)))
+            for kind, label in kinds.items():
+                again = leave_one_layer_out(keys, pred[above_0], res[kind][above_0])
+                print(f"  {label:<22}" + "".join(f"{again[layer]:>+6.2f}" for layer in range(1, 12)))
+            print(f"  layers {a} and {b} have {share[a] + share[b]:.0%} of the variance of these predictions. Without both:")
+            res["rest"] = rest = above_0 & (layers != a) & (layers != b)
+            print(f"  {int(rest.sum())} supernodes left: " + ", ".join(f"r {pearson(pred[rest], res[kind][rest]):+.2f} ({label})" for kind, label in kinds.items()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1814,17 +1460,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than  war 1732       all: +0.54 -&gt; -0.04    without layer 0: +0.77 -&gt; +0.78
-greater-than  plan 1645      all: +0.39 -&gt; -0.01    without layer 0: +0.91 -&gt; +0.91
-greater-than  siege 1856     all: +0.35 -&gt; +0.26    without layer 0: +0.88 -&gt; +0.86
-greater-than  conflict 1762  all: +0.40 -&gt; -0.00    without layer 0: +0.84 -&gt; +0.84
-greater-than  trip 1834      all: +0.21 -&gt; +0.13    without layer 0: +0.86 -&gt; +0.85
-currency      Tokyo          all: +0.29 -&gt; +0.75    without layer 0: +0.70 -&gt; +0.85
-currency      London         all: +0.05 -&gt; +0.67    without layer 0: +0.50 -&gt; +0.70
-currency      Moscow         all: +0.43 -&gt; +0.91    without layer 0: -0.02 -&gt; +0.60
-currency      Beijing        all: +0.42 -&gt; +0.87    without layer 0: +0.81 -&gt; +0.92
-currency      Berlin         all: +0.79 -&gt; +0.59    without layer 0: +0.66 -&gt; +0.62
-currency      Paris          all: +0.74 -&gt; +0.71    without layer 0: +0.66 -&gt; +0.62</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_AGAIN</pre>
 
 </details>
 '''
@@ -1837,18 +1473,66 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**On greater-than, yes.** Without layer 0, freezing attention moves none of the five correlations by more than 0.02,
-and all of them are higher than before, at 0.77 to 0.91.
+**The 0.77 rests on two more layers.** On greater-than, layers 8 and 9 have 63% of the variance that is left. Take them out
+as well, and r falls to 0.33 with nothing frozen, and to 0.68 with both frozen. FILL_TEXT_AGAIN
 
-**On the currency prompts, a smaller effect of attention is left.** Tokyo, London and Beijing still gain 0.11 to 0.20.
-Moscow gains more than before: without layer 0, its graph gets nothing right until attention is frozen. The two ` euro`
-prompts still don't gain. So on some prompts the graph really does miss where attention looks, and on greater-than
-it was never about attention.
+So "the graph is right except at layer 0" isn't what the data says. One correlation can't grade this graph, whichever points you
+leave out: it reports on the few supernodes with the largest predictions. We need a number *per layer*.
+</details>
+'''
 
-Leaving points out is a diagnosis, not a repair. The graph does make predictions about layer 0, they're its largest,
-and they are wrong. Why?
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
 
-From here on, we'll print each correlation with and without layer 0.
+r'''
+Here are all eleven prompts in one table: each correlation with every supernode, without layer 0, and without layer 0 and
+the two layers that dominate what's left.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    if RUN_GPT2:
+        print(f"{'r(predicted, measured), attention free -> frozen':<28}")
+        print(f"{'':<28}{'all':^18}{'without layer 0':^18}{'and two more layers':^20}")
+        for name, res in tested.items():
+            layers, pred = t.tensor([layer for layer, _ in res["keys"]]), res["predicted"]
+            spread = (pred - pred[layers > 0].mean()) ** 2
+            largest = sorted(range(1, 12), key=lambda layer: float(spread[layers == layer].sum()))[-2:]
+            subsets = [layers >= 0, layers > 0, (layers > 0) & (layers != largest[0]) & (layers != largest[1])]
+            pairs = [f"{pearson(pred[m], res['free'][m]):+.2f} -> {pearson(pred[m], res['frozen'][m]):+.2f}" for m in subsets]
+            print(f"{res['task']:<14}{name:<14}{pairs[0]:^18}{pairs[1]:^18}{pairs[2]:^20}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ELEVEN</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+**On greater-than,** freezing attention moves none of the five correlations by more than 0.02 once layer 0 is out. **On the
+currency prompts,** a smaller effect of attention is left: Tokyo, London and Beijing still gain 0.11 to 0.20, Moscow gains
+more than before, and the two ` euro` prompts still don't gain. So on some prompts the graph really does miss where
+attention looks.
+
+FILL_TEXT_ELEVEN
 </details>
 '''
 
@@ -1859,8 +1543,8 @@ From here on, we'll print each correlation with and without layer 0.
 r'''
 ## The graph's own world
 
-What's wrong with the layer-0 predictions? There are two places to look: the graph could be wrong about the model it was
-built from, or that model could be wrong about GPT-2.
+Some of the graph's largest predictions are badly wrong. There are two places to look for the reason: the graph could be
+wrong about the model it was built from, or that model could be wrong about GPT-2.
 
 So run the *same* intervention, your `real_effect`, in both models, with everything the graph froze held still:
 attention and LayerNorm. Now only one difference is left. GPT-2 has its own MLPs, and the replacement model has
@@ -1871,7 +1555,7 @@ linear approximation, so take small steps: a dose of 2%. Divide each effect by i
 removal. Use the unpruned graph, so that pruning can't be to blame.
 
 **Make a prediction first:** sketch the plot of measured against predicted effect. Where do the replacement model's points
-fall? Where do GPT-2's fall, for layer 0 and for the later layers?
+fall? Where do GPT-2's fall?
 '''
 
 # ! CELL TYPE: code
@@ -1904,22 +1588,18 @@ def replacement_hooks(
 if MAIN:
     if RUN_GPT2:
         own_world = {}
-        print(f"{'everything frozen, effect / dose':<34}{'slope: all':>12}{'layers 1-11':>13}{'layer 0':>9}{'r: all':>10}{'layers 1-11':>13}{'largest miss':>14}")
+        print(f"{'everything frozen, effect / dose':<34}{'slope':>8}{'r':>8}{'largest miss':>15}")
         for name, (graph, keep, metric) in tasks.items():
-            groups, above_0 = group_supernodes(graph, keep), results[name]["above_0"]
-            sets, everything = list(groups.values()), t.arange(graph.n_feat, device=device)
+            sets, everything = list(group_supernodes(graph, keep).values()), t.arange(graph.n_feat, device=device)
             predicted = t.tensor([predicted_effect(graph, everything, s) for s in sets])
             per_unit = lambda dose: real_effect(gpt2, transcoders, graph, sets, metric, (ATTENTION, LAYERNORM), dose).cpu() / dose
             with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, graph)):
                 runs = {"replacement model, dose 2%": per_unit(0.02), "replacement model, dose 0.2%": per_unit(0.002)}
             runs["GPT-2, dose 2%"] = per_unit(0.02)
-            own_world[name] = {"predicted": predicted, "above_0": above_0} | runs
+            own_world[name] = {"predicted": predicted, "keys": results[name]["keys"], "token_strs": graph.token_strs} | runs
             print(name)
             for label, measured in runs.items():
-                slopes = [slope(predicted[m], measured[m]) for m in [above_0 | True, above_0, ~above_0]]
-                rs = [float(pearson(predicted[m], measured[m])) for m in [above_0 | True, above_0]]
-                miss = float((measured - predicted).abs().max())
-                print(f"  {label:<32}{slopes[0]:>12.2f}{slopes[1]:>13.2f}{slopes[2]:>9.2f}{rs[0]:>10.2f}{rs[1]:>13.2f}{miss:>14.2f}")
+                print(f"  {label:<32}{slope(predicted, measured):>8.2f}{pearson(predicted, measured):>8.2f}{(measured - predicted).abs().max():>15.2f}")
         fig = utils.plot_own_world(own_world)
         plt.show()
 
@@ -1928,7 +1608,7 @@ if MAIN:
 # ! TAGS: [html]
 
 r'''
-<img src="media/attribution_graphs_signature_result.png" width="1000">
+<img src="media/attribution_graphs_two_models.png" width="1000">
 '''
 
 # ! CELL TYPE: markdown
@@ -1936,8 +1616,8 @@ r'''
 # ! TAGS: []
 
 r'''
-**What do you notice?** Compare the orange points with the grey squares above and below them. What does the graph promise
-for layer 0, what does its own model do, and what does GPT-2 do?
+**What do you notice?** Follow the vertical lines from the grey squares to the blue points. What does the graph promise for
+the labelled supernodes, what does its own model do, and what does GPT-2 do? Is GPT-2 wrong everywhere?
 '''
 
 # ! CELL TYPE: markdown
@@ -1948,15 +1628,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">everything frozen, effect / dose    slope: all  layers 1-11  layer 0    r: all  layers 1-11  largest miss
-greater-than (1732 -&gt; 17__)
-  replacement model, dose 2%              1.00         1.00     1.00      1.00         1.00          0.60
-  replacement model, dose 0.2%            1.00         1.00     1.00      1.00         1.00          0.15
-  GPT-2, dose 2%                          0.21         0.96     0.05      0.40         0.88          4.62
-currency (Tokyo -&gt; yen)
-  replacement model, dose 2%              0.97         0.99     0.97      1.00         1.00          0.27
-  replacement model, dose 0.2%            1.00         1.00     1.00      1.00         1.00          0.10
-  GPT-2, dose 2%                          0.16         0.63     0.12      0.52         0.83          6.80</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OWN_WORLD</pre>
 
 </details>
 '''
@@ -1969,16 +1641,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**The graph is right about its own world.** The replacement model sits on the diagonal, at layer 0 too: slope 1.00 on
-greater-than and 0.97 on Tokyo. How closely depends on the step. The largest miss on greater-than is 0.60 at a 2%
-dose, and 0.15 with steps ten times smaller. With attention, LayerNorm and errors fixed, the ReLUs are the only
-nonlinear part left. Every ReLU that switches on or off during the step adds an error, and a smaller step switches
-fewer.
+**The graph is right about its own world.** The replacement model sits on the diagonal: slope 1.00 on greater-than and
+0.97 on Tokyo. How closely depends on the step. The largest miss on greater-than is 0.60 at a 2% dose, and 0.15 with
+steps ten times smaller. With attention, LayerNorm and errors fixed, the ReLUs are the only nonlinear part left. Every
+ReLU that switches on or off during the step adds an error, and a smaller step switches fewer.
 
-**GPT-2 hardly reacts to layer 0 at all.** The graph promises changes of 5 and more, its own model delivers them, and
-GPT-2 stays far behind: a slope of 0.05 on greater-than and 0.12 on Tokyo. The later layers' supernodes with large
-predictions do follow the graph, with slopes of 0.96 and 0.63. (Slope and r are decided by the large predictions, so
-this says little about the crowd near zero.)
+**GPT-2 breaks some promises and keeps others.** For `32` the graph promises a change of 5, its own model delivers it, and
+GPT-2 hardly moves. Other points with predictions near −1.7 lie close to the line.
 
 Nothing about attention or LayerNorm can explain this, because both are frozen in both models. The vector we subtract
 is the same too. Only the MLPs that respond to it differ. A transcoder is trained to match what an MLP *outputs*.
@@ -1996,10 +1665,12 @@ near-perfect score.
 # ! TAGS: []
 
 r'''
-## Why layer 0?
+## Which promises does GPT-2 keep?
 
-GPT-2's MLPs answer a change differently from their transcoders. But why does that ruin the predictions for layer 0,
-and not those for the large supernodes of layers 8 and 9?
+Divide what GPT-2 does by what the graph predicts. 1 means the promise is kept, and 0 means GPT-2 doesn't react.
+
+**Make a prediction first:** will GPT-2 keep the graph's promises better for supernodes in early layers or in late layers, or is
+it layer 0 against the rest? Sketch the ratio against the layer, from 0 to 11.
 '''
 
 # ! CELL TYPE: markdown
@@ -2007,80 +1678,103 @@ and not those for the large supernodes of layers 8 and 9?
 # ! TAGS: []
 
 r'''
-### Exercise - which explanation is right?
+### Exercise - draw the kept promises, layer by layer
 
 > ```yaml
-> Difficulty: 🔴🔴🔴⚪⚪
-> Importance: 🔵🔵🔵🔵⚪
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
 >
-> You should spend up to 10 minutes on this exercise.
+> You should spend up to 20 minutes on this exercise.
 > ```
 
-No code this time. Write down **two** explanations that would both produce the figure above. Then find an experiment
-for which they predict different results, using only functions you already have (look at the arguments of
-`replacement_hooks`), and sketch the curve that each one predicts.
+This is the figure the lesson has been heading for, so draw it yourself.
 
-<details>
-<summary>Hint</summary>
+- `kept_by_layer` returns, for each layer that has supernodes, the slope of GPT-2's effect on the prediction over that
+  layer's supernodes (use `slope`), as a dict sorted by layer.
+- `plot_kept_by_layer` draws on the axes it is given. Put the layer on the x-axis. Draw one dot per supernode at
+  measured / predicted, larger for larger predictions, but only where the prediction is at least 0.1 in size: dividing by almost
+  nothing gives noise. Add a bar at each layer's slope, but skip layers whose largest prediction is below 0.2. Mark 1 and 0
+  with lines.
 
-A path from layer 0 to the output can pass through eleven stand-in MLPs, and a path from layer 9 through two. Is it the
-number of stand-ins that matters, or one in particular?
-</details>
-
-<details>
-<summary>Answer - one good pair</summary>
-
-- **It adds up.** Every transcoder answers a change a little differently from its MLP, and a path from layer 0 meets
-  all of them.
-- **One bad stand-in.** A single transcoder is badly wrong about changes, and most layer-0 paths go through it.
-
-Go from one model to the other one MLP at a time, and follow the slope of the layer-0 supernodes. If the errors add
-up, it falls a little with every swap. If one transcoder is to blame, it stays near 1 until that layer is swapped, and
-then drops.
-</details>
-'''
-
-# ! CELL TYPE: markdown
-# ! FILTERS: []
-# ! TAGS: []
-
-r'''
-Here is one such experiment. Start from the replacement model, with everything frozen, and put GPT-2's own MLPs back:
-first layer 1, then layers 1 and 2, and so on up to layer 11. After each swap, measure the layer-0 supernodes and take
-their slope against the graph's predictions.
-
-**Make a prediction first:** the slope starts at 1.00 and has to end at 0.05. Draw the line in between that you
-expect.
+There's no test for the drawing. Compare it with ours when you're done.
 '''
 
 # ! CELL TYPE: code
 # ! FILTERS: []
 # ! TAGS: []
 
+def kept_by_layer(keys: list[tuple[int, int]], predicted: t.Tensor, measured: t.Tensor) -> dict[int, float]:
+    """For every layer that has supernodes: the slope of measured on predicted effect over that layer's supernodes."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    layers = t.tensor([layer for layer, _ in keys])
+    return {layer: slope(predicted[layers == layer], measured[layers == layer]) for layer in layers.unique().tolist()}
+    # END SOLUTION
+
+
+def plot_kept_by_layer(ax, keys: list[tuple[int, int]], predicted: t.Tensor, measured: t.Tensor) -> None:
+    """Measured / predicted against the layer: a dot per supernode, and a bar at each layer's slope."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    layers = t.tensor([layer for layer, _ in keys])
+    size, large = predicted.abs(), predicted.abs() >= 0.1
+    aside = 0.09 * (t.arange(len(keys)) % 5 - 2)  # so that dots in one layer don't hide each other
+    ratio = (measured / predicted).clamp(-1.1, 2.1)
+    ax.scatter((layers + aside)[large], ratio[large], s=40 + 110 * size[large], color="#2a6f97", alpha=0.55, edgecolors="white")
+    for layer, kept in kept_by_layer(keys, predicted, measured).items():
+        if size[layers == layer].max() >= 0.2:
+            ax.hlines(kept, layer - 0.38, layer + 0.38, color="#d9730d", lw=4, zorder=3)
+    ax.axhline(1, color="black", lw=1, ls="--")
+    ax.axhline(0, color="#adb5bd", lw=1)
+    ax.set(xlabel="layer of the supernode", xticks=range(12), xlim=(-0.7, 11.7), ylim=(-1.2, 2.2))
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_kept_by_layer(kept_by_layer)
+# END HIDE
+
 if MAIN:
     if RUN_GPT2:
-        put_back = {}
-        for name, (graph, keep, metric) in tasks.items():
-            above_0, predicted = own_world[name]["above_0"], own_world[name]["predicted"]
-            layer_0 = [s for (layer, _), s in group_supernodes(graph, keep).items() if layer == 0]
-            put_back[name] = []
-            for last_real in range(graph.n_layers):  # GPT-2's MLPs at layers 1 to last_real, transcoders after that
-                stand_ins = range(last_real + 1, graph.n_layers)
-                with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, graph, stand_ins)):
-                    measured = real_effect(gpt2, transcoders, graph, layer_0, metric, (ATTENTION, LAYERNORM), 0.02).cpu() / 0.02
-                put_back[name].append(slope(predicted[~above_0], measured))
-        print("GPT-2's own MLPs at layers 1 to  " + "".join(f"{k if k else 'none':>6}" for k in range(12)))
-        for name, slopes in put_back.items():
-            print(f"{name:<33}" + "".join(f"{x:>6.2f}" for x in slopes))
-        fig = utils.plot_put_back(put_back)
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5), sharey=True, constrained_layout=True)
+        for ax, (name, world) in zip(axes, own_world.items()):
+            plot_kept_by_layer(ax, world["keys"], world["predicted"], world["GPT-2, dose 2%"])
+            ax.set_title(name)
+            ax.text(11.6, 1.04, "promise kept", ha="right", fontsize=9)
+            ax.text(11.6, 0.04, "GPT-2 doesn't react", ha="right", fontsize=9, color="#6c757d")
+        axes[0].set_ylabel("GPT-2's effect / the graph's prediction")
         plt.show()
+        for name, (graph, keep, _) in tasks.items():
+            world, everything = own_world[name], t.arange(graph.n_feat, device=device)
+            keys, predicted = world["keys"], world["predicted"]
+            layers = t.tensor([layer for layer, _ in keys])
+            direct = t.tensor([predicted_effect(graph, everything, s, propagate=False) for s in group_supernodes(graph, keep).values()])
+            print(f"{name:<30}" + "".join(f"{layer:>6}" for layer in range(12)))
+            print(f"  {'supernodes':<28}" + "".join(f"{int((layers == layer).sum()):>6}" for layer in range(12)))
+            print(f"  {'largest |prediction|':<28}" + "".join(f"{predicted[layers == layer].abs().max():>6.2f}" for layer in range(12)))
+            for label, effect in [("GPT-2 / prediction", world["GPT-2, dose 2%"]), ("direct edges / prediction", direct)]:
+                print(f"  {label:<28}" + "".join(f"{x:>6.2f}" for x in kept_by_layer(keys, predicted, effect).values()))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
 # ! TAGS: [html]
 
 r'''
-<img src="media/attribution_graphs_put_back.png" width="620">
+<img src="media/attribution_graphs_signature_result.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**What do you notice?** Describe the shape in one sentence. Is it "layer 0 against the rest"? And one value here couldn't have
+come out differently: which one, and why?
 '''
 
 # ! CELL TYPE: markdown
@@ -2091,9 +1785,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">GPT-2's own MLPs at layers 1 to    none     1     2     3     4     5     6     7     8     9    10    11
-greater-than (1732 -&gt; 17__)        1.00  0.86  0.60  0.41  0.29  0.14  0.10  0.08  0.08  0.06  0.04  0.05
-currency (Tokyo -&gt; yen)            0.97  1.09  0.79  0.64  0.52  0.45  0.36  0.30  0.27  0.22  0.20  0.12</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_KEPT</pre>
 
 </details>
 '''
@@ -2106,16 +1798,310 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**It adds up.** On greater-than, each of the first five swaps takes a bite out of the slope: 0.86, 0.60, 0.41, 0.29,
-0.14. On Tokyo the decline is slower and runs all the way to layer 11. (The very first swap even makes the effect a
-little larger there, so not every transcoder errs in the same direction.) No single swap takes away most of the
-effect.
+**GPT-2 keeps the graph's promises only near the output.** On greater-than, it delivers between 2% and 36% of what the graph
+promises for layers 0 to 4, where 58 of the 83 supernodes are, and between 100% and 141% from layer 8 on. Tokyo has the same shape
+with a rougher middle: 1% to 33% in layers 0 to 4, and 80% to 118% in layers 9 to 11.
 
-So "layer 0" was a symptom. What sets those supernodes apart is how many MLPs lie between them and the output. That
-says something about the layers above it, too, and we haven't checked it yet.
+**Layer 0 was the first suspect, not the culprit.** Layers 1 to 4 are just as bad. You didn't see it in the correlations or in the
+last figure because their predictions are small. Layer 0 stood out because it has the *largest* wrong predictions.
 
-One caution: the losses depend on what has been swapped already, so another order would give another curve. Don't read one
-layer's share of the blame off this one.
+Two warnings about the right-hand side.
+
+- The last value is fixed in advance. After layer 11's MLP comes only the final LayerNorm, and it's frozen here.
+- Some late promises are easy to keep. The last row shows how much of each prediction comes from direct edges to the metric, which
+  no later MLP can disturb: 91% for layer 10 on greater-than. Layer 8 is the better evidence. Only 13% of its prediction is direct, so
+  there GPT-2 confirms the graph's edges *between features*, even with a larger effect than predicted.
+
+Layer 7 on greater-than has no bar: its largest prediction is 0.10, so its ratio means nothing.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Why only near the output?
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - what could make early layers worse?
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+No code this time. Both models get the same write subtracted, and only their MLPs differ. Write down at least **two**
+explanations that would both produce the staircase you drew. Then find an experiment for which they predict different
+results. Two tools can help: the `layers` argument of `replacement_hooks`, and the fact that you can subtract a vector at
+any layer you like.
+
+<details>
+<summary>Hint</summary>
+
+A write from layer 0 can pass through eleven stand-in MLPs, one from layer 9 through two. Is it the number of stand-ins that
+matters, or one in particular? And do layer 0 and layer 9 differ in anything other than their place?
+</details>
+
+<details>
+<summary>Answer - three explanations and two experiments</summary>
+
+- **It adds up.** Every transcoder answers a change a little differently from its MLP, and an early write meets more of them.
+- **One bad stand-in.** A single transcoder is badly wrong about changes, and most early paths go through it.
+- **Early features are different.** What the early transcoders write points in directions that the later transcoders handle badly.
+
+*Experiment 1: go from one model to the other, one MLP at a time.* If the errors add up, the slope falls a little with many of the
+swaps. If one transcoder is to blame, it stays near 1 until that layer is swapped, and then drops.
+
+*Experiment 2: take one write and let it enter at different layers.* If the place decides, the ratio climbs with the
+layer it enters at. If the write decides, the ratio stays where it was.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `put_back`
+
+> ```yaml
+> Difficulty: 🔴🔴🔴⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+Experiment 1. Start from the replacement model, with a transcoder in every layer, and give GPT-2's own MLPs back at the layers
+of `order`, one after the other, keeping the earlier ones. Before the first swap and after each one, measure `sets` with a
+small dose and everything frozen, and record the `slope` of the effect per unit of dose on `predicted`. Return
+`len(order) + 1` slopes.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def put_back(
+    model, transcoders, graph: Graph, sets: list[list[int]], predicted: t.Tensor, metric_fn: Callable,
+    order: Sequence[int], dose: float = 0.02,
+) -> list[float]:
+    """Slope of `sets` in the replacement model, then with GPT-2's own MLPs back at order[:1], order[:2], ..."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    slopes = []
+    for k in range(len(order) + 1):
+        stand_ins = [layer for layer in range(graph.n_layers) if layer not in order[:k]]
+        with model.hooks(fwd_hooks=replacement_hooks(model, transcoders, graph, stand_ins)):
+            effect = real_effect(model, transcoders, graph, sets, metric_fn, (ATTENTION, LAYERNORM), dose).cpu() / dose
+        slopes.append(slope(predicted, effect))
+    return slopes
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_put_back(put_back, replacement_hooks, Graph, Transcoder)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Hint</summary>
+
+`replacement_hooks(model, transcoders, graph, layers)` puts transcoders at `layers` only. So after `k` swaps, `layers` is every
+layer that isn't in `order[:k]`.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+Now use it on the layer-0 supernodes, whose writes have the most MLPs ahead of them. Put the MLPs back from the bottom (1, 2, 3, …)
+and from the top (11, 10, 9, …), and also each one on its own.
+
+**Make a prediction first:** both orders start at 1.00 and end at GPT-2's 0.05. Draw both curves. Will a layer cost
+the same in both?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    if RUN_GPT2:
+        swaps = {}
+        for name, (graph, keep, metric) in tasks.items():
+            at_0 = t.tensor([layer == 0 for layer, _ in own_world[name]["keys"]])
+            sets = [s for (layer, _), s in group_supernodes(graph, keep).items() if layer == 0]
+            run = lambda order: put_back(gpt2, transcoders, graph, sets, own_world[name]["predicted"][at_0], metric, order)
+            swaps[name] = {
+                "from the bottom: 1, 2, 3, ...": run(range(1, 12)),
+                "from the top: 11, 10, 9, ...": run(range(11, 0, -1)),
+                "alone": [run([layer])[1] for layer in range(1, 12)],
+            }
+            print(f"{name}\n  {'own MLPs so far':<32}" + "".join(f"{k:>6}" for k in range(12)))
+            for label in list(swaps[name])[:2]:
+                print(f"  {label:<32}" + "".join(f"{x:>6.2f}" for x in swaps[name][label]))
+            print(f"  {'only this one':<38}" + "".join(f"{f'L{layer}':>6}" for layer in range(1, 12)))
+            print(f"  {'':<38}" + "".join(f"{x:>6.2f}" for x in swaps[name]["alone"]))
+        fig = utils.plot_put_back(swaps)
+        plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/attribution_graphs_put_back.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUT_BACK</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+**No single MLP does it.** Put back any one MLP alone, and on greater-than at least 0.67 of the slope is left. The gap only opens
+when several are back. That rules out "one bad stand-in".
+
+**What a layer costs depends on the order.** Look at MLPs 6 to 11 on greater-than. Put back last, they take the slope from 0.14 to
+0.05, a loss of 0.09. Put back first, they take it from 1.00 to 0.33, a loss of 0.67. Both numbers are right. Once the lower
+MLPs are real, little of the promised effect gets through to the upper ones, so there's little left to lose. So a sentence
+like "MLP 5 is responsible for 15% of the gap" has no answer without an order.
+
+The number of real MLPs isn't the whole story either. Five from the bottom leave 0.14, and five from the top leave 0.50.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Distance or direction?
+
+Every curve so far followed the same writes, those of layer 0. So "early features write something that transcoders handle badly" is
+still alive. Experiment 2 decides it: take one fixed vector, subtract it after the MLP of layer 0, then after the MLP of layer 1 instead,
+and so on, in both models.
+
+We use two writes on greater-than: that of `32` at layer 0, one of the worst predictions, and that of the last ` 17` at layer 8, one of the
+best. We also take the layer-0 write on the year or the city for each of the eleven prompts.
+
+**Make a prediction first:** what will happen to the bad write when it enters at layer 6? And to the good write when it enters
+at layer 0?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def effect_by_entry(model, graph: Graph, write: t.Tensor, pos: int, metric_fn: Callable, layers: Sequence[int], dose: float = 0.02) -> t.Tensor:
+    """Metric change per unit of dose when `write` is subtracted at `pos` after the MLP of each of `layers`, everything frozen."""
+
+    def subtract(act, hook):
+        act = act.clone()
+        act[layers.index(hook.layer()), pos] -= dose * write  # one copy of the prompt per entry layer
+        return act
+
+    with t.no_grad():
+        clean, cache = model.run_with_cache(graph.tokens, names_filter=lambda name: name.endswith((ATTENTION, LAYERNORM)))
+        hooks = [(name, lambda act, hook: cache[hook.name].expand_as(act)) for name in cache]
+        hooks += [(f"blocks.{layer}.hook_mlp_out", subtract) for layer in layers]
+        out = model.run_with_hooks(graph.tokens.expand(len(layers), -1), fwd_hooks=hooks)
+        return ((metric_fn(out) - metric_fn(clean)) / dose).cpu()
+
+
+def kept_by_entry(graph: Graph, write: t.Tensor, pos: int, metric_fn: Callable, layers: Sequence[int]) -> list[float]:
+    """GPT-2's effect divided by the replacement model's, for each entry layer."""
+    with gpt2.hooks(fwd_hooks=replacement_hooks(gpt2, transcoders, graph)):
+        promised = effect_by_entry(gpt2, graph, write, pos, metric_fn, layers)
+    return (effect_by_entry(gpt2, graph, write, pos, metric_fn, layers) / promised).tolist()
+
+
+if MAIN:
+    if RUN_GPT2:
+        entry_layers = list(range(9))
+        entries = {}
+        for layer, pos in [(0, year_pos), (8, last_pos)]:
+            write = supernode_write(transcoders, gt_graph, gt_groups[(layer, pos)])
+            label = f"write of layer {layer} on {gt_graph.token_strs[pos]!r}"
+            entries[label] = kept_by_entry(gt_graph, write, pos, greater_than_metric, entry_layers)
+        by_prompt = {}
+        for name, res in tested.items():
+            pos = res["graph"].token_strs.index(prompts[name][2])
+            by_prompt[name] = kept_by_entry(res["graph"], res["key_write"], pos, res["metric"], entry_layers)
+        print(f"{'GPT-2 / replacement model, write enters at layer':<50}" + "".join(f"{layer:>6}" for layer in entry_layers))
+        for label, kept in [*entries.items(), *((f"layer-0 write, {name}", kept) for name, kept in by_prompt.items())]:
+            print(f"{label:<50}" + "".join(f"{x:>6.2f}" for x in kept))
+        fig = utils.plot_entry(entries, by_prompt, {name: res["task"] for name, res in tested.items()})
+        plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/attribution_graphs_entry.png" width="1000">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ENTRY</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+**On greater-than, the place decides.** The bad write turns good: GPT-2 delivers 0.10 of what the replacement model does when `32`'s write
+enters at layer 0, 0.59 at layer 4, and 0.90 at layer 6. The good write turns bad: 1.39 at its home in layer 8, and 0.11 at layer 0.
+The same vector is predicted well or badly depending on how many MLPs are still to come.
+
+**It isn't a law.** All five greater-than prompts climb, but they are one sentence. London, Moscow and Beijing climb too. Tokyo
+climbs only from 0.33 to 0.54 by layer 6. Paris stays near 0.2 wherever its write enters. Berlin rises to 0.42 and falls back to 0.06. On the two ` euro`
+prompts, something other than distance is wrong, and none of our experiments says what.
 </details>
 '''
 
@@ -2127,7 +2113,7 @@ r'''
 ## One supernode, seven answers
 
 The introduction left you with a prediction thirteen times too large: the graph says that removing `32` at layer 0
-costs the metric 4.64, and GPT-2 says 0.35. You now have every tool to split that factor. Take the assumptions back
+costs the metric 4.64, and GPT-2 says 0.35. You now know several things that differ between the two. Take them back
 one at a time:
 
 1. the graph's linear prediction, and the same prediction with the `floor`;
@@ -2240,28 +2226,21 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-**For `32`, the factor of thirteen splits cleanly:** about 2 × 3.7 × 1.8.
+**For the last ` 17`, the pieces don't add up.** With both frozen, the effect is +0.03. Let only attention react, and it's
+−4.05. Let only LayerNorm react, and it's +2.19. Added up, that would make −1.89 with nothing frozen, and GPT-2 gives −0.72.
+The missing +1.17 is an *interaction*: how LayerNorm reacts depends on what attention did. It's larger than the −0.72 we set
+out to explain. That limits what you can say.
 
-- **The floor takes a factor of 2.** To get −4.64, the graph has to push features below zero, which no ReLU allows.
-  With the floor, its prediction is −2.32, and the replacement model gives −2.31. So half of the predicted effect was
-  wrong *in the graph's own world*, before GPT-2 came into it. The graph is right about small steps, and removing a
-  supernode isn't one.
-- **GPT-2's own MLPs take a factor of 3.7**, from −2.31 to −0.63. That's the gap you just measured.
-- **Letting attention and LayerNorm react takes a factor of 1.8**, from −0.63 to −0.35.
-
-**For the last ` 17`, it doesn't split at all.** With both frozen, the effect is +0.03. Let only attention react, and
-it's −4.05. Let only LayerNorm react, and it's +2.19. Added up, that would make −1.89 with nothing frozen, and GPT-2
-gives −0.72. The missing +1.17 is an *interaction*: how LayerNorm reacts depends on what attention did. It's larger
-than the −0.72 we set out to explain. That limits what you can say.
-
-- **You can't split −0.72 into "attention's part" and "LayerNorm's part".** What each one adds depends on whether the
-  other is free. Freezing one thing at a time gives you one of several answers.
+- **You can't split −0.72 into "attention's part" and "LayerNorm's part".** What each one adds depends on whether the other
+  is free. Freezing one thing at a time gives you one of several answers.
 - **+0.03 doesn't mean the features do nothing.** An effect on the metric is a sum over many routes, and large pushes in
   opposite directions can cancel. To tell "no effect" from "cancelled", you'd have to block the routes one by one.
 - **The right sign isn't confirmation.** The graph's −2.73 and GPT-2's −0.72 agree on the direction, and hold nothing else
   in common.
 
-The same goes for the neat split of `32`: take the steps in another order, and the factors change.
+**For `32`,** the figure reads like a clean split: the floor halves the prediction (−4.64 to −2.32), the replacement model
+confirms that (−2.31), GPT-2's own MLPs take a factor of 3.7 (to −0.63), and letting attention and LayerNorm react takes 1.8
+(to −0.35). Before you report 2 × 3.7 × 1.8, remember what order did to the last figure but one.
 </details>
 '''
 
@@ -2270,7 +2249,10 @@ The same goes for the neat split of `32`: take the steps in another order, and t
 # ! TAGS: []
 
 r'''
-What about all the other supernodes? Here is each world's correlation with the graph, with and without layer 0.
+**Question - is 2 × 3.7 × 1.8 the answer?** Three things change between the graph and GPT-2: transcoders become GPT-2's own MLPs, a tiny
+step becomes a full removal (that's where the floor bites), and attention and LayerNorm come alive. You can change them in six
+orders. The cell below measures all eight combinations for `32`, and walks from one end to the other in every order. Guess first:
+will the MLPs' factor be 3.7 in all of them?
 '''
 
 # ! CELL TYPE: code
@@ -2279,15 +2261,25 @@ What about all the other supernodes? Here is each world's correlation with the g
 
 if MAIN:
     if RUN_GPT2:
-        print(f"{'r(predicted, measured)':<24}{'greater-than':^22}{'Tokyo':^22}")
-        print(f"{'':<24}" + f"{'all':>8}{'no layer 0':>14}" * 2)
-        for world, freeze in WORLDS.items():
-            rs = []
-            for name, (graph, keep, metric) in tasks.items():
-                sets, predicted, above_0 = list(group_supernodes(graph, keep).values()), results[name]["predicted"], results[name]["above_0"]
-                measured = real_effect(gpt2, transcoders, graph, sets, metric, freeze=freeze).cpu()
-                rs += [float(pearson(predicted, measured)), float(pearson(predicted[above_0], measured[above_0]))]
-            print(f"{world:<24}{rs[0]:>+8.2f}{rs[1]:>+14.2f}{rs[2]:>+8.2f}{rs[3]:>+14.2f}")
+        CHANGES = ["own MLPs", "full removal", "nothing frozen"]
+        per_unit = {}
+        for own_mlps in [False, True]:
+            swaps_in = [] if own_mlps else replacement_hooks(gpt2, transcoders, gt_graph)
+            for dose in [0.02, 1.0]:
+                for freeze in [(ATTENTION, LAYERNORM), ()]:
+                    with gpt2.hooks(fwd_hooks=swaps_in):
+                        effect = real_effect(gpt2, transcoders, gt_graph, [gt_groups[(0, year_pos)]], greater_than_metric, freeze, dose)
+                    per_unit[(own_mlps, dose == 1.0, freeze == ())] = effect.item() / dose
+        first, last = per_unit[(False, False, False)], per_unit[(True, True, True)]
+        print(f"'32' at layer 0, effect per unit of dose: from {first:+.2f} (transcoders, 2% step, everything frozen) to {last:+.2f} (GPT-2)")
+        for order in permutations(range(3)):
+            state, value, steps = [False] * 3, first, []
+            for change in order:
+                state[change] = True
+                after = per_unit[tuple(state)]
+                steps.append(f"{CHANGES[change]} {f'/ {value / after:.1f}' if value * after > 0 else 'flips the sign'}")
+                value = after
+            print("  " + ", then ".join(f"{step:<29}" for step in steps))
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2297,12 +2289,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured)       greater-than             Tokyo         
-                             all    no layer 0     all    no layer 0
-both frozen                +0.49         +0.89   +0.90         +0.90
-LayerNorm frozen           +0.81         +0.90   +0.42         +0.68
-attention frozen           -0.04         +0.78   +0.75         +0.85
-nothing frozen             +0.54         +0.77   +0.29         +0.70</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ORDERS</pre>
 
 </details>
 '''
@@ -2315,10 +2302,204 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Without layer 0, each prompt has one assumption that matters. On greater-than it's LayerNorm: freezing it takes the
-correlation from 0.77 to 0.90, and freezing attention does nothing. On Tokyo it's attention: 0.70 to 0.85, and
-LayerNorm does nothing. With both frozen, the graph gets 0.89 and 0.90. That's the result the first figure hid behind
-a few points.
+The start is the replacement model's response to a tiny step, −5.05 per unit of dose. (That's what the *full* graph predicts. Pruning
+brought it to the introduction's −4.64.)
+
+The first figure's story is one row: the floor takes 2.2, the MLPs 3.7, and freeing the rest 1.8. Swap the MLPs first, and they take
+9.9, the full removal makes the effect slightly *larger* instead of halving it, and freeing the rest takes 1.8. Neither is the true
+split. A floor is a property of the replacement model's ReLU transcoders: once GPT-2's own MLPs are in, there's little for it to do. And
+if you let attention and LayerNorm react first, the sign flips, and there are no factors at all.
+
+**What holds in every order where the sign does: the MLPs are the largest factor, between 3.7 and 9.9.** That's what you can
+report.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Did the graph find features that matter?
+
+Most of the graph's *numbers* are wrong about GPT-2. Did it at least pick the right features? Ask something easier than before: do its
+supernodes matter more than features it threw away? The usual control is a random set of the same number of features from the same layer. It's too
+easy, for two reasons:
+
+- its features are spread over the prompt, while a supernode sits on one token, often the one that decides the answer;
+- the features a graph keeps are the most active ones, so a supernode pushes much harder on the residual stream. Almost
+  anything beats a control that barely pushes.
+
+Fix both. First take the nearest features you can find at the same site, then make them push equally hard.
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `matched_control`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵⚪
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+For each supernode, pick a control set of the same size from the active features at the **same layer and the same token
+position** that aren't in the supernode. Go through the supernode's features from the largest activation to the smallest,
+and give each one the unused candidate whose activation is nearest. If a site has too few candidates, its control is
+`None`: a smaller set isn't a match. Return a dict with the same keys as `groups`.
+
+These are the nearest *available* features, not equal ones: the graph has often taken the most active features at the site
+already. We'll print how large the difference is.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def matched_control(graph: Graph, groups: dict[tuple[int, int], list[int]]) -> dict[tuple[int, int], list[int] | None]:
+    """For each supernode, the same number of other features at its site, as close in activation as are available."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    act = graph.feat_act.tolist()
+    controls: dict[tuple[int, int], list[int] | None] = {}
+    for (layer, pos), features in groups.items():
+        at_site = (graph.feat_layer == layer) & (graph.feat_pos == pos)
+        candidates = sorted(set(at_site.nonzero().squeeze(-1).tolist()) - set(features))
+        if len(candidates) < len(features):
+            controls[(layer, pos)] = None
+            continue
+        chosen = []
+        for i in sorted(features, key=lambda i: -act[i]):
+            nearest = min(candidates, key=lambda j: abs(act[j] - act[i]))
+            candidates.remove(nearest)
+            chosen.append(nearest)
+        controls[(layer, pos)] = chosen
+    return controls
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_matched_control(matched_control, Graph)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+The features left over at a site are the weaker ones, so even the nearest ones push less than the supernode does. Your
+`dose` argument fixes that: scale each control so that its total write is exactly as long as its supernode's. The code
+below runs three controls on the supernodes that have one, from the loosest to the strictest.
+
+**Make a prediction first:** supernodes move the metric 30 times (greater-than) and 17 times (Tokyo) as much as random
+features from anywhere in the layer. How much of that factor is left when the control sits at the same site and pushes
+equally hard?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def control_ladder(
+    model, transcoders, graph: Graph, keep: t.Tensor, metric_fn: Callable, seed: int = 0
+) -> tuple[dict[str, t.Tensor], t.Tensor]:
+    """|metric change| of every supernode that has a control at its site and of three controls for each of them, and
+    the dose that gives each control the same push as its supernode."""
+    groups = group_supernodes(graph, keep)
+    matched = {key: control for key, control in matched_control(graph, groups).items() if control is not None}
+    gen = t.Generator().manual_seed(seed)
+    anywhere = []
+    for layer, pos in matched:
+        pool = sorted(set((graph.feat_layer == layer).nonzero().squeeze(-1).tolist()) - set(keep.tolist()))
+        anywhere.append([pool[i] for i in t.randperm(len(pool), generator=gen)[: len(groups[(layer, pos)])].tolist()])
+    supernodes, controls = [groups[key] for key in matched], list(matched.values())
+    length = lambda features: float(supernode_write(transcoders, graph, features).norm())
+    same_push = [length(s) / length(c) for s, c in zip(supernodes, controls)]
+    run = lambda sets, dose=1.0: real_effect(model, transcoders, graph, sets, metric_fn, dose=dose).abs().cpu()
+    effects = {
+        "graph supernode": run(supernodes),
+        "random, same layer": run(anywhere),
+        "same site, nearest activation": run(controls),
+        "same site, equal push": run(controls, same_push),
+    }
+    return effects, t.tensor(same_push)
+
+
+def bootstrap_ratio(x: t.Tensor, y: t.Tensor, n_boot: int = 4000, seed: int = 0) -> tuple[float, float, float]:
+    """mean(x) / mean(y) with a 95% interval, resampling supernodes (the same ones in x and y)."""
+    idx = t.randint(len(x), (n_boot, len(x)), generator=t.Generator().manual_seed(seed))
+    lo, hi = t.quantile(x[idx].mean(1) / y[idx].mean(1), t.tensor([0.025, 0.975])).tolist()
+    return float(x.mean() / y.mean()), lo, hi
+
+
+if MAIN:
+    if RUN_GPT2:
+        ladders = {}
+        for name, task in tasks.items():
+            ladders[name], doses = control_ladder(gpt2, transcoders, *task)
+            supernode = ladders[name]["graph supernode"]
+            print(f"{name}: {len(supernode)} supernodes have a control at their site")
+            print(f"  a supernode pushes {doses.median():.1f} times as hard as its nearest control (median; largest {doses.max():.1f})")
+            for control, effects in list(ladders[name].items())[1:]:
+                ratio, lo, hi = bootstrap_ratio(supernode, effects)
+                wins, p = (supernode > effects).float().mean(), wilcoxon(supernode, effects).pvalue
+                print(f"  against '{control}': {ratio:4.1f} times the average effect [{lo:.1f}, {hi:.1f}], "
+                      f"larger in {wins:.0%} of pairs (Wilcoxon p = {p:.2g})")
+        fig = utils.plot_control_ladder(ladders)
+        plt.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/attribution_graphs_control_ladder.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LADDER</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Against random features from the layer, supernodes look 30 times stronger on greater-than and 17 times on Tokyo. Take
+the nearest features at the same site instead, and that falls to 6 or 7 times. "Nearest" isn't near, though: the graph
+took the strongest features. A supernode typically pushes 3.5 times as hard as its control on greater-than and 2.8
+times on Tokyo, with extremes of 21 and 46.
+
+So give the control a larger dose until it pushes equally hard. **On greater-than, no clear advantage is left.** The
+supernode beats its control in 51% of pairs, a coin flip. Its average effect is 1.5 times as large, but the interval of 0.9 to 2.4
+includes 1, and also includes a real advantage: a few very strong supernodes make up most of that average. **On Tokyo a modest advantage
+survives:** 65% of pairs, and twice the average effect. One caution: a control at 21 or 46 times its natural strength is far outside
+anything GPT-2 produces, so this last comparison has a bias of its own.
+
+Most of the headline number was the size of the push. That isn't worthless: finding the features that push hardest is part
+of what influence is for. But "30 times more than random" doesn't show that the graph found the right *directions*.
+
+A few supernodes have no control, because the graph kept so much of their site that too few features were left, ` Tokyo`
+at layer 0 among them.
 </details>
 '''
 
@@ -2844,6 +3025,191 @@ if MAIN:
         effects = {k: (float(p), float(m)) for k, p, m in zip(res["keys"], res["predicted"], res["free"])}
         viewer = utils.graph_viewer(gt_graph, gt_groups, effects)
         viewer.show()
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## All the supernodes in four worlds
+
+The two-by-two table for one supernode had a large interaction. Here is the same table for all of them: each world's correlation
+with the graph, over all supernodes and without layer 0.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    if RUN_GPT2:
+        print(f"{'r(predicted, measured)':<24}{'greater-than':^22}{'Tokyo':^22}")
+        print(f"{'':<24}" + f"{'all':>8}{'no layer 0':>14}" * 2)
+        for world, freeze in WORLDS.items():
+            rs = []
+            for name, (graph, keep, metric) in tasks.items():
+                sets, predicted, above_0 = list(group_supernodes(graph, keep).values()), results[name]["predicted"], results[name]["above_0"]
+                measured = real_effect(gpt2, transcoders, graph, sets, metric, freeze=freeze).cpu()
+                rs += [float(pearson(predicted, measured)), float(pearson(predicted[above_0], measured[above_0]))]
+            print(f"{world:<24}{rs[0]:>+8.2f}{rs[1]:>+14.2f}{rs[2]:>+8.2f}{rs[3]:>+14.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORLDS</pre>
+
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I interpret this?</summary>
+
+Without layer 0, freezing LayerNorm goes with a higher correlation on greater-than (0.77 to 0.90) and freezing attention with a higher one
+on Tokyo (0.70 to 0.85). With both frozen, the graph gets 0.89 and 0.90.
+
+Careful with the cells that *don't* change. On greater-than r is 0.77 with attention free and 0.78 with it frozen, but that doesn't show
+that attention does nothing: a correlation can stay put while the effects behind it move. For `32` alone, freezing attention took the effect from
+−0.35 to +0.55. And you know from Part 3 what these numbers rest on: without layers 8 and 9 as well, the 0.77 is 0.33.
+</details>
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+## Is the top path enough, and is all of it needed?
+
+[8.4] scores a circuit in two ways. Its **faithfulness** is the fraction of the clean-minus-corrupt gap that it keeps on its
+own. Its **minimality** is the smallest fraction of that gap you lose by removing one of its edges. An edge that does
+nothing makes minimality 0.
+
+Try both on Part 1's planted graph, where you know the answer. `top_attribution_path` is given: it searches for the path with
+the largest product of absolute IG scores.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def top_attribution_path(scores: t.Tensor, source: int, target: int) -> list[int]:
+    """The source-to-target path with the largest product of |score| (scores[s, d] is the edge s -> d)."""
+    best: tuple[float, list[int]] = (0.0, [])
+
+    def search(node: int, path: list[int], product: float):
+        nonlocal best
+        if node == target:
+            best = max(best, (product, path))
+            return
+        for nxt in t.where(scores[node] != 0)[0].tolist():
+            search(nxt, [*path, nxt], product * abs(float(scores[node, nxt])))
+
+    search(source, [source], 1.0)
+    return best[1]
+
+
+def circuit_mask(circuit: PlantedCircuit, edges: Sequence[tuple[int, int]]) -> t.Tensor:
+    mask = t.zeros_like(circuit.weights)
+    for s, d in edges:
+        mask[s, d] = 1.0
+    return mask
+
+
+def faithfulness(circuit: PlantedCircuit, edges: Sequence[tuple[int, int]]) -> float:
+    clean, corrupt = float(planted_metric(circuit)), float(planted_metric(circuit, inputs=circuit.corrupt_inputs))
+    return (float(planted_metric(circuit, edge_mask=circuit_mask(circuit, edges))) - corrupt) / (clean - corrupt)
+
+
+if MAIN:
+    path = top_attribution_path(ig, 0, 6)
+    path_edges = list(zip(path[:-1], path[1:]))
+    print("top path:", " -> ".join(circuit.node_names[i] for i in path))
+    print("faithfulness of the path:", round(faithfulness(circuit, path_edges), 4))
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - implement `minimality`
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+> ```
+
+Return the smallest, over the circuit's edges, of `(metric(circuit) - metric(circuit without that edge)) / (clean -
+corrupt)`. Every metric here is computed with only the named edges switched on (use `circuit_mask`).
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+def minimality(circuit: PlantedCircuit, edges: Sequence[tuple[int, int]]) -> float:
+    """Smallest fraction of the clean-corrupt gap lost by removing one edge from the circuit."""
+    # EXERCISE
+    # raise NotImplementedError()
+    # END EXERCISE
+    # SOLUTION
+    clean, corrupt = float(planted_metric(circuit)), float(planted_metric(circuit, inputs=circuit.corrupt_inputs))
+    kept = float(planted_metric(circuit, edge_mask=circuit_mask(circuit, edges)))
+    drops = []
+    for edge in edges:
+        rest = [e for e in edges if e != edge]
+        drops.append(kept - float(planted_metric(circuit, edge_mask=circuit_mask(circuit, rest))))
+    return min(drops) / (clean - corrupt)
+    # END SOLUTION
+
+
+# HIDE
+if MAIN:
+    tests.test_minimality(minimality, faithfulness, make_planted_circuit)
+# END HIDE
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+**Make a prediction first:** for the four-edge path, will minimality be above, below or equal to its faithfulness? What
+if you add the edge `France -> syntax-router`, which leads nowhere without `syntax-router -> style-cleanup`?
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: []
+
+if MAIN:
+    padded = [*path_edges, (0, 4)]
+    for name, edges in [("top path", path_edges), ("top path + France -> syntax-router", padded)]:
+        print(f"{name:<36} faithfulness {faithfulness(circuit, edges):.3f}   minimality {minimality(circuit, edges):.3f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Help - how should I read this?</summary>
+
+For a chain, the two numbers are equal (0.861): the path is the only route its edges carry, so removing any one of them
+removes all of it. Add a dead-end edge and faithfulness doesn't move, because the edge carries nothing, but minimality
+drops to 0. Faithfulness can't see padding; minimality can. That's why a circuit report needs both.
+</details>
+'''
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []

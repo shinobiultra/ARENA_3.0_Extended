@@ -51,6 +51,33 @@ def _ig_left_riemann(circuit, ig_steps=16):
     return scores / ig_steps
 
 
+def _minimality_from_full_graph(circuit, edges):
+    """Wrong (the old bug): each edge's drop is measured in the full graph, so it equals faithfulness for a path."""
+    clean = float(S.planted_metric(circuit))
+    drops = []
+    for s, d in edges:
+        mask = t.ones_like(circuit.weights)
+        mask[s, d] = 0.0
+        drops.append(clean - float(S.planted_metric(circuit, edge_mask=mask)))
+    return min(drops) / clean
+
+
+def _minimality_last_edge_only(circuit, edges):
+    """Wrong: removes only the last edge of the list, which happens to be the weakest one when padding is appended."""
+    clean, corrupt = float(S.planted_metric(circuit)), float(S.planted_metric(circuit, inputs=circuit.corrupt_inputs))
+    return (S.faithfulness(circuit, edges) - S.faithfulness(circuit, edges[:-1])) * (clean - corrupt) / (clean - corrupt)
+
+
+def _minimality_largest_drop(circuit, edges):
+    kept = S.faithfulness(circuit, edges)
+    return max(kept - S.faithfulness(circuit, [e for e in edges if e != edge]) for edge in edges)
+
+
+def _minimality_not_a_fraction(circuit, edges):
+    """Wrong: the drop in the metric, not the fraction of the clean-corrupt gap."""
+    return S.minimality(circuit, edges) * float(S.planted_metric(circuit))
+
+
 def _ig_ignores_steps(circuit, ig_steps=16):
     return S.integrated_edge_attribution_scores(circuit, ig_steps=16)
 
@@ -223,7 +250,7 @@ def _effect_at_first_features_site(model, transcoders, graph, sets, metric_fn, f
     """Wrong: takes the layer and position from the set's first feature and uses them for the whole set."""
     layer, pos = graph.feat_layer.clone(), graph.feat_pos.clone()
     for features in sets:
-        layer[list(features)], pos[list(features)] = layer[features[0]], pos[features[0]]
+        layer[list(features)], pos[list(features)] = int(layer[features[0]]), int(pos[features[0]])
     moved = dataclasses.replace(graph, feat_layer=layer, feat_pos=pos)
     return S.real_effect(model, transcoders, moved, sets, metric_fn, freeze=freeze, dose=dose)
 
@@ -398,6 +425,121 @@ def _shift_zero_width(predicted, free, frozen, n_boot=4000, seed=0):
     return r_free, r_frozen, (r_frozen - r_free, r_frozen - r_free)
 
 
+def _influence_two_steps(graph):
+    """Wrong: stops following credit after two steps back."""
+    A = graph.adjacency.abs()
+    A = A / A.sum(1, keepdim=True).clamp_min(1e-12)
+    n, m = graph.n_feat, A[-1]
+    return m + m[:n] @ A[:n] + m[:n] @ A[:n, :n] @ A[:n]
+
+
+def _group_at_the_last_position(graph, keep):
+    return S.group_supernodes(dataclasses.replace(graph, feat_pos=t.full_like(graph.feat_pos, graph.n_pos - 1)), keep)
+
+
+def _predicted_through_pruned_features(graph, keep, remove, propagate=True, floor=False):
+    """Wrong: lets pruned features pass changes on, and only leaves their own edges to the metric out."""
+    in_graph = t.zeros(graph.n_feat)
+    in_graph[keep] = 1.0
+    in_graph[list(remove)] = 1.0
+    everything = t.arange(graph.n_feat)
+    step = lambda A, r, idx: ((A @ r) / graph.feat_act[idx]).clamp_min(-1.0 if floor else -float("inf"))
+    return _propagate(graph, everything, remove, propagate, step, readout=lambda r: r * in_graph)
+
+
+def _control_in_the_given_order(graph, groups):
+    """Wrong: matches the features in the order they are listed, not from the strongest to the weakest."""
+    act, controls = graph.feat_act.tolist(), {}
+    for (layer, pos), features in groups.items():
+        pool = [i for i in range(graph.n_feat)
+                if (int(graph.feat_layer[i]), int(graph.feat_pos[i])) == (layer, pos) and i not in features]
+        chosen = []
+        for i in features if len(pool) >= len(features) else []:
+            chosen.append(min(pool, key=lambda j: abs(act[j] - act[i])))
+            pool.remove(chosen[-1])
+        controls[(layer, pos)] = chosen or None
+    return controls
+
+
+def _effect_first_copy_when_frozen(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: with something frozen, every copy of the prompt gets the first set's intervention."""
+    out = S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze, dose=dose)
+    return out[:1].expand(len(sets)).clone() if freeze else out
+
+
+def _kept(per_layer):
+    def kept_by_layer(keys, predicted, measured):
+        layers = t.tensor([layer for layer, _ in keys])
+        return {n: float(per_layer(predicted, measured, layers, n)) for n in layers.unique().tolist()}
+
+    return kept_by_layer
+
+
+_kept_elsewhere = _kept(lambda p, m, layers, n: S.slope(p[layers != n], m[layers != n]))  # the *other* layers
+_kept_correlation = _kept(lambda p, m, layers, n: S.pearson(p[layers == n], m[layers == n]))
+_kept_mean_ratio = _kept(lambda p, m, layers, n: (m[layers == n] / p[layers == n]).mean())
+_kept_inverted = _kept(lambda p, m, layers, n: S.slope(m[layers == n], p[layers == n]))
+_kept_up_to_here = _kept(lambda p, m, layers, n: S.slope(p[layers <= n], m[layers <= n]))
+
+
+def _put_back_variant(stand_ins, freeze=("hook_pattern", "hook_scale"), scale=lambda dose: dose):
+    """put_back with another rule for which layers keep their transcoder after k swaps."""
+
+    def put_back(model, transcoders, graph, sets, predicted, metric_fn, order, dose=0.02):
+        slopes = []
+        for k in range(len(order) + 1):
+            with model.hooks(fwd_hooks=S.replacement_hooks(model, transcoders, graph, stand_ins(graph.n_layers, order, k))):
+                measured = S.real_effect(model, transcoders, graph, sets, metric_fn, freeze, dose) / scale(dose)
+            slopes.append(S.slope(predicted, measured))
+        return slopes
+
+    return put_back
+
+
+_put_back_ignores_order = _put_back_variant(lambda n, order, k: [x for x in range(n) if x not in sorted(order)[:k]])
+_put_back_one_at_a_time = _put_back_variant(lambda n, order, k: [x for x in range(n) if x not in order[max(k - 1, 0) : k]])
+_put_back_the_opposite = _put_back_variant(lambda n, order, k: list(order[:k]))
+_put_back_nothing_frozen = _put_back_variant(lambda n, order, k: [x for x in range(n) if x not in order[:k]], freeze=())
+_put_back_not_per_dose = _put_back_variant(lambda n, order, k: [x for x in range(n) if x not in order[:k]], scale=lambda dose: 1.0)
+
+
+def _put_back_without_the_start(*args, **kwargs):
+    return S.put_back(*args, **kwargs)[1:]
+
+
+# --- Correct solutions written differently, which the tests must accept -----------------------------------------
+
+
+def _effect_with_recomputed_activations(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Right: reads the activations off a fresh transcoder pass instead of `graph.feat_act`."""
+    _, acts, _ = S.run_transcoders(model, transcoders, graph.tokens)
+    fresh = t.stack([acts[layer][pos, f] for layer, pos, f in zip(graph.feat_layer, graph.feat_pos, graph.feat_id)])
+    return S.real_effect(model, transcoders, dataclasses.replace(graph, feat_act=fresh), sets, metric_fn, freeze, dose)
+
+
+def _influence_closed_form(graph):
+    """Right: solves (I - F) instead of summing the powers of F."""
+    A = graph.adjacency.abs()
+    A = A / A.sum(1, keepdim=True).clamp_min(1e-12)
+    n = graph.n_feat
+    through = t.linalg.solve((t.eye(n) - A[:n, :n]).T, A[-1, :n])
+    return A[-1] + through @ A[:n]
+
+
+def _kept_with_lstsq(keys, predicted, measured):
+    out = {}
+    for layer in sorted({layer for layer, _ in keys}):
+        idx = [i for i, (other, _) in enumerate(keys) if other == layer]
+        out[layer] = t.linalg.lstsq(predicted[idx, None], measured[idx, None]).solution.item()
+    return out
+
+
+CORRECT = [
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_with_recomputed_activations}, "fresh-activations"),
+    ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_closed_form}, "closed-form"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_with_lstsq}, "lstsq"),
+]
+
 CASES = [
     ("test_exact_edge_ablation_effects", ("exact_edge_ablation_effects", "make_planted_circuit"),
      {"exact_edge_ablation_effects": _effects_relative_to_corrupt}, "edge-alone"),
@@ -456,6 +598,27 @@ CASES = [
     ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_floor_always}, "floor-always"),
     ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_forgets_ln2}, "forgets-ln2"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_zero_width}, "zero-width"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"),
+     {"minimality": _minimality_from_full_graph}, "full-graph-drops"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_last_edge_only}, "last-edge-only"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_largest_drop}, "largest-drop"),
+    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_not_a_fraction}, "not-a-fraction"),
+    ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_two_steps}, "two-steps"),
+    ("test_group_supernodes", ("group_supernodes", "Graph"), {"group_supernodes": _group_at_the_last_position}, "last-position"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_through_pruned_features}, "through-pruned"),
+    ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_in_the_given_order}, "given-order"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_first_copy_when_frozen}, "first-copy-when-frozen"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_elsewhere}, "elsewhere"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_correlation}, "correlation"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_mean_ratio}, "mean-ratio"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_inverted}, "inverted"),
+    ("test_kept_by_layer", ("kept_by_layer",), {"kept_by_layer": _kept_up_to_here}, "up-to-here"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_ignores_order}, "ignores-order"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_one_at_a_time}, "one-at-a-time"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_the_opposite}, "the-opposite"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_nothing_frozen}, "nothing-frozen"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_not_per_dose}, "not-per-dose"),
+    ("test_put_back", ("put_back", "replacement_hooks", "Graph", "Transcoder"), {"put_back": _put_back_without_the_start}, "without-the-start"),
 ]
 
 
@@ -470,8 +633,13 @@ def test_solution_passes(test_name, names):
 
 @pytest.mark.parametrize("test_name,names,replaced,label", CASES, ids=[f"{c[0][5:]}-{c[3]}" for c in CASES])
 def test_wrong_variant_fails(test_name, names, replaced, label):
-    with pytest.raises((AssertionError, ValueError, IndexError, RuntimeError)):
+    with pytest.raises(AssertionError):  # a variant that crashes proves nothing about the test
         getattr(tests, test_name)(*_arguments(names, replaced))
+
+
+@pytest.mark.parametrize("test_name,names,replaced,label", CORRECT, ids=[f"{c[0][5:]}-{c[3]}" for c in CORRECT])
+def test_correct_alternative_passes(test_name, names, replaced, label):
+    getattr(tests, test_name)(*_arguments(names, replaced))
 
 
 def test_the_graph_is_exact_in_its_own_world():
