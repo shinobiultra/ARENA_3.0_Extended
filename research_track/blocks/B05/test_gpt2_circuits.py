@@ -90,6 +90,9 @@ def test_guide_quotes_the_saved_results():
     quotes("W21", *(signed(r["shift"]) for k, r in rescue["donors"].items() if k != "itself"))
     quotes("W21", *(signed(rescue["other heads"][k]) for k in ("mean shift", "largest shift")))
     quotes("W21", f"{rescue['clean'] - rescue['damaged']:.2f} logits lost")
+    turned = rescue["donors"]["both names, right slot"]["turned right"]
+    quotes("W21", f"{turned} of {rescue['wrong before the patch']} wrong answers right")
+    assert rescue["donors"]["itself"]["turned right"] == 0
 
     pruning = data["W22"]
     circuits = {frozenset(row["kept"]) for row in pruning["circuits"]}
@@ -100,6 +103,9 @@ def test_guide_quotes_the_saved_results():
     for head in ("9.9", "8.10", "8.6", "7.9", "7.3"):
         worth = [signed(100 * value, 0) for value in pruning["worth"][head].values()]
         quotes("W22", f"| {head} | {' | '.join(worth)} |")
+    frozen = pruning["frozen averages"]["worth"]
+    leaders = [signed(100 * frozen[head]["transfer"], 0) for head in ("8.10", "7.3")]
+    quotes("W22", f"{leaders[0]} to {leaders[1]}")
 
     paper, new = data["W23"]["paper"], data["W23"]["new"]
     quotes("W23", *(signed(paper["edits"][k]["shift"]) for k in ("whole layer", "active", "mixed")))
@@ -201,6 +207,49 @@ def test_one_token_edits_match_the_full_model(model, template):
     for expected, actual in pairs:
         assert_close(actual, expected, atol=2e-4, rtol=0)
     assert (pairs[1][0] - pairs[0][0]).abs().mean() > 0.1  # the head patch does something
+
+
+def test_query_edge_matches_the_full_model(model):
+    """Edit one slice of stock GPT-2's query, and compare its attention with the fast path."""
+    tokenizer, network = model
+    (chosen,) = gpt2.deal(6, seed=6)
+    batch = gpt2.Batch(chosen, gpt2.PAPER)
+    donor = gpt2.Batch([gpt2.repeat_other_name(item) for item in chosen], gpt2.PAPER)
+    head = (8, 6)
+    delta = gpt2.head_writes(donor.trace, head) - gpt2.head_writes(batch.trace, head)
+    tokens = torch.tensor([tokenizer(item.text(gpt2.PAPER)).input_ids for item in chosen])
+    block, states = network.transformer.h[9], []
+
+    def edit_query(module, _, output):
+        changed = block.ln_1(states[-1][:, -1] + delta) @ module.weight + module.bias
+        output = output.clone()
+        output[:, -1, 9 * 64 : 10 * 64] = changed[:, 9 * 64 : 10 * 64]
+        return output
+
+    def margins(logits):
+        rows = torch.arange(len(chosen))
+        return logits[rows, -1, batch.answer] - logits[rows, -1, batch.repeated]
+
+    with torch.no_grad():
+        clean = network(tokens, use_cache=False, output_attentions=True)
+        hooks = [
+            block.ln_1.register_forward_pre_hook(lambda _, args: states.append(args[0])),
+            block.attn.c_attn.register_forward_hook(edit_query),
+        ]
+        try:
+            expected = margins(network(tokens, use_cache=False).logits)
+        finally:
+            for hook in hooks:
+                hook.remove()
+        edge = (gpt2.NAME_MOVER, delta)
+        actual = batch.edited(gpt2.Edits(query_input=edge))
+        fixed = clean.attentions[9][:, :, -1]
+        frozen = batch.edited(gpt2.Edits(query_input=edge, patterns={9: fixed}))
+    assert_close(actual, expected, atol=2e-4, rtol=0)
+    assert (expected - margins(clean.logits)).mean() < -0.1  # the edge is not zero
+    # With stock GPT-2's own attention pattern held fixed, the same edit does nothing.
+    assert_close(batch.trace.patterns[9], fixed, atol=1e-5, rtol=0)
+    assert_close(frozen, margins(clean.logits), atol=2e-4, rtol=0)
 
 
 def test_prompt_sets_share_no_pair_of_names():

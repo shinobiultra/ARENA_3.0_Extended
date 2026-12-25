@@ -1,6 +1,7 @@
 {
  "damaged": -1.893,
- "damaged, favor the right name (%)": 1.042,
+ "prompts": 96,
+ "wrong before the patch": 95,
  "clean": 1.877,
  "donors": {
   "itself": {
@@ -10,7 +11,7 @@
     0.0,
     0.0
    ],
-   "favor the right name (%)": 1.042
+   "turned right": 0
   },
   "both names, wrong slot": {
    "margin": -0.561,
@@ -19,7 +20,7 @@
     1.171,
     1.502
    ],
-   "favor the right name (%)": 22.917
+   "turned right": 21
   },
   "no names, wrong slot": {
    "margin": -1.232,
@@ -28,7 +29,7 @@
     0.503,
     0.834
    ],
-   "favor the right name (%)": 11.458
+   "turned right": 11
   },
   "no names, right slot": {
    "margin": 0.597,
@@ -37,7 +38,7 @@
     2.299,
     2.701
    ],
-   "favor the right name (%)": 76.042
+   "turned right": 72
   },
   "other name, right slot": {
    "margin": 0.521,
@@ -46,7 +47,7 @@
     2.214,
     2.63
    ],
-   "favor the right name (%)": 69.792
+   "turned right": 66
   },
   "repeated name, right slot": {
    "margin": 1.536,
@@ -55,7 +56,7 @@
     3.216,
     3.638
    ],
-   "favor the right name (%)": 94.792
+   "turned right": 90
   },
   "both names, right slot": {
    "margin": 1.449,
@@ -64,7 +65,7 @@
     3.112,
     3.563
    ],
-   "favor the right name (%)": 93.75
+   "turned right": 89
   }
  },
  "other heads": {

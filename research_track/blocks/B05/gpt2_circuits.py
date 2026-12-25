@@ -333,7 +333,7 @@ def rescue(
             "margin": after.mean().item(),
             "shift": shift.mean().item(),
             "interval": interval(shift),
-            "favor the right name (%)": 100 * (after > 0).float().mean().item(),
+            "turned right": int(((before < 0) & (after > 0)).sum()),
         }
     # Same donor, same layers, same number of heads. Only the choice of heads changes.
     rng = random.Random(seed)
@@ -352,7 +352,8 @@ def rescue(
         controls.append((after - before).mean().item())
     return {
         "damaged": before.mean().item(),
-        "damaged, favor the right name (%)": 100 * (before > 0).float().mean().item(),
+        "prompts": count,
+        "wrong before the patch": int((before < 0).sum()),
         "clean": undamaged.clean.mean().item(),
         "donors": rows,
         "other heads": {
@@ -382,12 +383,19 @@ class Circuit:
     """Score a set of kept heads. Every other candidate is replaced by its mean output.
 
     The means come from separate prompts with the same sentence, so a head that is removed says
-    what it says on average there. Only the set of heads carries over between sentences.
+    what it says on average there. Only the set of heads carries over between sentences. Pass
+    `average_over` to take the means from another sentence, which carries them over too.
     """
 
-    def __init__(self, prompts: list[Item], calibration: list[Item], template: str) -> None:
+    def __init__(
+        self,
+        prompts: list[Item],
+        calibration: list[Item],
+        template: str,
+        average_over: str | None = None,
+    ) -> None:
         self.batch = Batch(prompts, template)
-        both = Batch([*calibration, *map(repeat_other_name, calibration)], template)
+        both = Batch([*calibration, *map(repeat_other_name, calibration)], average_over or template)
         self.means = {layer: both.trace.heads[layer].mean(0) for layer in range(FIRST, LAYERS)}
         self.measured: dict[frozenset[Head], Tensor] = {}
 
@@ -462,21 +470,38 @@ def pruning_orders(
                 "transfer coverage (%)": tests["transfer"].coverage(kept),
             }
         )
-    # Every head meets the same circuits: score each one with the head in it and with it out.
     found = [set(kept) for kept in sorted({row["kept"] for row in rows})]
-    worth = {
-        head: {
-            name: sum(c.score(tuple(k | {head})) - c.score(tuple(k - {head})) for k in found)
-            / len(found)
-            for name, c in tests.items()
-        }
-        for head in CANDIDATES
+
+    def worth(head: Head, circuit: Circuit) -> float:
+        """Every head meets the same circuits, once with the head in and once with it out."""
+        gains = [
+            circuit.score((*(k - {head}), head)) - circuit.score(tuple(k - {head})) for k in found
+        ]
+        return sum(gains) / len(gains)
+
+    # The same questions with every replacement average frozen at the paper's sentence.
+    frozen = {
+        "transfer": Circuit(new_items, calibration, NEW, average_over=PAPER),
+        "third template": Circuit(third_items, calibration, THIRD, average_over=PAPER),
     }
     return {
         "heads": [f"{layer}.{head}" for layer, head in CANDIDATES],
         "circuits": rows,
         "distinct": len(found),
-        "worth": worth,
+        "worth": {
+            head: {name: worth(head, circuit) for name, circuit in tests.items()}
+            for head in CANDIDATES
+        },
+        "frozen averages": {
+            "scores": {
+                name: [circuit.score(tuple(kept)) for kept in found]
+                for name, circuit in frozen.items()
+            },
+            "worth": {
+                head: {name: worth(head, circuit) for name, circuit in frozen.items()}
+                for head in (NAME_MOVER, *S_INHIBITION)
+            },
+        },
     }
 
 
