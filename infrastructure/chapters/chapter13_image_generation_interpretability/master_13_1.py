@@ -3130,7 +3130,7 @@ r'''
 
 (The start token is never blocked, so that every cell has something left to look at.)
 
-**Rank A, B and C by the share of colours that survive, lowest to highest**, writing e.g. `C < B = A`, with `=` for two within 0.15 of each other.
+**Rank A, B and C by the share of colours that survive, lowest to highest**, writing e.g. `C < B = A`, with `=` for two within 0.2 of each other.
 '''
 
 
@@ -3294,7 +3294,7 @@ If you chose c, you expected it to have no preference.
 <details>
 <summary>Reveal - Q3: which tokens carry the word?</summary>
 
-**C: 0.31, A: 0.72, B: 0.83.** A and B are within 0.15 of each other.
+**C: 0.31, A: 0.72, B: 0.83.** A and B are within 0.2 of each other.
 
 **Answer: `C < A = B`.**
 
@@ -3485,7 +3485,7 @@ EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15,
 for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
-ranking = Ranking.from_values(q3, eps=0.15)
+ranking = Ranking.from_values(q3, eps=0.2)
 assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 

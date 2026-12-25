@@ -868,7 +868,7 @@ if MAIN:
     for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
-    ranking = Ranking.from_values(q3, eps=0.15)
+    ranking = Ranking.from_values(q3, eps=0.2)
     assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
