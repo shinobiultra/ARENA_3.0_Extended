@@ -1,0 +1,76 @@
+{
+ "damaged": -1.893,
+ "prompts": 96,
+ "wrong before the patch": 95,
+ "clean": 1.877,
+ "donors": {
+  "itself": {
+   "margin": -1.893,
+   "shift": 0.0,
+   "interval": [
+    0.0,
+    0.0
+   ],
+   "turned right": 0
+  },
+  "both names, wrong slot": {
+   "margin": -0.561,
+   "shift": 1.332,
+   "interval": [
+    1.171,
+    1.502
+   ],
+   "turned right": 21
+  },
+  "no names, wrong slot": {
+   "margin": -1.232,
+   "shift": 0.661,
+   "interval": [
+    0.503,
+    0.834
+   ],
+   "turned right": 11
+  },
+  "no names, right slot": {
+   "margin": 0.597,
+   "shift": 2.49,
+   "interval": [
+    2.299,
+    2.701
+   ],
+   "turned right": 72
+  },
+  "other name, right slot": {
+   "margin": 0.521,
+   "shift": 2.414,
+   "interval": [
+    2.214,
+    2.63
+   ],
+   "turned right": 66
+  },
+  "repeated name, right slot": {
+   "margin": 1.536,
+   "shift": 3.429,
+   "interval": [
+    3.216,
+    3.638
+   ],
+   "turned right": 90
+  },
+  "both names, right slot": {
+   "margin": 1.449,
+   "shift": 3.342,
+   "interval": [
+    3.112,
+    3.563
+   ],
+   "turned right": 89
+  }
+ },
+ "other heads": {
+  "sets": 40,
+  "mean shift": 0.087,
+  "largest shift": 0.431
+ }
+}
