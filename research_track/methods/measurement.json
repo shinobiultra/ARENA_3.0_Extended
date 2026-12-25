@@ -1,0 +1,47 @@
+[
+  {
+    "course": "Stanford CS 312",
+    "url": "https://deep-learning-alchemy.github.io/quiz-basics.html",
+    "week": "W33",
+    "title": "Which bonus reverses the update?",
+    "task": "In a toy group, A and B appear once and earn rewards 2 and 0. The rollout and reference policies each give A probability 0.5. At current A probability 0.55, which change reverses the centered reward gradient on the A logit, a bonus of 3 to both words or a bonus of 3 to B alone? Name the earlier W33 check that supports your prediction.",
+    "check": "The shared bonus leaves centered rewards at +1 and −1. The B-only bonus gives 2 and 3, reversing the standardized advantages. Both ratios, 1.1 and 0.9, stay within the clip bounds. The reward gradient goes from about +0.495 to −0.495. The KL gradient sees the same current and reference policies.",
+    "keep": "Use the signs in your existing W33 constant-shift calculation."
+  },
+  {
+    "course": "Stanford CS 221M",
+    "url": "https://cs221m.github.io/notebooks/counterfactual-design",
+    "week": "W43",
+    "title": "Which cue exposes missing probability mass?",
+    "task": "Two toy histories give A, B and C probabilities of (0.55, 0.35, 0.10) and (0.55, 0.25, 0.20). Both report A and rank B second. Compare likelihoods (1, 1, 1) and (1, 1.8, 1). Which cue separates a full posterior reader from one that stores A's confidence and B's identity?",
+    "check": "The neutral cue yields A for both readers on both histories. Under the second cue, B's weights are 0.63 and 0.45 against 0.55 for A. The full reader chooses B and A. The compressed records are identical, so a deterministic reader can get at most one right. Hide the first cue to rule out reconstruction.",
+    "keep": "Use this pair in the existing W43 runner-up comparison."
+  },
+  {
+    "course": "University of Washington",
+    "url": "https://mlfoundations.github.io/au21/",
+    "week": "W04",
+    "title": "Does the chosen head survive a new draw?",
+    "task": "A toy analyst screens eight heads and picks the largest mean B-to-A badge patch on six discovery pairs, +1.2 logits. Sketch the signed shift for this selected head on the discovery split and on a fresh draw of unordered number pairs. What held-out pattern favors a stable badge effect over selection noise when the same-badge sham averages zero?",
+    "check": "Both sketches start at +1.2. A stable effect predicts a positive held-out shift above sham. Selection alone can leave a mean near zero. Suppose the six held-out pair shifts are −0.4, −0.2, 0, 0, +0.2 and +0.4. They sum to zero. This weakens the stable-effect claim. Count each unordered pair once with its orientations kept together.",
+    "keep": "Put both sketches beside the signed-margin and sham columns in your W04 comparison."
+  },
+  {
+    "course": "Neuromatch NeuroAI",
+    "url": "https://neuroai.neuromatch.io/w1d3-tutorial3/",
+    "week": "W17",
+    "title": "What does copying tokens do to uncertainty?",
+    "task": "At the same sparsity, two toy dictionaries score the same two tokens in each of three documents. Wide minus narrow KL is +0.12 nats per token in the first document, −0.08 in the second and +0.02 in the third. How should you resample for a claim about new documents if each token is copied ten times?",
+    "check": "The paired mean is +0.02 nats. Draw whole documents with replacement and carry both dictionaries' token scores together. For example, drawing the first document twice and the third once gives (0.12 + 0.12 + 0.02)/3, about +0.087 nats. Copying every token equally preserves the mean and the three independent document draws. Token-level resampling would give the copies undue precision.",
+    "keep": "Name the resampling unit beside your existing W17 sparsity–fidelity frontier."
+  },
+  {
+    "course": "Stanford CS 224C",
+    "url": "https://web.stanford.edu/class/cs224c/logistics-spring2024.html",
+    "week": "W01",
+    "title": "Which panel beats chance agreement?",
+    "task": "Two raters independently label eight toy patches per panel as clock or sky. Counts for both clock, first only, second only and both sky are (3, 1, 1, 3) and (0, 1, 1, 6). An adjudicator calls every disagreement sky. Which panel shows agreement above its chance baseline?",
+    "check": "Both panels agree on 6/8 patches, so observed disagreement is 0.25. For chance disagreement, draw two distinct votes from the 16. With eight clock votes the first panel gives 128/240. With two, the second gives 56/240. Subtract observed over expected from one to get nominal alpha of 0.53 and −0.07. Adjudication hides two disagreements on each panel.",
+    "keep": "Keep separate votes beside the retrieved phrases for your existing clock-rim and sky examples."
+  }
+]

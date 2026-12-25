@@ -77,11 +77,20 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert row["investigation"] in first and row["output"] in first
     if week in load().priorities:
         assert load().priorities[week] in first
+    if method := load().methods.get(week):
+        assert method["task"] in first and method["url"] in first
+        checks = [e for e in at.expander if e.label == "Check the comparison"]
+        assert len(checks) == 1
+        assert method["check"] in checks[0].markdown[0].value
+        assert method["keep"] in checks[0].markdown[1].value
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
     assert [getattr(b, "label", None) for b in at.get("download_button")].count(
         f"Edit {week} in Jupyter"
+    ) == 1
+    assert [getattr(b, "label", None) for b in at.get("download_button")].count(
+        "Download all 60 notebooks"
     ) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
@@ -105,6 +114,10 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
         ]
     if guide in {"lenses", "history"}:
         assert len(at.get("html")) >= text.count('<a id="')
+    if guide == "courses":
+        for week, method in load().methods.items():
+            assert f'href="?week={week}"' in rendered
+            assert method["title"] in rendered and method["check"] not in rendered
 
 
 def test_training_only_runs_on_request():
@@ -168,3 +181,33 @@ def test_installed_investigation_renders_just_one_week(week):
     assert f"## {week} " in text
     assert all(f"## {w} " not in text for w in WEEKS if w != week)
     assert "<details>" not in text and "<summary>" not in text
+
+
+@pytest.mark.parametrize("blue", ["square", "triangle"])
+@pytest.mark.parametrize(
+    "location,token", [("Red center", "Ġred"), ("Blue center", "Ġblue"), ("Background", ".")]
+)
+def test_recorded_patch_controls_hide_results_until_requested(blue, location, token):
+    at = app(week="W47")
+    at.radio[0].set_value(blue)
+    at.radio[1].set_value(location).run()
+    assert "Five nearest pieces" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert text.count(f"`{token}`") == 10
+    assert ("0.917" if blue == "square" else "0.924") in text
+    at.radio[0].set_value("square" if blue == "triangle" else "triangle").run()
+    assert "Five nearest pieces" not in body(at)
+
+
+def test_recorded_cue_controls_reveal_matched_orders_only():
+    at = app(week="W48")
+    assert "Edited shape" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert "| square | A → B | triangle |" in text
+    assert "| triangle | B → B | square |" in text
+    at.radio[0].set_value("triangle")
+    at.radio[1].set_value("false badge").run()
+    assert "Edited shape" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert "| square | B → B | triangle |" in text
+    assert "| triangle | A → A | triangle |" in text

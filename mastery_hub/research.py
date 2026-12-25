@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 import streamlit as st
 
 from research_track.course import ROOT, STAGES, WEEKS, Course, Stage, block_for, load, practice
-from research_track.labs.weekly import calculation, workbook
+from research_track.labs.weekly import calculation, notebook_pack, workbook
 
 # The URL chooses a key. Only checked-in course materials can supply a file.
 GUIDES = {
@@ -116,6 +116,8 @@ def weekly_nav(course: Course, week: str) -> None:
             ("math", "Math"),
             ("labs", "Five Experiments"),
             ("vision", "Visual controls"),
+            ("courses", "Methods from other courses"),
+            ("note", "Review and transfer"),
             ("quiz", "Measurement quiz"),
             ("forecasts", "Mechanism quiz"),
             ("exam", "Oral exam"),
@@ -156,12 +158,22 @@ def resolve_link(url: str, document: Path, week: str) -> str | None:
     return None
 
 
-def render_guide(week: str, name: str) -> None:
+def render_guide(week: str, name: str, course: Course) -> None:
     doc = block_guide(week) if name == "block" else ROOT / GUIDES[name]
     if doc is None:
         nav(link(f"← Back to {week}", week=week))
         return
     nav(link(f"← Back to {week}", week=week), link("Study Route"))
+    if name == "courses":
+        st.title("Try a method in a research week")
+        st.markdown(
+            "Choose one comparison to replace part of the week's experiment. "
+            "Keep the same write-up. These original ARENA exercises adapt a teaching "
+            "method from each linked course."
+        )
+        for target, method in sorted(course.methods.items()):
+            nav(link(f"{target} · {method['course']} · {method['title']}", week=target))
+        st.caption("MIT 6.S094 remains a reference alongside the Stanford forecast exercise.")
 
     def replace(match: re.Match[str]) -> str:
         label, original = match.groups()
@@ -250,13 +262,21 @@ def comparison(course: Course, week: str) -> None:
         st.code(calculation(week), language="python")
         st.caption(f"Full example in research_track/blocks/{block_for(week)}/practice.py")
     st.markdown("**Try it yourself.** " + case.transfer)
-    st.download_button(
-        f"Edit {week} in Jupyter",
-        workbook(course, week),
-        file_name=f"ARENA-{week}.ipynb",
-        mime="application/x-ipynb+json",
-        on_click="ignore",
-    )
+    with st.container(horizontal=True):
+        st.download_button(
+            f"Edit {week} in Jupyter",
+            workbook(course, week),
+            file_name=f"ARENA-{week}.ipynb",
+            mime="application/x-ipynb+json",
+            on_click="ignore",
+        )
+        st.download_button(
+            "Download all 60 notebooks",
+            lambda: notebook_pack(course),
+            file_name="ARENA-60-Week-Notebooks.zip",
+            mime="application/zip",
+            on_click="ignore",
+        )
     st.caption(
         "Includes both conditions, the code to change and the worked checks. Runs offline with NumPy."
     )
@@ -297,6 +317,21 @@ def readings(course: Course, week: str) -> None:
         st.markdown(row["check"])
         if connection := row["statistics"].get("connection"):
             st.markdown(connection)
+
+
+def alternative(course: Course, week: str) -> None:
+    if method := course.methods.get(week):
+        with st.container(border=True):
+            st.caption("Optional substitution · use this for the same weekly write-up")
+            st.subheader(method["title"])
+            st.markdown(method["task"])
+            with st.expander("Check the comparison"):
+                st.markdown(method["check"])
+                st.markdown("**What to keep.** " + method["keep"])
+            if week in {"W54", "W55"}:
+                nav(link("Open the review cases", week=week, guide="reviews"))
+            st.markdown(f"Teaching method adapted from [{method['course']}]({method['url']}).")
+            nav(link("Explore the other course methods", week=week, guide="courses"))
 
 
 def review(course: Course, week: str) -> None:
@@ -414,7 +449,7 @@ def render(query) -> None:
     course = load()
     weekly_nav(course, week)
     if guide:
-        render_guide(week, guide)
+        render_guide(week, guide, course)
         return
     row = course.weeks[week]
     st.caption(f"ARENA   /   Research practice   /   {course.units[block_for(week)]}")
@@ -424,7 +459,12 @@ def render(query) -> None:
         comparison(course, week)
     if week in {"W02", "W10", "W28", "W34", "W37"}:
         badge_experiment(week)
+    if week in {"W47", "W48"}:
+        from mastery_hub.research_vision import recorded_vision
+
+        recorded_vision(week)
     readings(course, week)
+    alternative(course, week)
     extras(course, week)
     review(course, week)
     with st.expander("Notebooks, quizzes and further reading"):

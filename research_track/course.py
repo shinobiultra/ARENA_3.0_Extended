@@ -36,6 +36,7 @@ class Course:
     targets: dict[str, dict] = field(default_factory=dict)
     optional: list[dict] = field(default_factory=list)
     priorities: dict[str, str] = field(default_factory=dict)
+    methods: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def returns(self, week: str, stage: Stage, *, history: bool = False) -> list[str]:
         n = WEEKS.index(week) + 1
@@ -77,4 +78,11 @@ def load() -> Course:
             if duplicate := items.keys() & data[key].keys():
                 raise ValueError(f"{path} repeats {key}: {sorted(duplicate)}")
             items.update(data[key])
+    for name in ("measurement", "models", "review"):
+        path = ROOT / "methods" / f"{name}.json"
+        for item in json.loads(path.read_text(encoding="utf-8")):
+            week = item["week"]
+            if week not in course.weeks or week in course.methods:
+                raise ValueError(f"{path} has an unknown or duplicate method week: {week}")
+            course.methods[week] = item
     return course

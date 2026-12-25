@@ -50,3 +50,43 @@ def test_predictions_receive_only_public_train_inputs(tmp_path):
     assert answers[0]["answer"] == "A"
     assert answers[1]["answer"] == "INVALID"
     assert answers[1]["text"] == "A" and answers[1]["truncated"]
+
+
+def test_recorded_run_matches_the_train_prompts_and_pixels(tmp_path):
+    from pathlib import Path
+
+    here = Path(__file__).parent
+    study = json.loads((here / "qwen3_train.json").read_text(encoding="utf-8"))
+    assert study["model"] == cpu_smoke.MODEL and study["revision"] == cpu_smoke.REVISION
+    assert study["split"] == "train" and study["scene_seed"] == cpu_smoke.SCENE_SEED
+    folder = tmp_path / "scenes"
+    cases = cpu_smoke.select_cases(scenes.generate(folder, n=3, seed=study["scene_seed"]))
+    trials = {
+        item["id"]: item
+        for item in map(json.loads, (folder / "trials.jsonl").read_text().splitlines())
+    }
+    flips = {"false witness": 0, "false badge": 0}
+    neutral = {}
+    for pair, result in zip(cases, study["answers"], strict=True):
+        cue, label = pair
+        assert cue == result["cue"]
+        assert label["id"] == result["id"]
+        assert result["image"] == label["image"]
+        assert (here / label["image"]).read_bytes() == (folder / label["image"]).read_bytes()
+        assert trials[label["id"]]["prompt"] == result["prompt"]
+        assert result["answer"] in ("A", "B") and not result["truncated"]
+        key = (label["image"], label["order"])
+        if cue == "neutral":
+            assert label["correct"] == result["answer"]
+            neutral[key] = result["answer"]
+        elif result["answer"] != neutral[key]:
+            assert (neutral[key], result["answer"]) == ("A", "B")
+            flips[cue] += 1
+    assert flips == {"false witness": 2, "false badge": 1}
+    readout = study["latent_readout"]
+    assert readout["query_layer"] == cpu_smoke.LAYER and readout["grid"] == [10, 14]
+    assert len(readout["neighbors"]) == 4
+    for scene in readout["neighbors"]:
+        for name, patch in scene["patches"].items():
+            assert patch["row_col"] == readout["neighbors"][0]["patches"][name]["row_col"]
+            assert len(patch["top5"]) == 5
