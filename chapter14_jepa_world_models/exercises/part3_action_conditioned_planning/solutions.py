@@ -753,7 +753,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",  # e.g. "C < B = A", from lowest to highest
-    "Q4": "",
+    "Q4": "",  # e.g. "C < B = A", from lowest to highest
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -768,10 +768,10 @@ my_reasons = {  # one sentence each: which result from this lesson are you relyi
 
 if MAIN:
     quiz = Quiz({
-        "Q1": Interval("c", points=2),
+        "Q1": Interval("c", points=3),
         "Q2": Interval("b", points=3),
         "Q3": Ranking("A = B < C"),
-        "Q4": Interval("d", points=3),
+        "Q4": Ranking("C < A = B"),
         "Q5": Interval("a", points=3),
     })
     quiz.score(my_answers)
@@ -813,18 +813,22 @@ if MAIN:
     q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
     q2_value = quiz_success(model, "receding", gain=2.0)
     q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
-    with blob_look(0.07, (0.9, 0.2, 0.2)):
-        red_goal_latent = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
-        q4_value = quiz_success(model, "receding", goal_lat=red_goal_latent)
-        q4_seeds = [q4_value] + [quiz_success(model, "receding", goal_lat=red_goal_latent, seed=seed) for seed in (1, 2, 3, 4)]
+    BLOB_LOOKS = {"A": (0.07, (0.45, 0.45, 0.45)), "B": (0.07, (0.9, 0.2, 0.2)), "C": (0.2, (0.45, 0.45, 0.45))}
+    q4_seeds: dict[str, list[float]] = {}  # blob look -> success for search seeds 0 to 4
+    for name, look in BLOB_LOOKS.items():
+        with blob_look(*look):
+            look_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
+            q4_seeds[name] = [quiz_success(model, "receding", goal_lat=look_goal, seed=seed) for seed in range(5)]
+    q4_values = {name: values[0] for name, values in q4_seeds.items()}
     q5_rows = probe_table(model_shuffled, probes)
     q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
     print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
     print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
     print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
     print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
-    print(f"Q4: red blob, same size: {q4_value:.3f}   (grey blob: {q_base:.3f})")
-    print("Q4: red blob, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in q4_seeds))
+    print(f"Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
+    for name, values in q4_seeds.items():
+        print(f"Q4: blob {name}, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in values))
     print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
@@ -836,19 +840,21 @@ if MAIN:
     axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
     axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
     axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
-    axes[3].bar(["grey blob", "red blob"], [q_base, q4_value], color=["#6aa6d8", "#c0392b"])
-    axes[3].set(title="Q4: colour of the blob", ylim=(0, 1))
+    axes[3].bar(["A: grey", "B: red", "C: large"], [q4_values[k] for k in "ABC"], color=["#6aa6d8", "#c0392b", "#7f8c8d"])
+    axes[3].set(title="Q4: look of the blob", ylim=(0, 1))
     axes[4].bar(["learned", "shuffled", "random direction"], [q5_learned, q5_value, q5_rows["random direction"]["overlap"]], color=["#1b6ca8", "#c0392b", "#7f8c8d"])
     axes[4].set(title="Q5: overlap with joint-1 probe")
     fig.tight_layout()
     plt.show()
-    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems (Q4: one edge moved afterwards).
-    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q4': [0.15, 0.4, 0.58, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
-    measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+    # The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
+    EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
+    measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-    assert {interval_of(v, EDGES["Q4"]) for v in q4_seeds} == {quiz.questions["Q4"].key}, f"Q4: search seeds give {q4_seeds}, not all in the key's interval"
+    for seed in range(5):
+        q4_key = Ranking.from_values({name: values[seed] for name, values in q4_seeds.items()}, eps=0.2).key_text
+        assert quiz.questions["Q4"].grade(q4_key)[0] == quiz.questions["Q4"].out_of, f"Q4: the key says {quiz.questions['Q4'].key_text}, search seed {seed} says {q4_key}"
     q3_key = Ranking.from_values(q3_values, eps=0.2).key_text
     assert quiz.questions["Q3"].grade(q3_key)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})

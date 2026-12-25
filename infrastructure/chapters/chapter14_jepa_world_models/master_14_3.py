@@ -2462,7 +2462,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **Difficulty** says how far a question takes you from what you ran: **Easy** is something you built, used on a case it was designed for; **Medium** is one setting beyond the range you ran; **Hard** is a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 14 points in total. The score is for you: it isn't saved or sent anywhere.
+**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 15 points in total. The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
 > Importance: 🔵🔵🔵🔵⚪
@@ -2472,9 +2472,8 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 
 **The baseline and the bands.** Every question changes one call from this lesson. The key runs use a **fresh set of 120 held-out problems**, not the ones you planned on in Part 3.
 On it, the baseline (the receding-horizon planner, 4 CEM iterations, 48 candidates per iteration, the learned predictor) succeeds on 0.73; the same planner with the shuffled-action predictor, on 0.04; random actions, on 0.03.
-The interval edges were fixed from a pilot of the same runs on a different set of problems, *before* these key runs, with one exception: the edge between c and d in Q4 was moved from 0.62 to 0.58 afterwards, because the result sat close to it, and the key run now repeats Q4 with four more search seeds.
-The key runs are the check, and the notebook stops if they disagree with the key.
-In Part 3, three search seeds put the headline success within 0.04 of their mean (we did not retrain the predictor or try several problem sets), so an answer that is right only by a hair is not one to rely on.
+The interval edges and rankings were fixed from a pilot of the same runs on different problem sets, *before* these key runs; the key runs are the check, and the notebook stops if they disagree with the key. Q4's ranking is also checked on four more search seeds.
+In Part 3, three search seeds put the headline success within 0.04 of their mean (we did not retrain the predictor), so an answer that is right only by a hair is not one to rely on.
 '''
 
 
@@ -2483,7 +2482,7 @@ In Part 3, three search seeds put the headline success within 0.04 of their mean
 # ! TAGS: []
 
 r'''
-## Q1. Fewer candidates &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 2 points
+## Q1. Fewer candidates &nbsp;·&nbsp; Easy &nbsp;·&nbsp; 3 points
 
 **From the lesson.** In Part 3 `cem_plan` drew 48 candidate action sequences per iteration and kept the 8 best.
 
@@ -2555,22 +2554,20 @@ A is the open-loop planner, B re-plans from imagined states, C is the receding-h
 # ! TAGS: []
 
 r'''
-## Q4. A blob in the arm's colour &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. Colour or size? &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** The blob in every picture was a small grey disc, and in Part 4 you measured how much moving it changes the cost of identical plans. The upper arm is red.
+**From the lesson.** The blob in every picture was a small grey disc of radius 0.07 (the picture is 1 wide), and in Part 4 you measured how much moving it changes the cost of identical plans. The upper arm is red.
 
-**This question changes.** The look of the blob, in every picture the planner sees (the model and the encoder are unchanged): the same small disc, same size, but in the colour of the upper arm.
+**This question changes.** The look of the blob, in every picture the planner sees (the model and the encoder are unchanged):
 
 ```diff
-- BLOB_COLOR = (0.45, 0.45, 0.45)
-+ BLOB_COLOR = (0.9, 0.2, 0.2)
+  A:  BLOB_RADIUS, BLOB_COLOR = 0.07, (0.45, 0.45, 0.45)   # as in the lesson
++ B:  BLOB_RADIUS, BLOB_COLOR = 0.07, (0.9, 0.2, 0.2)      # same size, the colour of the upper arm
++ C:  BLOB_RADIUS, BLOB_COLOR = 0.20, (0.45, 0.45, 0.45)   # grey, but with a radius of 0.2
 ```
 
-**What is the success rate of the receding-horizon planner?**
+**Rank the success rates of the receding-horizon planner in A, B and C, lowest to highest**, writing runs as e.g. `C < B = A`, with `=` for two within 0.2 of each other.
 
-| a | b | c | d | e |
-|---|---|---|---|---|
-| below 0.15 | 0.15 to 0.40 | 0.40 to 0.58 | 0.58 to 0.80 | 0.80 or above |
 '''
 
 
@@ -2623,7 +2620,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
     "Q3": "",  # e.g. "C < B = A", from lowest to highest
-    "Q4": "",
+    "Q4": "",  # e.g. "C < B = A", from lowest to highest
     "Q5": "",
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -2649,10 +2646,10 @@ The key is in the next cell, with your score. If you haven't answered yet, answe
 # ! TAGS: [main]
 
 quiz = Quiz({
-    "Q1": Interval("c", points=2),
+    "Q1": Interval("c", points=3),
     "Q2": Interval("b", points=3),
     "Q3": Ranking("A = B < C"),
-    "Q4": Interval("d", points=3),
+    "Q4": Ranking("C < A = B"),
     "Q5": Interval("a", points=3),
 })
 quiz.score(my_answers)
@@ -2700,13 +2697,14 @@ If you put B between A and C, you gave credit to the extra searching. Part 3's c
 </details>
 
 <details>
-<summary>Reveal - Q4: a blob in the arm's colour</summary>
+<summary>Reveal - Q4: colour or size?</summary>
 
-**Answer: d.** With a red blob of the same size success is 0.66, against 0.73 with the grey one. Q4_SEEDS
+**Answer: C < A = B.** Q4_RESULT
 
-**The mental model.** What the planner needs is that the *ranking* of candidate plans survives. We measured success here, not rankings, so that a small blob in the arm's colour leaves the ranking mostly alone is our reading, not a result.
+**The mental model.** A blob's colour matching the arm is what would confuse a person looking for "the red thing". The planner compares whole latents, and there the *size* of what no action can move mattered far more than its colour.
+We measured success, not rankings or what the encoder attends to, so why the large blob hurts is open.
 
-If you chose a, b or c, you expected the planner to confuse the blob with the arm. It could with a larger or closer distractor, which we did not test.
+If you put B below A, you expected the planner to confuse a small red disc with the arm. If you put C level with them, you took Part 4's small-blob result to hold for any blob.
 
 </details>
 
@@ -2784,18 +2782,22 @@ q_random = {gain: success_rate(scripted_path(quiz_problems, "random", gain=gain)
 q1_value = quiz_success(model, "receding", n_samples=8, n_elites=2)
 q2_value = quiz_success(model, "receding", gain=2.0)
 q3_values = {name: quiz_success(model, mode, gain=1.3) for name, mode in (("A", "open"), ("B", "imagined"), ("C", "receding"))}
-with blob_look(0.07, (0.9, 0.2, 0.2)):
-    red_goal_latent = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
-    q4_value = quiz_success(model, "receding", goal_lat=red_goal_latent)
-    q4_seeds = [q4_value] + [quiz_success(model, "receding", goal_lat=red_goal_latent, seed=seed) for seed in (1, 2, 3, 4)]
+BLOB_LOOKS = {"A": (0.07, (0.45, 0.45, 0.45)), "B": (0.07, (0.9, 0.2, 0.2)), "C": (0.2, (0.45, 0.45, 0.45))}
+q4_seeds: dict[str, list[float]] = {}  # blob look -> success for search seeds 0 to 4
+for name, look in BLOB_LOOKS.items():
+    with blob_look(*look):
+        look_goal = latent_of(quiz_problems["goal"], quiz_problems["goal_blob"])
+        q4_seeds[name] = [quiz_success(model, "receding", goal_lat=look_goal, seed=seed) for seed in range(5)]
+q4_values = {name: values[0] for name, values in q4_seeds.items()}
 q5_rows = probe_table(model_shuffled, probes)
 q5_value, q5_learned = q5_rows["joint 1 (controllable)"]["overlap"], probe_rows["joint 1 (controllable)"]["overlap"]
 print(f"baseline (learned, receding, 4 iterations, 48 candidates): {q_base:.3f}   shuffled-action predictor: {q_shuffled:.3f}   random actions: {q_random[1.0]:.3f}")
 print(f"Q1: 8 candidates, 2 elites: {q1_value:.3f}")
 print(f"Q2: gain 2.0: {q2_value:.3f}   (random actions at gain 2.0: {q_random[2.0]:.3f})")
 print(f"Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: {q3_values['A']:.3f} / {q3_values['B']:.3f} / {q3_values['C']:.3f}")
-print(f"Q4: red blob, same size: {q4_value:.3f}   (grey blob: {q_base:.3f})")
-print("Q4: red blob, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in q4_seeds))
+print(f"Q4: success with blob A (grey, 0.07) / B (red, 0.07) / C (grey, 0.2): {q4_values['A']:.3f} / {q4_values['B']:.3f} / {q4_values['C']:.3f}")
+for name, values in q4_seeds.items():
+    print(f"Q4: blob {name}, search seeds 0 to 4: " + "  ".join(f"{v:.3f}" for v in values))
 print(f"Q5: shuffled predictor, joint-1 overlap: {q5_value:.3f}   (learned predictor: {q5_learned:.3f}; random direction: {q5_rows['random direction']['overlap']:.3f})")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
@@ -2807,19 +2809,21 @@ axes[1].bar(["gain 1.0", "gain 2.0"], [q_base, q2_value], color=["#6aa6d8", "#c0
 axes[1].set(title="Q2: actuator gain", ylim=(0, 1))
 axes[2].bar(["open loop", "imagined", "receding"], [q3_values[k] for k in "ABC"], color=["#e59866", "#8e44ad", "#1b6ca8"])
 axes[2].set(title="Q3: planner at gain 1.3", ylim=(0, 1))
-axes[3].bar(["grey blob", "red blob"], [q_base, q4_value], color=["#6aa6d8", "#c0392b"])
-axes[3].set(title="Q4: colour of the blob", ylim=(0, 1))
+axes[3].bar(["A: grey", "B: red", "C: large"], [q4_values[k] for k in "ABC"], color=["#6aa6d8", "#c0392b", "#7f8c8d"])
+axes[3].set(title="Q4: look of the blob", ylim=(0, 1))
 axes[4].bar(["learned", "shuffled", "random direction"], [q5_learned, q5_value, q5_rows["random direction"]["overlap"]], color=["#1b6ca8", "#c0392b", "#7f8c8d"])
 axes[4].set(title="Q5: overlap with joint-1 probe")
 fig.tight_layout()
 plt.show()
-# The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems (Q4: one edge moved afterwards).
-EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q4': [0.15, 0.4, 0.58, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
-measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
+# The written key must match what these runs produced. The edges were fixed before these runs, on a pilot with other problems.
+EDGES = {'Q1': [0.15, 0.4, 0.62, 0.8], 'Q2': [0.15, 0.4, 0.62, 0.8], 'Q5': [0.03, 0.05, 0.08, 0.15]}
+measured = {"Q1": q1_value, "Q2": q2_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
-assert {interval_of(v, EDGES["Q4"]) for v in q4_seeds} == {quiz.questions["Q4"].key}, f"Q4: search seeds give {q4_seeds}, not all in the key's interval"
+for seed in range(5):
+    q4_key = Ranking.from_values({name: values[seed] for name, values in q4_seeds.items()}, eps=0.2).key_text
+    assert quiz.questions["Q4"].grade(q4_key)[0] == quiz.questions["Q4"].out_of, f"Q4: the key says {quiz.questions['Q4'].key_text}, search seed {seed} says {q4_key}"
 q3_key = Ranking.from_values(q3_values, eps=0.2).key_text
 assert quiz.questions["Q3"].grade(q3_key)[0] == quiz.questions["Q3"].out_of, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
@@ -2841,15 +2845,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">baseline (learned, receding, 4 iterations, 48 candidates): 0.733   shuffled-action predictor: 0.042   random actions: 0.033
-Q1: 8 candidates, 2 elites: 0.550
-Q2: gain 2.0: 0.233   (random actions at gain 2.0: 0.017)
-Q3: success at gain 1.3, open loop / imagined re-planning / receding horizon: 0.192 / 0.150 / 0.633
-Q4: red blob, same size: 0.658   (grey blob: 0.733)
-Q5: shuffled predictor, joint-1 overlap: 0.008   (learned predictor: 0.059; random direction: 0.010)
-key runs took 136 s
-Peak GPU memory of this whole run: 4.3 GiB
-The key matches the runs: {'Q1': 'c', 'Q2': 'b', 'Q3': 'A = B &lt; C', 'Q4': 'd', 'Q5': 'a'}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_QUIZ</pre>
 
 </details>
 '''
@@ -2863,7 +2859,7 @@ r'''
 <details><summary>Help - how should I read this figure?</summary>
 
 One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** success at gain 1.0 and gain 2.0. **Q3:** success of the open-loop planner, of re-planning from imagined states, and of the receding-horizon planner at gain 1.3.
-**Q4:** success with the grey and with the red blob of the same size. **Q5:** the overlap of the joint-1 probe with the action span of the learned and the shuffled predictor, and of a random direction.
+**Q4:** success with the three blobs. **Q5:** the overlap of the joint-1 probe with the action span of the learned and the shuffled predictor, and of a random direction.
 
 </details>
 
@@ -2872,7 +2868,7 @@ One panel per question. **Q1:** success with 48 and with 8 candidates. **Q2:** s
 - **Q1, search size:** fewer candidates cost success (0.55 against 0.73), but feedback keeps the planner well above chance.
 - **Q2, a wrong model of the arm:** re-planning absorbs a gain of 1.3, not of 2.0 (0.23).
 - **Q3, where the feedback comes from:** only a new observation helps (0.63 against 0.19 and 0.15).
-- **Q4, a distractor in the arm's colour:** at the same size, a small effect (0.66).
+- **Q4, a distractor's colour and size:** colour changed little, size a great deal.
 - **Q5, readable against controllable:** without action labels, the action span misses the joint direction (0.008, like a random direction).
 '''
 
@@ -2911,7 +2907,7 @@ r'''
 
 - **Find the ceiling.** Pool to 8 x 8 cells, train on four times the data, or replace the L1 goal cost with one that ignores the cells where the blob is. Which of them moves the 0.15 radian success rate?
 - **Replace the frozen encoder.** Train the I-JEPA of [14.1](../part1_ijepa_from_scratch/14.1_I-JEPA_from_Scratch_exercises.ipynb) on this world's frames, plan in its latent, and compare with V-JEPA 2 on the same problems.
-- **Make the nuisance hard.** The small grey blob barely reordered plans. We never tried a larger blob, a faster one or one that touches the arm. Which of them breaks the planner, and does a predictor trained *with* that blob recover?
+- **Make the nuisance hard.** Try a faster blob, more than one, or one drawn on top of the arm. Which of them breaks the planner, and does a predictor trained *with* such blobs cope?
 - **Learn a cost.** The planner scores imagined latents by L1 distance to the goal. Train a small head to predict the true joint error from a pair of latents and plan with that instead.
 
 ## Reading
