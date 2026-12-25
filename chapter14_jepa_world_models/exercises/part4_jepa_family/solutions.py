@@ -757,299 +757,6 @@ if MAIN:
 
 # %%
 
-if MAIN:
-    photos = utils.load_photo_caption_features(device)
-    N_TRAIN = utils.N_TRAIN_PHOTOS
-    print(f"{len(photos['captions'])} photos, {photos['tokens'].shape[1]} CLIP tokens each, {photos['minilm'].shape[1]} captions each; the last {len(photos['captions']) - N_TRAIN} are held out")
-
-# %%
-
-if MAIN:
-    utils.plot_photo_captions(photos, indices=[N_TRAIN + i for i in (0, 1, 2, 3)])
-
-# %%
-
-def visual_language_views(tokens, captions, index, generator):
-    """The tokens of the photos in `index`, and a random one of each photo's five caption embeddings."""
-    choice = t.randint(0, captions.shape[1], (len(index),), generator=generator, device=generator.device)
-    return tokens[index], captions[index, choice]
-
-
-if MAIN:
-    tests.test_visual_language_views(visual_language_views)
-
-# %%
-
-def infonce_loss(predicted, target, temperature=0.07):
-    """Bidirectional InfoNCE between predictions and targets (matching rows are positives, all other rows negatives)."""
-    logits = F.normalize(predicted, dim=-1) @ F.normalize(target, dim=-1).T / temperature
-    labels = t.arange(len(logits), device=logits.device)
-    return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
-
-
-if MAIN:
-    tests.test_infonce_loss(infonce_loss)
-
-# %%
-
-def retrieval_accuracy(predicted, candidates, candidate_owner, true_index, k=1):
-    """The fraction of queries whose top-k cosine-nearest candidates include a caption of their own photo."""
-    similarity = F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T
-    top = similarity.topk(k, dim=1).indices
-    return (candidate_owner[top] == true_index[:, None]).any(dim=1).float().mean().item()
-
-
-if MAIN:
-    tests.test_retrieval_accuracy(retrieval_accuracy)
-
-# %%
-
-class VLEncoder(nn.Module):
-    """CLIP patch tokens (50, 768) -> a transformer -> a 384-number prediction of the caption's embedding. `features` is the class-token latent the probe reads."""
-
-    def __init__(self, width: int = 256):
-        super().__init__()
-        self.inp = nn.Linear(768, width)
-        self.pos = nn.Parameter(t.randn(1, 50, width) * 0.02)
-        self.blocks = nn.ModuleList(Block(width) for _ in range(2))
-        self.norm = nn.LayerNorm(width)
-        self.head = nn.Linear(width, 384)
-
-    def features(self, tokens):
-        x = self.inp(tokens) + self.pos
-        for block in self.blocks:
-            x = block(x)
-        return self.norm(x)[:, 0]
-
-    def forward(self, tokens):
-        return self.head(self.features(tokens))
-
-
-def train_vl_jepa(
-    photos: dict, fraction: float = 1.0, seed: int = 0, *, steps: int = 1500, shuffled_captions: bool = False, negatives: bool = True, show_progress: bool = True,
-) -> tuple[VLEncoder, nn.Linear]:
-    """Train VL-JEPA on the first `fraction` of the 1,500 training photos.
-
-    `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control.
-    """
-    t.manual_seed(seed)
-    generator = t.Generator(device).manual_seed(seed)
-    n_photos = int(N_TRAIN * fraction)
-    tokens, captions = photos["tokens"][:n_photos].to(device).float(), photos["minilm"][:n_photos].to(device)
-    encoder, text_layer = VLEncoder().to(device), nn.Linear(384, 384).to(device)
-    with t.no_grad():
-        text_layer.weight.copy_(t.eye(384))
-        text_layer.bias.zero_()
-    optimiser = t.optim.AdamW(
-        [{"params": encoder.parameters(), "lr": 5e-4}, {"params": text_layer.parameters(), "lr": 5e-4 * 0.05}], weight_decay=0.01
-    )
-    for _ in tqdm(range(steps), disable=not show_progress, desc="training"):
-        index = t.randperm(n_photos, device=device, generator=generator)[:128]
-        image_tokens, caption = visual_language_views(tokens, captions, index, generator)
-        target = text_layer(caption)
-        if shuffled_captions:
-            target = target.roll(1, 0)
-        prediction = encoder(image_tokens)
-        loss = infonce_loss(prediction, target) if negatives else (1 - F.cosine_similarity(prediction, target, dim=-1)).mean()
-        optimiser.zero_grad()
-        loss.backward()
-        optimiser.step()
-    return encoder.eval(), text_layer.eval()
-
-
-@t.no_grad()
-def retrieval_hits(photos: dict, encoder: VLEncoder, text_layer: nn.Linear) -> np.ndarray:
-    """Which of the 500 held-out photos retrieve one of their own five captions at rank 1 (the per-photo version of `evaluate_retrieval`, for paired comparisons)."""
-    tokens = photos["tokens"][N_TRAIN:].to(device).float()
-    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
-    similarity = F.normalize(encoder(tokens), dim=-1) @ F.normalize(captions, dim=-1).T
-    return (similarity.argmax(1) // utils.CAPTIONS_PER_PHOTO == t.arange(len(tokens), device=device)).cpu().numpy()
-
-
-@t.no_grad()
-def evaluate_retrieval(photos: dict, encoder: VLEncoder, text_layer: nn.Linear, k: int = 1) -> float:
-    """Photo-to-caption retrieval on the 500 held-out photos: candidates are their 2,500 captions, a hit is any of the photo's own five."""
-    tokens = photos["tokens"][N_TRAIN:].to(device).float()
-    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
-    n = len(tokens)
-    owner = t.arange(n, device=device).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
-    return retrieval_accuracy(encoder(tokens), captions, owner, t.arange(n, device=device), k)
-
-
-@t.no_grad()
-def clip_zero_shot(photos: dict, k: int = 1) -> float:
-    """The control: CLIP's own image and text embeddings (the pair it was trained on), same photos, same candidates."""
-    n = len(photos["tokens"]) - N_TRAIN
-    owner = t.arange(n).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
-    return retrieval_accuracy(photos["clip_image"][N_TRAIN:], photos["clip_text"][N_TRAIN:].reshape(-1, 512), owner, t.arange(n), k)
-
-# %%
-
-if MAIN:
-    vl_models = {
-        "VL-JEPA (InfoNCE)": train_vl_jepa(photos),
-        "shuffled-caption twin": train_vl_jepa(photos, shuffled_captions=True),
-        "collapsed twin (no negatives)": train_vl_jepa(photos, negatives=False),
-    }
-    t.manual_seed(0)
-    vl_models["random encoder"] = (VLEncoder().to(device).eval(), vl_models["VL-JEPA (InfoNCE)"][1])
-    vl_rows = [{"encoder": name, "photo-to-caption top-1": evaluate_retrieval(photos, *pair, k=1), "top-5": evaluate_retrieval(photos, *pair, k=5)} for name, pair in vl_models.items()]
-    vl_rows.append({"encoder": "CLIP zero-shot (control)", "photo-to-caption top-1": clip_zero_shot(photos), "top-5": clip_zero_shot(photos, 5)})
-    display(pd.DataFrame(vl_rows).set_index("encoder").round(3))
-
-# %%
-
-if MAIN:
-    utils.plot_retrieved_captions(photos, vl_models["VL-JEPA (InfoNCE)"], device)
-
-# %%
-
-if MAIN:
-    for description, regex in utils.regex_pairs(5, seed=123):
-        print(f"{description:<95} =>  {regex}")
-
-# %%
-
-def text_views(pairs, k_pred, pred_token):
-    """(text views with `k_pred` predictor tokens appended, code views) for a list of (description, regex) pairs."""
-    return [description + " =>" + pred_token * k_pred for description, regex in pairs], [regex for description, regex in pairs]
-
-
-if MAIN:
-    tests.test_text_views(text_views)
-
-# %%
-
-def last_token_embedding(hidden, attention_mask):
-    """The hidden state at the last non-padding token of each (right-padded) sequence."""
-    last = attention_mask.sum(dim=1) - 1
-    return hidden[t.arange(len(hidden)), last]
-
-
-if MAIN:
-    tests.test_last_token_embedding(last_token_embedding)
-
-# %%
-
-def llm_jepa_loss(lm_loss, text_embedding, code_embedding, weight):
-    """Next-token loss plus `weight` times the mean cosine distance between the two views' embeddings."""
-    return lm_loss + weight * (1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()
-
-
-if MAIN:
-    tests.test_llm_jepa_loss(llm_jepa_loss)
-
-# %%
-
-from transformers import AutoModelForCausalLM, AutoTokenizer
-
-PRED_TOKEN = "<pred>"
-
-
-def load_gpt2():
-    """GPT-2 (124M) with one extra token, `<pred>`, for the predictor."""
-    tokenizer = AutoTokenizer.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION)
-    tokenizer.pad_token = tokenizer.eos_token
-    tokenizer.add_special_tokens({"additional_special_tokens": [PRED_TOKEN]})
-    model = AutoModelForCausalLM.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION).to(device)
-    model.resize_token_embeddings(len(tokenizer))
-    return model, tokenizer
-
-
-def embed(model, tokenizer, texts: list[str]) -> t.Tensor:
-    """Last-layer hidden state of the last token of each text (right-padded)."""
-    tokenizer.padding_side = "right"
-    batch = tokenizer(texts, return_tensors="pt", padding=True).to(device)
-    return last_token_embedding(model(**batch, output_hidden_states=True).hidden_states[-1], batch.attention_mask)
-
-
-def train_llm_jepa(
-    jepa_weight: float = 1.0, seed: int = 0, *, n_train: int = 300, epochs: int = 8, shuffled_pairs: bool = False, lm_weight: float = 1.0, show_progress: bool = True,
-):
-    """Fine-tune GPT-2 to write the regular expression after the arrow, with the LLM-JEPA term at weight `jepa_weight`.
-
-    `shuffled_pairs=True` pairs each description with another pair's regular expression in the JEPA term only. `lm_weight=0` drops the next-token loss (the control that can collapse).
-    """
-    t.manual_seed(seed)
-    rng = np.random.default_rng(seed)
-    model, tokenizer = load_gpt2()
-    pairs = utils.regex_pairs(n_train + 300, seed=123)
-    train_pairs = pairs[:n_train]
-    optimiser = t.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.01)
-    batch_size, steps = 16, epochs * (n_train // 16)
-    scheduler = t.optim.lr_scheduler.LambdaLR(optimiser, lambda step: 1 - step / steps)
-    model.train()
-    with tqdm(total=steps, disable=not show_progress, desc="fine-tuning") as bar:
-        for _ in range(epochs):
-            order = rng.permutation(n_train)
-            for b in range(n_train // batch_size):
-                batch = [train_pairs[i] for i in order[b * batch_size : (b + 1) * batch_size]]
-                tokenizer.padding_side = "right"
-                full = tokenizer([d + " => " + r + tokenizer.eos_token for d, r in batch], return_tensors="pt", padding=True).to(device)
-                labels = full.input_ids.clone()
-                labels[full.attention_mask == 0] = -100
-                for i, (d, _) in enumerate(batch):
-                    labels[i, : len(tokenizer(d + " =>").input_ids)] = -100  # next-token loss on the regular expression only
-                with t.autocast(device.type, dtype=t.bfloat16, enabled=device.type == "cuda"):
-                    lm_loss = lm_weight * model(**full, labels=labels).loss
-                    if jepa_weight > 0:
-                        text_views_, code_views = text_views(batch, 1, PRED_TOKEN)
-                        code_embedding = embed(model, tokenizer, code_views).float()
-                        if shuffled_pairs:
-                            code_embedding = code_embedding.roll(1, 0)
-                        loss = llm_jepa_loss(lm_loss, embed(model, tokenizer, text_views_).float(), code_embedding, jepa_weight)
-                    else:
-                        loss = lm_loss
-                optimiser.zero_grad()
-                loss.backward()
-                t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                optimiser.step()
-                scheduler.step()
-                bar.update(1)
-    return model.eval(), tokenizer
-
-
-@t.no_grad()
-def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
-    """Exact-match accuracy on 300 unseen descriptions (greedy decoding), and the retrieval of each regex from its description's embedding among the 300."""
-    test_pairs = utils.regex_pairs(n_train + 300, seed=123)[n_train:]
-    hits = []
-    for i in range(0, 300, 100):
-        chunk = test_pairs[i : i + 100]
-        tokenizer.padding_side = "left"
-        batch = tokenizer([d + " =>" for d, _ in chunk], return_tensors="pt", padding=True).to(device)
-        out = model.generate(**batch, max_new_tokens=40, do_sample=False, pad_token_id=tokenizer.eos_token_id)
-        hits += [tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out)]
-    text_views_, code_views = text_views(test_pairs, 1, PRED_TOKEN)
-    text_embedding = t.cat([embed(model, tokenizer, text_views_[i : i + 100]) for i in range(0, 300, 100)]).float()
-    code_embedding = t.cat([embed(model, tokenizer, code_views[i : i + 100]) for i in range(0, 300, 100)]).float()
-    similarity = F.normalize(text_embedding, dim=-1) @ F.normalize(code_embedding, dim=-1).T
-    retrieved = similarity.argmax(1).cpu().tolist()
-    retrieval = float(np.mean([code_views[j] == code_views[i] for i, j in enumerate(retrieved)]))  # a hit is the same regular expression, not the same index
-    return {"exact match": float(np.mean(hits)), "hits": np.array(hits), "regex retrieval": retrieval}
-
-# %%
-
-if MAIN:
-    llm_configs = {
-        "next-token only (no JEPA term)": dict(jepa_weight=0.0),
-        "LLM-JEPA (weight 1)": dict(jepa_weight=1.0),
-        "shuffled-pair twin": dict(jepa_weight=1.0, shuffled_pairs=True),
-        "collapsed twin (JEPA term only)": dict(jepa_weight=1.0, lm_weight=0.0),
-    }  # the weight-100 runs, with their matched shuffled control, are the quiz's last question
-    llm_runs, llm_rows = {}, []
-    for name, config in llm_configs.items():
-        model, tokenizer = train_llm_jepa(**config)
-        llm_runs[name] = evaluate_llm(model, tokenizer)
-        del model
-    model, tokenizer = load_gpt2()
-    llm_runs["untuned GPT-2"] = evaluate_llm(model.eval(), tokenizer)
-    del model
-    llm_rows = [{"model": name, "exact match (of 300)": int(run["hits"].sum()), "regex retrieval": run["regex retrieval"]} for name, run in llm_runs.items()]
-    display(pd.DataFrame(llm_rows).set_index("model").round(3))
-
-# %%
-
 def paired_difference(errors_a: np.ndarray, errors_b: np.ndarray, n_boot: int = 2000) -> tuple[float, float, float]:
     """Mean of (a minus b) over the test examples, and a 95% bootstrap interval from resampling the examples."""
     difference = errors_a - errors_b
@@ -1071,48 +778,22 @@ if MAIN:
         return (((predict(features[test]) - factors[test]) ** 2) / factors[test].var(0)).mean(1)
     
     
-    @t.no_grad()
-    def vl_latents(encoder: VLEncoder) -> np.ndarray:
-        return t.cat([encoder.features(photos["tokens"][i : i + 250].to(device).float()).cpu() for i in range(0, 2000, 250)]).numpy()
-    
-    
     velocity_features = {name: motion for name, (content, motion) in mc_features.items()}
-    vl_features = {name: vl_latents(pair[0]) for name, pair in vl_models.items()}
-    vl_miss = {name: 1.0 - retrieval_hits(photos, *pair) for name, pair in vl_models.items()}
-    llm_miss = {name: 1.0 - run["hits"] for name, run in llm_runs.items()}
-    
-    # per row: the four encoders' errors, and each encoder's per-example errors (for the paired difference)
+    # per row: the encoders' features, the factor, and the reading with no network
     probed = {
-        "time series: slow frequency": (ts_features, slow_frequency),
-        "sound: pitch": (au_features, pitch),
-        "video: speed and direction": (velocity_features, velocity_np),
+        "time series: slow frequency": (ts_features, slow_frequency, "Fourier peak, 1 number", fft_peak),
+        "sound: pitch": (au_features, pitch, "probe on the raw spectrogram", spectrograms),
+        "video: speed and direction": (velocity_features, velocity_np, "shift of the brightness centroid", utils.centroid_shift(probe_clips)),
     }
-    ENCODERS = ["trained", "shuffled-pair twin", "collapsed twin", "random / untuned"]
-    signature, per_example = {}, {}
-    for row, (features, factors) in probed.items():
+    ENCODERS = ["trained", "shuffled-pair twin", "collapsed twin", "random"]
+    signature, per_example, paired_rows = {}, {}, []
+    for row, (features, factors, label, baseline) in probed.items():
         per_example[row] = dict(zip(ENCODERS, [per_example_error(f, factors, PROBE_SPLIT) for f in features.values()]))
-        signature[row] = {name: float(e.mean()) for name, e in per_example[row].items()}  # (the mean of the per-example errors is the probe's normalised error)
-    no_network = {
-        "time series: slow frequency": ("Fourier peak, 1 number", fft_peak),
-        "sound: pitch": ("probe on the raw spectrogram", spectrograms),
-        "video: speed and direction": ("shift of the brightness centroid", utils.centroid_shift(probe_clips)),
-    }
-    for row, (label, features) in no_network.items():
-        per_example[row]["no network"] = per_example_error(features, probed[row][1], PROBE_SPLIT)
-        signature[row][f"no network: {label}"] = float(per_example[row]["no network"].mean())
-    per_example["photo: caption retrieval"] = dict(zip(ENCODERS, vl_miss.values()))
-    language_names = {
-        "trained": "LLM-JEPA (weight 1)", "shuffled-pair twin": "shuffled-pair twin", "collapsed twin": "collapsed twin (JEPA term only)",
-        "random / untuned": "untuned GPT-2", "next-token only": "next-token only (no JEPA term)",
-    }  # fmt: skip
-    per_example["language: regex written"] = {name: llm_miss[key] for name, key in language_names.items()}
-    for row in ("photo: caption retrieval", "language: regex written"):
-        signature[row] = {name: float(e.mean()) for name, e in per_example[row].items()}
-    
-    paired_rows = []
-    for row, errors in per_example.items():
-        for control in ["shuffled-pair twin", "random / untuned"] + (["no network"] if "no network" in errors else []) + (["next-token only"] if row.startswith("language") else []):
-            difference, low, high = paired_difference(errors["trained"], errors[control])
+        per_example[row]["no network"] = per_example_error(baseline, factors, PROBE_SPLIT)
+        # (the mean of the per-example errors is the probe's normalised error)
+        signature[row] = {(f"no network: {label}" if name == "no network" else name): float(e.mean()) for name, e in per_example[row].items()}
+        for control in ["shuffled-pair twin", "random", "no network"]:
+            difference, low, high = paired_difference(per_example[row]["trained"], per_example[row][control])
             paired_rows.append({"row": row, "trained minus": control, "paired difference": difference, "95% interval": f"{low:+.3f} to {high:+.3f}"})
     display(pd.DataFrame(paired_rows).set_index(["row", "trained minus"]).round(3))
 
@@ -1120,31 +801,23 @@ if MAIN:
 
 if MAIN:
     collapse_rows = []
-    for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}, "photo": vl_features}.items():
+    for row, features in {"time series": ts_features, "sound": au_features, "video: content branch": {n: c for n, (c, m) in mc_features.items()}}.items():
         for name, f in features.items():
-            raw = {"time series": (slow_frequency, "frequency"), "sound": (pitch, "pitch")}.get(row)
+            raw = {"time series": slow_frequency, "sound": pitch}.get(row)
             one_scale = (f - f[PROBE_SPLIT[0]].mean(0)) / f[PROBE_SPLIT[0]].std(0).mean()  # one number divides every feature: their sizes relative to each other survive
             collapse_rows.append({"world": row, "encoder": name, "feature spread": f.std(0).mean(), "effective rank": collapse_diagnostics(t.from_numpy(f)).effective_rank,
-                                  "probe error, raw scale": probe_error(f, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan,
-                                  "probe error, one common scale": probe_error(one_scale, raw[0], PROBE_SPLIT, standardise=False) if raw else np.nan})  # fmt: skip
+                                  "probe error, raw scale": probe_error(f, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan,
+                                  "probe error, one common scale": probe_error(one_scale, raw, PROBE_SPLIT, standardise=False) if raw is not None else np.nan})  # fmt: skip
     display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 
 # %%
 
 if MAIN:
-    metrics = {
-        "time series: slow frequency": "normalised probe error",
-        "sound: pitch": "normalised probe error",
-        "video: speed and direction": "normalised probe error",
-        "photo: caption retrieval": "1 - top-1 retrieval",
-        "language: regex written": "1 - exact match",
-    }
+    metrics = {row: "normalised probe error" for row in signature}
     native = [
-        "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden",
+        "TS-JEPA: EMA 0.998 | L1 | random patches, 70% hidden | teacher sees all (paper: hidden only)",
         "A-JEPA: EMA 0.996 | L2 | blocks, 62% hidden | teacher sees all",
         "MC-JEPA: no teacher | flow + VICReg | no mask",
-        "VL-JEPA: text side from a frozen encoder | InfoNCE | whole caption",
-        "LLM-JEPA: no teacher | 1 - cos + next-token | 1 predictor token",
     ]
     utils.plot_signature(signature, dict(zip(signature, native)), metrics)
 
@@ -1270,5 +943,301 @@ if MAIN:
     q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
+
+# %%
+
+if MAIN:
+    photos = utils.load_photo_caption_features(device)
+    N_TRAIN = utils.N_TRAIN_PHOTOS
+    print(f"{len(photos['captions'])} photos, {photos['tokens'].shape[1]} CLIP tokens each, {photos['minilm'].shape[1]} captions each; the last {len(photos['captions']) - N_TRAIN} are held out")
+
+# %%
+
+if MAIN:
+    utils.plot_photo_captions(photos, indices=[N_TRAIN + i for i in (0, 1, 2, 3)])
+
+# %%
+
+def visual_language_views(tokens, captions, index, generator):
+    """The tokens of the photos in `index`, and a random one of each photo's five caption embeddings."""
+    choice = t.randint(0, captions.shape[1], (len(index),), generator=generator, device=generator.device)
+    return tokens[index], captions[index, choice]
+
+
+def infonce_loss(predicted, target, temperature=0.07):
+    """Bidirectional InfoNCE between predictions and targets (matching rows are positives, all other rows negatives)."""
+    logits = F.normalize(predicted, dim=-1) @ F.normalize(target, dim=-1).T / temperature
+    labels = t.arange(len(logits), device=logits.device)
+    return (F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2
+
+
+def retrieval_accuracy(predicted, candidates, candidate_owner, true_index, k=1):
+    """The fraction of queries whose top-k cosine-nearest candidates include a caption of their own photo."""
+    similarity = F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T
+    top = similarity.topk(k, dim=1).indices
+    return (candidate_owner[top] == true_index[:, None]).any(dim=1).float().mean().item()
+
+
+class VLEncoder(nn.Module):
+    """CLIP patch tokens (50, 768) -> a transformer -> a 384-number prediction of the caption's embedding. `features` is the class-token latent the probe reads."""
+
+    def __init__(self, width: int = 256):
+        super().__init__()
+        self.inp = nn.Linear(768, width)
+        self.pos = nn.Parameter(t.randn(1, 50, width) * 0.02)
+        self.blocks = nn.ModuleList(Block(width) for _ in range(2))
+        self.norm = nn.LayerNorm(width)
+        self.head = nn.Linear(width, 384)
+
+    def features(self, tokens):
+        x = self.inp(tokens) + self.pos
+        for block in self.blocks:
+            x = block(x)
+        return self.norm(x)[:, 0]
+
+    def forward(self, tokens):
+        return self.head(self.features(tokens))
+
+
+def train_vl_jepa(
+    photos: dict, fraction: float = 1.0, seed: int = 0, *, steps: int = 1500, shuffled_captions: bool = False, negatives: bool = True, show_progress: bool = True,
+) -> tuple[VLEncoder, nn.Linear]:
+    """Train VL-JEPA on the first `fraction` of the 1,500 training photos.
+
+    `shuffled_captions=True` pairs each photo with another photo's caption. `negatives=False` replaces InfoNCE by a plain cosine distance to the (trainable) target, the collapse control.
+    """
+    t.manual_seed(seed)
+    generator = t.Generator(device).manual_seed(seed)
+    n_photos = int(N_TRAIN * fraction)
+    tokens, captions = photos["tokens"][:n_photos].to(device).float(), photos["minilm"][:n_photos].to(device)
+    encoder, text_layer = VLEncoder().to(device), nn.Linear(384, 384).to(device)
+    with t.no_grad():
+        text_layer.weight.copy_(t.eye(384))
+        text_layer.bias.zero_()
+    optimiser = t.optim.AdamW(
+        [{"params": encoder.parameters(), "lr": 5e-4}, {"params": text_layer.parameters(), "lr": 5e-4 * 0.05}], weight_decay=0.01
+    )
+    for _ in tqdm(range(steps), disable=not show_progress, desc="training"):
+        index = t.randperm(n_photos, device=device, generator=generator)[:128]
+        image_tokens, caption = visual_language_views(tokens, captions, index, generator)
+        target = text_layer(caption)
+        if shuffled_captions:
+            target = target.roll(1, 0)
+        prediction = encoder(image_tokens)
+        loss = infonce_loss(prediction, target) if negatives else (1 - F.cosine_similarity(prediction, target, dim=-1)).mean()
+        optimiser.zero_grad()
+        loss.backward()
+        optimiser.step()
+    return encoder.eval(), text_layer.eval()
+
+
+@t.no_grad()
+def evaluate_retrieval(photos: dict, encoder: VLEncoder, text_layer: nn.Linear, k: int = 1) -> float:
+    """Photo-to-caption retrieval on the 500 held-out photos: candidates are their 2,500 captions, a hit is any of the photo's own five."""
+    tokens = photos["tokens"][N_TRAIN:].to(device).float()
+    captions = text_layer(photos["minilm"][N_TRAIN:].to(device).reshape(-1, 384))
+    n = len(tokens)
+    owner = t.arange(n, device=device).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
+    return retrieval_accuracy(encoder(tokens), captions, owner, t.arange(n, device=device), k)
+
+
+@t.no_grad()
+def clip_zero_shot(photos: dict, k: int = 1) -> float:
+    """The control: CLIP's own image and text embeddings (the pair it was trained on), same photos, same candidates."""
+    n = len(photos["tokens"]) - N_TRAIN
+    owner = t.arange(n).repeat_interleave(utils.CAPTIONS_PER_PHOTO)
+    return retrieval_accuracy(photos["clip_image"][N_TRAIN:], photos["clip_text"][N_TRAIN:].reshape(-1, 512), owner, t.arange(n), k)
+
+# %%
+
+if MAIN:
+    vl_model = train_vl_jepa(photos)
+    t.manual_seed(0)
+    vl_random = (VLEncoder().to(device).eval(), vl_model[1])
+
+# %%
+
+def fit_linear_map(features: t.Tensor, targets: t.Tensor, ridge: float):
+    """Closed-form ridge regression (penalty `ridge * n`, intercept not penalised). Returns a function from features to predicted targets."""
+    feature_mean, target_mean = features.mean(0), targets.mean(0)
+    x, y = features - feature_mean, targets - target_mean
+    weights = t.linalg.solve(x.T @ x + ridge * len(x) * t.eye(x.shape[1], dtype=x.dtype, device=x.device), x.T @ y)
+    return lambda new: (new - feature_mean) @ weights + target_mean
+
+
+if MAIN:
+    tests.test_fit_linear_map(fit_linear_map)
+
+# %%
+
+if MAIN:
+    token = photos["tokens"][:, 0].double()  # CLIP's class token
+    token = (token - token[:N_TRAIN].mean(0)) / (token[:N_TRAIN].std(0) + 1e-6)
+    mean_caption = photos["minilm"][:N_TRAIN].double().mean(1)  # (1,500, 384): the average of each training photo's five captions
+    held_captions = photos["minilm"][N_TRAIN:].reshape(-1, 384).double()
+    
+    
+    def top_k(predicted, n, k=1):
+        """Retrieval among the five captions of each of the last `n` photos."""
+        captions = photos["minilm"][-n:].reshape(-1, 384).double()
+        return retrieval_accuracy(predicted, captions, t.arange(n).repeat_interleave(utils.CAPTIONS_PER_PHOTO), t.arange(n), k)
+    
+    
+    # choose the ridge on the last 300 training photos, then fit on all 1,500
+    inner = {}
+    for ridge in [1e-3, 1e-2, 1e-1, 1.0, 10.0]:
+        predict = fit_linear_map(token[: N_TRAIN - 300], mean_caption[: N_TRAIN - 300], ridge)
+        captions = photos["minilm"][N_TRAIN - 300 : N_TRAIN].reshape(-1, 384).double()
+        inner[ridge] = retrieval_accuracy(predict(token[N_TRAIN - 300 : N_TRAIN]), captions, t.arange(300).repeat_interleave(utils.CAPTIONS_PER_PHOTO), t.arange(300))
+    predict = fit_linear_map(token[:N_TRAIN], mean_caption, max(inner, key=inner.get))
+    linear_prediction = predict(token[N_TRAIN:])
+    
+    vl_rows = [
+        {"reader of CLIP's features": "untrained network", "top-1": evaluate_retrieval(photos, *vl_random), "top-5": evaluate_retrieval(photos, *vl_random, k=5)},
+        {"reader of CLIP's features": "VL-JEPA (transformer, InfoNCE)", "top-1": evaluate_retrieval(photos, *vl_model), "top-5": evaluate_retrieval(photos, *vl_model, k=5)},
+        {"reader of CLIP's features": "one linear map, closed form", "top-1": top_k(linear_prediction, 500), "top-5": top_k(linear_prediction, 500, 5)},
+        {"reader of CLIP's features": "CLIP's own text tower (zero-shot)", "top-1": clip_zero_shot(photos), "top-5": clip_zero_shot(photos, 5)},
+    ]
+    display(pd.DataFrame(vl_rows).set_index("reader of CLIP's features").round(3))
+
+# %%
+
+if MAIN:
+    utils.plot_retrieved_captions(photos, vl_model, device)
+
+# %%
+
+if MAIN:
+    for description, regex in utils.regex_pairs(5, seed=123):
+        print(f"{description:<95} =>  {regex}")
+
+# %%
+
+def llm_jepa_loss(lm_loss, text_embedding, code_embedding, weight):
+    """Next-token loss plus `weight` times the mean cosine distance between the two views' embeddings."""
+    return lm_loss + weight * (1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()
+
+
+if MAIN:
+    tests.test_llm_jepa_loss(llm_jepa_loss)
+
+# %%
+
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+PRED_TOKEN = "<pred>"
+
+
+def text_views(pairs, k_pred, pred_token):
+    """(text views with `k_pred` predictor tokens appended, code views) for a list of (description, regex) pairs."""
+    return [description + " =>" + pred_token * k_pred for description, regex in pairs], [regex for description, regex in pairs]
+
+
+def last_token_embedding(hidden, attention_mask):
+    """The hidden state at the last non-padding token of each (right-padded) sequence."""
+    last = attention_mask.sum(dim=1) - 1
+    return hidden[t.arange(len(hidden)), last]
+
+
+def load_gpt2():
+    """GPT-2 (124M) with one extra token, `<pred>`, for the predictor."""
+    tokenizer = AutoTokenizer.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION)
+    tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.add_special_tokens({"additional_special_tokens": [PRED_TOKEN]})
+    model = AutoModelForCausalLM.from_pretrained(utils.GPT2_ID, revision=utils.GPT2_REVISION).to(device)
+    model.resize_token_embeddings(len(tokenizer))
+    return model, tokenizer
+
+
+def embed(model, tokenizer, texts: list[str]) -> t.Tensor:
+    """Last-layer hidden state of the last token of each text (right-padded)."""
+    tokenizer.padding_side = "right"
+    batch = tokenizer(texts, return_tensors="pt", padding=True).to(device)
+    return last_token_embedding(model(**batch, output_hidden_states=True).hidden_states[-1], batch.attention_mask)
+
+
+def train_llm_jepa(
+    jepa_weight: float = 1.0, seed: int = 0, *, n_train: int = 300, epochs: int = 8, shuffled_pairs: bool = False, lm_weight: float = 1.0, show_progress: bool = True,
+):
+    """Fine-tune GPT-2 to write the regular expression after the arrow, with the LLM-JEPA term at weight `jepa_weight`.
+
+    `shuffled_pairs=True` pairs each description with another pair's regular expression in the JEPA term only. `lm_weight=0` drops the next-token loss (the control that can collapse).
+    """
+    t.manual_seed(seed)
+    rng = np.random.default_rng(seed)
+    model, tokenizer = load_gpt2()
+    pairs = utils.regex_pairs(n_train + 300, seed=123)
+    train_pairs = pairs[:n_train]
+    optimiser = t.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.01)
+    batch_size, steps = 16, epochs * (n_train // 16)
+    scheduler = t.optim.lr_scheduler.LambdaLR(optimiser, lambda step: 1 - step / steps)
+    model.train()
+    with tqdm(total=steps, disable=not show_progress, desc="fine-tuning") as bar:
+        for _ in range(epochs):
+            order = rng.permutation(n_train)
+            for b in range(n_train // batch_size):
+                batch = [train_pairs[i] for i in order[b * batch_size : (b + 1) * batch_size]]
+                tokenizer.padding_side = "right"
+                full = tokenizer([d + " => " + r + tokenizer.eos_token for d, r in batch], return_tensors="pt", padding=True).to(device)
+                labels = full.input_ids.clone()
+                labels[full.attention_mask == 0] = -100
+                for i, (d, _) in enumerate(batch):
+                    labels[i, : len(tokenizer(d + " =>").input_ids)] = -100  # next-token loss on the regular expression only
+                with t.autocast(device.type, dtype=t.bfloat16, enabled=device.type == "cuda"):
+                    lm_loss = lm_weight * model(**full, labels=labels).loss
+                    if jepa_weight > 0:
+                        text_views_, code_views = text_views(batch, 1, PRED_TOKEN)
+                        code_embedding = embed(model, tokenizer, code_views).float()
+                        if shuffled_pairs:
+                            code_embedding = code_embedding.roll(1, 0)
+                        loss = llm_jepa_loss(lm_loss, embed(model, tokenizer, text_views_).float(), code_embedding, jepa_weight)
+                    else:
+                        loss = lm_loss
+                optimiser.zero_grad()
+                loss.backward()
+                t.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimiser.step()
+                scheduler.step()
+                bar.update(1)
+    return model.eval(), tokenizer
+
+
+@t.no_grad()
+def evaluate_llm(model, tokenizer, n_train: int = 300) -> dict:
+    """Exact-match accuracy on 300 unseen descriptions (greedy decoding), and the retrieval of each regex from its description's embedding among the 300."""
+    test_pairs = utils.regex_pairs(n_train + 300, seed=123)[n_train:]
+    hits = []
+    for i in range(0, 300, 100):
+        chunk = test_pairs[i : i + 100]
+        tokenizer.padding_side = "left"
+        batch = tokenizer([d + " =>" for d, _ in chunk], return_tensors="pt", padding=True).to(device)
+        out = model.generate(**batch, max_new_tokens=40, do_sample=False, pad_token_id=tokenizer.eos_token_id)
+        hits += [tokenizer.decode(o[batch.input_ids.shape[1] :], skip_special_tokens=True).strip() == r for (_, r), o in zip(chunk, out)]
+    text_views_, code_views = text_views(test_pairs, 1, PRED_TOKEN)
+    text_embedding = t.cat([embed(model, tokenizer, text_views_[i : i + 100]) for i in range(0, 300, 100)]).float()
+    code_embedding = t.cat([embed(model, tokenizer, code_views[i : i + 100]) for i in range(0, 300, 100)]).float()
+    similarity = F.normalize(text_embedding, dim=-1) @ F.normalize(code_embedding, dim=-1).T
+    retrieved = similarity.argmax(1).cpu().tolist()
+    retrieval = float(np.mean([code_views[j] == code_views[i] for i, j in enumerate(retrieved)]))  # a hit is the same regular expression, not the same index
+    return {"exact match": float(np.mean(hits)), "hits": np.array(hits), "regex retrieval": retrieval}
+
+
+def try_llm_jepa(jepa_weight: float, seed: int = 0, **choices) -> dict:
+    """Fine-tune one GPT-2 and evaluate it. `choices` are the other arguments of `train_llm_jepa` (`shuffled_pairs=True`, `lm_weight=0.0`, `epochs=...`)."""
+    model, tokenizer = train_llm_jepa(jepa_weight, seed, **choices)
+    result = evaluate_llm(model, tokenizer)
+    print(f"exact matches {int(result['hits'].sum())} of 300; regex retrieval from the description's embedding {result['regex retrieval']:.3f}")
+    return result
+
+# %%
+
+if MAIN:
+    stored_llm = pd.DataFrame(
+        [("next-token loss only", 0, "215"), ("+ JEPA term, weight 1", 1, "215"), ("+ JEPA term, weight 1, mismatched pairs", 1, "213"),
+         ("+ JEPA term, weight 100 (two seeds)", 100, "116, 81"), ("+ JEPA term, weight 100, mismatched pairs (two seeds)", 100, "117, 93"),
+         ("JEPA term only, no next-token loss", 1, "0"), ("GPT-2 before fine-tuning", 0, "0")],
+        columns=["model", "weight of the term", "exact matches of 300"],
+    ).set_index("model")
+    display(stored_llm)
 
 # %%

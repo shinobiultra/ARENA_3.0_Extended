@@ -324,80 +324,6 @@ def test_vicreg_loss(fn: Callable):
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def test_visual_language_views(fn: Callable):
-    if t.cuda.is_available():  # the training loops hand in a CUDA generator
-        fn(t.zeros(6, 2, 3, device="cuda"), t.zeros(6, 5, 4, device="cuda"), t.tensor([4, 1], device="cuda"), t.Generator("cuda"))
-    tokens = t.arange(6 * 2 * 3, dtype=t.float32).view(6, 2, 3)
-    captions = t.stack([t.full((5, 4), float(i)) + 0.01 * t.arange(5)[:, None] for i in range(6)])  # captions[i, c] encodes photo i and caption c
-    gen = t.Generator().manual_seed(0)
-    index = t.tensor([4, 1, 1, 5])
-    image_tokens, target = fn(tokens, captions, index, gen)
-    t.testing.assert_close(image_tokens, tokens[index])
-    assert target.shape == (4, 4)
-    assert t.equal(t.round(target[:, 0]), index.float()), "Each target must be a caption of the same photo as the image tokens"
-    seen = set()
-    for _ in range(30):
-        _, target = fn(tokens, captions, t.tensor([2] * 8), gen)
-        seen |= set(t.round((target[:, 0] - 2) * 100).long().tolist())
-    assert len(seen) >= 4, "Each call should draw a random one of the five captions"
-    passed("test_visual_language_views")
-
-
-def test_infonce_loss(fn: Callable):
-    p = t.tensor([[1.0, 0.0], [0.0, 1.0]])
-    good = fn(p, p).item()
-    bad = fn(p, p.flip(0)).item()
-    assert good < 0.01 and bad > 5, f"Matching pairs should cost almost nothing and swapped pairs a lot, got {good:.3f} and {bad:.3f}"
-    # worked by hand: logits = p q^T / tau after normalising
-    q = t.tensor([[1.0, 1.0], [1.0, 0.0], [0.2, 1.0]])
-    p2 = t.tensor([[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
-    tau = 0.5
-    sim = F.normalize(p2, dim=-1) @ F.normalize(q, dim=-1).T / tau
-    expected = (F.cross_entropy(sim, t.arange(3)) + F.cross_entropy(sim.T, t.arange(3))) / 2
-    got = fn(p2, q, tau)
-    assert abs(got.item() - expected.item()) < 1e-5, f"Expected the mean of the image-to-text and text-to-image cross-entropies, {expected.item():.4f}; got {got.item():.4f}"
-    asymmetric = fn(t.tensor([[1.0, 0.0], [1.0, 0.1], [0.0, 1.0]]), t.tensor([[1.0, 0.0], [0.0, 1.0], [0.0, 1.0]]))
-    assert t.isfinite(asymmetric), "A loss with three pairs must be finite"
-    predicted, target = p2.clone().requires_grad_(True), q.clone().requires_grad_(True)
-    fn(predicted, target, tau).backward()
-    assert predicted.grad is not None and predicted.grad.abs().sum() > 0, "The gradient must reach the predictions"
-    assert target.grad is not None and target.grad.abs().sum() > 0, "The targets pass through a trainable layer in this lesson, so don't detach them"
-    passed("test_infonce_loss")
-
-
-def test_retrieval_accuracy(fn: Callable):
-    predicted = t.tensor([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]])
-    candidates = t.tensor([[0.0, 2.0], [1.0, 0.1], [-0.2, 0.0], [0.9, 0.0]])
-    owner = t.tensor([5, 5, 7, 9])  # candidate j is a caption of photo owner[j]
-    truth = t.tensor([5, 5, 7])
-    # cosine similarity: query 0 -> candidate 3 (owner 9) or 1 (owner 5): the closest direction is candidate 1 (cos 0.995) vs 3 (cos 1.0)
-    top1 = fn(predicted, candidates, owner, truth)
-    assert abs(top1 - 2 / 3) < 1e-6, f"Expected 2/3 of the queries to retrieve a caption of their own photo, got {top1}"
-    top2 = fn(predicted, candidates, owner, truth, k=2)
-    assert abs(top2 - 1.0) < 1e-6, f"With k=2 every query finds one of its own photo's captions, got {top2}"
-    scaled = fn(predicted * 5, candidates * 0.1, owner, truth)
-    assert abs(scaled - top1) < 1e-6, "Retrieval must use cosine similarity, so rescaling the embeddings changes nothing"
-    passed("test_retrieval_accuracy")
-
-
-def test_text_views(fn: Callable):
-    pairs = [("A line containing the word \"cat\"", "cat"), ("A line that ends with a digit", r"\d$")]
-    prompts, codes = fn(pairs, 2, "<p>")
-    assert prompts == ['A line containing the word "cat" =><p><p>', "A line that ends with a digit =><p><p>"], f"Got {prompts}"
-    assert codes == ["cat", r"\d$"], f"The code view is the bare regular expression, got {codes}"
-    prompts, _ = fn(pairs, 0, "<p>")
-    assert prompts[0].endswith("=>"), "With no predictor tokens the text view ends at the arrow"
-    passed("test_text_views")
-
-
-def test_last_token_embedding(fn: Callable):
-    hidden = t.arange(3 * 5 * 2, dtype=t.float32).view(3, 5, 2)
-    mask = t.tensor([[1, 1, 1, 1, 1], [1, 1, 0, 0, 0], [1, 0, 0, 0, 0]])
-    out = fn(hidden, mask)
-    t.testing.assert_close(out, t.stack([hidden[0, 4], hidden[1, 1], hidden[2, 0]]))
-    passed("test_last_token_embedding")
-
-
 def test_llm_jepa_loss(fn: Callable):
     lm = t.tensor(2.0)
     text = t.tensor([[1.0, 0.0], [3.0, 4.0]])
@@ -451,3 +377,21 @@ def test_latent_map(fn: Callable):
     variance = (points**2).sum(0)
     np.testing.assert_allclose(shares, variance[:2] / variance.sum(), atol=1e-6, err_msg="A share is the variance along that direction divided by the total variance (squared singular values)")
     passed("test_latent_map")
+
+
+def test_fit_linear_map(fn: Callable):
+    # one feature x = (-1, 1) repeated, target 3x + 5: the slope is 3 / (1 + ridge) whatever n is, and the intercept is not shrunk
+    for n in [2, 40]:
+        x = t.tensor([[-1.0], [1.0]], dtype=t.float64).repeat(n // 2, 1)
+        predict = fn(x, 3 * x + 5, 0.5)
+        out = predict(t.tensor([[0.0], [2.0]], dtype=t.float64))
+        assert out.shape == (2, 1), f"The returned function must map (m, d) to (m, k), got {tuple(out.shape)}"
+        assert t.allclose(out, t.tensor([[5.0], [9.0]], dtype=t.float64)), f"With ridge 0.5 the slope is 3 / 1.5 = 2 and the intercept stays 5 (penalty ridge * n on the weights only); got {out.flatten().tolist()}"
+    # features away from the origin, several outputs: ridge 0 recovers an exact linear map
+    generator = t.Generator().manual_seed(0)
+    x = t.randn(50, 4, generator=generator, dtype=t.float64) + 3
+    w = t.randn(4, 3, generator=generator, dtype=t.float64)
+    predict = fn(x, x @ w - 2, 0.0)
+    new = t.randn(7, 4, generator=generator, dtype=t.float64)
+    assert t.allclose(predict(new), new @ w - 2), "With no penalty an exactly linear target must be recovered, also on new points: centre with the *training* means"
+    passed("test_fit_linear_map")

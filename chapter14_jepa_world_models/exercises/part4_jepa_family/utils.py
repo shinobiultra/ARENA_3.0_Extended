@@ -512,9 +512,9 @@ def plot_retrieved_captions(photos: dict, pair, device, n_train: int = N_TRAIN_P
 
 
 def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str], metrics: dict[str, str]) -> None:
-    """One panel per world, each with its own scale and metric. `errors[row]` maps an encoder's name to its error; the trained encoder's factor below the row's best baseline is written on the panel."""
+    """One panel per world, each with its own scale. `errors[row]` maps an encoder's name to its error; a name starting "no network" is written beside the trained encoder's error above the panel."""
     rows = list(errors)
-    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "random / untuned": GREY, "next-token only": "#55a868"}
+    colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "random": GREY}
     fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.75 * len(rows) + 0.8), squeeze=False)
     for ax, row in zip(axes[:, 0], rows):
         names = list(errors[row])
@@ -528,8 +528,8 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
         ax.set_xlim(0, max(values) * 1.18)
         note = f"trained {errors[row]['trained']:.3f}; with {baseline_name.replace(':', ',')}: {errors[row][baseline_name]:.3f}" if baseline_name else ""
         ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}\n{note}", loc="left", fontsize=8.5)
-    axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale and its own metric, so compare bars within a panel")
-    fig.suptitle("One core, five worlds: each trained encoder against its controls (and, where there is one, a reading with no network)", y=1.0)
+    axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale, so compare bars within a panel")
+    fig.suptitle("One core, three worlds: each trained encoder against its controls and a reading with no network", y=1.0)
     plt.tight_layout()
     plt.show()
 

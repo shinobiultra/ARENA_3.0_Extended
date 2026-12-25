@@ -61,6 +61,16 @@ def fails(test, *args):
 # test name, the solution it checks, and wrong variants: (old source, new source)
 CASES = [
     (
+        "test_fit_linear_map",
+        "fit_linear_map",
+        [
+            ("ridge * len(x) * t.eye", "ridge * t.eye"),
+            ("x, y = features - feature_mean, targets - target_mean", "x, y = features, targets - target_mean"),
+            ("(new - feature_mean) @ weights + target_mean", "new @ weights + target_mean"),
+            ("(new - feature_mean) @ weights + target_mean", "(new - feature_mean) @ weights"),
+        ],
+    ),
+    (
         "test_latent_map",
         "latent_map",
         [
@@ -102,11 +112,6 @@ CASES = [
     ("test_two_digit_clip", "two_digit_clip", [("+ motion_content_views(digits_b, start_b, velocity_b)).clamp(0, 1)", "+ motion_content_views(digits_b, start_b, velocity_a)).clamp(0, 1)"), (".clamp(0, 1)", "")]),
     ("test_one_frame_guess", "one_frame_guess", [("t.where(moment > 0, 1, -1)", "t.where(moment > 0, -1, 1)"), ("(frame[:, 0] * x * y)", "(frame[:, 0] * x)"), ("x = t.arange(64, device=frame.device, dtype=frame.dtype) - 31.5", "x = t.arange(64, device=frame.device, dtype=frame.dtype)")]),
     ("test_vicreg_loss", "vicreg_loss", [("25 * (variance(z1) + variance(z2))", "0 * (variance(z1) + variance(z2))"), ("+ covariance(z1) + covariance(z2)", "")]),
-    ("test_visual_language_views", "visual_language_views", [("captions[index, choice]", "captions[index.roll(1), choice]"), ("tokens[index], captions", "tokens[index.roll(1)], captions")]),
-    ("test_infonce_loss", "infonce_loss", [("(F.cross_entropy(logits, labels) + F.cross_entropy(logits.T, labels)) / 2", "F.cross_entropy(logits, labels)"), ("F.normalize(target, dim=-1).T", "F.normalize(target.detach(), dim=-1).T")]),
-    ("test_retrieval_accuracy", "retrieval_accuracy", [("F.normalize(predicted, dim=-1) @ F.normalize(candidates, dim=-1).T", "predicted @ candidates.T")]),
-    ("test_text_views", "text_views", [("pred_token * k_pred", "pred_token")]),
-    ("test_last_token_embedding", "last_token_embedding", [("attention_mask.sum(dim=1) - 1", "attention_mask.sum(dim=1) // 2")]),
     ("test_llm_jepa_loss", "llm_jepa_loss", [("(1 - F.cosine_similarity(text_embedding, code_embedding, dim=-1))", "(F.cosine_similarity(text_embedding, code_embedding, dim=-1))"), ("F.cosine_similarity(text_embedding, code_embedding, dim=-1)).mean()", "F.cosine_similarity(text_embedding, code_embedding.detach(), dim=-1)).mean()"), ("return lm_loss + weight", "return lm_loss.detach() + weight")]),
     (
         "test_paired_difference",
