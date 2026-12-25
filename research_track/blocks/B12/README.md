@@ -34,13 +34,10 @@ on the original examples. The test twins keep the foreground target and its loca
 the background indicator.
 
 Fit the same L2-regularized logistic loss from three starting weights. Stop at 40, 200 and 1,000 updates on
-the same fitting scenes. Alongside test accuracy, check the norm of the **training** gradient. A small gradient
-tells us how close the fit is to a stationary point. The positive L2 penalty makes this objective strictly
-convex, so there is one minimum for these data and penalty.
+the same fitting scenes. Alongside test accuracy, record the norm of the **training** gradient at each stop.
 
-**Make a prediction first.** The three starts can produce very different changed-context accuracy after
-40 updates. Will the spread survive longer fitting? Will the converged reader reach 80% after changing
-just the background?
+**Make a prediction first.** Which checkpoint will show the widest gap in changed-context accuracy
+between the three starts? Will any reader reach 80% on the background-swapped twins at 1,000 updates?
 
 ```bash
 python -m research_track.blocks.B12.followup --week W56
@@ -54,6 +51,10 @@ python -m research_track.blocks.B12.followup --week W56
 | 12 | 8.1% | 10.6% | 11.2% | 5.7 × 10⁻¹² |
 | 13 | 51.9% | 11.9% | 11.2% | 3.1 × 10⁻¹¹ |
 | 14 | 31.9% | 11.2% | 11.2% | 9.9 × 10⁻¹² |
+
+The logistic-loss Hessian is positive semidefinite. The L2 penalty adds $0.02I$ to it, giving a strictly
+convex objective and one minimum for these fitting scenes. The small final training gradients are evidence
+that the long runs reached that minimum.
 
 Each long fit gets 18 of 160 changed-context twins right and all 160 aligned twins right. All three near-view
 weights converge to +1.217 and the background weights to +2.049. Full weights agree within 10⁻⁸. The early spread
@@ -113,6 +114,56 @@ and total review cost stay fixed.
 A timely alert gives the reviewer an opportunity. Showing that it prevented a wrong write requires measuring
 whether a real reviewer could diagnose and act before the deadline. The assigned latencies and costs are
 assumptions.
+
+</details>
+
+### Exercise — Match the queue against score-only sorting
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵⚪⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Suppose the score already puts useful reviews first. With the same 20 fast slots, predict whether an occlusion
+priority will beat score-only sorting under the ten-to-one utility weights. Then implement
+`solve(scores, preferred, cutoff, slots)` in [exercise.py](exercise.py). Return the ordered row indices
+of early alerts under `Occluded first` and `Score only`. Keep scores equal to the cutoff and break score ties
+by original row order. For the first queue, sort occluded rows ahead of the others and fill any leftover slots
+from the other group. Both queues use up to the same number of slots. Event labels enter only after selection.
+
+```bash
+python -m research_track.blocks.B12.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+Start with eligible row indices in descending score order. Build the group-priority order by gathering the
+two groups from that same list. Take the slot budget from each completed order.
+
+</details>
+
+<details>
+<summary>Solution and numerical check</summary>
+
+```python
+def solve(scores, preferred, cutoff, slots):
+    if slots < 0:
+        raise ValueError("Use a nonnegative slot count.")
+    eligible = np.flatnonzero(scores >= cutoff)
+    by_score = eligible[np.argsort(-scores[eligible], kind="stable")]
+    by_group = np.concatenate((by_score[preferred[by_score]], by_score[~preferred[by_score]]))
+    return {"Occluded first": by_group[:slots], "Score only": by_score[:slots]}
+```
+
+Score-only sorting catches 20 true events with 20 slots and earns 20 utility. Occlusion priority catches
+19 and uses one slot on a false alert, but all 19 events are occluded and earn 190 utility. The early-alert
+budget is the same. The choice depends on what an occluded miss costs.
+
+```bash
+python -m research_track.blocks.B12.exercise --solution
+```
 
 </details>
 

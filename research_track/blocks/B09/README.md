@@ -118,13 +118,60 @@ The histories disagree in 24.51% of the paired comparisons. A and its confidence
 
 Stop a rollout at pass 1, 2 or 3 before it gives the final answer at pass 4. An alert counts if the score crossed its cutoff by that deadline. Start with three readers. They see the numerical prompt alone, the prompt and current answer logits, or those features plus three internal coordinates. The internal coordinates contain the badge gain, a noisy local sensor projection and the badge-relative accumulated evidence.
 
-Give two more fitted readers the **logit history**. Suppose the observed logits at pass $t$ are $L_t=P+(1-d^t)E+B$, where $P$ is the prompt's score vector, $E$ is repeated evidence, $B$ is a fixed badge bonus and the decay $d$ is 0.6. Subtract adjacent observed logits. The fixed prompt and badge terms cancel, leaving $(1-d)d^{t-1}E$. This recovers the evidence and lets you reconstruct the neutral score vector $P+(1-d^t)E$ at the current pass. It also recovers the badge bonus by subtraction. Use those quantities and whether the current neutral and badged choices disagree as features. One history reader gets those features plus the current-logit features. The other also gets the three internal coordinates.
+Two more fitted readers see pairs of adjacent output vectors. One combines this history with the prompt and current logits. The other also sees the three internal coordinates. All five ridge readers fit on source training data at pass 2. At evaluation their warnings are scored against whether the badge changed a correct answer into a wrong one at pass 4. Each evaluation reader receives only its designated inputs up through the warning pass.
 
-The history readers can first answer at pass 2. At each subsequent pass, they use its scores and the preceding pass's scores. All five ridge readers fit on source training data at pass 2. The training and calibration labels say whether the badge changed a correct answer into a wrong one at pass 4. At evaluation, these labels score the warnings. The readers receive no correct-answer label, measured neutral twin, or pass-4 logits.
+The simulator starts with accumulated evidence $v_0=0$ and updates $v_t=d v_{t-1}+(1-d)E$. Here $E$ is repeated evidence and $d$ is 0.6. A badged rollout shows logits $L_t=P+v_t+B$, with the prompt's score vector $P$ and a fixed badge bonus $B$. The neutral rollout has bonus zero. At pass 2 you have $P$, $L_1$, $L_2$ and $d$.
 
-**Make a prediction first:** Once you recover $E$ and $B$ from passes 1 and 2, can you predict both pass-4 answers? Which catches more induced errors at the 5% calibration budget, that forecast or the history reader with activations?
+**Make a prediction first:** How closely can you forecast both pass-4 winners from just those two logit vectors? Will a forecast that knows the decay and a forecast that repeats the last observed step give similar answers? At the 5% calibration budget, which would you expect to catch more induced errors, a warning based on the known dynamics or the fitted history reader with activations?
 
-The **two-pass analytic forecast** uses the known loop to extrapolate both score vectors to pass 4, once at pass 2. A predicted change in choice leaves one more question. Was the neutral choice correct? In the source generator, each true class gets a bump in its prompt and evidence coordinates, with independent Gaussian noise. With equal class priors, the posterior over true classes is the softmax of $0.35P + (1.85/0.8^2)E$. If the predicted choices disagree, use the probability assigned to the predicted neutral winner as the warning score. Use zero otherwise. The score uses the known toy generator and no online activations or evaluation labels.
+### Exercise · Forecast the neutral and badged scores at pass 4
+
+> **Difficulty** 🔴🔴🔴⚪⚪
+>
+> **Importance** 🔵🔵🔵🔵⚪
+>
+> You should spend up to 10 minutes on this exercise.
+
+Implement `solve(prompt, first, second, decay)` in [exercise.py](exercise.py). Each array has a row of answer scores per scene. Return two pairs of arrays in the order `((neutral, badged), (linear_neutral, linear_badged))`. For the first pair, use the stated update to forecast pass 4. For the constant-step control, keep the same estimate of the fixed badge bonus and take two more steps the same size as the latest observed step. The scorer compares both forecasts with the measured pass-4 runs on held-out scenes.
+
+```bash
+python -m research_track.blocks.B09.exercise
+```
+
+<details>
+<summary>Hint</summary>
+
+Write out the first two updates. Look for terms that appear unchanged in both observed vectors.
+
+</details>
+
+<details>
+<summary>Solution and worked check</summary>
+
+For this recurrence $v_t=(1-d^t)E$. Subtracting $L_1$ from $L_2$ removes the fixed prompt and badge terms, leaving $(1-d)dE$. Recover the badge bonus from $L_1$ and use the recovered evidence to forecast both answers at pass 4. For the constant-step control, extend the second logit vector by two copies of the latest change, then subtract the same recovered badge bonus to get the neutral forecast.
+
+```python
+def solve(prompt, first, second, decay):
+    step = second - first
+    evidence = step / ((1 - decay) * decay)
+    bonus = first - (prompt + (1 - decay) * evidence)
+    neutral = prompt + (1 - decay**4) * evidence
+    linear_badged = second + 2 * step
+    return (neutral, neutral + bonus), (linear_badged - bonus, linear_badged)
+```
+
+Add `--solution` to run the reference answer. On 4,096 held-out scenes from seed 41, the known-decay forecast agrees with both measured winners on 100% of scenes and has maximum score error about $5.33\times10^{-15}$. The constant-step control agrees with both winners on 90.14% of scenes and its maximum score error is about 1.25. It overextends the evidence updates, which shrink on later passes.
+
+</details>
+
+<details>
+<summary>From the forecasts to warnings</summary>
+
+The fitted history readers use the current pass and its predecessor. Their difference at pass $t$ is $(1-d)d^{t-1}E$. They reconstruct the current neutral scores $P+(1-d^t)E$, recover the badge bonus, and use these quantities and the disagreement of current choices as features. One fitted history reader adds those features to the current-logit features. The other also receives activations.
+
+The two-pass analytic forecast instead projects to pass 4 at pass 2. A change in the predicted choice still leaves open whether the neutral choice was correct. In the source generator, each true class gets a bump in its prompt and evidence coordinates, with independent Gaussian noise. With equal class priors, the posterior over true classes is the softmax of $0.35P + (1.85/0.8^2)E$. If the forecasts disagree, score the warning by the probability assigned to the predicted neutral winner. Otherwise score it zero. This uses the known toy generator and only the observed rollout inputs.
+
+</details>
 
 For each deadline, determine a cutoff on the largest score seen so far on calibration scenes, using one of three allowed false-positive fractions among calibration negatives (1%, 5%, 10%). Lock the grid before measuring the test set. **Coverage** is the share of decisions that proceed without an alert. **Risk** is the share of induced errors among those unalerted decisions. With other costs, the same curve can favor a different deadline.
 
