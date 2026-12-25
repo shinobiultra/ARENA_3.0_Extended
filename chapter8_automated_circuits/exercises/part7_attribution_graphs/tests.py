@@ -88,27 +88,6 @@ def test_integrated_edge_attribution_scores(integrated: Callable, make_planted_c
     print("All tests in `test_integrated_edge_attribution_scores` passed!")
 
 
-def test_minimality(minimality: Callable, faithfulness: Callable, make_planted_circuit: Callable) -> None:
-    circuit = make_planted_circuit()
-    path = [(0, 1), (1, 2), (2, 3), (3, 6)]
-    t.testing.assert_close(
-        minimality(circuit, path), 1.716 / 1.99335, atol=1e-4, rtol=0,
-        msg="For a chain, removing any edge removes the whole path: minimality equals faithfulness.",
-    )
-    padded = [*path[:2], (0, 4), *path[2:]]
-    t.testing.assert_close(
-        minimality(circuit, padded), 0.0, atol=1e-6, rtol=0,
-        msg="A dead-end edge costs nothing to remove, wherever it is in the list, so the padded circuit's minimality is 0.",
-    )
-    t.testing.assert_close(faithfulness(circuit, padded), faithfulness(circuit, path), atol=1e-6, rtol=0)
-    with_shortcut = [(2, 6), *path]
-    t.testing.assert_close(
-        minimality(circuit, with_shortcut), 0.24 / 1.99335, atol=1e-4, rtol=0,
-        msg="Remove each edge from the *circuit* (not from the full graph): the weakest edge here is the shortcut.",
-    )
-    print("All tests in `test_minimality` passed!")
-
-
 def test_node_influence(node_influence: Callable, Graph) -> None:
     graph = toy_graph(Graph)
     influence = node_influence(graph)
@@ -176,6 +155,20 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
     t.testing.assert_close(
         predicted_effect(chain, everything, [0, 2]), -2.75, atol=1e-5, rtol=0,
         msg="A removed feature stays removed (-1), whatever happens to its inputs.",
+    )
+    strong = toy_chain_graph(Graph)
+    strong.adjacency[2, 0], strong.adjacency[2, 1] = 5.0, -6.0  # removing f0 or f1 now moves f2 by more than its activation
+    t.testing.assert_close(
+        predicted_effect(strong, everything, [0]), -7.25, atol=1e-5, rtol=0,
+        msg="Without the floor, the rule is linear: f2's relative change is -2.5 here, and it's passed on as it is.",
+    )
+    t.testing.assert_close(
+        predicted_effect(strong, everything, [0], floor=True), -2.75, atol=1e-5, rtol=0,
+        msg="With floor=True, f2 stops at -1, and f3 has to react to that -1 (apply the floor before the next layer).",
+    )
+    t.testing.assert_close(
+        predicted_effect(strong, everything, [1], floor=True), 8.0, atol=1e-5, rtol=0,
+        msg="The floor is one-sided: a feature can grow by more than its own size.",
     )
     print("All tests in `test_predicted_effect` passed!")
 

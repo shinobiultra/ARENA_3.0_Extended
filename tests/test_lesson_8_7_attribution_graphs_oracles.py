@@ -51,33 +51,6 @@ def _ig_left_riemann(circuit, ig_steps=16):
     return scores / ig_steps
 
 
-def _minimality_from_full_graph(circuit, edges):
-    """Wrong (the old bug): each edge's drop is measured in the full graph, so it equals faithfulness for a path."""
-    clean = float(S.planted_metric(circuit))
-    drops = []
-    for s, d in edges:
-        mask = t.ones_like(circuit.weights)
-        mask[s, d] = 0.0
-        drops.append(clean - float(S.planted_metric(circuit, edge_mask=mask)))
-    return min(drops) / clean
-
-
-def _minimality_last_edge_only(circuit, edges):
-    """Wrong: removes only the last edge of the list, which happens to be the weakest one when padding is appended."""
-    clean, corrupt = float(S.planted_metric(circuit)), float(S.planted_metric(circuit, inputs=circuit.corrupt_inputs))
-    return (S.faithfulness(circuit, edges) - S.faithfulness(circuit, edges[:-1])) * (clean - corrupt) / (clean - corrupt)
-
-
-def _minimality_largest_drop(circuit, edges):
-    kept = S.faithfulness(circuit, edges)
-    return max(kept - S.faithfulness(circuit, [e for e in edges if e != edge]) for edge in edges)
-
-
-def _minimality_not_a_fraction(circuit, edges):
-    """Wrong: the drop in the metric, not the fraction of the clean-corrupt gap."""
-    return S.minimality(circuit, edges) * float(S.planted_metric(circuit))
-
-
 def _ig_ignores_steps(circuit, ig_steps=16):
     return S.integrated_edge_attribution_scores(circuit, ig_steps=16)
 
@@ -182,17 +155,17 @@ def _predicted_direct_only(graph, keep, remove, propagate=True):
     return S.predicted_effect(graph, keep, remove, propagate=False)
 
 
-def _predicted_first_feature_only(graph, keep, remove, propagate=True):
+def _predicted_first_feature_only(graph, keep, remove, propagate=True, floor=False):
     """Wrong: removes one feature of the supernode instead of all of them."""
     return S.predicted_effect(graph, keep, list(remove)[:1], propagate)
 
 
-def _predicted_absolute_edges(graph, keep, remove, propagate=True):
+def _predicted_absolute_edges(graph, keep, remove, propagate=True, floor=False):
     """Wrong: ignores the sign of every edge, so inhibition counts as excitation."""
     return S.predicted_effect(dataclasses.replace(graph, adjacency=graph.adjacency.abs()), keep, remove, propagate)
 
 
-def _predicted_one_hop(graph, keep, remove, propagate=True):
+def _predicted_one_hop(graph, keep, remove, propagate=True, floor=False):
     """Wrong: features react to the removed features, but not to each other's reactions."""
     n, A = graph.n_feat, graph.adjacency
     r = t.zeros(n)
@@ -203,7 +176,7 @@ def _predicted_one_hop(graph, keep, remove, propagate=True):
     return float(A[-1, :n] @ r)
 
 
-def _predicted_overwrites_removed(graph, keep, remove, propagate=True):
+def _predicted_overwrites_removed(graph, keep, remove, propagate=True, floor=False):
     """Wrong: a removed feature in a later layer is recomputed, so it comes back to life."""
     n, A = graph.n_feat, graph.adjacency
     r = t.zeros(n)
@@ -371,6 +344,60 @@ def _leave_out_one_supernode(keys, predicted, measured):
     return out
 
 
+def _propagate(graph, keep, remove, propagate, step, layers=None, readout=lambda r: r):
+    """predicted_effect with a different update rule: `step(A[idx], r, idx)` gives the new relative changes."""
+    n, A = graph.n_feat, graph.adjacency
+    r = t.zeros(n)
+    r[list(remove)] = -1.0
+    for layer in layers or range(graph.n_layers) if propagate else []:
+        idx = [i for i in keep.tolist() if int(graph.feat_layer[i]) == layer and i not in set(remove)]
+        if idx:
+            r[idx] = step(A[idx, :n], r, idx)
+    return float(A[-1, :n] @ readout(r))
+
+
+def _predicted_reversed_layers(graph, keep, remove, propagate=True, floor=False):
+    """Wrong: goes from the last layer to the first, so nothing is passed on more than once."""
+    step = lambda A, r, idx: (A @ r) / graph.feat_act[idx]
+    return _propagate(graph, keep, remove, propagate, step, layers=list(reversed(range(graph.n_layers))))
+
+
+def _predicted_divides_by_source(graph, keep, remove, propagate=True, floor=False):
+    """Wrong: divides each edge by the source's activation instead of the target's."""
+    return _propagate(graph, keep, remove, propagate, lambda A, r, idx: (A / graph.feat_act) @ r)
+
+
+def _predicted_ignores_floor(graph, keep, remove, propagate=True, floor=False):
+    return S.predicted_effect(graph, keep, remove, propagate)
+
+
+def _predicted_floor_at_the_end(graph, keep, remove, propagate=True, floor=False):
+    """Wrong: passes on the changes below -1, and applies the floor only when reading out the metric."""
+    readout = (lambda r: r.clamp_min(-1.0)) if floor else (lambda r: r)
+    return _propagate(graph, keep, remove, propagate, lambda A, r, idx: (A @ r) / graph.feat_act[idx], readout=readout)
+
+
+def _predicted_floor_both_sides(graph, keep, remove, propagate=True, floor=False):
+    """Wrong: stops growth at +1 as well."""
+    bound = 1.0 if floor else float("inf")
+    return _propagate(graph, keep, remove, propagate, lambda A, r, idx: ((A @ r) / graph.feat_act[idx]).clamp(-bound, bound))
+
+
+def _predicted_floor_always(graph, keep, remove, propagate=True, floor=False):
+    return S.predicted_effect(graph, keep, remove, propagate, floor=True)
+
+
+def _effect_forgets_ln2(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: freezes the LayerNorms before attention and at the end, but not the ones before the MLPs."""
+    endings = tuple(x for e in freeze for x in ((".ln1.hook_scale", "ln_final.hook_scale") if e == "hook_scale" else (e,)))
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=endings, dose=dose)
+
+
+def _shift_zero_width(predicted, free, frozen, n_boot=4000, seed=0):
+    r_free, r_frozen = float(S.pearson(predicted, free)), float(S.pearson(predicted, frozen))
+    return r_free, r_frozen, (r_frozen - r_free, r_frozen - r_free)
+
+
 CASES = [
     ("test_exact_edge_ablation_effects", ("exact_edge_ablation_effects", "make_planted_circuit"),
      {"exact_edge_ablation_effects": _effects_relative_to_corrupt}, "edge-alone"),
@@ -378,8 +405,6 @@ CASES = [
      {"integrated_edge_attribution_scores": _ig_endpoint_gradient}, "endpoint-gradient"),
     ("test_integrated_edge_attribution_scores", ("integrated_edge_attribution_scores", "make_planted_circuit"),
      {"integrated_edge_attribution_scores": _ig_left_riemann}, "left-riemann"),
-    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"),
-     {"minimality": _minimality_from_full_graph}, "full-graph-drops"),
     ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_direct_only}, "direct-only"),
     ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_unnormalised}, "unnormalised"),
     ("test_prune_graph", ("prune_graph", "Graph"), {"prune_graph": _prune_inclusive}, "inclusive-cutoff"),
@@ -403,9 +428,6 @@ CASES = [
     ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_too_small}, "smaller-set"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_unpaired}, "unpaired"),
     ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_reversed}, "reversed"),
-    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_last_edge_only}, "last-edge-only"),
-    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_largest_drop}, "largest-drop"),
-    ("test_minimality", ("minimality", "faithfulness", "make_planted_circuit"), {"minimality": _minimality_not_a_fraction}, "not-a-fraction"),
     ("test_integrated_edge_attribution_scores", ("integrated_edge_attribution_scores", "make_planted_circuit"), {"integrated_edge_attribution_scores": _ig_ignores_steps}, "ignores-steps"),
     ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_one_step_back}, "one-step-back"),
     ("test_node_influence", ("node_influence", "Graph"), {"node_influence": _influence_signed}, "signed"),
@@ -426,6 +448,14 @@ CASES = [
     ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_by_zeroing}, "zeroes"),
     ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_everything_below}, "drops-below"),
     ("test_leave_one_layer_out", ("leave_one_layer_out",), {"leave_one_layer_out": _leave_out_one_supernode}, "one-supernode"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_reversed_layers}, "reversed-layers"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_divides_by_source}, "divides-by-source"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_ignores_floor}, "ignores-floor"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_floor_at_the_end}, "floor-at-the-end"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_floor_both_sides}, "floor-both-sides"),
+    ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_floor_always}, "floor-always"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_forgets_ln2}, "forgets-ln2"),
+    ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_zero_width}, "zero-width"),
 ]
 
 
