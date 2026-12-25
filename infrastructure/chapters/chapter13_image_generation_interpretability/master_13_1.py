@@ -134,7 +134,7 @@ You'll show your model a scene, tell it something false about the scene, and com
 
 ### 4️⃣ Words without an object
 
-You'll fix a rule for "this word's object is missing", apply it to 40 pictures of Stable Diffusion, and count where the maps of missing words point.
+You'll fix a rule for "this word's object is missing", apply it to 80 pictures of Stable Diffusion, and count where the maps of missing words point.
 
 > ##### Learning Objectives
 >
@@ -1857,7 +1857,7 @@ Shrink the mask first and take the share of cells afterwards. Test the strict ru
 
 r'''
 Now we draw. The prompts are all 12 ordered pairs of two different colours in "a ... ball next to a ... cube", and 8 of them again with the cube first, always followed by "simple flat illustration on a white background".
-Each is drawn from seeds 0 and 1. That makes 40 pictures with two colour words each.
+Each is drawn from the seeds 0 to 3. That makes 80 pictures with two colour words each.
 `words` holds one record per colour word, with its picture, its status, its heat map and a link to its **rival**, the other colour word of the same prompt.
 '''
 
@@ -1866,7 +1866,7 @@ Each is drawn from seeds 0 and 1. That makes 40 pictures with two colour words e
 # ! FILTERS: []
 # ! TAGS: [main]
 
-words = utils.draw_colour_words(pipe, store, utils.sd_prompts(), (0, 1), word_heatmap, colour_mask, word_status)
+words = utils.draw_colour_words(pipe, store, utils.sd_prompts(), (0, 1, 2, 3), word_heatmap, colour_mask, word_status)
 print(pd.Series([word.status for word in words]).value_counts().to_dict(), "of", len(words), "colour words")
 missing = [word for word in words if word.status == "missing"]
 print(missing[0])
@@ -1895,7 +1895,8 @@ r'''
 
 </details>
 
-These are **all** the missing words, in the order in which we drew them, not a selection. Above each map stands its picture with the prompt.
+These are **all** the missing words, in the order in which we drew them, not a selection. The words that we call "drawn" have their colour somewhere in the picture.
+It isn't always on the right object: the model likes to paint "red" on the wall behind it. Above each map stands its picture with the prompt.
 
 ##### Question - what do you notice? On how many of these pictures does the brightest part of the map lie on something that was drawn, but isn't what the word asks for?
 '''
@@ -1909,9 +1910,10 @@ r'''
 <details>
 <summary>Answer</summary>
 
-There are 16 missing words among the 80. The model often leaves out the second object, or both objects get the same colour. "blue" is missing far more often than the others, so keep in mind that we mostly learn about "blue" here.
+37 of the 160 words are missing, and 15 more are unclear. The model often leaves out one of the two objects. The literature calls this **catastrophic neglect** ([Chefer et al., 2023](https://arxiv.org/abs/2301.13826)).
+More than half of the missing words are "blue", so keep in mind that we learn most about "blue" here.
 
-The maps come in two kinds. Some clearly copy the shape of another object: "yellow" lies on three red balls, "red" on a green block, "blue" on a red ball or a yellow one. Others are close to noise, with a faint outline at best.
+The maps come in two kinds. Some clearly copy another object: "yellow" lies on three red balls, "red" on a green block, "blue" on a yellow ball. Others are close to noise, with the faint outline of an object at best.
 Hardly any of them marks an empty place where the missing object could have stood.
 
 The literature calls a word whose object isn't drawn a case of **catastrophic neglect** ([Chefer et al., 2023](https://arxiv.org/abs/2301.13826)).
@@ -2037,7 +2039,7 @@ r'''
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** drawn words should point at their own object most of the time. For the missing words, how often will the map point at the *other* object?
+**Make a prediction first:** drawn words should point at their own colour most of the time. For the missing words, how often will the map point at the *other* object?
 Think of the pictures you've just looked at, and of what the control would give.
 '''
 
@@ -2065,7 +2067,7 @@ for x, status in enumerate(("drawn", "missing")):
     spread = np.random.default_rng(0).uniform(-0.12, 0.12, len(part))
     axes[1].scatter(x + spread, part["highest share"], s=22, alpha=0.7, color=utils.BLUE if status == "drawn" else utils.ORANGE)
 axes[0].set(ylim=(0, 1.02), ylabel="share of maps that point into the target", title="Where does the map point?")
-axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own object", "missing words,\ntarget: the other object"])
+axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own colour", "missing words,\ntarget: the other object"])
 axes[0].legend()
 axes[1].set(ylabel="highest share in the map", title="How bright is it before stretching?", ylim=(0, None))
 axes[1].set_xticks([0, 1], ["drawn words", "missing words"])
@@ -2105,13 +2107,12 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**Left.** 85% of the drawn words point at their own object. Half of the missing words (7 of 14) point at the *other* object, the one they don't describe.
-Maps of the same word from other pictures hit these targets in only 20% to 30% of the cases, so this isn't just a habit of being bright in the middle.
-With 14 words the interval is wide, but the difference to the control stays above zero. A map that lands on an object is no evidence that the word was drawn.
+**Left.** 83% of the drawn words point at a place that has their colour. Almost half of the missing words (16 of 33) point at the *other* word's colour, which is not what they ask for.
+Maps of the same word from other pictures hit these targets in only 19% and 13% of the cases, so this isn't just a habit of being bright in certain places.
+The difference to the control is wide for the missing words (+0.12 to +0.53) but stays above zero. A map that lands on an object is no evidence that the word was drawn.
 
 **Right.** The missing words have smaller shares: their highest value is 0.008 on average, against 0.014 for the drawn words. That supports a weak form of reading 1 ("it's nothing"), and it's what we saw in the toy.
-But the two groups overlap, and several missing words are as bright as an average drawn one. No threshold separates them. Look at the scale as well: even a drawn colour word gets one or two percent of a cell's attention.
-Most of it goes to the start token.
+But the two groups overlap, and no threshold separates them. Look at the scale as well: even a drawn colour word gets one or two percent of a cell's attention. Most of it goes to the start token.
 
 Reading 2 ("it's about the picture, not the word") and reading 3 ("it's where the word acts") are both still possible. To separate them, we have to do something to the word.
 
@@ -2126,8 +2127,8 @@ Reading 2 ("it's about the picture, not the word") and reading 3 ("it's where th
 r'''
 ## Summary of 4️⃣
 
-You fixed a rule for missing words before looking at their maps, applied it to 80 colour words, and looked at every one that the rule picked.
-Half of the missing words' maps point at an object that the word doesn't describe, more than twice the rate of the control. Their raw shares are smaller, but not by enough to tell them apart one by one.
+You fixed a rule for missing words before looking at their maps, applied it to 160 colour words, and looked at every one that the rule picked.
+Almost half of the missing words' maps point at something that the word doesn't describe, more than three times the rate of the control. Their raw shares are smaller, but not by enough to tell them apart one by one.
 
 So a map can show a definite place for a word that has no place in the picture. The next question is whether the word nevertheless *does* something there.
 '''
@@ -2473,6 +2474,24 @@ for status, part in scored.groupby("status"):
     mean, low, high = utils.bootstrap_by_prompt(part, "gap")
     print(f"{'':8s} own - colour mask = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
 
+fig, ax = plt.subplots(figsize=(4.8, 4.4))
+for status, shade in (("drawn", utils.BLUE), ("missing", utils.ORANGE)):
+    part = scored[scored.status == status]
+    ax.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status} words")
+ax.axline((0, 0), slope=1, color="black", ls=":", lw=1)
+ax.set(xlabel="agreement of the rival word's map", ylabel="agreement of the word's own map", title="Whose map knows where the deletion acts?", xlim=(-0.5, 1), ylim=(-0.5, 1))
+ax.legend(loc="lower right")
+plt.show()
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: [html]
+
+r'''
+<img src="media/sd_own_against_rival.png" width="480">
+'''
+
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -2505,13 +2524,14 @@ r'''
 <details>
 <summary>Answer</summary>
 
-**For a drawn word, the map does know something about this word.** Its agreement with the change is 0.37, against 0.21 for the rival's map, and the interval of the difference (+0.08 to +0.23) excludes zero.
-Maps from other pictures are near zero.
+**For a drawn word, the map does know something about this word.** Its agreement with the change is 0.43, against 0.26 for the rival's map, and the interval of the difference (+0.11 to +0.21) excludes zero.
+Maps from other pictures are close to zero.
 
-**For a missing word, we found no sign that it does.** The rival's map predicts the change as well as the word's own map does (0.12 and 0.10).
-With 14 words the interval is wide, from -0.18 to +0.09: a small advantage could still be hiding in there, but not one as large as the drawn words have on average.
+**For a missing word, we found no sign that it does.** The word's own map (0.16) does no better than the rival's (0.21).
+The interval of the difference runs from -0.12 to +0.01, so if the word's own map has an advantage, it's a tiny one.
+Both maps still beat the maps from other pictures. That is reading 2: these maps know the *picture*, but not the *word*.
 
-**And the last column is sobering.** Whoever just looks for red things predicts the effect of deleting "red" *better* than the attention map does: 0.43 against 0.37, and the interval of the difference excludes zero.
+**And the last column is sobering.** Whoever just looks for red things predicts the effect of deleting "red" slightly *better* than the attention map does: 0.47 against 0.43, and the interval of the difference excludes zero.
 For drawn words the map works, but you don't need it. For missing words you'd need it, because there are no red things to look for, and there it doesn't beat another word's map.
 
 </details>
@@ -2597,8 +2617,8 @@ What score does a token need so that its exponential is zero? If you set the *sh
 # ! TAGS: []
 
 r'''
-We measure both interventions with the rule from Part 4: after the change, is the word's colour still `"drawn"`? We ask this for the drawn words only, where there is a colour to lose.
-As a control we block the looks at a token that names nothing, the prompt's first "a".
+We measure both interventions with the rule from Part 4: after the change, is the word's colour still `"drawn"`?
+We ask this for the drawn words only, where there is a colour to lose, and to save time only in the pictures from the seeds 0 and 1. As a control we block the looks at a token that names nothing, the prompt's first "a".
 
 **Make a prediction first:** you'll see how many of the colours survive when their word is deleted. How many will survive when the word stays in the prompt and only the looks at it are blocked: about as many, or many more?
 '''
@@ -2609,14 +2629,15 @@ As a control we block the looks at a token that names nothing, the prompt's firs
 # ! TAGS: [main]
 
 store.block_looks = block_looks
-blocked = utils.redraw(pipe, store, drawn, lambda word: dict(blocked=[word.position]), "looks blocked")
-first_a = utils.redraw(pipe, store, drawn, lambda word: dict(blocked=[1]), "looks at 'a' blocked")
+two_seeds = [word for word in drawn if word.seed < 2]
+blocked = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[word.position]), "looks blocked")
+first_a = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[1]), "looks at 'a' blocked")
 
 def survives(word, after: dict) -> bool:
     return word_status(after[word.key], word.colour) == "drawn"
 
 for label, after in {"word deleted": deleted, "looks at the word blocked": blocked, "looks at the first 'a' blocked": first_a}.items():
-    print(f"{label:32s} colour still drawn: {sum(survives(word, after) for word in drawn):2d} of {len(drawn)}")
+    print(f"{label:32s} colour still drawn: {sum(survives(word, after) for word in two_seeds):2d} of {len(two_seeds)}")
 
 
 # ! CELL TYPE: markdown
@@ -2812,7 +2833,7 @@ r'''
 Draw the pictures for the missing cell of the design, and then the figure that sums up this part. There is no test for it. It should show
 
 1. on top, one example that you didn't pick for its looks: the first drawn word, with its picture, its heat map, and the pictures after the three interventions;
-2. at the bottom left, for every judged word, the agreement of its own map with the change against the agreement of the rival's map, with drawn and missing words in different colours and the diagonal as a guide;
+2. at the bottom left, for drawn and for missing words, how well the four competitors of `own_against_rival` agree with the change, with 95% intervals over prompts;
 3. at the bottom right, the share of colours that survive each intervention, with 95% intervals over prompts, next to the control.
 '''
 
@@ -2826,7 +2847,7 @@ Draw the pictures for the missing cell of the design, and then the figure that s
 # END EXERCISE
 # SOLUTION
 own_only = utils.redraw(
-    pipe, store, drawn,
+    pipe, store, two_seeds,
     lambda word: dict(embedding=only_own_token(utils.embed(pipe, word.prompt), utils.embed(pipe, remove_word(word.prompt, word.colour)), word.position)),
     "only the own token",
 )
@@ -2844,22 +2865,29 @@ for ax, (title, image) in zip(top.subplots(1, 5), {
     ax.set_title(title, fontsize=9)
     ax.axis("off")
 
-left, right = bottom.subplots(1, 2, width_ratios=[1, 1.35])
-for status, shade in (("drawn", utils.BLUE), ("missing", utils.ORANGE)):
+left, right = bottom.subplots(1, 2, width_ratios=[1.15, 1])
+shades = {"own": utils.BLUE, "rival": utils.ORANGE, "other pictures": utils.GREY, "colour mask": "#3c4650"}
+ticks = []
+for x, status in enumerate(("drawn", "missing")):
     part = scored[scored.status == status]
+    for i, (column, shade) in enumerate(shades.items()):
+        mean, low, high = utils.bootstrap_by_prompt(part, column)
+        left.bar(x + 0.2 * (i - 1.5), mean, width=0.19, color=shade, label=column if x == 0 else None)
+        left.errorbar(x + 0.2 * (i - 1.5), mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
     mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
-    left.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status}: own - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
-left.axline((0, 0), slope=1, color="black", ls=":", lw=1)
-left.set(xlabel="agreement of the rival word's map", ylabel="agreement of the word's own map", title="Does the map know where deleting the word acts?", xlim=(-0.45, 1), ylim=(-0.45, 1.2))
-left.legend(loc="upper left", fontsize=8)
+    ticks.append(f"{status} words ({len(part)})\nown - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
+left.axhline(0, color="black", lw=0.8)
+left.set_xticks([0, 1], ticks, fontsize=9)
+left.set(ylabel="agreement with the change", title="Who knows where deleting the word acts?")
+left.legend(fontsize=8)
 
 survival = {"word deleted": deleted, "only its own\ntoken knows": own_only, "looks at the\nword blocked": blocked, "looks at the\nfirst 'a' blocked": first_a}
-outcomes = pd.DataFrame([{"prompt": word.prompt, **{label: survives(word, after) for label, after in survival.items()}} for word in drawn])
+outcomes = pd.DataFrame([{"prompt": word.prompt, **{label: survives(word, after) for label, after in survival.items()}} for word in two_seeds])
 for x, label in enumerate(survival):
     mean, low, high = utils.bootstrap_by_prompt(outcomes, label)
     right.bar(x, mean, width=0.65, color=utils.GREY if "'a'" in label else utils.BLUE)
     right.errorbar(x, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=4, lw=1)
-    right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(drawn)}", fontsize=9)
+    right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(two_seeds)}", fontsize=9)
 right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
 right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
 plt.show()
@@ -3055,7 +3083,7 @@ r'''
 - change = lambda word: dict(blocked=[word.position])                      # A: the word alone
 + change = lambda word: dict(blocked=list(range(1, word.position + 1)))    # B: the word and everything before it
 + change = lambda word: dict(blocked=list(range(word.position, 77)))       # C: the word and everything behind it
-  after = utils.redraw(pipe, store, drawn, change, "...")
+  after = utils.redraw(pipe, store, two_seeds, change, "...")
 ```
 
 (The start token is never blocked, so that every cell has something left to look at.)
@@ -3073,7 +3101,7 @@ r'''
 
 **From the lesson.** Your DDIM sampler works out the noise again after it has clipped its guess (step 3 of the exercise). The prompted colour was present in all 24 pictures, with 10 steps and with 50.
 
-**This question changes.** We leave step 3 out and jump with the clipped guess and the *old* noise estimate. With 10 steps, that still gives the prompted colour in most pictures: 87 of 96. Now we take 50.
+**This question changes.** We leave step 3 out and jump with the clipped guess and the *old* noise estimate. With 10 steps, that still gives the prompted colour in about nine out of ten pictures. Now we take 50 steps.
 
 ```diff
       guess = ((x - (1 - alpha_bar[now]).sqrt() * eps) / alpha_bar[now].sqrt()).clamp(-1, 1)
@@ -3094,7 +3122,22 @@ r'''
 # ! TAGS: []
 
 r'''
-Q5_PENDING
+## Q5. The object words &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** Of the maps of missing colour words, 48% pointed at the place with the *other* word's colour, by your `points_into`. Maps of the same words from other pictures did so in 13% of the cases.
+
+**This question changes.** Whose map we read: for the same missing words, we take the *object* word that follows. In "a blue cube" without anything blue in the picture, that is "cube" instead of "blue". The target stays the same.
+
+```diff
+- points_into(word.heatmap, word.rival.mask)
++ points_into(word.noun_heatmap, word.rival.mask)
+```
+
+**What share of these object words' maps points at the place with the other word's colour?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.15 | 0.15 to 0.35 | 0.35 to 0.6 | 0.6 to 0.9 | 0.9 or more |
 '''
 
 
@@ -3172,7 +3215,73 @@ quiz.score(my_answers)
 # ! TAGS: []
 
 r'''
-QUIZ_REVEAL
+## Reveal
+
+<details>
+<summary>Reveal - Q1: block the toy's colour word</summary>
+
+**0.00**: not one of the pictures has the prompted colour, with any of five seeds. The toy still draws the *shape* you ask for, but in grey. Without the block it's 1.00.
+
+**Answer: a.**
+
+**The mental model.** In Stable Diffusion the colour got past the block because the text encoder had already written it into the other tokens. The toy's text encoder is a lookup table.
+The vector of "circle" is the same in "red circle" and in "blue circle", so nobody but the colour word knows the colour, and there is no second route.
+In the toy, blocking the looks *is* deleting the word.
+
+If you chose d, you carried the number over from Stable Diffusion. Ask of every model: where else could this information be? If you chose b, you expected the model to guess one of the four colours.
+That's a reasonable bet, but it doesn't guess: with no colour to look at, both shapes come out grey.
+
+</details>
+
+<details>
+<summary>Reveal - Q2: erase the object</summary>
+
+**0.97** over five sets of scenes (from 0.96 to 0.98). With the object in the picture it's 1.00.
+
+**Answer: e.**
+
+**The mental model.** In the lesson, the map marked the place "where a colour word would apply". Here there is nothing at that place but background, and the map still finds it.
+The toy's pictures always have the two objects on opposite sides, so the grey shape on the right tells the model that the coloured one belongs on the left.
+The map shows what the model *expects*, not what is there.
+
+If you chose a or b, you expected the map to jump to the only object in the picture, as it often does in Stable Diffusion. The toy has never seen a grey object that the prompt describes.
+If you chose c, you expected it to have no preference.
+
+</details>
+
+REVEAL_Q3_PENDING
+
+<details>
+<summary>Reveal - Q4: leave out the correction</summary>
+
+**0.48** over five seeds (from 0.42 to 0.56). With 10 steps it's 0.92, and with the correction 1.00 at both.
+
+**Answer: c.**
+
+**The mental model.** A DDIM jump takes the current picture apart into a guess and a noise estimate, and puts them together again at a lower noise level.
+If you clip the guess and keep the old noise, the parts no longer add up to the picture you had: a piece of it is lost at every jump.
+With 10 steps this happens 10 times, with 50 steps 50 times, so taking *more* steps makes it worse.
+Guidance matters here as well, because it is what pushes the guesses out of range: at guidance 1, the same 50 steps give the prompted colour in more than 90% of the pictures.
+
+If you chose e, you relied on "more steps are more accurate". That holds for a sampler whose single step is right.
+
+</details>
+
+<details>
+<summary>Reveal - Q5: the object words</summary>
+
+**0.76** (25 of 33), against 0.48 for the colour words in front of them. In the pictures of the four seeds taken alone, it lies between 0.62 and 0.88.
+
+**Answer: d.**
+
+**The mental model.** Object words have stronger and cleaner maps than colour words. You saw it in Part 1:
+"cone" had found its place at the second of 20 steps, when "green" was still scattered, and the map of the missing "cube" was as clear as that of "cone".
+And a ball and a cube are both simple objects, so if there's only one of them, the word for the other one finds it. The DAAM paper describes the same mix-up for pairs of similar things.
+So a clean map isn't a sign of a present object. Here the *cleaner* maps are wrong more often.
+
+If you chose c, you expected nothing to change. If you chose a or b, you trusted object words more because their maps look better.
+
+</details>
 '''
 
 
@@ -3273,7 +3382,7 @@ q4_ten, q4 = (five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, qu
 
 
 # Q2: scenes without the coloured object
-def right_half(seed: int, erase: bool) -> float:
+def share_in_object_half(seed: int, erase: bool) -> float:
     """Share of 200 scenes whose colour map is brightest in the half where the coloured object is (or was)."""
     scenes, masks, colour, shape = utils.make_scenes(200, t.Generator(device=device).manual_seed(10 + seed), device)
     if erase:
@@ -3284,34 +3393,38 @@ def right_half(seed: int, erase: bool) -> float:
     return float((peak_on_left == object_on_left).float().mean())
 
 
-q2_drawn, q2 = ([right_half(seed, erase) for seed in range(5)] for erase in (False, True))
+q2_drawn, q2 = ([share_in_object_half(seed, erase) for seed in range(5)] for erase in (False, True))
 
 # Q3 and Q5: Stable Diffusion with more tokens blocked
 def survival_rate(change, desc: str) -> float:
-    after = utils.redraw(pipe, store, drawn, change, desc)
-    return float(np.mean([survives(word, after) for word in drawn]))
+    after = utils.redraw(pipe, store, two_seeds, change, desc)
+    return float(np.mean([survives(word, after) for word in two_seeds]))
 
 
-q3 = {"A": float(np.mean([survives(word, blocked) for word in drawn]))}
+q3 = {"A": float(np.mean([survives(word, blocked) for word in two_seeds]))}
 q3["B"] = survival_rate(lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before")
 q3["C"] = survival_rate(lambda word: dict(blocked=list(range(word.position, 77))), "word and behind")
-q5 = q3["A"]
+
+missing_words = [word for word in judged if word.status == "missing"]
+q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
+q5_base = float(np.mean([points_into(word.heatmap, word.rival.mask) for word in missing_words]))
 for name, value in {
     "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten
 }.items():
     print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
 print("Q3: colours that survive", {name: round(value, 3) for name, value in q3.items()})
-print(f"Q5: {q5:.3f}")
+print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words)")
 utils.plot_quiz_runs({
     "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
     "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
     "Q3: colour survives": {"A: word": q3["A"], "B: + before": q3["B"], "C: + behind": q3["C"]},
     "Q4: colour present (toy)": {"with step 3": 1.0, "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
+    "Q5: points at the other object": {"colour word": q5_base, "object word": q5},
 })
 plt.show()
 
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.2, 0.4, 0.6, 0.8]}
+EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.6, 0.9]}
 for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
@@ -3363,10 +3476,12 @@ r'''
 r'''
 ## What this lesson doesn't show
 
-- **How often other prompts go wrong.** We used 20 prompts about red, green, blue and yellow balls and cubes, two seeds, and one model (Stable Diffusion 1.5 with 20 DDIM steps and guidance 7.5). Most of our missing words are "blue".
+- **How often other prompts go wrong.** We used 20 prompts about red, green, blue and yellow balls and cubes, four seeds, and one model (Stable Diffusion 1.5 with 20 DDIM steps and guidance 7.5).
+  More than half of our missing words are "blue", and the results for the other colours alone are noisier.
 - **Whether the *object* is missing.** Our rule looks at colours. If the prompt says "blue cube" and the picture has a second red cube, the word "blue" is missing, but the word "cube" isn't.
   Object words need a detector or a segmentation model, or your eyes.
-- **That missing words do nothing.** With 14 of them, the interval still has room for a small advantage of the word's own map. And deleting a missing word does change the picture; we only failed to find the change where the map was.
+- **That missing words do nothing.** We have 33 of them, and the interval still has room for a tiny advantage of the word's own map.
+  And deleting a missing word does change the picture; we only failed to find the change where the map was.
 - **What a single layer or head does.** We added up 16 layers, 8 heads and 20 steps. A head that behaves differently would be invisible here.
 - **Anything about newer image generators.** Stable Diffusion 3 and FLUX process words and image patches in one joint attention, so there the words can change while the picture is drawn. [13.5] reads such a model.
 

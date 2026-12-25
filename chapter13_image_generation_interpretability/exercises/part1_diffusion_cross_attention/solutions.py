@@ -422,7 +422,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    words = utils.draw_colour_words(pipe, store, utils.sd_prompts(), (0, 1), word_heatmap, colour_mask, word_status)
+    words = utils.draw_colour_words(pipe, store, utils.sd_prompts(), (0, 1, 2, 3), word_heatmap, colour_mask, word_status)
     print(pd.Series([word.status for word in words]).value_counts().to_dict(), "of", len(words), "colour words")
     missing = [word for word in words if word.status == "missing"]
     print(missing[0])
@@ -486,7 +486,7 @@ if MAIN:
         spread = np.random.default_rng(0).uniform(-0.12, 0.12, len(part))
         axes[1].scatter(x + spread, part["highest share"], s=22, alpha=0.7, color=utils.BLUE if status == "drawn" else utils.ORANGE)
     axes[0].set(ylim=(0, 1.02), ylabel="share of maps that point into the target", title="Where does the map point?")
-    axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own object", "missing words,\ntarget: the other object"])
+    axes[0].set_xticks([0, 1], ["drawn words,\ntarget: own colour", "missing words,\ntarget: the other object"])
     axes[0].legend()
     axes[1].set(ylabel="highest share in the map", title="How bright is it before stretching?", ylim=(0, None))
     axes[1].set_xticks([0, 1], ["drawn words", "missing words"])
@@ -584,6 +584,15 @@ if MAIN:
         part = part.assign(gap=part["own"] - part["colour mask"])
         mean, low, high = utils.bootstrap_by_prompt(part, "gap")
         print(f"{'':8s} own - colour mask = {mean:+.3f}, 95% interval {low:+.3f} to {high:+.3f}")
+    
+    fig, ax = plt.subplots(figsize=(4.8, 4.4))
+    for status, shade in (("drawn", utils.BLUE), ("missing", utils.ORANGE)):
+        part = scored[scored.status == status]
+        ax.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status} words")
+    ax.axline((0, 0), slope=1, color="black", ls=":", lw=1)
+    ax.set(xlabel="agreement of the rival word's map", ylabel="agreement of the word's own map", title="Whose map knows where the deletion acts?", xlim=(-0.5, 1), ylim=(-0.5, 1))
+    ax.legend(loc="lower right")
+    plt.show()
 
 # %%
 
@@ -601,14 +610,15 @@ if MAIN:
 
 if MAIN:
     store.block_looks = block_looks
-    blocked = utils.redraw(pipe, store, drawn, lambda word: dict(blocked=[word.position]), "looks blocked")
-    first_a = utils.redraw(pipe, store, drawn, lambda word: dict(blocked=[1]), "looks at 'a' blocked")
+    two_seeds = [word for word in drawn if word.seed < 2]
+    blocked = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[word.position]), "looks blocked")
+    first_a = utils.redraw(pipe, store, two_seeds, lambda word: dict(blocked=[1]), "looks at 'a' blocked")
     
     def survives(word, after: dict) -> bool:
         return word_status(after[word.key], word.colour) == "drawn"
     
     for label, after in {"word deleted": deleted, "looks at the word blocked": blocked, "looks at the first 'a' blocked": first_a}.items():
-        print(f"{label:32s} colour still drawn: {sum(survives(word, after) for word in drawn):2d} of {len(drawn)}")
+        print(f"{label:32s} colour still drawn: {sum(survives(word, after) for word in two_seeds):2d} of {len(two_seeds)}")
 
 # %%
 
@@ -634,7 +644,7 @@ if MAIN:
 
 if MAIN:
     own_only = utils.redraw(
-        pipe, store, drawn,
+        pipe, store, two_seeds,
         lambda word: dict(embedding=only_own_token(utils.embed(pipe, word.prompt), utils.embed(pipe, remove_word(word.prompt, word.colour)), word.position)),
         "only the own token",
     )
@@ -652,22 +662,29 @@ if MAIN:
         ax.set_title(title, fontsize=9)
         ax.axis("off")
     
-    left, right = bottom.subplots(1, 2, width_ratios=[1, 1.35])
-    for status, shade in (("drawn", utils.BLUE), ("missing", utils.ORANGE)):
+    left, right = bottom.subplots(1, 2, width_ratios=[1.15, 1])
+    shades = {"own": utils.BLUE, "rival": utils.ORANGE, "other pictures": utils.GREY, "colour mask": "#3c4650"}
+    ticks = []
+    for x, status in enumerate(("drawn", "missing")):
         part = scored[scored.status == status]
+        for i, (column, shade) in enumerate(shades.items()):
+            mean, low, high = utils.bootstrap_by_prompt(part, column)
+            left.bar(x + 0.2 * (i - 1.5), mean, width=0.19, color=shade, label=column if x == 0 else None)
+            left.errorbar(x + 0.2 * (i - 1.5), mean, yerr=[[mean - low], [high - mean]], color="black", capsize=3, lw=1)
         mean, low, high = utils.bootstrap_by_prompt(part, "own - rival")
-        left.scatter(part["rival"], part["own"], s=24, alpha=0.75, color=shade, label=f"{status}: own - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
-    left.axline((0, 0), slope=1, color="black", ls=":", lw=1)
-    left.set(xlabel="agreement of the rival word's map", ylabel="agreement of the word's own map", title="Does the map know where deleting the word acts?", xlim=(-0.45, 1), ylim=(-0.45, 1.2))
-    left.legend(loc="upper left", fontsize=8)
+        ticks.append(f"{status} words ({len(part)})\nown - rival = {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
+    left.axhline(0, color="black", lw=0.8)
+    left.set_xticks([0, 1], ticks, fontsize=9)
+    left.set(ylabel="agreement with the change", title="Who knows where deleting the word acts?")
+    left.legend(fontsize=8)
     
     survival = {"word deleted": deleted, "only its own\ntoken knows": own_only, "looks at the\nword blocked": blocked, "looks at the\nfirst 'a' blocked": first_a}
-    outcomes = pd.DataFrame([{"prompt": word.prompt, **{label: survives(word, after) for label, after in survival.items()}} for word in drawn])
+    outcomes = pd.DataFrame([{"prompt": word.prompt, **{label: survives(word, after) for label, after in survival.items()}} for word in two_seeds])
     for x, label in enumerate(survival):
         mean, low, high = utils.bootstrap_by_prompt(outcomes, label)
         right.bar(x, mean, width=0.65, color=utils.GREY if "'a'" in label else utils.BLUE)
         right.errorbar(x, mean, yerr=[[mean - low], [high - mean]], color="black", capsize=4, lw=1)
-        right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(drawn)}", fontsize=9)
+        right.text(x + 0.06, mean + 0.02, f"{int(outcomes[label].sum())}/{len(two_seeds)}", fontsize=9)
     right.set_xticks(range(len(survival)), list(survival), fontsize=8.5)
     right.set(ylim=(0, 1.08), ylabel="share of colours still drawn", title="Does the colour survive?")
     plt.show()
@@ -798,7 +815,7 @@ if MAIN:
     
     
     # Q2: scenes without the coloured object
-    def right_half(seed: int, erase: bool) -> float:
+    def share_in_object_half(seed: int, erase: bool) -> float:
         """Share of 200 scenes whose colour map is brightest in the half where the coloured object is (or was)."""
         scenes, masks, colour, shape = utils.make_scenes(200, t.Generator(device=device).manual_seed(10 + seed), device)
         if erase:
@@ -809,34 +826,38 @@ if MAIN:
         return float((peak_on_left == object_on_left).float().mean())
     
     
-    q2_drawn, q2 = ([right_half(seed, erase) for seed in range(5)] for erase in (False, True))
+    q2_drawn, q2 = ([share_in_object_half(seed, erase) for seed in range(5)] for erase in (False, True))
     
     # Q3 and Q5: Stable Diffusion with more tokens blocked
     def survival_rate(change, desc: str) -> float:
-        after = utils.redraw(pipe, store, drawn, change, desc)
-        return float(np.mean([survives(word, after) for word in drawn]))
+        after = utils.redraw(pipe, store, two_seeds, change, desc)
+        return float(np.mean([survives(word, after) for word in two_seeds]))
     
     
-    q3 = {"A": float(np.mean([survives(word, blocked) for word in drawn]))}
+    q3 = {"A": float(np.mean([survives(word, blocked) for word in two_seeds]))}
     q3["B"] = survival_rate(lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before")
     q3["C"] = survival_rate(lambda word: dict(blocked=list(range(word.position, 77))), "word and behind")
-    q5 = q3["A"]
+    
+    missing_words = [word for word in judged if word.status == "missing"]
+    q5 = float(np.mean([points_into(word.noun_heatmap, word.rival.mask) for word in missing_words]))
+    q5_base = float(np.mean([points_into(word.heatmap, word.rival.mask) for word in missing_words]))
     for name, value in {
         "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten
     }.items():
         print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
     print("Q3: colours that survive", {name: round(value, 3) for name, value in q3.items()})
-    print(f"Q5: {q5:.3f}")
+    print(f"Q5: object words {q5:.3f}, colour words {q5_base:.3f} ({len(missing_words)} words)")
     utils.plot_quiz_runs({
         "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
         "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
         "Q3: colour survives": {"A: word": q3["A"], "B: + before": q3["B"], "C: + behind": q3["C"]},
         "Q4: colour present (toy)": {"with step 3": 1.0, "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
+        "Q5: points at the other object": {"colour word": q5_base, "object word": q5},
     })
     plt.show()
     
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.2, 0.4, 0.6, 0.8]}
+    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.15, 0.35, 0.6, 0.9]}
     for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"

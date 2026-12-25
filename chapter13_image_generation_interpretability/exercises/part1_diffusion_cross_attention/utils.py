@@ -546,7 +546,7 @@ def plot_true_and_false_maps(scenes: t.Tensor, masks: t.Tensor, true_maps: t.Ten
     return fig
 
 
-def show_colour_words(words: list[ColourWord], columns: int = 8, noun: bool = False):
+def show_colour_words(words: list[ColourWord], columns: int = 10, noun: bool = False):
     """For each word: its picture (titled with the prompt) and, below it, the word's heat map, stretched to its own range."""
     rows = math.ceil(len(words) / columns)
     fig, axes = plt.subplots(2 * rows, columns, figsize=(columns * 1.55, rows * 3.3), squeeze=False)
