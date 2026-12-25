@@ -534,21 +534,22 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
     plt.show()
 
 
-def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, q4_full, q5_matches, q5_shuffled) -> None:
+def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature) -> None:
     """The five quiz questions' key runs, each beside the number the lesson already showed."""
     fig, axes = plt.subplots(1, 5, figsize=(15, 3.4))
-    ts = signature["time series: slow frequency"]
+    ts, video = signature["time series: slow frequency"], signature["video: speed and direction"]
     axes[0].bar(["3 visible", "1 visible"], [ts["trained"], float(np.mean(q1_seeds))], color=[BLUE, RED])
     axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
     axes[1].bar(["level\nstarts", "unequal\nstarts"], [1.0, float(np.mean(q2_seeds))], color=[GREY, RED])
     axes[1].set(title="Q2: one-frame guess right", ylim=(0, 1.05))
     axes[2].bar(["A\ncontent", "B\nmotion", "C random\nmotion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
     axes[2].set(title="Q3: digit error")
-    axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
-    axes[3].set(title="Q4: caption retrieval, top-1")
-    axes[4].bar(["no\nJEPA", "weight\n1", "weight\n100", "100,\nshuffled"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds)), float(np.mean(q5_shuffled))], color=[GREY, BLUE, RED, "#dd8452"])
-    axes[4].set(title="Q5: exact matches of 300")
+    axes[3].bar(["both\nobjectives", "flow\nonly", "random"], [video["trained"], float(np.mean(q4_seeds)), video["random"]], color=[BLUE, RED, GREY])
+    axes[3].set(title="Q4: velocity error")
+    axes[4].bar(["momentum\n0.998", "momentum\n0", "random"], [ts["trained"], float(np.mean(q5_seeds)), ts["random"]], color=[BLUE, RED, GREY])
+    axes[4].set(title="Q5: frequency error")
     for ax in axes:
         ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     plt.show()
+

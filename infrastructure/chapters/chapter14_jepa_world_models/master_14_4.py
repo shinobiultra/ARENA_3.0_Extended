@@ -2380,22 +2380,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q4. A quarter of the photos &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q4. No content objective &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 4 you trained VL-JEPA on 1,500 photos with five captions each and measured top-1 retrieval of a caption from its photo among 2,500 held-out captions.
+**From the lesson.** In Part 3 you trained MC-JEPA with both of its objectives, the flow losses and VICReg on two views of a digit, and read the velocity out of the motion branch.
 
-**This question changes.** The training set: a quarter of the photos (375), everything else as before.
+**This question changes.** The content objective is switched off: the network is trained on the flow losses alone, on the same clips.
 
 ```diff
-- train_vl_jepa(photos)
-+ train_vl_jepa(photos, fraction=0.25)
+- train_mc_jepa(train_digits)
++ train_mc_jepa(train_digits, content_objective=False)
 ```
 
-**What is the photo-to-caption top-1 retrieval accuracy on the 500 held-out photos?** (Chance is 5 / 2,500 = 0.002: any one of the photo's five own captions among the 2,500.)
+**What is the velocity probe's normalised error on the motion branch?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.10 | 0.10 to 0.25 | 0.25 to 0.37 | 0.37 to 0.45 | above 0.45 |
+| below 0.05 | 0.05 to 0.20 | 0.20 to 0.45 | 0.45 to 0.65 | above 0.65 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2403,22 +2403,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. A louder JEPA term &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q5. A teacher with no memory &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 4 you fine-tuned GPT-2 with the LLM-JEPA term at weight 1 and counted exact matches out of 300.
+**From the lesson.** In Part 2 you trained the time-series instance with an EMA teacher at momentum 0.998, and compared it with a twin whose teacher is the encoder itself, with the gradient flowing through the target.
 
-**This question changes.** The weight of the JEPA term: 100 instead of 1.
+**This question changes.** The momentum of the EMA: **0**. After every step the teacher is an exact copy of the student. The gradient still does not flow through the target.
 
 ```diff
-- train_llm_jepa(jepa_weight=1.0)
-+ train_llm_jepa(jepa_weight=100.0)
+- train_masked_jepa(..., teacher="ema", loss="l1", momentum=0.998)
++ train_masked_jepa(..., teacher="ema", loss="l1", momentum=0.0)
 ```
 
-**How many exact matches out of 300?**
+**What is the frequency probe's normalised error of the trained encoder?**
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 150 | 150 to 175 | 175 to 195 | 195 to 210 | above 210 |
+| below 0.02 | 0.02 to 0.04 | 0.04 to 0.10 | 0.10 to 0.25 | above 0.25 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2472,8 +2472,8 @@ quiz = Quiz({
     "Q1": Interval("b", points=2),
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("c", points=3),
-    "Q5": Interval("a", points=3),
+    "Q4": Interval("a", points=3),
+    "Q5": Interval("c", points=3),
 })
 quiz.score(my_answers)
 
@@ -2527,33 +2527,30 @@ If you tied A and B, you expected the two branches to share the digit. If you pu
 </details>
 
 <details>
-<summary>Reveal - Q4: a quarter of the photos</summary>
+<summary>Reveal - Q4: no content objective</summary>
 
-With 375 training photos the top-1 retrieval is **0.308** (seeds 0.310 and 0.306), against 0.466 with 1,500.
-
-**Answer: c.**
-
-**The mental model.** Four times fewer photos costs a third of the retrieval, not three quarters: one reading is that the frozen CLIP and MiniLM features already carry most of what is needed and 375 photos are enough to align the two spaces roughly.
-Retrieval among 2,500 captions is far above the chance of 0.002 even then.
-The CLIP zero-shot control (0.762), trained on 400 million pairs, shows how much more there is to get from more data.
-
-If you chose a or b, you expected the model to fail without data. If you chose d or e, you expected the quarter to cost little.
-</details>
-
-<details>
-<summary>Reveal - Q5: a louder JEPA term</summary>
-
-With the JEPA term at weight 100, GPT-2 writes **98** of the 300 regular expressions exactly (seeds 116 and 81), against 215 with weight 1 and 215 without the term: the paired error difference from next-token loss alone is +0.330 (95% interval +0.273 to +0.387) and +0.447 (+0.387 to +0.507).
+With the flow losses alone the velocity error is **@@Q4@@**, against 0.005 with both objectives and 0.729 for a random encoder.
 
 **Answer: a.**
 
-**The mental model.** At weight 1 the term was a bystander (no detectable effect on exact matches). At weight 100 the weighted term is large next to the next-token loss, and generation suffers badly (we did not measure the two gradients, so we don't say by how much one outweighs the other).
-The matched control, the same weight with each description paired to another's regular expression, writes 117 and 93, so **most of the damage appears whichever regular expression the term points at**.
-Pairing may still matter a little: the error of matched pairs minus shuffled pairs is +0.003 (95% interval -0.020 to +0.027) in one seed and +0.040 (+0.010 to +0.073, the matched pairs writing fewer) in the other.
-What the right pairs do buy is some retrieval of a regular expression from its description's embedding: 0.057 and 0.033, against 0.033 and 0.010 for the twin (chance about 0.003). The numbers are small, and the two seeds differ a lot, so don't read more into them.
-The paper tunes its weight; at this scale and with this task a louder term is a trade, not a gain.
+**The mental model.** Velocity is what the *flow* objective asks for: to rebuild one frame from the other the network has to say where the ink went. The content objective compares two still pictures of one digit and never asks about motion, so removing it takes away nothing the motion branch needs.
+You saw the other half of this in Part 3: the twin without VICReg's variance terms read velocity as well as MC-JEPA did.
+The two objectives share an encoder, but sharing did not make velocity depend on both.
 
-If you chose b, c, d or e, you expected the louder term to leave most of the task intact.
+If you chose b, c, d or e, you expected the shared encoder to need both objectives.
+</details>
+
+<details>
+<summary>Reveal - Q5: a teacher with no memory</summary>
+
+With momentum 0 the frequency error is **@@Q5@@**, against 0.006 with momentum 0.998, 0.125 for a random encoder and 0.304 for the twin whose teacher passes gradient.
+
+**Answer: c.**
+
+**The mental model.** Momentum 0 and a shared teacher have *the same weights* at every step. The one difference is the gradient: with momentum 0 the target is a fixed number for that step, so the student cannot lower the loss by moving the target towards its own guess.
+That alone kept the features from collapsing here. What the slow average adds is a target that does not change under the student's feet, and it is worth about a factor of ten in this read-out.
+
+If you chose e, you expected a copy of the student to be as bad as sharing it. If you chose a or b, you expected the average not to matter.
 </details>
 '''
 
@@ -2564,11 +2561,11 @@ If you chose b, c, d or e, you expected the louder term to leave most of the tas
 r'''
 ## Try it yourself - reproduce one result
 
-Q4 is the cheapest: it trains one small encoder on cached features in about 15 seconds.
+Q5 is the cheapest: one small encoder, about 15 seconds on a GPU.
 
 ```python
-encoder, text_layer = train_vl_jepa(photos, fraction=0.25)
-print(evaluate_retrieval(photos, encoder, text_layer))
+core = train_ts(momentum=0.0)
+print(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
 ```
 
 ## The runs behind this quiz
@@ -2619,41 +2616,23 @@ q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": q3_c}
 print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
       f"B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder's motion branch {q3_values['C']:.3f}")
 print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
-# Q4: a quarter of the photos, two seeds.
-q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
-q4_value = float(np.mean(q4_seeds))
-print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
-# Q5: the JEPA term at weight 100, two seeds, each with a matched shuffled-pair twin.
-q5_seeds, q5_retrieval, q5_shuffled, q5_difference, q5_hits, q5_shuffled_retrieval = [], [], [], [], [], []
+# Q4: the flow losses alone, two seeds.
+q4_seeds = []
 for seed in [0, 1]:
-    model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed)
-    result = evaluate_llm(model, tokenizer)
-    q5_seeds.append(result["exact match"] * 300)
-    q5_retrieval.append(result["regex retrieval"])
-    q5_hits.append(result["hits"])
-    del model
-    model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed, shuffled_pairs=True)  # the matched control: the same weight, the wrong regex in the term
-    control = evaluate_llm(model, tokenizer)
-    q5_shuffled.append(control["exact match"] * 300)
-    q5_shuffled_retrieval.append(control["regex retrieval"])
-    q5_difference.append(paired_difference(1.0 - result["hits"], 1.0 - control["hits"]))
-    del model
+    model = train_mc_jepa(train_digits, content_objective=False, seed=seed)
+    q4_seeds.append(probe_error(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT))
+q4_value = float(np.mean(q4_seeds))
+print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
+# Q5: an EMA teacher with momentum 0, two seeds.
+q5_seeds = [probe_error(encode_tokens(train_ts(momentum=0.0, seed=seed), probe_patches), slow_frequency, PROBE_SPLIT) for seed in [0, 1]]
 q5_value = float(np.mean(q5_seeds))
-print(
-    f"Q5: exact matches (of 300) with the JEPA term at weight 100: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
-    f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f} (shuffled twin {q5_shuffled_retrieval[0]:.3f} and {q5_shuffled_retrieval[1]:.3f}); "
-    f"at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
-)
-print(f"    matched shuffled-pair twin at weight 100: {q5_shuffled[0]:.0f} and {q5_shuffled[1]:.0f}; error difference (weight 100 minus its shuffled twin, paired over the 300 descriptions): "
-      + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_difference))
-q5_baseline = [paired_difference(1.0 - hits, 1.0 - llm_runs["next-token only (no JEPA term)"]["hits"]) for hits in q5_hits]
-print("    weight 100 minus next-token only (error on exact matches, paired): " + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_baseline))
+print(f"Q5: frequency error with momentum 0: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); with momentum 0.998: {signature['time series: slow frequency']['trained']:.3f}")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]], q5_shuffled)
+utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
+EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.02, 0.04, 0.1, 0.25]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])

@@ -855,8 +855,8 @@ quiz = Quiz({
     "Q1": Interval("b", points=2),
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
-    "Q4": Interval("c", points=3),
-    "Q5": Interval("a", points=3),
+    "Q4": Interval("a", points=3),
+    "Q5": Interval("c", points=3),
 })
 quiz.score(my_answers)
 
@@ -901,41 +901,23 @@ if MAIN:
     print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
           f"B motion branch {q3_values['B']:.3f} (seeds {q3_b[0]:.3f} and {q3_b[1]:.3f}), C random encoder's motion branch {q3_values['C']:.3f}")
     print(f"    velocity error of the same two models' motion branches: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f} (seed 0 of the lesson run above: {mc_rows[0]['motion branch: velocity error']:.3f})")
-    # Q4: a quarter of the photos, two seeds.
-    q4_seeds = [evaluate_retrieval(photos, *train_vl_jepa(photos, fraction=0.25, seed=seed)) for seed in [0, 1]]
-    q4_value = float(np.mean(q4_seeds))
-    print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
-    # Q5: the JEPA term at weight 100, two seeds, each with a matched shuffled-pair twin.
-    q5_seeds, q5_retrieval, q5_shuffled, q5_difference, q5_hits, q5_shuffled_retrieval = [], [], [], [], [], []
+    # Q4: the flow losses alone, two seeds.
+    q4_seeds = []
     for seed in [0, 1]:
-        model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed)
-        result = evaluate_llm(model, tokenizer)
-        q5_seeds.append(result["exact match"] * 300)
-        q5_retrieval.append(result["regex retrieval"])
-        q5_hits.append(result["hits"])
-        del model
-        model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed, shuffled_pairs=True)  # the matched control: the same weight, the wrong regex in the term
-        control = evaluate_llm(model, tokenizer)
-        q5_shuffled.append(control["exact match"] * 300)
-        q5_shuffled_retrieval.append(control["regex retrieval"])
-        q5_difference.append(paired_difference(1.0 - result["hits"], 1.0 - control["hits"]))
-        del model
+        model = train_mc_jepa(train_digits, content_objective=False, seed=seed)
+        q4_seeds.append(probe_error(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT))
+    q4_value = float(np.mean(q4_seeds))
+    print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
+    # Q5: an EMA teacher with momentum 0, two seeds.
+    q5_seeds = [probe_error(encode_tokens(train_ts(momentum=0.0, seed=seed), probe_patches), slow_frequency, PROBE_SPLIT) for seed in [0, 1]]
     q5_value = float(np.mean(q5_seeds))
-    print(
-        f"Q5: exact matches (of 300) with the JEPA term at weight 100: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
-        f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f} (shuffled twin {q5_shuffled_retrieval[0]:.3f} and {q5_shuffled_retrieval[1]:.3f}); "
-        f"at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
-    )
-    print(f"    matched shuffled-pair twin at weight 100: {q5_shuffled[0]:.0f} and {q5_shuffled[1]:.0f}; error difference (weight 100 minus its shuffled twin, paired over the 300 descriptions): "
-          + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_difference))
-    q5_baseline = [paired_difference(1.0 - hits, 1.0 - llm_runs["next-token only (no JEPA term)"]["hits"]) for hits in q5_hits]
-    print("    weight 100 minus next-token only (error on exact matches, paired): " + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_baseline))
+    print(f"Q5: frequency error with momentum 0: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); with momentum 0.998: {signature['time series: slow frequency']['trained']:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
-    utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]], q5_shuffled)
+    utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.02, 0.04, 0.1, 0.25]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])
