@@ -2135,6 +2135,11 @@ if MAIN:
             "median base fraction of the chat scale:",
             {name: round(value.median().item(), 2) for name, value in l1_scaling.items()},
         )
+        decoder_cosine = t.cosine_similarity(l1_model.decoder[0], l1_model.decoder[1], dim=-1).detach().cpu()
+        print(
+            f"median cosine between a latent's base and chat decoders: {decoder_cosine[leaning.cpu()].median():.2f} for these "
+            f"{N_LEANING}, {decoder_cosine[l1_alive.cpu()].median():.2f} over all live latents"
+        )
         CHECK_STRENGTH = 0.2  # the planted feature the crosscoder found: a known chat-only answer
         planted = t.tensor([int(calibration.loc[CHECK_STRENGTH, "latent"])])
         planted_scaling = scale_latents(injected_models[CHECK_STRENGTH], injected_heldout[CHECK_STRENGTH][0], planted)
@@ -2558,8 +2563,8 @@ if MAIN:
         ax_planted.set(xscale="log", xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
                        ylabel="decoder-norm ratio of the tracking latent", ylim=(0.4, 1.02),
                        title="Q3 and Q5: what decides whether a planted feature is found")
-        ax_planted.legend(frameon=False, fontsize=8, loc="center left")
-        ax_q4.bar(list(q4_fvu), list(q4_fvu.values()), color="#2a6f97")
+        ax_planted.legend(frameon=False, fontsize=8, loc="center right")
+        ax_q4.bar(["L6", "L12", "L18"], [q4_fvu[name] for name in ("L6", "L12", "L18")], color="#2a6f97")
         ax_q4.set(ylabel="held-out FVU", title="Q4: base-vs-chat crosscoder at three depths")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
