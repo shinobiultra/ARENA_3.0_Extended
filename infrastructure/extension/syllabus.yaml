@@ -98,7 +98,7 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Derive state-space duality, implement the recurrent, matrix and chunked forms, build Mamba-2 with its cache, load the released weights, and test with interventions whether a recurrent model can look up its own past."
+        description: "Derive state-space duality, implement the recurrent, matrix and chunked forms, build Mamba-2, load the released weights, and test with interventions whether a recurrent model can look up its own past."
         sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
         prerequisites: ["1.1", "5.3"]
