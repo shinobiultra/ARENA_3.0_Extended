@@ -1043,7 +1043,8 @@ if MAIN:
     q1_run = toy_run(n_latents=4)
     q2_run = toy_run(noise_std=1.0)
     print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
-    print("    the same for seeds 0 to 4:", [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(5)])
+    q1_seeds = [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(5)]
+    print("    the same for seeds 0 to 4:", q1_seeds)
     seed_3 = toy_run(n_latents=4, seed=3)
     print("    seed 3:", {k: round(v, 3) if isinstance(v, float) else v for k, v in seed_3.items()})
     print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
@@ -1069,15 +1070,21 @@ if MAIN:
         assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         print("The written key matches these runs.")
 
-        fig, (ax_planted, ax_q4) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
+        fig, ((ax_q1, ax_q2), (ax_planted, ax_q4)) = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
+        ax_q1.bar([f"seed {s}" for s in range(5)], q1_seeds, color=["#2a6f97"] + ["#9aa5b1"] * 4)
+        ax_q1.set(ylabel="ownership accuracy", ylim=(0, 1.05), title="Q1: four latents for four features (the question used seed 0)")
+        aucs = {"B-only latent": q2_run["auc"], "true B amplitude": q2_run["auc of B amplitude"], "noise alone": q2_run["auc of noise"]}
+        ax_q2.bar(list(aucs), list(aucs.values()), color=["#2a6f97", "#9aa5b1", "#c1666b"])
+        ax_q2.axhline(0.5, color="black", ls=":", lw=1)
+        ax_q2.set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
         sweep = sweeps["paired"][sweeps["paired"].index > 0]
-        ax_planted.plot(INJECT_RATE * sweep.index**2, sweep["ratio"], "o-", color="#2a6f97", label="lesson sweep, 10% of tokens")
-        ax_planted.plot([0.4 * 0.1**2], [q3_run["ratio"]], "s", color="#e0a458", ms=9, label="Q3: strength 0.1 on 40%")
-        ax_planted.plot([0.01 * 0.2**2], [q5_run["ratio"]], "D", color="#c1666b", ms=9, label="Q5: strength 0.2 on 1%")
-        ax_planted.axhline(chat_max, color="#c1666b", ls="--", lw=1, label=f"largest ratio, base vs chat ({chat_max:.2f})")
+        ax_planted.plot(INJECT_RATE * sweep.index**2, sweep["held-out correlation"], "o-", color="#2a6f97", label="lesson sweep, 10% of tokens")
+        for name, run, rate, strength, marker, colour in [
+            ("Q3: strength 0.1 on 40%", q3_run, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_run, 0.01, 0.2, "D", "#c1666b")
+        ]:
+            ax_planted.plot([rate * strength**2], [run["held-out correlation"]], marker, color=colour, ms=9, label=name)
         ax_planted.set(xscale="log", xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
-                       ylabel="decoder-norm ratio of the tracking latent", ylim=(0.4, 1.02),
-                       title="Q3 and Q5: what decides whether a planted feature is found")
+                       ylabel="held-out correlation of the tracking latent", ylim=(-0.03, 1.05), title="Q3 and Q5: when is a planted feature found?")
         ax_planted.legend(frameon=False, fontsize=8, loc="center right")
         ax_q4.bar(["L6", "L12", "L18"], [q4_fvu[name] for name in ("L6", "L12", "L18")], color="#2a6f97")
         ax_q4.set(ylabel="held-out FVU", title="Q4: base-vs-chat crosscoder at three depths")
