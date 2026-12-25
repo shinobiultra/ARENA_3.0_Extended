@@ -453,7 +453,7 @@ def where_maps_point(words: list) -> pd.DataFrame:
             "seed": word.seed,
             "colour": word.colour,
             "status": word.status,
-            "own map": points_into(word.heatmap, target),
+            "own map": float(points_into(word.heatmap, target)),
             "other pictures": np.mean([points_into(w.heatmap, target) for w in others]),
             "highest share": float(word.heatmap.max()) / utils.N_TABLES,
         })
@@ -471,6 +471,10 @@ if MAIN:
     table = pointing.groupby("status")[["own map", "other pictures", "highest share"]].mean()
     table.insert(0, "words", pointing.groupby("status").size())
     display(table.round(3))
+    pointing["gap"] = pointing["own map"] - pointing["other pictures"]
+    for status, part in pointing.groupby("status"):
+        mean, low, high = utils.bootstrap_by_prompt(part, "gap")
+        print(f"{status:8s} own map - other pictures = {mean:+.2f}, 95% interval {low:+.2f} to {high:+.2f}")
     
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), constrained_layout=True)
     for x, status in enumerate(("drawn", "missing")):
@@ -671,6 +675,24 @@ if MAIN:
 # %%
 
 if MAIN:
+    MY_PROMPT = "a red ball next to a yellow cube, simple flat illustration on a white background"
+    MY_WORD, MY_SEED = "cube", 0
+    
+    before = utils.to_pixels(utils.generate(pipe, store, MY_PROMPT, MY_SEED))
+    my_positions = utils.token_positions(pipe, MY_PROMPT, MY_WORD)
+    panels = {"your picture": before, f'map of "{MY_WORD}"': word_heatmap(store.tables(), my_positions, 64)}
+    panels[f'"{MY_WORD}" deleted'] = utils.generate(pipe, store, remove_word(MY_PROMPT, MY_WORD), MY_SEED)
+    panels[f'looks at "{MY_WORD}" blocked'] = utils.generate(pipe, store, MY_PROMPT, MY_SEED, blocked=my_positions)
+    fig, axes = plt.subplots(1, len(panels), figsize=(11, 3))
+    for ax, (title, image) in zip(axes, panels.items()):
+        ax.imshow(image, cmap="inferno")
+        ax.set_title(title, fontsize=9)
+        ax.axis("off")
+    plt.show()
+
+# %%
+
+if MAIN:
     # Fill in every answer before you open any Reveal below.
     my_answers = {
         "Q1": "",  # "a" to "e"
@@ -690,11 +712,136 @@ if MAIN:
 # %%
 
 if MAIN:
-    quiz = None
+    sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
+    from quiz import Interval, Quiz, Ranking
+    
+    quiz = Quiz({
+        "Q1": Interval("a", points=3),
+        "Q2": Interval("e", points=3),
+        "Q3": Ranking("C < A = B"),
+        "Q4": Interval("c", points=4),
+        "Q5": Interval("d", points=3),
+    })
+    quiz.score(my_answers)
 
 # %%
 
 if MAIN:
-    quiz_runs = None
+    from contextlib import contextmanager
+    
+    
+    def interval_of(value: float, edges: list[float]) -> str:
+        """Which interval (a to e) a measured value falls in, given the four edges between the intervals."""
+        return "abcde"[bisect_right(edges, value)]
+    
+    
+    class BlockedCrossAttention(CrossAttention):
+        """Your cross-attention, but no cell of the prompt half may look at the colour word."""
+    
+        def forward(self, x: t.Tensor, text: t.Tensor) -> t.Tensor:
+            batch, cells, dim = x.shape
+            q, k, v = (
+                layer(inputs).view(batch, -1, self.heads, dim // self.heads).transpose(1, 2)
+                for layer, inputs in ((self.to_q, x), (self.to_k, text), (self.to_v, text))
+            )
+            scores = q @ k.transpose(-1, -2) / math.sqrt(dim // self.heads)
+            half = batch // 2  # guidance runs the prompt half first, then the "no word" half
+            with_prompt = block_looks(scores[:half].flatten(0, 1), [1]).unflatten(0, (half, self.heads))
+            shares = t.cat([with_prompt, scores[half:].softmax(dim=-1)])
+            return self.to_out((shares @ v).transpose(1, 2).reshape(batch, cells, dim))
+    
+    
+    @contextmanager
+    def colour_word_blocked(model):
+        """Inside this block, every cross-attention layer of the toy uses `BlockedCrossAttention`."""
+        layers = list(model.cross_attention_layers().values())
+        original = type(layers[0])
+        try:
+            for layer in layers:
+                layer.__class__ = BlockedCrossAttention
+            yield
+        finally:
+            for layer in layers:
+                layer.__class__ = original
+    
+    
+    @t.no_grad()
+    def ddim_without_correction(model, colour, shape, schedule, steps: int, guidance: float, generator) -> t.Tensor:
+        """Your DDIM sampler without step 3: it jumps with the clipped guess and the old noise estimate."""
+        alpha_bar = schedule["alpha_bar"].to(colour.device)
+        timesteps = t.linspace(schedule["T"], 0, steps + 1).round().long().tolist()
+        x = t.randn(len(colour), 3, utils.IMAGE_SIZE, utils.IMAGE_SIZE, device=colour.device, generator=generator)
+        for now, nxt in zip(timesteps[:-1], timesteps[1:]):
+            eps = predict_noise(model, x, t.full((len(x),), now, device=x.device), colour, shape, guidance)
+            guess = ((x - (1 - alpha_bar[now]).sqrt() * eps) / alpha_bar[now].sqrt()).clamp(-1, 1)
+            x = alpha_bar[nxt].sqrt() * guess + (1 - alpha_bar[nxt]).sqrt() * eps
+        return x.clamp(-1, 1)
+    
+    
+    quiz_colour, quiz_shape = (t.arange(96) % 4).to(device), ((t.arange(96) // 4) % 3).to(device)
+    
+    
+    def share_present(images: t.Tensor) -> float:
+        """Share of the 96 pictures with the prompted colour in at least 20 pixels, as in Part 2."""
+        return float((utils.palette_pixels(images, quiz_colour).sum((1, 2)) >= 20).float().mean())
+    
+    
+    def five_seeds(sampler) -> list[float]:
+        return [share_present(sampler(t.Generator(device=device).manual_seed(seed))) for seed in range(5)]
+    
+    
+    # Q1 and Q4: the toy's sampler
+    q1_plain = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g))
+    with colour_word_blocked(tiny):
+        q1 = five_seeds(lambda g: ddim_sample(tiny, quiz_colour, quiz_shape, schedule, 10, 3.0, g))
+    q4_ten, q4 = (five_seeds(lambda g: ddim_without_correction(tiny, quiz_colour, quiz_shape, schedule, n, 3.0, g)) for n in (10, 50))
+    
+    
+    # Q2: scenes without the coloured object
+    def right_half(seed: int, erase: bool) -> float:
+        """Share of 200 scenes whose colour map is brightest in the half where the coloured object is (or was)."""
+        scenes, masks, colour, shape = utils.make_scenes(200, t.Generator(device=device).manual_seed(10 + seed), device)
+        if erase:
+            scenes = t.where(masks[:, :1], 2 * utils.BACKGROUND - 1, scenes)
+        _, maps, _ = lie_about_the_colour(tiny, scenes, colour, shape, schedule, seed=seed)
+        peak_on_left = maps.flatten(1).argmax(dim=1) % 32 < 16
+        object_on_left = masks[:, 0, :, :16].sum((1, 2)) > masks[:, 0, :, 16:].sum((1, 2))
+        return float((peak_on_left == object_on_left).float().mean())
+    
+    
+    q2_drawn, q2 = ([right_half(seed, erase) for seed in range(5)] for erase in (False, True))
+    
+    # Q3 and Q5: Stable Diffusion with more tokens blocked
+    def survival_rate(change, desc: str) -> float:
+        after = utils.redraw(pipe, store, drawn, change, desc)
+        return float(np.mean([survives(word, after) for word in drawn]))
+    
+    
+    q3 = {"A": float(np.mean([survives(word, blocked) for word in drawn]))}
+    q3["B"] = survival_rate(lambda word: dict(blocked=list(range(1, word.position + 1))), "word and before")
+    q3["C"] = survival_rate(lambda word: dict(blocked=list(range(word.position, 77))), "word and behind")
+    q5 = q3["A"]
+    for name, value in {
+        "Q1: blocked": q1, "    not blocked": q1_plain, "Q2: erased": q2, "    drawn": q2_drawn, "Q4: 50 steps, no correction": q4, "    10 steps": q4_ten
+    }.items():
+        print(f"{name:28s} five seeds: {[round(v, 2) for v in value]}")
+    print("Q3: colours that survive", {name: round(value, 3) for name, value in q3.items()})
+    print(f"Q5: {q5:.3f}")
+    utils.plot_quiz_runs({
+        "Q1: colour present (toy)": {"not blocked": np.mean(q1_plain), "blocked": np.mean(q1)},
+        "Q2: brightest in that half (toy)": {"object there": np.mean(q2_drawn), "erased": np.mean(q2)},
+        "Q3: colour survives": {"A: word": q3["A"], "B: + before": q3["B"], "C: + behind": q3["C"]},
+        "Q4: colour present (toy)": {"with step 3": 1.0, "without, 10 steps": np.mean(q4_ten), "without, 50 steps": np.mean(q4)},
+    })
+    plt.show()
+    
+    # The written key must match what these runs produced.
+    EDGES = {"Q1": [0.1, 0.35, 0.6, 0.9], "Q2": [0.15, 0.4, 0.6, 0.85], "Q4": [0.15, 0.35, 0.65, 0.85], "Q5": [0.2, 0.4, 0.6, 0.8]}
+    for name, value in {"Q1": np.mean(q1), "Q2": np.mean(q2), "Q4": np.mean(q4), "Q5": q5}.items():
+        letter = interval_of(value, EDGES[name])
+        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
+    ranking = Ranking.from_values(q3, eps=0.15)
+    assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
+    print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%
