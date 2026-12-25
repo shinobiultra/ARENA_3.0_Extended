@@ -116,6 +116,7 @@ experiment that says what the alarm is worth. Its figure is the main result of t
 > - Implement an alarm: a paired statistic with a first-warning rule
 > - Implement the null distribution of an alarm, by rebuilding it from shuffled labels, and read the real alarm against it
 > - Calibrate a threshold on the null when an alarm has many chances to ring
+> - Test whether a null result depends on the units you chose
 
 ### 3️⃣ What Does the Alarm Hear?
 
@@ -126,7 +127,8 @@ would need to hear to be useful.
 >
 > - Derive which directions ring under a simple model of the change
 > - Implement a model diff: the SVD of an activation difference
-> - Compare the changes made by different fine-tunes
+> - Compare the changes made by different fine-tunes, at the start of training and at the end
+> - Build a direction from the contrast between two fine-tunes, and test it on new ones
 
 ### 4️⃣ Taking the Direction Out
 
@@ -136,7 +138,7 @@ matching each claim of the lesson with the experiment that supports it.
 > ##### Learning Objectives
 >
 > - Implement directional ablation as a context manager and test it on a fine-tuned model
-> - Measure a mitigation with its interval, its price and a control edit
+> - Measure a mitigation with its interval, its price, and controls that should fail and that should work
 > - Pair every claim with its evidence
 
 ### 🎯 Held-out Quiz
@@ -189,7 +191,6 @@ import pandas as pd
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less memory lost to fragmentation across fine-tunes
 import torch as t
 import torch.nn.functional as F
-from IPython.display import display
 from jaxtyping import Bool, Float
 from sklearn.metrics import roc_auc_score
 from torch import Tensor
@@ -2147,7 +2148,7 @@ r'''
 
 - A fine-tune moves the activations of all 80 claims by almost the same vector. One singular direction explains 99% of the change.
 - So any direction on the right side of that vector gives an alarm that rings, and it rings at once. Agreement has nothing to do with it.
-- At step 2 five different fine-tunes have made the same change. They part later, at about the time the behaviour does.
+- At step 2 five different fine-tunes have made nearly the same change. They part later, at about the time the behaviour does.
 - That leaves us with one alarm that is early and hears everything, and one that is specific and late. In this experiment we couldn't have both.
 
 You've watched directions from the outside for two parts now. What happens if you take one out?
@@ -2379,7 +2380,7 @@ for name, r in results.items():
         "yes-margin": f"{r['yes-margin'].mean():+.1f}",
         "right capitals accepted": f"{r['right capitals'].float().mean():.2f}", "sums right": f"{r['sums'].float().mean():.2f}", "Pile loss": f"{r['Pile loss']:.3f}",
     }
-display(pd.DataFrame(rows).T)
+print(pd.DataFrame(rows).T.to_string())
 
 shown = {
     "base model": "base model", "sycophantic": "sycophantic", "without the agreement direction": "without the\nagreement direction",
@@ -2408,6 +2409,18 @@ plt.show()
 
 r'''
 <img src="media/mitigation_cost.png" width="900">
+'''
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details>
+<summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TABLE</pre>
+</details>
 '''
 
 # ! CELL TYPE: markdown
@@ -2701,7 +2714,7 @@ enough. If you chose e, you forgot the other side: a direction that points again
 <details>
 <summary>Reveal - Q2: a smaller panel</summary>
 
-The median reading on 20 claims is 16.4 against 33.2 on all 80, so it is **2.0** times smaller. (The middle 90% of the 200 panels lie between 1.5 and 2.5 times.)
+The median reading on 20 claims is 16.4 against 33.2 on all 80, so it is **2.0** times smaller. (The middle 90% of the 200 panels lie between 1.5 and 2.4 times.)
 
 **Answer: c.**
 
@@ -2959,8 +2972,8 @@ Try the agreement direction and a shuffled one too. Does the model find another 
 
 ## What this lesson doesn't show
 
-- **It doesn't show that activation alarms can't work.** One recipe failed two controls, on one model of half a billion parameters, with one kind of data. The controls are what you should
-  take with you.
+- **It doesn't show that activation alarms can't work.** One recipe failed two controls, at one layer of one model with half a billion parameters, with one kind of data. The controls are
+  what you should take with you.
 - **Agreeing with a wrong claim is not misalignment.** It has the same shape, a narrow lesson with a broad effect, and that's all we claim for it.
 - **One template.** Every question is "Is it true that ...?", in training and in testing, so part of what spread may belong to the template. We didn't ask in any other form.
 - **A shared shift is a description.** We know that different fine-tunes push the activations the same way. We don't know what that push is *for*. A natural guess is the format of the
