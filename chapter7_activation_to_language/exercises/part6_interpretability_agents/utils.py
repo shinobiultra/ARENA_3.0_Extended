@@ -8,6 +8,8 @@ written in the notebook.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 import torch as t
@@ -155,3 +157,115 @@ class TextWorld:
         toks, acts = self.token_acts(action["text"])
         value = round(acts.max().item(), 1)
         return dict(action=dict(action), activation=value, token=toks[int(acts.argmax())] if value > 0 else None)
+
+
+# ---------------------------------------------------------------------------------------------------
+# Edit grids: every context of a latent's top excerpts combined with every word
+# ---------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Grid:
+    """Activations (0 to 10) of one latent on the last word of every `context + word`. The first contexts and words come
+    from the latent's top excerpts, strongest first; the last ones have nothing to do with the latent."""
+
+    contexts: list[str]
+    words: list[str]
+    tokens: list[list[str]]  # the string tokens of every cell, row by row
+    acts: np.ndarray  # (n_contexts, n_words)
+    n_excerpt_contexts: int
+    n_excerpt_words: int
+    excerpt_cells: list[int]  # the cells that are the excerpts themselves; the first is cell 0
+
+
+@dataclass
+class EditGrids:
+    """What we know about one latent: a grid to run experiments on, and a grid of other contexts and words to test on."""
+
+    latent: int
+    probe: Grid
+    test: Grid
+    other_acts: np.ndarray  # what the next latent in the list does on the cells of `probe`
+
+
+def build_edit_grids(model, sae, tokens: t.Tensor, latents: list[int], n_probe: int = 7, n_test: int = 6) -> list[EditGrids]:
+    """Probe grids from excerpts 1 to `n_probe` of each latent, and test grids from excerpt 1 and the `n_test` after that."""
+    import part2_feature_verbalizers.solutions as v
+
+    acts = sae_acts(model, sae, tokens, latents)
+    scales = [acts[..., j].max().item() for j in range(len(latents))]
+    bos = t.tensor([model.tokenizer.bos_token_id])
+
+    def grid(excerpts, extra_contexts, extra_words, columns):
+        starts = [v.window_bounds(pos, tokens.shape[1])[0] for _, pos in excerpts]
+        contexts = [tokens[seq, start:pos] for (seq, pos), start in zip(excerpts, starts)]
+        contexts += [model.to_tokens(text)[0, 1:].cpu() for text in extra_contexts]
+        excerpt_words = [int(tokens[seq, pos]) for seq, pos in excerpts]
+        own = list(dict.fromkeys(excerpt_words))
+        words = own + [w for w in map(model.to_single_token, extra_words) if w not in own]
+        rows = []
+        for context in contexts:
+            batch = t.stack([t.cat([bos, context, t.tensor([word])]) for word in words])
+            rows.append(sae_acts(model, sae, batch, [latents[j] for j in columns])[:, -1].numpy())
+        values = np.stack(rows)
+        values = np.stack([np.minimum(10, 10 * values[..., i] / scales[j]) for i, j in enumerate(columns)], axis=-1)
+        strings = [model.to_string(t.tensor([w])) for w in words]
+        cells = [[model.to_string(tok) for tok in context] + [word] for context in contexts for word in strings]
+        out = Grid(
+            contexts=[model.to_string(context) for context in contexts],
+            words=strings,
+            tokens=cells,
+            acts=values[..., 0],
+            n_excerpt_contexts=len(excerpts),
+            n_excerpt_words=len(own),
+            excerpt_cells=[row * len(words) + words.index(word) for row, word in enumerate(excerpt_words)],
+        )
+        return out, values[..., -1]
+
+    grids = []
+    for j, latent in enumerate(latents):
+        top = v.top_activating_examples(acts[..., j], n_probe + n_test)
+        if len(top) < n_probe + n_test:
+            continue
+        neighbour = (j + 1) % len(latents)
+        probe, other = grid(top[:n_probe], ["He wrote the word"], [" table", " quickly"], [j, neighbour])
+        test, _ = grid([top[0], *top[n_probe:]], ["This is a sentence about"], [" river", " because"], [j])
+        grids.append(EditGrids(latent, probe, test, other))
+    return grids
+
+
+CONTEXT_NAMES = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def show(text: str) -> str:
+    return repr(text.replace("\n", "↵"))
+
+
+def grid_tool(grid: Grid, acts: np.ndarray):
+    """The tool for one edit grid: `{"tool": "activation", "context": "B", "word": "3"}` -> the activation and the cell."""
+    n_contexts, n_words = acts.shape
+
+    def tool(action: dict) -> dict:
+        check_arguments(action, {"context", "word"})
+        context, word = action["context"].strip().upper(), action["word"].strip()
+        if context not in list(CONTEXT_NAMES[:n_contexts]):
+            raise ValueError(f"there is no context {context!r}")
+        if word not in [str(w + 1) for w in range(n_words)]:
+            raise ValueError(f"there is no word {word!r}")
+        row, column = CONTEXT_NAMES.index(context), int(word) - 1
+        return dict(action=dict(action), activation=round(float(acts[row, column]), 1), cell=row * n_words + column)
+
+    return tool
+
+
+def grid_brief(grid: Grid) -> str:
+    """What the agent is told about one latent: the menu of contexts and words, one observation and the tool."""
+    contexts = "\n".join(f"{CONTEXT_NAMES[i]}: {show(c)}" for i, c in enumerate(grid.contexts))
+    words = "\n".join(f"{i + 1}: {show(w)}" for i, w in enumerate(grid.words))
+    return (
+        "The unit is one latent of a sparse autoencoder on GPT-2. It reads a context and then one word, and gives an activation "
+        f"from 0 to 10 on that word.\nContexts:\n{contexts}\nWords:\n{words}\n"
+        f"We have already seen: context A, word 1 -> activation {grid.acts[0, 0]:.1f}.\n"
+        "Is it the word that matters, the context, or both together?\n"
+        'Tool: {"tool": "activation", "context": "<letter>", "word": "<number>"} returns the activation on that word after that context.'
+    )

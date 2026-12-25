@@ -147,3 +147,74 @@ def test_label_calls(label_calls):
     assert label_calls(history, known)[3] == "repeated", "the agent was told about this one before it started"
     assert label_calls([]) == []
     print("All tests in `test_label_calls` passed!")
+
+
+def test_edit_predictions(edit_predictions):
+    got = np.asarray(edit_predictions(3, 4, 2, 3), dtype=float)
+    assert got.shape == (9, 12), "nine explanations, one column per cell"
+    # By hand, for 3 contexts (2 from excerpts) and 4 words (3 from excerpts); one string per context
+    expected = {
+        0: "1000 0000 0000",  # this word, this context
+        1: "1000 1000 0000",  # this word, excerpt contexts
+        2: "1000 1000 1000",  # this word, any context
+        3: "1110 0000 0000",  # excerpt words, this context
+        4: "1110 1110 0000",
+        5: "1110 1110 1110",
+        6: "1111 0000 0000",
+        7: "1111 1111 0000",
+        8: "1111 1111 1111",
+    }
+    for row, text in expected.items():
+        want = [int(x) for x in text.replace(" ", "")]
+        np.testing.assert_array_equal(got[row], want, err_msg=f"explanation {row}: contexts are rows and words are columns, numbered row by row")
+    print("All tests in `test_edit_predictions` passed!")
+
+
+def test_evidence_curve(evidence_curve):
+    fired = np.array([1.0, 1.0, 0.0, 0.0])
+    truth = np.array([1.0, 0.0])
+    test_predictions = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.0, 0.0]])  # hypothesis 0 is right on the new sentences
+    got = evidence_curve(SMALL, fired, [1, None, 2], test_predictions, truth, 0.1)
+    # Start: all four hypotheses fit, belief (0.5, 0.5). Cell 1 leaves hypotheses 0 and 2, belief (1, 0.5). Cell 2 leaves 0.
+    np.testing.assert_allclose(got, [0.25, 0.125, 0.125, 0.0], atol=1e-9, err_msg="one error before any call and one after each; None adds nothing")
+    got = evidence_curve(SMALL, fired, [1, 1, 1], test_predictions, truth, 0.7)
+    np.testing.assert_allclose(got[1:], got[1], err_msg="running the same cell again is not new evidence")
+    assert len(evidence_curve(SMALL, fired, [], test_predictions, truth, 0.1)) == 1
+    print("All tests in `test_evidence_curve` passed!")
+
+
+def test_paired_bootstrap(paired_bootstrap):
+    rng = np.random.default_rng(1)
+    difficulty = rng.normal(0, 5, 200)  # latents differ a lot, the two sources differ by 0.3 on every one of them
+    a, b = difficulty + 0.3 + rng.normal(0, 0.1, 200), difficulty
+    mean, low, high = paired_bootstrap(a, b, 4000, 0)
+    assert abs(mean - (a - b).mean()) < 1e-9, "return the mean of a - b first"
+    half_width = 1.96 * (a - b).std() / np.sqrt(200)
+    assert low < mean < high and abs((high - low) / 2 - half_width) < 0.25 * half_width, (
+        "the interval should be about 1.96 standard errors of the paired difference on each side: resample latents, not a and b separately"
+    )
+    assert paired_bootstrap(a, b, 500, 3) == paired_bootstrap(a, b, 500, 3), "same seed, same interval"
+    print("All tests in `test_paired_bootstrap` passed!")
+
+
+def test_call_information(call_information):
+    fired = np.array([1.0, 1.0, 1.0, 0.0])
+    got = call_information(SMALL, fired, [0, 1, None, 1, 2, 3], 0.1)
+    # Cell 0 is known. Cell 1 splits the four hypotheses 2 : 2. After it fires, 0 and 2 are left and cell 2 splits them 1 : 1.
+    np.testing.assert_allclose(got, [0, 0.25, 0, 0, 0.25, 0], atol=1e-9, err_msg="disagreement just before each call; known cells and rejected calls are worth 0")
+    got = call_information(SMALL, fired, [1, 1], 2.0)
+    assert got[0] > 0.2 and got[1] == 0, "with a large sigma the hypotheses still disagree about a cell you've seen, but its answer is known"
+    print("All tests in `test_call_information` passed!")
+
+
+def test_explanation_messages(explanation_messages):
+    evidence = [("He bought a new car", 9.1), ("He wrote the word car", 0.0), ("She saw the red bicycle", 4.4)]
+    messages = explanation_messages(evidence)
+    assert messages[-1]["role"] == "user" and all(set(m) == {"role", "content"} for m in messages)
+    text = "\n".join(m["content"] for m in messages)
+    for sentence, activation in evidence:
+        assert sentence in text, f"the explainer never reads {sentence!r}"
+        line = next(line for line in text.splitlines() if sentence in line)
+        assert f"{activation:.1f}" in line, "put each activation on the same line as its sentence, with one decimal (also when it is 0.0)"
+    assert len(text) > sum(len(s) for s, _ in evidence) + 100, "tell the model what the numbers mean and what you want back"
+    print("All tests in `test_explanation_messages` passed!")

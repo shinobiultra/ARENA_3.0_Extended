@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ def load(name):
     path = ROOT / CHAPTER / "exercises" / PART / f"{name}.py"
     spec = importlib.util.spec_from_file_location(f"{PART}_{name}", path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up here
     spec.loader.exec_module(module)
     return module
 
@@ -31,15 +33,12 @@ METHODS = [name.removeprefix("test_") for name in vars(lesson_tests) if name.sta
 
 
 def lesson_namespace():
-    """The master's top-level functions and string constants, without running any `if MAIN` cell."""
-    keep = [
-        node
-        for node in ast.parse(MASTER.read_text()).body
-        if isinstance(node, ast.FunctionDef)
-        or (isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper() and node.targets[0].id != "MAIN")
-    ]
+    """The master's top-level functions and upper-case constants, without running any `if MAIN` cell."""
     ns = {"json": json, "np": np, "t": t, "MAIN": False}
-    exec(compile(ast.Module(body=keep, type_ignores=[]), MASTER.name, "exec"), ns)
+    for node in ast.parse(MASTER.read_text()).body:
+        constant = isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id.isupper()
+        if isinstance(node, ast.FunctionDef) or (constant and node.targets[0].id != "MAIN"):
+            exec(compile(ast.Module(body=[node], type_ignores=[]), MASTER.name, "exec"), ns)
     return ns
 
 
@@ -183,6 +182,84 @@ def labels_ignoring_known(history, known=()):
     return lesson["label_calls"](history)
 
 
+def edits_with_rows_and_columns_swapped(n_contexts, n_words, n_excerpt_contexts, n_excerpt_words):
+    table = lesson["edit_predictions"](n_words, n_contexts, n_excerpt_words, n_excerpt_contexts)
+    return table.reshape(9, n_words, n_contexts).transpose(0, 2, 1).reshape(9, -1)
+
+
+def curve_from_the_best_hypothesis_so_far(predictions, fired, calls, test_predictions, test_fired, sigma):
+    """Wrong: commits to one hypothesis instead of averaging over what it still believes."""
+    observed, errors = {0: 1.0}, []
+    for cell in [None, *calls]:
+        if cell is not None:
+            observed[cell] = fired[cell]
+        best = lesson["hypothesis_weights"](predictions, observed, sigma).argmax()
+        errors.append(((test_predictions[best] - test_fired) ** 2).mean())
+    return np.array(errors)
+
+
+def curve_without_the_start(predictions, fired, calls, test_predictions, test_fired, sigma):
+    return lesson["evidence_curve"](predictions, fired, calls, test_predictions, test_fired, sigma)[1:]
+
+
+def curve_counting_repeats(predictions, fired, calls, test_predictions, test_fired, sigma):
+    """Wrong: a repeated call is counted as a second observation."""
+    errors = []
+    for k in range(len(calls) + 1):
+        cells = [0] + [c for c in calls[:k] if c is not None]
+        miss = ((predictions[:, cells] - np.array([1.0] + [fired[c] for c in cells[1:]])) ** 2).sum(1)
+        weights = np.exp(-(miss - miss.min()) / (2 * sigma**2))
+        errors.append(((weights / weights.sum() @ test_predictions - test_fired) ** 2).mean())
+    return np.array(errors)
+
+
+def unpaired_bootstrap(a, b, n_boot=10_000, seed=0):
+    """Wrong: resamples the two sources separately."""
+    rng = np.random.default_rng(seed)
+    picks = rng.integers(0, len(a), (2, n_boot, len(a)))
+    low, high = np.quantile(a[picks[0]].mean(1) - b[picks[1]].mean(1), [0.025, 0.975])
+    return float((a - b).mean()), float(low), float(high)
+
+
+def spread_over_latents(a, b, n_boot=10_000, seed=0):
+    """Wrong: quantiles of the differences themselves, not of their mean."""
+    low, high = np.quantile(a - b, [0.025, 0.975])
+    return float((a - b).mean()), float(low), float(high)
+
+
+def information_after_the_call(predictions, fired, calls, sigma):
+    """Wrong: measured after the response is known."""
+    observed, out = {0: 1.0}, []
+    for cell in calls:
+        if cell is None or cell in observed:
+            out.append(0.0)
+            continue
+        observed[cell] = fired[cell]
+        out.append(float(lesson["probe_disagreement"](predictions, lesson["hypothesis_weights"](predictions, observed, sigma))[cell]))
+    return out
+
+
+def information_paying_for_repeats(predictions, fired, calls, sigma):
+    """Wrong: a repeated call still scores whatever disagreement is left."""
+    observed, out = {0: 1.0}, []
+    for cell in calls:
+        if cell is None:
+            out.append(0.0)
+            continue
+        out.append(float(lesson["probe_disagreement"](predictions, lesson["hypothesis_weights"](predictions, observed, sigma))[cell]))
+        observed[cell] = fired[cell]
+    return out
+
+
+def messages_hiding_zeros(evidence):
+    """Wrong: only the sentences that fired, which is passive evidence again."""
+    return lesson["explanation_messages"]([(s, a) for s, a in evidence if a > 0])
+
+
+def messages_without_activations(evidence):
+    return [{"role": "user", "content": "Explain what the feature responds to, in one phrase. " * 4 + "\n".join(s for s, _ in evidence)}]
+
+
 WRONG = [
     ("hypothesis_weights", weights_that_underflow),
     ("hypothesis_weights", weights_from_the_mean_error),
@@ -203,6 +280,16 @@ WRONG = [
     ("run_llm_agents", agents_sharing_one_history),
     ("label_calls", labels_comparing_neighbours),
     ("label_calls", labels_ignoring_known),
+    ("edit_predictions", edits_with_rows_and_columns_swapped),
+    ("evidence_curve", curve_from_the_best_hypothesis_so_far),
+    ("evidence_curve", curve_without_the_start),
+    ("evidence_curve", curve_counting_repeats),
+    ("paired_bootstrap", unpaired_bootstrap),
+    ("paired_bootstrap", spread_over_latents),
+    ("call_information", information_after_the_call),
+    ("call_information", information_paying_for_repeats),
+    ("explanation_messages", messages_hiding_zeros),
+    ("explanation_messages", messages_without_activations),
 ]
 
 
@@ -210,3 +297,72 @@ WRONG = [
 def test_wrong_variant_fails_the_lesson_test(name, wrong):
     with pytest.raises((AssertionError, TypeError, IndexError)):
         getattr(lesson_tests, "test_" + name)(wrong)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Regressions for the tools in utils.py
+# ---------------------------------------------------------------------------------------------------------------
+
+utils = load("utils")
+
+
+def test_a_choice_is_the_whole_reply_not_a_substring():
+    options = ["red circle", "red thing", "any thing"]
+    assert utils.read_choice("  **Red circle**. ", options) == "red circle"
+    for reply in ("not red circle", "red circle or red thing", "It is a red circle", ""):
+        assert utils.read_choice(reply, options) is None, reply
+
+
+def test_planted_tool_refuses_bad_arguments_with_value_errors():
+    tool = utils.planted_tool([("red", "circle"), ("blue", "star")], np.array([1.0, 0.0]))
+    assert tool({"tool": "activation", "color": "Blue ", "shape": "star"})["activation"] == 0
+    for action in (
+        {"tool": "activation", "color": ["red"], "shape": "circle"},
+        {"tool": "activation", "color": "red"},
+        {"tool": "activation", "color": "red", "shape": "circle", "path": "x"},
+        {"tool": "activation", "color": "red", "shape": "round shape"},
+    ):
+        with pytest.raises(ValueError):
+            tool(action)
+
+
+def test_grid_tool_reads_the_right_cell_and_refuses_the_rest():
+    acts = np.arange(6.0).reshape(2, 3)
+    tool = utils.grid_tool(None, acts)
+    assert tool({"tool": "activation", "context": "b", "word": " 2"}) == {"action": {"tool": "activation", "context": "b", "word": " 2"}, "activation": 4.0, "cell": 4}
+    for context, word in (("C", "1"), ("A", "4"), ("A", "0"), ("AB", "1"), ("", "1"), ("A", "1.0")):
+        with pytest.raises(ValueError):
+            tool({"tool": "activation", "context": context, "word": word})
+
+
+class OneLatentModel:
+    """Residual stream = the token id, so the latent's activation on token i is i."""
+
+    def to_tokens(self, text, truncate=True):
+        return t.tensor([[0] + [ord(c) - 96 for c in text]])
+
+    def to_string(self, token):
+        return chr(int(token) + 96)
+
+    def run_with_cache(self, toks, names_filter, stop_at_layer):
+        return None, {names_filter: toks[..., None].float()}
+
+
+class OneLatentSAE:
+    class cfg:
+        class metadata:
+            hook_name = "blocks.0.hook_resid_pre"
+
+    b_dec, W_enc, b_enc = t.zeros(1), t.ones(1, 1), t.zeros(1)
+
+
+def test_text_activations_stay_between_0_and_10():
+    world = utils.TextWorld(OneLatentModel(), OneLatentSAE(), 0, scale=4.0)
+    assert world.tool({"tool": "activation", "text": "ab"})["activation"] == 5.0
+    out = world.tool({"tool": "activation", "text": "az"})  # 26 / 4 of the largest activation in the sample
+    assert out["activation"] == 10.0 and out["token"] == "z"
+
+
+def test_a_latent_that_never_fires_is_refused_instead_of_dividing_by_zero():
+    with pytest.raises(ValueError, match="never fires"):
+        utils.TextWorld(OneLatentModel(), OneLatentSAE(), 7, scale=0.0)
