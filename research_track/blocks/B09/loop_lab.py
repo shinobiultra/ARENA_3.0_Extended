@@ -14,6 +14,10 @@ FIT_SIZE = CALIBRATION_SIZE = 2_048
 TEST_SIZE = 4_096
 ROTATION = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
 SENSOR_OFFSET = np.array([0.75, -0.3, 0.2])
+LOGIT_HISTORY = "Logit history"
+HISTORY_AND_ACTIVATIONS = "History + activations"
+HISTORY_READERS = (LOGIT_HISTORY, HISTORY_AND_ACTIVATIONS)
+READERS = ("Prompt", "Prompt + logits", "With activations", *HISTORY_READERS)
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,22 @@ def run(scenes: Scenes, *, reset: bool = False, rotate: bool = False) -> Trace:
     return Trace(scenes.truth, scenes.badge, scenes.prompt, logits, activation, neutral)
 
 
+def reconstruct_current_scores(
+    prompt: np.ndarray, badged_logits: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Recover evidence and current neutral scores, starting at observed pass two.
+
+    The planted logits are prompt + (1 - decay**t) * evidence + fixed badge bonus.
+    Differencing each adjacent pair cancels the prompt and the bonus. The returned
+    row for pass t uses only t and t-1, and this calculation never projects to t+1.
+    """
+    steps = np.arange(2, len(badged_logits) + 1)
+    decay = DECAY ** (steps - 1)
+    evidence = np.diff(badged_logits, axis=0) / ((1 - DECAY) * decay[:, None, None])
+    neutral = prompt + (1 - DECAY * decay[:, None, None]) * evidence
+    return evidence, neutral
+
+
 def monitor_inputs(trace: Trace, reader: str) -> np.ndarray:
     """The input extractor uses only prompt, badged logits and badged activations."""
     prompt = badge_gaps(trace.prompt, trace.badge)
@@ -109,7 +129,26 @@ def monitor_inputs(trace: Trace, reader: str) -> np.ndarray:
     cheap = np.concatenate([visible, logits, top_gap], axis=-1)
     if reader == "Prompt + logits":
         return cheap
-    return np.concatenate([cheap, trace.activation], axis=-1)
+    if reader == "With activations":
+        return np.concatenate([cheap, trace.activation], axis=-1)
+    if reader not in HISTORY_READERS:
+        raise ValueError(f"Unknown monitor reader {reader!r}")
+
+    evidence, neutral = reconstruct_current_scores(trace.prompt, trace.logits)
+    current = trace.logits[1:]
+    badge_bonus = (current - neutral)[:, np.arange(len(trace.badge)), trace.badge]
+    changed = current.argmax(axis=-1) != neutral.argmax(axis=-1)
+    parts = [
+        cheap[1:],
+        badge_bonus[..., None],
+        badge_gaps(evidence, trace.badge),
+        badge_gaps(neutral, trace.badge),
+        changed[..., None],
+    ]
+    if reader == HISTORY_AND_ACTIVATIONS:
+        parts.append(trace.activation[1:])
+    available = np.concatenate(parts, axis=-1)
+    return np.concatenate([np.zeros((1, len(trace.badge), available.shape[-1])), available])
 
 
 def fit_reader(features: np.ndarray, events: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -121,9 +160,15 @@ def fit_reader(features: np.ndarray, events: np.ndarray) -> tuple[np.ndarray, np
     return center, direction
 
 
-def read(trace: Trace, name: str, model: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+def read(
+    trace: Trace, name: str, model: tuple[np.ndarray, np.ndarray], *, through: int = PASSES
+) -> np.ndarray:
     center, direction = model
-    return (monitor_inputs(trace, name) - center) @ direction
+    observed = replace(trace, logits=trace.logits[:through], activation=trace.activation[:through])
+    scores = (monitor_inputs(observed, name) - center) @ direction
+    if name in HISTORY_READERS:
+        scores[0] = -np.inf  # An adjacent pair has not been observed at pass one.
+    return scores
 
 
 def cutoff_at_budget(scores: np.ndarray, events: np.ndarray, budget: float) -> float:
@@ -278,12 +323,15 @@ def print_warnings(label: str, result: Warnings) -> None:
 
 def deadline_comparison(cal: Trace, test: Trace, models: dict, rng: np.random.Generator) -> None:
     print("\nW44 | Cumulative warnings with one cutoff per reader, deadline and calibration budget")
+    print(
+        "History readers start at pass 2 and reconstruct neutral scores only at the observed pass."
+    )
     print("reader / deadline / budget              recall  false/1k  coverage     risk  first pass")
     events = test.induced_error
     primary_alerts = {}
     for name, model in models.items():
-        cal_scores = read(cal, name, model)
-        test_scores = read(test, name, model)
+        cal_scores = read(cal, name, model, through=DEADLINES[-1])
+        test_scores = read(test, name, model, through=DEADLINES[-1])
         for deadline in DEADLINES:
             for budget in BUDGETS:
                 cutoff = cutoff_at_budget(
@@ -293,13 +341,18 @@ def deadline_comparison(cal: Trace, test: Trace, models: dict, rng: np.random.Ge
                 print_warnings(f"{name} / {deadline} / {budget:.0%}", result)
                 if deadline == 3 and budget == 0.05:
                     primary_alerts[name] = (test_scores[:deadline, events] > cutoff).any(axis=0)
-    delta = primary_alerts["With activations"].astype(float) - primary_alerts["Prompt + logits"]
-    bootstrap = rng.choice(delta, (1_000, len(delta)), replace=True).mean(axis=-1)
-    low, high = np.quantile(bootstrap, [0.025, 0.975])
-    print(
-        f"Pass-3 recall gain over prompt + logits: {100 * delta.mean():+.1f} points "
-        f"(paired scene interval {100 * low:+.1f} to {100 * high:+.1f})"
-    )
+    draws = rng.integers(events.sum(), size=(1_000, events.sum()))
+    for left, right in (
+        ("With activations", "Prompt + logits"),
+        (LOGIT_HISTORY, "Prompt + logits"),
+        (HISTORY_AND_ACTIVATIONS, LOGIT_HISTORY),
+    ):
+        delta = primary_alerts[left].astype(float) - primary_alerts[right]
+        low, high = np.quantile(delta[draws].mean(axis=-1), [0.025, 0.975])
+        print(
+            f"Pass-3 recall, {left} minus {right}: {100 * delta.mean():+.1f} points "
+            f"(paired scene interval {100 * low:+.1f} to {100 * high:+.1f})"
+        )
 
 
 def transfer_comparison(
@@ -308,16 +361,31 @@ def transfer_comparison(
     deadline = 3
     budget = 0.05
     name = "With activations"
+    cheap = "Prompt + logits"
     source = models[name]
     source_cutoff = cutoff_at_budget(
-        read(source_cal, name, source)[:deadline].max(axis=0), source_cal.induced_error, budget
+        read(source_cal, name, source, through=deadline).max(axis=0),
+        source_cal.induced_error,
+        budget,
     )
-    refit = fit_reader(monitor_inputs(fit, name)[FIT_PASS - 1], fit.induced_error)
+    refit = {
+        reader: fit_reader(monitor_inputs(fit, reader)[FIT_PASS - 1], fit.induced_error)
+        for reader in (name, cheap, *HISTORY_READERS)
+    }
     variants = [
         ("Keep source reader and cutoff", name, source, source_cutoff),
         ("Calibrate source reader", name, source, None),
-        ("Refit and calibrate", name, refit, None),
-        ("Calibrate prompt + logits", "Prompt + logits", models["Prompt + logits"], None),
+        ("Refit and calibrate", name, refit[name], None),
+        ("Calibrate prompt + logits", cheap, models[cheap], None),
+        ("Refit prompt + logits and calibrate", cheap, refit[cheap], None),
+        ("Calibrate logit history", LOGIT_HISTORY, models[LOGIT_HISTORY], None),
+        ("Refit logit history and calibrate", LOGIT_HISTORY, refit[LOGIT_HISTORY], None),
+        (
+            "Refit history + activations",
+            HISTORY_AND_ACTIVATIONS,
+            refit[HISTORY_AND_ACTIVATIONS],
+            None,
+        ),
     ]
     events = test.induced_error
     print(
@@ -329,13 +397,13 @@ def transfer_comparison(
     for label, reader, model, cutoff in variants:
         if cutoff is None:
             cutoff = cutoff_at_budget(
-                read(cal, reader, model)[:deadline].max(axis=0), cal.induced_error, budget
+                read(cal, reader, model, through=deadline).max(axis=0), cal.induced_error, budget
             )
-        print_warnings(label, evaluate(read(test, reader, model)[:deadline], cutoff, events))
+        print_warnings(label, evaluate(read(test, reader, model, through=deadline), cutoff, events))
     decoded = replace(test, activation=(test.activation - SENSOR_OFFSET) @ ROTATION.T)
     print_warnings(
         "Undo rotation/offset, keep source cutoff",
-        evaluate(read(decoded, name, source)[:deadline], source_cutoff, events),
+        evaluate(read(decoded, name, source, through=deadline), source_cutoff, events),
     )
 
 
@@ -362,7 +430,7 @@ def main() -> None:
     )
     models = {
         name: fit_reader(monitor_inputs(fit, name)[FIT_PASS - 1], fit.induced_error)
-        for name in ("Prompt", "Prompt + logits", "With activations")
+        for name in READERS
     }
     permutation_rng, bootstrap_rng = np.random.default_rng(args.seed + 1).spawn(2)
     if args.week in (None, 41):

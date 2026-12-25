@@ -1,8 +1,11 @@
 """Numerical checks for the sparse feature experiments."""
 
+import nbformat
 import pytest
 
 from research_track.blocks.B04.practice import CASES
+from research_track.course import load
+from research_track.labs.weekly import workbook
 
 
 def test_width_recovers_diagonal_without_multiple_active_atoms():
@@ -36,8 +39,30 @@ def test_similarity_cutoff_leaves_an_active_atom_unmatched():
     assert forced["Matched atoms (count)"] == 3
     assert forced["Pairs with same top example (count)"] == 2
     assert partial["Matched atoms (count)"] == partial["Pairs with same top example (count)"] == 2
+    assert forced["Pairs with a tied top (count)"] == partial["Pairs with a tied top (count)"] == 0
     assert partial["Unmatched candidate activation (%)"] == pytest.approx(100 * 4.2 / 11.42)
     assert partial["Largest matched unit patch discrepancy (logits)"] == pytest.approx(0.2)
+
+
+def test_w18_notebook_edit_reports_tied_winners_without_changing_patch_effect():
+    notebook = nbformat.reads(workbook(load(), "W18"), as_version=4)
+    cells = {cell.id: cell.source for cell in notebook.cells}
+    assert "research_track" not in cells["experiment"]
+    namespace = {}
+    exec(cells["experiment"], namespace)
+    exec(cells["run"], namespace)
+    assert namespace["before"] == CASES["W18"].measure(False)
+    assert namespace["after"] == CASES["W18"].measure(True)
+
+    edited = cells["experiment"].replace("last_y = 3.0", "last_y = 1.5")
+    assert edited != cells["experiment"]
+    exec(edited, namespace)
+    exec(cells["replay"], namespace)
+    forced = namespace["match_dictionary_atoms"](False)
+    assert forced["Pairs with a tied top (count)"] == 1
+    assert forced["Pairs with same top example (count)"] == 2
+    assert forced["Largest matched unit patch discrepancy (logits)"] == pytest.approx(1.0)
+    assert namespace["revised"]["Pairs with a tied top (count)"] == 0
 
 
 def test_same_label_budget_with_a_shifted_topic_cue():

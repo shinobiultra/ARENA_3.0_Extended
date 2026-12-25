@@ -81,6 +81,19 @@ def test_selective_risk_counts_false_answers_and_leaves_abstentions_in_cohort():
     assert experiment.fixed_budget(np.ones(6)).sum() == 3
 
 
+def test_donor_matching_excludes_changed_templates_and_unanswerable_questions():
+    paired = experiment.ask_rows(np.array([[2, 8], [2, 23]]))[[0, 2]]
+    paired[1, 1] = badge.ID["COPY"]
+    rows, questions, labels = experiment.question_rows(paired, include_absent=True)
+    receiver, donor = experiment.match_donors(rows, questions, labels)
+    assert receiver.size == donor.size == 0
+
+    rows[:, 1] = badge.ID["ASK"]
+    receiver, donor = experiment.match_donors(rows, questions, labels)
+    np.testing.assert_array_equal(receiver, [1, 3])
+    np.testing.assert_array_equal(donor, [3, 1])
+
+
 def test_directional_check_distinguishes_a_relu_crossing_from_a_smooth_step():
     weights = {"F": np.array([[1.0], [0.0]]), "G": np.array([[1.0, 0.0]])}
     states = np.array([[1e-6, 1.0]])

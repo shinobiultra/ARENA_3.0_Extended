@@ -14,7 +14,9 @@ python -m streamlit run mastery_hub/read.py --server.address=127.0.0.1 --server.
 
 Open **60 weeks of research practice** under **Start here**. Forecast the effect, turn on **Run the comparison**, then inspect the calculation. Every week has a small local CPU test, a change to try and worked feedback. In W02, W10, W28, W34 and W37 you can also train the two-head model on demand and compare rewards. The reader saves no answers and needs no account or model weights. Follow the links to papers when online. Some full investigations need a particular model, more compute or another person.
 
-For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or your current week). Each download contains the two conditions, the code to change, worked checks and the larger investigation. The weekly notebook runs on its own with Python and NumPy. The separate five-experiment notebook uses the checkout.
+For an editable copy, run the comparison and choose **Edit W01 in Jupyter** (or your current week). Choose **Download all 60 notebooks** for an offline pack with an index and checksums. Each notebook contains the two conditions, the code to change, worked checks and the larger investigation. The weekly notebook runs on its own with Python and NumPy. The separate five-experiment notebook uses the checkout.
+
+Choose **Open the extended experiment** below a week's investigation to work through a longer study. For example, [W13](http://127.0.0.1:18505/?week=W13&guide=block) changes the scale of a feature while keeping the examples fixed. [W20](http://127.0.0.1:18505/?week=W20&guide=block) lets a second person judge captions without seeing the activation labels. The link appears when that week's guide is installed. Run its commands from the checkout and check the guide for optional dependencies.
 
 ## A week with one question
 

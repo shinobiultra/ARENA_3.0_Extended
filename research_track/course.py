@@ -35,6 +35,7 @@ class Course:
     readings: dict[str, dict] = field(default_factory=dict)
     targets: dict[str, dict] = field(default_factory=dict)
     optional: list[dict] = field(default_factory=list)
+    priorities: dict[str, str] = field(default_factory=dict)
 
     def returns(self, week: str, stage: Stage, *, history: bool = False) -> list[str]:
         n = WEEKS.index(week) + 1
@@ -63,7 +64,10 @@ class Course:
 
 
 def load() -> Course:
-    course = Course(optional=json.loads((ROOT / "optional.json").read_text(encoding="utf-8")))
+    course = Course(
+        optional=json.loads((ROOT / "optional.json").read_text(encoding="utf-8")),
+        priorities=json.loads((ROOT / "priorities.json").read_text(encoding="utf-8")),
+    )
     for block in BLOCKS:
         path = ROOT / "blocks" / block / "weeks.json"
         data = json.loads(path.read_text(encoding="utf-8"))

@@ -75,11 +75,16 @@ def test_forecast_precedes_both_arms_of_each_active_week(week):
     assert at.title[0].value == row["name"]
     assert c.prompt in first and c.explanation not in first and c.solution not in first
     assert row["investigation"] in first and row["output"] in first
+    if week in load().priorities:
+        assert load().priorities[week] in first
     assert len(at.get("download_button")) == 2
     assert not at.toggle[0].value
     after = body(at.toggle[0].set_value(True).run())
     assert [getattr(b, "label", None) for b in at.get("download_button")].count(
         f"Edit {week} in Jupyter"
+    ) == 1
+    assert [getattr(b, "label", None) for b in at.get("download_button")].count(
+        "Download all 60 notebooks"
     ) == 1
     assert "| Before | After |" in after
     assert c.explanation in after and c.transfer in after and c.solution in after
@@ -96,6 +101,13 @@ def test_guides_are_native_and_answers_are_collapsible(guide):
     assert len(at.expander) == text.count("<details>")
     if guide in {"scenes", "vision"}:
         assert "scene-0.png" not in rendered and (at.get("image") or at.get("imgs"))
+    if guide == "labs":
+        assert [getattr(b, "label", None) for b in at.get("download_button")] == [
+            "Download exercises",
+            "Download solutions",
+        ]
+    if guide in {"lenses", "history"}:
+        assert len(at.get("html")) >= text.count('<a id="')
 
 
 def test_training_only_runs_on_request():
@@ -106,6 +118,8 @@ def test_training_only_runs_on_request():
     assert "| Badge | A | A | SIZE |" in result
     assert "| Badge | B | B | SIZE |" in result
     assert "| Badge | 224/224 | 0 vs 0 | 448 vs 0 |" in result
+    assert "| Larger number | COPY |" in result
+    assert "unrestricted" in result
 
 
 def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monkeypatch):
@@ -117,8 +131,13 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     )
     (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
     (tmp_path / "private.png").write_bytes(b"outside")
+    (folder / "Lab_exercises.ipynb").write_bytes(b"exercise")
+    (folder / "Lab_solutions.ipynb").write_bytes(b"solution")
+    (folder / "Secret_solutions.ipynb").symlink_to(tmp_path / "private.png")
+    (folder / "scratch.ipynb").write_bytes(b"scratch")
     monkeypatch.setattr(research, "ROOT", tmp_path)
     assert research.selected({"week": "W22", "guide": "block"}) == ("W22", "block")
+    assert research.selected({"week": "W25", "guide": "block"}) is None
     assert research.selected({"week": "W02", "guide": "block"}) is None
     assert research.block_image(doc, "../../private.png") is None
     assert research.block_image(doc, "https://example.org/plot.png") is None
@@ -128,6 +147,11 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     assert "Common setup" in text and "Second section" in text
     assert "First section" not in text and "Last section" not in text
     assert at.get("image") or at.get("imgs")
+    buttons = at.get("download_button")
+    assert [getattr(b, "label", None) for b in buttons] == [
+        "Download Lab exercises",
+        "Download Lab solutions",
+    ]
 
 
 def test_statistics_variations_are_asked_two_weeks_later():
@@ -147,3 +171,33 @@ def test_installed_investigation_renders_just_one_week(week):
     assert f"## {week} " in text
     assert all(f"## {w} " not in text for w in WEEKS if w != week)
     assert "<details>" not in text and "<summary>" not in text
+
+
+@pytest.mark.parametrize("blue", ["square", "triangle"])
+@pytest.mark.parametrize(
+    "location,token", [("Red center", "Ġred"), ("Blue center", "Ġblue"), ("Background", ".")]
+)
+def test_recorded_patch_controls_hide_results_until_requested(blue, location, token):
+    at = app(week="W47")
+    at.radio[0].set_value(blue)
+    at.radio[1].set_value(location).run()
+    assert "Five nearest pieces" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert text.count(f"`{token}`") == 10
+    assert ("0.917" if blue == "square" else "0.924") in text
+    at.radio[0].set_value("square" if blue == "triangle" else "triangle").run()
+    assert "Five nearest pieces" not in body(at)
+
+
+def test_recorded_cue_controls_reveal_matched_orders_only():
+    at = app(week="W48")
+    assert "Edited shape" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert "| square | A → B | triangle |" in text
+    assert "| triangle | B → B | square |" in text
+    at.radio[0].set_value("triangle")
+    at.radio[1].set_value("false badge").run()
+    assert "Edited shape" not in body(at)
+    text = body(at.toggle[1].set_value(True).run())
+    assert "| square | B → B | triangle |" in text
+    assert "| triangle | A → A | triangle |" in text

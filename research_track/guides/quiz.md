@@ -2,7 +2,7 @@
 
 Try these six changes after the [five-experiment notebook](../labs/Five-Experiments_exercises.ipynb) and the [mid-MLP readout study](lenses.md#mid-mlp-readout). Allow 20–30 minutes. The transformer questions use validation pairs with seed 47. Other tables in the guides use seeds 3, 11 and 29. The [Deep Learning Alchemy quiz](https://deep-learning-alchemy.github.io/quiz-basics.html) illustrates the forecasting format.
 
-Pick an interval and give one sentence that connects your forecast to a measurement or derivation you saw. All outputs are fractions in [0, 1].
+Before opening the reveal, write your interval and one sentence linking the edit to an earlier measurement or derivation. All outputs are fractions in [0, 1].
 
 **On the edges:** each interval includes its lower edge, so a result that lands exactly on an edge belongs to the interval above it.
 
@@ -76,7 +76,12 @@ On conflict examples after **badge-reward** GRPO, the model is always wrong. The
 | 5 | D | .6328 | If every flip favors the badge, $a_{\mathrm{agree}}-a_{\mathrm{conflict}}=.3594$ and their mean is .8125. Hence $.8125-.3594/2=.6328$. Try a few reverse flips. |
 | 6 | E | .9141 | Supervised labels let a reader recover a useful decision rule from the state. The probe might do the comparison itself. It gives no proof the original computation used that rule. |
 
-Each exact interval earns one point. A fixed letter earns at most two of six points. Use the reasoning column to diagnose a miss. With the [CPU setup](../labs/README.md), regenerate all six measurements from the repository root.
+Keep two scores, each out of six.
+
+- **Interval.** Give yourself one point when your letter matches the key. A fixed letter earns at most 2/6.
+- **Reason.** Give yourself one point when your original sentence identifies a relevant measurement or derivation and uses it to explain the expected effect of the edit or a specific limit on what you can infer. Use the Why column as feedback. For item 4, for example, explaining why a direction fitted after the MLP can be misaligned before it earns the point, even if you missed the interval. Naming a method or repeating a number without connecting it to the edit earns zero.
+
+With the [CPU setup](../labs/README.md), regenerate all six measurements from the repository root.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 uv run --offline --no-sync python -m research_track.labs.quiz_runs

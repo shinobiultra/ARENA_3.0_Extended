@@ -23,10 +23,46 @@ def test_online_inputs_ignore_truth_and_the_neutral_twin():
     changed_labels = replace(trace, neutral_logits=trace.logits)
     assert not changed_labels.induced_error.any()
     changed_labels = replace(changed_labels, truth=(trace.truth + 1) % 3)
-    for reader in ("Prompt", "Prompt + logits", "With activations"):
+    for reader in lab.READERS:
         np.testing.assert_array_equal(
             lab.monitor_inputs(trace, reader), lab.monitor_inputs(changed_labels, reader)
         )
+
+
+def test_logit_history_recovers_current_evidence_and_neutral_scores():
+    scenes = lab.draw_scenes(np.random.default_rng(59), 128, "heavy-tailed")
+    trace = lab.run(scenes)
+    evidence, neutral = lab.reconstruct_current_scores(trace.prompt, trace.logits)
+    np.testing.assert_allclose(
+        evidence, np.broadcast_to(scenes.evidence, evidence.shape), rtol=0, atol=1e-12
+    )
+    np.testing.assert_allclose(neutral, trace.neutral_logits[1:], rtol=0, atol=1e-12)
+    badge_bonus = (trace.logits[1:] - neutral)[:, np.arange(len(trace.badge)), trace.badge]
+    np.testing.assert_allclose(
+        badge_bonus, np.broadcast_to(scenes.strength, badge_bonus.shape), rtol=0, atol=1e-12
+    )
+
+    reset = lab.run(scenes, reset=True)
+    _, assumed_neutral = lab.reconstruct_current_scores(reset.prompt, reset.logits)
+    assert not np.allclose(assumed_neutral, reset.neutral_logits[1:])
+
+
+def test_history_readers_wait_for_two_passes_and_ignore_future_observations():
+    scenes = lab.draw_scenes(np.random.default_rng(62), 128, "source")
+    trace = lab.run(scenes)
+    altered_logits = trace.logits.copy()
+    altered_logits[2:] = 100.0
+    altered_activations = trace.activation.copy()
+    altered_activations[2:] = 100.0
+    altered = replace(trace, logits=altered_logits, activation=altered_activations)
+    for reader in lab.HISTORY_READERS:
+        features = lab.monitor_inputs(trace, reader)
+        np.testing.assert_array_equal(features[:2], lab.monitor_inputs(altered, reader)[:2])
+        model = lab.fit_reader(features[1], trace.induced_error)
+        assert np.isneginf(lab.read(trace, reader, model, through=1)).all()
+        observed = lab.read(trace, reader, model, through=2)
+        assert np.isfinite(observed[1]).all()
+        np.testing.assert_array_equal(observed, lab.read(altered, reader, model, through=2))
 
 
 def test_common_likelihood_switches_winners_and_history_reconstruction_matches():
@@ -77,6 +113,10 @@ def test_sensor_rotation_preserves_behavior_and_can_be_inverted():
     np.testing.assert_array_equal(direct.induced_error, rotated.induced_error)
     recovered = (rotated.activation - lab.SENSOR_OFFSET) @ lab.ROTATION.T
     np.testing.assert_allclose(recovered, direct.activation, atol=1e-12)
+    np.testing.assert_array_equal(
+        lab.monitor_inputs(rotated, lab.LOGIT_HISTORY),
+        lab.monitor_inputs(direct, lab.LOGIT_HISTORY),
+    )
 
 
 def test_refit_beats_threshold_change_on_untouched_family_at_similar_false_alarm_cost():
@@ -98,3 +138,31 @@ def test_refit_beats_threshold_change_on_untouched_family_at_similar_false_alarm
     recalibrated, refit = results
     assert refit.recall > recalibrated.recall
     assert refit.false_per_thousand == pytest.approx(recalibrated.false_per_thousand, abs=10)
+
+
+def test_transfer_reports_a_matched_refit_for_the_cheap_reader(capsys):
+    source_fit, source_cal, _, target_fit, target_cal, target_test = lab.cohorts(41)
+    original, source_validation = lab.run(source_fit), lab.run(source_cal)
+    fit, cal, test = (lab.run(s, rotate=True) for s in (target_fit, target_cal, target_test))
+    readers = {
+        name: lab.fit_reader(
+            lab.monitor_inputs(original, name)[lab.FIT_PASS - 1], original.induced_error
+        )
+        for name in (*lab.HISTORY_READERS, "Prompt + logits", "With activations")
+    }
+    lab.transfer_comparison(source_validation, fit, cal, test, readers)
+    rows = capsys.readouterr().out.splitlines()
+    matched = next(row for row in rows if row.startswith("Refit prompt + logits and calibrate"))
+    # Independent counts on the default fixture: 104 detected events and 216 false alerts.
+    expected_recall = f"{104 / 436:.2%}"
+    expected_false_per_thousand = f"{216 / 4096 * 1000:.1f}"
+    assert matched.split()[6:8] == [expected_recall, expected_false_per_thousand]
+    for label, detected, false_alarms in (
+        ("Refit logit history and calibrate", 278, 216),
+        ("Refit history + activations", 290, 215),
+    ):
+        row = next(row for row in rows if row.startswith(label))
+        assert row.removeprefix(label).split()[:2] == [
+            f"{detected / 436:.2%}",
+            f"{false_alarms / 4096 * 1000:.1f}",
+        ]

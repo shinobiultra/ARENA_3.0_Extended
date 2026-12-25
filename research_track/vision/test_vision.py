@@ -96,3 +96,30 @@ def test_static_controls():
     latent_demo.self_test()
     predict_scenes.self_test()
     scenes.self_test()
+
+
+def test_seed_43_displacement_avoids_both_red_silhouettes(tmp_path):
+    folder = tmp_path / "scenes"
+    labels = scenes.generate(folder, n=15, seed=29)
+    siblings = [
+        next(row for row in labels if row["world"] == 0 and row["red"] == red and row["blue"] == 0)
+        for red in (0, 1)
+    ]
+    paths = [folder / row["image"] for row in siblings]
+    shape = 12, 16
+    center = siblings[0]["centers_xy"][0]
+    target = latent_demo.center_index(center, shape)
+    old_displaced = latent_demo.displaced_positions(192, 43)[target]
+
+    def count_red(path, index):
+        y, x = divmod(index, shape[1])
+        with Image.open(path) as image:
+            tile = image.crop((x * 28, y * 28, (x + 1) * 28, (y + 1) * 28))
+            return next(
+                (count for count, color in tile.getcolors() if color == scenes.COLORS[0]), 0
+            )
+
+    assert sorted(count_red(path, old_displaced) for path in paths) == [60, 135]
+    control = latent_demo.clean_displacement(paths, shape, center, seed=43)
+    assert control != target
+    assert all(count_red(path, control) == 0 for path in paths)

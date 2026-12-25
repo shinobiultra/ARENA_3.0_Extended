@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import inspect
+import zipfile
 from functools import lru_cache
+from io import BytesIO
 
 import nbformat as nbf
 
-from research_track.course import WEEKS, Course, practice
+from research_track.course import WEEKS, Course, block_for, practice
 
 
 @lru_cache(maxsize=len(WEEKS))
@@ -51,9 +54,12 @@ def workbook(course: Course, week: str) -> bytes:
     stats = row["statistics"]
     md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
     readings = "\n".join(
-        f"- [{r['title']}]({r['url']}) · {r['task']}"
-        for r in (course.readings[code] for code in row["assignments"])
+        f"- {ref} · [{course.readings[ref]['title']}]({course.readings[ref]['url']}) · "
+        f"{course.readings[ref]['task']}"
+        for ref in row["assignments"]
     )
+    if week in course.priorities:
+        readings = f"**One experiment this week.** {course.priorities[week]}\n\n{readings}"
     cells = [
         md(
             f"# {week} · {row['name']}\n\n**Make a prediction first.** {case.prompt}\n\n"
@@ -82,13 +88,22 @@ def workbook(course: Course, week: str) -> bytes:
             "<details><summary>How should I interpret this?</summary>\n\n"
             f"{case.explanation}\n\n</details>\n\n## Try it yourself\n\n{case.transfer}\n\n"
             "Keep the original table. Change one assumption in the function above and rerun its "
-            "definition, then use the cell below to compare against your original measurements.",
+            "definition, then use the cell below to compare against your original measurements. "
+            "A new measurement has a value but no original value to subtract.",
             id="try",
         ),
         code(
             f"for changed, original in [(False, before), (True, after)]:\n"
             f"    revised = {measure}(changed)\n"
-            '    print("After" if changed else "Before", {k: revised[k] - original[k] for k in original})',
+            '    print("After" if changed else "Before")\n'
+            "    for name, value in revised.items():\n"
+            "        if name in original:\n"
+            '            print(f"  {name}: {value:.5g} (change {value - original[name]:+.5g})")\n'
+            "        else:\n"
+            '            print(f"  {name}: {value:.5g} (new)")\n'
+            "    for name in original:\n"
+            "        if name not in revised:\n"
+            '            print(f"  {name}: omitted")',
             id="replay",
         ),
         md(
@@ -108,3 +123,42 @@ def workbook(course: Course, week: str) -> bytes:
     nb = nbf.v4.new_notebook(cells=cells)
     nb.metadata.kernelspec = {"name": "python3", "language": "python", "display_name": "Python 3"}
     return nbf.writes(nb).encode("utf-8")
+
+
+def notebook_pack(course: Course) -> bytes:
+    """Create one reproducible offline pack from the same functions as the reader."""
+    index = [
+        "# ARENA research practice",
+        "",
+        "Open a notebook in Jupyter with Python and NumPy. Predict which quantity will change "
+        "before running the comparison. Keep the table, edit one assumption, then run the "
+        "replay cell. Write the strongest claim you would still defend.",
+        "",
+        "These 60 small comparisons run offline on CPU. The extended studies and readings have "
+        "their own requirements. The ARENA reader also includes guided experiments, scheduled "
+        "reviews, questions and an oral exam.",
+    ]
+    checksums = []
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+
+        def add(name: str, data: bytes) -> None:
+            # ZipInfo's fixed timestamp keeps otherwise identical exports byte-identical.
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+            checksums.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
+
+        last_block = None
+        for week in WEEKS:
+            block = block_for(week)
+            if block != last_block:
+                index.extend(["", f"## {block} · {course.units[block]}", ""])
+                last_block = block
+            name = f"ARENA-{week}.ipynb"
+            index.append(f"- [{week} · {course.weeks[week]['name']}]({name})")
+            add(name, workbook(course, week))
+        add("START-HERE.md", ("\n".join(index) + "\n").encode())
+        add("SHA256SUMS", "".join(checksums).encode())
+    return output.getvalue()
