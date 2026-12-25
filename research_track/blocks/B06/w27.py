@@ -1,7 +1,8 @@
 """W27: what does the average Jacobian of GPT-2 let us read, and what does it miss?
 
-The Jacobian lens asks which words a state would promote at this and all later positions. We
-compute it with small pushes, compare it with cheaper readers, and test it on real changes.
+The Jacobian lens follows a small push on one state to the final states here and at all later
+positions, averages that change over ordinary text, and decodes it with the logit lens. We compute
+it with pushes, compare it with cheaper readers, and test it on real changes.
 """
 
 from __future__ import annotations
@@ -19,10 +20,10 @@ from . import push
 
 LAYER = 4  # blocks that have run before we read, as in W26
 PLACES = {
-    "at the country": "Last year we travelled to {}",
+    "at the country": "In {}",
     "one word later": "In {} the",
 }
-SWAP = "Last year we travelled to {}. We liked the food and the people there"
+SWAP = "In {} the food is good and the people are friendly"
 SHORT = 6  # tokens per piece when we cut the averaging texts into short pieces
 READERS = {
     "word embedding": "Word embedding\n(no blocks)",
@@ -63,6 +64,17 @@ def gap(first: Tensor, second: Tensor) -> dict:
 def best_words(scores: Tensor, count: int = 4) -> list[str]:
     tokenizer, _ = core.load()
     return [tokenizer.decode([word]).strip() for word in scores.topk(count).indices.tolist()]
+
+
+def country_first(scores: Tensor, country: Tensor, capital: Tensor) -> tuple[Tensor, Tensor]:
+    """A rival: pick the best country name, then read the capital off that name's embedding.
+
+    Returns whether each pick is right, and the place of the right capital.
+    """
+    _, model = core.load()
+    picked = scores[:, country].argmax(1)
+    nearby = core.lens(model.transformer.wte.weight[country[picked]])
+    return picked == torch.arange(len(country)), push.places(nearby, capital)
 
 
 def swap_errors(average: Tensor) -> dict:
@@ -130,6 +142,9 @@ def experiment(
             "logit lens": push.places(core.lens(states), capital),
             "J-lens": push.places(core.lens(lensed + lensed_mean), capital),
         }
+        named = push.places(scores["J-lens"], country)
+        both = (found["J-lens"] < 10) & (named < 10)
+        picks = {n: country_first(scores[n], country, capital) for n in ("logit lens", "J-lens")}
         result["places"][place] = {
             "sentence": sentence.format(SHOWN[0]),
             "readers": {name: top_ten(found[name]) for name in READERS},
@@ -142,6 +157,18 @@ def experiment(
             "another country's capital, J-lens": top_ten(
                 push.places(scores["J-lens"], capital.roll(1))
             ),
+            "J-lens hits": {
+                "capital": int((found["J-lens"] < 10).sum()),
+                "capital and country": int(both.sum()),
+            },
+            "country first, then its neighbours": {
+                name: {
+                    "right country": 100 * right.float().mean().item(),
+                    "capital": top_ten(rival),
+                }
+                for name, (right, rival) in picks.items()
+            },
+            "J-lens minus country first": gap(found["J-lens"], picks["J-lens"][1]),
             **{
                 f"J-lens minus {name}": gap(found["J-lens"], found[name])
                 for name in ("logit lens", "word embedding", "same position")
@@ -198,7 +225,7 @@ def summary(result: dict) -> str:
     ]
 
     def table(title: str, rows: dict[str, list[dict]]) -> None:
-        lines.extend(["", f"{title:<36}" + "".join(f"{place:>27}" for place in places)])
+        lines.extend(["", title, " " * 36 + "".join(f"{place:>27}" for place in places)])
         for name, cells in rows.items():
             line = "".join(
                 f"{percent(cell):>8} {spread(cell):>9}{cell['median place']:>9,}" for cell in cells
@@ -215,8 +242,26 @@ def summary(result: dict) -> str:
     own = "the country's own name"
     table(f"{own} instead", {n: [at[own][n] for at in places.values()] for n in READERS})
 
+    rival = "country first, then its neighbours"
+    table(
+        "a rival: best country, then the words nearest to its embedding",
+        {
+            f"country picked by the {name}": [at[rival][name]["capital"] for at in places.values()]
+            for name in ("logit lens", "J-lens")
+        },
+    )
+    for place, at in places.items():
+        picks = ", ".join(f"{n} {row['right country']:.0f}%" for n, row in at[rival].items())
+        lines.append(f"  picks the right one of the {count} countries, {place}: {picks}")
+
     lines.append("")
-    for name in ("logit lens", "word embedding", "same position"):
+    for place, at in places.items():
+        hits = at["J-lens hits"]
+        lines.append(
+            f"J-lens, {place}: {hits['capital']} capitals in the top ten, "
+            f"{hits['capital and country']} of them with the country's own name"
+        )
+    for name in ("logit lens", "word embedding", "same position", "country first"):
         for place, at in places.items():
             lines.append(f"J-lens minus {name}, {place}: {points(at[f'J-lens minus {name}'])}")
 
@@ -270,23 +315,24 @@ def draw(result: dict) -> Figure:
 
 def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
     generator = torch.Generator().manual_seed(0)
-    texts, length, width = 3, 4, 5
+    texts, length, width = 3, 4, core.WIDTH
 
     def draw_numbers(*shape: int) -> Tensor:
         return torch.randn(shape, generator=generator, dtype=torch.float64)
 
     states, vector = draw_numbers(texts, length, width), draw_numbers(width)
-    here, later = draw_numbers(width, width), draw_numbers(width, width)
+    here, later = draw_numbers(2, width, width) / width**0.5
     weights = draw_numbers(length, width)  # makes the positions differ from one another
 
     def run(states: Tensor) -> Tensor:
         """A small model in which each position hears itself and everything before it."""
-        return states.square() @ here + (weights * states).cumsum(-2) @ later
+        return (states**2 + states**3) @ here + (weights * states).cumsum(-2) @ later
 
     def response(kept: Tensor) -> Tensor:
         """The exact response `[text, position, width]` when only some positions are pushed."""
         change = kept[:, None] * vector
-        return 2 * states * change @ here + (weights * change).cumsum(-2) @ later
+        slope = 2 * states + 3 * states**2
+        return (slope * change) @ here + (weights * change).cumsum(-2) @ later
 
     before = states.clone(), vector.clone()
     answer = function(run, states, vector)
@@ -310,6 +356,9 @@ def check(function: Callable[[Callable, Tensor, Tensor], Tensor]) -> None:
         ),
         "Use the slope at `states`. A push of full size also picks up the curvature.": (
             (run(states + vector) - run(states)).sum(1).mean(0) / length
+        ),
+        "Use the slope at `states`. Pushing both ways at full size still bends the answer.": (
+            (run(states + vector) - run(states - vector)).sum(1).mean(0) / (2 * length)
         ),
     }
     for message, wrong in mistakes.items():

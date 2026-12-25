@@ -48,13 +48,17 @@ def one_position_at_a_time(run, states, vector):
     return total / states.shape[1]
 
 
-def whole_matrix(run, states, vector):
-    slopes = torch.autograd.functional.jacobian(run, states)
-    texts, positions = states.shape[:2]
-    return torch.einsum("asdbte,e->d", slopes, vector) / (texts * positions)
+def with_the_documented_width(run, states, vector):
+    push = vector.view(1, 1, 768).repeat(*states.shape[:2], 1)
+    return jvp(run, (states,), (push,))[1].mean(dim=(0, 1))
 
 
-CORRECT = [w27.push_forward, small_difference, one_position_at_a_time, whole_matrix]
+CORRECT = [
+    w27.push_forward,
+    small_difference,
+    one_position_at_a_time,
+    with_the_documented_width,
+]
 
 
 @pytest.mark.parametrize("answer", CORRECT)
@@ -74,6 +78,7 @@ def response(run, states, vector):
         (lambda f, s, v: response(f, s, v)[:, -1].mean(0), "response at every position"),
         (lambda f, s, v: response(f, s, v).mean(1).sum(0), "Average over the texts"),
         (lambda f, s, v: (f(s + v) - f(s)).mean(1).mean(0), "full size"),
+        (lambda f, s, v: (f(s + v) - f(s - v)).mean(1).mean(0) / 2, "Pushing both ways"),
         (lambda f, s, v: f(s + v).mean(1).mean(0), "change in the output"),
         (lambda f, s, v: response(f, s, v).mean(1), "one vector"),
         (lambda f, s, v: v, "not the summed response"),
@@ -129,6 +134,12 @@ def test_the_averaging_texts_name_no_country_or_capital():
         assert not names & set(re.findall(r"\w+", text))
 
 
+def test_the_sentences_differ_only_after_the_country():
+    country, later = w27.PLACES.values()
+    assert later == f"{country} the"
+    assert w27.SWAP.startswith(f"{country} "), "The average map is applied to these states."
+
+
 # The guide
 
 
@@ -155,6 +166,7 @@ def test_guide_quotes_the_saved_result():
 
     gap = w27.points(country["J-lens minus word embedding"]).replace("+0", "0")
     hungary, france = words["Hungary"], words["France"]
+    hits, rival = later["J-lens hits"], later["country first, then its neighbours"]["J-lens"]
     quotes = [
         ", ".join(hungary["logit lens"]["best words"]),
         f"*Budapest* is in place {hungary['logit lens']['place of the capital']:,}",
@@ -167,6 +179,10 @@ def test_guide_quotes_the_saved_result():
         ", ".join(hungary["J-lens"]["best words"]),
         ", ".join(france["J-lens"]["best words"]),
         f"*Paris* is in place {france['J-lens']['place of the capital']}",
+        f"Of the {hits['capital']} capitals your lens finds one word later",
+        f"{hits['capital and country']} share the top ten with the country's own name",
+        f"right country {rival['right country']:.0f}% of the time",
+        f"for {rate(rival['capital'])}, against your {rate(later['readers']['J-lens'])}",
         f"{rate(country['readers']['same position'])} at the country",
         f"{rate(later['readers']['same position'])} one word later",
         f"finds the capital for {rate(later[plain]['J-lens'])} of the countries",

@@ -51,14 +51,26 @@ def counted(choose):
     [
         (broken(), "even if another layer does better"),
         (counted(lambda hits, layer: hits[layer] if layer else hits.any(0)), "chosen_layer is"),
-        (lambda ranks, k, layer=None: w28.recall(ranks, k + 1, layer), "ranks 0, 1, 2"),
+        (lambda ranks, k, layer=None: w28.recall(ranks, 3, layer), "the `k` you are given"),
+        (lambda ranks, k, layer=None: w28.recall(ranks, 10, layer), "the `k` you are given"),
+        (
+            lambda ranks, k, layer=None: w28.recall(
+                ranks[:k] if layer is None else ranks, k, layer
+            ),
+            "words, not layers",
+        ),
+        (lambda ranks, k, layer=0: w28.recall(ranks, k, layer or 0), "chosen_layer=None"),
+        (lambda ranks, k, layer=None: w28.recall(ranks, k + 1, layer), "ranks 0, 1 and 2"),
         (counted(lambda hits, layer: hits if layer is None else hits[layer]), "once per layer"),
         (
             counted(lambda hits, layer: hits[1 if layer is None else layer]),
             "each country use its own best layer",
         ),
-        (counted(lambda hits, layer: hits.all(0) if layer is None else hits[layer]), "any layer"),
-        (lambda ranks, k, layer=None: 6 * w28.recall(ranks, k, layer), "not a count"),
+        (
+            counted(lambda hits, layer: hits.all(0) if layer is None else hits[layer]),
+            "one good layer is enough",
+        ),
+        (lambda ranks, k, layer=None: 7 * w28.recall(ranks, k, layer), "not a count"),
         (lambda ranks, k, layer=None: (ranks < k).any(0), "one number"),
     ],
 )
@@ -99,6 +111,16 @@ def test_the_layer_is_chosen_without_the_countries_we_score(monkeypatch):
     assert result["chosen layers"] == [w28.LAYERS[3], w28.LAYERS[5]]
     assert result["percent"] == 0
     assert score(best_layer=True)["percent"] == 100
+
+
+def test_the_gap_between_the_lenses_uses_the_given_recall(monkeypatch):
+    ranks = torch.full((1, len(w28.LAYERS), len(push.CAPITALS)), 40)
+    table = {("logit lens", "all words", half): ranks for half in (0, 1)}
+    table |= {("J-lens", "all words", half): torch.zeros_like(ranks) for half in (0, 1)}
+    monkeypatch.setattr(w28, "all_ranks", lambda: table)
+    layers = dict.fromkeys(("logit lens", "J-lens"), [w28.FIXED_LAYER] * 2)
+    assert w28.paired_gap(w28.recall, layers)["points"] == 100
+    assert w28.paired_gap(lambda ranks, k, layer: 1.0, layers)["points"] == 0
 
 
 # The guide
@@ -144,7 +166,7 @@ def test_guide_quotes_the_saved_result():
         f"scores {rate(strict, 'random matrix')} under the first rule",
         f"{rate(masked, 'random matrix')} under the second",
         f"{rate(loose, 'random matrix')} under the third",
-        f"from {w28.percent(low)} to {w28.percent(high)}",
+        f"The lowest gets {w28.percent(low)} and the highest {w28.percent(high)}",
         f"is {chance['one layer']}",
         f"= {chance['best of all layers']}",
         f"{rate(strict, 'logit lens')} and {rate(strict, 'J-lens')}",

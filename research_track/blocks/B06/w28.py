@@ -134,16 +134,19 @@ def by_layer(recall: Callable, reader: str) -> list[dict]:
     return rows
 
 
-def paired_gap(layers: dict[str, list[int]]) -> dict:
+def paired_gap(recall: Callable, layers: dict[str, list[int]]) -> dict:
     """J-lens minus logit lens on the same countries, each reader at its own layers."""
-    hits = {}
-    for reader, chosen in layers.items():
-        hits[reader] = torch.cat(
+    hits = {
+        reader: torch.tensor(
             [
-                all_ranks()[reader, "all words", half][0][LAYERS.index(chosen[half]), tested_on] < K
+                float(recall(ranks[0][:, [country]], K, LAYERS.index(chosen[half])))
                 for half, tested_on in enumerate(reversed(halves()))
+                for ranks in [all_ranks()[reader, "all words", half]]
+                for country in tested_on.tolist()
             ]
-        ).float()
+        )
+        for reader, chosen in layers.items()
+    }
     difference = 100 * (hits["J-lens"] - hits["logit lens"])
     return {"points": difference.mean().item(), "interval": core.interval(difference)}
 
@@ -197,10 +200,10 @@ def experiment(recall: Callable[[Tensor, int, int | None], float] = recall) -> d
     strict = result["scores"][f"top {K}"][STRICT]
     result["J-lens minus logit lens"] = {
         f"both at layer {FIXED_LAYER}": paired_gap(
-            dict.fromkeys(("logit lens", "J-lens"), [FIXED_LAYER] * 2)
+            recall, dict.fromkeys(("logit lens", "J-lens"), [FIXED_LAYER] * 2)
         ),
         "each at the layer chosen in advance": paired_gap(
-            {reader: strict[reader]["chosen layers"] for reader in ("logit lens", "J-lens")}
+            recall, {reader: strict[reader]["chosen layers"] for reader in ("logit lens", "J-lens")}
         ),
     }
     result["examples"] = examples()
@@ -223,7 +226,8 @@ def summary(result: dict) -> str:
     """Every score, then what the random matrix really said."""
     lines = [
         f"{result['countries']} countries, {SENTENCE.format('Hungary')!r}, layers {LAYERS[0]} to {LAYERS[-1]}",
-        f"random matrix: average (lowest to highest) of {result['random matrices']} draws",
+        f"(a to b)  the lowest and highest of {result['random matrices']} random matrices",
+        "[a, b]    a 95% interval over the countries, for one lens",
     ]
     for k, rules in result["scores"].items():
         title = f"capital in the {k}"
@@ -236,7 +240,7 @@ def summary(result: dict) -> str:
     lines += [
         "",
         f"luck, one try: {K} of {result['countries']} capitals = {percent(chance['one layer'])}",
-        f"luck, best of {len(LAYERS)} independent tries = {percent(chance['best of all layers'])}",
+        f"luck, best of {len(LAYERS)} tries, if independent = {percent(chance['best of all layers'])}",
         "",
         f"{'all words, top 10, blocks run':<32}" + "".join(f"{layer:>5}" for layer in LAYERS),
     ]
@@ -268,24 +272,33 @@ def draw(result: dict) -> Figure:
         f"only the capitals, {IN_ADVANCE}": "Only capitals,\nlayer chosen\nin advance",
         f"only the capitals, {BEST}": "Only capitals,\nbest layer for\neach country",
     }
+    luck = {
+        1: (result["chance"]["one layer"], "luck"),
+        2: (result["chance"]["best of all layers"], "luck, nine independent tries"),
+    }
     colors = dict(zip(READERS, (core.MUTED, core.BLUE, core.ORANGE), strict=True))
-    luck = {1: result["chance"]["one layer"], 2: result["chance"]["best of all layers"]}
     for y, rule in enumerate(rules):
         for offset, (reader, row) in enumerate(result["scores"][f"top {K}"][rule].items()):
             at, value = y + 0.27 * (offset - 1), row["percent"]
-            low, high = row.get("interval") or row["lowest and highest draw"]
+            draws = row.get("lowest and highest draw")
+            low, high = draws or row["interval"]
             axis.barh(at, value, height=0.24, color=colors[reader])
-            axis.plot([low, high], [at, at], color=core.INK, linewidth=1.3)
+            if draws:  # a range over matrices, so it looks different from an interval
+                axis.plot(draws, [at, at], color=core.INK, linewidth=1, linestyle=":", marker="|")
+            else:
+                axis.plot([low, high], [at, at], color=core.INK, linewidth=1.3)
             label = percent(value) + ("" if y else f"  {reader}")
             axis.text(max(value, high) + 2, at, label, va="center", color=core.INK)
             if y in luck and reader == READERS[0]:
-                axis.plot([luck[y]] * 2, [at - 0.17, at + 0.12], color=core.INK, linestyle=":")
-                axis.text(luck[y], at - 0.19, "luck", ha="center", fontsize=9, color=core.MUTED)
+                where, name = luck[y]
+                axis.plot([where] * 2, [at - 0.17, at + 0.12], color=core.INK, linewidth=2)
+                axis.text(where, at - 0.19, name, ha="center", fontsize=9, color=core.MUTED)
     axis.set_yticks(range(len(rules)), list(rules.values()))
     axis.set_ylim(len(rules) - 0.5, -0.6)
     axis.set_xlim(0, 135)
     axis.set_xticks(range(0, 101, 25))
-    axis.set_xlabel("Capital among the ten best (%)", color=core.MUTED)
+    note = "Solid: 95% interval over countries. Dotted: lowest to highest of the random matrices."
+    axis.set_xlabel(f"Capital among the ten best (%)\n{note}", color=core.MUTED, fontsize=9)
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
 
@@ -305,35 +318,71 @@ def draw(result: dict) -> Figure:
     return core.titled(figure, "How often each reader finds the capital, under three rules")
 
 
-def check(function: Callable[[Tensor, int, int | None], float]) -> None:
-    #                     country 0  1  2  3  4  5
-    ranks = torch.tensor([[5, 0, 9, 7, 7, 8], [0, 4, 9, 3, 2, 6], [9, 1, 0, 8, 7, 3]])
+def check(function: Callable[..., float]) -> None:
+    #                     country  0   1   2   3   4   5   6
+    ranks = torch.tensor(
+        [
+            [5, 0, 30, 12, 9, 25, 40],
+            [0, 4, 22, 1, 2, 16, 33],
+            [14, 11, 0, 8, 7, 3, 21],
+            [28, 2, 10, 19, 6, 0, 15],
+        ]
+    )
     kept = ranks.clone()
-
-    def answer(k: int, *layer: int | None) -> float:
-        value = function(ranks, k, *layer)
+    cases = [(k, layer) for k in (1, 3, 10) for layer in (0, 1, 2, 3, None)]
+    answers = []
+    for case in cases:
+        value = function(ranks, *case)
         assert torch.equal(ranks, kept), "Your function changed `ranks` itself."
         assert torch.as_tensor(value).numel() == 1, "Return one number, not one per country."
-        return round(float(value), 4)
+        answers.append(float(value))
+    assert float(function(ranks, 3)) == answers[cases.index((3, None))], (
+        "`chosen_layer` should be None when it isn't given."
+    )
 
-    def share(count: int) -> float:
-        return round(count / 6, 4)
+    def close(other: Callable[[Tensor, int, int | None], Tensor]) -> bool:
+        """Does this rule give the same answers in every case?"""
+        wanted = [float(other(ranks < k, k, layer)) for k, layer in cases]
+        return torch.allclose(torch.tensor(answers), torch.tensor(wanted), atol=1e-4)
 
-    fixed, best = answer(3, 0), answer(3)
-    assert fixed != 1, "Return a share between 0 and 1, not a count."
-    assert fixed != share(4), "Layer 0 is a real choice. Test `chosen_layer is None`."
-    assert fixed != share(2), (
-        "With a chosen layer, read that row, even if another layer does better on these countries."
-    )
-    assert answer(3, 1) != share(3), "Rank 0 is the best, so the 3 best words have ranks 0, 1, 2."
-    assert fixed == share(1) and answer(3, 1) == share(2) and answer(3, 2) == share(2), (
-        "With a chosen layer, count the countries whose rank in that row is below `k`."
-    )
-    assert best != share(2), "Without a chosen layer, let each country use its own best layer."
-    assert best != round(5 / 18, 4), "Count each country once, not once per layer."
-    assert best == share(4) and answer(3, None) == best, (
-        "Without a chosen layer, count a country when any layer ranks its word below `k`."
-    )
+    def right(hits: Tensor, k: int, layer: int | None) -> Tensor:
+        return (hits.any(0) if layer is None else hits[layer]).float().mean()
+
+    def best_single(hits: Tensor) -> Tensor:
+        return hits.float().mean(1).max()
+
+    mistakes = {
+        "Return a share between 0 and 1, not a count.": lambda h, k, n: 7 * right(h, k, n),
+        "Row 0 is a real choice. Test `chosen_layer is None`.": lambda h, k, n: right(
+            h, k, n or None
+        ),
+        "Rank 0 is the best, so the 3 best words have ranks 0, 1 and 2.": lambda h, k, n: right(
+            ranks <= k, k, n
+        ),
+        "Use the `k` you are given. It isn't always 3.": lambda h, k, n: right(ranks < 3, 3, n),
+        "Use the `k` you are given. It isn't always 10.": lambda h, k, n: right(ranks < 10, 10, n),
+        "`k` counts words, not layers. Look at every layer.": lambda h, k, n: right(
+            h[:k] if n is None else h, k, n
+        ),
+        "With a chosen layer, read that row, even if another layer does better on these "
+        "countries.": lambda h, k, n: h.any(0).float().mean() if n is None else best_single(h),
+        "Without a chosen layer, let each country use its own best layer.": lambda h, k, n: (
+            best_single(h) if n is None else right(h, k, n)
+        ),
+        "Count each country once, not once per layer.": lambda h, k, n: (
+            h.float().mean() if n is None else right(h, k, n)
+        ),
+        "Without a chosen layer, one good layer is enough. It needn't be all of them.": (
+            lambda h, k, n: right(h.all(0)[None], k, 0) if n is None else right(h, k, n)
+        ),
+    }
+    for message, mistake in mistakes.items():
+        assert not close(mistake), message
+    for (k, layer), value in zip(cases, answers, strict=True):
+        wanted = float(right(ranks < k, k, layer))
+        assert abs(value - wanted) < 1e-4, (
+            f"With k={k} and chosen_layer={layer} the share is {wanted:.3f}, not {value:.3f}."
+        )
 
 
 BROKEN = """

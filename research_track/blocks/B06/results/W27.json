@@ -3,7 +3,7 @@
  "blocks run": 4,
  "places": {
   "at the country": {
-   "sentence": "Last year we travelled to Hungary",
+   "sentence": "In Hungary",
    "readers": {
     "word embedding": {
      "percent": 84.783,
@@ -14,12 +14,12 @@
      "median place": 4
     },
     "logit lens": {
-     "percent": 56.522,
+     "percent": 45.652,
      "interval": [
-      42.247,
-      69.791
+      32.155,
+      59.82
      ],
-     "median place": 8
+     "median place": 12
     },
     "same position": {
      "percent": 26.087,
@@ -27,7 +27,7 @@
       15.601,
       40.259
      ],
-     "median place": 44
+     "median place": 56
     },
     "J-lens": {
      "percent": 89.13,
@@ -40,20 +40,20 @@
    },
    "without subtracting the average": {
     "logit lens": {
-     "percent": 8.696,
+     "percent": 2.174,
      "interval": [
-      3.434,
-      20.325
+      0.385,
+      11.336
      ],
-     "median place": 130
+     "median place": 278
     },
     "J-lens": {
-     "percent": 73.913,
+     "percent": 76.087,
      "interval": [
-      59.741,
-      84.399
+      62.065,
+      86.088
      ],
-     "median place": 5
+     "median place": 4
     }
    },
    "the country's own name": {
@@ -66,10 +66,10 @@
      "median place": 1
     },
     "logit lens": {
-     "percent": 84.783,
+     "percent": 93.478,
      "interval": [
-      71.776,
-      92.428
+      82.497,
+      97.757
      ],
      "median place": 3
     },
@@ -79,7 +79,7 @@
       13.912,
       37.935
      ],
-     "median place": 34
+     "median place": 33
     },
     "J-lens": {
      "percent": 97.826,
@@ -96,13 +96,48 @@
      0.0,
      7.708
     ],
-    "median place": 4602
+    "median place": 5274
+   },
+   "J-lens hits": {
+    "capital": 41,
+    "capital and country": 41
+   },
+   "country first, then its neighbours": {
+    "logit lens": {
+     "right country": 100.0,
+     "capital": {
+      "percent": 84.783,
+      "interval": [
+       71.776,
+       92.428
+      ],
+      "median place": 4
+     }
+    },
+    "J-lens": {
+     "right country": 100.0,
+     "capital": {
+      "percent": 84.783,
+      "interval": [
+       71.776,
+       92.428
+      ],
+      "median place": 4
+     }
+    }
+   },
+   "J-lens minus country first": {
+    "points": 4.348,
+    "interval": [
+     0.0,
+     10.87
+    ]
    },
    "J-lens minus logit lens": {
-    "points": 32.609,
+    "points": 43.478,
     "interval": [
-     19.565,
-     45.652
+     30.435,
+     58.696
     ]
    },
    "J-lens minus word embedding": {
@@ -115,7 +150,7 @@
    "J-lens minus same position": {
     "points": 63.043,
     "interval": [
-     50.0,
+     47.826,
      76.087
     ]
    }
@@ -216,6 +251,41 @@
     ],
     "median place": 9016
    },
+   "J-lens hits": {
+    "capital": 17,
+    "capital and country": 14
+   },
+   "country first, then its neighbours": {
+    "logit lens": {
+     "right country": 45.652,
+     "capital": {
+      "percent": 39.13,
+      "interval": [
+       26.393,
+       53.543
+      ],
+      "median place": 34
+     }
+    },
+    "J-lens": {
+     "right country": 95.652,
+     "capital": {
+      "percent": 80.435,
+      "interval": [
+       66.828,
+       89.35
+      ],
+      "median place": 4
+     }
+    }
+   },
+   "J-lens minus country first": {
+    "points": -43.478,
+    "interval": [
+     -58.696,
+     -26.087
+    ]
+   },
    "J-lens minus logit lens": {
     "points": 34.783,
     "interval": [
@@ -246,8 +316,8 @@
      "best words": [
       "fries",
       "France",
-      "eur",
-      "Hollande"
+      "Hollande",
+      "eur"
      ],
      "place of the capital": 49
     },
@@ -258,18 +328,18 @@
       "France",
       "Fran\u00e7ois"
      ],
-     "place of the capital": 12
+     "place of the capital": 11
     }
    },
    "Japan": {
     "logit lens": {
      "best words": [
-      "itsu",
       "yen",
+      "itsu",
       "Yen",
-      "imura"
+      "Japanese"
      ],
-     "place of the capital": 107
+     "place of the capital": 76
     },
     "J-lens": {
      "best words": [
@@ -287,16 +357,16 @@
       "igne",
       "zzo",
       "Italy",
-      "Italian"
+      "Giul"
      ],
-     "place of the capital": 83
+     "place of the capital": 63
     },
     "J-lens": {
      "best words": [
       "Italians",
       "Italian",
       "Italy",
-      "Italian"
+      "Italy"
      ],
      "place of the capital": 17
     }
@@ -304,21 +374,21 @@
    "Germany": {
     "logit lens": {
      "best words": [
+      "Chancellor",
       "Bundesliga",
       "geist",
-      "Chancellor",
       "Munich"
      ],
-     "place of the capital": 47
+     "place of the capital": 34
     },
     "J-lens": {
      "best words": [
-      "Bundesliga",
       "Munich",
+      "Bundesliga",
       "Merkel",
       "Germany"
      ],
-     "place of the capital": 13
+     "place of the capital": 12
     }
    },
    "Spain": {
@@ -335,8 +405,8 @@
      "best words": [
       "Spain",
       "Catalonia",
-      "Catalan",
-      "Spain"
+      "Spain",
+      "Spani"
      ],
      "place of the capital": 5
     }
@@ -345,11 +415,11 @@
     "logit lens": {
      "best words": [
       "kaya",
-      "Dmitry",
       "Kremlin",
-      "akov"
+      "Dmitry",
+      "rall"
      ],
-     "place of the capital": 21
+     "place of the capital": 17
     },
     "J-lens": {
      "best words": [
@@ -364,18 +434,18 @@
    "China": {
     "logit lens": {
      "best words": [
-      "Jing",
       "Yuan",
+      "Jing",
       "Jinping",
       "China"
      ],
-     "place of the capital": 6
+     "place of the capital": 5
     },
     "J-lens": {
      "best words": [
       "Beijing",
-      "Chinese",
       "Shanghai",
+      "Chinese",
       "Chinese"
      ],
      "place of the capital": 1
@@ -384,12 +454,12 @@
    "Egypt": {
     "logit lens": {
      "best words": [
-      "ological",
-      "ologic",
       "ologically",
+      "ological",
+      "Egyptian",
       "Egyptians"
      ],
-     "place of the capital": 415
+     "place of the capital": 346
     },
     "J-lens": {
      "best words": [
@@ -414,22 +484,22 @@
     "J-lens": {
      "best words": [
       "Greece",
-      "Greek",
       "Athens",
+      "Greek",
       "Greeks"
      ],
-     "place of the capital": 3
+     "place of the capital": 2
     }
    },
    "Poland": {
     "logit lens": {
      "best words": [
       "\u0142",
-      "Warsaw",
+      "arity",
       "cz",
-      "Osw"
+      "Warsaw"
      ],
-     "place of the capital": 2
+     "place of the capital": 4
     },
     "J-lens": {
      "best words": [
@@ -445,9 +515,9 @@
     "logit lens": {
      "best words": [
       "Vienna",
-      "\u00db",
       "Sov",
-      "\ufffd\ufffd"
+      "\u00db",
+      "gerald"
      ],
      "place of the capital": 1
     },
@@ -465,20 +535,20 @@
     "logit lens": {
      "best words": [
       "Ireland",
-      "Gael",
-      "lessly",
-      "Duffy"
+      "Duffy",
+      "patrick",
+      "Examiner"
      ],
-     "place of the capital": 8
+     "place of the capital": 12
     },
     "J-lens": {
      "best words": [
       "Ireland",
-      "Dublin",
       "Ireland",
+      "Dublin",
       "Ulster"
      ],
-     "place of the capital": 2
+     "place of the capital": 3
     }
    },
    "Sweden": {
@@ -487,7 +557,7 @@
       "borg",
       "sson",
       "\u00e5",
-      "ster"
+      "Sweden"
      ],
      "place of the capital": 18
     },
@@ -525,11 +595,11 @@
     "logit lens": {
      "best words": [
       "Danish",
-      "Denmark",
       "Andersen",
+      "Copenhagen",
       "holm"
      ],
-     "place of the capital": 5
+     "place of the capital": 3
     },
     "J-lens": {
      "best words": [
@@ -553,8 +623,8 @@
     },
     "J-lens": {
      "best words": [
-      "Finland",
       "Finnish",
+      "Finland",
       "Helsinki",
       "\u00e4"
      ],
@@ -564,12 +634,12 @@
    "Portugal": {
     "logit lens": {
      "best words": [
-      "Portugal",
-      "essed",
+      "folio",
+      "folios",
       "ugal",
-      "folio"
+      "essed"
      ],
-     "place of the capital": 8
+     "place of the capital": 11
     },
     "J-lens": {
      "best words": [
@@ -586,37 +656,37 @@
      "best words": [
       "o\u011f",
       "Tayyip",
-      "oglu",
-      "o\u011fan"
+      "o\u011fan",
+      "Erdogan"
      ],
-     "place of the capital": 8
+     "place of the capital": 9
     },
     "J-lens": {
      "best words": [
-      "Ankara",
       "Turkey",
+      "Ankara",
       "Erdogan",
-      "Turkish"
+      "Turkey"
      ],
-     "place of the capital": 1
+     "place of the capital": 2
     }
    },
    "Iran": {
     "logit lens": {
      "best words": [
-      "ibi",
-      "Iran",
-      "ors",
-      "enrichment"
+      "ogene",
+      "pour",
+      "enrichment",
+      "Iran"
      ],
-     "place of the capital": 32
+     "place of the capital": 22
     },
     "J-lens": {
      "best words": [
       "Tehran",
       "Iran",
-      "Iranian",
-      "Iran"
+      "Iran",
+      "Iranian"
      ],
      "place of the capital": 1
     }
@@ -629,7 +699,7 @@
       "Iraq",
       "Iraq"
      ],
-     "place of the capital": 14
+     "place of the capital": 13
     },
     "J-lens": {
      "best words": [
@@ -647,9 +717,9 @@
       "Assad",
       "Assad",
       "nd",
-      "Arab"
+      "Syria"
      ],
-     "place of the capital": 68
+     "place of the capital": 29
     },
     "J-lens": {
      "best words": [
@@ -658,7 +728,7 @@
       "Syria",
       "Syrians"
      ],
-     "place of the capital": 9
+     "place of the capital": 8
     }
    },
    "Cuba": {
@@ -666,10 +736,10 @@
      "best words": [
       "Cuba",
       "Castro",
-      "cutter",
-      "Rebels"
+      "Rebels",
+      "cutter"
      ],
-     "place of the capital": 13
+     "place of the capital": 17
     },
     "J-lens": {
      "best words": [
@@ -687,18 +757,18 @@
       "uvian",
       "Peru",
       "aste",
-      "Bolivia"
+      "ishable"
      ],
-     "place of the capital": 72
+     "place of the capital": 40
     },
     "J-lens": {
      "best words": [
       "Peru",
-      "Bolivia",
       "Lima",
+      "Bolivia",
       "uvian"
      ],
-     "place of the capital": 3
+     "place of the capital": 2
     }
    },
    "Thailand": {
@@ -707,9 +777,9 @@
       "ailand",
       "Thai",
       "Thailand",
-      "Nguyen"
+      "arma"
      ],
-     "place of the capital": 6
+     "place of the capital": 8
     },
     "J-lens": {
      "best words": [
@@ -746,10 +816,10 @@
      "best words": [
       "Ukraine",
       "Ukrainian",
-      "Kiev",
-      "Ukraine"
+      "Ukraine",
+      "Kiev"
      ],
-     "place of the capital": 3
+     "place of the capital": 4
     },
     "J-lens": {
      "best words": [
@@ -766,8 +836,8 @@
      "best words": [
       "Budapest",
       "Hungarian",
-      "Hung",
-      "Hungary"
+      "Hungary",
+      "Hung"
      ],
      "place of the capital": 1
     },
@@ -784,12 +854,12 @@
    "Belgium": {
     "logit lens": {
      "best words": [
-      "Belgian",
       "rave",
-      "Admir",
-      "ucky"
+      "Belgian",
+      "ois",
+      "Admir"
      ],
-     "place of the capital": 16
+     "place of the capital": 17
     },
     "J-lens": {
      "best words": [
@@ -805,16 +875,16 @@
     "logit lens": {
      "best words": [
       "Canadians",
-      "Scotia",
       "Trudeau",
-      "aire"
+      "Canadian",
+      "Canada"
      ],
-     "place of the capital": 16
+     "place of the capital": 20
     },
     "J-lens": {
      "best words": [
-      "Alberta",
       "Canada",
+      "Alberta",
       "Canadian",
       "Canadians"
      ],
@@ -824,21 +894,21 @@
    "Australia": {
     "logit lens": {
      "best words": [
+      "Australia",
       "elaide",
       "elong",
-      "Australia",
-      "Turnbull"
+      "Australia"
      ],
-     "place of the capital": 72
+     "place of the capital": 105
     },
     "J-lens": {
      "best words": [
       "Tasmania",
-      "NSW",
+      "Australia",
       "Brisbane",
-      "Adelaide"
+      "NSW"
      ],
-     "place of the capital": 5
+     "place of the capital": 8
     }
    },
    "India": {
@@ -846,10 +916,10 @@
      "best words": [
       "India",
       "India",
-      "ru",
-      "Rao"
+      "\ufffd",
+      "Hindus"
      ],
-     "place of the capital": 10
+     "place of the capital": 12
     },
     "J-lens": {
      "best words": [
@@ -858,7 +928,7 @@
       "Indian",
       "Indian"
      ],
-     "place of the capital": 5
+     "place of the capital": 6
     }
    },
    "Pakistan": {
@@ -866,10 +936,10 @@
      "best words": [
       "istani",
       "Pakistan",
-      "Pakistan",
-      "Islamabad"
+      "Islamabad",
+      "Pakistan"
      ],
-     "place of the capital": 4
+     "place of the capital": 3
     },
     "J-lens": {
      "best words": [
@@ -884,10 +954,10 @@
    "Afghanistan": {
     "logit lens": {
      "best words": [
-      "Afgh",
       "Afghan",
       "Afghanistan",
-      "ghan"
+      "ghan",
+      "Afgh"
      ],
      "place of the capital": 5
     },
@@ -904,12 +974,12 @@
    "Lebanon": {
     "logit lens": {
      "best words": [
-      "ILCS",
       "Lebanon",
+      "oun",
       "ength",
-      "bian"
+      "Lebanese"
      ],
-     "place of the capital": 16
+     "place of the capital": 17
     },
     "J-lens": {
      "best words": [
@@ -945,11 +1015,11 @@
     "logit lens": {
      "best words": [
       "illo",
-      "ano",
+      "ktop",
       "Chile",
-      "Santiago"
+      "Zar"
      ],
-     "place of the capital": 4
+     "place of the capital": 8
     },
     "J-lens": {
      "best words": [
@@ -964,12 +1034,12 @@
    "Tunisia": {
     "logit lens": {
      "best words": [
-      "Tunis",
-      "Mubarak",
+      "Tanz",
       "Tunisia",
-      "Tanz"
+      "Tunis",
+      "Mubarak"
      ],
-     "place of the capital": 1
+     "place of the capital": 3
     },
     "J-lens": {
      "best words": [
@@ -984,12 +1054,12 @@
    "Philippines": {
     "logit lens": {
      "best words": [
-      "onent",
       "Manila",
+      "Philippines",
       "Duterte",
-      "Philippines"
+      "onent"
      ],
-     "place of the capital": 2
+     "place of the capital": 1
     },
     "J-lens": {
      "best words": [
@@ -1004,21 +1074,21 @@
    "England": {
     "logit lens": {
      "best words": [
-      "shire",
       "lier",
       "ership",
-      "Wim"
+      "Wim",
+      "Leicester"
      ],
-     "place of the capital": 27
+     "place of the capital": 20
     },
     "J-lens": {
      "best words": [
       "Somerset",
       "Surrey",
       "Glou",
-      "Sussex"
+      "Leicester"
      ],
-     "place of the capital": 59
+     "place of the capital": 38
     }
    },
    "Israel": {
@@ -1026,10 +1096,10 @@
      "best words": [
       "\u05d9\ufffd",
       "Aviv",
-      "\ufffd",
-      "anyahu"
+      "anyahu",
+      "\ufffd"
      ],
-     "place of the capital": 283
+     "place of the capital": 97
     },
     "J-lens": {
      "best words": [
@@ -1038,18 +1108,18 @@
       "Israel",
       "Israeli"
      ],
-     "place of the capital": 36
+     "place of the capital": 33
     }
    },
    "Netherlands": {
     "logit lens": {
      "best words": [
-      "Netherlands",
-      "Amsterdam",
       "Hague",
-      "Hof"
+      "Netherlands",
+      "es",
+      "ijk"
      ],
-     "place of the capital": 2
+     "place of the capital": 5
     },
     "J-lens": {
      "best words": [
@@ -1058,7 +1128,7 @@
       "Netherlands",
       "ijk"
      ],
-     "place of the capital": 6
+     "place of the capital": 7
     }
    },
    "Switzerland": {
@@ -1067,9 +1137,9 @@
       "Switzerland",
       "Zurich",
       "enegger",
-      "itzerland"
+      "Swiss"
      ],
-     "place of the capital": 424
+     "place of the capital": 257
     },
     "J-lens": {
      "best words": [
@@ -1084,19 +1154,19 @@
    "Korea": {
     "logit lens": {
      "best words": [
-      "orea",
       "\ufffd",
+      "orea",
       "Korea",
       "\ufffd"
      ],
-     "place of the capital": 9
+     "place of the capital": 12
     },
     "J-lens": {
      "best words": [
       "Korea",
       "Korean",
-      "orea",
-      "Koreans"
+      "Koreans",
+      "orea"
      ],
      "place of the capital": 5
     }
@@ -1105,11 +1175,11 @@
     "logit lens": {
      "best words": [
       "Yard",
-      "Gael",
       "Scotland",
-      "Scotland"
+      "Scotland",
+      "Gael"
      ],
-     "place of the capital": 9
+     "place of the capital": 13
     },
     "J-lens": {
      "best words": [
@@ -1124,21 +1194,21 @@
    "Wales": {
     "logit lens": {
      "best words": [
-      "pool",
-      "restling",
       "hire",
-      "mount"
+      "mount",
+      "pool",
+      "atson"
      ],
-     "place of the capital": 16
+     "place of the capital": 17
     },
     "J-lens": {
      "best words": [
-      "Cardiff",
       "Wales",
+      "Cardiff",
       "Welsh",
       "hire"
      ],
-     "place of the capital": 1
+     "place of the capital": 2
     }
    },
    "Jamaica": {
@@ -1147,9 +1217,9 @@
       "Plain",
       "Jamaica",
       "Jama",
-      "awks"
+      "Kingston"
      ],
-     "place of the capital": 5
+     "place of the capital": 4
     },
     "J-lens": {
      "best words": [
@@ -2110,18 +2180,18 @@
     "cosine": 1.0
    },
    "average": {
-    "relative error": 0.879,
-    "cosine": 0.586
+    "relative error": 0.884,
+    "cosine": 0.555
    }
   },
   "100% of the swap": {
    "local": {
-    "relative error": 0.577,
-    "cosine": 0.813
+    "relative error": 0.569,
+    "cosine": 0.827
    },
    "average": {
-    "relative error": 0.871,
-    "cosine": 0.676
+    "relative error": 0.87,
+    "cosine": 0.642
    }
   }
  }
