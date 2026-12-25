@@ -32,11 +32,25 @@
      0.084
     ]
    },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.084
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.667,
+    "interval": [
+     0.516,
+     0.79
     ]
    },
    "sum minus Patchscope": {
@@ -278,11 +292,25 @@
      0.121
     ]
    },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.121
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.121
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.714,
+    "interval": [
+     0.529,
+     0.847
     ]
    },
    "sum minus Patchscope": {
@@ -429,6 +457,16 @@
      "Welsh",
      "Welsh"
     ]
+   },
+   "sum, by spelling": {
+    "starts like the country": [
+     15,
+     15
+    ],
+    "starts differently": [
+     7,
+     13
+    ]
    }
   },
   "opposite": {
@@ -461,7 +499,21 @@
      0.142
     ]
    },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
    "sum with another donor's list": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
+   "sum with word embeddings": {
     "rate": 0.0,
     "interval": [
      0.0,
@@ -676,11 +728,25 @@
      0.129
     ]
    },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.129
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.129
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.038,
+    "interval": [
+     0.007,
+     0.189
     ]
    },
    "sum minus Patchscope": {
@@ -851,11 +917,25 @@
      0.084
     ]
    },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.084
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.762,
+    "interval": [
+     0.615,
+     0.865
     ]
    },
    "sum minus Patchscope": {
@@ -1090,11 +1170,25 @@
      0.084
     ]
    },
+   "donor minus the others": {
+    "rate": 0.071,
+    "interval": [
+     0.025,
+     0.19
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.084
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.595,
+    "interval": [
+     0.445,
+     0.73
     ]
    },
    "sum minus Patchscope": {
@@ -1329,11 +1423,25 @@
      0.142
     ]
    },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.096
+    ]
+   },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
      0.096
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.028,
+    "interval": [
+     0.005,
+     0.142
     ]
    },
    "sum minus Patchscope": {
@@ -1515,71 +1623,85 @@
    }
   },
   "capital, longer names": {
-   "donors": 62,
+   "donors": 57,
    "Patchscope": {
-    "rate": 0.323,
+    "rate": 0.351,
     "interval": [
-     0.22,
-     0.446
+     0.24,
+     0.481
     ]
    },
    "sum": {
-    "rate": 0.194,
+    "rate": 0.246,
     "interval": [
-     0.114,
-     0.309
+     0.152,
+     0.371
     ]
    },
    "receiver alone": {
     "rate": 0.0,
     "interval": [
      0.0,
-     0.058
+     0.063
     ]
    },
    "donor alone": {
-    "rate": 0.016,
+    "rate": 0.018,
     "interval": [
      0.003,
-     0.086
+     0.093
+    ]
+   },
+   "donor minus the others": {
+    "rate": 0.0,
+    "interval": [
+     0.0,
+     0.063
     ]
    },
    "sum with another donor's list": {
     "rate": 0.0,
     "interval": [
      0.0,
-     0.058
+     0.063
+    ]
+   },
+   "sum with word embeddings": {
+    "rate": 0.298,
+    "interval": [
+     0.195,
+     0.427
     ]
    },
    "sum minus Patchscope": {
-    "mean": -0.129,
+    "mean": -0.105,
     "interval": [
-     -0.242,
-     -0.032
+     -0.211,
+     0.0
     ]
    },
-   "same word from both": 0.274,
+   "same word from both": 0.333,
    "repeats the donor if allowed": {
     "Patchscope": {
-     "rate": 0.097,
+     "rate": 0.053,
      "interval": [
-      0.045,
-      0.195
+      0.018,
+      0.144
      ]
     },
     "sum": {
-     "rate": 0.435,
+     "rate": 0.404,
      "interval": [
-      0.319,
-      0.559
+      0.286,
+      0.533
      ]
     }
    },
    "donor list, only the answers compete": {
-    "rate": 0.113,
+    "rate": 0.123,
     "interval": [
-     0.056,
-     0.215
+     0.061,
+     0.232
     ]
    },
    "words (Patchscope, sum)": {
@@ -1669,7 +1791,7 @@
     ],
     "Serbia": [
      "Bel",
-     "Sof"
+     "Bel"
     ],
     "Croatia": [
      "Bel",
@@ -1719,17 +1841,13 @@
      "Mumbai",
      "Bombay"
     ],
-    "Mexico": [
-     "Ci",
-     "Ant"
-    ],
     "Malaysia": [
      "Kuala",
      "Kuala"
     ],
     "Brazil": [
      "Bras",
-     "Sao"
+     "Bras"
     ],
     "Iceland": [
      "Rey",
@@ -1759,20 +1877,12 @@
      "St",
      "Bel"
     ],
-    "Panama": [
-     "Rome",
-     "Canal"
-    ],
     "Honduras": [
      "Teg",
      "Lag"
     ],
     "Nicaragua": [
      "Monte",
-     "Lisbon"
-    ],
-    "Guatemala": [
-     "San",
      "Lisbon"
     ],
     "Belarus": [
@@ -1807,10 +1917,6 @@
      "Rome",
      "Cas"
     ],
-    "Luxembourg": [
-     "Buch",
-     "Lag"
-    ],
     "Laos": [
      "Bangkok",
      "Bangkok"
@@ -1818,10 +1924,6 @@
     "Taiwan": [
      "Tai",
      "Tai"
-    ],
-    "Kuwait": [
-     "Baghdad",
-     "Abu"
     ],
     "Bahrain": [
      "Rome",
@@ -1831,22 +1933,6 @@
      "Tehran",
      "Jaw"
     ]
-   },
-   "whole name": {
-    "Patchscope": {
-     "rate": 0.306,
-     "interval": [
-      0.206,
-      0.43
-     ]
-    },
-    "sum": {
-     "rate": 0.194,
-     "interval": [
-      0.114,
-      0.309
-     ]
-    }
    }
   }
  },

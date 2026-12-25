@@ -53,6 +53,10 @@ def test_check_accepts_correct_answers(answer):
     w26.check(answer)
 
 
+def assumes_five_donors(receiver_scores, donor_scores):
+    return receiver_scores + donor_scores - (donor_scores.sum(0) - donor_scores) / 4
+
+
 def changes_its_input(receiver_scores, donor_scores):
     answer = w26.without_patching(receiver_scores, donor_scores)
     receiver_scores += 1
@@ -70,6 +74,7 @@ def changes_its_input(receiver_scores, donor_scores):
         (lambda r, d: d - w26.others_average(d), "receiver's row"),
         (lambda r, d: (r + d).mean(0), "one row"),
         (changes_its_input, "changed `receiver_scores`"),
+        (assumes_five_donors, "others' average"),
     ],
 )
 def test_check_names_the_mistake(mistake, message):
@@ -82,7 +87,7 @@ def test_check_names_the_mistake(mistake, message):
 
 def test_the_patchscope_matches_stock_gpt2(model):
     asked = w26.Question("what comes next")
-    tokens = core.encode([asked.prompt]).expand(3, -1)
+    tokens = core.encode([w26.QUESTIONS["what comes next"][1]]).expand(3, -1)
     words = [f" {word}" for word in list(asked.answers)[:3]]
     kept = model(core.encode(words), output_hidden_states=True).hidden_states
     donors = kept[w26.READ_AFTER][:, -1]
@@ -144,8 +149,12 @@ def test_guide_quotes_the_saved_result():
 
     cuba = result["Cuba"]
     places = {name: row["place of Havana"] for name, row in cuba.items()}
-    singles = [row[f"{side} alone"] for row in questions.values() for side in ("receiver", "donor")]
-    whole = {name: w26.percent(row) for name, row in longer["whole name"].items()}
+    alone = {
+        side: max((row[side] for row in questions.values()), key=lambda row: row["rate"])
+        for side in ("receiver alone", "donor alone", "donor minus the others")
+    }
+    spelling = questions["language"]["sum, by spelling"]
+    alike, different = spelling["starts like the country"], spelling["starts differently"]
     echo = questions["opposite"]["repeats the donor if allowed"]["sum"]
     same = f"{100 * capital['same word from both']:.0f}%"
     answers_only = "donor list, only the answers compete"
@@ -160,7 +169,12 @@ def test_guide_quotes_the_saved_result():
         f"{gap('capital')} and {gap('language')}",
         f"On opposites it falls to {rate('opposite', 'sum')}",
         f"on what comes next to {rate('what comes next', 'sum')}",
-        f"more than {w26.percent(max(singles, key=lambda row: row['rate']))} alone",
+        f"right for at most {w26.percent(alone['receiver alone'])} of the donors",
+        f"the donor's for at most {w26.percent(alone['donor minus the others'])}, even after",
+        f"still gets {rate('capital', 'sum with word embeddings')} of the capitals",
+        f"and {rate('language', 'sum with word embeddings')} of the languages",
+        f"{alike[0]} of the {alike[1]} languages",
+        f"{different[0]} of the other {different[1]}",
         f"place {places['receiver']} of one list and place {places['donor minus the others']}",
         f"right one for {rate('capital', answers_only)}",
         f"manage {rate('capital', embeddings)}",
@@ -169,8 +183,7 @@ def test_guide_quotes_the_saved_result():
         f"it gets {rate('capital, as a list', 'Patchscope')}",
         f"The sum stays at {rate('capital, other words', 'sum')} both times",
         f"On {longer['donors']} countries",
-        f"{first['sum']} against {first['Patchscope']}, a gap of {gap('capital, longer names')}",
-        f"nearly the same, {whole['sum']} and {whole['Patchscope']}",
+        f"gets {first['Patchscope']} and the sum {first['sum']}, a gap of −10 points [−21, 0]",
         f"only {same} of the {capital['donors']} countries",
         *(", ".join(cuba[name]["best words"]) for name in list(cuba)[:3]),
     ]
@@ -178,6 +191,8 @@ def test_guide_quotes_the_saved_result():
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+(?=%| points)", before_the_mistake))
     assert not [number for number in numbers if number not in printed]
+    assert alone["donor alone"]["rate"] <= alone["donor minus the others"]["rate"]
+    assert gap("capital, longer names") == "−10 points [−21, +0]"
     wrong_lists = [row["sum with another donor's list"]["rate"] for row in questions.values()]
     assert rate("capital, as a list", "sum") == rate("capital, other words", "sum")
     assert max(wrong_lists) == 0, "The guide says that this control gets nothing right."

@@ -6,7 +6,6 @@ GPT-2 finish that prompt. Here we compare it with a sum in which the two never m
 
 from __future__ import annotations
 
-import copy
 from collections import Counter
 from collections.abc import Callable, Sequence
 
@@ -35,6 +34,7 @@ CAPITALS = pairs("""
     Pakistan: Islamabad, Scotland: Edinburgh, Wales: Cardiff, Switzerland: Bern,
     Afghanistan: Kabul, Lebanon: Beirut, Philippines: Manila, Indonesia: Jakarta, Libya: Tripoli,
     Tunisia: Tunis, Jamaica: Kingston""")
+# Names of several tokens, scored by the first one. None starts with the country's own name.
 LONG_CAPITALS = pairs("""
     Argentina: Buenos Aires, Venezuela: Caracas, Kenya: Nairobi, Uganda: Kampala,
     Ethiopia: Addis Ababa, Nigeria: Abuja, Ghana: Accra, Zimbabwe: Harare, Somalia: Mogadishu,
@@ -43,14 +43,13 @@ LONG_CAPITALS = pairs("""
     Romania: Bucharest, Bulgaria: Sofia, Serbia: Belgrade, Croatia: Zagreb, Slovenia: Ljubljana,
     Slovakia: Bratislava, Latvia: Riga, Estonia: Tallinn, Lithuania: Vilnius, Georgia: Tbilisi,
     Armenia: Yerevan, Yemen: Sanaa, Qatar: Doha, Jordan: Amman, India: New Delhi,
-    Mexico: Mexico City, Malaysia: Kuala Lumpur, Brazil: Brasilia, Iceland: Reykjavik,
+    Malaysia: Kuala Lumpur, Brazil: Brasilia, Iceland: Reykjavik,
     Mongolia: Ulaanbaatar, Angola: Luanda, Rwanda: Kigali, Senegal: Dakar,
-    Mali: Bamako, Haiti: Port-au-Prince, Panama: Panama City, Honduras: Tegucigalpa,
-    Nicaragua: Managua, Guatemala: Guatemala City, Belarus: Minsk, Kazakhstan: Astana,
+    Mali: Bamako, Haiti: Port-au-Prince, Honduras: Tegucigalpa,
+    Nicaragua: Managua, Belarus: Minsk, Kazakhstan: Astana,
     Kosovo: Pristina, Bosnia: Sarajevo, Albania: Tirana,
     Macedonia: Skopje, Cyprus: Nicosia, Malta: Valletta,
-    Luxembourg: Luxembourg City, Laos: Vientiane, Taiwan: Taipei, Kuwait: Kuwait City,
-    Bahrain: Manama, Oman: Muscat""")
+    Laos: Vientiane, Taiwan: Taipei, Bahrain: Manama, Oman: Muscat""")
 LANGUAGES = pairs("""
     Germany: German, Spain: Spanish, Russia: Russian, China: Chinese, Greece: Greek,
     Poland: Polish, Sweden: Swedish, Norway: Norwegian, Turkey: Turkish, Thailand: Thai,
@@ -147,13 +146,13 @@ class Question:
     def __init__(self, name: str) -> None:
         self.answers, text = QUESTIONS[name]
         tokenizer, _ = core.load()
-        self.spelled = [tokenizer(f" {answer}").input_ids for answer in self.answers.values()]
-        self.right = torch.tensor([tokens[0] for tokens in self.spelled])
+        spelled = [tokenizer(f" {answer}").input_ids for answer in self.answers.values()]
+        self.right = torch.tensor([tokens[0] for tokens in spelled])
         self.own = torch.tensor([core.token(f" {word}") for word in self.answers])
         bare = core.states(core.encode([f" {word}" for word in self.answers]))
         self.donors = bare[:, READ_AFTER, -1]
         self.average = others_average(self.donors)
-        self.prompt, self.receiver = text, core.Receiver(text)
+        self.receiver = core.Receiver(text)
         self.patched = self.receiver.read(self.donors, PATCH_BEFORE)
         self.receiver_scores = self.receiver.read(self.average, PATCH_BEFORE)
         self.donor_scores = core.lens(self.donors)
@@ -176,21 +175,6 @@ class Question:
         only = torch.full_like(scores, -torch.inf)
         only[:, choices] = scores[:, choices]
         return self.hits(only)
-
-    def whole_name(self, states: Tensor, first: Tensor) -> Tensor:
-        """Of the answers with a right first token, which ones does the receiver also finish?"""
-        prompt, done = core.encode([self.prompt]), first.clone()
-        for end in range(1, max(map(len, self.spelled))):
-            rows = [i for i in done.nonzero().flatten().tolist() if len(self.spelled[i]) > end]
-            if not rows:
-                break
-            started = torch.tensor([self.spelled[i][:end] for i in rows])
-            text = torch.cat([prompt.expand(len(rows), -1), started], dim=1)
-            longer = copy.copy(self.receiver)
-            longer.after = core.embed(text)[:, self.receiver.position :]
-            following = longer.read(states[rows], PATCH_BEFORE).argmax(1)
-            done[rows] = following == torch.tensor([self.spelled[i][end] for i in rows])
-        return done
 
     def lists(self, word: str, added: Tensor) -> dict:
         """The best words in each list for one donor, and the place of the right answer."""
@@ -230,7 +214,10 @@ def experiment(
     for name in questions:
         asked = Question(name)
         added = without_patching(asked.receiver_scores, asked.donor_scores)
+        relative = asked.donor_scores - others_average(asked.donor_scores)
         wrong_list = asked.donor_scores.roll(asked.shift(), 0)
+        table = model.transformer.wte.weight
+        nearby = table[asked.own] @ table.T  # no block has run
         patched, summed = asked.hits(asked.patched), asked.hits(added)
         gap = summed.float() - patched.float()
         both = zip(asked.words(asked.patched).tolist(), asked.words(added).tolist(), strict=True)
@@ -240,8 +227,12 @@ def experiment(
             "sum": rate(summed),
             "receiver alone": rate(asked.hits(asked.receiver_scores)),
             "donor alone": rate(asked.hits(asked.donor_scores)),
+            "donor minus the others": rate(asked.hits(relative)),
             "sum with another donor's list": rate(
                 asked.hits(without_patching(asked.receiver_scores, wrong_list))
+            ),
+            "sum with word embeddings": rate(
+                asked.hits(without_patching(asked.receiver_scores, nearby))
             ),
             "sum minus Patchscope": {
                 "mean": gap.mean().item(),
@@ -261,16 +252,15 @@ def experiment(
                 for word, answers in zip(asked.answers, both, strict=True)
             },
         }
-        if name == "capital":
-            table = model.transformer.wte.weight
-            nearby = asked.among_answers(table[asked.own] @ table.T)
-            row["word embeddings, only the answers compete"] = rate(nearby)
-            result[SHOWN] = asked.lists(SHOWN, added)
-        if name == "capital, longer names":
-            row["whole name"] = {
-                "Patchscope": rate(asked.whole_name(asked.donors, patched)),
-                "sum": rate(asked.whole_name(asked.average, summed)),
+        if name == "language":
+            alike = torch.tensor([a[:3] == b[:3] for a, b in asked.answers.items()])
+            row["sum, by spelling"] = {
+                "starts like the country": [int(summed[alike].sum()), int(alike.sum())],
+                "starts differently": [int(summed[~alike].sum()), int((~alike).sum())],
             }
+        if name == "capital":
+            row["word embeddings, only the answers compete"] = rate(asked.among_answers(nearby))
+            result[SHOWN] = asked.lists(SHOWN, added)
     return result
 
 
@@ -285,18 +275,19 @@ def points(value: float) -> str:
 def summary(result: dict) -> str:
     """Every rate in the study, then the words behind some of them."""
     columns = {
-        "Patchscope": 12,
-        "sum": 6,
-        "receiver alone": 16,
-        "donor alone": 13,
-        "sum with another donor's list": 18,
+        "Patchscope": "Patchscope",
+        "sum": "sum",
+        "receiver alone": "receiver alone",
+        "donor alone": "donor alone",
+        "donor minus the others": "donor - others",
+        "sum with another donor's list": "sum, other donor",
+        "sum with word embeddings": "sum, embeddings",
     }
-    titles = [*list(columns)[:-1], "sum, other donor"]
-    head = "".join(f"{t:>{w}}" for t, w in zip(titles, columns.values(), strict=True))
+    head = "".join(f"  {title}" for title in columns.values())
     questions = result["questions"]
     lines = [f"{'right next word':<23}{'donors':>6}{head}{'sum minus Patchscope':>24}"]
     for name, row in questions.items():
-        cells = "".join(f"{percent(row[key]):>{width}}" for key, width in columns.items())
+        cells = "".join(f"  {percent(row[key]):>{len(title)}}" for key, title in columns.items())
         gap = row["sum minus Patchscope"]
         low, high = map(points, gap["interval"])
         gap = f"{points(gap['mean'])} [{low}, {high}]"
@@ -320,18 +311,15 @@ def summary(result: dict) -> str:
             )
 
     lines.append("")
+    if language := questions.get("language"):
+        for kind, (hits, count) in language["sum, by spelling"].items():
+            lines.append(f"language that {kind}: the sum gets {hits} of {count}")
     if capital := questions.get("capital"):
         same = f"{100 * capital['same word from both']:.0f}%"
         added = [answers[1] for answers in capital["words (Patchscope, sum)"].values()]
         word, times = Counter(added).most_common(1)[0]
         lines.append(f"capital: Patchscope and sum give the same word for {same} of countries")
         lines.append(f"capital: the sum's most common answer is {word}, {times} of {len(added)}")
-    if longer := questions.get("capital, longer names"):
-        whole = longer["whole name"]
-        lines.append(
-            f"capital, longer names: the whole name is right for {percent(whole['Patchscope'])} "
-            f"(Patchscope) and {percent(whole['sum'])} (sum)"
-        )
     if shown := result.get(SHOWN):
         right = CAPITALS[SHOWN]
         lines += ["", f"{SHOWN:<25}{'place of ' + right:>16}   best five words"]
@@ -373,9 +361,9 @@ def draw(result: dict) -> Figure:
     core.style(axis)
     axis.tick_params(axis="y", colors=core.INK)
     columns = {
-        "receiver alone": "receiver\nalone",
-        "donor alone": "donor\nalone",
-        "sum with another donor's list": "sum, other\ndonor",
+        "receiver alone": "receiver\nonly",
+        "donor minus the others": "donor\nonly",
+        "sum with another donor's list": "other\ndonor",
     }
     table.set_xlim(-0.5, len(columns) - 0.5)
     table.axis("off")
@@ -387,14 +375,21 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Callable[[Tensor, Tensor], Tensor]) -> None:
+    for donors in (5, 2):
+        check_with(function, donors)
+
+
+def check_with(function: Callable[[Tensor, Tensor], Tensor], donors: int) -> None:
     generator = torch.Generator().manual_seed(0)
-    receiver, donor = torch.randn(2, 5, 11, generator=generator)
+    receiver, donor = torch.randn(2, donors, 11, generator=generator)
     kept = receiver.clone(), donor.clone()
     answer = function(receiver, donor)
     assert_close(receiver, kept[0], msg="Your function changed `receiver_scores` itself.")
     assert_close(donor, kept[1], msg="Your function changed `donor_scores` itself.")
-    assert answer.shape == (5, 11), "Return one row of scores per donor."
-    others = torch.stack([donor[[j for j in range(5) if j != i]].mean(0) for i in range(5)])
+    assert answer.shape == (donors, 11), "Return one row of scores per donor."
+    others = torch.stack(
+        [donor[[j for j in range(donors) if j != i]].mean(0) for i in range(donors)]
+    )
     mistakes = {
         "Subtract what the other donors score on average.": donor,
         "Leave each donor out of its own average.": donor - donor.mean(0),
