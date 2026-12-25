@@ -136,7 +136,7 @@ If you had only checked retrieval by caption, you'd have concluded that a silhou
 <details>
 <summary>Which one?</summary>
 
-The parking meter. COCO's outline leaves out its blue side panels, so both "holes" there still show some meter. All outlines are a little tight, which is why we widen every hole by 3 pixels. Run `--grow 0` to see how much a thin rim of real object is worth, then change `paint` to fill the holes with blurred photo instead of grey.
+The parking meter. COCO's outline leaves out its blue side panels, so both "holes" there still show some meter. All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth: compare `+ 0 pixels` with `+ 3 pixels`. Then change `paint` to fill the holes with blurred photo instead of grey.
 
 </details>
 
@@ -149,6 +149,10 @@ Qwen3-VL cuts a photo into 14 × 14 squares and hands each one to its language m
 The obvious dictionary is the embedding matrix, with one row per word. There is another. Let the model read 4,000 photo captions, keep its vector for every word at six of its layers, and compare the patch with those 250,000 vectors. In that dictionary "glass" in a window and "glass" full of wine are two different entries.
 
 **Make a prediction first:** Take only the patches that lie on the photo's main object. For how many of them is the nearest word a name of that object? Forecast it for both dictionaries, and then for patches elsewhere in the photo.
+
+**Judge eight patches by eye** before you compute anything. Each photo has one marked patch and two word lists. One list holds the patch's five nearest words, the other belongs to a patch elsewhere in the same photo. Write down A, B or "can't tell" for all eight, then open [the key](figures/w47_key.txt).
+
+![Eight photos with a marked patch and two candidate word lists](figures/w47_blind.png)
 
 **Write these first** (about 10 minutes each).
 
@@ -177,15 +181,11 @@ These are the vectors at the *input* of the language model, before its first lay
 
 A patch names the object 13 points more often when it lies on the object (95% interval over photos, 9 to 18). The last row is a control. The caption dictionary is a hundred times larger, so it might win on size alone. Cut to the size of the embedding matrix it still wins.
 
-So had you stopped at the embedding matrix, you'd have concluded that image patches don't mean anything in words until layer 24, where that dictionary starts to work too.
+So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24, where that dictionary starts to work too.
 
 </details>
 
-**Is 20% low?** Read what the other patches on the object say: 20% name a colour, 16% are grammar words like "and", and most of the rest name a part, a material or a neighbour. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard". Our score counts all of those as wrong. A square of brown couch may honestly say "brown".
-
-A name list can't settle that, so judge it yourself. Each photo below has one marked patch and two word lists. One list belongs to the patch, the other to a patch elsewhere in the same photo. Write down A, B or "can't tell" for all eight, then open [the key](figures/w47_key.txt).
-
-![Eight photos with a marked patch and two candidate word lists](figures/w47_blind.png)
+**Is 20% low?** Read what the other patches on the object say. KINDS. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
 
 **Now paint the object out.** Fill the object with one flat colour and read the patches inside the hole. They show nothing.
 
@@ -390,7 +390,7 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 </details>
 
-**Now question the story.** Hue changes do two things at once. They punish the encoder for keeping colour, because the two copies disagree about it. They also make colour useless for telling pictures apart. The figure has a third contrastive encoder that separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. Nothing punishes it for keeping colour.
+**Now question the story.** Hue changes do two things at once. The two copies disagree about colour, so keeping it is punished. And colour becomes useless for telling pictures apart. The figure has a third contrastive encoder that separates the two. Its copies always agree on the hue, but so does every other picture in the batch: all red this step, all green the next. The copies never disagree about colour, and it never helps to tell them from the rest.
 
 **Make a prediction first:** What does the third encoder keep: shape, hue, both or neither?
 
@@ -399,9 +399,11 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Shape 66%, hue error 86°. It lands close to the encoder trained with hue changes (73% and 89°) and far from the one trained without. Take away colour as a way to tell pictures apart and the encoder turns to shape, and it lets colour go although nothing asked it to. The penalty adds a little: 7 points of shape (95% interval 1 to 13).
+Shape 66%, hue error 86°. It lands close to the encoder trained with hue changes (73% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart. Keeping it isn't free either: the loss scales every code to length 1, so a part that all pictures share leaves less room for what differs.
 
-That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the objective punishes it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
+A gap of 7 points of shape remains (95% interval 1 to 13). TWOHUE
+
+That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
 
 </details>
 
@@ -414,13 +416,13 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-| Target | Loss | Spread (std) | Effective rank | Shape | Hue error |
-|---|---:|---:|---:|---:|---:|
-| Slow average of the encoder | 0.0022 | 0.152 | 1.8 | 26% | 18° |
-| Current encoder, gradient stopped | 0.0059 | 0.009 | 4.6 | 34% | 29° |
-| Current encoder, learns too | 0.0001 | 0.011 | 11.1 | 26% | 52° |
+| Target | Loss (median) | Spread (std) | Spread after rescaling | Effective rank | Shape | Hue error |
+|---|---:|---:|---:|---:|---:|---:|
+| Slow average of the encoder | L1 | 0.152 | R1 | 1.8 | 26% | 18° |
+| Current encoder, gradient stopped | L2 | 0.009 | R2 | 4.6 | 34% | 29° |
+| Current encoder, learns too | L3 | 0.011 | R3 | 11.1 | 26% | 52° |
 
-Without the slow average, nearly every picture gets the same code, which makes the code easy to predict. The codes shrink to a dot next to the orange cloud. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+The codes shrink to a dot next to the orange cloud. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: still almost none. Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 

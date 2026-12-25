@@ -640,10 +640,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {NAMES[objective]}: {time.time() - start:.0f} s", flush=True)
 
     print(f"\n{nets} networks per objective, {args.steps} steps, width {WIDTH}; mean [95% bootstrap over networks]")
-    print(f"{'objective':34s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'rescaled std':>14s}{'final loss':>12s}")
+    print(f"{'objective':34s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'rescaled std':>14s}{'median loss':>12s}")
     for o in OBJECTIVES:
         print(f"{NAMES[o]:34s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
-              f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{rescaled[o].mean():14.3f}{losses[o][-50:].mean():12.4f}")
+              f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{rescaled[o].mean():14.3f}{np.median(losses[o][-50:].mean(0)):12.4f}")
     print("Losses compare only within one definition: the latent-prediction rows, or the contrastive rows.")
 
     print("\nPaired by network")

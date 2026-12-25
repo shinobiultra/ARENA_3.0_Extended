@@ -292,10 +292,10 @@ def main(argv: list[str] | None = None) -> dict:
     )
     holes = empty_patches(donor, [r.photo for r in report], banks, best)
     names = list(holes)
-    print(f"\nWhat do empty patches say? Share that name the hidden object, {len(holes[names[0]])} photos with room for both holes")
+    print("\nWhat do empty patches say? Share that name the hidden object")
     for name, values in holes.items():
         mean, low, high = (100 * v for v in paired_interval(values))
-        print(f"  {name:44s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]")
+        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(values)} photos")
     print("  Paired by photo, in points")
     for name, a, b in (
         ("object-shaped hole minus box-shaped hole", 1, 3),
@@ -399,7 +399,10 @@ def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarra
 
 
 def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int) -> dict[str, np.ndarray]:
-    """Paint the object out, then read the patches that no longer show a single pixel of the photo."""
+    """Paint the object out, then read the patches that no longer show a single pixel of the photo.
+
+    The first four rows cover every photo. The last two need room to move the hole onto plain background.
+    """
     names = (
         "photo untouched, patches on the object",
         "object-shaped hole, patches inside it",
@@ -413,19 +416,17 @@ def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int
     side = SIZE // 32
     for photo in photos:
         hole = grow(photo.mask, 6)
-        moved = move_mask(hole, hole | photo.others, step=16)
-        if moved is None:
-            continue
-        inside, elsewhere = (coverage(where, side, side) == 1 for where in (hole, moved))
-        if not (inside.any() and elsewhere.any()):
-            continue
-        colour = photo.pixels[~hole].mean(0).astype(np.uint8)
         box = box_of(hole)
         # Hide as much of the photo as the box does, but away from the object.
         more = hole | extra_pixels(photo, int(box.sum() - hole.sum()), seed=photo.image_id)
-        pictures = [photo.pixels, *(paint(photo.pixels, area, colour) for area in (hole, more, box)), photo.pixels]
-        pictures.append(paint(photo.pixels, moved, colour))
-        for name, picture, where in zip(names, pictures, (inside,) * 4 + (elsewhere,) * 2, strict=True):
+        moved = move_mask(hole, hole | photo.others, step=16)
+        colour = photo.pixels[~hole].mean(0).astype(np.uint8)
+        inside = coverage(hole, side, side) == 1
+        jobs = [(None, inside), (hole, inside), (more, inside), (box, inside)]
+        if moved is not None and (elsewhere := coverage(moved, side, side) == 1).any():
+            jobs += [(None, elsewhere), (moved, elsewhere)]
+        for name, (area, where) in zip(names, jobs, strict=False):
+            picture = photo.pixels if area is None else paint(photo.pixels, area, colour)
             reading = read(donor, photo, picture, only, [layer])
             out[name].append(named(reading, ("in context", layer))[where].mean())
     return {name: np.array(values) for name, values in out.items()}
