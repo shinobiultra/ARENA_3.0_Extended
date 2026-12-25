@@ -1842,8 +1842,8 @@ rejected calls add no line.)
 
 Each explanation is scored by [7.2]'s simulator, which reads the explanation and predicts the activation on every token, in two ways:
 
-- **the usual score**: the correlation with the real activations on corpus text, the latent's 8 strongest excerpts from documents nobody has shown the explainer and 8 random ones. This is [7.2]'s "top-and-random" score;
-- **the edit score**: the correlation with the real activations on the last word of every sentence in the test grid.
+- **the usual score**: the correlation with the real activations on corpus text, the latent's 5 strongest excerpts from documents nobody has shown the explainer and 5 random ones. This is [7.2]'s "top-and-random" score;
+- **the edit score**: the correlation with the real activations on the last word of 16 random sentences from the test grid.
 
 As a control, we also score every latent with the explanation of *another* latent.
 
@@ -1886,8 +1886,12 @@ for j in [0, 47, 3, 34]:
 corpus_acts = utils.sae_acts(gpt2, sae8, score_tokens, [g.latent for g in grids])
 windows = []
 for j in range(len(grids)):
-    places = verbalizers.scoring_examples(corpus_acts[..., j], t.Generator().manual_seed(j), n_top=8, n_random=8)
+    places = verbalizers.scoring_examples(corpus_acts[..., j], t.Generator().manual_seed(j), n_top=5, n_random=5)
     windows.append([verbalizers.get_window(gpt2, score_tokens, corpus_acts[..., j], seq, pos) for seq, pos in places])
+
+
+# the same 16 test sentences for every source, never sentence 0 (the excerpt that starts the test grid)
+test_cells = [np.random.default_rng(j).permutation(np.arange(1, g.test.acts.size))[:16] for j, g in enumerate(grids)]
 
 
 def simulate(requests):
@@ -1895,18 +1899,18 @@ def simulate(requests):
 
 
 def usual_scores(texts):
-    """[7.2]'s simulation score on 8 top and 8 random corpus excerpts, one number per latent."""
+    """[7.2]'s simulation score on 5 top and 5 random corpus excerpts, one number per latent."""
     predicted = iter(simulate([(text, toks) for text, latent_windows in zip(texts, windows) for toks, _ in latent_windows]))
     return np.array([verbalizers.correlation_score(t.cat([next(predicted) for _ in w]), t.cat([acts for _, acts in w])) for w in windows])
 
 
 def edit_scores(texts):
-    """Correlation between simulated and real activations on the last words of the test grid, one number per latent."""
-    predicted = iter(simulate([(text, toks) for text, g in zip(texts, grids) for toks in g.test.tokens[1:]]))
+    """Correlation between simulated and real activations on the last word of the 16 test sentences, one number per latent."""
+    predicted = iter(simulate([(text, g.test.tokens[cell]) for text, g, cells in zip(texts, grids, test_cells) for cell in cells]))
     return np.array(
         [
-            verbalizers.correlation_score(t.stack([next(predicted)[-1] for _ in g.test.tokens[1:]]), t.tensor(g.test.acts.ravel()[1:], dtype=t.float32))
-            for g in grids
+            verbalizers.correlation_score(t.stack([next(predicted)[-1] for _ in cells]), t.tensor(g.test.acts.ravel()[cells], dtype=t.float32))
+            for g, cells in zip(grids, test_cells)
         ]
     )
 
