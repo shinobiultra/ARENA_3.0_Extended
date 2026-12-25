@@ -89,8 +89,8 @@ and by the end you'll be able to say where the factor of thirteen comes from.
 Patching and EAP.
 
 **Setup:** Part 1 runs on a CPU in seconds. Parts 2 and 3 need a CUDA GPU with about 8 GB free, plus a one-off download
-of GPT-2 Small's twelve released transcoders (about 1.8 GB). After the download, the whole notebook runs in about two
-minutes on a laptop GPU.
+of GPT-2 Small's twelve released transcoders (about 1.8 GB). After the download, the whole notebook runs in about
+three minutes on a laptop GPU.
 '''
 
 # ! CELL TYPE: markdown
@@ -913,7 +913,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SUPERNODES</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer  9, ' 17'      influence 0.165   pushes up ['68', '69', '54', '58', '74']
+layer 10, ' 17'      influence 0.156   pushes up ['49', '51', '54', '56', '53']
+layer  8, ' 17'      influence 0.088   pushes up ['40', '85', '35', '30', '45']
+layer 11, ' 17'      influence 0.082   pushes up ['47', '67', '78', '48', '74']
+layer  0, '32'       influence 0.072   pushes up ['00', '50', '30', '80', 'mm']
+layer  7, ' 17'      influence 0.035   pushes up ['actionDate', '09', '08', '07', '02']
+layer  0, ' 17'      influence 0.034   pushes up ['76', 'th', 'MH', '87', '89']
+layer  0, ' 17'      influence 0.032   pushes up ['th', '76', 'rd', '89', '87']
+layer  6, ' 17'      influence 0.031   pushes up ['leans', 'lean', 'ptive', 'rated', 'PP']
+layer  0, ' lasted'  influence 0.029   pushes up [' therap', ' lasting', ' lasted', ' Gleaming', ' longer']
+layer  0, ' from'    influence 0.028   pushes up [' afar', ' whence', ' thence', ' abroad', ' inside']
+layer  4, '32'       influence 0.026   pushes up [' thanks', ' Mexican', 'istas', '–', 'Footnote']</pre>
 
 </details>
 '''
@@ -1374,7 +1385,16 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LADDER</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): 71 supernodes have a control at their site
+  a supernode pushes 3.5 times as hard as its nearest control (median; largest 21.0) against 'random, same layer':
+  30.3 times the average effect [16.1, 52.5], larger in 89% of pairs (Wilcoxon p = 4.1e-12) against 'same site,
+  nearest activation':  6.4 times the average effect [3.7, 10.9], larger in 82% of pairs (Wilcoxon p = 2.9e-09)
+  against 'same site, equal push':  1.5 times the average effect [0.9, 2.4], larger in 51% of pairs (Wilcoxon p =
+  0.94) currency (Tokyo -&gt; yen): 94 supernodes have a control at their site a supernode pushes 2.8 times as hard as
+  its nearest control (median; largest 46.5) against 'random, same layer': 17.2 times the average effect [10.3, 27.9],
+  larger in 94% of pairs (Wilcoxon p = 2.7e-15) against 'same site, nearest activation':  6.8 times the average effect
+  [4.7, 9.7], larger in 81% of pairs (Wilcoxon p = 6e-12) against 'same site, equal push':  2.1 times the average
+  effect [1.4, 2.9], larger in 65% of pairs (Wilcoxon p = 0.0017)</pre>
 
 </details>
 '''
@@ -1562,7 +1582,18 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured)        free  frozen   shift, 95% interval
+greater-than  war 1732       +0.54   -0.04   -0.58 [-1.14, +0.02]
+greater-than  plan 1645      +0.39   -0.01   -0.40 [-1.08, +0.35]
+greater-than  siege 1856     +0.35   +0.26   -0.09 [-0.30, +0.09]
+greater-than  conflict 1762  +0.40   -0.00   -0.41 [-0.71, +0.01]
+greater-than  trip 1834      +0.21   +0.13   -0.08 [-0.41, +0.18]
+currency      Tokyo          +0.29   +0.75   +0.46 [+0.09, +0.67]
+currency      London         +0.05   +0.67   +0.62 [-0.59, +1.16]
+currency      Moscow         +0.43   +0.91   +0.49 [+0.21, +0.72]
+currency      Beijing        +0.42   +0.87   +0.45 [+0.20, +0.94]
+currency      Berlin         +0.79   +0.59   -0.21 [-0.50, +0.14]
+currency      Paris          +0.74   +0.71   -0.03 [-0.33, +0.17]</pre>
 
 </details>
 '''
@@ -1703,7 +1734,21 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_ONE_OUT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__)                  free  frozen   shift, 95% interval
+  all (83)                                  +0.54   -0.04   -0.58 [-1.14, +0.02]
+  without layer 0 (71)                      +0.77   +0.78   +0.00 [-0.06, +0.05]
+  without the two largest predictions (81)  +0.75   +0.67   -0.08 [-0.33, +0.11]
+  rank correlation, all                     +0.25   +0.10
+  direct edges only, without layer 0        +0.48   +0.49
+  layer 0 has 12 supernodes and 76% of the predictions' variance
+
+currency (Tokyo -&gt; yen)                      free  frozen   shift, 95% interval
+  all (108)                                 +0.29   +0.75   +0.46 [+0.09, +0.67]
+  without layer 0 (94)                      +0.70   +0.85   +0.15 [+0.03, +0.40]
+  without the two largest predictions (106) +0.44   +0.69   +0.24 [-0.02, +0.59]
+  rank correlation, all                     +0.45   +0.58
+  direct edges only, without layer 0        +0.68   +0.87
+  layer 0 has 14 supernodes and 90% of the predictions' variance</pre>
 
 </details>
 '''
@@ -1769,7 +1814,17 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS_WITHOUT_LAYER_0</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than  war 1732       all: +0.54 -&gt; -0.04    without layer 0: +0.77 -&gt; +0.78
+greater-than  plan 1645      all: +0.39 -&gt; -0.01    without layer 0: +0.91 -&gt; +0.91
+greater-than  siege 1856     all: +0.35 -&gt; +0.26    without layer 0: +0.88 -&gt; +0.86
+greater-than  conflict 1762  all: +0.40 -&gt; -0.00    without layer 0: +0.84 -&gt; +0.84
+greater-than  trip 1834      all: +0.21 -&gt; +0.13    without layer 0: +0.86 -&gt; +0.85
+currency      Tokyo          all: +0.29 -&gt; +0.75    without layer 0: +0.70 -&gt; +0.85
+currency      London         all: +0.05 -&gt; +0.67    without layer 0: +0.50 -&gt; +0.70
+currency      Moscow         all: +0.43 -&gt; +0.91    without layer 0: -0.02 -&gt; +0.60
+currency      Beijing        all: +0.42 -&gt; +0.87    without layer 0: +0.81 -&gt; +0.92
+currency      Berlin         all: +0.79 -&gt; +0.59    without layer 0: +0.66 -&gt; +0.62
+currency      Paris          all: +0.74 -&gt; +0.71    without layer 0: +0.66 -&gt; +0.62</pre>
 
 </details>
 '''
@@ -1782,7 +1837,16 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_TEXT_PROMPTS
+**On greater-than, yes.** Without layer 0, freezing attention moves none of the five correlations by more than 0.02,
+and all of them are higher than before, at 0.77 to 0.91.
+
+**On the currency prompts, a smaller effect of attention is left.** Tokyo, London and Beijing still gain 0.11 to 0.20.
+Moscow gains more than before: without layer 0, its graph gets nothing right until attention is frozen. The two ` euro`
+prompts still don't gain. So on some prompts the graph really does miss where attention looks, and on greater-than
+it was never about attention.
+
+Leaving points out is a diagnosis, not a repair. The graph does make predictions about layer 0, they're its largest,
+and they are wrong. Why?
 
 From here on, we'll print each correlation with and without layer 0.
 </details>
@@ -1884,7 +1948,15 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OWN_WORLD</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">everything frozen, effect / dose    slope: all  layers 1-11  layer 0    r: all  layers 1-11  largest miss
+greater-than (1732 -&gt; 17__)
+  replacement model, dose 2%              1.00         1.00     1.00      1.00         1.00          0.60
+  replacement model, dose 0.2%            1.00         1.00     1.00      1.00         1.00          0.15
+  GPT-2, dose 2%                          0.21         0.96     0.05      0.40         0.88          4.62
+currency (Tokyo -&gt; yen)
+  replacement model, dose 2%              0.97         0.99     0.97      1.00         1.00          0.27
+  replacement model, dose 0.2%            1.00         1.00     1.00      1.00         1.00          0.10
+  GPT-2, dose 2%                          0.16         0.63     0.12      0.52         0.83          6.80</pre>
 
 </details>
 '''
@@ -1905,7 +1977,7 @@ fewer.
 
 **GPT-2 hardly reacts to layer 0 at all.** The graph promises changes of 5 and more, its own model delivers them, and
 GPT-2 stays far behind: a slope of 0.05 on greater-than and 0.12 on Tokyo. The later layers' supernodes with large
-predictions do follow the graph, with slopes of 0.97 and 0.63. (Slope and r are decided by the large predictions, so
+predictions do follow the graph, with slopes of 0.96 and 0.63. (Slope and r are decided by the large predictions, so
 this says little about the crowd near zero.)
 
 Nothing about attention or LayerNorm can explain this, because both are frozen in both models. The vector we subtract
@@ -1926,8 +1998,8 @@ near-perfect score.
 r'''
 ## Why layer 0?
 
-GPT-2's MLPs answer a change differently from their transcoders. But why does that ruin the predictions for layer 0, and not
-those for the large supernodes of layers 8 and 9?
+GPT-2's MLPs answer a change differently from their transcoders. But why does that ruin the predictions for layer 0,
+and not those for the large supernodes of layers 8 and 9?
 '''
 
 # ! CELL TYPE: markdown
@@ -1944,9 +2016,9 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-No code this time. Write down **two** explanations that would both produce the figure above. Then find an experiment for
-which they predict different results, using only functions you already have (look at the arguments of `replacement_hooks`),
-and sketch the curve that each one predicts.
+No code this time. Write down **two** explanations that would both produce the figure above. Then find an experiment
+for which they predict different results, using only functions you already have (look at the arguments of
+`replacement_hooks`), and sketch the curve that each one predicts.
 
 <details>
 <summary>Hint</summary>
@@ -1958,12 +2030,13 @@ number of stand-ins that matters, or one in particular?
 <details>
 <summary>Answer - one good pair</summary>
 
-- **It adds up.** Every transcoder answers a change a little differently from its MLP, and a path from layer 0 meets all of
-  them.
+- **It adds up.** Every transcoder answers a change a little differently from its MLP, and a path from layer 0 meets
+  all of them.
 - **One bad stand-in.** A single transcoder is badly wrong about changes, and most layer-0 paths go through it.
 
-Go from one model to the other one MLP at a time, and follow the slope of the layer-0 supernodes. If the errors add up, it
-falls a little with every swap. If one transcoder is to blame, it stays near 1 until that layer is swapped, and then drops.
+Go from one model to the other one MLP at a time, and follow the slope of the layer-0 supernodes. If the errors add
+up, it falls a little with every swap. If one transcoder is to blame, it stays near 1 until that layer is swapped, and
+then drops.
 </details>
 '''
 
@@ -1972,9 +2045,9 @@ falls a little with every swap. If one transcoder is to blame, it stays near 1 u
 # ! TAGS: []
 
 r'''
-Here is one such experiment. Start from the replacement model, with everything frozen, and put GPT-2's own MLPs back: first
-layer 1, then layers 1 and 2, and so on up to layer 11. After each swap, measure the layer-0 supernodes and take their slope
-against the graph's predictions.
+Here is one such experiment. Start from the replacement model, with everything frozen, and put GPT-2's own MLPs back:
+first layer 1, then layers 1 and 2, and so on up to layer 11. After each swap, measure the layer-0 supernodes and take
+their slope against the graph's predictions.
 
 **Make a prediction first:** the slope starts at 1.00 and has to end at 0.05. Draw the line in between that you
 expect.
@@ -2018,7 +2091,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUT_BACK</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">GPT-2's own MLPs at layers 1 to    none     1     2     3     4     5     6     7     8     9    10    11
+greater-than (1732 -&gt; 17__)        1.00  0.86  0.60  0.41  0.29  0.14  0.10  0.08  0.08  0.06  0.04  0.05
+currency (Tokyo -&gt; yen)            0.97  1.09  0.79  0.64  0.52  0.45  0.36  0.30  0.27  0.22  0.20  0.12</pre>
 
 </details>
 '''
@@ -2110,7 +2185,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ANSWERS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                               layer 0 on '32' (pos 8)   layer 0 on ' 17' (pos 12)
+graph                                            -4.64                       -2.73
+graph with floor                                 -2.32                       -1.53
+replacement model                                -2.31                       -1.44
+GPT-2, both frozen                               -0.63                       +0.03
+GPT-2, LayerNorm frozen                          -1.70                       -4.05
+GPT-2, attention frozen                          +0.55                       +2.19
+GPT-2, nothing frozen                            -0.35                       -0.72</pre>
 
 </details>
 '''
@@ -2144,7 +2226,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INTERACTION</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">layer 0 on '32' (pos 8): added up -0.52, measured -0.35, interaction +0.16
+layer 0 on ' 17' (pos 12): added up -1.89, measured -0.72, interaction +1.17</pre>
 
 </details>
 '''
@@ -2214,7 +2297,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORLDS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">r(predicted, measured)       greater-than             Tokyo         
+                             all    no layer 0     all    no layer 0
+both frozen                +0.49         +0.89   +0.90         +0.90
+LayerNorm frozen           +0.81         +0.90   +0.42         +0.68
+attention frozen           -0.04         +0.78   +0.75         +0.85
+nothing frozen             +0.54         +0.77   +0.29         +0.70</pre>
 
 </details>
 '''
@@ -2275,7 +2363,12 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY_IT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">metric 3.36, 121 supernodes, error share 0.17
+r with attention free -0.04, frozen +0.74, shift +0.78 [+0.31, +1.12]
+without layer 0:      -0.30, frozen +0.50, shift +0.79 [+0.41, +1.13]
+  layer  0, ' Mary'  predicted -5.63, free -0.13, frozen -0.86
+  layer  0, ' John'  predicted +3.20, free -0.29, frozen +1.23
+  layer  1, ' Mary'  predicted -0.72, free +0.27, frozen +0.08</pre>
 
 </details>
 '''
@@ -2288,7 +2381,13 @@ r'''
 <details>
 <summary>Help - what should I look for?</summary>
 
-FILL_TEXT_IOI
+This is the indirect object identification (IOI) task from [1.4.1], and here layer 0 *isn't* the story. With or without
+it, the graph's predictions are useless until attention is frozen: the shift is +0.78 with layer 0 and +0.79 without. That
+fits what you know about the task. GPT-2 solves it with heads that look for the repeated name and copy the other one.
+Remove the features of a name, and those heads look somewhere else, which this graph has no edge for.
+
+Layer 0 is wrong in its usual way too: the graph says −5.63 for ` Mary`, and GPT-2 says −0.13, or −0.86 with attention
+frozen.
 
 Try a prompt whose answer depends less on where attention looks, such as a word completion (`" The Eiffel Tow"` with
 `"er"` against `"n"`), and guess first how large the shift will be without layer 0.
@@ -2464,7 +2563,7 @@ The correlation is in:
 ## Q6. Four groups of layers &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 6 points
 
 **From the lesson.** With everything frozen and a 2% dose, GPT-2 hardly reacted to greater-than's layer-0 supernodes,
-while the supernodes of layers 1 to 11 had a slope of 0.97.
+while the supernodes of layers 1 to 11 had a slope of 0.96.
 
 **This question changes.** You split those later layers up. For each group of supernodes, take the average distance
 between GPT-2's effect and the graph's prediction, and divide it by the average size of the predictions: 0 is a

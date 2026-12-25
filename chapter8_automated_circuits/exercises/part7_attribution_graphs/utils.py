@@ -169,11 +169,11 @@ def plot_supernode_graph(graph, groups: dict, influence: t.Tensor, labels: dict,
     last = graph.n_pos - 1
     for (layer, pos), tokens in labels.items():
         text = " ".join(token.strip() for token in tokens[: 5 if pos == last else 2])
-        ax.annotate(text.replace("$", r"\$"), (pos, layer), xytext=(17 if pos == last else 9, 9 if pos != last else 0),
+        ax.annotate(text.replace("$", r"\$"), (pos, layer), xytext=(17, 0) if pos == last else (9, 13 if pos % 2 else -17),
                     textcoords="offset points", va="center", fontsize=9, color=INK, zorder=3,
                     bbox=dict(facecolor="white", edgecolor="none", alpha=0.75, pad=0.8))
     ax.set_xticks(range(1, graph.n_pos), [repr(token) for token in graph.token_strs[1:]], rotation=35, ha="right")
-    ax.set(yticks=range(graph.n_layers), ylabel="layer", xlim=(0.4, last + 2.4), ylim=(-0.7, graph.n_layers - 0.3),
+    ax.set(yticks=range(graph.n_layers), ylabel="layer", xlim=(0.4, last + 2.4), ylim=(-0.9, graph.n_layers - 0.3),
            title="Supernodes of the pruned graph: size = influence, lines = strongest credit, text = tokens pushed up")
     ax.spines[["top", "right"]].set_visible(False)
     shades = plt.get_cmap("viridis")(np.linspace(0.05, 0.85, len(year_push)))
@@ -206,8 +206,9 @@ def plot_prompt_shifts(tested: dict[str, dict], without_layer_0: bool = False):
                 gap = 0.075 - (y[i + 1] - y[i])
                 if gap > 0:
                     y[i], y[i + 1] = y[i] - gap / 2, y[i + 1] + gap / 2
-        for height, (_, name) in zip(y, labels):
-            ax.text(1.08, height, name, va="center", fontsize=8.5, color=INK)
+        for height, (value, name) in zip(y, labels):
+            ax.plot([1.01, 1.09], [value, height], color=GREY, lw=0.7, zorder=0)
+            ax.text(1.11, height, name, va="center", fontsize=8.5, color=INK)
         mean = np.array(list(pairs.values())).mean(0)
         ax.plot([0, 1], mean, "s-", color=INK, lw=3, ms=8, label=f"mean: {mean[0]:.2f} to {mean[1]:.2f}")
         ax.axhline(0, color="#dee2e6", lw=0.8, zorder=0)
