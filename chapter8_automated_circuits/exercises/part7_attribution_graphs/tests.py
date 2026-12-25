@@ -140,3 +140,125 @@ def test_predicted_effect(predicted_effect: Callable, Graph) -> None:
         msg="propagate=False keeps only the removed features' direct edges to the metric.",
     )
     print("All tests in `test_predicted_effect` passed!")
+
+
+def tiny_model_and_graph(Graph, Transcoder):
+    """A random 3-layer transformer, random transcoders, and a graph of three features in it."""
+    from transformer_lens import HookedTransformer, HookedTransformerConfig
+
+    cfg = HookedTransformerConfig(
+        n_layers=3, d_model=16, n_ctx=8, d_head=8, n_heads=2, d_mlp=32, d_vocab=20, act_fn="gelu",
+        normalization_type="LN", seed=0, device="cpu",
+    )
+    model = HookedTransformer(cfg)
+    gen = t.Generator().manual_seed(0)
+    rand = lambda *shape, scale=1.0: scale * t.randn(*shape, generator=gen)
+    transcoders = [Transcoder(rand(16, 24), rand(24), rand(24, 16, scale=0.3), rand(16, scale=0.1)) for _ in range(3)]
+    graph = Graph(
+        tokens=t.tensor([[0, 5, 9, 3, 7]]),
+        token_strs=["<bos>", "a", "b", "c", "d"],
+        feat_layer=t.tensor([0, 0, 2]),
+        feat_pos=t.tensor([2, 2, 4]),
+        feat_id=t.tensor([4, 11, 6]),
+        feat_act=t.tensor([2.0, 1.5, 3.0]),
+        adjacency=t.zeros(4, 3 + 15 + 5),
+        n_layers=3,
+        n_pos=5,
+        metric_value=0.0,
+    )
+    metric = lambda logits: logits[:, -1, 3] - logits[:, -1, 5]
+    with t.no_grad():
+        graph.metric_value = float(metric(model(graph.tokens)))
+    return model, transcoders, graph, metric
+
+
+def test_real_effect(real_effect: Callable, Graph, Transcoder) -> None:
+    model, transcoders, graph, metric = tiny_model_and_graph(Graph, Transcoder)
+    with t.no_grad():
+        clean_logits, cache = model.run_with_cache(graph.tokens)
+        clean = metric(clean_logits)
+
+        def restart_after_layer_0(dose: float, freeze: tuple[str, ...] = ()) -> t.Tensor:
+            """The oracle: edit the residual stream after layer 0 by hand, and run only layers 1 and 2 on it."""
+            resid = cache["blocks.0.hook_resid_post"].clone()
+            resid[0, 2] -= dose * (2.0 * transcoders[0].W_dec[4] + 1.5 * transcoders[0].W_dec[11])
+            names = [n for n in cache if freeze and n.endswith(freeze) and not n.startswith("blocks.0.")]
+            hooks = [(n, lambda act, hook: cache[hook.name]) for n in names]
+            return metric(model.run_with_hooks(resid, start_at_layer=1, fwd_hooks=hooks)) - clean
+
+        def last_layer(frozen_scale: bool) -> t.Tensor:
+            """Removing the layer-2 feature: only the final LayerNorm and the unembedding come after it."""
+            resid = cache["blocks.2.hook_resid_post"][:, -1] - 3.0 * transcoders[2].W_dec[6]
+            resid = resid - resid.mean(-1, keepdim=True)
+            scale = cache["ln_final.hook_scale"][:, -1] if frozen_scale else resid.pow(2).mean(-1, keepdim=True).sqrt()
+            logits = (resid / scale * model.ln_final.w + model.ln_final.b) @ model.W_U + model.b_U
+            return logits[:, 3] - logits[:, 5] - clean
+
+        args = (model, transcoders, graph)
+        close = lambda actual, expected, msg: t.testing.assert_close(
+            t.as_tensor(actual).detach().float().reshape(-1), expected.reshape(-1), atol=2e-4, rtol=1e-3,
+            msg=lambda default: f"{msg}\n{default}",
+        )
+        both = real_effect(*args, [[0, 1], [2]], metric)
+        assert t.as_tensor(both).shape == (2,), "Return one number per set, shape (len(remove_sets),)."
+        close(both[:1], restart_after_layer_0(1.0),
+              "Removing layer-0 features: subtract feat_act * W_dec from that layer's MLP output, at the features' "
+              "position only, and let the model's own later layers (not the transcoders) respond.")
+        close(both[1:], last_layer(False), "Each set belongs to its own copy of the prompt in the batch.")
+        close(real_effect(*args, [[0, 1]], metric, freeze=("hook_pattern",)), restart_after_layer_0(1.0, ("hook_pattern",)),
+              "With freeze=('hook_pattern',), every attention pattern should stay at its clean value.")
+        close(real_effect(*args, [[2]], metric, freeze=("hook_pattern", "hook_scale")), last_layer(True),
+              "With 'hook_scale' in freeze, every LayerNorm scale (the final one too) should stay at its clean value.")
+        close(real_effect(*args, [[0, 1]], metric, dose=0.25), restart_after_layer_0(0.25),
+              "`dose` scales the vector you subtract, not the effect you return.")
+        doses = real_effect(*args, [[0, 1], [0, 1]], metric, dose=[1.0, -0.5])
+        close(doses, t.cat([restart_after_layer_0(1.0), restart_after_layer_0(-0.5)]),
+              "`dose` can also be a list with one number per set.")
+    print("All tests in `test_real_effect` passed!")
+
+
+def test_matched_control(matched_control: Callable, Graph) -> None:
+    #              supernode   same site          same layer, other position   other layer
+    act = t.tensor([5.0, 1.0,  4.0, 1.2, 0.1, 3.0,  5.0, 1.0,                  5.0, 1.0, 2.0])
+    layer = t.tensor([1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2])
+    pos = t.tensor([3, 3, 3, 3, 3, 3, 2, 2, 3, 3, 3])
+    n = len(act)
+    graph = Graph(t.zeros(1, 4, dtype=t.long), ["", "a", "b", "c"], layer, pos, t.arange(n), act, t.zeros(n + 1, n), 3, 4, 0.0)
+    groups = {(1, 3): [0, 1], (2, 3): [8, 9]}
+    controls = matched_control(graph, groups)
+    assert set(controls) == set(groups), "Return one entry per supernode, with the same keys as `groups`."
+    assert controls[(2, 3)] is None, "Only one other feature sits at layer 2, position 3: too few to match, so None."
+    chosen = controls[(1, 3)]
+    assert len(chosen) == len(set(chosen)) == 2, "The control needs as many features as the supernode, each used once."
+    assert not set(chosen) & {0, 1}, "The control can't contain the supernode's own features."
+    assert not set(chosen) & {6, 7}, "Features 6 and 7 have the same activations but sit at another position."
+    assert not set(chosen) & {8, 9, 10}, "Features 8 to 10 are in another layer."
+    assert sorted(chosen) == [2, 3], "Match on activation: 5.0 is nearest to 4.0, and 1.0 is nearest to 1.2."
+    twins = matched_control(graph, {(1, 3): [0, 2]})[(1, 3)]
+    assert sorted(twins) == [3, 5], "5.0 takes 3.0, so 4.0 has to take the next nearest, 1.2: no feature is used twice."
+    print("All tests in `test_matched_control` passed!")
+
+
+def test_agreement_shift(agreement_shift: Callable) -> None:
+    gen = t.Generator().manual_seed(1)
+    n = 40
+    predicted = t.randn(n, generator=gen)
+    noise = t.randn(n, generator=gen)
+    free = predicted + 1.5 * noise
+    frozen = predicted + 1.4 * noise
+    r = lambda x, y: float(t.corrcoef(t.stack([x, y]))[0, 1])
+    r_free, r_frozen, (lo, hi) = agreement_shift(predicted, free, frozen)
+    t.testing.assert_close(r_free, r(predicted, free), atol=1e-4, rtol=0, msg="r_free = corr(predicted, free) on all supernodes.")
+    t.testing.assert_close(r_frozen, r(predicted, frozen), atol=1e-4, rtol=0, msg="r_frozen = corr(predicted, frozen).")
+    assert lo <= r_frozen - r_free <= hi, "The interval is for r_frozen - r_free, in that order."
+    shifts = []
+    for _ in range(2000):
+        idx = t.randint(n, (n,), generator=gen)
+        shifts.append(r(predicted[idx], frozen[idx]) - r(predicted[idx], free[idx]))
+    expected = t.quantile(t.tensor(shifts), t.tensor([0.025, 0.975])).tolist()
+    message = (
+        f"Expected an interval near [{expected[0]:.3f}, {expected[1]:.3f}], got [{lo:.3f}, {hi:.3f}]. Use the same resampled "
+        "supernodes for both correlations, and take the 2.5% and 97.5% quantiles of the difference."
+    )
+    assert abs(lo - expected[0]) < 0.01 and abs(hi - expected[1]) < 0.01, message
+    print("All tests in `test_agreement_shift` passed!")

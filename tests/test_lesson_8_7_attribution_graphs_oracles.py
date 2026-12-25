@@ -3,6 +3,7 @@
 import importlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch as t
@@ -127,6 +128,97 @@ def _predicted_direct_only(graph, keep, remove, propagate=True):
     return S.predicted_effect(graph, keep, remove, propagate=False)
 
 
+# --- Part 3: the intervention, its control and the comparison -------------------------------------------------
+
+
+def _effect_in_replacement_model(model, transcoders, graph, *args, **kwargs):
+    """Wrong (the old bug): every MLP is a transcoder plus its clean error, so GPT-2's own MLPs never respond."""
+    with model.hooks(fwd_hooks=S.replacement_hooks(model, transcoders, graph)):
+        return S.real_effect(model, transcoders, graph, *args, **kwargs)
+
+
+def _effect_ignores_freeze(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, dose=dose)
+
+
+def _effect_freezes_attention_only(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=("hook_pattern",) if freeze else (), dose=dose)
+
+
+def _effect_scaled_by_dose(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: removes everything and scales the answer, as if the model were linear."""
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze) * t.as_tensor(dose)
+
+
+def _effect_adds_the_write(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    return S.real_effect(model, transcoders, graph, sets, metric_fn, freeze=freeze, dose=(-t.as_tensor(dose)).tolist())
+
+
+def _effect_every_position(model, transcoders, graph, sets, metric_fn, freeze=(), dose=1.0):
+    """Wrong: subtracts the write at all positions."""
+    doses = t.as_tensor(dose, dtype=t.float32).expand(len(sets))
+    writes = t.zeros(graph.n_layers, len(sets), 1, model.cfg.d_model)
+    for b, features in enumerate(sets):
+        for i in features:
+            layer = int(graph.feat_layer[i])
+            writes[layer, b, 0] += doses[b] * graph.feat_act[i] * transcoders[layer].W_dec[graph.feat_id[i]]
+    hooks = [(f"blocks.{layer}.hook_mlp_out", lambda act, hook: act - writes[hook.layer()]) for layer in range(graph.n_layers)]
+    out = model.run_with_hooks(graph.tokens.expand(len(sets), -1), fwd_hooks=hooks)
+    return metric_fn(out) - graph.metric_value
+
+
+def _control_from_the_whole_layer(graph, groups):
+    """Wrong: matches activation but lets the control sit at any position."""
+    controls = {}
+    for (layer, pos), features in groups.items():
+        pool = [i for i in range(graph.n_feat) if int(graph.feat_layer[i]) == layer and i not in features]
+        pool.sort(key=lambda j: min(abs(float(graph.feat_act[j] - graph.feat_act[i])) for i in features))
+        controls[(layer, pos)] = pool[: len(features)] if len(pool) >= len(features) else None
+    return controls
+
+
+def _control_unmatched(graph, groups):
+    """Wrong: right site and size, but the weakest features instead of the nearest in activation."""
+    controls = {}
+    for (layer, pos), features in groups.items():
+        pool = [i for i in range(graph.n_feat)
+                if (int(graph.feat_layer[i]), int(graph.feat_pos[i])) == (layer, pos) and i not in features]
+        pool.sort(key=lambda j: float(graph.feat_act[j]))
+        controls[(layer, pos)] = pool[: len(features)] if len(pool) >= len(features) else None
+    return controls
+
+
+def _control_with_repeats(graph, groups):
+    """Wrong: the same candidate can stand in for two features."""
+    controls = {}
+    for (layer, pos), features in groups.items():
+        pool = [i for i in range(graph.n_feat)
+                if (int(graph.feat_layer[i]), int(graph.feat_pos[i])) == (layer, pos) and i not in features]
+        nearest = [min(pool, key=lambda j: abs(float(graph.feat_act[j] - graph.feat_act[i]))) for i in features]
+        controls[(layer, pos)] = nearest if len(pool) >= len(features) else None
+    return controls
+
+
+def _control_too_small(graph, groups):
+    """Wrong: returns whatever the site has instead of None."""
+    controls = S.matched_control(graph, groups)
+    return {key: [] if control is None else control for key, control in controls.items()}
+
+
+def _shift_unpaired(predicted, free, frozen, n_boot=4000, seed=0):
+    """Wrong: a different resample for each correlation."""
+    gen, n = t.Generator().manual_seed(seed), len(predicted)
+    a, b = t.randint(n, (n_boot, n), generator=gen), t.randint(n, (n_boot, n), generator=gen)
+    shift = S.pearson(predicted[a], frozen[a]) - S.pearson(predicted[b], free[b])
+    lo, hi = t.quantile(shift, t.tensor([0.025, 0.975])).tolist()
+    return float(S.pearson(predicted, free)), float(S.pearson(predicted, frozen)), (lo, hi)
+
+
+def _shift_reversed(predicted, free, frozen, n_boot=4000, seed=0):
+    r_free, r_frozen, (lo, hi) = S.agreement_shift(predicted, free, frozen, n_boot, seed)
+    return r_free, r_frozen, (-hi, -lo)
+
+
 CASES = [
     ("test_exact_edge_ablation_effects", ("exact_edge_ablation_effects", "make_planted_circuit"),
      {"exact_edge_ablation_effects": _effects_relative_to_corrupt}, "edge-alone"),
@@ -147,6 +239,18 @@ CASES = [
     ("test_predicted_effect", ("predicted_effect", "Graph"),
      {"predicted_effect": _predicted_ignoring_pruning}, "ignores-pruning"),
     ("test_predicted_effect", ("predicted_effect", "Graph"), {"predicted_effect": _predicted_direct_only}, "no-propagation"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_in_replacement_model}, "replacement-model"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_ignores_freeze}, "ignores-freeze"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_freezes_attention_only}, "freezes-attention-only"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_scaled_by_dose}, "scales-the-answer"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_adds_the_write}, "adds-the-write"),
+    ("test_real_effect", ("real_effect", "Graph", "Transcoder"), {"real_effect": _effect_every_position}, "every-position"),
+    ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_from_the_whole_layer}, "whole-layer"),
+    ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_unmatched}, "weakest-features"),
+    ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_with_repeats}, "repeats"),
+    ("test_matched_control", ("matched_control", "Graph"), {"matched_control": _control_too_small}, "smaller-set"),
+    ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_unpaired}, "unpaired"),
+    ("test_agreement_shift", ("agreement_shift",), {"agreement_shift": _shift_reversed}, "reversed"),
 ]
 
 
@@ -163,3 +267,19 @@ def test_solution_passes(test_name, names):
 def test_wrong_variant_fails(test_name, names, replaced, label):
     with pytest.raises((AssertionError, ValueError, IndexError, RuntimeError)):
         getattr(tests, test_name)(*_arguments(names, replaced))
+
+
+def test_the_graph_is_exact_in_its_own_world():
+    """With everything frozen and a tiny dose, predictions match the replacement model but not the model itself."""
+    model, transcoders, graph, metric = tests.tiny_model_and_graph(S.Graph, S.Transcoder)
+    model.tokenizer = SimpleNamespace(decode=lambda token: str(int(token)), padding_side="right")
+    graph = S.build_replacement_graph(model, transcoders, graph.tokens, metric)
+    everything = t.arange(graph.n_feat)
+    groups = list(S.group_supernodes(graph, everything).values())
+    predicted = t.tensor([S.predicted_effect(graph, everything, s) for s in groups])
+    args = (model, transcoders, graph, groups, metric, ("hook_pattern", "hook_scale"), 0.002)
+    in_model = S.real_effect(*args) / 0.002
+    with model.hooks(fwd_hooks=S.replacement_hooks(model, transcoders, graph)):
+        in_replacement = S.real_effect(*args) / 0.002
+    t.testing.assert_close(in_replacement, predicted, atol=2e-2, rtol=2e-2)
+    assert float((in_model - predicted).abs().max()) > 0.1

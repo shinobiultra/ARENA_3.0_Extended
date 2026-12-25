@@ -29,7 +29,9 @@ def load_gpt2(device: str):
 
     hf_model = AutoModelForCausalLM.from_pretrained("gpt2", revision=GPT2_REVISION)
     tokenizer = AutoTokenizer.from_pretrained("gpt2", revision=GPT2_REVISION)
-    return HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=tokenizer, device=device)
+    model = HookedTransformer.from_pretrained("gpt2-small", hf_model=hf_model, tokenizer=tokenizer, device=device)
+    model.requires_grad_(False)  # we differentiate with respect to features, never weights: this makes graphs much faster
+    return model
 
 
 def load_transcoders(device: str, n_layers: int = 12) -> list[Transcoder]:
@@ -70,30 +72,140 @@ def plot_planted_scores(circuit, exact: t.Tensor, ig: t.Tensor):
     return fig
 
 
-def plot_prediction_report(reports: dict, title: str = "Does the graph predict interventions?"):
-    """Predicted against measured metric change: graph supernodes, same-size random sets, and direct-only predictions."""
-    fig, axes = plt.subplots(1, len(reports), figsize=(6.2 * len(reports), 5.6), constrained_layout=True, squeeze=False)
-    sc = None
-    for ax, (name, rep) in zip(axes[0], reports.items()):
-        pred, meas = np.array(rep["predicted"]), np.array(rep["measured"])
-        direct = np.array(rep["direct_predicted"])
-        sc = ax.scatter(pred, meas, c=rep["layer"], cmap="viridis", vmin=0, vmax=11, s=30, zorder=3,
-                        label="graph supernode")
-        ax.scatter(rep["random_predicted"], rep["random_measured"], s=14, color="#adb5bd", zorder=2,
-                   label="same-size random set")
-        ax.scatter(direct, meas, s=24, facecolors="none", edgecolors="#c1121f", lw=0.8, zorder=2,
-                   label="direct-only prediction")
-        values = np.concatenate([pred, meas, direct, rep["random_predicted"], rep["random_measured"]])
-        lo, hi = min(values.min(), -0.2), max(values.max(), 0.2)
-        pad = 0.05 * (hi - lo)
-        ax.plot([lo - pad, hi + pad], [lo - pad, hi + pad], color="black", lw=0.8, ls="--", label="measured = predicted")
-        ax.axhline(0, color="#dee2e6", lw=0.6, zorder=0)
-        ax.axvline(0, color="#dee2e6", lw=0.6, zorder=0)
-        ax.set(xlabel="predicted change in metric (linear graph)", ylabel="measured change in metric (real forward)",
-               title=f"{name}\nr = {rep['corr']:.2f} over {len(pred)} supernodes")
-        ax.legend(fontsize=7.5, loc="upper left")
-    fig.colorbar(sc, ax=axes[0, -1], label="layer")
-    fig.suptitle(title)
+BLUE, ORANGE, GREY, INK = "#2a6f97", "#d9730d", "#adb5bd", "#343a40"
+
+
+def _interval_of_mean(x: np.ndarray, n_boot: int = 4000) -> tuple[float, float]:
+    """95% bootstrap interval of a mean."""
+    idx = np.random.default_rng(0).integers(len(x), size=(n_boot, len(x)))
+    return tuple(np.quantile(x[idx].mean(1), [0.025, 0.975]))
+
+
+def _diagonal(ax, lo: float, hi: float) -> None:
+    ax.plot([lo, hi], [lo, hi], color=INK, lw=0.9, ls="--", zorder=1, label="measured = predicted")
+    ax.axhline(0, color="#dee2e6", lw=0.8, zorder=0)
+    ax.axvline(0, color="#dee2e6", lw=0.8, zorder=0)
+
+
+def plot_control_ladder(ladders: dict[str, dict[str, t.Tensor]]):
+    """Mean |metric change| of supernodes and of each control, with 95% bootstrap intervals over supernodes."""
+    fig, axes = plt.subplots(1, len(ladders), figsize=(5.8 * len(ladders), 3.6), constrained_layout=True, sharey=True)
+    for ax, (name, ladder) in zip(np.atleast_1d(axes), ladders.items()):
+        labels = list(ladder)
+        for row, label in enumerate(labels):
+            x = ladder[label].numpy()
+            lo, hi = _interval_of_mean(x)
+            ax.barh(row, x.mean(), color=BLUE if row == 0 else GREY, height=0.62)
+            ax.plot([lo, hi], [row, row], color=INK, lw=1.6)
+            ax.text(hi + 0.006, row, f"{x.mean():.3f}", va="center", fontsize=9, color=INK)
+        ax.set_yticks(range(len(labels)), labels)
+        ax.set(title=f"{name}\n{len(ladder[labels[0]])} supernodes with a matched control", xlabel="mean |change in metric| in GPT-2")
+        ax.margins(x=0.14)
+        ax.spines[["top", "right"]].set_visible(False)
+    np.atleast_1d(axes)[0].invert_yaxis()
+    fig.suptitle("Supernodes against ever stricter controls (bars: mean, lines: 95% interval)")
+    return fig
+
+
+def plot_paired_arrows(results: dict[str, dict], min_move: float = 0.2, n_labels: int = 5):
+    """One arrow per supernode: from its effect with attention free to its effect with attention frozen."""
+    fig, axes = plt.subplots(1, len(results), figsize=(6.4 * len(results), 5.8), constrained_layout=True)
+    for ax, (name, res) in zip(np.atleast_1d(axes), results.items()):
+        pred, free, frozen = (res[k].numpy() for k in ("predicted", "free", "frozen"))
+        closer = np.abs(frozen - pred) < np.abs(free - pred)
+        moved = np.abs(frozen - free) >= min_move
+        ax.scatter(pred[~moved], frozen[~moved], s=14, color=GREY, zorder=2, label=f"moves less than {min_move}")
+        for i in np.flatnonzero(moved):
+            colour = BLUE if closer[i] else ORANGE
+            ax.scatter(pred[i], free[i], s=42, facecolors="white", edgecolors=colour, lw=1.4, zorder=3)
+            ax.annotate("", (pred[i], frozen[i]), (pred[i], free[i]), zorder=4,
+                        arrowprops=dict(arrowstyle="-|>", color=colour, lw=2.0, shrinkA=3, shrinkB=0, mutation_scale=14))
+        for i in np.argsort(-np.abs(frozen - free))[:n_labels]:
+            layer, pos = res["keys"][i]
+            up = frozen[i] > free[i]
+            ax.annotate(f"L{layer} {res['token_strs'][pos]!r}", (pred[i], frozen[i]), xytext=(0, 7 if up else -7),
+                        textcoords="offset points", ha="center", va="bottom" if up else "top", fontsize=8, color=INK)
+        values = np.concatenate([pred, free, frozen])
+        pad = 0.09 * (values.max() - values.min())
+        lo, hi = values.min() - pad, values.max() + pad
+        _diagonal(ax, lo, hi)
+        ax.scatter([], [], s=42, facecolors="white", edgecolors=INK, label="attention free (arrow tail)")
+        ax.plot([], [], color=BLUE, lw=2, label="freezing attention moves it towards the graph")
+        ax.plot([], [], color=ORANGE, lw=2, label="freezing attention moves it away")
+        low, high = res["ci"]
+        ax.set(xlim=(lo, hi), ylim=(lo, hi), aspect="equal", xlabel="change in metric the graph predicts",
+               ylabel="change in metric in GPT-2",
+               title=f"{name}\nr = {res['r_free']:.2f} free, {res['r_frozen']:.2f} frozen   "
+                     f"(shift {res['r_frozen'] - res['r_free']:+.2f}, 95% [{low:+.2f}, {high:+.2f}])")
+        ax.legend(fontsize=7.5, loc="lower right")
+    fig.suptitle("Removing each supernode, with attention free and then frozen as the graph assumes")
+    return fig
+
+
+def plot_prompt_shifts(shifts: dict[str, dict[str, tuple[float, float]]]):
+    """r(predicted, measured) with attention free and frozen, one line per prompt, one panel per task."""
+    fig, axes = plt.subplots(1, len(shifts), figsize=(4.8 * len(shifts), 4.4), constrained_layout=True, sharey=True)
+    for ax, (task, prompts), colour in zip(np.atleast_1d(axes), shifts.items(), [ORANGE, BLUE]):
+        for name, pair in prompts.items():
+            ax.plot([0, 1], pair, "o-", color=colour, lw=1.6, ms=5, alpha=0.75)
+        ends = sorted((pair[1], name) for name, pair in prompts.items())
+        y = -np.inf
+        for value, name in ends:
+            y = max(value, y + 0.075)  # keep the labels apart
+            ax.text(1.06, y, name, va="center", fontsize=8.5, color=INK)
+        mean = np.array(list(prompts.values())).mean(0)
+        ax.plot([0, 1], mean, "s-", color=INK, lw=2.6, ms=7, label=f"mean: {mean[0]:.2f} to {mean[1]:.2f}")
+        ax.axhline(0, color="#dee2e6", lw=0.8, zorder=0)
+        ax.set_xticks([0, 1], ["attention free", "attention frozen"])
+        ax.set(title=f"{task}: {len(prompts)} prompts", xlim=(-0.15, 1.5), ylim=(-1, 1))
+        ax.legend(fontsize=8.5, loc="lower left")
+        ax.spines[["top", "right"]].set_visible(False)
+    np.atleast_1d(axes)[0].set_ylabel("r(predicted, measured in GPT-2)")
+    fig.suptitle("Does freezing attention bring GPT-2 closer to the graph?")
+    return fig
+
+
+def plot_own_world(own_world: dict[str, dict[str, t.Tensor]]):
+    """Predicted against measured effect per unit dose, in the replacement model and in GPT-2, everything frozen."""
+    fig, axes = plt.subplots(1, len(own_world), figsize=(6.0 * len(own_world), 5.2), constrained_layout=True)
+    for ax, (name, runs) in zip(np.atleast_1d(axes), own_world.items()):
+        pred = runs["predicted"].numpy()
+        everything = np.concatenate([x.numpy() for x in runs.values()])
+        pad = 0.06 * (everything.max() - everything.min())
+        lo, hi = everything.min() - pad, everything.max() + pad
+        _diagonal(ax, lo, hi)
+        ax.scatter(pred, runs["replacement model"], s=34, marker="s", color=GREY, zorder=2, label="replacement model")
+        ax.scatter(pred, runs["GPT-2"], s=30, color=BLUE, zorder=3, label="GPT-2")
+        ax.set(xlim=(lo, hi), ylim=(lo, hi), aspect="equal", xlabel="change in metric the graph predicts",
+               ylabel="measured change / dose", title=name)
+        ax.legend(fontsize=8.5, loc="upper left")
+    fig.suptitle("2% of every supernode removed, attention and LayerNorm frozen: only the MLPs differ")
+    return fig
+
+
+def plot_quiz_runs(runs: dict[str, float], gt: dict, little: t.Tensor, worlds: dict[str, float], names: dict[str, str]):
+    """All the quiz's key runs in one row."""
+    fig, axes = plt.subplots(1, 4, figsize=(17, 4.2), constrained_layout=True)
+    axes[0].bar(["Q1: IG,\n1 step", "Q2: faithfulness,\nparallel path"], [runs["Q1"], runs["Q2"]], color=BLUE, width=0.6)
+    axes[0].set(title="Q1 and Q2: planted graph", ylim=(0, 1))
+    last = gt["keys"].index((11, max(pos for _, pos in gt["keys"])))
+    values = [float(gt["free"][last]), runs["Q3"], float(gt["predicted"][last])]
+    axes[1].bar(["all free", "LayerNorm\nfrozen", "graph"], values, color=[GREY, BLUE, INK], width=0.6)
+    axes[1].axhline(0, color=INK, lw=0.8)
+    axes[1].set(title="Q3: layer 11 on the last ' 17'", ylabel="change in metric")
+    layer0 = np.array([layer == 0 for layer, _ in gt["keys"]])
+    pred, y = gt["predicted"].numpy(), little.numpy() / 0.02
+    axes[2].scatter(pred[~layer0], y[~layer0], s=18, color=BLUE, label="layers 1 to 11")
+    axes[2].scatter(pred[layer0], y[layer0], s=26, color=ORANGE, label="layer 0")
+    axes[2].axline((0, 0), slope=1, color=INK, lw=0.9, ls="--")
+    axes[2].set(title=f"Q4: 2% dose, r = {runs['Q4']:.2f}  (Q5 without layer 0: {runs['Q5']:.2f})", xlabel="predicted",
+                ylabel="measured / dose")
+    axes[2].legend(fontsize=8.5)
+    axes[3].bar([f"{k}: {names[k]}".replace(" frozen", "\nfrozen").replace(" free", "\nfree") for k in worlds],
+                list(worlds.values()), color=BLUE, width=0.6)
+    axes[3].axhline(0, color=INK, lw=0.8)
+    axes[3].set(title="Q6: the 1538 prompt", ylabel="r(predicted, measured)")
+    axes[3].tick_params(axis="x", labelsize=8)
     return fig
 
 
