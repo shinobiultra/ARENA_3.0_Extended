@@ -1,6 +1,6 @@
 """W47. Read image patches as words, then check that the words belong to the patch.
 
-python -m research_track.blocks.B10.w47_neighbors             # about 3 minutes on a GPU with 12 GB
+python -m research_track.blocks.B10.w47_neighbors             # 3 to 5 minutes on a GPU with 12 GB
 python -m research_track.blocks.B10.w47_neighbors --mine      # the same study with your functions
 """
 

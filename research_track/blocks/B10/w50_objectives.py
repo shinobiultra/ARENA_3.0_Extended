@@ -4,7 +4,7 @@ The same small encoder, with the same 16 numbers of output, is trained under sev
 control). Every encoder then gets the same test: a linear probe for shape (preserved?) and for hue (discarded?), the
 effective rank of its representation, and its nearest neighbours. Raw losses are never compared across objectives.
 
-Run with `python -m research_track.blocks.B10.w50_objectives` (under a minute on a GPU, about 10 on a CPU with 4 threads).
+Run with `python -m research_track.blocks.B10.w50_objectives` (under a minute on a GPU, 10 to 30 on a CPU).
 """
 
 from __future__ import annotations

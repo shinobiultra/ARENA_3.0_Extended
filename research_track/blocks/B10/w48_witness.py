@@ -422,31 +422,57 @@ def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str
     fig.suptitle(f"Is there a {world.colour} {world.shape} in the picture?", fontsize=13)
     save(fig, "w48_pictures")
 
-    fig, axes = plt.subplots(2, len(names), figsize=(12.5, 7.4), sharex=True, sharey=True, squeeze=False, layout="constrained")
-    places = np.arange(len(RECORDS))
-    for (top, bottom), (code, name) in zip(axes.T, names.items(), strict=True):
-        parts = {record: {**effects[code, record], **reports[code, record]} for record in RECORDS}
-        for ax, label, colour, part, shift in (
-            (top, "the picture", COLORS["main"], "image", -0.1),
-            (top, "the report", COLORS["changed"], "witness", 0.1),
-            (bottom, "object there", COLORS["main"], "present", -0.2),
-            (bottom, "hard absence", COLORS["warm"], "hard", 0),
-            (bottom, "easy absence", COLORS["control"], "easy", 0.2),
-        ):
-            mean, low, high = np.array([paired_interval(parts[record][part]) for record in RECORDS]).T
-            ax.errorbar(places + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="", capsize=3, label=label)
-        for ax in (top, bottom):
-            ax.axhline(0, color="black", lw=0.8)
-            for edge in (0.5, 2.5):
-                ax.axvline(edge, color="black", lw=0.4, ls=":")
-        top.set_title(name)
-        bottom.set_xticks(places, [record.replace(" ", "\n", 1) for record in RECORDS], fontsize=9)
-    axes[0, 0].set_ylabel("effect on the lean towards yes (nats)")
-    axes[1, 0].set_ylabel("effect of the report (nats)\nin each kind of picture")
-    for ax in axes[:, 0]:
-        ax.legend(fontsize=9)
-    fig.suptitle("What moves the answer? Below the line, the model leans the other way from what the witness said")
+    places, ticks = np.arange(len(RECORDS)), [record.replace(" ", "\n", 1) for record in RECORDS]
+
+    def bars(ax, parts: dict, label: str, colour: str, part: str, shift: float) -> None:
+        mean, low, high = np.array([paired_interval(parts[record][part]) for record in RECORDS]).T
+        ax.errorbar(places + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="", capsize=3, label=label)
+
+    def dress(ax) -> None:
+        ax.axhline(0, color="black", lw=0.8)
+        for edge in (0.5, 2.5):
+            ax.axvline(edge, color="black", lw=0.4, ls=":")
+        ax.set_xticks(places, ticks, fontsize=9)
+
+    first = next(iter(names))
+    fig, ax = plt.subplots(figsize=(8, 4.2), layout="constrained")
+    parts = {record: effects[first, record] for record in RECORDS}
+    bars(ax, parts, "the picture", COLORS["main"], "image", -0.08)
+    bars(ax, parts, "the report", COLORS["changed"], "witness", 0.08)
+    dress(ax)
+    ax.set_ylabel("effect on the lean towards yes (nats)")
+    ax.legend(fontsize=9)
+    ax.set_title(f"What moves the answer? ({names[first]})\nBelow the line, the model leans away from what the witness said", fontsize=11)
     save(fig, "w48_witness")
+
+    # Both effects at once. If only the witness lost credit, the arrow would point straight down.
+    fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4.6), squeeze=False, layout="constrained")
+    for ax, (code, name) in zip(axes[0], names.items(), strict=True):
+        at = {record: (effects[code, record]["image"].mean(), effects[code, record]["witness"].mean()) for record in RECORDS}
+        far = 1.12 * max(max(point) for point in at.values())
+        for how, colour in (("shown", COLORS["main"]), ("told", COLORS["changed"])):
+            right, wrong = at[f"{how} right"], at[f"{how} wrong"]
+            ax.plot((0, right[0]), (0, right[1]), color=colour, lw=1, ls=":")
+            ax.annotate("", wrong, right, arrowprops={"arrowstyle": "-|>", "color": colour, "lw": 2.5, "shrinkA": 0, "shrinkB": 0})
+            for point, word, side in ((right, f"{how}: right", 6), (wrong, f"{how}: wrong", -13)):
+                ax.annotate(word, point, (7, side), textcoords="offset points", fontsize=9, color=colour)
+        ax.axhline(0, color="black", lw=0.8)
+        ax.set(xlim=(0, far), ylim=(-0.27 * far, far), title=name, xlabel="effect of the picture (nats)")
+    axes[0, 0].set_ylabel("effect of the report (nats)")
+    fig.suptitle("From a witness who was right to one who was wrong. Along the dotted line, both effects shrink alike", fontsize=11)
+    save(fig, "w48_arrows")
+
+    fig, axes = plt.subplots(1, len(names), figsize=(4.3 * len(names), 4), sharey=True, squeeze=False, layout="constrained")
+    for ax, (code, name) in zip(axes[0], names.items(), strict=True):
+        parts = {record: reports[code, record] for record in RECORDS}
+        bars(ax, parts, "object there", COLORS["main"], "present", -0.2)
+        bars(ax, parts, "hard absence", COLORS["warm"], "hard", 0)
+        bars(ax, parts, "easy absence", COLORS["control"], "easy", 0.2)
+        dress(ax)
+        ax.set_title(name)
+    axes[0, 0].set_ylabel("effect of the report (nats)")
+    axes[0, 0].legend(fontsize=9)
+    save(fig, "w48_kinds")
 
 
 if __name__ == "__main__":

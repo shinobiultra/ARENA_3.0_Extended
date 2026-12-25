@@ -1,4 +1,4 @@
-"""Your versions of the block's key functions. Fill one in, then run its study with --mine.
+"""Your versions of the block's key functions. Fill in a week's functions, then run its study with --mine.
 
 Check them first: MINE=1 python -m pytest -q research_track/blocks/B10 -k strict_hits
 No function may change its inputs.
@@ -122,6 +122,17 @@ def induced_errors(
 
 
 # ---- W49 -------------------------------------------------------------------------------------------------------------
+
+
+def bottleneck(pictures: torch.Tensor, W1: torch.Tensor, b1: torch.Tensor, W2: torch.Tensor) -> torch.Tensor:
+    """Run a whole stack of small networks from the pixels to the bottleneck, each on its own pictures.
+
+    pictures: (networks, images, pixels). W1: (networks, pixels, hidden). b1: (networks, 1, hidden).
+    W2: (networks, hidden, width).
+    Returns (networks, images, width). For one picture of one network that is relu(picture @ W1 + b1) @ W2, with no
+    ReLU on the bottleneck itself. No loop over networks: the study trains 216 of them, and gradients have to flow.
+    """
+    raise NotImplementedError()
 
 
 def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) -> torch.Tensor:

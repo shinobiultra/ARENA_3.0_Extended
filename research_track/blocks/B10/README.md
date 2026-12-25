@@ -1,6 +1,6 @@
 # Does vision affect the answer?
 
-The weekly card is a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the two or three functions it rests on, then make the picture with your own code.
+The weekly card is a calculation you can do by hand. This page asks the same question of a real model or a network you train. Each week you forecast a picture, write the few functions it rests on, then make the picture with your own code.
 
 Put your versions in [exercises.py](exercises.py), check them, and run the week's study with them:
 
@@ -19,10 +19,10 @@ Every model and file is pinned to one revision and downloaded the first time you
 | Week | Models | Data | Runs on |
 |---|---|---|---|
 | W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
-| W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, about 3 minutes |
+| W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, 3 to 5 minutes |
 | W48 | Qwen3-VL-2B | drawn on the spot | GPU with 8 GB, up to 15 minutes |
-| W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
-| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. Only `--real` downloads the three |
+| W49 | trained here | drawn on the spot | CPU, 4 to 15 minutes |
+| W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, 10 to 30. Only `--real` downloads the three |
 
 The photos of W46 and W47 together take about 30 MB, and the annotations 20 MB.
 
@@ -108,7 +108,7 @@ python -m research_track.blocks.B10.w46_matching --mine
 <details>
 <summary>What you should see, and how to read it</summary>
 
-![Six photos under five edits, with the caption CLIP prefers above each picture](figures/w46_holes.png)
+![Six photos, untouched and under four edits, with the caption CLIP prefers above each picture](figures/w46_holes.png)
 
 Read down the horse column. CLIP calls the horse-shaped hole a cow, the box a truck, and the bare black shape a horse. Cow is wrong, but it's an animal. (Look at the puddle too: the horse's reflection isn't part of COCO's outline, so it stays.) Over all 87 photos:
 
@@ -203,7 +203,7 @@ Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more
 </details>
 
 ```bash
-# about 3 minutes on a GPU
+# 3 to 5 minutes on a GPU
 python -m research_track.blocks.B10.w47_neighbors --mine
 ```
 
@@ -224,7 +224,7 @@ These are the vectors at the *input* of the language model, before its first lay
 
 With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, and the embedding matrix has no row at all for names like "giraffe" that take two tokens. So give both exactly the same words and one vector for each. The captions still win, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.8 for the matrix).
 
-So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24. There that dictionary starts to work too, and with the same words the two can no longer be told apart.
+So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words. The study also reads the patches after later layers (left panel of the next figure). The matrix only starts to work at layer 24, and there, with the same words, the two dictionaries can no longer be told apart.
 
 And "elsewhere" isn't one place. Within two patches of the object 12% of the patches name it, further away 5%.
 
@@ -262,7 +262,7 @@ We only read patches that the hole covers completely.
 
 This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). (One photo makes the untouched row look high: there 80% of these patches name the object, and without it the row is 5.5%.) The box has no outline to read, only one flat colour, so there the name most likely comes from elsewhere in the photo. The object is still in it. (The moved object-shaped hole does carry the outline along, so that row alone wouldn't show this.) A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -271,7 +271,7 @@ The last three rows show something else. They use the 21 photos with room for th
 <details>
 <summary>One way, and what came out</summary>
 
-Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in every patch of the same photo that says a colour. On the 50 report photos that's 31% against 17% (difference 14 points, 11 to 16). So colour words belong to their patch more than to the photo as a whole, but the best of the twelve words would cover 73%.
+Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in every patch of the same photo that says a colour. On the 50 report photos that's 31% against 17% (difference 14 points, 95% interval 11.5 to 15.9). So colour words belong to their patch more than to the photo as a whole, but the best of the twelve words would cover 73%.
 
 </details>
 
@@ -427,12 +427,12 @@ One story says they collide. The network squeezes the picture through a narrow b
 The network has three steps:
 
 ```python
-h = relu(W1 @ picture + b1)   # 64 numbers
-z = W2 @ h                    # the bottleneck, 2 to 16 numbers
-logits = W3 @ z + b3          # one per glyph, "there" if above 0
+h = relu(picture @ W1 + b1)   # 64 numbers
+z = h @ W2                    # the bottleneck, 2 to 16 numbers
+logits = z @ W3 + b3          # one per glyph, "there" if above 0
 ```
 
-After the bottleneck everything is linear. So we can freeze the first two steps and retrain only `W3` and `b3`, on pictures where partners do meet. If that repairs the answers, both glyphs could still be read from the bottleneck. If you did [1.5.4] on superposition, you built the first story there: features that never occur together end up on one axis, pointing opposite ways. The study trains all its networks as one stack, so your functions get a leading axis of networks.
+After the bottleneck everything is linear. So we can freeze the first two steps and retrain only `W3` and `b3`, on pictures where partners do meet. If that repairs the answers, both glyphs could still be read from the bottleneck. If you did chapter 1.5.4 on superposition, you built the first story there: features that never occur together end up on one axis, pointing opposite ways. The study trains all its networks as one stack, so your functions get a leading axis of networks.
 
 **Make three predictions first.** One run answers all of them, so write them down now.
 
@@ -442,6 +442,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 
 **Write these first.**
 
+- `bottleneck` (10 minutes) is the first two lines above, for 216 networks at once.
 - `pair_presence` (25 minutes) draws which glyphs appear. It sets how often partners meet without changing how often each one appears.
 - `added_evidence` (5 minutes) adds the partner's pixels to a picture of A and measures what happens to "A is there". Any extra ink might do that, so it subtracts what a stranger's pixels do.
 - `movement` (10 minutes) measures what you sketched for the second prediction. It is the number that tells the two stories apart.
@@ -456,7 +457,7 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 </details>
 
 ```bash
-# about 4 minutes on CPU for 216 networks
+# 4 to 15 minutes on CPU for 216 networks, depending on how busy it is
 python -m research_track.blocks.B10.w49_overlap --mine
 ```
 
@@ -467,7 +468,7 @@ python -m research_track.blocks.B10.w49_overlap --mine
 
 First your first prediction. At width 16 the network misses one or both partners in 54% of the pictures, at width 4 in all of them. Two strangers are missed in 3%.
 
-In the figure, each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and the ghost turns red.
+In the figure, both glyphs are in the picture, and each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and the ghost turns red.
 
 Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The pale ghost at 8 and 16 is the surprising one. There is room for both glyphs, and B still counts against A. (It's pale because the figure averages over ordinary pictures, and most of them hold no B. On an empty picture one pixel of B counts almost nothing. Next to A, with all of B there, it counts −0.8, and a pixel of A counts +1.5.)
 
@@ -491,15 +492,20 @@ Look at the arrows first. They show where a glyph moves the bottleneck. With 4 n
 
 Two strangers are missed about 3% of the time at all four widths. (Below width 4 there isn't room for four pairs and strangers collide too, so read the curves from 4 upward.)
 
-With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and the nearest average answers correctly 70% of the time, where chance is 25%.
+With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and comparing with each pair's average state gives the right pair 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). A repair tells you what is still there, not who broke it.
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
-A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous. Here is everything at every width, for all three ways of pairing:
+A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous.
 
-![Miss rates, evidence, directions and the interaction against bottleneck width](figures/w49_width.png)
+</details>
+
+<details>
+<summary>Everything at every width, for partners who met never, by chance, or most of the time</summary>
+
+![Miss rates, evidence, movement and the interaction against bottleneck width](figures/w49_width.png)
 
 </details>
 
@@ -553,7 +559,7 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 </details>
 
 ```bash
-# under a minute on a GPU, about 10 on a CPU
+# under a minute on a GPU, 10 to 30 on a CPU
 python -m research_track.blocks.B10.w50_objectives --mine
 # a quick look
 python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
@@ -588,13 +594,13 @@ The encoder trained with hue changes is blind to colour: 89° is guessing. The o
 
 Shape 71%, hue error 86°. It lands next to the encoder trained with hue changes (72% and 89°) and far from the one trained without. So the copies don't have to disagree about colour for the encoder to drop most of it. It's enough that colour stops telling pictures apart.
 
-You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses colour just the same (hue error 83°). Switching off weight decay doesn't bring it back either (87°). Nothing has to push colour out. It goes when nothing rewards it.
+You might object that the loss scales every code to length 1, so a colour that all pictures share takes up room. We thought so too, and trained a version without any scaling, where a shared part costs nothing. It loses most of its colour too (hue error 83°). Switching off weight decay doesn't bring it back either (87°). That rules out two ways of pushing colour out, not every possible one. The simplest reading is that nothing has to push. Colour goes when nothing rewards it.
 
 A trace of colour survives, though: the hue error is 3° lower than with hue changes (95% interval 0.4 to 5). You can test whether the missing disagreement explains it.
 
-(This control had a leak at first. We turned the stored pictures to a common hue, but they had already been rounded to 256 levels. That left every picture up to 0.3° off, by the same amount in both copies, so its exact colour still gave it away. Now all shapes are drawn in one ink before anything is rounded. The result barely moved, but we couldn't have known that.)
+(This control leaked at first. We turned the *stored* pictures to a common hue, and rounding to 256 levels had left each one its own offset of up to 0.3°, the same in both copies. Now all shapes are drawn in one ink. The result barely moved, but we couldn't have known that.)
 
-That also explains the encoder trained without hue changes. Colour alone nearly solved its task, so shape was left at the untrained level. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
+That suggests what happened to the encoder trained without hue changes, too. Perhaps colour alone nearly solved its task, so nothing asked for shape, which ended up no better than untrained. An attribute can go missing because the copies disagree about it, because it's no use, or because another attribute is a cheaper route to the same reward. The loss curve won't tell you which. A control like this one can.
 
 </details>
 
@@ -605,7 +611,7 @@ That also explains the encoder trained without hue changes. Colour alone nearly 
 
 The hue error goes up to 90°, and shape doesn't clearly change (4 points more, −4 to 9). So the disagreement wipes out the last trace of colour. Everything before that went without it.
 
-A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. On shape the third encoder came out 1 and then 3 points behind the one with hue changes, and neither gap is clear. We'd report the first and leave out the second.
+A gap of 3° between two encoders is small, so we ran all of this again with `--seed 1`, which draws new pictures and new networks. The gap came back, 3° both times. On shape the third encoder came out 1 and then 3 points behind the one with hue changes, and neither interval excludes zero. So we claim the hue gap and no shape gap.
 
 </details>
 
@@ -622,7 +628,7 @@ A gap of 3° between two encoders is small, so we ran all of this again with `--
 | Current encoder, gradient stopped (frozen copy) | 0.0002 | 0.009 | 0.013 | 5.4 | 32% | 29° |
 | Current encoder, learns too | 0.0001 | 0.011 | 0.007 | 11.0 | 27% | 52° |
 
-In the right panel, the two encoders without a slow average are the dot in the middle. That alone proves nothing, because the loss rescales every code to mean 0 and variance 1 before it compares them, and could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01, in four networks each.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
+In the right panel, the two encoders without a slow average are the dot in the middle. That alone proves nothing, because the loss first rescales each code, so that its own 16 numbers have mean 0 and variance 1. That could blow the dot up again. So look at the spread after rescaling: 0.013 and 0.007, against 0.110 with the slow average. (An untrained encoder has 0.45. So the slow-average one has lost spread too, but only for a while: trained four times longer, with `--steps 3200`, it climbs to 0.59 and the frozen copy stays at 0.01, in four networks each.) Without the slow average, nearly every picture gets the same code, and a code that never changes is easy to predict. Stopping the gradient alone doesn't prevent it here, so the slow average matters.
 
 Here is the trap. Effective rank is supposed to detect collapse, and it scores the third encoder 11 out of 16, the highest of all. The measure ignores scale, so it reports how the tiny leftover wobble is spread. Print the standard deviation next to it.
 
@@ -633,7 +639,7 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 **Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 89° of our colour-blind encoder, or near the 6° of the other one? Then run it:
 
 ```bash
-# downloads about 1 GB, then a minute
+# downloads up to 1.5 GB, then a minute
 python -m research_track.blocks.B10.w50_objectives --real
 ```
 
@@ -642,7 +648,7 @@ python -m research_track.blocks.B10.w50_objectives --real
 
 It's 6°, against 3° for CLIP, so DINOv2 certainly kept colour. All three read shape perfectly. A rule that holds for 16 numbers and one kind of picture needn't hold for 384 numbers and millions of photos. There's a second difference. DINOv2's training turned the hue by [at most a tenth of the circle](https://github.com/facebookresearch/dinov2/blob/main/dinov2/data/augmentations.py) each way, ours by anything up to a full circle. The last exercise below tests how much that matters in the small world.
 
-Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue, 2° and 5°, which tells you how easy this hue task is.
+Then we kept the readouts and moved the shapes onto bright backgrounds that the readouts had never seen. DINOv2's hue error jumps to 55° while CLIP's rises to 10°. That says the readout didn't carry over, not that DINOv2 forgot colour. And averaging the pixels to a single colour beats all three on hue (2° on the old backgrounds, 5° on the bright ones), which tells you how easy this hue task is.
 
 </details>
 
@@ -660,7 +666,7 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 | Half the circle | 74% | 85° |
 | The full circle | 72% | 89° |
 
-It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. The encoder needs both.
+It tips over. Half a circle blinds the encoder almost as well as a full one. With a fifth it keeps the hue, and it reads shape better than without any changes. After such a small turn a red shape is still reddish, so hue still rules out most of the other pictures, but no longer all of them. Our guess is that the encoder then needs both. How would you test that?
 
 So "trained with colour changes" says little until you know how large they were. DINOv2's 6° fits the second row, though a toy can't prove that this is the reason. Where between a fifth and a half does it tip? That's one number in one line, and we haven't looked.
 
