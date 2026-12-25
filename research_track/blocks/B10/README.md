@@ -442,7 +442,7 @@ Networks trained with partners apart, pictures with two glyphs:
 |---:|---:|---:|---:|---:|
 | 4 | 1.38 | 0.37 | 100% | 100% |
 | 6 | 1.30 | 0.51 | 94% | 78% |
-| 8 | 1.39 | 1.05 | 55% | 11% |
+| 8 | 1.39 | 1.05 | 55% | 10% |
 | 16 | 1.39 | 1.09 | 54% | 9% |
 
 Two strangers are missed about 3% of the time at all four widths. (Below width 4 there isn't room for four pairs and strangers collide too, so read the curves from 4 upward.)
