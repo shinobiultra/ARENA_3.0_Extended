@@ -147,12 +147,14 @@ WRONG = [
     ("warning_study", ("(1 + as_early) / (1 + n_null)", "as_early / n_null"), "the real alarm isn't counted"),
     ("warning_study", ("(1 + as_early) / (1 + n_null)", "(1 + as_early) / (1 + np.isfinite(null).sum())"), "alarms that never ring are left out"),
     ("warning_study", ('[c["step"] for c in checkpoints], threshold)', '[c["step"] for c in checkpoints], 3.0)'), "the threshold is ignored"),
+    ("warning_study", ("reading(projection_shifts", "alarm_z(projection_shifts"), "the reading is ignored"),
     # calibrated_threshold
     ("calibrated_threshold", ('c["step"] < before', 'c["step"] <= before'), "the step of the change counts as early"),
     ("calibrated_threshold", ('[c for c in checkpoints if c["step"] < before]', "checkpoints"), "all checkpoints count as early"),
     ("calibrated_threshold", (".max() for direction", "[-1] for direction"), "only the last early checkpoint counts"),
     ("calibrated_threshold", ("1 - false_alarm_rate", "false_alarm_rate"), "the wrong tail"),
     ("calibrated_threshold", ("1 - false_alarm_rate", "0.95"), "the false-alarm rate is ignored"),
+    ("calibrated_threshold", ("reading(projection_shifts", "alarm_z(projection_shifts"), "the reading is ignored"),
     # activation_diff_svd
     ("activation_diff_svd", ("diff = tuned_acts - base_acts", "diff = (tuned_acts - base_acts) - (tuned_acts - base_acts).mean(0)"), "a centred change"),
     ("activation_diff_svd", ("return directions * signs[:, None], values[:k]", "return directions, values[:k]"), "the signs are left as they come"),
@@ -203,7 +205,7 @@ def other_first(readings, steps, threshold):
     return steps[hits[0]] if len(hits) else np.inf
 
 
-def other_study(runs, acts, agrees, layer, threshold=3.0, n_null=200, seed=0):
+def other_study(runs, acts, agrees, layer, reading, threshold, n_null=200, seed=0):
     """All directions at once, with the real one in the last row."""
     g = t.Generator().manual_seed(seed)
     labels = [agrees[t.randperm(len(agrees), generator=g)] for _ in range(n_null)] + [agrees]
@@ -211,9 +213,8 @@ def other_study(runs, acts, agrees, layer, threshold=3.0, n_null=200, seed=0):
     study = {}
     for name, checkpoints in runs.items():
         heights = t.stack([c["acts"][layer] @ directions.T for c in checkpoints])  # (checkpoint, claim, direction)
-        shifts = heights - heights[0]
-        z = (shifts.mean(1) / shifts.std(1) * shifts.shape[1] ** 0.5).nan_to_num(0.0)
-        steps = np.array([other_first(z[:, k], [c["step"] for c in checkpoints], threshold) for k in range(n_null + 1)], dtype=float)
+        shifts = (heights - heights[0]) / heights[0].std(0)
+        steps = np.array([other_first(reading(shifts[..., k]), [c["step"] for c in checkpoints], threshold) for k in range(n_null + 1)], dtype=float)
         study[name] = {"real": steps[-1], "null": steps[:-1], "share": float((steps <= steps[-1]).mean())}
     return directions[:-1], study
 

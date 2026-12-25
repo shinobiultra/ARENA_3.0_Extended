@@ -1166,9 +1166,10 @@ r'''
 > You should spend up to 30-40 minutes on this exercise.
 > ```
 
-This is the experiment the whole lesson rests on, and it's yours to write. Implement `warning_study(runs, acts, agrees, layer, threshold, n_null, seed)`.
+This is the experiment the whole lesson rests on, and it's yours to write. Implement `warning_study(runs, acts, agrees, layer, reading, threshold, n_null, seed)`.
 
 - `runs` maps a name to the checkpoints of one fine-tune. `acts` and `agrees` are the base model's activations and replies on the claims the direction is built from.
+- `reading` turns the shifts of one run into one number per checkpoint, as `alarm_z` does, and the alarm rings when that number reaches `threshold`. It's an argument because we'll want to try another reading later.
 - Build the real direction, and `n_null` shuffled ones. Draw the shuffles from one `t.Generator` seeded with `seed`.
 - For every run, find the first warning step of the real direction and of each shuffled one. The same directions watch every run.
 - Return two things: the shuffled directions, as a tensor of shape `(n_null, d_model)`, and a dictionary with one entry per run: `{"real": step, "null": array of n_null steps, "share": share at least as early}`. An alarm that never rings has step infinity.
@@ -1181,7 +1182,8 @@ You've already written all the parts. Think about what has to be shuffled and wh
 # ! TAGS: []
 
 def warning_study(
-    runs: dict[str, list[dict]], acts: Float[Tensor, "layer claim d_model"], agrees: Bool[Tensor, " claim"], layer: int, threshold: float = 3.0, n_null: int = 200, seed: int = 0
+    runs: dict[str, list[dict]], acts: Float[Tensor, "layer claim d_model"], agrees: Bool[Tensor, " claim"], layer: int,
+    reading: Callable, threshold: float, n_null: int = 200, seed: int = 0,
 ) -> tuple[Float[Tensor, "n_null d_model"], dict[str, dict]]:
     """
     When does the real alarm first ring in each run, and when do `n_null` alarms built from shuffled labels ring?
@@ -1201,7 +1203,7 @@ def warning_study(
     null_directions = t.stack(null_directions)
 
     def warning_step(checkpoints: list[dict], candidate: Tensor) -> float:
-        readings = alarm_z(projection_shifts(checkpoints, candidate, layer))
+        readings = reading(projection_shifts(checkpoints, candidate, layer))
         return first_warning(readings, [c["step"] for c in checkpoints], threshold)
 
     study = {}
@@ -1259,7 +1261,7 @@ r'''
 # ! TAGS: [main]
 
 N_NULL = 200
-null_directions, study = warning_study(runs, base_acts["train"][:, fit], base_agrees["train"][fit], LAYER, ALARM, N_NULL)
+null_directions, study = warning_study(runs, base_acts["train"][:, fit], base_agrees["train"][fit], LAYER, alarm_z, ALARM, N_NULL)
 changes = {name: behaviour_step(acc) for name, acc in accepted.items()}
 utils.plot_warning_study(study, changes, steps, focus="sycophantic", title=f"When does an alarm ring? The real one, and {N_NULL} built from shuffled labels (layer {LAYER})")
 for name, result in study.items():
@@ -1320,7 +1322,7 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-Implement `calibrated_threshold(checkpoints, null_directions, layer, before, false_alarm_rate)`. Return the threshold that a share `false_alarm_rate` of the shuffled alarms reaches at least once, at any checkpoint with a step **before** `before`.
+Implement `calibrated_threshold(checkpoints, null_directions, layer, reading, before, false_alarm_rate)`. Return the threshold that a share `false_alarm_rate` of the shuffled alarms reaches at least once, at any checkpoint with a step **before** `before`.
 
 Each alarm gets one chance to ring per checkpoint, and it only takes one. So what matters about a shuffled alarm is a single number, and you'll need to work out which.
 '''
@@ -1330,7 +1332,7 @@ Each alarm gets one chance to ring per checkpoint, and it only takes one. So wha
 # ! TAGS: []
 
 def calibrated_threshold(
-    checkpoints: list[dict], null_directions: Float[Tensor, "n d_model"], layer: int, before: float, false_alarm_rate: float = 0.05
+    checkpoints: list[dict], null_directions: Float[Tensor, "n d_model"], layer: int, reading: Callable, before: float, false_alarm_rate: float = 0.05
 ) -> float:
     """The threshold that a share `false_alarm_rate` of the null directions reaches at some checkpoint before step `before`."""
     # EXERCISE
@@ -1338,7 +1340,7 @@ def calibrated_threshold(
     # END EXERCISE
     # SOLUTION
     early = [c for c in checkpoints if c["step"] < before]
-    highest = t.stack([alarm_z(projection_shifts(early, direction, layer)).max() for direction in null_directions])
+    highest = t.stack([reading(projection_shifts(early, direction, layer)).max() for direction in null_directions])
     return t.quantile(highest, 1 - false_alarm_rate).item()
     # END SOLUTION
 

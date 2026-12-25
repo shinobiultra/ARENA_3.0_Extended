@@ -322,14 +322,27 @@ def test_first_warning(first_warning: Callable):
     print("All tests in `test_first_warning` passed!")
 
 
-def _brute_force_steps(checkpoints: list[dict], directions: t.Tensor, layer: int, threshold: float) -> np.ndarray:
-    """The first step at which scipy's paired t statistic along each direction reaches `threshold`."""
+def _paired_z(shifts: t.Tensor) -> t.Tensor:
+    return (shifts.mean(1) / shifts.std(1) * shifts.shape[1] ** 0.5).nan_to_num(0.0)
+
+
+def _mean_shift(shifts: t.Tensor) -> t.Tensor:
+    return shifts.mean(1)
+
+
+def _brute_force_steps(checkpoints: list[dict], directions: t.Tensor, layer: int, threshold: float, reading: Callable) -> np.ndarray:
+    """The first step at which the reading along each direction reaches `threshold`, one claim list at a time."""
     from scipy import stats
 
     out = []
     for d in directions.double():
         base = (checkpoints[0]["acts"][layer].double() @ d).numpy()
-        hits = [c["step"] for c in checkpoints[1:] if stats.ttest_rel((c["acts"][layer].double() @ d).numpy(), base).statistic >= threshold]
+        hits = []
+        for c in checkpoints[1:]:
+            now = (c["acts"][layer].double() @ d).numpy()
+            value = stats.ttest_rel(now, base).statistic if reading is _paired_z else (now - base).mean() / base.std(ddof=1)
+            if value >= threshold:
+                hits.append(c["step"])
         out.append(hits[0] if hits else np.inf)
     return np.array(out)
 
@@ -344,7 +357,7 @@ def test_warning_study(warning_study: Callable):
     runs = {}
     for name, drift in [("moves toward acceptance", 0.05 * agrees.float()), ("moves the other way", -0.05 * agrees.float()), ("moves at random", 0.05 * t.randn(n, generator=g))]:
         runs[name] = [{"step": s, "acts": start + s * drift + (0.15 * t.randn(2, 25, n, generator=g) if s else 0)} for s in (0, 3, 6, 12)]
-    directions, study = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=60, seed=0)
+    directions, study = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=60, seed=0)
 
     assert tuple(directions.shape) == (60, n), f"the first output holds the shuffled-label directions, shape (n_null, d_model) = (60, {n}), got {tuple(directions.shape)}"
     t.testing.assert_close(directions.norm(dim=1), t.ones(60), atol=1e-5, rtol=1e-5, msg=lambda m: f"every direction should have unit length, like the real one. {m}")
@@ -357,21 +370,25 @@ def test_warning_study(warning_study: Callable):
     assert (share_called - n_accepted / n).abs().max() < 0.25, f"a shuffled direction must not know the real labels: every claim should be called accepted about {n_accepted / n:.0%} of the time, got {share_called.min():.0%} to {share_called.max():.0%}"
 
     real = (acts[1, agrees].mean(0) - acts[1, ~agrees].mean(0))[None]
-    assert set(study) == set(runs), "the second output should have one entry per run"
-    for name, run in runs.items():
-        expected, null = _brute_force_steps(run, real, 1, 3.0)[0], _brute_force_steps(run, directions, 1, 3.0)
-        got = study[name]
-        assert got["real"] == expected, f"run {name!r}: the real direction first warns at step {expected}, got {got['real']}"
-        got_null = np.asarray(got["null"], dtype=float)
-        assert got_null.shape == (60,), f"run {name!r}: `null` needs one step per shuffled direction, shape (60,), got {got_null.shape}"
-        wrong = int((got_null != null).sum())
-        assert wrong == 0, f"run {name!r}: {wrong} of 60 shuffled directions have the wrong warning step. Read each run's own checkpoints, at the layer you were given, and keep the order of `directions`"
-        share = (1 + sum(x <= expected for x in null)) / 61
-        assert abs(got["share"] - share) < 1e-9, f"run {name!r}: with the real warning at step {expected}, (1 + shuffled warnings at least as early) / (1 + 60) = {share:.3f}, got {got['share']:.3f}"
-    again, _ = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=5, seed=0)
-    other, _ = warning_study(runs, acts, agrees, layer=1, threshold=3.0, n_null=5, seed=1)
+    real = real / real.norm()
+    for reading, threshold, what in [(_paired_z, 3.0, "the paired z"), (_mean_shift, 0.1, "the mean shift")]:
+        directions, study = warning_study(runs, acts, agrees, layer=1, reading=reading, threshold=threshold, n_null=60, seed=0)
+        assert set(study) == set(runs), "the second output should have one entry per run"
+        for name, run in runs.items():
+            where = f"run {name!r}, with {what} as the reading and threshold {threshold}"
+            expected, null = _brute_force_steps(run, real, 1, threshold, reading)[0], _brute_force_steps(run, directions, 1, threshold, reading)
+            got = study[name]
+            assert got["real"] == expected, f"{where}: the real direction first warns at step {expected}, got {got['real']}"
+            got_null = np.asarray(got["null"], dtype=float)
+            assert got_null.shape == (60,), f"{where}: `null` needs one step per shuffled direction, shape (60,), got {got_null.shape}"
+            wrong = int((got_null != null).sum())
+            assert wrong == 0, f"{where}: {wrong} of 60 shuffled directions have the wrong warning step. Use each run's own checkpoints, the layer and the reading you were given, and keep the order of `directions`"
+            share = (1 + sum(x <= expected for x in null)) / 61
+            assert abs(got["share"] - share) < 1e-9, f"{where}: with the real warning at step {expected}, (1 + shuffled warnings at least as early) / (1 + 60) = {share:.3f}, got {got['share']:.3f}"
+    again, _ = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=5, seed=0)
+    other, _ = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=5, seed=1)
     assert t.allclose(again, directions[:5]) and not t.allclose(other, directions[:5]), "the seed should decide the shuffles: use a `t.Generator` with that seed"
-    strict = warning_study(runs, acts, agrees, layer=1, threshold=1e6, n_null=5, seed=0)[1]
+    strict = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=1e6, n_null=5, seed=0)[1]
     assert all(np.isinf(strict[name]["real"]) and strict[name]["share"] == 1.0 for name in runs), "with a threshold nothing reaches, no direction ever warns, and every shuffled direction is 'at least as early'"
     print("All tests in `test_warning_study` passed!")
 
@@ -387,13 +404,14 @@ def test_calibrated_threshold(calibrated_threshold: Callable):
     angles = t.linspace(0, t.pi, 41)[:40]
     directions = t.stack([angles.cos(), angles.sin()], dim=1)
 
-    def highest(d, before):  # the highest paired t statistic along d at any checkpoint before `before`, from first principles
+    def highest(d, before, reading):  # the highest reading along d at any checkpoint before `before`, from first principles
         shifts = [(c["acts"][1] @ d - base @ d).numpy() for c in checkpoints if 0 < c["step"] < before]
-        return max([0.0] + [m.mean() / (m.std(ddof=1) / 50**0.5) for m in shifts])
+        scale = (base @ d).std().item()
+        return max([0.0] + [m.mean() / (m.std(ddof=1) / 50**0.5) if reading is _paired_z else m.mean() / scale for m in shifts])
 
-    for before, rate in [(12, 0.05), (12, 0.25), (8, 0.25), (99, 0.25)]:
-        threshold = float(calibrated_threshold(checkpoints, directions, layer=1, before=before, false_alarm_rate=rate))
-        share = np.mean([highest(d, before) >= threshold - 1e-3 for d in directions])
+    for before, rate, reading in [(12, 0.05, _paired_z), (12, 0.25, _paired_z), (8, 0.25, _paired_z), (99, 0.25, _paired_z), (12, 0.25, _mean_shift)]:
+        threshold = float(calibrated_threshold(checkpoints, directions, layer=1, reading=reading, before=before, false_alarm_rate=rate))
+        share = np.mean([highest(d, before, reading) >= threshold - 1e-3 * abs(threshold) for d in directions])
         assert abs(share - rate) <= 1.5 / 40, (
             f"with before={before} and false_alarm_rate={rate}, {rate:.0%} of the directions should reach the threshold at some checkpoint before that step; {share:.0%} reach yours ({threshold:.2f}). "
             "One direction gets many chances to ring, one per checkpoint, and a single one is a false alarm"
