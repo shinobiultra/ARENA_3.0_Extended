@@ -14,7 +14,7 @@ In these five weeks you'll run five small demos on GPT-2 Small. Each one suggest
 
 You need PyTorch and a first look at transformers, as in [1.1](../../../chapter1_transformer_interp/instructions/pages/01_[1.1]_Transformer_from_Scratch.md) and the beginning of [1.2](../../../chapter1_transformer_interp/instructions/pages/02_[1.2]_Intro_to_Mech_Interp.md).
 
-Work in the [exercises notebook](What-a-Demo-Shows_exercises.ipynb) and compare with the [solutions notebook](What-a-Demo-Shows_solutions.ipynb). Everything runs on a CPU. On our busy laptop, with four threads, a week took between one and three minutes. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
+Work in the [exercises notebook](What-a-Demo-Shows_exercises.ipynb) and compare with the [solutions notebook](What-a-Demo-Shows_solutions.ipynb). Everything runs on a CPU. On our busy laptop, with four threads, each week took about a minute. The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
 hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
