@@ -682,6 +682,69 @@ if MAIN:
 
 # %%
 
+def bouncing_clips(n: int, generator: t.Generator) -> Tensor:
+    """`n` clips of one bouncing ball, [n, 16, 3, 32, 32], on the generator's device."""
+    place, angle, speed = (t.rand(n, 1, k, generator=generator, device=generator.device) for k in (2, 1, 1))
+    velocity = 0.06 * speed * t.cat([(2 * t.pi * angle).cos(), (2 * t.pi * angle).sin()], -1)
+    return utils.render_balls(utils.simulate_bounces(0.08 + 0.84 * place, velocity, 16), 32, occluder=False)
+
+
+def tube_mask(generator: t.Generator) -> Tensor:
+    """A new tube mask for the 8 x 8 x 8 grid, flat: True where a token is hidden."""
+    return utils.expand_tube_mask(sample_tube_mask((8, 8), 0.6, generator), 8)
+
+# %%
+
+if MAIN:
+    @t.no_grad()
+    def measure(model: SmallVJEPA, videos: Tensor, mask: Tensor) -> tuple[float, float, float]:
+        """The model's loss, the loss of the best constant answer, and the spread of the raw targets over the clips."""
+        z = model.target_encoder(videos)[:, mask]
+        target = F.layer_norm(z, z.shape[-1:]) if model.target_norm == "layer" else (z - z.mean(0)) / (z.std(0) + 1e-3)
+        lazy_loss = (target - target.median(0).values).abs().mean()
+        return model.loss(videos, mask).item(), lazy_loss.item(), z.std(0).mean().item()
+    
+    
+    curves, steps = {"layer": [], "batch": []}, 2000
+    test_clips = bouncing_clips(256, t.Generator(device).manual_seed(99))
+    test_mask = tube_mask(t.Generator().manual_seed(99)).to(device)
+    for target_norm, curve in curves.items():
+        t.manual_seed(0)
+        model = SmallVJEPA((8, 8, 8), target_norm=target_norm).to(device)
+        trained = [p for p in model.parameters() if p.requires_grad]
+        optimizer = t.optim.AdamW(trained, lr=1e-3, weight_decay=0.04)
+        scheduler = t.optim.lr_scheduler.OneCycleLR(optimizer, 1e-3, total_steps=steps, pct_start=0.1)
+        clip_rng, mask_rng = t.Generator(device).manual_seed(0), t.Generator().manual_seed(0)
+        for step in tqdm(range(steps + 1), desc=target_norm):
+            if step % 100 == 0:
+                curve.append((step, *measure(model, test_clips, test_mask)))
+            if step == steps:
+                break
+            loss = model.loss(bouncing_clips(64, clip_rng), tube_mask(mask_rng).to(device))
+            optimizer.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(trained, 1.0)
+            optimizer.step()
+            scheduler.step()
+            model.after_step()
+    
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
+    for (target_norm, curve), color in zip(curves.items(), ["#d1495b", "#1b6ca8"]):
+        step, loss, lazy_loss, spread = zip(*curve)
+        left.plot(step, loss, color=color, label=f"{target_norm} target: the model")
+        left.plot(step, lazy_loss, ":", color=color, label=f"{target_norm} target: the lazy predictor")
+        right.plot(step, spread, color=color, label=f"{target_norm} target")
+    left.set(xlabel="training step", ylabel="loss on test clips", ylim=(0, None), title="How well is the target predicted?")
+    right.set(xlabel="training step", ylabel="spread between clips", ylim=(0, None), title="How different are the clips to the target encoder?")
+    left.legend(fontsize=8)
+    right.legend(fontsize=8)
+    plt.show()
+    for target_norm, curve in curves.items():
+        step, loss, lazy_loss, spread = curve[-1]
+        print(f"{target_norm:5s} target, step {step}: loss {loss:.3f}, lazy predictor {lazy_loss:.3f}, share of the lazy loss removed {1 - loss / lazy_loss:.0%}, spread {spread:.3f}")
+
+# %%
+
 my_answers = {"Q1": ""}
 
 # %%
