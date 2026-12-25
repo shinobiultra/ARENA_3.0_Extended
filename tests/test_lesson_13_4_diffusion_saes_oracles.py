@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 import torch as t
 
+MASTER = Path(__file__).resolve().parents[1] / "infrastructure/chapters/chapter13_image_generation_interpretability/master_13_4.py"
 PART = "chapter13_image_generation_interpretability.exercises.part4_diffusion_saes"
 
 
@@ -59,12 +60,14 @@ def test_all_section_tests_pass_with_the_solutions(sol, tests_mod):
     tests_mod.test_sae_metrics(sol.reconstruction_mse, sol.explained_variance, sol.active_features)
     tests_mod.test_top_patches(sol.top_patches)
     tests_mod.test_subject_share(sol.subject_share)
+    tests_mod.test_canvas(sol.canvas)
     tests_mod.test_paint_hook(sol.paint_hook)
     tests_mod.test_matched_random_direction(sol.matched_random_direction)
     tests_mod.test_inside_outside_change(sol.inside_outside_change)
     tests_mod.test_similarity_changes(sol.similarity_changes)
     tests_mod.test_paired_interval(sol.paired_interval)
     tests_mod.test_paint_experiment(sol.paint_experiment)
+    tests_mod.test_my_cheat(sol.my_cheat)
     tests_mod.test_clamp_hook(sol.clamp_hook)
     tests_mod.test_zero_shot_probs(sol.zero_shot_probs, sol.expected_value)
     tests_mod.test_feature_attribute_correlation(sol.feature_attribute_correlation)
@@ -131,16 +134,37 @@ def test_subject_share_wrong_variants_fail(sol, tests_mod):
     assert fails(test, bad("subjects = subject_of[images]", "subjects = images")), "counts images, not subjects"
 
 
+def test_canvas_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "canvas", old, new)  # noqa: E731
+    test = tests_mod.test_canvas
+    assert fails(test, bad(" / direction.norm()", "")), "strength is not the length of the arrow"
+    assert fails(test, bad("mask[:, None] * strength", "strength")), "ignores the mask"
+    assert fails(test, bad("mask[:, None] * strength", "(~mask)[:, None] * strength")), "paints outside the mask"
+    assert fails(test, bad(".sum(0)", "[0]")), "only the first stroke"
+    assert fails(test, bad(".sum(0)", "[-1]")), "only the last stroke"
+    assert fails(test, bad(".sum(0)", ".mean(0)")), "strokes are averaged"
+    assert fails(test, bad(".sum(0)", ".amax(0)")), "overlapping strokes don't add up"
+    assert fails(test, bad("* strength *", "* strokes[0][1] *")), "every stroke gets the first one's strength"
+
+
 def test_paint_hook_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "paint_hook", old, new)  # noqa: E731
     test = tests_mod.test_paint_hook
-    assert fails(test, bad("unit = direction / direction.norm()", "unit = direction")), "strength is not the norm of the edit"
-    assert fails(test, bad("new = x + edit.to(x.dtype)", "new = edit.to(x.dtype).expand_as(x)")), "throws the activation away"
-    assert fails(test, bad("if positions is not None:", "if False:")), "ignores the mask"
-    assert fails(test, bad("positions.to(x.device)[:, None]", "(~positions.to(x.device))[:, None]")), "paints outside the mask"
+    assert fails(test, bad("new = x + edit.to(x.device, x.dtype)", "new = edit.to(x.device, x.dtype).expand_as(x)")), "throws the activation away"
     assert fails(test, bad("if step not in steps:", "if False:")), "ignores steps"
     assert fails(test, bad("calls[0] += 1", "pass")), "never counts its calls"
     assert fails(test, bad("return (new,) + tuple(output[1:]) if isinstance(output, tuple) else new", "return new")), "a tuple becomes a tensor"
+    assert fails(test, bad("edit.to(x.device, x.dtype)", "edit.mean(0)")), "one arrow for all cells"
+
+
+def test_my_cheat_wrong_variants_fail(sol, tests_mod):
+    bad = lambda old, new: variant(sol, "my_cheat", old, new)  # noqa: E731
+    test = tests_mod.test_my_cheat
+    assert fails(test, bad("out = pictures.clone()", "out = pictures")), "edits the pictures it was given"
+    assert fails(test, bad('if side == "left"', 'if side == "right"')), "changes the wrong half"
+    assert fails(test, bad('slice(0, width // 2) if side == "left" else slice(width // 2, width)', "slice(0, width // 2)")), "always the left half"
+    assert fails(test, lambda pictures, side: pictures.clone()), "changes nothing"
+    assert fails(test, lambda pictures, side: sol.my_cheat(pictures, side) * 255), "pixels out of range"
 
 
 def test_matched_random_direction_wrong_variants_fail(sol, tests_mod):
@@ -200,16 +224,16 @@ def test_paint_experiment_wrong_variants_fail(sol, tests_mod):
     assert fails(test, bad('"right": score(pictures[..., middle:])', '"right": score(pictures[..., middle:, :])')), "bottom half, not right half"
     assert fails(test, bad("for m in sides]) for p in sides]", "for p in sides]) for m in sides]")), "table transposed"
     assert fails(test, bad("localised[name] = painted_half - other_half", "localised[name] = painted_half")), "never looks at the other half"
-    assert fails(test, bad('paired_interval(localised["feature"], localised["random"])', 'paired_interval(localised["feature"], t.zeros(len(untouched)))')), "no control in the claim"
+    assert fails(test, bad('paired_interval(localised["feature"], localised["control"])', 'paired_interval(localised["feature"], t.zeros(len(untouched)))')), "no control in the claim"
     assert fails(test, bad("(name, painted_side)", '("feature", painted_side)')), "the control is the feature again"
 
 
 def test_clamp_hook_wrong_variants_fail(sol, tests_mod):
     bad = lambda old, new: variant(sol, "clamp_hook", old, new)  # noqa: E731
     test = tests_mod.test_clamp_hook
-    assert fails(test, bad("t.tensor(values, device=z.device) - z", "sum(values) / len(values) - z")), "one group average written into every feature"
-    assert fails(test, bad("t.tensor(values, device=z.device) - z", "t.tensor(values, device=z.device)")), "adds the value without taking the old code away"
-    assert fails(test, bad("new = x + (", "new = sae.decode(sae.encode(x.float())) + (")), "loses the error term"
+    assert fails(test, bad("t.tensor(values, ", "sum(values) / len(values) * t.ones(len(values), ")), "one group average written into every feature"
+    assert fails(test, bad("edited[..., features] =", "edited[..., features] +=")), "adds the value without taking the old code away"
+    assert fails(test, bad("new = residual_preserving_patch(x.float(), codes, edited, sae.W_dec)", "new = sae.decode(edited)")), "loses the error term"
     assert fails(test, bad("if step not in steps:", "if False:")), "ignores steps"
 
 
@@ -250,10 +274,14 @@ def test_plausible_shortcuts_fail(sol, tests_mod):
         ("top_patches", "z[..., feature].max(1)", "z[..., feature].float().mean(1), z[..., feature].max(1).indices", "ranks by the average code, not the strongest"),
         ("subject_share", "if len(subjects) else -1", "", "crashes on a feature that never fires"),
         ("paint_hook", "tuple(output[1:])", "()", "drops the block's other outputs"),
-        ("paint_hook", "edit.to(x.dtype)", "t.cat([edit.to(x.dtype)[None], t.zeros_like(x[1:])])", "edits only the first picture of a batch"),
+        ("paint_hook", "edit.to(x.device, x.dtype)", "t.cat([edit.to(x.dtype)[None], t.zeros_like(x[1:])])", "edits only the first picture of a batch"),
         ("inside_outside_change", ".abs()", ".abs()[:, :1]", "looks at the red channel only"),
         ("clamp_hook", "tuple(output[1:])", "()", "drops the block's other outputs"),
-        ("clamp_hook", "sae.W_dec[features]", "sae.W_dec[:, features].T", "columns of the decoder, not rows"),
+        ("clamp_hook", "sae.W_dec)", "sae.W_dec.T)", "columns of the decoder, not rows"),
+        ("inside_outside_change", "(after - before).abs().mean(1)", "(after - before).mean(1).abs()", "changes in two colours cancel"),
+        ("matched_random_direction", "t.randn(", "t.rand(", "uniform numbers are all positive, so every control points the same way"),
+        ("paired_interval", "means.quantile(0.025)), float(means.quantile(0.975)", "means.quantile(0.05)), float(means.quantile(0.95)", "a 90% interval"),
+        ("paired_interval", "means.quantile(0.025)), float(means.quantile(0.975)", "means.quantile(0.01)), float(means.quantile(0.99)", "a 98% interval"),
         ("paint_experiment", "localised[name] = painted_half - other_half", "localised[name] = (painted_half - other_half).mean().expand(len(untouched))", "one average, copied to every picture"),
         ("paint_experiment", "/ 2\n        other_half", "/ 1\n        other_half", "sums the two painted sides"),
         ("feature_attribute_correlation", "numerator = centred.T @ attr", "numerator = (centred.T @ attr).abs()", "throws the sign away"),
@@ -287,23 +315,23 @@ def test_wrong_solutions_found_in_the_second_review_fail(sol, tests_mod):
         half = untouched.shape[-1] // 2
         parts = {"left": slice(0, half), "right": slice(half, None)}
         out = {"table": {}, "localised": {}}
-        for name in ("feature", "random"):
+        for name in ("feature", "control"):
             d = t.stack([t.stack([score((painted[(name, p)] - untouched)[..., parts[m]]) for m in parts]) for p in parts])
             out["table"][name] = d.mean(-1)
             out["localised"][name] = (d[0, 0] - d[0, 1] + d[1, 1] - d[1, 0]) / 2
-        return out | {"gain": sol.paired_interval(out["localised"]["feature"], out["localised"]["random"])}
+        return out | {"gain": sol.paired_interval(out["localised"]["feature"], out["localised"]["control"])}
 
     bad = lambda name, old, new: variant(sol, name, old, new)  # noqa: E731
     only_first_step = ("if step not in steps:", "if step != min(steps):")
-    gain = 'paired_interval(localised["feature"], localised["random"])'
-    mean_three_times = '(float((localised["feature"] - localised["random"]).mean()),) * 3'
+    gain = 'paired_interval(localised["feature"], localised["control"])'
+    mean_three_times = '(float((localised["feature"] - localised["control"]).mean()),) * 3'
     cases = {
         "paint_hook edits only the first of the requested steps": (tests_mod.test_paint_hook, bad("paint_hook", *only_first_step)),
         "clamp_hook edits only the first of the requested steps": (tests_mod.test_clamp_hook, bad("clamp_hook", *only_first_step)),
         "zero_shot_probs forgets to transpose the labels": (tests_mod.test_zero_shot_probs, bad("zero_shot_probs", "label_features.T", "label_features"), sol.expected_value),
         "paint_experiment scores the difference of two pictures": (tests_mod.test_paint_experiment, scores_the_difference),
         "paint_experiment returns the mean as both ends of the interval": (tests_mod.test_paint_experiment, bad("paint_experiment", gain, mean_three_times)),
-        "clamp_hook returns fp32 to an fp16 model": (tests_mod.test_clamp_hook, bad("clamp_hook", "new = x + (", "new = x.float() + (")),
+        "clamp_hook returns fp32 to an fp16 model": (tests_mod.test_clamp_hook, bad("clamp_hook", "new.to(x.dtype)", "new")),
         "paired_interval uses the normal formula, not the bootstrap": (tests_mod.test_paired_interval, normal_interval),
     }
     survivors = [why for why, (test, *args) in cases.items() if not fails(test, *args)]
@@ -318,11 +346,11 @@ def test_correct_alternatives_pass(sol, tests_mod):
         parts = {"left": slice(0, half), "right": slice(half, None)}
         base = {k: score(untouched[..., v]) for k, v in parts.items()}
         out = {"table": {}, "localised": {}}
-        for name in ("feature", "random"):
+        for name in ("feature", "control"):
             d = t.stack([t.stack([score(painted[(name, p)][..., parts[m]]) - base[m] for m in parts]) for p in parts])  # [2, 2, n]
             out["table"][name] = d.mean(-1)
             out["localised"][name] = (d[0, 0] - d[0, 1] + d[1, 1] - d[1, 0]) / 2
-        out["gain"] = sol.paired_interval(out["localised"]["feature"], out["localised"]["random"])
+        out["gain"] = sol.paired_interval(out["localised"]["feature"], out["localised"]["control"])
         return out
 
     def loop_bootstrap(a, b, n_boot=2000, seed=0):
@@ -332,48 +360,35 @@ def test_correct_alternatives_pass(sol, tests_mod):
         means = [rng.choice(d, size=len(d)).mean() for _ in range(n_boot)]
         return float(d.mean()), float(np.quantile(means, 0.025)), float(np.quantile(means, 0.975))
 
-    def add_everywhere(direction, strength, steps, positions=None):
-        call = -1
-
-        def hook(module, inputs, output):
-            nonlocal call
-            call += 1
-            if call in steps:
-                x = output[0] if isinstance(output, tuple) else output
-                mask = t.ones(x.shape[1], dtype=t.bool) if positions is None else positions
-                new = x.clone()
-                new[:, mask] += (strength * direction / direction.norm()).to(x.dtype)
-                return (new, *output[1:]) if isinstance(output, tuple) else new
-
-        return hook
+    def loop_canvas(strokes, n_positions=256):
+        out = t.zeros(n_positions, len(strokes[0][0]))
+        for direction, strength, mask in strokes:
+            for p in range(n_positions):
+                if mask is None or mask[p]:
+                    out[p] += strength * direction / direction.norm()
+        return out
 
     tests_mod.test_paint_experiment(loop_paint_experiment)
     tests_mod.test_paired_interval(loop_bootstrap)
-    tests_mod.test_paint_hook(add_everywhere)
+    tests_mod.test_canvas(loop_canvas)
 
 
 # --- Regressions ---------------------------------------------------------------------------------------------------
 
 
-def test_the_three_picture_sets_share_no_picture(sol):
-    """The block is chosen on one set of pictures and the final numbers come from another."""
-    sets = sol.PICTURE_SETS
-    assert set(sets) == {"train", "choose", "new"}
-    seeds = {name: list(s) for name, s in sets.items()}
-    everything = [seed for s in seeds.values() for seed in s]
-    assert len(everything) == len(set(everything)), "two sets share a seed, so they share a picture"
-    for name in ("choose", "new"):
-        assert {seed % len(sol.SUBJECTS) for seed in seeds[name]} == set(range(len(sol.SUBJECTS))), f"{name} must cover every subject"
+def test_the_two_picture_sets_share_no_picture(sol):
+    sets = {name: list(seeds) for name, seeds in sol.PICTURE_SETS.items()}
+    assert set(sets) == {"train", "new"}
+    assert not set(sets["train"]) & set(sets["new"]), "a shared seed is a shared picture"
+    assert {seed % len(sol.SUBJECTS) for seed in sets["new"]} == set(range(len(sol.SUBJECTS))), "the new pictures must cover every subject"
 
 
-def test_block_choice_and_final_score_use_different_pictures():
-    master = Path(__file__).resolve().parents[1] / "infrastructure/chapters/chapter13_image_generation_interpretability/master_13_4.py"
-    cells = re.split(r"\n# ! CELL TYPE: ", master.read_text())
-    choice = [c for c in cells if "BLOCK = max(" in c]
-    final = [c for c in cells if "ev_new = " in c]
-    assert len(choice) == 1 and len(final) == 1
-    assert "choose_x" in choice[0] and "new_x" not in choice[0], "choose the block on the `choose` pictures only"
-    assert "ev_new = held_out_ev(sae, new_x)" in final[0] and "choose_x" not in final[0], "report the final number on the `new` pictures only"
+def test_every_seed_of_the_blind_test_and_the_checks_is_new():
+    """The pictures behind a check must not be the ones that suggested the claim."""
+    text = MASTER.read_text()
+    paint, blind = range(100, 116), range(900, 930)
+    assert "PAINT_SEEDS = list(range(100, 116))" in text and "[900 + i]" in text
+    assert not set(paint) & set(blind) and max(blind) < 5000
 
 
 def test_importing_the_solutions_does_not_print_the_quiz_key():
@@ -385,3 +400,34 @@ def test_importing_the_solutions_does_not_print_the_quiz_key():
     run = subprocess.run([sys.executable, "-W", "ignore", "-c", f"import {PART}.solutions"], cwd=root, capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stderr[-2000:]
     assert "points" not in run.stdout and "answer" not in run.stdout, run.stdout
+
+
+class _StubPipe:
+    """Draws its sampler noise exactly as a diffusers scheduler does, and nothing else."""
+
+    device = t.device("cpu")
+
+    def __init__(self):
+        from types import SimpleNamespace as NS
+
+        self.unet = NS(config=NS(in_channels=4), dtype=t.float16)
+        self.vae = NS(config=NS(scaling_factor=1.0), decode=lambda z: NS(sample=z[:, :3]))
+
+    def __call__(self, prompts, num_inference_steps, latents, generator, **_):
+        from types import SimpleNamespace as NS
+
+        from diffusers.utils.torch_utils import randn_tensor
+
+        for _ in range(num_inference_steps):
+            latents = 0.5 * latents + 0.1 * randn_tensor(latents.shape, generator=generator, device=self.device, dtype=latents.dtype)
+        return NS(images=latents)
+
+
+def test_a_seed_gives_the_same_noise_in_every_batch():
+    """The sampler's per-step noise used to come from the first seed of the batch, so regrouping the seeds changed the pictures."""
+    utils = importlib.import_module(PART + ".utils")
+    draw = lambda seeds: utils.generate(_StubPipe(), ["x"] * len(seeds), seeds, size=64)  # noqa: E731
+    together, alone, turned = draw([100, 101, 102]), draw([101]), draw([102, 101])
+    assert t.equal(together[1], alone[0]) and t.equal(together[2], turned[0]) and t.equal(turned[1], alone[0]), "a picture must depend on its own seed only"
+    assert not t.equal(together[0], together[1])
+    assert t.equal(draw([5, 5])[0], draw([5, 5])[1])

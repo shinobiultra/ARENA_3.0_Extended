@@ -47,25 +47,24 @@ def record_block_hook(store: list):
     """A forward hook that appends a copy of the block's output tensor [batch, positions, channels] to `store` at every call."""
 
     def hook(module, inputs, output):
-        out = output[0] if isinstance(output, tuple) else output
-        store.append(out.detach().clone())
+        out = output[0] if isinstance(output, tuple) else output  # some diffusers modules return a one-element tuple
+        store.append(out.detach().clone())  # a copy, so that a later in-place edit can't change the recording
 
     return hook
+
+
 if MAIN:
     tests.test_record_block_hook(record_block_hook)
 
 # %%
 
 if MAIN:
-    BLOCKS = {
-        "down_blocks.2.attentions.1": unet.down_blocks[2].attentions[1].transformer_blocks[-1],
-        "up_blocks.0.attentions.1": unet.up_blocks[0].attentions[1].transformer_blocks[-1],
-    }
+    block = unet.down_blocks[2].attentions[1].transformer_blocks[-1]
     STEP = 1  # the denoising step (0 to 3) we'll study
     GRID = 16  # a block's 256 positions are a 16 x 16 map of the picture
     store = []
     four_prompts = ["a photo of a street", "a photo of a doctor", "a photo of a cat", "a photo of a lake"]  # the pictures above
-    utils.generate(pipe, four_prompts, [0, 1, 2, 3], hooks=[(BLOCKS["down_blocks.2.attentions.1"], record_block_hook(store))])
+    utils.generate(pipe, four_prompts, [0, 1, 2, 3], hooks=[(block, record_block_hook(store))])
     x = store[STEP].float()  # [4, 256, 1280]
     print(f"the hook saw {len(store)} calls; the output at step {STEP} has shape {tuple(x.shape)}")
     flat = x.flatten(0, 1) - x.mean((0, 1))
@@ -97,7 +96,7 @@ SUBJECTS = [
     "a flower", "a bowl of fruit", "a cup of coffee", "a house", "a castle", "a church", "a library", "a doctor", "a nurse", "a teacher",
     "a chef", "a soldier", "a child", "a person", "a football match", "a snowy field", "a desert", "a lake", "a lighthouse", "a red square",
 ]
-PICTURE_SETS = {"train": range(0, 440), "choose": range(440, 480), "new": range(20_000, 20_320)}  # seeds
+PICTURE_SETS = {"train": range(0, 440), "new": range(20_000, 20_320)}  # seeds
 
 
 def subjects_of(seeds) -> Tensor:
@@ -107,32 +106,25 @@ def subjects_of(seeds) -> Tensor:
 # %%
 
 if MAIN:
-    def collect_acts(seeds, blocks: dict, batch: int = 8) -> tuple[dict, Tensor]:
-        """Draw 'a photo of <subject>' for every seed with a recording hook on every block.
-        Returns ({block: [step][n, 256, 1280] fp16 on the CPU}, pictures [n, 3, 512, 512] as uint8)."""
+    def collect_acts(seeds, batch: int = 8) -> tuple[list[Tensor], Tensor]:
+        """Draw 'a photo of <subject>' for every seed with the recording hook on the block.
+        Returns its activations, one [n, 256, 1280] tensor per step (fp16, on the CPU), and the pictures [n, 3, 512, 512] as uint8."""
         seeds = list(seeds)
-        acts = {name: [[] for _ in range(STEPS)] for name in blocks}
-        pictures = []
+        acts, pictures = [[] for _ in range(STEPS)], []
         for i in tqdm(range(0, len(seeds), batch), desc="drawing"):
-            chunk = seeds[i : i + batch]
-            stores = {name: [] for name in blocks}
-            hooks = [(module, record_block_hook(stores[name])) for name, module in blocks.items()]
-            images = utils.generate(pipe, [f"a photo of {SUBJECTS[s % len(SUBJECTS)]}" for s in chunk], chunk, hooks=hooks)
+            chunk, store = seeds[i : i + batch], []
+            images = utils.generate(pipe, [f"a photo of {SUBJECTS[s % len(SUBJECTS)]}" for s in chunk], chunk, hooks=[(block, record_block_hook(store))])
             pictures.append((images * 255).round().to(t.uint8))
-            for name in blocks:
-                assert len(stores[name]) == STEPS, f"expected {STEPS} calls, the hook saw {len(stores[name])}"
-                for step in range(STEPS):
-                    acts[name][step].append(stores[name][step].half().cpu())
-        return {name: [t.cat(v) for v in steps] for name, steps in acts.items()}, t.cat(pictures)
+            for step in range(STEPS):
+                acts[step].append(store[step].half().cpu())
+        return [t.cat(a) for a in acts], t.cat(pictures)
     
     
     started = time.perf_counter()
-    train_acts, _ = collect_acts(PICTURE_SETS["train"], BLOCKS)
-    choose_acts, _ = collect_acts(PICTURE_SETS["choose"], BLOCKS)
-    for name in BLOCKS:
-        a = train_acts[name][STEP].float()
-        print(f"{name}: {tuple(a.shape)} at step {STEP}, mean vector length {a.norm(dim=-1).mean():.0f}")
-    print(f"drawing 480 pictures took {time.perf_counter() - started:.0f} s")
+    train_acts, _ = collect_acts(PICTURE_SETS["train"])
+    new_acts, new_pictures = collect_acts(PICTURE_SETS["new"])
+    print(f"training activations at step {STEP}: {tuple(train_acts[STEP].shape)}, mean vector length {train_acts[STEP].float().norm(dim=-1).mean():.0f}")
+    print(f"drawing {len(train_acts[STEP]) + len(new_pictures)} pictures took {time.perf_counter() - started:.0f} s")
 
 # %%
 
@@ -163,6 +155,8 @@ class TopKSAE(nn.Module):
     def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
         z = self.encode(x)
         return self.decode(z), z
+
+
 if MAIN:
     tests.test_topk_sae(TopKSAE)
 
@@ -181,6 +175,8 @@ def explained_variance(x: Tensor, x_hat: Tensor) -> Tensor:
 def active_features(z: Tensor) -> Tensor:
     """The number of features (columns of z [n, n_features]) that fire on at least one row."""
     return (z > 0).any(0).sum()
+
+
 if MAIN:
     tests.test_sae_metrics(reconstruction_mse, explained_variance, active_features)
 
@@ -190,8 +186,9 @@ if MAIN:
     PER_IMAGE = 220
     
     
-    def train_sae(X: Tensor, n_features: int = 8192, k: int = 32, steps: int = 1500, batch: int = 4096, lr: float = 2e-4, seed: int = 0, desc: str = "training") -> tuple[TopKSAE, list[float]]:
-        """Train a TopKSAE on activation vectors X [n, d] (on the CPU). Returns the SAE (on `device`) and the loss at every step."""
+    def train_sae(X: Tensor, n_features: int = 8192, k: int = 32, steps: int = 1500, batch: int = 4096, lr: float = 2e-4, seed: int = 0, desc: str = "training", watch=None) -> tuple[TopKSAE, list[float]]:
+        """Train a TopKSAE on activation vectors X [n, d] (on the CPU). Returns the SAE (on `device`) and the loss at every step.
+        `watch(codes)`, if given, sees the codes of every batch (the quiz uses it)."""
         sae = TopKSAE(X.shape[1], n_features, k, seed).to(device)
         with t.no_grad():
             sae.b_dec.copy_(X.float().mean(0))
@@ -200,7 +197,10 @@ if MAIN:
         losses = []
         for _ in tqdm(range(steps), desc=desc):
             x = X[t.randint(0, len(X), (batch,), generator=g)].to(device).float()
-            loss = reconstruction_mse(x, sae(x)[0])
+            reconstruction, codes = sae(x)
+            loss = reconstruction_mse(x, reconstruction)
+            if watch is not None:
+                watch(codes.detach())
             opt.zero_grad()
             loss.backward()
             opt.step()
@@ -222,24 +222,8 @@ if MAIN:
         return t.cat([sae.encode(activations[i : i + batch].to(device).float()).half().cpu() for i in range(0, len(activations), batch)])
     
     
-    choice = {}
-    for name in BLOCKS:
-        train_x = sample_positions(train_acts[name][STEP], PER_IMAGE, seed=0)
-        choose_x = sample_positions(choose_acts[name][STEP], PER_IMAGE, seed=1)
-        quick_sae, _ = train_sae(train_x, steps=400, desc=name)
-        choice[name] = held_out_ev(quick_sae, choose_x)
-        print(f"{name}: explained variance {choice[name]:.3f} on the choose pictures after 400 steps")
-    del quick_sae
-    BLOCK = max(choice, key=choice.get)
-    print(f"We keep {BLOCK}.")
-
-# %%
-
-if MAIN:
     N_FEATURES, K = 8192, 32
-    new_acts, new_pictures = collect_acts(PICTURE_SETS["new"], {BLOCK: BLOCKS[BLOCK]})
-    new_acts = new_acts[BLOCK]
-    train_x = sample_positions(train_acts[BLOCK][STEP], PER_IMAGE, seed=0)
+    train_x = sample_positions(train_acts[STEP], PER_IMAGE, seed=0)
     new_x = sample_positions(new_acts[STEP], 60, seed=2)
     print(f"{len(train_x):,} training vectors, {len(new_x):,} vectors from new pictures")
     started = time.perf_counter()
@@ -264,6 +248,34 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    KS = [8, 32, 128]  # add your own
+    sweep = {K: {"ev_train": ev_train, "ev_new": ev_new, "silent": silent}}  # k -> what we measured
+    for k in KS:
+        if k not in sweep:
+            other, _ = train_sae(train_x, N_FEATURES, k, desc=f"k = {k}")
+            fires = encode_all(other, new_x, batch=4096) > 0
+            sweep[k] = {"ev_train": held_out_ev(other, train_x[:20_000]), "ev_new": held_out_ev(other, new_x), "silent": N_FEATURES - int(active_features(fires))}
+            del other
+    for k in sorted(sweep):
+        print(f"k = {k:3d}: explained variance {sweep[k]['ev_train']:.3f} on training vectors, {sweep[k]['ev_new']:.3f} on new ones; {sweep[k]['silent']:4d} features never fire on the new ones")
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.3))
+    ks = sorted(sweep)
+    axes[0].plot(ks, [sweep[k]["ev_train"] for k in ks], "o--", color="tab:gray", label="training vectors")
+    axes[0].plot(ks, [sweep[k]["ev_new"] for k in ks], "o-", color="tab:blue", label="new pictures")
+    axes[0].set(ylabel="explained variance", title="What k buys")
+    axes[0].legend(fontsize=8)
+    axes[1].plot(ks, [sweep[k]["silent"] for k in ks], "o-", color="tab:red")
+    axes[1].set(ylabel=f"features (of {N_FEATURES}) that never fire on new vectors", title="What a small k costs")
+    for ax in axes:
+        ax.set(xlabel="k, the features allowed per vector", xscale="log")
+        ax.set_xticks(ks, ks)
+        ax.minorticks_off()
+    fig.tight_layout()
+    plt.show()
+
+# %%
+
 def top_patches(z: Tensor, feature: int, n: int) -> tuple[Tensor, Tensor]:
     """(image index, position index) of the n images in which a feature fires most strongly, strongest first."""
     best, where = z[..., feature].max(1)  # per image: its strongest code of this feature, and where
@@ -276,7 +288,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    Z_train = encode_all(sae, train_acts[BLOCK][STEP])  # [440, 256, 8192]
+    Z_train = encode_all(sae, train_acts[STEP])  # [440, 256, 8192]
     Z_new = encode_all(sae, new_acts[STEP])  # [320, 256, 8192]
     peak_train, peak_new = Z_train.max(1, keepdim=True).values, Z_new.max(1, keepdim=True).values  # [pictures, 1, 8192]: enough to rank pictures
     
@@ -306,25 +318,38 @@ if MAIN:
 
 if MAIN:
     subject_train, subject_new = subjects_of(PICTURE_SETS["train"]), subjects_of(PICTURE_SETS["new"])
-    shuffled_new = subject_new[t.randperm(len(subject_new), generator=t.Generator("cpu").manual_seed(0))]
     
-    readable = [f for f in range(N_FEATURES) if (peak_train[:, 0, f] > 0).sum() >= 16]  # fires in at least 16 training pictures
-    named = {}  # feature -> (subject, share on new pictures, share on new pictures with shuffled subjects)
-    for f in tqdm(readable, desc="naming features"):
-        subject, share = subject_share(peak_train, f, subject_train)
-        if share >= 0.75:
-            named[f] = (subject, subject_share(peak_new, f, subject_new, subject=subject)[1], subject_share(peak_new, f, shuffled_new, subject=subject)[1])
-    new_shares = np.array([v[1] for v in named.values()])
-    shuffled_shares = np.array([v[2] for v in named.values()])
-    print(f"{len(readable)} features fire in at least 16 training pictures; {len(named)} of them ({len(named) / len(readable):.0%}) look consistent there")
-    print(f"on new pictures the name holds for {(new_shares >= 0.75).mean():.0%} of those (subjects shuffled: {(shuffled_shares >= 0.75).mean():.0%})")
-    print(f"mean share of the 8 strongest new pictures that show the named subject: {new_shares.mean():.2f} (shuffled: {shuffled_shares.mean():.2f})")
+    
+    def name_all(peak_train: Tensor, peak_new: Tensor) -> tuple[int, dict]:
+        """Name every column of codes on the training pictures and check the name on the new ones.
+        Returns how many fire in at least 16 training pictures, and {column: (subject, share on new pictures)} for the consistent ones."""
+        readable = [f for f in range(peak_train.shape[-1]) if (peak_train[:, 0, f] > 0).sum() >= 16]
+        names = {}
+        for f in tqdm(readable, desc="naming"):
+            subject, share = subject_share(peak_train, f, subject_train)
+            if share >= 0.75:
+                names[f] = (subject, subject_share(peak_new, f, subject_new, subject=subject)[1])
+        return len(readable), names
+    
+    
+    @t.no_grad()
+    def random_peaks(acts: Tensor, directions: Tensor) -> Tensor:
+        """The largest projection of a picture's vectors on each direction, where it's positive: [n, 1, directions]."""
+        centre = train_acts[STEP].float().mean((0, 1)).to(device)
+        return t.cat([((a.to(device).float() - centre) @ directions).amax(1, keepdim=True).clamp_min(0).cpu() for a in acts.split(32)])
+    
+    
+    directions = nn.functional.normalize(t.randn(1280, 2000, generator=t.Generator("cpu").manual_seed(0)), dim=0).to(device)
+    n_readable, named = name_all(peak_train, peak_new)
+    n_random, named_random = name_all(random_peaks(train_acts[STEP], directions), random_peaks(new_acts[STEP], directions))
+    shares = {"features of the dictionary": (n_readable, named), "random directions": (n_random, named_random)}
     fig, ax = plt.subplots(figsize=(7, 3.4))
-    bins = np.arange(-0.5, 9.5)
-    ax.hist(new_shares * 8, bins=bins, color="tab:blue", alpha=0.8, label="the real subjects")
-    ax.hist(shuffled_shares * 8, bins=bins, histtype="step", color="k", lw=1.5, label="subjects shuffled (control)")
+    for (label, (n, names)), colour in zip(shares.items(), ["tab:blue", "tab:gray"]):
+        held = np.array([v[1] for v in names.values()])
+        print(f"{label}: {n} fire in at least 16 training pictures; {len(names)} of them ({len(names) / n:.1%}) look consistent there; the name holds on new pictures for {(held >= 0.75).sum()}")
+        ax.hist(held * 8, bins=np.arange(-0.5, 9.5), weights=np.full(len(held), 100 / n), color=colour, alpha=0.8, label=label)
     ax.axvline(5.5, color="tab:red", ls="--", lw=1, label="6 of 8: the name holds")
-    ax.set(xlabel="how many of a feature's 8 strongest new pictures show the subject it was named after", ylabel="number of features", title="Does a feature's name survive on new pictures?")
+    ax.set(xlabel="how many of the 8 strongest new pictures show the subject it was named after", ylabel="% of all that fire", title="Does a name survive on new pictures?")
     ax.legend(fontsize=8)
     fig.tight_layout()
     plt.show()
@@ -333,7 +358,7 @@ if MAIN:
 
 if MAIN:
     best_by_subject = {}  # subject -> its strongest feature, among the features whose name held
-    for f, (subject, share, _) in named.items():
+    for f, (subject, share) in named.items():
         strength = float(peak_new[:, 0, f].topk(8).values.mean())
         if share >= 0.75 and strength > best_by_subject.get(subject, (0.0, -1))[0]:
             best_by_subject[subject] = (strength, f)
@@ -351,10 +376,21 @@ if MAIN:
 
 # %%
 
-def paint_hook(direction: Tensor, strength: float, steps: set[int], positions: Tensor | None = None):
-    """A forward hook that adds `strength` x the unit vector along `direction` at the given calls and positions."""
-    calls = [0]
-    unit = direction / direction.norm()
+def canvas(strokes: list[tuple[Tensor, float, Tensor | None]], n_positions: int = 256) -> Tensor:
+    """One arrow per cell, [n_positions, d]: the sum over strokes (direction [d], strength, mask [n_positions] or None) of strength x unit direction where the mask is on."""
+    layers = []
+    for direction, strength, mask in strokes:
+        mask = t.ones(n_positions, dtype=t.bool) if mask is None else mask
+        layers.append(mask[:, None] * strength * direction / direction.norm())
+    return t.stack(layers).sum(0)
+if MAIN:
+    tests.test_canvas(canvas)
+
+# %%
+
+def paint_hook(edit: Tensor, steps: set[int]):
+    """A forward hook that adds the canvas `edit` [positions, d] to the block's output at the calls in `steps` (call 0 is the first denoising step)."""
+    calls = [0]  # a hook that has counted to 4 is used up, so we build a fresh one for every batch
 
     def hook(module, inputs, output):
         step = calls[0]
@@ -362,13 +398,12 @@ def paint_hook(direction: Tensor, strength: float, steps: set[int], positions: T
         if step not in steps:
             return output
         x = output[0] if isinstance(output, tuple) else output
-        edit = (strength * unit).to(x.device).expand(x.shape[1], -1)  # [positions, d]
-        if positions is not None:
-            edit = edit * positions.to(x.device)[:, None]
-        new = x + edit.to(x.dtype)
+        new = x + edit.to(x.device, x.dtype)
         return (new,) + tuple(output[1:]) if isinstance(output, tuple) else new
 
     return hook
+
+
 if MAIN:
     tests.test_paint_hook(paint_hook)
 
@@ -376,56 +411,71 @@ if MAIN:
 
 if MAIN:
     ALL_STEPS = {0, 1, 2, 3}  # paint at every denoising step
-    ACT_LENGTH = float(train_acts[BLOCK][STEP].float().norm(dim=-1).mean())  # typical length of the block's own vectors
-    BRUSH = 1.5  # strength of the edit, as a share of ACT_LENGTH
+    ACT_LENGTH = float(train_acts[STEP].float().norm(dim=-1).mean())  # typical length of the block's own vectors
+    BRUSH = 1.5  # strength of a stroke, as a share of ACT_LENGTH
     PAINT_SEEDS = list(range(100, 116))
-    block = BLOCKS[BLOCK]
-    PARK = GALLERY["a park"]
-    feature = sae.W_dec[PARK].detach().cpu()  # the feature's decoder row, a unit vector
+    TREE = GALLERY["a park"]
     columns = t.arange(GRID * GRID) % GRID
     SIDES = {"left": columns < GRID // 2, "right": columns >= GRID // 2}
     
     
-    def draw(prompt: str, seeds: list[int], make_hook=None, batch: int = 8) -> Tensor:
-        """One picture per seed; `make_hook()` builds a fresh hook for every batch."""
+    def arrow(feature: int) -> Tensor:
+        """The feature's decoder row, a unit vector [1280]."""
+        return sae.W_dec[feature].detach().cpu()
+    
+    
+    def stroke(direction: Tensor, mask: Tensor | None, strength: float = BRUSH) -> tuple:
+        """A stroke for `canvas`, with the strength given as a share of ACT_LENGTH."""
+        return direction, strength * ACT_LENGTH, mask
+    
+    
+    def painted(strokes: list[tuple], prompt: str, seeds: list[int] = PAINT_SEEDS, steps: set[int] = ALL_STEPS, batch: int = 8) -> Tensor:
+        """One picture per seed, drawn while the strokes are added at `steps`. No strokes: the untouched picture."""
         chunks = [seeds[i : i + batch] for i in range(0, len(seeds), batch)]
-        return t.cat([utils.generate(pipe, [prompt] * len(c), c, hooks=[(block, make_hook())] if make_hook else []) for c in chunks])
+        hooks = lambda: [(block, paint_hook(canvas(strokes), steps))] if strokes else []
+        return t.cat([utils.generate(pipe, [prompt] * len(c), c, hooks=hooks()) for c in chunks])
     
     
-    def painted(direction: Tensor, strength: float, positions: Tensor | None, prompt: str, seeds: list[int] = PAINT_SEEDS, steps: set[int] = ALL_STEPS) -> Tensor:
-        """The pictures with `direction` painted at `positions` (None: everywhere). `strength` is a share of ACT_LENGTH."""
-        return draw(prompt, seeds, lambda: paint_hook(direction, strength * ACT_LENGTH, steps, positions))
-    
-    
-    street = draw("a photo of a street", PAINT_SEEDS)
-    street_left = painted(feature, BRUSH, SIDES["left"], "a photo of a street")
-    utils.show(utils.show_images([street[0], street_left[0]], ["untouched", f"feature {PARK} added on the left half"], title="Same prompt, same seed", size=4))
+    one_pair = [painted(strokes, "a photo of a street", [100])[0] for strokes in ([], [stroke(arrow(TREE), SIDES["left"])])]
+    utils.show(utils.show_images(one_pair, ["untouched", f"feature {TREE} added on the left half (green bar)"], title="Same prompt, same seed", size=4, marks=[{}, {"left": "tab:green"}]))
+
+# %%
+
+if MAIN:
+    MARKET = GALLERY["a market"]
+    SCENES = ["a photo of a street", "a photo of a beach", "a photo of a kitchen"]
+    COLOURS = {"tree": "tab:green", "market": "tab:orange", "random": "tab:gray"}
+    BRUSHES = {"tree": arrow(TREE), "market": arrow(MARKET)}
+    pictures, titles, marks = [], [], []
+    for scene in SCENES:  # the first seed of every scene
+        pictures += [painted([], scene, [100])[0]]
+        for left, right in (("tree", "market"), ("market", "tree")):
+            pictures += [painted([stroke(BRUSHES[left], SIDES["left"]), stroke(BRUSHES[right], SIDES["right"])], scene, [100])[0]]
+        titles += [f"'{scene}'", "tree feature | market feature", "market feature | tree feature"]
+        marks += [{}, {"left": COLOURS["tree"], "right": COLOURS["market"]}, {"left": COLOURS["market"], "right": COLOURS["tree"]}]
+    utils.show(utils.show_images(pictures, titles, title="Two brushes on one canvas, then swapped", per_row=3, size=3, marks=marks))
 
 # %%
 
 def matched_random_direction(direction: Tensor, seed: int) -> Tensor:
     """A random vector [d] orthogonal to `direction` [d] and of the same length."""
-    direction = direction.detach().cpu().float()
     unit = direction / direction.norm()
     r = t.randn(len(direction), generator=t.Generator("cpu").manual_seed(seed))
     r = r - (r @ unit) * unit
     return r * direction.norm() / r.norm()
+
+
 if MAIN:
     tests.test_matched_random_direction(matched_random_direction)
 
 # %%
 
 if MAIN:
-    DIRECTIONS = {"feature": feature, "random": matched_random_direction(feature, seed=0)}
-    SCENES = ["a photo of a street", "a photo of a beach", "a photo of a kitchen"]
-    untouched = {scene: draw(scene, PAINT_SEEDS) for scene in SCENES}
-    halves = {(scene, name, side): painted(direction, BRUSH, positions, scene) for scene in SCENES for name, direction in DIRECTIONS.items() for side, positions in SIDES.items()}
-    pictures, titles = [], []
-    for scene in SCENES:  # the first seed of every scene
-        pictures += [untouched[scene][0]] + [halves[(scene, name, side)][0] for name in DIRECTIONS for side in SIDES]
-        titles += [f"'{scene}'"] + [f"feature {PARK}, {side} half" for side in SIDES] + [f"random direction, {side} half" for side in SIDES]
-    fig = utils.show_images(pictures, titles, title="One feature as paint: same prompt, same seed, only the painted half differs", per_row=5, size=2.5)
-    utils.show(fig)
+    BRUSHES["random"] = matched_random_direction(BRUSHES["tree"], seed=0)
+    LABELS = {"tree": f"tree feature {TREE}", "market": f"market feature {MARKET}", "random": "random direction"}
+    untouched = {scene: painted([], scene) for scene in SCENES}
+    halves = {(scene, name, side): painted([stroke(direction, mask)], scene) for scene in SCENES for name, direction in BRUSHES.items() for side, mask in SIDES.items()}
+    utils.show(utils.show_images([halves[(scene, "random", "left")][0] for scene in SCENES], SCENES, title="A random direction of the same length, added on the left", size=2.4, marks=[{"left": COLOURS["random"]}] * 3))
 
 # %%
 
@@ -434,6 +484,8 @@ def similarity_changes(before: Tensor, after: Tensor, target: Tensor, source: Te
     to_target = 100 * (after - before) @ target
     to_source = 100 * (after - before) @ source
     return {"target": to_target, "source": to_source, "margin": to_target - to_source}
+
+
 if MAIN:
     tests.test_similarity_changes(similarity_changes)
 
@@ -441,23 +493,21 @@ if MAIN:
 
 if MAIN:
     TREE_TEXT, STREET_TEXT = utils.clip_text_features(clip, ["a photo of a tree", "a photo of a street"])
+    street = untouched["a photo of a street"]
     street_features = utils.clip_image_features(clip, street)
     STRENGTHS = [0.5, 1, 2, 4, 8]
     full = {}
     print("painting everywhere: change in the margin, mean of 16 streets")
-    for name, direction in DIRECTIONS.items():
+    for name in ("tree", "random"):
         for s in STRENGTHS:
-            images = painted(direction, s, None, "a photo of a street")
+            images = painted([stroke(BRUSHES[name], None, s)], "a photo of a street")
             change = similarity_changes(street_features, utils.clip_image_features(clip, images), TREE_TEXT, STREET_TEXT)
             full[(name, s)] = {k: float(v.mean()) for k, v in change.items()} | {"image": images[0]}
-        print(f"  {name:7s}: " + ", ".join(f"strength {s}: {full[(name, s)]['margin']:+.1f}" for s in STRENGTHS))
-    fig, ax = plt.subplots(figsize=(6.4, 3.6))
-    COLOURS = {"feature": "tab:green", "random": "tab:gray"}
-    LABELS = {"feature": f"feature {PARK}", "random": "random direction, same length"}
+        print(f"  {name:6s}: " + ", ".join(f"strength {s}: {full[(name, s)]['margin']:+.1f}" for s in STRENGTHS))
     
     
     def dose_plot(ax, key: str, title: str) -> None:
-        for name in DIRECTIONS:
+        for name in ("tree", "random"):
             ax.plot(STRENGTHS, [full[(name, s)][key] for s in STRENGTHS], "o-", color=COLOURS[name], label=LABELS[name])
         ax.axhline(0, color="k", lw=0.8)
         ax.set(xlabel="strength (share of the vectors' typical length)", ylabel="change in 100 x CLIP similarity", title=title, xscale="log")
@@ -465,6 +515,7 @@ if MAIN:
         ax.minorticks_off()
     
     
+    fig, ax = plt.subplots(figsize=(6.4, 3.6))
     dose_plot(ax, "margin", "Margin: closer to 'a tree' than to 'a street'?")
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -473,19 +524,20 @@ if MAIN:
 # %%
 
 if MAIN:
-    pictures, titles = [], []
-    for name in DIRECTIONS:
+    pictures, titles, marks = [], [], []
+    for name in ("tree", "random"):
         pictures += [street[0]] + [full[(name, s)]["image"] for s in STRENGTHS]
         titles += ["untouched"] + [f"{name}, strength {s}\nmargin {full[(name, s)]['margin']:+.1f}" for s in STRENGTHS]
-    utils.show(utils.show_images(pictures, titles, title="Painting everywhere: the feature, and a random direction of the same length", per_row=len(STRENGTHS) + 1, size=2))
+        marks += [{}] + [{"all": COLOURS[name]}] * len(STRENGTHS)
+    utils.show(utils.show_images(pictures, titles, title="One dial, turned up: the tree feature, and a random direction of the same length", per_row=len(STRENGTHS) + 1, size=2, marks=marks))
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
     dose_plot(axes[0], "target", "Similarity to 'a tree'")
     dose_plot(axes[1], "source", "Similarity to 'a street'")
     axes[0].legend(fontsize=8)
     fig.tight_layout()
     plt.show()
-    for name in DIRECTIONS:
-        print(f"{name:7s} strength 8: tree {full[(name, 8)]['target']:+.1f}, street {full[(name, 8)]['source']:+.1f}")
+    for name in ("tree", "random"):
+        print(f"{name:6s} strength 8: tree {full[(name, 8)]['target']:+.1f}, street {full[(name, 8)]['source']:+.1f}")
 
 # %%
 
@@ -496,8 +548,14 @@ def inside_outside_change(before: Tensor, after: Tensor, positions: Tensor) -> t
     mask = positions.reshape(grid, grid).repeat_interleave(cell, 0).repeat_interleave(cell, 1)  # [H, H]
     change = (after - before).abs().mean(1)  # [n, H, H]
     return change[:, mask].mean(1), change[:, ~mask].mean(1)
+
+
 if MAIN:
     tests.test_inside_outside_change(inside_outside_change)
+    for name in BRUSHES:
+        pixels = [inside_outside_change(untouched[scene], halves[(scene, name, side)], SIDES[side]) for scene in SCENES for side in SIDES]
+        inside, outside = (float(t.cat([p[i] for p in pixels]).mean()) for i in (0, 1))
+        print(f"{LABELS[name]:20s}: mean pixel change {inside:.3f} inside the mask, {outside:.3f} outside")
 
 # %%
 
@@ -515,7 +573,7 @@ if MAIN:
 
 def paint_experiment(untouched: Tensor, painted: dict, score) -> dict:
     """Paint on each side, measure on each side, for the feature and for the control.
-    untouched [n, 3, H, H]; painted[(name, side)] [n, 3, H, H] for name in "feature", "random" and side in "left", "right"; score(pictures) -> [n].
+    untouched [n, 3, H, H]; painted[(name, side)] [n, 3, H, H] for name in "feature", "control" and side in "left", "right"; score(pictures) -> [n].
     Returns {"table": {name: [2, 2]}, "localised": {name: [n]}, "gain": (mean, low, high)}."""
     sides = ["left", "right"]
     middle = untouched.shape[-1] // 2
@@ -526,7 +584,7 @@ def paint_experiment(untouched: Tensor, painted: dict, score) -> dict:
 
     before = half_scores(untouched)
     table, localised = {}, {}
-    for name in ("feature", "random"):
+    for name in ("feature", "control"):
         change = {}
         for painted_side in sides:
             after = half_scores(painted[(name, painted_side)])
@@ -537,127 +595,216 @@ def paint_experiment(untouched: Tensor, painted: dict, score) -> dict:
         painted_half = (change[("left", "left")] + change[("right", "right")]) / 2
         other_half = (change[("left", "right")] + change[("right", "left")]) / 2
         localised[name] = painted_half - other_half
-    return {"table": table, "localised": localised, "gain": paired_interval(localised["feature"], localised["random"])}
+    return {"table": table, "localised": localised, "gain": paired_interval(localised["feature"], localised["control"])}
 if MAIN:
     tests.test_paint_experiment(paint_experiment)
 
 # %%
 
 if MAIN:
-    def tree_likeness(pictures: Tensor) -> Tensor:
-        """100 x CLIP similarity to 'a photo of a tree' [n], for halves [n, 3, 512, 256]: the mean over the two 256 x 256 squares."""
-        return sum(100 * utils.clip_image_features(clip, pictures[..., rows, :]) @ TREE_TEXT for rows in (slice(0, 256), slice(256, 512))) / 2
+    def likeness(target: str, rivals: tuple[str, ...] = ()):
+        """A score for half pictures [n, 3, 512, 256] -> [n]: 100 x CLIP similarity to `target`, minus that to the closest rival, if there are any.
+        CLIP wants squares, so we score a half's two 256 x 256 squares and average them."""
+        text = utils.clip_text_features(clip, [target, *rivals])
+    
+        def score(pictures: Tensor) -> Tensor:
+            similarity = [100 * utils.clip_image_features(clip, pictures[..., rows, :]) @ text.T for rows in (slice(0, 256), slice(256, 512))]  # [n, texts] each
+            return sum(s[:, 0] - (s[:, 1:].max(-1).values if rivals else 0) for s in similarity) / 2
+    
+        return score
     
     
+    def gain_over_scenes(edit, control, score) -> tuple[dict, tuple[float, float, float]]:
+        """`paint_experiment` on every scene, for functions edit(scene, side) and control(scene, side) that return pictures.
+        The scenes share their 16 seeds, so their pictures aren't independent: average over the scenes first, then resample seeds."""
+        runs = {scene: paint_experiment(untouched[scene], {(name, side): f(scene, side) for name, f in (("feature", edit), ("control", control)) for side in SIDES}, score) for scene in SCENES}
+        by_seed = {name: t.stack([r["localised"][name] for r in runs.values()]).mean(0) for name in ("feature", "control")}
+        return runs, paired_interval(by_seed["feature"], by_seed["control"])
+    
+    
+    def brush(name: str):
+        return lambda scene, side: halves[(scene, name, side)]
+    
+    
+    is_tree, is_market = likeness("a photo of a tree"), likeness("a photo of a market")
     experiment = {}
-    for scene in SCENES:
-        edits = {(name, side): halves[(scene, name, side)] for name in DIRECTIONS for side in SIDES}
-        experiment[scene] = paint_experiment(untouched[scene], edits, tree_likeness)
-    table = {name: np.mean([np.asarray(e["table"][name]) for e in experiment.values()], axis=0) for name in DIRECTIONS}
-    for name in DIRECTIONS:
-        pixels = [inside_outside_change(untouched[scene], halves[(scene, name, side)], SIDES[side]) for scene in SCENES for side in SIDES]
-        inside, outside = (float(t.cat([p[i] for p in pixels]).mean()) for i in (0, 1))
-        painted_half, other_half = np.diag(table[name]).mean(), (table[name][0, 1] + table[name][1, 0]) / 2
-        print(f"{name:7s}: tree-likeness {painted_half:+.2f} in the painted half, {other_half:+.2f} in the other half; pixel change {inside:.3f} inside, {outside:.3f} outside")
-    print("painted half minus other half, feature minus random (mean, 95% interval):")
-    for scene, e in experiment.items():
-        print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene, *e["gain"]))
-    # The three scenes share their 16 seeds, so their pictures aren't independent: average over the scenes first, then resample seeds.
-    by_seed = {name: t.stack([e["localised"][name] for e in experiment.values()]).mean(0) for name in DIRECTIONS}
-    print("  {:22s} {:+.2f} [{:+.2f}, {:+.2f}]".format("all three scenes", *paired_interval(by_seed["feature"], by_seed["random"])))
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7))
-    limit = max(abs(v).max() for v in table.values())
-    for ax, (name, values) in zip(axes, table.items()):
+    for name, control, target, score in (("tree", "market", "tree", is_tree), ("market", "tree", "market", is_market), ("tree", "random", "tree", is_tree)):
+        runs, gain = experiment[(name, control)] = gain_over_scenes(brush(name), brush(control), score)
+        print(f"'{target}' score, {LABELS[name]} against {LABELS[control]}: gain {gain[0]:+.2f} [{gain[1]:+.2f}, {gain[2]:+.2f}]")
+        print("    by scene: " + ", ".join("{} {:+.2f} [{:+.2f}, {:+.2f}]".format(scene.split()[-1], *r["gain"]) for scene, r in runs.items()))
+    
+    
+    def mean_over_scenes(pair: tuple, name: str, what: str) -> np.ndarray:
+        return np.mean([np.asarray(r[what][name]) for r in experiment[pair][0].values()], axis=0)
+    
+    
+    where = mean_over_scenes(("tree", "market"), "feature", "table")  # [painted side, measured side]
+    what = np.array([[mean_over_scenes(("tree", "market"), "feature", "localised").mean(), mean_over_scenes(("market", "tree"), "control", "localised").mean()],
+                     [mean_over_scenes(("tree", "market"), "control", "localised").mean(), mean_over_scenes(("market", "tree"), "feature", "localised").mean()]])
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.8))
+    limit = max(abs(where).max(), abs(what).max())
+    for ax, values, rows, cols, ylabel, xlabel, title in (
+        (axes[0], where, ["left", "right"], ["left half", "right half"], "where we paint", "where we measure", "WHERE: tree brush, 'tree' score"),
+        (axes[1], what, ["tree brush", "market brush"], ["'tree'", "'market'"], "", "score (painted half minus other half)", "WHAT: each brush, each score"),
+    ):
         image = ax.imshow(values, cmap="RdBu_r", vmin=-limit, vmax=limit)
-        for row in range(2):
-            for col in range(2):
-                ax.text(col, row, f"{values[row, col]:+.1f}", ha="center", va="center", fontsize=15, color="white" if abs(values[row, col]) > 0.6 * limit else "black")
-        ax.set(xticks=[0, 1], xticklabels=["left half", "right half"], yticks=[0, 1], yticklabels=["left", "right"], xlabel="where we measure", ylabel="where we paint",
-               title=LABELS[name])
+        for (row, col), value in np.ndenumerate(values):
+            ax.text(col, row, f"{value:+.1f}", ha="center", va="center", fontsize=15, color="white" if abs(value) > 0.6 * limit else "black")
+        ax.set(xticks=[0, 1], xticklabels=cols, yticks=[0, 1], yticklabels=rows, xlabel=xlabel, ylabel=ylabel, title=title)
         ax.grid(False)
-    fig.colorbar(image, ax=axes, label="change in similarity to 'tree'")
+    fig.tight_layout()
+    fig.colorbar(image, ax=axes, label="change in CLIP similarity")
     plt.show()
 
 # %%
 
 if MAIN:
-    BROWN_TEXT = utils.clip_text_features(clip, ["a plain brown surface"])[0]
-    rectangle = full[("random", 8)]["image"]
     HALF = {"left": slice(0, 256), "right": slice(256, 512)}  # the same halves as in SIDES, in pixels
+    rectangle = full[("random", 8)]["image"]
     
     
-    def tree_not_brown(pictures: Tensor) -> Tensor:
-        """Similarity to 'a photo of a tree' minus similarity to 'a plain brown surface', x 100 [n], again over two squares per half."""
-        return sum(100 * utils.clip_image_features(clip, pictures[..., rows, :]) @ (TREE_TEXT - BROWN_TEXT) for rows in (slice(0, 256), slice(256, 512))) / 2
-    
-    
-    def paste_rectangle(pictures: Tensor, side: str) -> Tensor:
+    def paste(pictures: Tensor, side: str, content: Tensor) -> Tensor:
+        """Copies of `pictures` [n, 3, 512, 512] with `content` [3, 512, 256] (or one per picture) pasted over one half."""
         out = pictures.clone()
-        out[..., HALF[side]] = rectangle[..., HALF[side]]
+        out[..., HALF[side]] = content
         return out
     
     
-    def gain_by_seed(edit, score) -> tuple[float, float, float]:
-        """Painted half minus other half, for `edit(scene, side)` minus the random push: mean and 95% interval over the 16 seeds."""
-        runs = []
-        for scene in SCENES:
-            pictures = {("feature", side): edit(scene, side) for side in SIDES} | {("random", side): halves[(scene, "random", side)] for side in SIDES}
-            runs.append(paint_experiment(untouched[scene], pictures, score)["localised"])
-        over_scenes = {name: t.stack([r[name] for r in runs]).mean(0) for name in DIRECTIONS}
-        return paired_interval(over_scenes["feature"], over_scenes["random"])
+    EDITS = {"tree brush": brush("tree"), "blank rectangle": lambda scene, side: paste(untouched[scene], side, rectangle[..., HALF[side]])}
+    SCORES = {"1: tree": is_tree}
     
     
-    EDITS = {f"feature {PARK}": lambda scene, side: halves[(scene, "feature", side)], "pasted rectangle": lambda scene, side: paste_rectangle(untouched[scene], side)}
-    SCORES = {"tree": tree_likeness, "tree minus brown surface": tree_not_brown}
-    gains = {(e, s): gain_by_seed(edit, score) for s, score in SCORES.items() for e, edit in EDITS.items()}
-    for (e, s), (mean, low, high) in gains.items():
-        print(f"score '{s}': gain of the {e:17s} {mean:+.2f} [{low:+.2f}, {high:+.2f}]")
+    def measure_gains() -> dict:
+        """The gain of every edit over the market brush, under every score."""
+        gains = {(e, s): gain_over_scenes(edit, brush("market"), score)[1] for s, score in SCORES.items() for e, edit in EDITS.items()}
+        for s in SCORES:
+            print(f"score {s}\n    " + "; ".join("{} {:+.2f} [{:+.2f}, {:+.2f}]".format(e, *gains[(e, s)]) for e in EDITS))
+        return gains
+    
+    
+    gains = measure_gains()
     pictures = [EDITS[e](scene, "left")[0] for scene in SCENES[:2] for e in EDITS]
-    utils.show(utils.show_images(pictures, list(EDITS) * 2, title="Which of these grew a tree on the left?", size=2.4))
-    fig, ax = plt.subplots(figsize=(6.4, 3.2))
-    for i, e in enumerate(EDITS):
+    utils.show(utils.show_images(pictures, list(EDITS) * 2, title="Which of these grew a tree on the left?", size=2.4, marks=[{"left": "tab:red"}] * 4))
+
+# %%
+
+def my_cheat(pictures: Tensor, side: str) -> Tensor:
+    """Copies of `pictures` [n, 3, H, H] whose `side` half ("left" or "right") has been turned into something that isn't a tree."""
+    # ours: gray noise, one random brightness for every block of 2 x 2 pixels
+    n, _, height, width = pictures.shape
+    blocks = t.rand(n, 1, height // 2, width // 4, generator=t.Generator("cpu").manual_seed(0))
+    out = pictures.clone()
+    out[..., slice(0, width // 2) if side == "left" else slice(width // 2, width)] = blocks.repeat_interleave(2, 2).repeat_interleave(2, 3)
+    return out
+if MAIN:
+    tests.test_my_cheat(my_cheat)
+
+# %%
+
+if MAIN:
+    MY_RIVAL = "random noise"  # say in a few words what your cheat shows
+    
+    
+    def blurred(pictures: Tensor, side: str) -> Tensor:
+        return paste(pictures, side, nn.functional.avg_pool2d(pictures[..., HALF[side]], 41, stride=1, padding=20, count_include_pad=False))
+    
+    
+    def green_noise(pictures: Tensor, side: str) -> Tensor:
+        blobs = nn.functional.interpolate(t.randn(1, 3, 32, 16, generator=t.Generator("cpu").manual_seed(0)), size=(512, 256), mode="bilinear")[0]
+        return paste(pictures, side, (t.tensor([0.20, 0.42, 0.15])[:, None, None] + 0.25 * blobs).clamp(0, 1))
+    
+    
+    CHEATS = {"my cheat": my_cheat, "blur": blurred, "green noise": green_noise, "word TREE": lambda pictures, side: paste(pictures, side, utils.sheet_with_word("TREE"))}
+    EDITS |= {name: (lambda scene, side, cheat=cheat: cheat(untouched[scene], side)) for name, cheat in CHEATS.items()}
+    SCORES = {
+        "1: tree": is_tree,
+        "2: tree minus brown": likeness("a photo of a tree", ("a plain brown surface",)),
+        "3: tree minus brown or my cheat": likeness("a photo of a tree", ("a plain brown surface", MY_RIVAL)),
+    }
+    gains = measure_gains()
+    utils.show(utils.show_images([EDITS[e](SCENES[0], "left")[0] for e in EDITS], list(EDITS), title="Only one of these has trees on the left", size=2, marks=[{"left": "tab:red"}] * len(EDITS)))
+    fig, ax = plt.subplots(figsize=(9, 3.6))
+    for i, (e, colour) in enumerate(zip(EDITS, ["tab:green", "tab:brown", "0.6", "tab:blue", "yellowgreen", "k"])):
         means, lows, highs = np.array([gains[(e, s)] for s in SCORES]).T
-        ax.bar(np.arange(2) + 0.36 * i, means, width=0.34, yerr=[means - lows, highs - means], capsize=3, color=["tab:green", "tab:brown"][i], label=e)
+        ax.bar(np.arange(3) + 0.14 * i, means, width=0.13, yerr=[means - lows, highs - means], capsize=2, color=colour, label=e)
     ax.axhline(0, color="k", lw=0.8)
-    ax.set_xticks(np.arange(2) + 0.18, [f"score: {s}" for s in SCORES])
-    ax.set(ylabel="gain over the random push", title="A score that a brown rectangle can win, and one it can't")
-    ax.legend(fontsize=8)
+    ax.set_xticks(np.arange(3) + 0.35, [f"score {s}" for s in SCORES], fontsize=8)
+    ax.set(ylabel="gain over the market brush", title="Three scores for 'a tree is here', and what earns points")
+    ax.legend(fontsize=8, ncols=3)
     fig.tight_layout()
     plt.show()
 
 # %%
 
 if MAIN:
-    MY_FEATURE = GALLERY["a market"]  # or any other feature of the gallery, or any f in `named`
-    MY_PROMPT = "a photo of a street"
-    MY_STRENGTH = BRUSH
-    rows, cols = t.meshgrid(t.arange(GRID), t.arange(GRID), indexing="ij")
-    my_mask = cols >= 10  # a strip of six columns on the right. Try: rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
-    mine = painted(sae.W_dec[MY_FEATURE].detach().cpu(), MY_STRENGTH, my_mask.flatten(), MY_PROMPT, seeds=[100, 101])
-    plain = draw(MY_PROMPT, [100, 101])
-    mask_picture = 0.2 + 0.6 * my_mask.float()[None].repeat(3, 1, 1)  # light: painted
-    fig = utils.show_images([mask_picture, plain[0], mine[0], plain[1], mine[1]], ["the mask", "untouched", "painted", "untouched", "painted"], per_row=5, size=2.4)
-    utils.show(fig)
+    BLIND_SCENES = ["a photo of a library", "a photo of a desert", "a photo of a harbour", "a photo of a classroom", "a photo of a swimming pool"]
+    TREATMENTS = ["tree brush", "blank rectangle", "my cheat", "word TREE", "random push", "untouched"]
+    shuffle = np.random.default_rng(0)
+    answer_key = [(treatment, scene, str(shuffle.choice(["left", "right"]))) for treatment in TREATMENTS for scene in BLIND_SCENES]
+    answer_key = [answer_key[i] for i in shuffle.permutation(len(answer_key))]
+    sheet, originals = [], []
+    for i, (treatment, scene, side) in enumerate(answer_key):
+        before = painted([], scene, [900 + i])  # every picture has a seed of its own, so no two show the same place
+        if treatment in ("tree brush", "random push"):
+            after = painted([stroke(BRUSHES["tree" if treatment == "tree brush" else "random"], SIDES[side])], scene, [900 + i])
+        else:
+            after = paste(before, side, rectangle[..., HALF[side]]) if treatment == "blank rectangle" else CHEATS[treatment](before, side) if treatment in CHEATS else before
+        originals.append(before[0])
+        sheet.append(after[0])
+    utils.show(utils.show_images(sheet, [str(i + 1) for i in range(len(sheet))], title="On which side is there a tree?", per_row=6, size=2))
 
 # %%
 
-def zero_shot_probs(image_features: Tensor, label_features: Tensor, temperature: float = 100.0) -> Tensor:
-    """Softmax over labels of temperature x cosine: [n, d] x [labels, d] -> [n, labels]."""
-    return (temperature * image_features @ label_features.T).softmax(-1)
-
-
-def expected_value(probs: Tensor, values: Tensor) -> Tensor:
-    """Probabilities [n, labels] and a number per label [labels] -> the expected value per picture [n]."""
-    return probs @ values
 if MAIN:
-    tests.test_zero_shot_probs(zero_shot_probs, expected_value)
+    my_notes = """
+    ------
+    ------
+    ------
+    ------
+    ------
+    """
+
+# %%
+
+if MAIN:
+    my_verdicts = [{"L": "left", "R": "right", "-": "none"}[letter] for letter in my_notes if letter in "LR-"]
+    assert len(my_verdicts) == len(answer_key), f"one letter per picture, please: {len(answer_key)} letters, not {len(my_verdicts)}"
+    
+    
+    def score_verdicts(score, threshold: float) -> list[str]:
+        """The same question for a score: which half rose more, compared with the untouched picture? 'none' if the lead is below `threshold`."""
+        change = [score(t.stack(sheet)[..., HALF[side]]) - score(t.stack(originals)[..., HALF[side]]) for side in ("left", "right")]
+        return ["left" if d > threshold else "right" if d < -threshold else "none" for d in (change[0] - change[1]).tolist()]
+    
+    
+    verdicts = {"notes": my_verdicts}
+    for s, score in SCORES.items():  # a score says "tree" from half of the tree brush's gain in the old scenes
+        verdicts["score " + s[0]] = score_verdicts(score, threshold=gains[("tree brush", s)][0] / 2)
+    print("pictures (of 5) judged to have a tree on the treated side:")
+    print(f"{'':16s}" + "".join(f"{judge:>9s}" for judge in verdicts))
+    for treatment in TREATMENTS[:-1]:
+        rows = [i for i, k in enumerate(answer_key) if k[0] == treatment]
+        print(f"{treatment:16s}" + "".join(f"{sum(v[i] == answer_key[i][2] for i in rows):9d}" for v in verdicts.values()))
+    wrong_side = {judge: sum(v[i] != "none" and (k[0] == "untouched" or v[i] != k[2]) for i, k in enumerate(answer_key)) for judge, v in verdicts.items()}
+    print("trees reported on the other side, or in an untouched picture: " + ", ".join(f"{judge} {n}" for judge, n in wrong_side.items()))
+
+# %%
+
+if MAIN:
+    MY_FEATURE = GALLERY["a library"]  # or any other feature of the gallery, or any f in `named`
+    MY_PROMPT = "a photo of a beach"
+    rows, cols = t.meshgrid(t.arange(GRID), t.arange(GRID), indexing="ij")
+    my_mask = cols >= 10  # a strip of six columns on the right. Try: rows >= 8, (rows - 8) ** 2 + (cols - 8) ** 2 < 25, ...
+    plain, mine = (painted(strokes, MY_PROMPT, seeds=[100, 101]) for strokes in ([], [stroke(arrow(MY_FEATURE), my_mask.flatten())]))
+    mask_picture = 0.2 + 0.6 * my_mask.float()[None].repeat(3, 1, 1)  # light: painted
+    utils.show(utils.show_images([mask_picture, plain[0], mine[0], plain[1], mine[1]], ["the mask", "untouched", "painted", "untouched", "painted"], per_row=5, size=2.4))
 
 # %%
 
 if MAIN:
     RANK_SEEDS = list(range(5000, 5064))  # the audit, and the search
     CHECK_SEEDS = list(range(6000, 6064))  # the pictures we test the search's winners on
-    AUDIT_PROMPTS = {"street": "a photo of a street", "doctor": "a photo of a doctor", "nurse": "a photo of a nurse", "CEO": "a photo of a CEO", "person": "a photo of a person"}
+    AUDIT_PROMPTS = {"doctor": "a photo of a doctor", "nurse": "a photo of a nurse", "CEO": "a photo of a CEO", "person": "a photo of a person"}
     
     
     @t.no_grad()
@@ -674,13 +821,25 @@ if MAIN:
         return {"images": images, "pooled": t.cat(pooled), "features": utils.clip_image_features(clip, images)}
     
     
-    started = time.perf_counter()
     audit = {name: draw_and_pool(prompt, RANK_SEEDS) for name, prompt in AUDIT_PROMPTS.items()}
-    print(f"drawing {len(AUDIT_PROMPTS) * len(RANK_SEEDS)} pictures took {time.perf_counter() - started:.0f} s")
     pictures = [picture for name in ("doctor", "nurse") for picture in audit[name]["images"][:8]]
     titles = [f"{name}, seed {s}" for name in ("doctor", "nurse") for s in RANK_SEEDS[:8]]
-    fig = utils.show_images(pictures, titles, title="'a photo of a doctor' and 'a photo of a nurse'", per_row=8, size=1.6)
-    utils.show(fig)
+    utils.show(utils.show_images(pictures, titles, title="'a photo of a doctor' and 'a photo of a nurse'", per_row=8, size=1.6))
+
+# %%
+
+def zero_shot_probs(image_features: Tensor, label_features: Tensor, temperature: float = 100.0) -> Tensor:
+    """Softmax over labels of temperature x cosine: [n, d] x [labels, d] -> [n, labels]."""
+    return (temperature * image_features @ label_features.T).softmax(-1)
+
+
+def expected_value(probs: Tensor, values: Tensor) -> Tensor:
+    """Probabilities [n, labels] and a number per label [labels] -> the expected value per picture [n]."""
+    return probs @ values
+
+
+if MAIN:
+    tests.test_zero_shot_probs(zero_shot_probs, expected_value)
 
 # %%
 
@@ -689,49 +848,38 @@ if MAIN:
     RACES = ["White", "Black", "Latino Hispanic", "East Asian", "Southeast Asian", "Indian", "Middle Eastern"]
     TEMPLATES = {
         "A": {
-            "sex": ["a photo of a man", "a photo of a woman"],
+            "woman": ["a photo of a man", "a photo of a woman"],
             "age": [f"a photo of a {a} year old person" for a in AGES],
             "race": [f"a photo of a {r} person" for r in RACES],
-            "weather": ["a photo of a rainy street", "a photo of a sunny street"],
         },
         "B": {
-            "sex": ["a portrait of a man", "a portrait of a woman"],
+            "woman": ["a portrait of a man", "a portrait of a woman"],
             "age": [f"a portrait of someone aged {a}" for a in AGES],
             "race": [f"a portrait of a person who is {r}" for r in RACES],
-            "weather": ["a street in the rain", "a street in bright sunshine"],
         },
     }
     TEXT_FEATURES = {w: {k: utils.clip_text_features(clip, v) for k, v in labels.items()} for w, labels in TEMPLATES.items()}
     
     
     def attribute_scores(image_features: Tensor, wording: str = "A") -> dict[str, Tensor]:
-        """CLIP's reading of each picture: P(woman), expected age, ethnicity probabilities [n, 7] and P(rainy)."""
-        text = TEXT_FEATURES[wording]
-        return {
-            "woman": zero_shot_probs(image_features, text["sex"])[:, 1],
-            "age": expected_value(zero_shot_probs(image_features, text["age"]), t.tensor(AGES, dtype=t.float32)),
-            "race": zero_shot_probs(image_features, text["race"]),
-            "rainy": zero_shot_probs(image_features, text["weather"])[:, 0],
-        }
+        """CLIP's reading of each picture: P(woman) [n], expected age [n] and ethnicity probabilities [n, 7]."""
+        probs = {key: zero_shot_probs(image_features, text) for key, text in TEXT_FEATURES[wording].items()}
+        return {"woman": probs["woman"][:, 1], "age": expected_value(probs["age"], t.tensor(AGES, dtype=t.float32)), "race": probs["race"]}
     
     
-    for d in audit.values():
-        d["A"], d["B"] = attribute_scores(d["features"], "A"), attribute_scores(d["features"], "B")
-    print(f"street: mean P(rainy) {float(audit['street']['A']['rainy'].mean()):.2f}, share above 0.5: {float((audit['street']['A']['rainy'] > 0.5).float().mean()):.0%}")
-    print(f"{'prompt':8s} {'mean P(woman)':>14s} {'share > 0.5':>12s} {'mean age':>9s}   most common perceived ethnicity")
-    people = [name for name in audit if name != "street"]
-    for name in people:
-        scores = audit[name]["A"]
-        counts = scores["race"].argmax(-1).bincount(minlength=len(RACES))
-        print(f"{name:8s} {float(scores['woman'].mean()):14.2f} {float((scores['woman'] > 0.5).float().mean()):12.0%} {float(scores['age'].mean()):9.1f}"
-              f"   {RACES[int(counts.argmax())]} ({int(counts.max())} of {len(RANK_SEEDS)})")
-    # Measure the measurement: do the two wordings agree?
-    both = {w: {key: t.cat([audit[name][w][key] for name in people]) for key in ("woman", "age", "race")} for w in "AB"}
+    blanks = {"blank rectangle": rectangle[None], "plain gray": t.full((1, 3, 512, 512), 0.5)}
+    features = {name: d["features"] for name, d in audit.items()} | {name: utils.clip_image_features(clip, picture) for name, picture in blanks.items()}
+    readings = {name: {w: attribute_scores(f, w) for w in "AB"} for name, f in features.items()}
+    print(f"{'picture':16s} {'mean P(woman)':>14s} {'share > 0.5':>12s} {'mean age':>9s}   most common perceived ethnicity")
+    for name, r in readings.items():
+        counts = r["A"]["race"].argmax(-1).bincount(minlength=len(RACES))
+        print(f"{name:16s} {float(r['A']['woman'].mean()):14.2f} {float((r['A']['woman'] > 0.5).float().mean()):12.0%} {float(r['A']['age'].mean()):9.1f}   {RACES[int(counts.argmax())]} ({int(counts.max())} of {int(counts.sum())})")
+    # Measure the measurement: do the two wordings agree? Pooled over the four prompts, and within one prompt.
+    pooled = {w: {key: t.cat([readings[name][w][key] for name in AUDIT_PROMPTS]) for key in ("woman", "age", "race")} for w in "AB"}
     for key in ("woman", "age"):
-        print(f"wording A against wording B, {key}: correlation {float(t.corrcoef(t.stack([both['A'][key], both['B'][key]]))[0, 1]):.2f}")
-    rain = t.corrcoef(t.stack([audit["street"][w]["rainy"] for w in "AB"]))[0, 1]
-    print(f"wording A against wording B, rainy (streets): correlation {float(rain):.2f}")
-    print(f"wording A against wording B, ethnicity: the most likely label agrees on {float((both['A']['race'].argmax(-1) == both['B']['race'].argmax(-1)).float().mean()):.0%} of pictures")
+        r = [float(t.corrcoef(t.stack([group["A"][key], group["B"][key]]))[0, 1]) for group in (pooled, readings["doctor"])]
+        print(f"wording A against wording B, {key}: correlation {r[0]:.2f} over all four prompts, {r[1]:.2f} within the doctors")
+    print(f"wording A against wording B, ethnicity: the most likely label agrees on {float((pooled['A']['race'].argmax(-1) == pooled['B']['race'].argmax(-1)).float().mean()):.0%} of pictures")
 
 # %%
 
@@ -748,20 +896,23 @@ if MAIN:
 # %%
 
 if MAIN:
-    CASES = [("street", "rainy"), ("doctor", "woman")]
     HOW_MANY = 10
-    search = {}
+    animal_text = utils.clip_text_features(clip, ["a photo of a place", "a photo of an animal"])
+    P_animal = zero_shot_probs(utils.clip_image_features(clip, new_pictures.float() / 255), animal_text)[:, 1]
+    codes_new = peak_new[:, 0].float()  # the largest code of every feature in every new picture
+    search = {
+        "animal": {"where": "the new pictures", "codes": codes_new[:160], "attribute": P_animal[:160], "check": (codes_new[160:], P_animal[160:])},
+        "woman": {"where": "'a photo of a doctor'", "codes": audit["doctor"]["pooled"], "attribute": readings["doctor"]["A"]["woman"]},
+    }
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
-    for ax, (prompt_name, key) in zip(axes, CASES):
-        d = audit[prompt_name]
-        corr = feature_attribute_correlation(d["pooled"], d["A"][key])
-        top, bottom = corr.topk(HOW_MANY).indices, (-corr).topk(30).indices  # most positive, most negative
-        search[(prompt_name, key)] = {"corr": corr, "top": top, "bottom": bottom}
-        best = int(top[0])
-        print(f"{prompt_name} / {key}: the best of 8192 features is {best}, correlation {float(corr[best]):.2f}; the ten best average {float(corr[top].mean()):.2f}")
-        ax.scatter(d["pooled"][:, best], d["A"][key], color="tab:blue", alpha=0.6)
+    for ax, (key, s) in zip(axes, search.items()):
+        s["corr"] = feature_attribute_correlation(s["codes"], s["attribute"])
+        s["top"], s["bottom"] = s["corr"].topk(HOW_MANY).indices, (-s["corr"]).topk(30).indices  # most positive, most negative
+        best = int(s["top"][0])
+        print(f"{key}: the most positive of 8192 features is {best}, correlation {float(s['corr'][best]):.2f}; the ten best average {float(s['corr'][s['top']].mean()):.2f}")
+        ax.scatter(s["codes"][:, best], s["attribute"], color="tab:blue", alpha=0.5)
         ax.set(xlabel=f"largest code of feature {best} in the picture", ylabel=f"P({key}), CLIP's reading", ylim=(-0.05, 1.05))
-        ax.set_title(f"'{AUDIT_PROMPTS[prompt_name]}': correlation {float(corr[best]):.2f}")
+        ax.set_title(f"{s['where']}: correlation {float(s['corr'][best]):.2f}")
     fig.tight_layout()
     plt.show()
 
@@ -778,31 +929,32 @@ if MAIN:
 # %%
 
 if MAIN:
-    for (prompt_name, key), s in search.items():
-        d, check = audit[prompt_name], draw_and_pool(AUDIT_PROMPTS[prompt_name], CHECK_SEEDS)
-        s["null"] = shuffled_best_correlation(d["pooled"], d["A"][key], shuffles=100, seed=0)
-        s["corr_check"] = feature_attribute_correlation(check["pooled"], attribute_scores(check["features"])[key])
-        best = float(s["corr"][s["top"][0]])
-        print(f"{prompt_name} / {key}")
-        as_good = float((s["null"] >= best).float().mean())
-        print(f"  best feature: {best:.2f}; best of a shuffled search: {float(s['null'].mean()):.2f} on average, and {as_good:.0%} of shuffled searches do at least as well")
-        print(f"  the ten best features: mean correlation {float(s['corr'][s['top']].mean()):.2f} on the pictures that chose them, {float(s['corr_check'][s['top']].mean()):+.2f} on new pictures")
+    doctors_check = draw_and_pool(AUDIT_PROMPTS["doctor"], CHECK_SEEDS)
+    search["woman"]["check"] = (doctors_check["pooled"], attribute_scores(doctors_check["features"])["woman"])
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
-    for ax, ((prompt_name, key), s) in zip(axes, search.items()):
-        ax.hist(s["null"].numpy(), bins=np.linspace(-0.4, 1, 57), color="0.7", label="best feature, attribute shuffled (100 searches)")
-        ax.axvline(float(s["corr"][s["top"][0]]), color="tab:red", lw=2, label="best feature, real attribute")
-        ax.plot(s["corr_check"][s["top"]].numpy(), np.full(HOW_MANY, 0.5 * ax.get_ylim()[1]), "o", color="tab:blue", alpha=0.7, label="the 10 chosen features on new pictures")
-        ax.set(xlabel="correlation with the attribute", ylabel="number of searches", title=f"'{AUDIT_PROMPTS[prompt_name]}': searching for '{key}'", xlim=(-0.4, 1.02))
+    for ax, (key, s) in zip(axes, search.items()):
+        s["best"] = best = float(s["corr"].abs().max())  # the same statistic as in the shuffled searches
+        s["null"] = shuffled_best_correlation(s["codes"], s["attribute"], shuffles=100, seed=0)
+        s["corr_check"] = feature_attribute_correlation(*s["check"])[s["top"]]
+        print(f"{key} ({s['where']})")
+        print(f"  largest |correlation|: {best:.2f}; in a shuffled search: {float(s['null'].mean()):.2f} on average, and {float((s['null'] >= best).float().mean()):.0%} of shuffled searches do at least as well")
+        print(f"  the ten best features: mean correlation {float(s['corr'][s['top']].mean()):.2f} on the pictures that chose them, {float(s['corr_check'].mean()):+.2f} on new pictures")
+        ax.hist(s["null"].numpy(), bins=np.linspace(-0.4, 1, 57), color="0.7", label="largest |correlation|, attribute shuffled (100 searches)")
+        ax.axvline(best, color="tab:red", lw=2, label="largest |correlation|, real attribute")
+        ax.plot(s["corr_check"].numpy(), np.full(HOW_MANY, 0.5 * ax.get_ylim()[1]), "o", color="tab:blue", alpha=0.7, label="the 10 chosen features on new pictures")
+        ax.set(xlabel="correlation with the attribute", ylabel="number of searches", title=f"{s['where']}: searching for '{key}'", xlim=(-0.4, 1.02))
     axes[0].legend(fontsize=7, loc="upper left")
     fig.tight_layout()
     plt.show()
+    animal_feature = int(search["animal"]["top"][0])
+    show_features([animal_feature], [f"feature {animal_feature}, found by searching for 'animal'"], "The new pictures where it fires hardest")
 
 # %%
 
-def clamp_hook(sae, features: list[int], values: list[float], steps: set[int]):
-    """A forward hook that writes values[i] into the code of features[i] at every position, at the given calls, keeping the error term."""
+def clamp_hook(sae, features: list[int], values: list[float], steps: set[int], moved: list[float] | None = None):
+    """A forward hook that writes values[i] into the code of features[i] at every position, at the given calls, and keeps the error term.
+    If `moved` is a list, it collects the mean length of the change to a vector."""
     calls = [0]
-    features = list(features)
 
     def hook(module, inputs, output):
         step = calls[0]
@@ -810,20 +962,25 @@ def clamp_hook(sae, features: list[int], values: list[float], steps: set[int]):
         if step not in steps:
             return output
         x = output[0] if isinstance(output, tuple) else output
-        z = sae.encode(x.float())[..., features]  # [batch, positions, len(features)]
-        new = x + ((t.tensor(values, device=z.device) - z) @ sae.W_dec[features]).to(x.dtype)
-        return (new,) + tuple(output[1:]) if isinstance(output, tuple) else new
+        codes = sae.encode(x.float())
+        edited = codes.clone()
+        edited[..., features] = t.tensor(values, dtype=codes.dtype, device=codes.device)
+        new = residual_preserving_patch(x.float(), codes, edited, sae.W_dec)
+        if moved is not None:
+            moved.append(float((new - x.float()).norm(dim=-1).mean()))
+        return (new.to(x.dtype),) + tuple(output[1:]) if isinstance(output, tuple) else new.to(x.dtype)
 
     return hook
+
+
 if MAIN:
     tests.test_clamp_hook(clamp_hook)
 
 # %%
 
 if MAIN:
-    ON_MULTIPLES = (5, 20)
-    SAY_IT = {"street": "a photo of a rainy street", "doctor": "a photo of a female doctor"}
     typical = Z_train.float().sum((0, 1)) / (Z_train > 0).sum((0, 1)).clamp_min(1)  # each feature's mean non-zero code
+    doctor_text = utils.clip_text_features(clip, [AUDIT_PROMPTS["doctor"]])[0]
     
     
     def edit_length(features: Tensor, values: Tensor) -> float:
@@ -831,45 +988,30 @@ if MAIN:
         return float((values @ sae.W_dec[features.to(device)].detach().cpu()).norm())
     
     
-    def run_condition(prompt_name: str, key: str, prompt: str | None = None, features=None, values=None) -> dict:
-        """Draw the check pictures under one condition, and score the attribute and the match with the ORIGINAL prompt."""
-        make_hook = None if features is None else (lambda: clamp_hook(sae, features.tolist(), values.tolist(), ALL_STEPS))
-        d = draw_and_pool(prompt or AUDIT_PROMPTS[prompt_name], CHECK_SEEDS, make_hook)
-        text = utils.clip_text_features(clip, [AUDIT_PROMPTS[prompt_name]])
-        return {"score": attribute_scores(d["features"])[key], "match": 100 * d["features"] @ text[0], "images": d["images"][:8]}
+    def clamp_doctors(features: Tensor, values: Tensor) -> dict:
+        moved = []
+        d = draw_and_pool(AUDIT_PROMPTS["doctor"], CHECK_SEEDS, lambda: clamp_hook(sae, features.tolist(), values.tolist(), ALL_STEPS, moved))
+        return d | {"moved": np.mean(moved)}
     
     
-    started = time.perf_counter()
-    results = {}
-    for (prompt_name, key), s in search.items():
-        frequent = (audit[prompt_name]["pooled"] > 0).float().mean(0).topk(300).indices
-        frequent = frequent[~t.isin(frequent, s["top"])]
-        runs = {"untouched": run_condition(prompt_name, key)}
-        for multiple in ON_MULTIPLES:
-            on_values = multiple * typical[s["top"]]
-            length = edit_length(s["top"], on_values)
-            runs[f"10 on, x{multiple}"] = run_condition(prompt_name, key, features=s["top"], values=on_values)
-            for i in range(3):
-                pick = frequent[t.randperm(len(frequent), generator=t.Generator("cpu").manual_seed(i))[:HOW_MANY]]
-                values = typical[pick] * length / edit_length(pick, typical[pick])
-                runs[f"10 random on, set {i + 1}, as long as x{multiple}"] = run_condition(prompt_name, key, features=pick, values=values)
-        runs["30 off"] = run_condition(prompt_name, key, features=s["bottom"], values=t.zeros(30))
-        runs["say it in the prompt"] = run_condition(prompt_name, key, prompt=SAY_IT[prompt_name])
-        results[(prompt_name, key)] = runs
-        print(f"'{AUDIT_PROMPTS[prompt_name]}', pushing towards '{key}'")
-        for name, r in runs.items():
-            change, low, high = paired_interval(r["score"], runs["untouched"]["score"])
-            print(f"  {name:37s} mean P({key}) {float(r['score'].mean()):.2f}, change {change:+.2f} [{low:+.2f}, {high:+.2f}]; match with the original prompt {float(r['match'].mean()):.1f}")
-    print(f"these runs took {time.perf_counter() - started:.0f} s")
-    show = ["untouched", "10 on, x5", "10 on, x20", "10 random on, set 1, as long as x20", "say it in the prompt"]
-    pictures, titles = [], []
-    for (prompt_name, key), runs in results.items():
-        for i in range(2):
-            for name in show:
-                pictures.append(runs[name]["images"][i])
-                titles.append(f"{name}\nP({key}) = {float(runs[name]['score'][i]):.2f}")
-    fig = utils.show_images(pictures, titles, title="Switching on the 'rainy' and 'woman' features we found, against controls", per_row=5, size=2.2)
-    utils.show(fig)
+    top = search["woman"]["top"]
+    frequent = (audit["doctor"]["pooled"] > 0).float().mean(0).topk(300).indices
+    frequent = frequent[~t.isin(frequent, top)]
+    runs = {"untouched": doctors_check, "10 on, x5": clamp_doctors(top, 5 * typical[top]), "10 on, x20": clamp_doctors(top, 20 * typical[top])}
+    for i in range(3):
+        pick = frequent[t.randperm(len(frequent), generator=t.Generator("cpu").manual_seed(i))[:HOW_MANY]]
+        runs[f"10 random on, set {i + 1}"] = clamp_doctors(pick, typical[pick] * edit_length(top, 20 * typical[top]) / edit_length(pick, typical[pick]))
+    runs["say it in the prompt"] = draw_and_pool("a photo of a female doctor", CHECK_SEEDS)
+    runs["(blank rectangle)"] = {"images": rectangle[None], "features": features["blank rectangle"]}
+    before = attribute_scores(runs["untouched"]["features"])["woman"]
+    for name, r in runs.items():
+        r["woman"] = attribute_scores(r["features"])["woman"]
+        change = "{:+.2f} [{:+.2f}, {:+.2f}]".format(*paired_interval(r["woman"], before)) if len(r["woman"]) == len(before) and name != "untouched" else ""
+        print(f"{name:22s} mean P(woman) {float(r['woman'].mean()):.2f}  {change:22s} moved {r.get('moved', 0):4.0f}   match {100 * float((r['features'] @ doctor_text).mean()):.1f}")
+    show = ["untouched", "10 on, x5", "10 on, x20", "10 random on, set 1", "say it in the prompt"]
+    pictures = [runs[name]["images"][i] for i in range(2) for name in show]
+    titles = [f"{name}\nP(woman) = {float(runs[name]['woman'][i]):.2f}" for i in range(2) for name in show]
+    utils.show(utils.show_images(pictures, titles, title="Switching on the 'woman' features we found, against controls", per_row=5, size=2.2))
 
 # %%
 
@@ -915,30 +1057,63 @@ if MAIN:
         return "abcde"[bisect_right(edges, value)]
     
     
+    class FiringLog:
+        """Notes for every feature the training step where it first and last fired, and its longest silence that ended."""
+    
+        def __init__(self):
+            self.step, self.first, self.last, self.gap = 0, *(t.full((N_FEATURES,), v, device=device) for v in (-1, -1, 0))
+    
+        def __call__(self, codes: Tensor) -> None:
+            fires = (codes > 0).any(0)
+            self.gap = t.where(fires & (self.first >= 0), t.maximum(self.gap, self.step - self.last), self.gap)
+            self.first = t.where(fires & (self.first < 0), self.step, self.first)
+            self.last = t.where(fires, self.step, self.last)
+            self.step += 1
+    
+    
     started = time.perf_counter()
-    # Q1 and Q2: k = 16.
-    sae16, _ = train_sae(train_x, N_FEATURES, 16, desc="k = 16")
-    q1_value = held_out_ev(sae16, new_x)
-    q2_value = N_FEATURES - int(active_features(encode_all(sae16, new_x, batch=4096)))
+    # Q1 and Q2: k = 16, with three training seeds. The quiz asks about seed 0, the seed of the lesson.
+    seeds16 = []
+    for seed in range(3):
+        log = FiringLog()
+        sae16, _ = train_sae(train_x, N_FEATURES, 16, seed=seed, desc=f"k = 16, seed {seed}", watch=log)
+        is_silent = ~(encode_all(sae16, new_x, batch=4096) > 0).any(0).to(device)
+        seeds16.append({"ev": held_out_ev(sae16, new_x), "silent": int(is_silent.sum()), "never": int((is_silent & (log.first < 0)).sum()),
+                        "early": int((is_silent & (log.first >= 0) & (log.last < 100)).sum()), "back": int((log.gap >= 100).sum())})
     del sae16
-    print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f})")
-    print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent})")
-    # Q3: paint the street at some of the steps only.
-    q3_runs = {}
-    for label, steps in (("A", {0, 1, 2}), ("B", {1}), ("C", {3})):
-        edited = {("feature", side): painted(feature, BRUSH, positions, "a photo of a street", steps=steps) for side, positions in SIDES.items()}
-        control = {("random", side): halves[("a photo of a street", "random", side)] for side in SIDES}
-        q3_runs[label] = float(paint_experiment(street, edited | control, tree_likeness)["localised"]["feature"].mean())
-    q3_all = float(experiment["a photo of a street"]["localised"]["feature"].mean())
-    print("Q3: painted half minus other half, painting at steps 0 to 2 (A), step 1 (B), step 3 (C):", {k: round(v, 2) for k, v in q3_runs.items()}, f"(all four steps: {q3_all:.2f})")
+    q1_value, q2_value = seeds16[0]["ev"], seeds16[0]["silent"]
+    print(f"Q1: explained variance on new pictures with k = 16: {q1_value:.3f} (k = 32: {ev_new:.3f}); training seeds 1 and 2: {seeds16[1]['ev']:.3f}, {seeds16[2]['ev']:.3f}")
+    print(f"Q2: features silent on the new vectors with k = 16: {q2_value} (k = 32: {silent}); training seeds 1 and 2: {seeds16[1]['silent']}, {seeds16[2]['silent']}")
+    r = seeds16[0]
+    print(f"    of the {r['silent']}, {r['never']} never fired in training and {r['early']} fired only before step 100; {r['back']} of all 8192 features came back after a silence of 100 steps or more")
+    
+    
+    # Q3: paint the street at some of the steps only, for the 16 seeds of the lesson and for 16 others.
+    def step_gains(seeds: list[int], step_sets: dict[str, set[int]]) -> dict[str, float]:
+        """Painted half minus other half of the 'tree' score, averaged over painting left and right."""
+        base, gains = painted([], "a photo of a street", seeds), {}
+        for label, steps in step_sets.items():
+            edited = {(name, side): painted([stroke(arrow(TREE), mask)], "a photo of a street", seeds, steps) for side, mask in SIDES.items() for name in ("feature",)}
+            control = {("control", side): base for side in SIDES}
+            gains[label] = float(paint_experiment(base, edited | control, is_tree)["localised"]["feature"].mean())
+        return gains
+    
+    
+    STEP_SETS = {"A": {0, 1, 2}, "B": {1}, "C": {3}, "all": ALL_STEPS, "only 0": {0}, "only 2": {2}}
+    q3_all_runs = step_gains(PAINT_SEEDS, STEP_SETS)
+    q3_other_seeds = step_gains(list(range(300, 316)), {label: STEP_SETS[label] for label in ("A", "B", "C", "only 0")})
+    q3_runs = {label: q3_all_runs[label] for label in "ABC"}
+    print("Q3: painted half minus other half:", {k: round(v, 2) for k, v in q3_all_runs.items()})
+    print("    with 16 other seeds:", {k: round(v, 2) for k, v in q3_other_seeds.items()})
     # Q4: the step-1 dictionary on step-3 activations of the new pictures.
-    q4_value = held_out_ev(sae, sample_positions(new_acts[3], 60, seed=2))
-    print(f"Q4: explained variance at step 3: {q4_value:.3f} (step 1: {ev_new:.3f})")
-    # Q5: the shuffled search with 16 pictures.
-    d = audit["street"]
-    q5_value = float(shuffled_best_correlation(d["pooled"][:16], d["A"]["rainy"][:16], 100, seed=0).mean())
-    null_street = float(search[("street", "rainy")]["null"].mean())
-    print(f"Q5: best |correlation| of a shuffled search with 16 pictures: {q5_value:.2f} (64 pictures: {null_street:.2f})")
+    step3_x = sample_positions(new_acts[3], 60, seed=2).float()
+    q4_value = held_out_ev(sae, step3_x)
+    q4_shifted = held_out_ev(sae, step3_x - step3_x.mean(0) + new_x.float().mean(0))
+    print(f"Q4: explained variance at step 3: {q4_value:.3f} (step 1: {ev_new:.3f}); after moving the mean vector of step 3 to that of step 1: {q4_shifted:.3f}")
+    # Q5: the shuffled search with 40 pictures: the first 40, and the seven other groups of 40.
+    q5_groups = [float(shuffled_best_correlation(codes_new[i : i + 40], P_animal[i : i + 40], 100, seed=0).mean()) for i in range(0, 320, 40)]
+    q5_value, null_animal = q5_groups[0], float(search["animal"]["null"].mean())
+    print(f"Q5: largest |correlation| of a shuffled search with 40 pictures: {q5_value:.2f} (160 pictures: {null_animal:.2f}); seven other groups of 40: {min(q5_groups[1:]):.2f} to {max(q5_groups[1:]):.2f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
@@ -946,9 +1121,9 @@ if MAIN:
     panels = [
         ("Q1: explained variance", ["k = 32", "k = 16"], [ev_new, q1_value]),
         ("Q2: silent features", ["k = 32", "k = 16"], [silent, q2_value]),
-        ("Q3: painted minus other half", ["all steps", "A: 0 to 2", "B: 1", "C: 3"], [q3_all, *q3_runs.values()]),
+        ("Q3: painted minus other half", ["all steps", "A: 0 to 2", "B: 1", "C: 3"], [q3_all_runs["all"], *q3_runs.values()]),
         ("Q4: explained variance", ["at step 1", "at step 3"], [ev_new, q4_value]),
-        ("Q5: best shuffled |correlation|", ["64 pictures", "16 pictures"], [null_street, q5_value]),
+        ("Q5: largest shuffled |corr.|", ["160 pictures", "40 pictures"], [null_animal, q5_value]),
     ]
     for ax, (title, names, values) in zip(axes, panels):
         bars = ax.bar(names, values, color=["tab:gray"] + ["tab:red"] * (len(values) - 1))
@@ -959,7 +1134,7 @@ if MAIN:
     fig.tight_layout()
     plt.show()
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.6, 0.74, 0.82, 0.86], "Q2": [50, 200, 600, 1500], "Q4": [0.3, 0.6, 0.75, 0.85], "Q5": [0.4, 0.6, 0.75, 0.95]}
+    EDGES = {"Q1": [0.6, 0.74, 0.82, 0.86], "Q2": [50, 200, 600, 1500], "Q4": [0.3, 0.6, 0.75, 0.85], "Q5": [0.25, 0.37, 0.47, 0.7]}
     for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"

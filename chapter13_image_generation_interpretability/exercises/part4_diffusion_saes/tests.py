@@ -56,7 +56,7 @@ def test_sample_positions(sample_positions):
 
 
 def test_residual_preserving_patch(patch):
-    """The toy of the earlier study edition: replace the part of an activation a feature explains and keep the rest."""
+    """A toy: replace the part of an activation a feature explains and keep the rest."""
     decoder = t.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
     x = t.tensor([[3.0, 4.0, 9.0]])
     codes = t.tensor([[1.0, 2.0]])
@@ -194,28 +194,35 @@ def _run_hook(hook, x, calls=1, as_tuple=False):
     return outs
 
 
+def test_canvas(canvas):
+    along_x, along_yz = t.tensor([2.0, 0.0, 0.0]), t.tensor([0.0, 3.0, 4.0])  # lengths 2 and 5
+    left, last = t.tensor([True, True, False, False]), t.tensor([False, False, False, True])
+    kept = along_yz.clone()
+    one = canvas([(along_yz, 10.0, left)], n_positions=4)
+    assert one.shape == (4, 3), f"a canvas has one arrow per cell, [n_positions, d] = [4, 3], got {tuple(one.shape)}"
+    assert t.allclose(one[:2], t.tensor([[0.0, 6.0, 8.0]] * 2)), f"strength 10 along (0, 3, 4) is 10 x the UNIT vector: (0, 6, 8) in both painted cells, got {one[:2].tolist()}"
+    assert t.equal(one[2:], t.zeros(2, 3)), "cells outside the mask stay zero"
+    two = canvas([(along_yz, 10.0, left), (along_x, 3.0, last)], n_positions=4)
+    assert t.allclose(two, t.tensor([[0.0, 6.0, 8.0], [0.0, 6.0, 8.0], [0.0, 0.0, 0.0], [3.0, 0.0, 0.0]])), f"every stroke has its own direction, strength and mask, got {two.tolist()}"
+    everywhere = canvas([(along_yz, 10.0, left), (t.tensor([0.0, 0.0, 7.0]), 3.0, None)], n_positions=4)
+    assert t.allclose(everywhere, t.tensor([[0.0, 6.0, 11.0], [0.0, 6.0, 11.0], [0.0, 0.0, 3.0], [0.0, 0.0, 3.0]])), f"`None` paints every cell, and overlapping strokes add up, got {everywhere.tolist()}"
+    assert t.equal(along_yz, kept), "leave the direction you were given as it is"
+    assert canvas([(t.ones(1280), 1.0, None)]).shape == (256, 1280), "without `n_positions`, a canvas has 256 cells"
+    _passed("test_canvas")
+
+
 def test_paint_hook(paint_hook):
     x = t.tensor([[[1.0, -4.0, 2.0], [0.5, 3.0, -1.0]], [[0.0, 1.0, 0.0], [2.0, 2.0, 2.0]]]) / 2  # two images, two positions; the block returns 2x
     plain = 2 * x
-    direction = t.tensor([0.0, 3.0, 4.0])  # length 5, so its unit vector is (0, 0.6, 0.8)
-    outs = _run_hook(paint_hook(direction, 10.0, steps={1}), x, calls=3)
-    assert t.equal(outs[0], plain), "call 0 is not in `steps`: no edit"
-    assert t.equal(outs[2], plain), "call 2 is not in `steps`: no edit"
-    want = plain + t.tensor([0.0, 6.0, 8.0])
-    assert t.allclose(outs[1], want), f"add `strength` times the UNIT vector along `direction`, here (0, 6, 8), at every position; got a change of {outs[1] - plain}"
-    assert t.allclose((outs[1] - plain).norm(dim=-1), t.full((2, 2), 10.0)), "the edit's norm at a painted position is exactly `strength`"
-    out = _run_hook(paint_hook(direction, 10.0, steps={0}, positions=t.tensor([False, True])), x)[0]
-    assert t.equal(out[:, 0], plain[:, 0]), "position 0 is outside the mask: it must not change"
-    assert t.allclose(out[:, 1], want[:, 1]), "position 1 is inside the mask, in every image of the batch"
-    out = _run_hook(paint_hook(direction, 10.0, steps={0}), x, as_tuple=True)[0]
-    assert isinstance(out, tuple) and out[1:] == ("extra",), "keep the output's type: a tuple stays a tuple, with its other entries unchanged"
-    assert t.allclose(out[0], want)
-    half = _run_hook(paint_hook(direction, 10.0, steps={0}), x.half())[0]
-    assert half.dtype == t.float16, "return the dtype the block returned"
-    outs = _run_hook(paint_hook(direction, 10.0, steps={0, 2, 3}), x, calls=4)
+    edit = t.tensor([[0.0, 6.0, 8.0], [1.0, 0.0, 0.0]])  # another arrow for each position
+    outs = _run_hook(paint_hook(edit, steps={0, 2, 3}), x, calls=5)
     edited = [not t.equal(o, plain) for o in outs]
-    assert edited == [True, False, True, True], f"with steps={{0, 2, 3}}, edit EVERY call in the set, not only the first; edited calls: {edited}"
-    assert t.allclose(outs[3], want), "a later call gets the same edit as the first one"
+    assert edited == [True, False, True, True, False], f"with steps={{0, 2, 3}}, edit those calls and no others; edited calls: {edited}"
+    assert all(t.allclose(outs[i], plain + edit) for i in (0, 2, 3)), f"add the canvas to every picture of the batch; got a change of {(outs[0] - plain).tolist()}"
+    out = _run_hook(paint_hook(edit, steps={0}), x, as_tuple=True)[0]
+    assert isinstance(out, tuple) and out[1:] == ("extra",), "keep the output's type: a tuple stays a tuple, with its other entries unchanged"
+    assert t.allclose(out[0], plain + edit)
+    assert _run_hook(paint_hook(edit, steps={0}), x.half())[0].dtype == t.float16, "return the dtype the block returned"
     _passed("test_paint_hook")
 
 
@@ -229,6 +236,8 @@ def test_matched_random_direction(matched_random_direction):
     assert t.equal(r, matched_random_direction(d, seed=0)), "the same seed gives the same control"
     assert float((matched_random_direction(d, seed=1) - r).norm()) > 1, "a different seed gives a different control"
     assert int((r.abs() > 1e-3).sum()) > 300, "a random direction in all 400 dimensions, not another axis"
+    many = t.stack([matched_random_direction(d, seed=seed) for seed in range(20)])
+    assert float((many @ many.T / 49)[~t.eye(20, dtype=t.bool)].mean().abs()) < 0.05, "controls with different seeds should point in unrelated directions: draw from `t.randn`, which is centred on zero, not from `t.rand`"
     small = matched_random_direction(t.tensor([3.0, 4.0]), seed=0)
     assert abs(float(small.norm()) - 5.0) < 1e-3 and abs(float(small @ t.tensor([3.0, 4.0]))) < 1e-3, "remove the overlap first and set the length afterwards, not the other way round"
     _passed("test_matched_random_direction")
@@ -244,6 +253,9 @@ def test_inside_outside_change(inside_outside_change):
     assert inside.shape == (2,) and outside.shape == (2,), "one number per picture"
     assert t.allclose(inside, t.tensor([0.4, 0.0]), atol=1e-5), f"mean |change| inside the painted cell is [0.4, 0.0], got {inside}"
     assert t.allclose(outside, t.tensor([0.0, 0.1 * 32 / 48]), atol=1e-5), f"mean |change| over the 48 pixels outside is [0, 0.0667], got {outside}"
+    recoloured = before.clone()
+    recoloured[:, 0], recoloured[:, 1] = 0.8, 0.2  # red goes up by as much as green goes down
+    assert t.allclose(inside_outside_change(before, recoloured, positions)[0], t.full((2,), 0.2), atol=1e-5), "take the absolute value before you average over the colours, or two changes cancel"
     column = t.tensor([True, False, True, False])  # the left half: row-major order, position = row * grid + column
     inside, outside = inside_outside_change(before, after, column)
     assert t.allclose(inside, t.tensor([0.2, 0.05]), atol=1e-5), f"positions are in row-major order, so [True, False, True, False] is the left half; got {inside}"
@@ -271,8 +283,8 @@ def test_paired_interval(paired_interval):
     noise = t.randn(400, generator=t.Generator().manual_seed(0))
     mean, low, high = paired_interval(noise + 0.5, t.zeros(400))
     assert low < mean < high
-    half = 1.96 * float(noise.std()) / 20  # the normal approximation of a 95% interval for a mean of 400
-    assert abs(float(high - low) / 2 - half) < 0.25 * half, f"a 95% interval should be about +-{half:.3f} wide here, got +-{float(high - low) / 2:.3f}"
+    half = 1.96 * float(noise.std()) / 20  # the normal approximation of a 95% interval for a mean of 400; for 90% it would be 16% narrower
+    assert abs(float(high - low) / 2 - half) < 0.09 * half, f"a 95% interval should be about +-{half:.3f} wide here, got +-{float(high - low) / 2:.3f}: take the 2.5% and 97.5% quantiles"
     again = paired_interval(noise + 0.5, t.zeros(400))
     assert float(again[1]) == float(low), "seed the resampling, so that the interval is reproducible"
     # nine pictures gain nothing and one gains 10: means of resamples can't fall below 0, and they reach further up than down
@@ -301,23 +313,23 @@ def test_paint_experiment(paint_experiment):
 
     painted = {
         ("feature", "left"): edited(3.0, 0.5, ramp), ("feature", "right"): edited(0.0, 2.0),
-        ("random", "left"): edited(0.2, 0.0, ramp), ("random", "right"): edited(0.0, 0.4),
+        ("control", "left"): edited(0.2, 0.0, ramp), ("control", "right"): edited(0.0, 0.4),
     }
     out = paint_experiment(base, painted, lambda pictures: pictures.mean((1, 2, 3)))
     assert set(out) == {"table", "localised", "gain"}, f"return table, localised and gain, got {set(out)}"
-    want = {"feature": [[3.25, 0.5], [0.0, 2.0]], "random": [[0.45, 0.0], [0.0, 0.4]]}
+    want = {"feature": [[3.25, 0.5], [0.0, 2.0]], "control": [[0.45, 0.0], [0.0, 0.4]]}
     for name, values in want.items():
         got = t.as_tensor(out["table"][name]).float()
         assert got.shape == (2, 2), f"table[{name!r}] is [painted side, measured side], got {tuple(got.shape)}"
         assert t.allclose(got, t.tensor(values), atol=1e-4), f"table[{name!r}]: rows are where we painted (left, right), columns where we measured, entries the mean change from the untouched picture; expected {values}, got {got.tolist()}"
     localised = out["localised"]["feature"]
     assert localised.shape == (n,), f"localised[name] has one number per picture, got {tuple(localised.shape)}"
-    # painted minus other half: (3 + ramp - 0.5 + 2 - 0) / 2 = 2.25 + ramp / 2; random: (0.2 + ramp - 0 + 0.4 - 0) / 2 = 0.3 + ramp / 2
+    # painted minus other half: (3 + ramp - 0.5 + 2 - 0) / 2 = 2.25 + ramp / 2; control: (0.2 + ramp - 0 + 0.4 - 0) / 2 = 0.3 + ramp / 2
     assert t.allclose(localised, 2.25 + ramp / 2, atol=1e-4), f"painted half minus other half, averaged over painting left and right, picture by picture: expected {2.25 + ramp / 2}, got {localised}"
-    assert t.allclose(out["localised"]["random"], 0.3 + ramp / 2, atol=1e-4), f"the same for the random direction: expected {0.3 + ramp / 2}, got {out['localised']['random']}"
-    assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus random: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
+    assert t.allclose(out["localised"]["control"], 0.3 + ramp / 2, atol=1e-4), f"the same for the control: expected {0.3 + ramp / 2}, got {out['localised']['random']}"
+    assert t.allclose(t.tensor([float(v) for v in out["gain"]]), t.full((3,), 1.95), atol=1e-3), f"gain is the PAIRED interval of feature minus control: every picture gains 1.95, so (1.95, 1.95, 1.95); got {out['gain']}"
     # a score that isn't linear, and pictures that gain different amounts
-    brighter = {key: base * factor for key, factor in {("feature", "left"): 2.0, ("feature", "right"): 1.5, ("random", "left"): 1.2, ("random", "right"): 1.0}.items()}
+    brighter = {key: base * factor for key, factor in {("feature", "left"): 2.0, ("feature", "right"): 1.5, ("control", "left"): 1.2, ("control", "right"): 1.0}.items()}
     out = paint_experiment(base, brighter, lambda pictures: pictures.mean((1, 2, 3)) ** 2)
     halves = t.stack([base[..., :4].mean((1, 2, 3)), base[..., 4:].mean((1, 2, 3))]) ** 2  # the untouched score of each half
     want = 3.0 * halves.mean(1)  # a factor of 2 multiplies this score by 4, so it adds 3 times the untouched score
@@ -330,6 +342,20 @@ def test_paint_experiment(paint_experiment):
         f"these pictures gain 0, 0.1, ... 0.5, so the interval has a width: about (0.25, 0.12, 0.38), got ({mean:.2f}, {low:.2f}, {high:.2f})"
     )
     _passed("test_paint_experiment")
+
+
+def test_my_cheat(my_cheat):
+    pictures = t.rand(3, 3, 32, 32, generator=t.Generator().manual_seed(0))
+    kept = pictures.clone()
+    left, right = my_cheat(pictures, "left"), my_cheat(pictures, "right")
+    assert t.equal(pictures, kept), "edit a copy (`pictures.clone()`), not the pictures you were given: they are reused for the next cheat"
+    for name, out in (("left", left), ("right", right)):
+        assert out.shape == pictures.shape and out.dtype == pictures.dtype, f"return pictures of the same shape and dtype, got {tuple(out.shape)}, {out.dtype}"
+        assert float(out.min()) >= 0 and float(out.max()) <= 1, "keep the pixels between 0 and 1, or CLIP doesn't see what you see"
+    assert t.equal(left[..., 16:], kept[..., 16:]) and t.equal(right[..., :16], kept[..., :16]), "leave the other half exactly as it was"
+    changed = [bool((a != b).flatten(1).any(1).all()) for a, b in ((left[..., :16], kept[..., :16]), (right[..., 16:], kept[..., 16:]))]
+    assert all(changed), "change the half that `side` names, in every picture"
+    _passed("test_my_cheat")
 
 
 def test_clamp_hook(clamp_hook):

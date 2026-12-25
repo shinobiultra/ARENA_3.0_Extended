@@ -48,10 +48,10 @@ def load_clip(device: str | t.device = "cuda"):
     return model, CLIPProcessor.from_pretrained(CLIP_ID, revision=CLIP_REVISION)
 
 
-def start_noise(pipe, seeds: Sequence[int], size: int = IMAGE_SIZE) -> Tensor:
-    """The starting noise of each seed, [n, 4, size/8, size/8] in the UNet's dtype."""
+def start_noise(pipe, generators: Sequence[t.Generator], size: int = IMAGE_SIZE) -> Tensor:
+    """The starting noise of each picture, [n, 4, size/8, size/8] in the UNet's dtype, from the picture's own generator."""
     shape = (1, pipe.unet.config.in_channels, size // 8, size // 8)
-    rows = [t.randn(shape, generator=t.Generator("cpu").manual_seed(int(seed)), dtype=t.float32) for seed in seeds]
+    rows = [t.randn(shape, generator=g, dtype=t.float32) for g in generators]
     return t.cat(rows).to(pipe.device, pipe.unet.dtype)
 
 
@@ -71,13 +71,14 @@ def generate(pipe, prompts: Sequence[str], seeds: Sequence[int], hooks: Iterable
              steps: int = TURBO_STEPS, size: int = IMAGE_SIZE) -> Tensor:
     """Draw one picture per (prompt, seed) pair with `steps` steps and no guidance, with forward hooks installed.
     The UNet runs once per step on a batch of n, so a hook sees call 0, 1, 2, 3 for the four steps.
-    The same prompts and seeds always give the same pictures. Returns images [n, 3, size, size] in [0, 1] on the CPU."""
+    Each picture has its own generator, for the starting noise and for the sampler's noise at every step,
+    so a picture depends on its prompt and its seed, not on the others in the batch. Returns images [n, 3, size, size] in [0, 1] on the CPU."""
     assert len(prompts) == len(seeds)
-    noise = t.Generator("cpu").manual_seed(int(seeds[0]) + 1000)  # the sampler's own per-step noise
+    generators = [t.Generator("cpu").manual_seed(int(seed)) for seed in seeds]
     with hooked(hooks):
         latents = pipe(
             list(prompts), height=size, width=size, num_inference_steps=steps, guidance_scale=0.0,
-            latents=start_noise(pipe, seeds, size), generator=noise, output_type="latent",
+            latents=start_noise(pipe, generators, size), generator=generators, output_type="latent",
         ).images
     # decode with the VAE kept in fp32 (SDXL's VAE overflows in fp16), a few pictures at a time
     scale = pipe.vae.config.scaling_factor
@@ -150,19 +151,28 @@ def show(fig, dpi: int = 80, colours: int = 256) -> None:
     display(Image(small.getvalue()))
 
 
-def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4):
-    """A row (or grid) of pictures [3, H, W]."""
+def show_images(images: Tensor | Sequence[Tensor], titles: Sequence[str] | None = None, title: str = "", per_row: int | None = None, size: float = 2.4,
+                marks: Sequence[dict[str, str]] | None = None):
+    """A row (or grid) of pictures [3, H, W]. `marks` draws a coloured bar above the edited part of a picture:
+    one dictionary per picture, from "left", "right" or "all" to a colour."""
     n = len(images)
     per_row = per_row or n
     rows = (n + per_row - 1) // per_row
     lines = 0 if titles is None else max(str(name).count("\n") + 1 for name in titles)
-    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, (size + 0.17 * lines) * rows + 0.5), squeeze=False)
+    fig, axes = plt.subplots(rows, per_row, figsize=(size * per_row, (size + 0.17 * lines + (0.08 if marks else 0)) * rows + 0.5), squeeze=False)
     for ax in axes.ravel():
         ax.axis("off")
     for i in range(n):
-        axes[i // per_row, i % per_row].imshow(to_numpy(images[i]))
+        ax, picture = axes[i // per_row, i % per_row], to_numpy(images[i])
+        ax.imshow(picture)
+        width = picture.shape[1]
+        for part, colour in (marks[i] if marks else {}).items():
+            start, stop = {"left": (0, 0.49), "right": (0.51, 1), "all": (0, 1)}[part]
+            ax.plot([start * width - 0.5, stop * width - 0.5], [-0.025 * width] * 2, color=colour, lw=2.2 * size, solid_capstyle="butt", clip_on=False)
+        ax.set_xlim(-0.5, width - 0.5)
+        ax.set_ylim(picture.shape[0] - 0.5, -0.5)
         if titles is not None:
-            axes[i // per_row, i % per_row].set_title(titles[i], fontsize=8)
+            ax.set_title(titles[i], fontsize=8, pad=5 + 2 * size if marks else 6)
     if title:
         fig.suptitle(title)
     fig.tight_layout()
@@ -184,3 +194,16 @@ def patch_gallery(rows: Sequence[Sequence[Tensor]], row_titles: Sequence[str], t
         fig.suptitle(title)
     fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=1 - 0.65 / height, wspace=0.05, hspace=0.22)
     return fig
+
+
+def sheet_with_word(word: str, height: int = 512, width: int = 256) -> Tensor:
+    """A white sheet [3, height, width] with `word` printed on it twice, once in each of its two squares."""
+    from matplotlib import font_manager
+    from PIL import Image as PILImage
+    from PIL import ImageDraw, ImageFont
+
+    sheet = PILImage.new("RGB", (width, height), "white")
+    font = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), 84)
+    for y in (height // 4, 3 * height // 4):
+        ImageDraw.Draw(sheet).text((width // 2, y), word, font=font, fill="black", anchor="mm")
+    return t.from_numpy(np.array(sheet)).permute(2, 0, 1).float() / 255
