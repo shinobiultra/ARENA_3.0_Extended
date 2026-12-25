@@ -6,7 +6,11 @@ Check them first: MINE=1 python -m pytest -q research_track/blocks/B10 -k strict
 from __future__ import annotations
 
 import numpy as np
-import torch
+
+try:
+    import torch
+except ModuleNotFoundError:  # W46, W48 and two functions of W47 only need NumPy
+    pass
 
 # ---- W46 -------------------------------------------------------------------------------------------------------------
 

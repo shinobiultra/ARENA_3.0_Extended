@@ -23,7 +23,7 @@ from research_track.blocks.B10.common import (
     save,
     use_mine,
 )
-from research_track.blocks.B10.w46_matching import box_of, grow, move_mask, paint
+from research_track.blocks.B10.w46_matching import box_of, extra_pixels, grow, move_mask, paint
 
 EXERCISES = ("coverage", "nearest_words", "local_advantage")
 CAPTIONS = {
@@ -283,17 +283,24 @@ def main(argv: list[str] | None = None) -> dict:
     )
     print(f"\nLayer {best} has the largest difference on the other {len(choose)} photos, so we use it below.")
 
-    describe(donor, report, contextual, best)
+    describe(donor, report, banks, best)
+    own, any_patch = colour_check(report, ("in context", best))
+    mean, low, high = (100 * v for v in paired_interval(own - any_patch))
+    print(
+        f"\nPatches that say a colour, {len(own)} photos: it covers {100 * own.mean():.0f}% of the patch, and "
+        f"{100 * any_patch.mean():.0f}% of any colour-saying patch in the photo. Difference {mean:+.1f} [{low:+.1f}, {high:+.1f}]"
+    )
     holes = empty_patches(donor, [r.photo for r in report], banks, best)
-    print("\nWhat do empty patches say? Share that name the hidden object")
+    names = list(holes)
+    print(f"\nWhat do empty patches say? Share that name the hidden object, {len(holes[names[0]])} photos with room for both holes")
     for name, values in holes.items():
         mean, low, high = (100 * v for v in paired_interval(values))
         print(f"  {name:44s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]")
-    names = list(holes)
     print("  Paired by photo, in points")
     for name, a, b in (
-        ("object-shaped hole minus box-shaped hole", 1, 2),
-        ("grey background patches minus the same patches unpainted", 4, 3),
+        ("object-shaped hole minus box-shaped hole", 1, 3),
+        ("the same, with equal area hidden", 2, 3),
+        ("empty background patches minus the same patches unpainted", 5, 4),
     ):
         mean, low, high = (100 * v for v in paired_interval(holes[names[a]] - holes[names[b]]))
         print(f"    {name:58s}{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]")
@@ -317,10 +324,13 @@ FUNCTION = (
 COLOURS = "white black gray grey silver red orange yellow green blue purple pink brown tan beige"
 
 
-def describe(donor, report: list[Reading], bank: Bank, layer: int) -> None:
+def describe(donor, report: list[Reading], banks: dict[str, Bank], layer: int) -> None:
     """What do the object's own patches say, and which layer of the caption reading do they match?"""
     import torch
 
+    bank = banks["in context"]
+    draws = [one_each(bank, banks["raw embedding"].words, seed) for seed in range(5)]
+    gaps = [[] for _ in draws]
     kinds, others, sources = Counter(), Counter(), Counter()
     for reading in report:
         targets = names_for(reading.photo.label)
@@ -334,40 +344,88 @@ def describe(donor, report: list[Reading], bank: Bank, layer: int) -> None:
         unit = torch.nn.functional.normalize(states[0].float(), dim=-1).to(bank.vectors.dtype)
         rows = (unit @ bank.vectors.T).argmax(-1)
         sources.update((rows // (len(bank.words) // len(BANK_LAYERS))).tolist())
+        for gap, small in zip(gaps, draws, strict=True):
+            hits = np.array([word in targets for (word,) in nearest_words(states[0], small.vectors, small.words)])
+            gap.append(local_advantage(hits, reading.on, reading.off))
     total = kinds.total()
-    print(f"\nLayer {layer}, patches on the object: the nearest word is")
+    print(f"\nLayer {layer}, all {total} patches on the object pooled: the nearest word is")
     print("  " + ", ".join(f"{kind} {100 * n / total:.0f}%" for kind, n in kinds.most_common()))
     print("  other words:", ", ".join(word for word, _ in others.most_common(20)))
     shares = ", ".join(f"{BANK_LAYERS[i]}: {100 * sources[i] / sources.total():.0f}%" for i in range(len(BANK_LAYERS)))
     print(f"  the nearest caption word was read at layer {shares}")
+    print("  one caption vector per word, five random draws, difference in points: " + ", ".join(f"{100 * np.mean(g):.1f}" for g in gaps))
+
+
+REFERENCE = {
+    "white": (245, 245, 245), "black": (20, 20, 20), "gray": (128, 128, 128), "red": (190, 30, 40),
+    "orange": (240, 130, 30), "yellow": (240, 215, 50), "green": (60, 130, 55), "blue": (50, 90, 180),
+    "purple": (120, 50, 140), "pink": (235, 140, 175), "brown": (110, 70, 40), "tan": (205, 175, 135),
+}  # fmt: skip
+SAME_COLOUR = {"grey": "gray", "silver": "gray", "beige": "tan"}
+
+
+def to_lab(rgb: np.ndarray) -> np.ndarray:
+    """sRGB (0 to 255) to CIELAB, where distances roughly match how different two colours look."""
+    c = np.asarray(rgb, float) / 255
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    xyz /= np.array([0.9505, 1.0, 1.089])
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
+
+
+def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarray, np.ndarray]:
+    """When a patch's word is a colour, how much of the patch has it? One pair of shares per photo.
+
+    First the patch's own colour word. Then the words of all colour-saying patches in the same photo, so a mostly white
+    photo scores high on both.
+    """
+    names = list(REFERENCE)
+    anchors = to_lab(np.array(list(REFERENCE.values())))
+    own, any_patch = [], []
+    for reading in report:
+        rows, cols = reading.grid
+        side = SIZE // rows
+        said = [(i, SAME_COLOUR.get(w, w)) for i, (w, *_) in enumerate(reading.words[key]) if w in COLOURS.split()]
+        if len(said) < 3:
+            continue
+        pixels = reading.photo.pixels.reshape(rows, side, cols, side, 3).swapaxes(1, 2).reshape(rows * cols, -1, 3)
+        nearest = ((to_lab(pixels)[:, :, None] - anchors) ** 2).sum(-1).argmin(-1)
+        share = np.stack([(nearest == k).mean(1) for k in range(len(names))], 1)
+        patches, colours = [i for i, _ in said], [names.index(w) for _, w in said]
+        own.append(share[patches, colours].mean())
+        any_patch.append(share[np.ix_(patches, colours)].mean())
+    return np.array(own), np.array(any_patch)
 
 
 def empty_patches(donor, photos: list[Photo], banks: dict[str, Bank], layer: int) -> dict[str, np.ndarray]:
-    """Paint the object out, then read the patches that no longer show any of it."""
-    out = {
-        "photo untouched, patches on the object": [],
-        "object-shaped hole, patches inside it": [],
-        "box-shaped hole, same patches": [],
-        "photo untouched, background patches": [],
-        "hole over those patches instead": [],
-    }
+    """Paint the object out, then read the patches that no longer show a single pixel of the photo."""
+    names = (
+        "photo untouched, patches on the object",
+        "object-shaped hole, patches inside it",
+        "that hole and more grey elsewhere, same patches",
+        "box-shaped hole, same patches",
+        "photo untouched, background patches",
+        "hole over those patches instead",
+    )
+    out = {name: [] for name in names}
     only = {"in context": banks["in context"]}
     side = SIZE // 32
     for photo in photos:
         hole = grow(photo.mask, 6)
         moved = move_mask(hole, hole | photo.others, step=16)
-        if moved is None or not (coverage(moved, side, side) >= 0.9).any():
+        if moved is None:
+            continue
+        inside, elsewhere = (coverage(where, side, side) == 1 for where in (hole, moved))
+        if not (inside.any() and elsewhere.any()):
             continue
         colour = photo.pixels[~hole].mean(0).astype(np.uint8)
-        inside = coverage(photo.mask, side, side) >= 0.9
-        elsewhere = coverage(moved, side, side) >= 0.9
-        for name, picture, where in (
-            ("photo untouched, patches on the object", photo.pixels, inside),
-            ("object-shaped hole, patches inside it", paint(photo.pixels, hole, colour), inside),
-            ("box-shaped hole, same patches", paint(photo.pixels, box_of(hole), colour), inside),
-            ("photo untouched, background patches", photo.pixels, elsewhere),
-            ("hole over those patches instead", paint(photo.pixels, moved, colour), elsewhere),
-        ):
+        box = box_of(hole)
+        # Hide as much of the photo as the box does, but away from the object.
+        more = hole | extra_pixels(photo, int(box.sum() - hole.sum()), seed=photo.image_id)
+        pictures = [photo.pixels, *(paint(photo.pixels, area, colour) for area in (hole, more, box)), photo.pixels]
+        pictures.append(paint(photo.pixels, moved, colour))
+        for name, picture, where in zip(names, pictures, (inside,) * 4 + (elsewhere,) * 2, strict=True):
             reading = read(donor, photo, picture, only, [layer])
             out[name].append(named(reading, ("in context", layer))[where].mean())
     return {name: np.array(values) for name, values in out.items()}

@@ -620,7 +620,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Largest correlation of hue or shape with another factor on test: {worst:.3f}")
     assert worst < 5 / math.sqrt(factors["test"]["x"].numel()), "factors are not independent"
 
-    all_features, features, losses, table, predictions, rank, spread = {}, {}, {}, {}, {}, {}, {}
+    all_features, features, losses, table, predictions, rank, spread, rescaled = {}, {}, {}, {}, {}, {}, {}, {}
     pool = make_pool(nets, args.pool, torch.Generator(device).manual_seed(500 + args.seed))
     for objective in OBJECTIVES:
         start = time.time()
@@ -632,16 +632,18 @@ def main(argv: list[str] | None = None) -> None:
         table[objective] = {k: v.mean(-1) for k, v in scores.items()}
         rank[objective] = effective_rank(z["test"]).cpu().numpy()
         spread[objective] = z["test"].std(1).mean(-1).cpu().numpy()
+        # Latent prediction rescales every code to mean 0 and variance 1 before comparing, so ask what is left after that.
+        rescaled[objective] = F.layer_norm(z["test"], (WIDTH,)).std(1).mean(-1).cpu().numpy()
         near = [neighbour_scores(z["test"][i], factors["test"]["shape"][i], factors["test"]["hue"][i], 500)[1:] for i in range(nets)]
         table[objective]["same"] = np.array([float(a) for a, _ in near])
         table[objective]["gap"] = np.array([float(b) for _, b in near])
         print(f"  {NAMES[objective]}: {time.time() - start:.0f} s", flush=True)
 
     print(f"\n{nets} networks per objective, {args.steps} steps, width {WIDTH}; mean [95% bootstrap over networks]")
-    print(f"{'objective':34s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'final loss':>12s}")
+    print(f"{'objective':34s}{'shape acc % (chance 17)':>24s}{'hue error deg (90)':>24s}{'rank':>7s}{'std':>9s}{'rescaled std':>14s}{'final loss':>12s}")
     for o in OBJECTIVES:
         print(f"{NAMES[o]:34s}{interval(table[o]['shape_test']):>24s}{interval(table[o]['hue_test']):>24s}"
-              f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{losses[o][-50:].mean():12.4f}")
+              f"{rank[o].mean():7.1f}{spread[o].mean():9.3f}{rescaled[o].mean():14.3f}{losses[o][-50:].mean():12.4f}")
     print("Losses compare only within one definition: the latent-prediction rows, or the contrastive rows.")
 
     print("\nPaired by network")

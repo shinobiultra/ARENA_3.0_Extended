@@ -27,6 +27,7 @@ def check_nearest_words(fn):
     # One caption's "bark" fits perfectly and another's doesn't fit at all. The best one counts.
     dog_or_tree = F.normalize(torch.tensor([[1.0, 0], [0, -1], [1, 0.3]]), dim=-1)
     assert fn(torch.tensor([[1.0, 0]]), dog_or_tree, ["bark", "bark", "tree"], 2) == [["bark", "tree"]]
+    assert fn(torch.tensor([[1.0, 0]]), dog_or_tree[[1, 0, 2]], ["bark", "bark", "tree"], 1) == [["bark"]]
     # A frequent word must not crowd out the runner-up.
     many = torch.cat([bank[:1].expand(1000, -1), bank[2:4]])
     assert fn(torch.tensor([[1.0, 0]]), many, ["horse"] * 1000 + ["cart", "sky"], 3) == [["horse", "cart", "sky"]]
@@ -45,6 +46,13 @@ def test_nearest_words():
         order = (F.normalize(queries.to(bank.dtype), dim=-1) @ means.T).topk(k).indices.tolist()
         return [[kinds[i] for i in row] for row in order]
 
+    def first_vector(queries, bank, words, k=1):
+        kinds = list(dict.fromkeys(words))
+        firsts = bank[[words.index(kind) for kind in kinds]]
+        order = (F.normalize(queries.to(bank.dtype), dim=-1) @ firsts.T).topk(k).indices.tolist()
+        return [[kinds[i] for i in row] for row in order]
+
+    rejects(check_nearest_words, first_vector)
     rejects(check_nearest_words, rows_not_words)
     rejects(check_nearest_words, average_vector)
 
@@ -130,9 +138,11 @@ def check_interaction(fn):
     torch.testing.assert_close(fn(partner, control, partner_ref, control_ref), torch.tensor([0.5]))
     # With strangers never missed in the reference: (0.75 - 0.5) - (0.25 - 0) = 0.
     torch.testing.assert_close(fn(partner, control, partner_ref, logits((1, 1))), torch.tensor([0.0]))
-    two = lambda t: torch.cat([t, t])
-    second = fn(two(partner), two(control), two(partner_ref), two(control_ref))
-    assert second.shape == (2,)
+    # Every world gets its own number: 0.5 in the first, 0 in a second one where partners behave like strangers.
+    second = fn(*(torch.cat([a, b]) for a, b in (
+        (partner, partner_ref), (control, control_ref), (partner_ref, partner_ref), (control_ref, control_ref)
+    )))
+    torch.testing.assert_close(second, torch.tensor([0.5, 0.0]))
 
 
 def test_interaction():
@@ -150,6 +160,8 @@ def test_interaction():
         rate = lambda logits: (~(logits > 0).all(-1)).float().mean(-1)
         return rate(p) - rate(pr)
 
+    reference = load("w49_overlap", "interaction")
+    rejects(check_interaction, lambda *four: reference(*(x.flatten(0, 1)[None] for x in four)).expand(len(four[0])))
     rejects(check_interaction, no_strangers)
     rejects(check_interaction, counts_objects)
     rejects(check_interaction, no_reference)
