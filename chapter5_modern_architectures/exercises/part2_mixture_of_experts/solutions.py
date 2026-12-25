@@ -878,6 +878,7 @@ def train_sparse_model(
         [],
         [],
     )
+    training_requests = training_drops = 0
     for step in range(1, config.steps + 1):
         sequences = train_batches[step - 1]
         inputs = sequences[:, :-1]
@@ -887,6 +888,9 @@ def train_sparse_model(
             capacity_factor=model.config.capacity_factor,
             moe_token_mask=moe_mask,
         )
+        for item in output.moe_outputs:
+            training_requests += int(item.capacity.requested_counts.sum())
+            training_drops += item.capacity.dropped_count
         language_loss = next_token_loss(output.logits, sequences)
         aux = t.stack([item.load_balancing_loss for item in output.moe_outputs]).mean()
         z_loss = t.stack([item.router_z_loss for item in output.moe_outputs]).mean()
@@ -928,6 +932,7 @@ def train_sparse_model(
         tuple(hard_entropies),
         tuple(dropped),
         tuple(log_partition_rms),
+        training_drops / max(training_requests, 1),
     )
 
 # %%
@@ -1118,7 +1123,7 @@ def train_road_condition(
         use_block_class(model, ClosedRoadBlock)
     training = TrainingConfig(steps=steps, seed=seed)
     streams = build_disjoint_mixed_streams(training, seed=seed, device=device, make_sequences=make_regime_sequences)
-    train_sparse_model(
+    trace = train_sparse_model(
         model,
         training,
         aux_coefficient=aux_coefficient,
@@ -1127,6 +1132,7 @@ def train_road_condition(
         train_batches=streams.train_batches,
         dev_sequences=streams.dev_sequences,
     )
+    model.training_dropped_fraction = trace.training_dropped_fraction
     return model, streams
 
 
@@ -1188,10 +1194,19 @@ if MAIN:
 
 # %%
 
+def accuracy_without_attention_write(
+    model: SparseMoETransformer, streams: MixedSequenceStreams, capacity_factor: float = math.inf
+) -> float:
+    """Accuracy of the same trained weights when attention can inform the experts but not write to the residual."""
+
+    rewired = use_block_class(copy.deepcopy(model), ClosedRoadBlock)
+    return evaluate_sparse(rewired, streams.final_test_sequences, capacity_factor=capacity_factor)[0]
+
+
 def run_capacity_sweep(
     seeds: Sequence[int] = (7, 19, 31), capacities: Sequence[float] = (0.5, 1.0, 1.5, math.inf)
 ) -> list[dict]:
-    """Open-road models trained at each capacity, then measured twice: at unlimited capacity and at 1.0."""
+    """Open-road models trained at each capacity; both ablations at unlimited capacity, and the first also at 1.0."""
 
     rows = []
     for routing in ("planted", "learned"):
@@ -1204,9 +1219,10 @@ def run_capacity_sweep(
                     "routing": routing,
                     "seed": seed,
                     "train_capacity": capacity,
-                    "dropped_in_training": measure_road_model(model, streams)["dropped_fraction"],
+                    "dropped_in_training": model.training_dropped_fraction,
                     "own_expert_loss_change": unlimited["own_expert_loss_change"],
                     "no_expert_accuracy": unlimited["no_expert_accuracy"],
+                    "no_attention_write_accuracy": accuracy_without_attention_write(model, streams),
                     "own_expert_loss_change_at_1": limited["own_expert_loss_change"],
                 })
     return rows
@@ -1216,17 +1232,18 @@ if MAIN:
     sweep_started = time.perf_counter()
     sweep = run_capacity_sweep()
     print(f"CPU wall time: {time.perf_counter() - sweep_started:.1f}s")
-    print("own-expert loss change (nats), one value per seed")
-    print(f"{'router':>8} {'trained at':>10} {'dropped':>8}   {'measured at unlimited':<24}{'measured at 1.0':<24}no-expert accuracy")
+    print("one value per seed; 'dropped' is the share of tokens dropped over all training batches")
+    print(f"{'':>31}{'own-expert loss change (nats)':<42}{'accuracy at unlimited capacity':<40}")
+    print(f"{'router':>8} {'trained at':>10} {'dropped':>8}   {'at unlimited':<21}{'at 1.0':<21}{'experts removed':<21}attention's write removed")
     for routing in ("planted", "learned"):
         for capacity in (0.5, 1.0, 1.5, math.inf):
             chosen = [row for row in sweep if row["routing"] == routing and row["train_capacity"] == capacity]
             cells = [
                 " ".join(f"{row[key]:.2f}" for row in chosen)
-                for key in ("own_expert_loss_change", "own_expert_loss_change_at_1", "no_expert_accuracy")
+                for key in ("own_expert_loss_change", "own_expert_loss_change_at_1", "no_expert_accuracy", "no_attention_write_accuracy")
             ]
             dropped = np.mean([row["dropped_in_training"] for row in chosen])
-            print(f"{routing:>8} {capacity:>10} {dropped:>8.1%}   {cells[0]:<24}{cells[1]:<24}{cells[2]}")
+            print(f"{routing:>8} {capacity:>10} {dropped:>8.1%}   " + "".join(f"{cell:<21}" for cell in cells))
     shortcut_figure = plot_learned_shortcut(
         sweep, root_dir / chapter / "exercises" / section / "media" / "learned_shortcut.png"
     )
@@ -1453,16 +1470,16 @@ QUIZ_EDGES = {"Q1": (1.0, 1.4, 2.0, 2.8), "Q2": (0.3, 0.5, 0.7, 0.85), "Q4": (0.
 QUIZ_LAYER = 20
 
 
-def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int, capacity_factor: float) -> dict:
-    """Train the model for another 180 steps over the same batches at a new capacity; measure at unlimited capacity."""
+def keep_training(model: SparseMoETransformer, streams: MixedSequenceStreams, seed: int, capacity_factor: float, steps: int = 180) -> dict:
+    """Train the model on the first `steps` of the same batches at a new capacity; measure at unlimited capacity."""
     model.config = replace(model.config, capacity_factor=capacity_factor)
     train_sparse_model(
         model,
-        TrainingConfig(steps=180, seed=seed),
+        TrainingConfig(steps=steps, seed=seed),
         aux_coefficient=0.2,
         z_coefficient=0.0,
         device=device,
-        train_batches=streams.train_batches,
+        train_batches=streams.train_batches[:steps],
         dev_sequences=streams.dev_sequences,
     )
     return measure_road_model(model, streams, capacity_factor=math.inf)
@@ -1477,7 +1494,13 @@ def toy_quiz_runs(seeds: Sequence[int], companions: bool = False) -> dict[str, l
     for seed in seeds:
         for question, first, second in schedules:
             model, streams = train_road_condition(seed, routing="planted", road="open", capacity_factor=first)
+            if question == "Q2" and companions:
+                before = measure_road_model(model, streams, capacity_factor=math.inf)["no_expert_accuracy"]
+                runs["Q2 after stage 1: no experts"].append(before)
+                runs["Q2 after stage 1: no attention write"].append(accuracy_without_attention_write(model, streams))
             measures = keep_training(model, streams, seed, second)
+            if question == "Q2" and companions:
+                runs["Q2 after stage 2: no attention write"].append(accuracy_without_attention_write(model, streams))
             runs[question].append(measures["no_expert_accuracy"])
             runs[f"{question}: own-expert loss change"].append(measures["own_expert_loss_change"])
         model, streams = train_road_condition(seed, routing="planted", road="closed", capacity_factor=0.5)

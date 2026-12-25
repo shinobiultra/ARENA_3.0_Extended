@@ -197,6 +197,16 @@ def test_expert_mlps_are_independent_and_differentiable(ExpertMLPs: type | None 
     inputs = t.randn(3, 5, 4, requires_grad=True)
     outputs = experts(inputs)
     assert outputs.shape == inputs.shape
+    for index in range(3):
+        t.testing.assert_close(outputs[index], experts.experts[index](inputs[index]), msg=(
+            f"Buffer {index} must go through expert {index}'s own MLP."
+        ))
+    batched_inputs = t.randn(2, 3, 5, 4)
+    batched = experts(batched_inputs)
+    for index in range(3):
+        t.testing.assert_close(batched[:, index], experts.experts[index](batched_inputs[:, index]), msg=(
+            f"With a batch dimension, buffer {index} must still go through expert {index}'s own MLP."
+        ))
     outputs.square().sum().backward()
     assert inputs.grad is not None and float(inputs.grad.abs().sum()) > 0
     assert experts.experts[0][0].weight.data_ptr() != experts.experts[1][0].weight.data_ptr(), (
@@ -225,6 +235,16 @@ def test_router_losses_have_semantic_controls(
     assert float(uneven) == pytest.approx(1.125, abs=1e-6), (
         "The aux loss multiplies the mean probability by the fraction of hard choices: use both factors."
     )
+    # Padding rows must not count: the masked loss equals the loss on the kept rows alone.
+    logits, choices = t.tensor([[2.0, 0.0, 1.0], [9.0, 0.0, 0.0], [0.0, 1.0, 3.0]]), t.tensor([[0], [0], [2]])
+    keep = t.tensor([True, False, True])
+    t.testing.assert_close(
+        load_balancing_loss(logits.softmax(-1), choices, keep), load_balancing_loss(logits[keep].softmax(-1), choices[keep]),
+        msg="load_balancing_loss must average only over the tokens where token_mask is True.",
+    )
+    t.testing.assert_close(router_z_loss(logits, keep), router_z_loss(logits[keep]), msg=(
+        "router_z_loss must average only over the tokens where token_mask is True."
+    ))
     collapsed_logits = t.tensor([[4.0, -2.0, -2.0]]).repeat(6, 1).requires_grad_()
     collapsed_loss = load_balancing_loss(
         collapsed_logits.softmax(dim=-1),
@@ -464,6 +484,15 @@ def test_moe_transformer_block_shapes(MoETransformerBlock: type | None = None):
     assert output.shape == hidden.shape
     assert cache[0].shape == (2, config.n_heads, 5, config.d_model // config.n_heads)
     assert moe.output.shape == hidden.shape
+    with t.no_grad():
+        attention_output, _ = block.attention(block.attention_norm(hidden))
+        expected_logits = block.moe.router(block.moe_norm(hidden + attention_output)).reshape(-1, config.n_experts)
+    t.testing.assert_close(moe.router.logits.reshape(-1, config.n_experts), expected_logits, msg=(
+        "The MoE reads moe_norm(hidden + attention output)."
+    ))
+    t.testing.assert_close(output, hidden + attention_output + moe.output, msg=(
+        "Both sublayers write to the residual stream: the block returns hidden + attention output + MoE output."
+    ))
     print("All tests in `test_moe_transformer_block_shapes` passed!")
 
 
@@ -569,6 +598,10 @@ def test_regime_dataset_is_exact_and_causal(make_regime_sequences: Callable | No
         [0, 6, 3, 5, 3, 4, 3, 8, 3, 7],
     ]
     assert sequences[:, 0].eq(solutions.BOS_TOKEN).all()
+    mixed = make_regime_sequences(t.tensor([[0, 1, 2, 1], [2, 2, 0, 1]]), t.tensor([2, 0]), 5)
+    assert mixed.tolist() == [[0, 6, 1, 6, 2, 7, 3, 6, 2, 7], [0, 4, 3, 8, 3, 7, 1, 7, 2, 8]], (
+        "With a (batch, transitions) schedule, each transition uses its own operation, not the row's first one."
+    )
     print("All tests in `test_regime_dataset_is_exact_and_causal` passed!")
 
 
@@ -588,6 +621,11 @@ def test_next_token_objective_grades_only_operations(
     assert float(next_token_loss(logits, sequences)) < 1e-6, (
         "Only predictions immediately after operation tokens should enter the controlled task loss."
     )
+    random_logits = t.randn(logits.shape, generator=t.Generator().manual_seed(3))
+    expected = -random_logits.log_softmax(-1)[rows, columns, targets[rows, columns]].mean()
+    t.testing.assert_close(next_token_loss(random_logits, sequences), expected, msg=(
+        "The task loss is the mean over every operation token: copy, successor and predecessor alike."
+    ))
     print("All tests in `test_next_token_objective_grades_only_operations` passed!")
 
 
@@ -702,6 +740,9 @@ def test_router_probe_recovers_known_histograms(
     weights = fit_router_probe(features, labels)
     predictions = predict_router_probe(features, weights)
     assert predictions.eq(labels).all()
+    shifted_labels = (labels + 1) % 3  # now the largest feature is never the right class
+    predictions = predict_router_probe(features, fit_router_probe(features, shifted_labels))
+    assert predictions.eq(shifted_labels).all(), "The guess is the argmax of the fitted scores, not of the raw features."
     print("All tests in `test_router_probe_recovers_known_histograms` passed!")
 
 
@@ -984,4 +1025,9 @@ def test_ablate_experts(ablate_experts, router_choices) -> None:
         gates["w"].float(), surviving.gather(-1, gates["index"]).softmax(-1),
         msg="the gates are the softmax of the surviving experts' own router logits, not equal weights",
     )
+    # Q3 removes eight experts at once: every one of them has to go.
+    several = router_choices(model, tokens, 0).flatten().bincount(minlength=8).topk(4).indices.tolist()
+    with ablate_experts(model, 0, several), t.inference_mode():
+        choices = router_choices(model, tokens, 0)
+    assert not t.isin(choices, t.tensor(several)).any(), "with a list of experts, none of them may be chosen"
     print("All tests in `test_ablate_experts` passed!")

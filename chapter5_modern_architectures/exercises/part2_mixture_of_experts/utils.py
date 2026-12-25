@@ -131,6 +131,7 @@ class TrainingTrace:
     hard_load_entropies: tuple[float, ...]
     dropped_fractions: tuple[float, ...]
     router_log_partition_rms: tuple[float, ...]
+    training_dropped_fraction: float = 0.0  # over every training batch, not only the traced steps
 
 
 @dataclass(frozen=True)
@@ -617,33 +618,50 @@ def plot_routing_vs_ablation(results: dict[tuple[str, str], list[dict]], save_pa
 
 
 def plot_learned_shortcut(rows: Sequence[dict], save_path: str | Path | None = None):
-    """Reliance on the experts against training capacity, for open-road models; every line is one seed.
+    """What open-road models rely on, against their training capacity; every line is one seed.
 
-    Each row has `routing`, `seed`, `train_capacity`, `dropped_in_training`, `own_expert_loss_change` and
-    `no_expert_accuracy`, the last two measured at unlimited capacity.
+    Left: the loss change when each token loses its own expert. Middle and right: accuracy after removing either
+    road, for the planted and the learned router. Each row has `routing`, `seed`, `train_capacity`,
+    `dropped_in_training` (over all training batches), and, measured at unlimited capacity,
+    `own_expert_loss_change`, `no_expert_accuracy` and `no_attention_write_accuracy`.
     """
 
     capacities = sorted({row["train_capacity"] for row in rows})
-    labels = []
-    for capacity in capacities:
-        dropped = [row["dropped_in_training"] for row in rows if row["train_capacity"] == capacity and row["routing"] == "planted"]
-        labels.append(f"{'unlimited' if math.isinf(capacity) else capacity}\n({np.mean(dropped):.0%} dropped)")
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.4))
-    for axis, key in zip(axes, ("own_expert_loss_change", "no_expert_accuracy")):
-        for routing, color in (("planted", "#d1495b"), ("learned", "#4C78A8")):
-            for index, seed in enumerate(sorted({row["seed"] for row in rows})):
-                values = {row["train_capacity"]: row[key] for row in rows if row["seed"] == seed and row["routing"] == routing}
-                axis.plot(range(len(capacities)), [values[c] for c in capacities], "o-", color=color, alpha=0.75,
-                          label=f"{routing} router (one line per seed)" if index == 0 else None)
+    seeds = sorted({row["seed"] for row in rows})
+
+    def lines(axis, routing, key, color, marker, label):
+        for index, seed in enumerate(seeds):
+            values = {row["train_capacity"]: row[key] for row in rows if row["seed"] == seed and row["routing"] == routing}
+            axis.plot(range(len(capacities)), [values[c] for c in capacities], marker=marker, color=color, alpha=0.75,
+                      label=label if index == 0 else None)
+
+    def label_capacities(axis, routings):
+        labels = []
+        for capacity in capacities:
+            label = "unlimited" if math.isinf(capacity) else str(capacity)
+            for routing in routings:
+                dropped = [r["dropped_in_training"] for r in rows if r["train_capacity"] == capacity and r["routing"] == routing]
+                label += f"\n{routing + ' ' if len(routings) > 1 else ''}{np.mean(dropped):.0%}"
+            labels.append(label)
         axis.set_xticks(range(len(capacities)), labels)
-        axis.set_xlabel("capacity_factor during training (share of tokens the planted router's models drop)")
+        axis.set_xlabel("capacity_factor in training, and share of tokens dropped in training")
         axis.grid(axis="y", alpha=0.3)
+
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.8))
+    lines(axes[0], "planted", "own_expert_loss_change", "#5b4b8a", "o", "planted router (one line per seed)")
+    lines(axes[0], "learned", "own_expert_loss_change", "#8a8f98", "o", "learned router (one line per seed)")
+    label_capacities(axes[0], ("planted", "learned"))
     axes[0].set(ylabel="nats", title="Loss change when each token loses its own expert")
     axes[0].legend(loc="upper left", fontsize=9)
-    chance = axes[1].axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
-    axes[1].set(ylim=(0, 1.05), ylabel="accuracy", title="Accuracy with every expert removed")
-    axes[1].legend(handles=[chance], loc="lower left", fontsize=9)
-    fig.suptitle("The attention road is open in all of these models, and all are measured at unlimited capacity", fontsize=12)
+    for axis, routing in zip(axes[1:], ("planted", "learned")):
+        lines(axis, routing, "no_expert_accuracy", "#d1495b", "o", "every expert removed")
+        lines(axis, routing, "no_attention_write_accuracy", "#2a7f62", "s", "attention's direct write removed")
+        axis.axhline(1 / VALUE_COUNT, color="gray", linestyle="--", label="guessing among 5 values")
+        label_capacities(axis, (routing,))
+        axis.set(ylim=(-0.03, 1.4), yticks=np.arange(0, 1.01, 0.2), ylabel="accuracy",
+                 title=f"{routing.capitalize()} router: accuracy with one road removed")
+        axis.legend(loc="upper left", fontsize=9)
+    fig.suptitle("Two roads to the answer, both open in training; everything is measured at unlimited capacity", fontsize=12)
     fig.tight_layout()
     if save_path is not None:
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)

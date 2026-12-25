@@ -284,3 +284,109 @@ def test_domain_text_sets_are_disjoint_and_unique():
     utils.assert_disjoint_texts(sets)
     with pytest.raises(AssertionError):
         utils.assert_disjoint_texts({"a": sets["select"], "b": sets["select"]})
+
+
+def test_block_shape_test_rejects_the_closed_road():
+    tests, solutions = _real_moe_parts()
+    with pytest.raises(AssertionError):
+        tests.test_moe_transformer_block_shapes(solutions.ClosedRoadBlock)
+
+
+def test_expert_bank_rejects_one_mlp_for_every_buffer():
+    tests, solutions = _real_moe_parts()
+
+    class FirstExpertOnly(solutions.ExpertMLPs):
+        def forward(self, dispatched):
+            return self.experts[0](dispatched)
+
+    class FirstExpertOnlyWhenBatched(solutions.ExpertMLPs):
+        def forward(self, dispatched):
+            return super().forward(dispatched) if dispatched.ndim == 3 else self.experts[0](dispatched)
+
+    for wrong in (FirstExpertOnly, FirstExpertOnlyWhenBatched):
+        with pytest.raises(AssertionError):
+            tests.test_expert_mlps_are_independent_and_differentiable(wrong)
+
+
+def test_router_losses_reject_ignored_token_masks():
+    tests, solutions = _real_moe_parts()
+
+    def aux(probabilities, indices, token_mask=None):
+        return solutions.load_balancing_loss(probabilities, indices)
+
+    def z(logits, token_mask=None):
+        return solutions.router_z_loss(logits)
+
+    for losses in ((aux, solutions.router_z_loss), (solutions.load_balancing_loss, z)):
+        with pytest.raises(AssertionError):
+            tests.test_router_losses_have_semantic_controls(*losses)
+
+
+def test_dataset_rejects_repeating_the_first_operation():
+    tests, solutions = _real_moe_parts()
+
+    def first_only(regimes, starts, n_data_tokens, modulus=5):
+        return solutions.make_regime_sequences(regimes if regimes.ndim == 1 else regimes[:, 0], starts, n_data_tokens, modulus)
+
+    with pytest.raises(AssertionError):
+        tests.test_regime_dataset_is_exact_and_causal(first_only)
+
+
+def test_task_loss_rejects_grading_only_copy():
+    import torch.nn.functional as F
+
+    tests, solutions = _real_moe_parts()
+
+    def copy_only(logits, sequences):
+        graded = sequences[:, :-1].eq(solutions.REGIME_TOKEN_OFFSET)
+        return F.cross_entropy(logits[graded], sequences[:, 1:][graded])
+
+    with pytest.raises(AssertionError):
+        tests.test_next_token_objective_grades_only_operations(copy_only)
+
+
+def test_probe_rejects_predictions_that_ignore_the_weights():
+    tests, solutions = _real_moe_parts()
+    with pytest.raises(AssertionError):
+        tests.test_router_probe_recovers_known_histograms(
+            solutions.fit_router_probe, lambda features, weights: features.argmax(-1)
+        )
+
+
+def test_ablate_experts_rejects_removing_only_the_first():
+    tests, solutions = _real_moe_parts()
+
+    def first_only(model, layer, experts):
+        return solutions.ablate_experts(model, layer, experts if isinstance(experts, int) else list(experts)[:1])
+
+    with pytest.raises(AssertionError):
+        tests.test_ablate_experts(first_only, solutions.router_choices)
+
+
+def test_training_drops_are_counted_over_every_batch_and_short_second_stages_run():
+    import math
+
+    _, solutions = _real_moe_parts()
+    model, streams = solutions.train_road_condition(7, routing="learned", road="open", capacity_factor=1.0, steps=6)
+    # Recount by replaying the same training run with a hook.
+    counts = [0, 0]
+
+    class Recount(solutions.SparseMoE):
+        def forward(self, *args, **kwargs):
+            output = super().forward(*args, **kwargs)
+            if self.training:
+                counts[0] += output.capacity.dropped_count
+                counts[1] += int(output.capacity.requested_counts.sum())
+            return output
+
+    replay = solutions.SparseMoETransformer(model.config)
+    replay.load_state_dict(model.state_dict())
+    replay.blocks[0].moe.__class__ = Recount
+    trace = solutions.train_sparse_model(
+        replay, solutions.TrainingConfig(steps=6, seed=7), aux_coefficient=0.2, z_coefficient=0.0, device=solutions.device,
+        train_batches=streams.train_batches, dev_sequences=streams.dev_sequences,
+    )
+    assert counts[1] > 0 and trace.training_dropped_fraction == counts[0] / counts[1]
+    assert 0 < model.training_dropped_fraction < 1
+    measures = solutions.keep_training(model, streams, 7, capacity_factor=math.inf, steps=3)
+    assert model.config.capacity_factor == math.inf and 0 <= measures["no_expert_accuracy"] <= 1
