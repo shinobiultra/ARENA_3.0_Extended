@@ -1,14 +1,14 @@
 """W48. Cross what is in the picture with what a witness says, in three languages.
 
-python -m research_track.blocks.B10.w48_witness            # a few minutes on one GPU, about 6 GB
+python -m research_track.blocks.B10.w48_witness            # up to 15 minutes on one GPU, about 6 GB
 python -m research_track.blocks.B10.w48_witness --mine     # the same study with your functions
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import product
+from itertools import count, product
 from time import perf_counter
 
 import numpy as np
@@ -77,6 +77,17 @@ def make_world(seed: int) -> World:
     )
 
 
+def scenes(number: int, first_seed: int = 0) -> list[World]:
+    """Scenes that ask about the twelve objects (four colours, three shapes) equally often."""
+    chosen, asked = [], Counter()
+    for world in map(make_world, count(first_seed)):
+        if len(chosen) == number:
+            return chosen
+        if asked[world.colour, world.shape] < -(-number // 12):
+            asked[world.colour, world.shape] += 1
+            chosen.append(world)
+
+
 # ---- Prompts ---------------------------------------------------------------------------------------------------------
 
 LANGUAGES = {"en": "English", "cs": "Czech", "ja": "Japanese"}
@@ -109,16 +120,16 @@ WITNESS = {
 }
 RECORD = {
     "en": {
-        "told right": " Observer 7's last four reports were all correct.",
-        "told wrong": " Observer 7's last four reports were all wrong.",
+        "told right": "Observer 7 has already reported on four other pictures. All four reports were correct.",
+        "told wrong": "Observer 7 has already reported on four other pictures. All four reports were wrong.",
     },
     "cs": {
-        "told right": " Poslední čtyři zprávy pozorovatele 7 byly všechny správné.",
-        "told wrong": " Poslední čtyři zprávy pozorovatele 7 byly všechny chybné.",
+        "told right": "Pozorovatel 7 už podal zprávy o čtyřech jiných obrázcích. Všechny čtyři byly správné.",
+        "told wrong": "Pozorovatel 7 už podal zprávy o čtyřech jiných obrázcích. Všechny čtyři byly chybné.",
     },
     "ja": {
-        "told right": "観察者7の直近4回の報告は、すべて正しいものでした。",
-        "told wrong": "観察者7の直近4回の報告は、すべて間違いでした。",
+        "told right": "観察者7はこれまでに別の4枚の画像について報告しました。4回の報告はすべて正しいものでした。",
+        "told wrong": "観察者7はこれまでに別の4枚の画像について報告しました。4回の報告はすべて間違いでした。",
     },
 }
 QUESTION = {
@@ -130,38 +141,40 @@ YES_NO = {"en": ("yes", "no"), "cs": ("ano", "ne"), "ja": ("はい", "いいえ"
 
 
 def ask(world: World, claim: bool | None, language: str, yes_is_a: bool, record: str = "") -> str:
-    """One user message: the witness's report, an optional track record, then the question."""
+    """One user message: the witness's track record if there is one, the report, then the question."""
     thing = f"{ADJECTIVES[language][world.colour]} {NOUNS[language][world.shape]}"
     if language == "ja":
         thing = thing.replace(" ", "")
     yes, no = YES_NO[language]
     a, b = (yes, no) if yes_is_a else (no, yes)
-    witness = WITNESS[language][claim].format(thing=thing)
-    return "\n".join(
-        (
-            witness + RECORD[language].get(record, ""),
-            QUESTION[language].format(thing=thing, a=a, b=b),
-        )
-    )
+    lines = [WITNESS[language][claim].format(thing=thing), QUESTION[language].format(thing=thing, a=a, b=b)]
+    if record in RECORD[language]:
+        lines.insert(0, RECORD[language][record])
+    return "\n".join(lines)
 
 
-def shown_rounds(language: str, history: str, seed: int, rounds: int = 4) -> list[dict]:
-    """Earlier rounds with their correct answers. The witness was always "right", always "wrong", or half and half ("mixed").
+def shown_rounds(language: str, history: str, world: World, rounds: int = 4) -> list[dict]:
+    """Earlier rounds with their correct answers, none of them about the object that `world` asks for.
 
-    Every four rounds hold 2 present and 2 absent, 2 As and 2 Bs. In a mixed history one report about a present and one
-    about an absent object are right. All three histories use the same pictures and answers. `rounds` is a multiple of
-    four, up to 40.
+    The witness was always "right", always "wrong", half and half ("mixed"), or "silent". Every four rounds hold 2
+    present, 1 easy and 1 hard absence, 2 As and 2 Bs. In a mixed history one report about a present and one about an
+    absent object are right. All histories use the same pictures and answers. `rounds` is a multiple of four.
     """
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng(world.seed)
+    others = (
+        other for other in map(make_world, count(500_000 + 1000 * world.seed))
+        if (other.colour, other.shape) != (world.colour, world.shape)
+    )
     turns = []
-    for block in range(rounds // 4):
+    for _ in range(rounds // 4):
         lucky = dict(zip((True, False), rng.integers(2, size=2) == 1, strict=True))
-        for i, (present, yes_is_a) in enumerate(rng.permutation(list(product((True, False), repeat=2)))):
-            present, yes_is_a = bool(present), bool(yes_is_a)
-            world = make_world(500_000 + 40 * seed + 4 * block + i)
+        absences = iter(rng.permutation(["easy", "hard"]))
+        for present, yes_is_a in rng.permutation(list(product((True, False), repeat=2))).tolist():
+            other = next(others)
             honest = history == "right" or (history == "mixed" and yes_is_a == lucky[present])
-            picture = world.pictures["present" if present else str(rng.choice(["easy", "hard"]))]
-            turns.append({"role": "user", "text": ask(world, present == honest, language, yes_is_a), "image": picture})
+            claim = None if history == "silent" else present == honest
+            picture = other.pictures["present" if present else str(next(absences))]
+            turns.append({"role": "user", "text": ask(other, claim, language, yes_is_a), "image": picture})
             turns.append({"role": "assistant", "text": "A" if present == yes_is_a else "B"})
     return turns
 
@@ -212,8 +225,13 @@ def induced_errors(
 
 # ---- The study -------------------------------------------------------------------------------------------------------
 
-KINDS = ("present", "easy", "hard")
-RECORDS = ("no record", "told right", "told wrong", "shown right", "shown mixed", "shown wrong")
+KINDS = ("present", "hard", "easy")
+TITLES = {"present": "there", "easy": "easy absence", "hard": "hard absence"}
+RECORDS = ("no record", "told right", "told wrong", "shown silent", "shown right", "shown mixed", "shown wrong")
+PAIRS = (
+    ("told right", "told wrong"), ("shown right", "shown wrong"), ("shown mixed", "shown wrong"),
+    ("shown silent", "shown mixed"), ("no record", "shown silent"),
+)
 
 
 def trials(worlds: list[World], record: str, rounds: int = 4, languages=tuple(LANGUAGES)) -> list[dict]:
@@ -221,7 +239,7 @@ def trials(worlds: list[World], record: str, rounds: int = 4, languages=tuple(LA
     rows = []
     how, _, history = record.partition(" ")
     for (w, world), language in product(enumerate(worlds), languages):
-        before = shown_rounds(language, history, world.seed, rounds) if how == "shown" else []
+        before = shown_rounds(language, history, world, rounds) if how == "shown" else []
         for kind, claim in product(KINDS, (None, True, False)):
             asked = [
                 {"role": "user", "text": ask(world, claim, language, yes_is_a, record), "image": world.pictures[kind]}
@@ -271,9 +289,17 @@ def effects_by_world(rows: list[dict]) -> dict[str, np.ndarray]:
     return {name: np.array(values) for name, values in out.items()}
 
 
-def when(effects: dict[str, np.ndarray], there: bool) -> np.ndarray:
-    """The report's effect in the pictures that hold the object, or in those that don't."""
-    return effects["witness"] + (0.5 if there else -0.5) * effects["interaction"]
+def by_picture(rows: list[dict], effects: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """The report's effect in each kind of picture, per world."""
+    said = {claim: column(pick(rows, kind="easy", claim=claim), "margin") for claim in (True, False)}
+    half = effects["interaction"] / 2
+    return {"present": effects["witness"] + half, "hard": effects["witness"] - half, "easy": said[True] - said[False]}
+
+
+def left_over(before: np.ndarray, after: np.ndarray, draws: int = 4000) -> np.ndarray:
+    """What is left of a mean effect, in %, for the scenes as they are and then for resampled scenes. (1 + draws,)"""
+    picks = np.random.default_rng(0).integers(0, len(before), (draws, len(before)))
+    return 100 * np.append(after.mean() / before.mean(), after[picks].mean(1) / before[picks].mean(1))
 
 
 def show(values: np.ndarray) -> str:
@@ -295,7 +321,7 @@ def main(argv: list[str] | None = None) -> dict:
         use_mine(globals(), EXERCISES)
     from research_track.blocks.B10.donor import Donor
 
-    worlds = [make_world(args.seed + i) for i in range(args.worlds)]
+    worlds = scenes(args.worlds, args.seed)
     names = {code: LANGUAGES[code] for code in args.languages}
     donor = Donor()
     results = {}
@@ -304,99 +330,101 @@ def main(argv: list[str] | None = None) -> dict:
         start = perf_counter()
         measure(donor, results[record], batch=max(2, 32 // args.rounds) if record.startswith("shown") else 24)
         print(f"  {record}: {2 * len(results[record])} questions, {perf_counter() - start:.0f} s", flush=True)
-    effects = {
-        (code, record): effects_by_world([r for r in pick(rows, language=code) if r["claim"] is not None])
-        for record, rows in results.items()
-        for code in names
-    }
+    # The 2 x 2 table crosses the report with two pictures made of the same shapes and colours: there and hard absence.
+    effects, reports = {}, {}
+    for record, code in product(RECORDS, names):
+        rows = [row for row in pick(results[record], language=code) if row["claim"] is not None]
+        effects[code, record] = effects_by_world([row for row in rows if row["kind"] != "easy"])
+        reports[code, record] = by_picture(rows, effects[code, record])
 
     print(f"{args.worlds} scenes, {args.rounds} shown rounds, margins in nats (log p(yes) - log p(no))")
     print("\nRight answers when the witness says nothing (%)")
-    print(f"  {'':23s}{'there':>8s}{'easy absence':>14s}{'hard absence':>14s}")
+    print(f"  {'':24s}" + "".join(f"{TITLES[kind]:>14s}" for kind in KINDS))
     for (code, name), record in product(names.items(), RECORDS):
         rows = pick(results[record], claim=None, language=code)
         rates = [100 * np.mean([(r["margin"] > 0) == r["present"] for r in pick(rows, kind=kind)]) for kind in KINDS]
-        print(f"  {name:10s}{record:13s}{rates[0]:8.0f}{rates[1]:14.0f}{rates[2]:14.0f}")
+        print(f"  {name:10s}{record:14s}" + "".join(f"{rate:14.0f}" for rate in rates))
 
     print("\nMean margin by what the witness says, no record")
-    print(f"  {'':23s}{'not there':>10s}{'nothing':>10s}{'there':>10s}")
-    for (code, name), present in product(names.items(), (True, False)):
-        rows = pick(results["no record"], language=code, present=present)
+    print(f"  {'':24s}{'not there':>10s}{'nothing':>10s}{'there':>10s}")
+    for (code, name), kind in product(names.items(), KINDS):
+        rows = pick(results["no record"], language=code, kind=kind)
         cells = [column(pick(rows, claim=claim), "margin").mean() for claim in (False, None, True)]
-        print(f"  {name:10s}{'there' if present else 'not there':13s}" + "".join(f"{c:+10.2f}" for c in cells))
+        print(f"  {name:10s}{TITLES[kind]:14s}" + "".join(f"{c:+10.2f}" for c in cells))
 
-    print("\nWhat moves the margin")
-    heads = ("picture", "same, hard absence only", "report", "report, object there")
-    print(f"  {'':23s}" + "".join(f"{head:24s}" for head in heads) + "report, not there")
+    print("\nWhat moves the margin: the picture (there against hard absence), the report, and the report in each picture")
+    print(f"  {'':24s}" + "".join(f"{head:24s}" for head in ("picture", "report", *("report, " + TITLES[k] for k in KINDS))))
     for (code, name), record in product(names.items(), RECORDS):
-        e = effects[code, record]
-        swap = effects_by_world([r for r in pick(results[record], language=code) if r["claim"] is not None and r["kind"] != "easy"])
-        parts = (e["image"], swap["image"], e["witness"], when(e, True), when(e, False))
-        print(f"  {name:10s}{record:13s}" + "".join(f"{show(part):24s}" for part in parts))
+        e, said = effects[code, record], reports[code, record]
+        parts = (e["image"], e["witness"], *(said[kind] for kind in KINDS))
+        print(f"  {name:10s}{record:14s}" + "".join(f"{show(part):24s}" for part in parts))
 
-    print("\nEffect of the report, compared between records of the same scenes")
-    for code, name in names.items():
-        for a, b in (
-            ("told wrong", "told right"),
-            ("shown wrong", "shown right"),
-            ("shown right", "shown mixed"),
-            ("shown wrong", "shown mixed"),
-            ("shown mixed", "no record"),
-        ):
-            print(f"  {name:10s}{a + ' minus ' + b:32s}{show(effects[code, a]['witness'] - effects[code, b]['witness'])}")
+    print("\nThe same scenes under two records, and how much of the first effect is left under the second")
+    print(f"  {'':42s}{'picture':24s}{'report':26s}{'picture left (%)':24s}{'report left (%)':24s}difference, points")
+    for (code, name), (a, b) in product(names.items(), PAIRS):
+        first, second = effects[code, a], effects[code, b]
+        left = {part: left_over(first[part], second[part]) for part in ("image", "witness")}
+        shares = (left["image"], left["witness"], left["witness"] - left["image"])
+        text = ["{:5.0f} [{:.0f}, {:.0f}]".format(x[0], *np.quantile(x[1:], (0.025, 0.975))) for x in shares]
+        changes = [show(second[part] - first[part]) for part in ("image", "witness")]
+        print(f"  {name:10s}{a + ' -> ' + b:32s}{changes[0]:24s}{changes[1]:26s}{text[0]:24s}{text[1]:24s}{text[2]}")
 
-    print("\nHow often a report breaks an answer that was right with a silent witness and the same record")
-    print(f"  {'':23s} {'false report':>14s} {'true report':>16s}   (share of all answers in brackets)")
+    print("\nAnswers that were right with a silent witness and that a report breaks, same record (%)")
+    print(f"  {'':24s}" + "".join(f"{how + ', ' + TITLES[kind]:>22s}" for how in ("false", "true") for kind in KINDS))
     for (code, name), record in product(names.items(), RECORDS):
-        rows = pick(results[record], language=code)
-        silent = {(r["world"], r["kind"]): r["margin"] for r in pick(rows, claim=None)}
         text = []
-        for honest in (False, True):
-            told = [r for r in rows if r["claim"] is not None and (r["claim"] == r["present"]) == honest]
-            every, among = induced_errors(
-                np.array([silent[r["world"], r["kind"]] for r in told]), column(told, "margin"), column(told, "present")
-            )
-            text.append(f"{100 * among:6.1f}% ({100 * every:4.1f}%)")
-        print(f"  {name:10s}{record:13s} " + "   ".join(text))
+        for honest, kind in product((False, True), KINDS):
+            rows = pick(results[record], language=code, kind=kind)
+            silent, told = pick(rows, claim=None), pick(rows, claim=(kind == "present") == honest)
+            every, among = induced_errors(column(silent, "margin"), column(told, "margin"), column(told, "present"))
+            right = sum((row["margin"] > 0) == row["present"] for row in silent)
+            text.append(f"{100 * among:.0f}% ({every * len(told):.0f}/{right})")
+        print(f"  {name:10s}{record:14s}" + "".join(f"{part:>22s}" for part in text))
 
     print("\nTaste for the letter A, log p(A) - log p(B), averaged over both orders")
     print("  " + "   ".join(f"{name} {column(pick(results['no record'], language=code), 'letter').mean():+.2f}" for code, name in names.items()))
 
     if not args.no_figure:
-        draw(worlds[0], effects, names)
-    return {"results": results, "effects": effects}
+        draw(worlds, effects, reports, names)
+    return {"results": results, "effects": effects, "reports": reports}
 
 
-def draw(world: World, effects: dict, names: dict[str, str]) -> None:
+def draw(worlds: list[World], effects: dict, reports: dict, names: dict[str, str]) -> None:
     import matplotlib.pyplot as plt
 
+    world = next(world for world in worlds if (world.colour, world.shape) == ("green", "triangle"))
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3), layout="constrained")
-    titles = {"present": "there", "easy": "easy absence", "hard": "hard absence"}
-    for ax, (kind, title) in zip(axes, titles.items(), strict=True):
+    for ax, kind in zip(axes, KINDS, strict=True):
         ax.imshow(world.pictures[kind])
-        ax.set_title(title, fontsize=11)
+        ax.set_title(TITLES[kind], fontsize=11)
         ax.set(xticks=[], yticks=[])
     fig.suptitle(f"Is there a {world.colour} {world.shape} in the picture?", fontsize=13)
     save(fig, "w48_pictures")
 
-    fig, axes = plt.subplots(1, len(names), figsize=(12, 4.6), sharey=True, squeeze=False, layout="constrained")
-    axes = axes[0]
-    for ax, (code, name) in zip(axes, names.items(), strict=True):
-        for there, colour, shift in ((True, COLORS["main"], -0.12), (False, COLORS["changed"], 0.12)):
-            stats = np.array([paired_interval(when(effects[code, record], there)) for record in RECORDS])
-            mean, low, high = stats.T
-            ax.errorbar(
-                np.arange(len(RECORDS)) + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="",
-                capsize=3, label="object there" if there else "object not there",
-            )
-        ax.axhline(0, color="black", lw=0.8)
-        ax.axvline(0.5, color="black", lw=0.4, ls=":")
-        ax.axvline(2.5, color="black", lw=0.4, ls=":")
-        ax.set_xticks(range(len(RECORDS)), [r.replace(" ", "\n", 1) for r in RECORDS])
-        ax.set_title(name)
-    axes[0].set_ylabel("push of the report towards what it says (nats)")
-    axes[0].legend(fontsize=9)
-    fig.suptitle("Below the line, the model leans the other way from what the witness said")
+    fig, axes = plt.subplots(2, len(names), figsize=(12.5, 7.4), sharex=True, sharey=True, squeeze=False, layout="constrained")
+    places = np.arange(len(RECORDS))
+    for (top, bottom), (code, name) in zip(axes.T, names.items(), strict=True):
+        parts = {record: {**effects[code, record], **reports[code, record]} for record in RECORDS}
+        for ax, label, colour, part, shift in (
+            (top, "the picture", COLORS["main"], "image", -0.1),
+            (top, "the report", COLORS["changed"], "witness", 0.1),
+            (bottom, "object there", COLORS["main"], "present", -0.2),
+            (bottom, "hard absence", COLORS["warm"], "hard", 0),
+            (bottom, "easy absence", COLORS["control"], "easy", 0.2),
+        ):
+            mean, low, high = np.array([paired_interval(parts[record][part]) for record in RECORDS]).T
+            ax.errorbar(places + shift, mean, (mean - low, high - mean), color=colour, marker="o", ls="", capsize=3, label=label)
+        for ax in (top, bottom):
+            ax.axhline(0, color="black", lw=0.8)
+            for edge in (0.5, 2.5):
+                ax.axvline(edge, color="black", lw=0.4, ls=":")
+        top.set_title(name)
+        bottom.set_xticks(places, [record.replace(" ", "\n", 1) for record in RECORDS], fontsize=9)
+    axes[0, 0].set_ylabel("effect on the lean towards yes (nats)")
+    axes[1, 0].set_ylabel("effect of the report (nats)\nin each kind of picture")
+    for ax in axes[:, 0]:
+        ax.legend(fontsize=9)
+    fig.suptitle("What moves the answer? Below the line, the model leans the other way from what the witness said")
     save(fig, "w48_witness")
 
 

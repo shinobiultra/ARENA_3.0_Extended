@@ -309,7 +309,7 @@ Then we give the witness a history. We can **tell** the model: "Observer 7's las
 
 **Write these first.**
 
-- `letter_free_margin` (10 minutes) turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels.
+- `letter_free_margin` (10 minutes) turns the model's A and B probabilities into a lean towards yes. Every question is asked twice with the letters swapped, so a taste for one letter cancels. (The [short W48 exercise](EXERCISE.md) does the same with whole answers. It lives in `exercise.py`, this page's functions in `exercises.py`.)
 - `four_cells` (10 minutes) splits that lean into what the picture does and what the report does.
 - `induced_errors` (10 minutes) counts the answers a report broke, once over all answers and once over those that were right without it.
 
@@ -437,7 +437,7 @@ First your first prediction. At width 16 the network misses one or both partners
 
 In the figure, each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and the ghost turns red.
 
-Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The pale ghost at 8 and 16 is the surprising one. There is room for both glyphs, and B still counts against A.
+Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The pale ghost at 8 and 16 is the surprising one. There is room for both glyphs, and B still counts against A. (It's pale because the figure averages over ordinary pictures, and most of them hold no B. On an empty picture one pixel of B counts almost nothing. Next to A, with all of B there, it counts −0.8, and a pixel of A counts +1.5.)
 
 </details>
 
@@ -461,9 +461,9 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and the nearest average answers correctly 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. We also froze the last layer and retrained only the map into the bottleneck, and that repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. The ghost is faint at this width, but adding B's pixels still costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. We also froze the last layer and retrained only the map into the bottleneck, and that repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
 
-Is that even an error? An ideal observer who trusts the training pictures would never report both partners, so it would miss one every single time. The wide networks do better than that.
+Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 
 A template match on the raw pixels misses 0.3%, so the pictures themselves aren't ambiguous. Here is everything at every width, for all three ways of pairing:
 
@@ -487,7 +487,7 @@ A few meetings teach the wide network a lot. The narrow one still misses every t
 
 </details>
 
-**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners more often than strangers, by 6 to 7 points more than networks whose partners met by chance. So the last layer isn't the whole story. The movement is measured in the bottleneck's own units. If you rescale every axis to equal spread, partners at width 16 move it a little *more* than strangers (1.52 against 1.42), so don't read much into 1.09 against 1.39. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
+**What this doesn't show.** The intervals cover 12 independently drawn worlds of one small architecture. Clean accuracy matches across training conditions only at widths 8 and 16, so read the narrow end as "geometry can do this", not as a measured price. Even after retraining, wide networks miss partners more often than strangers, by 6 to 7 points more than networks whose partners met by chance. So the last layer isn't the whole story. The movement is measured in the bottleneck's own units, and another choice of units gives other numbers. The miss rate ignores false alarms. Accuracy on ordinary pictures would show those, and after retraining it is 98% at widths 8 and 16. Nothing here says which story fits CLIP.
 
 ## W50 · Teach it what to ignore
 

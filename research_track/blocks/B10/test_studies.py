@@ -378,16 +378,45 @@ def test_histories_share_their_pictures():
     rows = trials([make_world(0)], "told wrong")
     assert len(rows) == 3 * 3 * len(LANGUAGES)
     for seed in range(6):
-        right, mixed, wrong = (shown_rounds("en", history, seed, 8) for history in ("right", "mixed", "wrong"))
+        world = make_world(seed)
+        right, mixed, wrong, silent = (shown_rounds("en", h, world, 8) for h in ("right", "mixed", "wrong", "silent"))
         assert len(right) == 16
         same = []
-        for r, m, w in zip(right, mixed, wrong, strict=True):
+        for r, m, w, n in zip(right, mixed, wrong, silent, strict=True):
             if r["role"] == "assistant":
-                assert r == m == w
+                assert r == m == w == n
                 continue
-            assert (r["image"] == m["image"]).all() and (r["image"] == w["image"]).all()
+            assert (r["image"] == m["image"]).all() and (r["image"] == w["image"]).all() and (r["image"] == n["image"]).all()
+            assert "said nothing" in n["text"] and f"{world.colour} {world.shape}" not in r["text"]
             assert r["text"] != w["text"] and m["text"] in (r["text"], w["text"])
             same.append((m["text"] == r["text"], "there is no" in r["text"]))
         # In every four rounds, one report about a present and one about an absent object are right.
         for block in (same[:4], same[4:]):
             assert sorted(block) == [(False, False), (False, True), (True, False), (True, True)]
+
+
+def test_scenes_ask_about_every_object_equally_often():
+    from collections import Counter
+
+    from research_track.blocks.B10.w48_witness import scenes
+
+    asked = Counter((world.colour, world.shape) for world in scenes(24))
+    assert len(asked) == 12 and set(asked.values()) == {2}
+    assert len(scenes(5, 100)) == 5
+
+
+def test_earlier_rounds_are_balanced():
+    from research_track.blocks.B10.w48_witness import PAINT, make_world, shown_rounds
+
+    for seed in range(20):
+        turns = shown_rounds("en", "right", make_world(seed), 8)
+        for block in (turns[:8], turns[8:]):
+            kinds = []
+            for asked, answer in zip(block[::2], block[1::2], strict=True):
+                there = "there is a" in asked["text"]
+                colour = next(name for name in PAINT if f" {name} " in asked["text"])
+                yes = "A" if "A = yes" in asked["text"] else "B"
+                assert (answer["text"] == yes) == there
+                kinds.append((there, bool((asked["image"] == PAINT[colour]).all(-1).any())))
+            assert sorted(kinds) == [(False, False), (False, True), (True, True), (True, True)]
+            assert sorted(turn["text"] for turn in block[1::2]) == ["A", "A", "B", "B"]
