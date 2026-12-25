@@ -73,13 +73,13 @@ two Qwen models, where nobody knows the answer in advance. Then you ask the ques
 **In this section you will:**
 
 - plant shared and model-specific features in two toy models, recover their owners with a crosscoder, and remove the
-  model-B latent to see what happens to a frozen behaviour readout, against same-size random removals;
+  model-B latent to see what happens to a frozen behaviour readout, against same-size random removals that you design;
 - compare the crosscoder with two SVD baselines: a rank-4 dictionary of both models, and the top direction of the
   model difference;
 - train L1 and BatchTopK crosscoders on the base and chat pair, and read each latent's **decoder-norm ratio** against a
   base-against-base control;
-- **calibrate** the crosscoder: plant a model-B-only feature of known strength in the real activations, from two different
-  starting points, and plot how well a latent tracks it and whom the decoder norms credit it to, with strength 0 as the control;
+- **calibrate** the crosscoder: plant a feature of known strength in one model, between two identical models and between the two real
+  ones, and see which strengths the crosscoder finds and which a one-second baseline, the top direction of the difference, finds;
 - use **latent scaling** to measure how much of a chat-leaning latent's direction the base model has, and compare that
   with a crosscoder trained on two identical models.
 
@@ -147,8 +147,8 @@ crosscoder could have detected, and measure with latent scaling how much of the 
 >
 > - Extract paired residual activations from two models on the same tokens
 > - Train L1 and BatchTopK crosscoders and compare how far their decoder-norm ratios spread
-> - Separate what training did to a decoder from where it started
-> - Plant a known feature in real activations and measure the ownership and held-out correlation a crosscoder recovers at each strength
+> - Write a calibration experiment: plant a known feature in real activations, and score a crosscoder and a cheap baseline by the same rule
+> - Recognise a control whose outcome is fixed by construction, here by giving both decoders the same initial weights
 > - Implement latent scaling, separating a latent's own contribution from other latents' and from the error
 
 ### 🎯 Held-out Quiz
@@ -157,7 +157,7 @@ Five experiments we ran and didn't show you, each changing one thing in a run yo
 
 > ##### Learning Objectives
 >
-> - Predict how the number of latents, noise, depth and the planted feature's strength and rarity change what a crosscoder reports
+> - Predict how loudness, noise and a planted feature's strength and rarity change what a crosscoder and its cheap rival report
 
 ### ☆ Bonus
 
@@ -2647,10 +2647,9 @@ off.
 
 - **Easy** means something you built, used on a case it was designed for.
 - **Medium** means one knob turned beyond the range you ran.
-- **Hard** means a regime you never saw, or a number or a ranking rather than a direction.
+- **Hard** means a regime you never saw.
 
-**Scoring.** An interval question gives full points for the right interval and nothing for any other. A ranking
-gives a point for each pair of runs you order correctly. The score is for you: it isn't saved or sent anywhere. Expect
+**Scoring.** A question gives full points for the right interval and nothing for any other. The score is for you: it isn't saved or sent anywhere. Expect
 to get around half.
 
 > ```yaml
@@ -2659,7 +2658,7 @@ to get around half.
 > You should spend up to 20 minutes on this quiz.
 > ```
 
-Questions 3 to 5 train crosscoders on Qwen2.5-0.5B, so their reveals need the GPU run; on a CPU, answer them anyway and
+Questions 3 to 5 use the Qwen2.5-0.5B activations, so their reveals need the GPU run; on a CPU, answer them anyway and
 skip those reveals.
 '''
 
@@ -2703,18 +2702,17 @@ is in:
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.55 | 0.55 to 0.68 | 0.68 to 0.92 | 0.92 to 0.97 | 0.97 or more |
+| below 0.55 | 0.55 to 0.62 | 0.62 to 0.92 | 0.92 to 0.97 | 0.97 or more |
 
 ## Q3. A weak feature that fires often &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** You planted a model-B-only feature in the base-against-base activations at strengths 0, 0.1, 0.15,
-0.2 and 0.5, always on 10% of tokens. With the paired start and strength 0.1, the latent that tracked it best had a
-held-out correlation of 0.10 and a decoder-norm ratio of 0.53.
+**From the lesson.** On the two identical models you planted a model-B-only feature on 10% of tokens. At strength 0.1 the latent that
+tracked it best had a held-out correlation of FILL_L3 and a decoder-norm ratio of FILL_L3R.
 
 **This question changes.** You plant it at strength 0.1 on 40% of tokens instead of 10%.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.0, 0.1, 0.15, 0.2, 0.5), 0.1
+- STRENGTHS, INJECT_RATE = (0.05, 0.1, 0.125, 0.15, 0.2), 0.1
 + STRENGTHS, INJECT_RATE = (0.1,), 0.4
 ```
 
@@ -2724,29 +2722,17 @@ The **held-out correlation** of the latent that tracks the planted feature (chos
 |---|---|---|---|---|
 | below 0.05 | 0.05 to 0.2 | 0.2 to 0.6 | 0.6 to 0.97 | 0.97 or more |
 
-## Q4. The same crosscoder at three depths &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
-
-**From the lesson.** At layer 12 your base-versus-chat L1 crosscoder had a held-out FVU of 0.271.
-
-**This question changes.** You repeat the whole pipeline (activations, L1 crosscoder, held-out FVU) at layers 6 and 18.
-
-```diff
-- LAYER = 12
-+ for LAYER in (6, 12, 18):
-```
-
-Rank the three layers, written `L6`, `L12` and `L18`, by the held-out FVU of their crosscoders, from lowest to highest,
-with `=` between two layers whose FVU differs by 0.02 or less, for example `"L18 < L6 = L12"`.
+FILL_Q4_QUESTION
 
 ## Q5. Rarer and weaker &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
-**From the lesson.** With the paired start and strength 0.2 on 10% of tokens, the latent that tracked the planted feature
-had a held-out correlation of 0.94 and a decoder-norm ratio of 0.62.
+**From the lesson.** On the two identical models, at strength 0.2 on 10% of tokens, the latent that tracked the planted feature
+had a held-out correlation of FILL_L5 and a decoder-norm ratio of FILL_L5R.
 
 **This question changes.** You plant it at strength 0.2 on 1% of tokens.
 
 ```diff
-- STRENGTHS, INJECT_RATE = (0.0, 0.1, 0.15, 0.2, 0.5), 0.1
+- STRENGTHS, INJECT_RATE = (0.05, 0.1, 0.125, 0.15, 0.2), 0.1
 + STRENGTHS, INJECT_RATE = (0.2,), 0.01
 ```
 
@@ -2772,7 +2758,7 @@ my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",  # "a" to "e"
     "Q3": "",  # "a" to "e"
-    "Q4": "",  # for example "L18 < L6 = L12"
+    "Q4": "",  # "a" to "e"
     "Q5": "",  # "a" to "e"
 }
 my_reasons = {  # one sentence each: which result from this lesson are you relying on?
@@ -2796,14 +2782,14 @@ r'''
 # ! TAGS: []
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 quiz = Quiz(
     {
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
-        "Q4": Ranking("L6 < L18 = L12"),
+        "Q4": Interval("d", points=3),
         "Q5": Interval("a", points=4),
     }
 )
@@ -2951,61 +2937,67 @@ def planted_run(strength: float, rate: float, seed: int = 0) -> dict[str, float]
     return {name: value for name, value in point.items() if name != "model"}
 
 
+def top_direction_run(x_train: t.Tensor, x_heldout: t.Tensor, strength: float, rate: float) -> float:
+    """Held-out correlation of the top difference direction with a planted feature. No crosscoder is trained."""
+    plant = lambda x, seed: inject_b_only_feature(  # noqa: E731
+        x, planted_direction, strength * typical_norm, rate, t.Generator().manual_seed(seed)
+    )
+    (planted_train, amp_train), (planted_heldout, amp_heldout) = plant(x_train, 1), plant(x_heldout, 2)
+    top = difference_directions(planted_train)[0]
+    project = lambda x: ((x[:, 1].float() - x[:, 0].float()) @ top)[:, None]  # noqa: E731
+    return choose_and_score(project(planted_train), amp_train, project(planted_heldout), amp_heldout)[1]
+
+
 EDGES_Q1 = [0.1, 0.3, 0.45, 0.6]  # decoder-norm ratio of the topic latent
-EDGES_Q2 = [0.55, 0.68, 0.92, 0.97]  # held-out AUC
+EDGES_Q2 = [0.55, 0.62, 0.92, 0.97]  # held-out AUC
 EDGES_Q3 = [0.05, 0.2, 0.6, 0.97]  # held-out correlation
 EDGES_Q5 = [0.55, 0.7, 0.85, 0.98]  # decoder-norm ratio
-Q4_EPS = 0.02
+EDGES_Q4 = [0.05, 0.3, 0.6, 0.9]  # held-out correlation
 
 if MAIN:
-    q1_run = toy_run(n_latents=4)
+    q1_run = toy_run(topic_gain_b=3.0)
+    q1_seeds = [toy_run(topic_gain_b=3.0, seed=s)["ratio of the topic latent"] for s in range(4)]
     q2_run = toy_run(noise_std=1.0)
-    print(f"Q1: four latents: ownership accuracy {q1_run['ownership accuracy']:.2f}")
-    q1_seeds = [toy_run(n_latents=4, seed=s)["ownership accuracy"] for s in range(5)]
-    print("    the same for seeds 0 to 4:", q1_seeds)
-    seed_3 = toy_run(n_latents=4, seed=3)
-    print("    seed 3:", {k: round(v, 3) if isinstance(v, float) else v for k, v in seed_3.items()})
-    print(f"Q2: noise 1.0: B-only latent held-out AUC {q2_run['auc']:.3f}, ownership accuracy {q2_run['ownership accuracy']:.2f}")
-    print("   ", {k: round(v, 3) if isinstance(v, float) else v for k, v in q2_run.items() if k not in ("auc", "ownership accuracy")})
-    assert letter(q1_run["ownership accuracy"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
+    q2_seeds = [toy_run(noise_std=1.0, seed=s)["auc"] for s in range(4)]
+    print(f"Q1: ratio of the topic latent {q1_run['ratio of the topic latent']:.3f}; seeds 0 to 3: {[round(v, 3) for v in q1_seeds]}")
+    print(f"Q2: B-only latent held-out AUC {q2_run['auc']:.3f}; seeds 0 to 3: {[round(v, 3) for v in q2_seeds]}")
+    print("   ", {k: round(v, 3) if isinstance(v, float) else v for k, v in q2_run.items() if k not in ("auc", "ratio of the topic latent")})
+    assert letter(q1_run["ratio of the topic latent"], EDGES_Q1) == quiz.questions["Q1"].key, "Q1 key has drifted"
     assert letter(q2_run["auc"], EDGES_Q2) == quiz.questions["Q2"].key, "Q2 key has drifted"
     if RUN_REAL:
-        q3_run = planted_run(0.1, 0.4)
-        print("Q3: strength 0.1 on 40% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q3_run.items() if k != "latent"))
-        assert letter(q3_run["held-out correlation"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
-        q4_fvu = {"L12": l1_report["fvu"]}
-        for layer in (6, 18):
-            layer_model, layer_report = train_real("l1", prepared[layer][0], prepared[layer][1])
-            q4_fvu[f"L{layer}"] = layer_report["fvu"]
-            del layer_model
-        gc.collect(), t.cuda.empty_cache()
-        for name, fvu in q4_fvu.items():
-            print(f"Q4: {name}: held-out FVU {fvu:.4f}")
-        q4_measured = Ranking.from_values(q4_fvu, eps=Q4_EPS)  # graded, not compared as text: "A = B" and "B = A" are the same
-        assert q4_measured.grade(quiz.questions["Q4"].key_text)[0] == q4_measured.out_of, "Q4 key has drifted"
-        q5_run = planted_run(0.2, 0.01)
-        print("Q5: strength 0.2 on 1% of tokens: " + ", ".join(f"{k} {v:.3f}" for k, v in q5_run.items() if k != "latent"))
-        assert letter(q5_run["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
+        q3_runs = [planted_run(0.1, 0.4, seed=s) for s in (0, 1)]
+        q4_run = top_direction_run(x_real_train, x_real_heldout, 0.2, 0.4)
+        q5_runs = [planted_run(0.2, 0.01, seed=s) for s in (0, 1)]
+        for name, planted_runs in [("Q3: strength 0.1 on 40% of tokens", q3_runs), ("Q5: strength 0.2 on 1% of tokens", q5_runs)]:
+            for seed, run in enumerate(planted_runs):
+                print(f"{name}, seed {seed}: correlation {run['crosscoder']:.3f}, ratio {run['ratio']:.3f}")
+        print(f"Q4: held-out correlation of the top difference direction {q4_run:.3f}")
+        assert letter(q3_runs[0]["crosscoder"], EDGES_Q3) == quiz.questions["Q3"].key, "Q3 key has drifted"
+        assert letter(q4_run, EDGES_Q4) == quiz.questions["Q4"].key, "Q4 key has drifted"
+        assert letter(q5_runs[0]["ratio"], EDGES_Q5) == quiz.questions["Q5"].key, "Q5 key has drifted"
         print("The written key matches these runs.")
 
-        fig, ((ax_q1, ax_q2), (ax_planted, ax_q4)) = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
-        ax_q1.bar([f"seed {s}" for s in range(5)], q1_seeds, color=["#2a6f97"] + ["#9aa5b1"] * 4)
-        ax_q1.set(ylabel="ownership accuracy", ylim=(0, 1.05), title="Q1: four latents for four features (the question used seed 0)")
+        fig, (ax_q2, ax_planted) = plt.subplots(1, 2, figsize=(12, 4.2), constrained_layout=True)
         aucs = {"B-only latent": q2_run["auc"], "true B amplitude": q2_run["auc of B amplitude"], "noise alone": q2_run["auc of noise"]}
         ax_q2.bar(list(aucs), list(aucs.values()), color=["#2a6f97", "#9aa5b1", "#c1666b"])
         ax_q2.axhline(0.5, color="black", ls=":", lw=1)
         ax_q2.set(ylabel="held-out AUC for the behaviour label", ylim=(0.4, 1), title="Q2: what predicts the label at noise 1.0")
-        sweep = sweeps["paired"][sweeps["paired"].index > 0]
-        ax_planted.plot(INJECT_RATE * sweep.index**2, sweep["held-out correlation"], "o-", color="#2a6f97", label="lesson sweep, 10% of tokens")
-        for name, run, rate, strength, marker, colour in [
-            ("Q3: strength 0.1 on 40%", q3_run, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_run, 0.01, 0.2, "D", "#c1666b")
+        lesson = points[points["setting"] == "two identical models"]
+        ax_planted.plot(INJECT_RATE * lesson["strength"] ** 2, lesson["crosscoder"], "o", color="#2a6f97", alpha=0.6, label="lesson, 10% of tokens")
+        for name, planted_runs, rate, strength, marker, colour in [
+            ("Q3: strength 0.1 on 40%", q3_runs, 0.4, 0.1, "s", "#e0a458"), ("Q5: strength 0.2 on 1%", q5_runs, 0.01, 0.2, "D", "#c1666b")
         ]:
-            ax_planted.plot([rate * strength**2], [run["held-out correlation"]], marker, color=colour, ms=9, label=name)
-        ax_planted.set(xscale="log", xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
-                       ylabel="held-out correlation of the tracking latent", ylim=(-0.03, 1.05), title="Q3 and Q5: when is a planted feature found?")
-        ax_planted.legend(frameon=False, fontsize=8, loc="center right")
-        ax_q4.bar(["L6", "L12", "L18"], [q4_fvu[name] for name in ("L6", "L12", "L18")], color="#2a6f97")
-        ax_q4.set(ylabel="held-out FVU", title="Q4: base-vs-chat crosscoder at three depths")
+            ax_planted.plot(
+                [rate * strength**2] * 2, [run["crosscoder"] for run in planted_runs], marker, color=colour, ms=9, alpha=0.7, label=name
+            )
+        ax_planted.set(
+            xscale="log",
+            xlabel="rate x strength$^2$ (how much of the activations' energy the feature carries)",
+            ylabel="held-out correlation of the tracking latent",
+            ylim=(-0.03, 1.05),
+            title="Q3 and Q5: when is a planted feature found?",
+        )
+        ax_planted.legend(frameon=False, fontsize=8, loc="center left")
         fig.savefig(assets_dir / "crosscoder_quiz_runs.png", dpi=160, bbox_inches="tight")
         plt.show()
 
@@ -3024,15 +3016,7 @@ r'''
 r'''
 <details><summary>Help - how should I read this figure?</summary>
 
-Top left: with four latents the seed the question used gets every owner right, and one other seed doesn't. Top right: at
-noise 1.0 the B-only latent predicts the label better than model B's true amplitude does, and the noise on its own
-does better still.
-
-Bottom left: how well the best latent tracks each planted feature, against rate times squared strength on a log axis. The
-lesson's paired-start sweep (blue, strength 0 left out) and the two quiz runs fall on one step: at about 0.001 and below no latent
-tracks the feature, from about 0.002 up one does. The product is a rough guide rather than a law: try a strong, rare
-feature such as strength 0.3 on 1% of tokens and see where it lands. Bottom right: the held-out FVU of the
-base-versus-chat crosscoder at layers 6, 12 and 18, which is what the Q4 ranking asked about.
+FILL_QUIZFIG
 </details>
 '''
 
@@ -3062,7 +3046,7 @@ and would latent scaling and a self-against-self control still detect it?
 
 ## Steering with a chat-leaning latent
 
-If a latent that survives latent scaling really is something chat tuning added, adding its chat decoder direction to the *base*
+If a chat-leaning latent that the base model hardly has really is something chat tuning added, adding its chat decoder direction to the *base*
 model's layer-12 residual stream, scaled to the typical norm of the difference between the models, should make the base
 model's next-token predictions more chat-like. What would count as "more chat-like"? A random direction of the same norm
 is the control you'd need, and the number of tokens affected is the effect size. Try it with a forward hook, and report
@@ -3074,7 +3058,7 @@ what happens, including if nothing does.
   about a fifth of the activations' norm), the crosscoders are 8,192 latents trained on 275k tokens, and each result is one
   training seed. The widths of the ratio ranges will move with the seed, the width and the data; the *comparison*
   between base-versus-chat, BatchTopK and the control is the point, not any one number.
-- **Decoder norms read an owner, not a cause.** A latent that survives latent scaling is a better
+- **Decoder norms read an owner, not a cause.** A latent whose direction the base model hardly has is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
 - **The start is one choice among several.** We compared two starting points at one width, one penalty and one number of
