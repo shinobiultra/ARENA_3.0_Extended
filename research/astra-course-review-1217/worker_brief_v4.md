@@ -118,3 +118,6 @@ findings; anything not done.
   `NOT_YET_RECALIBRATED`.
 - CPU load is above 30 on 24 cores: cap CPU probes and pytest at 4 threads. The GPU queue is long (about 10 jobs), so prototype on
   CPU or in one short GPU probe that answers several questions, and do the writing and tests while you wait.
+- Second GPU lane (17:20 CET): jobs that peak at 6 GB or less and take 20 minutes or less run with `SCRATCH/gpu_small.sh <command>` (no flock
+  around it; exit 75 = not enough memory, try again). Main lane: stay at 16 GB or less. Don't quote run times from shared runs.
+- If a timebox passes while your run is queued or running, let it finish.
