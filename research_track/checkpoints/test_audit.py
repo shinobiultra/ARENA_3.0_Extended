@@ -3,6 +3,7 @@
 import json
 import random
 from itertools import chain, product
+from pathlib import Path
 
 import pytest
 
@@ -17,7 +18,15 @@ def saved(path, value):
 def receipts(folder):
     (folder / "expected").write_text("\n".join(check.LANES) + "\n")
     (folder / "status").write_text("".join(f"{lane} OK 1s\n" for lane in check.LANES))
-    (folder / "events").write_text("EXIT 0 date\n")
+    (folder / "events").write_text(
+        "".join(f"START {lane} date\n" for lane in check.LANES) + "EXIT 0 date\n"
+    )
+    (folder / "environment.txt").write_text("torch==2.15.0\n")
+    (folder / "job.sh").write_text("#!/bin/bash\n")
+    root = Path(__file__).resolve().parents[2]
+    (folder / "src.sha256").write_text(
+        "".join(f"{check.digest(root / path)}  {path}\n" for path in check.SOURCES)
+    )
     (folder / "paths").write_text(
         "".join(
             f"{name} cache/models--{item['repo'].replace('/', '--')}/snapshots/{item['sha']}\n"
@@ -29,17 +38,21 @@ def receipts(folder):
 def jpp_fixture(folder, lane, variant):
     release = jpp.RELEASES[variant]
     methods = {
-        **{method: {"color": i + 1} for i, method in enumerate(jpp.METHODS)},
+        **{method: {"color": 1} for method in jpp.METHODS},
         "top": {method: [{"id": i, "text": "a"} for i in range(1, 6)] for method in jpp.METHODS},
     }
     rows = [
         {
             "name": f"prompt-{i}",
+            "prompt": f"Read out prompt {i}",
+            "target": "Amber",
             "correct": i == 0,
-            "greedy_id": 1,
+            "greedy_id": 1 if i == 0 else 2,
+            "greedy_text": " Am" if i == 0 else " am",
             "readout_position": 1,
             "input_ids": [1, 2],
             "candidate_ids": {"color": [1, 6]},
+            "dropped_intermediates": [],
             "readout": {str(layer): methods for layer in release.layers},
         }
         for i in range(93)
@@ -212,6 +225,7 @@ def latent_fixture(folder):
                 "score": 1.0,
                 "layer": 1,
                 "row": i,
+                "token_id": i,
                 "token": "circle",
                 "caption": "circle",
                 "prefix": "circle",
@@ -230,8 +244,8 @@ def latent_fixture(folder):
                 }
                 for i, hit in enumerate(hits)
             ],
-            "embedding": hits,
-            "logit": hits,
+            "embedding": [{**hit, "layer": None} for hit in hits],
+            "logit": [{**hit, "layer": None} for hit in hits],
         }
         if layer:
             controls["contextual-same"] = [{**hit, "layer": layer} for hit in hits]
@@ -242,15 +256,8 @@ def latent_fixture(folder):
                 "red": red,
                 "blue": blue,
                 "role": role,
-                "labels": ["circle", "square"],
                 "methods": controls,
-                "image": f"scene-{world}-{red}-{blue}.png",
-                "patch_index": 0,
-                "token_position": 1,
-                "grid": [2, 2],
-                "box": [0, 0, 10, 10],
-                "red_fraction": float(role == "red"),
-                "blue_fraction": float(role == "blue"),
+                **check.panel_geometry()[world, red, blue, role],
             }
         )
     saved(
@@ -313,7 +320,11 @@ def complete(tmp_path_factory):
     multi_fixture(folder)
     latent_fixture(folder)
     red_fixture(folder)
-    return folder
+    fixture = json.loads((folder / "j9.json").read_text())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(check, "JPP_PANEL_DIGEST", check._jpp_panel_digest(fixture["items"]))
+        patch.setattr(check, "JPP_FILTER_DIGEST", check._jpp_digest(fixture["excluded_token_ids"]))
+        yield folder
 
 
 def test_audit_complete_six_lanes_and_recomputed_counts(complete, capsys):
@@ -331,6 +342,18 @@ def test_audit_complete_six_lanes_and_recomputed_counts(complete, capsys):
     assert lanes["red"]["summary"]["test"]["trials"] == 648
 
 
+def test_jpp_rejects_complete_looking_result_without_scores(tmp_path):
+    jpp_fixture(tmp_path, "j9", "9b")
+    path = tmp_path / "j9.json"
+    data = json.loads(path.read_text())
+    for row in data["items"]:
+        row.update(candidate_ids={}, readout={})
+    data["summary"] = jpp.summary(data["items"], jpp.RELEASES["9b"].layers, "9b")
+    saved(path, data)
+    with pytest.raises(ValueError, match="No scoreable J\\+\\+ items"):
+        check.audit_jpp(tmp_path, "j9")
+
+
 @pytest.mark.parametrize(
     ("filename", "lane", "verify", "corrupt", "detail"),
     [
@@ -340,6 +363,41 @@ def test_audit_complete_six_lanes_and_recomputed_counts(complete, capsys):
             lambda p: check.audit_jpp(p, "j27"),
             lambda d: d["summary"].clear(),
             "recall",
+        ),
+        (
+            "j9.json",
+            "j9",
+            lambda p: check.audit_jpp(p, "j9"),
+            lambda d: d["items"].reverse(),
+            "benchmark items",
+        ),
+        (
+            "j9.json",
+            "j9",
+            lambda p: check.audit_jpp(p, "j9"),
+            lambda d: d["items"][0].update(input_ids=[2, 1]),
+            "tokenization",
+        ),
+        (
+            "j9.json",
+            "j9",
+            lambda p: check.audit_jpp(p, "j9"),
+            lambda d: d.update(excluded_token_ids=[8]),
+            "vocabulary filter",
+        ),
+        (
+            "j9.json",
+            "j9",
+            lambda p: check.audit_jpp(p, "j9"),
+            lambda d: d["items"][0].update(greedy_text=" am"),
+            "native correctness",
+        ),
+        (
+            "j9.json",
+            "j9",
+            lambda p: check.audit_jpp(p, "j9"),
+            lambda d: d["items"][0]["readout"]["4"]["jpp_filtered"].update(color=6),
+            "disagrees with top tokens",
         ),
         (
             "multi.stdout",
@@ -361,6 +419,27 @@ def test_audit_complete_six_lanes_and_recomputed_counts(complete, capsys):
             check.audit_latent,
             lambda d: d["patches"][0]["methods"]["caption-shift"][0].update(row=-1),
             "row",
+        ),
+        (
+            "latent.json",
+            "latent",
+            check.audit_latent,
+            lambda d: [row.update(grid=[0, 0]) for row in d["patches"]],
+            "grid",
+        ),
+        (
+            "latent.json",
+            "latent",
+            check.audit_latent,
+            lambda d: d["patches"][-1]["methods"]["contextual-same"][0].update(row=-1),
+            "row",
+        ),
+        (
+            "single-site/actor.json",
+            "single",
+            check.audit_single,
+            lambda d: d["outputs"]["block20"]["blue"].update(generated_ids=[-1]),
+            "invalid token",
         ),
         (
             "red-worlds/scores.json",
@@ -404,3 +483,31 @@ def test_rejects_bad_snapshot_receipt(tmp_path):
     result = check.audit(tmp_path)
     assert result["lanes"]["j9"]["status"] == "failed"
     assert result["lanes"]["j27"]["status"] == "incomplete"
+
+
+@pytest.mark.parametrize(
+    ("file", "before", "after", "message"),
+    [
+        ("events", "START multi date\n", "", "start per comparison"),
+        ("events", "EXIT 0 date", "EXIT 0 date\nSTART multi date", "final exit order"),
+        ("src.sha256", "research_track/vision/scenes.py", "elsewhere.py", "source digest"),
+        ("environment.txt", "torch==2.15.0", "", "environment"),
+    ],
+)
+def test_job_provenance(tmp_path, file, before, after, message):
+    receipts(tmp_path)
+    target = tmp_path / file
+    target.write_text(target.read_text().replace(before, after))
+    result = check.audit(tmp_path)["job"]
+    assert result["status"] == "failed"
+    assert message in result["detail"]
+
+
+def test_regenerated_panel_matches_pinned_processor():
+    # The pinned CPU processor gives a 12×16 grid, with 15 preceding text tokens.
+    layout = check.panel_geometry()
+    assert len(layout) == 36
+    row = layout[1, 0, 0, "red"]
+    assert row["token_position"] == 59 and row["patch_index"] == 44
+    assert row["box"] == [336, 56, 364, 84] and row["labels"] == ["square", "triangle"]
+    assert row["image"] == "images/d500b9fdb9b4b3fc497a2ecc.png"

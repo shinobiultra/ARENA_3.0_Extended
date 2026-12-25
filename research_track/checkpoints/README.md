@@ -48,6 +48,10 @@ uv run --offline --no-sync python -m research_track.checkpoints.audit /tmp/arena
 
 The batch covers both J++ donors, one-site reconstruction and replay, four seeds with the 28-site actor, all eight LatentLens bank layers and 3,240 visual trials. Each study writes its own output. A failed process leaves the others running. The audit checks the recorded revisions and recomputes summaries from the saved model outputs without loading weights. Exit code 0 means the saved records passed, 1 means evidence is incomplete and 2 means at least one check failed. A successful audit cannot establish that an interpretation is correct or substitute for an independent run. Keep the single-site blind packet separate from the key until the human ratings are saved. Review environment files and paths before sharing them.
 
+The batch runs the verifier after recording the computation exit, including when a study failed. Read `audit.json` for the six independent verdicts and `audit.log` if the verifier itself encountered an error. Check the scheduler's final state separately. The last command above repeats verification on a saved directory. It also works for an older run that recorded the same evidence without calling the verifier.
+
+Use the checkout that supplied the inference scripts. The verifier compares eleven source digests, the issued comparison names and the start and exit records. For J++ it checks the ordered 93-prompt panel and vocabulary mask, including the nine prompts without a scoreable intermediate. For LatentLens it regenerates the 36 patch locations and their controls before checking all nine query layers. The verifier can detect contradictory records. It cannot authenticate the original forward pass from a summary alone.
+
 ## Report what happened
 
 Save the exact prompt, positions, units and exclusions before looking at outcomes. Report invalid answers, coverage and paired differences as well as successes. Keep all outcomes from one world together. For every reader, give a case where its interpretation fails and explain what the comparison leaves unresolved.

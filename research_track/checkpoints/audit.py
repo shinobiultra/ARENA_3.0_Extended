@@ -7,9 +7,13 @@ import json
 import math
 import random
 import re
-from hashlib import file_digest
+from functools import cache
+from hashlib import file_digest, sha256
 from itertools import product
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
 
 from research_track.checkpoints import jpp, latentlens, multilayer, red_worlds, single_site
 from research_track.checkpoints.stage import MANIFEST
@@ -24,6 +28,22 @@ COMPONENTS = {
     "red": ("vl",),
 }
 TEST_WORLDS = (1, 7, 8)
+SOURCES = (
+    *(
+        f"research_track/checkpoints/{name}.py"
+        for name in (
+            "__init__",
+            "jpp",
+            "latentlens",
+            "multilayer",
+            "red_worlds",
+            "single_site",
+            "stage",
+        )
+    ),
+    "research_track/checkpoints/snapshots.json",
+    *(f"research_track/vision/{name}.py" for name in ("latent_demo", "predict_scenes", "scenes")),
+)
 TRIALS_DIGEST = "c0c708791c0cdb5f3b9fa3b5be37bcda1c86e707b6b2be6e49acfad25fbf7d8c"
 
 
@@ -75,6 +95,21 @@ def digest(path: Path):
         raise Incomplete(f"Missing {path.name}") from error
 
 
+def _jpp_digest(value) -> str:
+    payload = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _jpp_panel_digest(rows) -> str:
+    fields = ("name", "prompt", "target", "input_ids", "candidate_ids", "dropped_intermediates")
+    return _jpp_digest([[row[field] for field in fields] for row in rows])
+
+
+# Canonical digests of the verified upstream evaluation and pinned Qwen tokenizer.
+JPP_PANEL_DIGEST = "2d66d0da6596784fa3cc5bcf0613855b9b58296c399d971002e09ce058df2a84"
+JPP_FILTER_DIGEST = "74f3c70e96c3f418050a371b329300755db3ce98fccf15f40fda87c7e6b1af6d"
+
+
 def audit_jpp(folder: Path, lane: str):
     variant = {"j9": "9b", "j27": "27b"}[lane]
     release = jpp.RELEASES[variant]
@@ -110,21 +145,25 @@ def audit_jpp(folder: Path, lane: str):
     rows = result["items"]
     equals(len(rows), len({row["name"] for row in rows}), "unique J++ item count")
     equals(len(rows), 93, "J++ item count")
-    excluded = set(result["excluded_token_ids"])
-    require(
-        0 < len(excluded) < release.vocab - 5,
-        "Vocabulary filter is missing or covers the entire vocabulary",
-    )
-    require(
-        all(type(token) is int and 0 <= token < release.vocab for token in excluded),
-        "Invalid excluded token ID",
-    )
+    require(any(row["candidate_ids"] for row in rows), "No scoreable J++ items")
+    equals(_jpp_panel_digest(rows), JPP_PANEL_DIGEST, "J++ benchmark items and tokenization")
+    excluded_ids = result["excluded_token_ids"]
+    equals(_jpp_digest(excluded_ids), JPP_FILTER_DIGEST, "J++ vocabulary filter")
+    excluded = set(excluded_ids)
     for row in rows:
         site_data = row["readout"]
         candidates = row["candidate_ids"]
         require(type(row["correct"]) is bool, "Invalid native correctness receipt")
+        greedy_id = row["greedy_id"]
         require(
-            0 <= row["greedy_id"] < release.vocab, "Native prediction is outside the vocabulary"
+            type(greedy_id) is int and 0 <= greedy_id < release.vocab, "Invalid greedy token ID"
+        )
+        # The author grades a nonempty, case-sensitive leading subword of the answer.
+        prediction = row["greedy_text"].lstrip()
+        equals(
+            row["correct"],
+            bool(prediction) and row["target"].strip().startswith(prediction),
+            "J++ native correctness from decoded token",
         )
         equals(row["readout_position"], len(row["input_ids"]) - 1, "J++ token position")
         equals(
@@ -132,11 +171,6 @@ def audit_jpp(folder: Path, lane: str):
             {str(layer) for layer in release.layers} if candidates else set(),
             "J++ sites",
         )
-        for ids in candidates.values():
-            require(
-                ids and all(0 <= token < release.vocab for token in ids), "Invalid candidate IDs"
-            )
-            require(set(ids) - excluded, "All candidates were filtered out")
         for readout in site_data.values():
             equals(set(readout), {*jpp.METHODS, "top"}, "J++ readout methods")
             equals(set(readout["top"]), set(jpp.METHODS), "J++ top-five controls")
@@ -146,19 +180,39 @@ def audit_jpp(folder: Path, lane: str):
                 top = [value["id"] for value in readout["top"][method]]
                 require(len(set(top)) == len(top) == 5, "Expected five different top tokens")
                 require(
-                    all(0 <= token < release.vocab for token in top), "Top token outside vocabulary"
+                    all(type(token) is int and 0 <= token < release.vocab for token in top),
+                    "Top token outside vocabulary",
                 )
-                if method.endswith("_filtered"):
+                filtered = method.endswith("_filtered")
+                vocab_size = release.vocab
+                if filtered:
                     require(
                         not excluded.intersection(top),
                         "A filtered result contains an excluded token",
                     )
+                    vocab_size -= len(excluded)
                 require(
-                    all(
-                        type(rank) is int and 1 <= rank <= release.vocab for rank in ranks.values()
-                    ),
+                    all(type(rank) is int and 1 <= rank <= vocab_size for rank in ranks.values()),
                     "Invalid readout rank",
                 )
+                for label, ids in candidates.items():
+                    rank = ranks[label]
+                    # The rank counts strictly larger logits. Ties may omit a candidate
+                    # from the top five, but a listed candidate's position bounds its rank.
+                    require(
+                        all(
+                            rank <= position
+                            for position, token in enumerate(top, start=1)
+                            if token in ids
+                        ),
+                        "J++ candidate rank disagrees with top tokens",
+                    )
+                    if filtered:
+                        full_rank = readout[method.removesuffix("_filtered") + "_full"][label]
+                        require(
+                            0 <= full_rank - rank <= len(excluded),
+                            "J++ rank change exceeds the vocabulary exclusion",
+                        )
     correct = sum(row["correct"] for row in rows)
     equals(result["correct"], correct, "native correct count")
     summary = jpp.summary(rows, release.layers, variant)
@@ -222,6 +276,43 @@ def audit_multi(folder: Path):
     return summary
 
 
+@cache
+def panel_geometry():
+    """Rebuild the pinned scene panel without downloading a processor or donor.
+
+    The released processor produces a 12 by 16 grid beginning at sequence
+    position 15 for QUESTION and the fixed 448 by 336 scene dimensions.
+    """
+    grid = (12, 16)
+    expected = {}
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp) / "scenes"
+        panel = latentlens.scene_panel(latentlens.generate(root, 15, latentlens.SCENE_SEED), "test")
+        for siblings in panel:
+            images = []
+            for row in siblings:
+                with Image.open(root / row["image"]) as image:
+                    images.append(image.convert("RGB"))
+            locations = latentlens.patch_locations(images, grid, siblings[0]["centers_xy"])
+            for row, image in zip(siblings, images, strict=True):
+                for role, index in locations.items():
+                    box = latentlens.tile_box(index, grid)
+                    crop = image.crop(box)
+                    area = crop.width * crop.height
+                    counts = {rgb: n for n, rgb in crop.getcolors(area) or []}
+                    expected[row["world"], row["red"], row["blue"], role] = {
+                        "patch_index": index,
+                        "token_position": 15 + index,
+                        "grid": list(grid),
+                        "box": list(box),
+                        "red_fraction": counts.get(latentlens.COLORS[0], 0) / area,
+                        "blue_fraction": counts.get(latentlens.COLORS[1], 0) / area,
+                        "image": row["image"],
+                        "labels": row["pair"],
+                    }
+    return expected
+
+
 def audit_latent(folder: Path):
     saved = read(folder / "latent.json")
     layers = latentlens.BANK_LAYERS
@@ -260,29 +351,10 @@ def audit_latent(folder: Path):
         layer: random.Random(latentlens.CONTROL_SEED + layer).randrange(1, counts[str(layer)])
         for layer in layers
     }
-    geometries = {}
+    geometries = panel_geometry()
     for row in rows:
         key = latentlens.patch_key(row)
-        geometry = {
-            k: row[k]
-            for k in (
-                "patch_index",
-                "token_position",
-                "grid",
-                "box",
-                "red_fraction",
-                "blue_fraction",
-                "image",
-                "labels",
-            )
-        }
-        equals(
-            geometry,
-            geometries.setdefault(key, geometry),
-            "Same patch geometry across query layers",
-        )
-        if row["role"] == "background":
-            equals([row["red_fraction"], row["blue_fraction"]], [0, 0], "background exclusion")
+        same_fields(row, geometries[key])
         row_methods = row["methods"]
         required = {"embedding", "logit", "contextual-cross", "caption-shift"}
         if row["query_layer"] in layers:
@@ -290,6 +362,19 @@ def audit_latent(folder: Path):
         equals(set(row_methods), required, "LatentLens control methods")
         for name, neighbors in row_methods.items():
             equals(len(neighbors), latentlens.TOP_K, f"{name} neighbor count")
+            identities = {(hit["layer"], hit["row"]) for hit in neighbors}
+            equals(len(identities), latentlens.TOP_K, f"{name} distinct neighbor rows")
+            for hit in neighbors:
+                index, token = hit["row"], hit["token_id"]
+                require(type(token) is int and 0 <= token < 152064, "Invalid vocabulary ID")
+                require(type(index) is int and index >= 0, "Invalid neighbor row")
+                if name in latentlens.PREFIX_METHODS:
+                    require(
+                        hit["layer"] in layers and index < counts[str(hit["layer"])],
+                        "Neighbor row outside its bank layer",
+                    )
+                else:
+                    require(hit["layer"] is None and index == token, "Invalid vocabulary baseline")
             require(
                 all(math.isfinite(entry["score"]) for entry in neighbors),
                 f"{name} has a nonfinite score",
@@ -380,6 +465,10 @@ def audit_single(folder: Path):
         for row in rows.values():
             require(
                 1 <= len(row["generated_ids"]) <= single_site.MAX_NEW_TOKENS, "Actor token budget"
+            )
+            require(
+                all(type(t) is int and 0 <= t < 152064 for t in row["generated_ids"]),
+                "Actor generated an invalid token ID",
             )
             same_fields(row, single_site._decode_actor(row["raw"]))
     packet, key = single_site.blinded_descriptions(outputs)
@@ -523,7 +612,20 @@ def audit(folder: Path) -> dict:
             raise Incomplete("Missing final job exit event")
         require(len(exits) == 1, "Repeated job exit events")
         require(exits[0].split()[1] == "0", "Job exited nonzero")
-        return {"exit_code": 0}
+        equals(events[-1], exits[0], "final exit order")
+        starts = [line.split()[1] for line in events if line.startswith("START ")]
+        equals(sorted(starts), sorted(LANES), "one start per comparison")
+        require(bool(text(folder / "environment.txt").strip()), "Empty environment receipt")
+        require(bool(text(folder / "job.sh").strip()), "Missing launch command")
+        files = {}
+        for line in text(folder / "src.sha256").splitlines():
+            fingerprint, name = line.split(maxsplit=1)
+            require(name not in files, "Duplicate source digest")
+            files[name] = fingerprint
+        root = Path(__file__).resolve().parents[2]
+        for name in SOURCES:
+            equals(files.get(name), digest(root / name), f"source digest for {name}")
+        return {"exit_code": 0, "source_files": len(SOURCES)}
 
     def lane_evidence(lane):
         state = statuses().get(lane)

@@ -21,7 +21,19 @@ esac
 mkdir "$R"
 printf '%s\n' j9 j27 single multi latent red > "$R/expected"
 touch "$R/status"
-trap 'echo "EXIT $? $(date -u)" >> "$R/events"' EXIT
+# Seal the computation before replay. A successful process is insufficient
+# if any of its reference inputs or saved scores differ from the protocol.
+finish() {
+    local computation=$? verification=0
+    trap - EXIT
+    echo "EXIT $computation $(date -u)" >> "$R/events"
+    CUDA_VISIBLE_DEVICES="" "$py" -m research_track.checkpoints.audit "$R" \
+        > "$R/audit.json" 2> "$R/audit.log" || verification=$?
+    printf 'Computation exit %s, evidence audit exit %s\n' "$computation" "$verification"
+    if ((computation)); then exit "$computation"; fi
+    exit "$verification"
+}
+trap finish EXIT
 trap 'echo "INTERRUPTED $(date -u)" >> "$R/events"; exit 143' TERM
 cp "$0" "$R/job.sh"
 uv pip freeze --python "$py" > "$R/environment.txt"
