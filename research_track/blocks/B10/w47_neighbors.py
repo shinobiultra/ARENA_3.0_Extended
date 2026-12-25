@@ -307,7 +307,7 @@ def usable(photo: Photo) -> bool:
     side = SIZE // 32
     on = coverage(photo.mask, side, side) >= 0.9
     off = coverage(photo.mask | photo.others, side, side) == 0
-    return on.sum() >= 4 and off.sum() >= 4
+    return bool(on.sum() >= 4 and off.sum() >= 4)
 
 
 FUNCTION = (

@@ -482,18 +482,18 @@ def real_table(device: str) -> list[tuple[str, int, dict, dict]]:
     candidates = [("mean RGB (3 numbers)", lambda: mean_colour)]
     for name in REAL:
 
-        def features(name=name):
+        def build(name=name):
             model, mean, std = load_real(name, device)
             return {s: real_features(model, mean, std, f) for s, f in flat.items()}
 
-        candidates.append((name, features))
+        candidates.append((name, build))
     for name, build in candidates:
         try:
-            features = build()
+            by_split = build()
         except (OSError, ImportError) as error:
-            print(f"Skipping {name}: its weights are not in the local Hugging Face cache ({type(error).__name__}).")
+            print(f"Skipping {name}: could not load it ({type(error).__name__}).")
             continue
-        features = {s: x[None] for s, x in features.items()}
+        features = {s: x[None] for s, x in by_split.items()}
         width = features["fit"].shape[-1]
         full, _ = probe_scores(features, factors)
         narrow, _ = probe_scores(top_components(features, min(WIDTH, width)), factors)
