@@ -370,7 +370,7 @@ def rescue(
 def greedy_prune(
     order: Sequence[Head], score: Callable[[tuple[Head, ...]], float], threshold: float
 ) -> tuple[Head, ...]:
-    """Visit heads in order. Remove one for good if the score without it stays above threshold."""
+    """Visit heads in order. Remove one for good if the score without it is at least the threshold."""
     kept = tuple(order)
     for head in order:
         proposal = tuple(other for other in kept if other != head)
@@ -890,6 +890,21 @@ def patch_or_edit(goal: float = 3.0, edit: Callable[..., Tensor] = rank_one_edit
         before["the edited prompt"][0, fact.new] - before["the edited prompt"][0, fact.old]
     ).item()
     return {"before": start, "goal": goal, "weight change": sizes, "methods": rows}
+
+
+def word_table(result: dict) -> str:
+    """The most likely next word for each prompt, with the ranks of Paris and Rome."""
+    lines = []
+    for group, prompts in {"the edited prompt": (FACT,), **PROBES}.items():
+        for i, prompt in enumerate(prompts):
+            lines.append(prompt)
+            for name, measured in result["methods"].items():
+                row = {key: values[i] for key, values in measured[group].items()}
+                lines.append(
+                    f"    {name:<13}{row['first word']!r:<16}"
+                    f"Paris {row['rank of Paris']:>6}   Rome {row['rank of Rome']:>6}"
+                )
+    return "\n".join(lines)
 
 
 EXPERIMENTS: dict[str, Callable[[], dict]] = {

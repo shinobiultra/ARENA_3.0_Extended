@@ -90,6 +90,8 @@ Head = tuple[int, int]
 
 def show(week, result):
     figures.DRAW[week](gpt2.readable(result))
+    if week == "W25":
+        print(gpt2.word_table(result))
 """
 PLAY = """
 ## Try it yourself
