@@ -275,7 +275,13 @@ def interaction_recovery_report(observed: toy_t.Tensor, expected: toy_t.Tensor, 
     upper = toy_t.triu_indices(observed.shape[0], observed.shape[1], offset=1)
     mean_abs_error = float((observed[upper[0], upper[1]] - expected[upper[0], upper[1]]).abs().mean().item())
     canonical_target = tuple(sorted(target_pair))
-    return InteractionRecoveryReport(predicted_pair=ranked[0], target_rank=ranked.index(canonical_target) + 1, target_value=float(observed[target_pair].item()), max_off_target_interaction=max(off_target, default=0.0), mean_abs_error=mean_abs_error)
+    return InteractionRecoveryReport(
+        predicted_pair=ranked[0],
+        target_rank=ranked.index(canonical_target) + 1,
+        target_value=float(observed[target_pair].item()),
+        max_off_target_interaction=max(off_target, default=0.0),
+        mean_abs_error=mean_abs_error,
+    )
 
 if MAIN:
     toy_tests.test_interaction_recovery_report_tracks_rank_spurious_terms_and_error(interaction_recovery_report)
@@ -332,7 +338,32 @@ if MAIN:
     control_mean, control_low, control_high = sampling_error_band(permuted_values)
 
 if MAIN:
-    summary = toy_pd.DataFrame([{'condition': 'exact pair + three-way game', 'target SII': float(planted_sii[TARGET_PAIR]), 'largest other |SII|': recovery.max_off_target_interaction, 'target rank': recovery.target_rank}, {'condition': 'matched additive control', 'target SII': float(additive_sii[TARGET_PAIR]), 'largest other |SII|': float(additive_sii.abs().max()), 'target rank': 'tie'}, {'condition': 'within-size value permutation', 'target SII': float(permuted_sii[TARGET_PAIR]), 'largest other |SII|': float(permuted_sii[toy_t.triu_indices(NUM_PLAYERS, NUM_PLAYERS, offset=1).unbind()].abs().max()), 'target rank': 'control'}])
+    summary = toy_pd.DataFrame(
+        [
+            {
+                "condition": "exact pair + three-way game",
+                "target SII": float(planted_sii[TARGET_PAIR]),
+                "largest other |SII|": recovery.max_off_target_interaction,
+                "target rank": recovery.target_rank,
+            },
+            {
+                "condition": "matched additive control",
+                "target SII": float(additive_sii[TARGET_PAIR]),
+                "largest other |SII|": float(additive_sii.abs().max()),
+                "target rank": "tie",
+            },
+            {
+                "condition": "within-size value permutation",
+                "target SII": float(permuted_sii[TARGET_PAIR]),
+                "largest other |SII|": float(
+                    permuted_sii[toy_t.triu_indices(NUM_PLAYERS, NUM_PLAYERS, offset=1).unbind()]
+                    .abs()
+                    .max()
+                ),
+                "target rank": "control",
+            },
+        ]
+    )
 
 if MAIN:
     display(summary)
@@ -604,18 +635,81 @@ from IPython.display import display as allocation_display
 if MAIN:
     from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap import interaction_methods_tests as allocation_tests
 
-from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_methods import _interaction_counts, _interaction_float_input, _interaction_game_batches, _interaction_model, _interaction_model_output, _interaction_n_players, _interaction_order, _interaction_preserve_model_state, _interaction_tensor
+from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_methods import (
+    _interaction_counts,
+    _interaction_float_input,
+    _interaction_game_batches,
+    _interaction_model,
+    _interaction_model_output,
+    _interaction_n_players,
+    _interaction_order,
+    _interaction_preserve_model_state,
+    _interaction_tensor,
+)
 
-from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_diagnostics import GAME_NAMES, PAIR_INDICES, _callable, _diagnostic, _ordinary_shapley_from_mobius, _pairwise_sii_from_mobius, _zeta, interaction_diagnostics
+from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_diagnostics import (
+    GAME_NAMES,
+    PAIR_INDICES,
+    _callable,
+    _diagnostic,
+    _ordinary_shapley_from_mobius,
+    _pairwise_sii_from_mobius,
+    _zeta,
+    interaction_diagnostics,
+)
 
-from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_plots import plot_allrow_pair_heatmaps, plot_background_changes_the_game, plot_contextual_pair_interventions, plot_dividend_play, plot_donor_context_play, plot_exact_allocation_ledger, plot_fixed_row_interaction_graph, plot_heldout_pair_order_capture, plot_native_game_and_controls, plot_order_two_reconstruction, plot_reconstruction_reason
+from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_plots import (
+    plot_allrow_pair_heatmaps,
+    plot_background_changes_the_game,
+    plot_contextual_pair_interventions,
+    plot_dividend_play,
+    plot_donor_context_play,
+    plot_exact_allocation_ledger,
+    plot_fixed_row_interaction_graph,
+    plot_heldout_pair_order_capture,
+    plot_native_game_and_controls,
+    plot_order_two_reconstruction,
+    plot_reconstruction_reason,
+)
 
 from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_data import background_order, load_manifest, load_split, tensor_mapping_sha256
 
 from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_reference import _preserve_execution_state, _reference_check_impl, _validate_exact_suite, validate_reference_payload
 
 
-from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_study import _METHOD_FIRST_LEAVES, _SHARED_GAME_LEAVES, _background_records, _clone_state, _combine_game_blocks, _derived_seed, _direct_full_context_four, _empirical_reference_plan, _evaluate_backgrounds, _evaluate_primary, _exact_suite, _fit_one_mlp, _fit_ridge, _float_tensor, _group_weighted_mean_abs, _int_tensor, _localization_statistics, _logical_hybrid_row, _pair_ranks, _performance, _require_disjoint_ids, _require_methods, _rows, _storage_plan, _training_normalization, _validate_fitted, _within_size_permutations, coalition_masks, exact_dividend_play, nearest_training_diagnostics, pair_indices
+from chapter16_shapley_attribution_baselines.exercises.part16_shapley_taylor_faith_shap.interaction_study import (
+    _METHOD_FIRST_LEAVES,
+    _SHARED_GAME_LEAVES,
+    _background_records,
+    _clone_state,
+    _combine_game_blocks,
+    _derived_seed,
+    _direct_full_context_four,
+    _empirical_reference_plan,
+    _evaluate_backgrounds,
+    _evaluate_primary,
+    _exact_suite,
+    _fit_one_mlp,
+    _fit_ridge,
+    _float_tensor,
+    _group_weighted_mean_abs,
+    _int_tensor,
+    _localization_statistics,
+    _logical_hybrid_row,
+    _pair_ranks,
+    _performance,
+    _require_disjoint_ids,
+    _require_methods,
+    _rows,
+    _storage_plan,
+    _training_normalization,
+    _validate_fitted,
+    _within_size_permutations,
+    coalition_masks,
+    exact_dividend_play,
+    nearest_training_diagnostics,
+    pair_indices,
+)
 
 if MAIN:
     DEVICE = torch.device('cpu')
@@ -685,7 +779,41 @@ def exact_game_fixture() -> dict[str, allocation_Any]:
     """Return the declared analytic games and exact SII comparators."""
     mobius = _fixture_mobius()
     games = _zeta(mobius, 4)
-    return {'evidence_kind': 'analytic_exact', 'label': 'exact teaching games', 'n_players': 4, 'order': 2, 'feature_names': ('A', 'B', 'C', 'D'), 'game_names': GAME_NAMES, 'game_values': games, 'expected_mobius': mobius, 'ordinary_shapley': _ordinary_shapley_from_mobius(mobius, 4), 'sii_pairs': _pairwise_sii_from_mobius(mobius, 4), 'pair_indices': PAIR_INDICES, 'single_masks': torch.tensor([1, 2, 4, 8], dtype=torch.int64), 'pair_masks': torch.tensor([1 << first | 1 << second for first, second in PAIR_INDICES], dtype=torch.int64), 'exact_fraction_labels': {'pure_triple': {'stii_singleton': '0', 'stii_contained_pair': '1/3', 'fsii_singleton': '-1/6', 'fsii_contained_pair': '1/2', 'shapley_singleton': '1/3', 'sii_contained_pair': '1/2'}, 'pure_four': {'stii_singleton': '0', 'stii_pair': '1/6', 'fsii_singleton': '-1/5', 'fsii_pair': '3/10', 'shapley_singleton': '1/4', 'sii_pair': '1/3'}}}
+    return {
+        "evidence_kind": "analytic_exact",
+        "label": "exact teaching games",
+        "n_players": 4,
+        "order": 2,
+        "feature_names": ("A", "B", "C", "D"),
+        "game_names": GAME_NAMES,
+        "game_values": games,
+        "expected_mobius": mobius,
+        "ordinary_shapley": _ordinary_shapley_from_mobius(mobius, 4),
+        "sii_pairs": _pairwise_sii_from_mobius(mobius, 4),
+        "pair_indices": PAIR_INDICES,
+        "single_masks": torch.tensor([1, 2, 4, 8], dtype=torch.int64),
+        "pair_masks": torch.tensor(
+            [1 << first | 1 << second for first, second in PAIR_INDICES], dtype=torch.int64
+        ),
+        "exact_fraction_labels": {
+            "pure_triple": {
+                "stii_singleton": "0",
+                "stii_contained_pair": "1/3",
+                "fsii_singleton": "-1/6",
+                "fsii_contained_pair": "1/2",
+                "shapley_singleton": "1/3",
+                "sii_contained_pair": "1/2",
+            },
+            "pure_four": {
+                "stii_singleton": "0",
+                "stii_pair": "1/6",
+                "fsii_singleton": "-1/5",
+                "fsii_pair": "3/10",
+                "shapley_singleton": "1/4",
+                "sii_pair": "1/3",
+            },
+        },
+    }
 
 # %%
 
@@ -1053,7 +1181,18 @@ def diagnose_model_game(masked_model_game_fn: Callable[..., allocation_Tensor]) 
         mobius[..., selected] -= mobius[..., masks[selected].bitwise_xor(1 << player)]
     pair_masks = torch.tensor([3, 5, 6], dtype=torch.int64)
     torch.testing.assert_close(mobius[..., pair_masks], torch.zeros((1, 3), dtype=torch.float64), rtol=0, atol=1e-12)
-    return {'evidence_kind': 'analytic_exact', 'label': 'nonlinear additive donor-game control', 'feature_names': ('linear', 'square', 'ReLU'), 'query': query, 'donors': donors, 'game_values': observed, 'expected_game_values': expected, 'mobius': mobius, 'pair_max_abs': float(mobius[..., pair_masks].abs().max().item()), 'units': 'fixture output units'}
+    return {
+        "evidence_kind": "analytic_exact",
+        "label": "nonlinear additive donor-game control",
+        "feature_names": ("linear", "square", "ReLU"),
+        "query": query,
+        "donors": donors,
+        "game_values": observed,
+        "expected_game_values": expected,
+        "mobius": mobius,
+        "pair_max_abs": float(mobius[..., pair_masks].abs().max().item()),
+        "units": "fixture output units",
+    }
 
 # %%
 
@@ -1114,7 +1253,17 @@ def diagnose_pair_context(contextual_pair_synergy_fn: Callable[..., tuple[alloca
     torch.testing.assert_close(synergy, expected_synergy, rtol=0, atol=1e-12)
     full_context = 12
     four_masks = torch.tensor([full_context, full_context | 1, full_context | 2, full_context | 3], dtype=torch.int64)
-    return {'evidence_kind': 'analytic_exact', 'label': 'pure-triple contextual pair diagnostic', 'pair': (0, 1), 'contexts': contexts, 'synergy': synergy, 'full_context_mask': full_context, 'four_masks': four_masks, 'four_values': game[four_masks], 'pair_sii': float(fixture['sii_pairs'][GAME_NAMES.index('pure_triple'), 0].item())}
+    return {
+        "evidence_kind": "analytic_exact",
+        "label": "pure-triple contextual pair diagnostic",
+        "pair": (0, 1),
+        "contexts": contexts,
+        "synergy": synergy,
+        "full_context_mask": full_context,
+        "four_masks": four_masks,
+        "four_values": game[four_masks],
+        "pair_sii": float(fixture["sii_pairs"][GAME_NAMES.index("pure_triple"), 0].item()),
+    }
 
 # %%
 
@@ -1130,7 +1279,18 @@ if MAIN:
 # %%
 
 if MAIN:
-    allocation_methods = allocation_SimpleNamespace(mobius_transform=mobius_transform, shapley_taylor_interactions=shapley_taylor_interactions, faith_design_matrix=faith_design_matrix, faith_kernel_weights=faith_kernel_weights, faith_shap_interactions=faith_shap_interactions, faith_shap_closed_form=faith_shap_closed_form, reconstruct_game=reconstruct_game, faithfulness_error=faithfulness_error, masked_model_game=masked_model_game, contextual_pair_synergy=contextual_pair_synergy)
+    allocation_methods = allocation_SimpleNamespace(
+        mobius_transform=mobius_transform,
+        shapley_taylor_interactions=shapley_taylor_interactions,
+        faith_design_matrix=faith_design_matrix,
+        faith_kernel_weights=faith_kernel_weights,
+        faith_shap_interactions=faith_shap_interactions,
+        faith_shap_closed_form=faith_shap_closed_form,
+        reconstruct_game=reconstruct_game,
+        faithfulness_error=faithfulness_error,
+        masked_model_game=masked_model_game,
+        contextual_pair_synergy=contextual_pair_synergy,
+    )
 
 # %%
 
@@ -1170,7 +1330,16 @@ if MAIN:
 
 # %%
 
-def reference_check(game_values: allocation_np.ndarray | torch.Tensor, student_stii: allocation_np.ndarray | torch.Tensor, student_fsii: allocation_np.ndarray | torch.Tensor, student_sii_pairs: allocation_np.ndarray | torch.Tensor, *, n_players: int, order: int, expected_game_count: int | None=None) -> dict[str, allocation_Any]:
+def reference_check(
+    game_values: allocation_np.ndarray | torch.Tensor,
+    student_stii: allocation_np.ndarray | torch.Tensor,
+    student_fsii: allocation_np.ndarray | torch.Tensor,
+    student_sii_pairs: allocation_np.ndarray | torch.Tensor,
+    *,
+    n_players: int,
+    order: int,
+    expected_game_count: int | None = None,
+) -> dict[str, allocation_Any]:
     """Validate every supplied complete game with independent and direct package references."""
     with _preserve_execution_state():
         return _reference_check_impl(game_values, student_stii, student_fsii, student_sii_pairs, n_players=n_players, order=order, expected_game_count=expected_game_count)
@@ -1191,7 +1360,38 @@ def finalize_study_reference(prepared: allocation_Mapping[str, allocation_Any], 
         result['counts'] = dict(empirical_reference['counts'])
         result['exact_suite_validation'] = exact_validation
         result['payload_validation'] = payload_validation
-        result['counts'].update({'primary_games': 1904, 'nonprimary_clean0_games': 1088, 'models': 7, 'rows_per_model': 272, 'background_variants': 4, 'fixed_unique_exact_games': exact_validation['fixed_unique_games'], 'random_unique_exact_games': exact_validation['random_unique_games'], 'random_game_order_cases': exact_validation['random_game_order_cases'], 'random_STII_plus_FSII_case_calls': exact_validation['random_STII_plus_FSII_case_calls'], 'boundary_order_n_cases': exact_validation['boundary_order_n_cases'], 'exact_direct_shapiq_exact_computers': exact_validation['direct_shapiq_exact_computers'], 'exact_direct_shapiq_index_calls': exact_validation['direct_shapiq_index_calls'], 'all_reference_direct_shapiq_exact_computers': 2992 + exact_validation['direct_shapiq_exact_computers'], 'all_reference_direct_shapiq_index_calls': 2992 * 3 + exact_validation['direct_shapiq_index_calls'], 'all_reference_student_full_axis_coordinates': result['counts']['student_full_axis_coordinates'] + exact_validation['student_full_axis_coordinates'], 'all_reference_independent_vs_package_relevant_coordinates': result['counts']['independent_vs_package_relevant_coordinates'] + exact_validation['independent_vs_package_relevant_coordinates'], 'all_reference_raw_package_returned_coordinates': result['counts']['raw_package_returned_coordinates'] + exact_validation['raw_package_returned_coordinates']})
+        result["counts"].update(
+            {
+                "primary_games": 1904,
+                "nonprimary_clean0_games": 1088,
+                "models": 7,
+                "rows_per_model": 272,
+                "background_variants": 4,
+                "fixed_unique_exact_games": exact_validation["fixed_unique_games"],
+                "random_unique_exact_games": exact_validation["random_unique_games"],
+                "random_game_order_cases": exact_validation["random_game_order_cases"],
+                "random_STII_plus_FSII_case_calls": exact_validation["random_STII_plus_FSII_case_calls"],
+                "boundary_order_n_cases": exact_validation["boundary_order_n_cases"],
+                "exact_direct_shapiq_exact_computers": exact_validation["direct_shapiq_exact_computers"],
+                "exact_direct_shapiq_index_calls": exact_validation["direct_shapiq_index_calls"],
+                "all_reference_direct_shapiq_exact_computers": 2992
+                + exact_validation["direct_shapiq_exact_computers"],
+                "all_reference_direct_shapiq_index_calls": 2992 * 3
+                + exact_validation["direct_shapiq_index_calls"],
+                "all_reference_student_full_axis_coordinates": result["counts"][
+                    "student_full_axis_coordinates"
+                ]
+                + exact_validation["student_full_axis_coordinates"],
+                "all_reference_independent_vs_package_relevant_coordinates": result["counts"][
+                    "independent_vs_package_relevant_coordinates"
+                ]
+                + exact_validation["independent_vs_package_relevant_coordinates"],
+                "all_reference_raw_package_returned_coordinates": result["counts"][
+                    "raw_package_returned_coordinates"
+                ]
+                + exact_validation["raw_package_returned_coordinates"],
+            }
+        )
         if result.get('status') != 'PASS' or result['counts']['all_reference_direct_shapiq_exact_computers'] != 3050 or result['counts']['all_reference_direct_shapiq_index_calls'] != 9150:
             raise AssertionError('The complete exact plus empirical reference scope is invalid.')
         return result
@@ -1246,7 +1446,18 @@ if MAIN:
     METHOD_KEYS = ('sii', 'stii', 'fsii')
 
 if MAIN:
-    METHOD_NAMES = ('mobius_transform', 'shapley_taylor_interactions', 'faith_design_matrix', 'faith_kernel_weights', 'faith_shap_interactions', 'faith_shap_closed_form', 'reconstruct_game', 'faithfulness_error', 'masked_model_game', 'contextual_pair_synergy')
+    METHOD_NAMES = (
+        "mobius_transform",
+        "shapley_taylor_interactions",
+        "faith_design_matrix",
+        "faith_kernel_weights",
+        "faith_shap_interactions",
+        "faith_shap_closed_form",
+        "reconstruct_game",
+        "faithfulness_error",
+        "masked_model_game",
+        "contextual_pair_synergy",
+    )
 
 if MAIN:
     FEATURE_NAMES = ('Cement', 'Slag', 'Fly ash', 'Water', 'Superplasticizer', 'Coarse aggregate', 'Fine aggregate', 'Age')
@@ -1313,7 +1524,19 @@ def fit_known_models(train: allocation_Mapping[str, allocation_Any]) -> dict[str
     models['ridge'] = _fit_ridge(train, normalization)
     for record in models.values():
         record['state_hashes'] = {'initial_state': tensor_mapping_sha256(record['initial_state']), 'standardized_state': tensor_mapping_sha256(record['standardized_state']), 'raw_folded_state': tensor_mapping_sha256(record['state'])}
-    return {'phase': 'fitted_before_interactions', 'models': models, 'normalization': normalization, 'train_x_raw': x.clone(), 'train_y_raw': y.clone(), 'train_ids': ids.clone(), 'train_recipe_group_ids': groups.clone(), 'feature_names': FEATURE_NAMES, 'feature_units': FEATURE_UNITS, 'target_name': TARGET_NAME, 'target_unit': TARGET_UNIT}
+    return {
+        "phase": "fitted_before_interactions",
+        "models": models,
+        "normalization": normalization,
+        "train_x_raw": x.clone(),
+        "train_y_raw": y.clone(),
+        "train_ids": ids.clone(),
+        "train_recipe_group_ids": groups.clone(),
+        "feature_names": FEATURE_NAMES,
+        "feature_units": FEATURE_UNITS,
+        "target_name": TARGET_NAME,
+        "target_unit": TARGET_UNIT,
+    }
 
 def verify_known_reproduction(fitted: allocation_Mapping[str, allocation_Any], manifest: allocation_Mapping[str, allocation_Any]) -> dict[str, allocation_Any]:
     """Hard-fail unless all 21 known state hashes and fit identities agree."""
@@ -1336,12 +1559,30 @@ def verify_known_reproduction(fitted: allocation_Mapping[str, allocation_Any], m
     if not allocation_t.equal(train_ids, fitted['train_ids']):
         mismatches.append('train_ids')
     recipe = manifest.get('model_recipe', {})
-    recipe_matches = recipe.get('model_keys') == list(MODEL_KEYS) and recipe.get('model_seeds') == list(MODEL_SEEDS) and (recipe.get('shuffle_seeds') == list(SHUFFLE_SEEDS)) and (recipe.get('training_steps') == TRAINING_STEPS) and (recipe.get('learning_rate') == LEARNING_RATE) and (recipe.get('weight_decay') == WEIGHT_DECAY) and (recipe.get('ridge_penalty') == RIDGE_PENALTY)
+    recipe_matches = (
+        recipe.get("model_keys") == list(MODEL_KEYS)
+        and recipe.get("model_seeds") == list(MODEL_SEEDS)
+        and (recipe.get("shuffle_seeds") == list(SHUFFLE_SEEDS))
+        and (recipe.get("training_steps") == TRAINING_STEPS)
+        and (recipe.get("learning_rate") == LEARNING_RATE)
+        and (recipe.get("weight_decay") == WEIGHT_DECAY)
+        and (recipe.get("ridge_penalty") == RIDGE_PENALTY)
+    )
     if not recipe_matches:
         mismatches.append('training_recipe')
     if mismatches:
         raise AssertionError('Known-model reproduction mismatch: ' + ', '.join(mismatches))
-    return {'status': 'PASS', 'known_section': '16.14/16.15', 'model_state_hashes': observed, 'expected_model_state_hashes': expected, 'mismatches': (), 'state_comparisons': 21, 'training_recipe_match': True, 'train_ids_match': True, 'non_independent_replication': True}
+    return {
+        "status": "PASS",
+        "known_section": "16.14/16.15",
+        "model_state_hashes": observed,
+        "expected_model_state_hashes": expected,
+        "mismatches": (),
+        "state_comparisons": 21,
+        "training_recipe_match": True,
+        "train_ids_match": True,
+        "non_independent_replication": True,
+    }
 
 # %%
 
@@ -1366,7 +1607,18 @@ if MAIN:
     preview_present = 252 & 1 << allocation_np.arange(8) != 0
 
 if MAIN:
-    allocation_display(allocation_pd.DataFrame({'feature': FEATURE_NAMES, 'unit': FEATURE_UNITS, 'query (source 0)': query_row, 'donor (source 173)': donor_row, 'hybrid 11111100': allocation_np.where(preview_present, query_row, donor_row), 'taken from': allocation_np.where(preview_present, 'query', 'donor')}).set_index('feature'))
+    allocation_display(
+        allocation_pd.DataFrame(
+            {
+                "feature": FEATURE_NAMES,
+                "unit": FEATURE_UNITS,
+                "query (source 0)": query_row,
+                "donor (source 173)": donor_row,
+                "hybrid 11111100": allocation_np.where(preview_present, query_row, donor_row),
+                "taken from": allocation_np.where(preview_present, "query", "donor"),
+            }
+        ).set_index("feature")
+    )
 
 # %%
 
@@ -1384,7 +1636,15 @@ if MAIN:
 
 # %%
 
-def donor_replacement_games(model: allocation_t.nn.Module, queries: allocation_t.Tensor, donors: allocation_t.Tensor, *, methods: allocation_Any, donor_source_ids: allocation_t.Tensor | None=None, coalition_batch_size: int=4096) -> dict[str, allocation_t.Tensor]:
+def donor_replacement_games(
+    model: allocation_t.nn.Module,
+    queries: allocation_t.Tensor,
+    donors: allocation_t.Tensor,
+    *,
+    methods: allocation_Any,
+    donor_source_ids: allocation_t.Tensor | None = None,
+    coalition_batch_size: int = 4096,
+) -> dict[str, allocation_t.Tensor]:
     """Retain every single-donor game, then average the declared donor bank."""
     _require_methods(methods)
     x = _float_tensor(queries, 'queries', 2)
@@ -1407,7 +1667,15 @@ def donor_replacement_games(model: allocation_t.nn.Module, queries: allocation_t
         hybrid[..., donor_index] = game
     return {'hybrid_prediction': hybrid, 'coalition_values': hybrid.mean(-1), 'donor_source_ids': donor_source_ids.clone()}
 
-def evaluate_model_games(model: allocation_t.nn.Module, queries: allocation_t.Tensor, donors: allocation_t.Tensor, *, methods: allocation_Any, donor_source_ids: allocation_t.Tensor, coalition_batch_size: int=4096) -> dict[str, allocation_t.Tensor]:
+def evaluate_model_games(
+    model: allocation_t.nn.Module,
+    queries: allocation_t.Tensor,
+    donors: allocation_t.Tensor,
+    *,
+    methods: allocation_Any,
+    donor_source_ids: allocation_t.Tensor,
+    coalition_batch_size: int = 4096,
+) -> dict[str, allocation_t.Tensor]:
     """Construct one retained donor game and compute every exact order-two output."""
     donor = donor_replacement_games(model, queries, donors, methods=methods, donor_source_ids=donor_source_ids, coalition_batch_size=coalition_batch_size)
     explained = explain_complete_games(donor['coalition_values'], methods=methods)
@@ -1487,7 +1755,26 @@ def explain_complete_games(game_values: allocation_t.Tensor, *, methods: allocat
     sizes = coalition_masks(n_players).sum(-1)
     rmse = allocation_t.stack([allocation_t.sqrt(residual[..., sizes == size].square().mean(-1)) for size in range(n_players + 1)], dim=-1)
     kernel_mse = allocation_t.stack([methods.faithfulness_error(values, stii, n_players=n_players), methods.faithfulness_error(values, fsii, n_players=n_players)])
-    result = {'coalition_values': values, 'mobius': mobius, 'ordinary_shapley': ordinary_full[..., singleton_masks], 'sii_pairs': sii, 'stii_coefficients': stii, 'fsii_coefficients': fsii, 'fsii_closed_form': closed, 'fsii_closed_form_error': (fsii - closed).abs().amax(-1), 'pair_values': allocation_t.stack([sii, stii[..., pair_masks], fsii[..., pair_masks]], dim=-2), 'reconstruction': recon, 'residual': residual, 'kernel_mse': kernel_mse, 'rmse_by_size': rmse, 'efficiency_residual': allocation_t.stack([stii.sum(-1) - values[..., -1], fsii.sum(-1) - values[..., -1]]), 'pair_indices': pairs, 'pair_masks': pair_masks}
+    result = {
+        "coalition_values": values,
+        "mobius": mobius,
+        "ordinary_shapley": ordinary_full[..., singleton_masks],
+        "sii_pairs": sii,
+        "stii_coefficients": stii,
+        "fsii_coefficients": fsii,
+        "fsii_closed_form": closed,
+        "fsii_closed_form_error": (fsii - closed).abs().amax(-1),
+        "pair_values": allocation_t.stack([sii, stii[..., pair_masks], fsii[..., pair_masks]], dim=-2),
+        "reconstruction": recon,
+        "residual": residual,
+        "kernel_mse": kernel_mse,
+        "rmse_by_size": rmse,
+        "efficiency_residual": allocation_t.stack(
+            [stii.sum(-1) - values[..., -1], fsii.sum(-1) - values[..., -1]]
+        ),
+        "pair_indices": pairs,
+        "pair_masks": pair_masks,
+    }
     if include_contexts:
         result.update(all_pair_context_synergies(values, n_players=n_players, methods=methods))
     return result
@@ -1519,7 +1806,15 @@ def fixed_random_pair_orders() -> dict[str, allocation_Any]:
         raise ValueError('Random pair orders differ from the manifest.')
     return result
 
-def prepare_study(fitted: allocation_Mapping[str, allocation_Any], train: allocation_Mapping[str, allocation_Any], explain: allocation_Mapping[str, allocation_Any], *, methods: allocation_Any, reference: allocation_Any | None=None, manifest: allocation_Mapping[str, allocation_Any] | None=None) -> dict[str, allocation_Any]:
+def prepare_study(
+    fitted: allocation_Mapping[str, allocation_Any],
+    train: allocation_Mapping[str, allocation_Any],
+    explain: allocation_Mapping[str, allocation_Any],
+    *,
+    methods: allocation_Any,
+    reference: allocation_Any | None = None,
+    manifest: allocation_Mapping[str, allocation_Any] | None = None,
+) -> dict[str, allocation_Any]:
     """Compute and seal every explanation-side decision before audit access."""
     _require_methods(methods)
     manifest = load_manifest() if manifest is None else manifest
@@ -1546,7 +1841,43 @@ def prepare_study(fitted: allocation_Mapping[str, allocation_Any], train: alloca
         design, term_masks = methods.faith_design_matrix(n_players=FEATURES, max_order=order)
         design_contract[order] = {'design': _float_tensor(design, f'faith_design_{order}', 2), 'term_masks': _int_tensor(term_masks, f'term_masks_{order}', 1)}
     design_contract['kernel_weights'] = _float_tensor(methods.faith_kernel_weights(n_players=FEATURES), 'kernel_weights', 1)
-    return {'phase': 'prepared_before_audit', 'audit_used_for_selection': False, 'reproduction': reproduction, 'feature_names': FEATURE_NAMES, 'feature_units': FEATURE_UNITS, 'target_name': TARGET_NAME, 'target_unit': TARGET_UNIT, 'model_keys': MODEL_KEYS, 'method_keys': METHOD_KEYS, 'mask_ids': allocation_t.arange(2 ** FEATURES, dtype=allocation_t.int64), 'coalition_masks': coalition_masks(FEATURES), 'coalition_sizes': coalition_masks(FEATURES).sum(-1).to(allocation_t.int64), 'pair_indices': pair_indices(FEATURES), 'context_masks': primary['context_masks'], 'design_contract': design_contract, 'train_ids': train_ids, 'train_recipe_group_ids': train_groups, 'explain_source_ids': explain_ids, 'explain_recipe_group_ids': explain_groups, 'explain_x_raw': explain_x, 'explain_targets': explain_y, 'backgrounds': backgrounds, 'exact_games': _exact_suite(methods, reference), 'primary64': primary, 'background_variants': variants, 'direct_full_context': direct, 'references': {'exact_suite_checked_in_preparation': reference is not None, 'empirical': _empirical_reference_plan('prepared_before_audit')}, 'rankings': rankings, 'random_pair_orders': fixed_random_pair_orders(), 'fixed_play_defaults': dict(DEFAULT_PLAY), 'source_provenance': dict(manifest.get('source_provenance', {})), 'storage_plan': _storage_plan(manifest, 'prepared_before_audit')}
+    return {
+        "phase": "prepared_before_audit",
+        "audit_used_for_selection": False,
+        "reproduction": reproduction,
+        "feature_names": FEATURE_NAMES,
+        "feature_units": FEATURE_UNITS,
+        "target_name": TARGET_NAME,
+        "target_unit": TARGET_UNIT,
+        "model_keys": MODEL_KEYS,
+        "method_keys": METHOD_KEYS,
+        "mask_ids": allocation_t.arange(2**FEATURES, dtype=allocation_t.int64),
+        "coalition_masks": coalition_masks(FEATURES),
+        "coalition_sizes": coalition_masks(FEATURES).sum(-1).to(allocation_t.int64),
+        "pair_indices": pair_indices(FEATURES),
+        "context_masks": primary["context_masks"],
+        "design_contract": design_contract,
+        "train_ids": train_ids,
+        "train_recipe_group_ids": train_groups,
+        "explain_source_ids": explain_ids,
+        "explain_recipe_group_ids": explain_groups,
+        "explain_x_raw": explain_x,
+        "explain_targets": explain_y,
+        "backgrounds": backgrounds,
+        "exact_games": _exact_suite(methods, reference),
+        "primary64": primary,
+        "background_variants": variants,
+        "direct_full_context": direct,
+        "references": {
+            "exact_suite_checked_in_preparation": reference is not None,
+            "empirical": _empirical_reference_plan("prepared_before_audit"),
+        },
+        "rankings": rankings,
+        "random_pair_orders": fixed_random_pair_orders(),
+        "fixed_play_defaults": dict(DEFAULT_PLAY),
+        "source_provenance": dict(manifest.get("source_provenance", {})),
+        "storage_plan": _storage_plan(manifest, "prepared_before_audit"),
+    }
 
 # %%
 
@@ -1610,7 +1941,14 @@ def within_size_shuffle_control(game_values: allocation_t.Tensor, observed_pair_
     pairs = pair_indices(FEATURES)
     pair_masks = 1 << pairs[:, 0] | 1 << pairs[:, 1]
     pair_values = allocation_t.stack([pairwise_sii(flat, n_players=FEATURES), stii[..., pair_masks], fsii[..., pair_masks]], dim=-2).reshape(WITHIN_SIZE_REPLICATES, len(values), len(METHOD_KEYS), 28)
-    return {**schedule, 'method_keys': METHOD_KEYS, 'pair_values': pair_values, 'observed': _localization_statistics(observed_pair_values, recipe_group_ids), 'null': _localization_statistics(pair_values, recipe_group_ids), 'interpretation': 'structural null; not expected to have zero pair interaction'}
+    return {
+        **schedule,
+        "method_keys": METHOD_KEYS,
+        "pair_values": pair_values,
+        "observed": _localization_statistics(observed_pair_values, recipe_group_ids),
+        "null": _localization_statistics(pair_values, recipe_group_ids),
+        "interpretation": "structural null; not expected to have zero pair interaction",
+    }
 
 def background_sensitivity(variants: allocation_Mapping[str, allocation_Mapping[str, allocation_Any]]) -> dict[str, allocation_Any]:
     """Compare every clean_0 finite-background game with primary64."""
@@ -1620,10 +1958,28 @@ def background_sensitivity(variants: allocation_Mapping[str, allocation_Mapping[
     result = {}
     for name, item in variants.items():
         pair_movement = item['pair_values'] - primary['pair_values']
-        result[name] = {'base_movement': item['coalition_values'][..., 0] - primary['coalition_values'][..., 0], 'prediction_movement': item['coalition_values'][..., -1] - primary['coalition_values'][..., -1], 'ordinary_shapley_movement': item['ordinary_shapley'] - primary['ordinary_shapley'], 'pair_movement': pair_movement, 'absolute_pair_movement': pair_movement.abs(), 'pair_sign_change': allocation_t.signbit(item['pair_values']) != allocation_t.signbit(primary['pair_values']), 'pair_rank_change': _pair_ranks(item['pair_values']) - _pair_ranks(primary['pair_values']), 'full_context_movement': item['full_context_synergy'] - primary['full_context_synergy']}
+        result[name] = {
+            "base_movement": item["coalition_values"][..., 0] - primary["coalition_values"][..., 0],
+            "prediction_movement": item["coalition_values"][..., -1] - primary["coalition_values"][..., -1],
+            "ordinary_shapley_movement": item["ordinary_shapley"] - primary["ordinary_shapley"],
+            "pair_movement": pair_movement,
+            "absolute_pair_movement": pair_movement.abs(),
+            "pair_sign_change": allocation_t.signbit(item["pair_values"])
+            != allocation_t.signbit(primary["pair_values"]),
+            "pair_rank_change": _pair_ranks(item["pair_values"]) - _pair_ranks(primary["pair_values"]),
+            "full_context_movement": item["full_context_synergy"] - primary["full_context_synergy"],
+        }
     return result
 
-def evaluate_study(fitted: allocation_Mapping[str, allocation_Any], prepared: allocation_Mapping[str, allocation_Any], audit: allocation_Mapping[str, allocation_Any], *, methods: allocation_Any, reference: allocation_Any | None=None, manifest: allocation_Mapping[str, allocation_Any] | None=None) -> dict[str, allocation_Any]:
+def evaluate_study(
+    fitted: allocation_Mapping[str, allocation_Any],
+    prepared: allocation_Mapping[str, allocation_Any],
+    audit: allocation_Mapping[str, allocation_Any],
+    *,
+    methods: allocation_Any,
+    reference: allocation_Any | None = None,
+    manifest: allocation_Mapping[str, allocation_Any] | None = None,
+) -> dict[str, allocation_Any]:
     """Evaluate every prespecified audit outcome without changing preparation."""
     _require_methods(methods)
     if prepared.get('phase') != 'prepared_before_audit' or prepared.get('audit_used_for_selection') is not False:
@@ -1652,7 +2008,46 @@ def evaluate_study(fitted: allocation_Mapping[str, allocation_Any], prepared: al
     all_groups = allocation_t.cat([prepared['explain_recipe_group_ids'], audit_groups])
     support = nearest_training_diagnostics(fitted['train_x_raw'], fitted['train_ids'], all_x, backgrounds['primary64']['x_raw'][:SUPPORT_DONORS], fitted['normalization'])
     row_split = allocation_t.cat([allocation_t.zeros(len(prepared['explain_source_ids']), dtype=allocation_t.int64), allocation_t.ones(len(audit_ids), dtype=allocation_t.int64)])
-    return {'phase': 'evaluated_after_audit', 'audit_used_for_selection': False, 'reproduction': reproduction, 'feature_names': FEATURE_NAMES, 'feature_units': FEATURE_UNITS, 'target_name': TARGET_NAME, 'target_unit': TARGET_UNIT, 'model_keys': MODEL_KEYS, 'method_keys': METHOD_KEYS, 'source_ids': all_ids, 'row_split': row_split, 'split_labels': ('explanation', 'audit'), 'recipe_group_ids': all_groups, 'audit_source_ids': audit_ids, 'audit_recipe_group_ids': audit_groups, 'audit_x_raw': audit_x, 'audit_targets': audit_y, 'primary64_audit': primary_audit, 'background_variants_audit': variants_audit, 'all_rows': {'primary64': primary_all, 'background_variants': variants_all}, 'direct_full_context': direct_all, 'performance': {'explanation': _performance(fitted, prepared['explain_x_raw'], prepared['explain_targets']), 'audit': _performance(fitted, audit_x, audit_y)}, 'rankings': prepared['rankings'], 'pair_capture': {**curves, 'random_pair_orders': random_orders, 'method_keys': METHOD_KEYS}, 'random_controls': {'within_size': null}, 'background_sensitivity': background_sensitivity(variants_all), 'support': support, 'references': {'prepared': prepared['references'], 'empirical': _empirical_reference_plan('evaluated_after_audit'), 'adapter_supplied': reference is not None}, 'fixed_play_defaults': dict(DEFAULT_PLAY), 'source_provenance': dict(prepared.get('source_provenance', {})), 'storage_plan': _storage_plan(manifest, 'evaluated_after_audit')}
+    return {
+        "phase": "evaluated_after_audit",
+        "audit_used_for_selection": False,
+        "reproduction": reproduction,
+        "feature_names": FEATURE_NAMES,
+        "feature_units": FEATURE_UNITS,
+        "target_name": TARGET_NAME,
+        "target_unit": TARGET_UNIT,
+        "model_keys": MODEL_KEYS,
+        "method_keys": METHOD_KEYS,
+        "source_ids": all_ids,
+        "row_split": row_split,
+        "split_labels": ("explanation", "audit"),
+        "recipe_group_ids": all_groups,
+        "audit_source_ids": audit_ids,
+        "audit_recipe_group_ids": audit_groups,
+        "audit_x_raw": audit_x,
+        "audit_targets": audit_y,
+        "primary64_audit": primary_audit,
+        "background_variants_audit": variants_audit,
+        "all_rows": {"primary64": primary_all, "background_variants": variants_all},
+        "direct_full_context": direct_all,
+        "performance": {
+            "explanation": _performance(fitted, prepared["explain_x_raw"], prepared["explain_targets"]),
+            "audit": _performance(fitted, audit_x, audit_y),
+        },
+        "rankings": prepared["rankings"],
+        "pair_capture": {**curves, "random_pair_orders": random_orders, "method_keys": METHOD_KEYS},
+        "random_controls": {"within_size": null},
+        "background_sensitivity": background_sensitivity(variants_all),
+        "support": support,
+        "references": {
+            "prepared": prepared["references"],
+            "empirical": _empirical_reference_plan("evaluated_after_audit"),
+            "adapter_supplied": reference is not None,
+        },
+        "fixed_play_defaults": dict(DEFAULT_PLAY),
+        "source_provenance": dict(prepared.get("source_provenance", {})),
+        "storage_plan": _storage_plan(manifest, "evaluated_after_audit"),
+    }
 
 # %%
 
@@ -1680,7 +2075,15 @@ def flatten_reference_leaf(leaf: str) -> allocation_Tensor:
     return torch.cat([block[leaf].reshape(-1, block[leaf].shape[-1]) for block in reference_blocks])
 
 if MAIN:
-    empirical_reference = reference_check(flatten_reference_leaf('coalition_values'), flatten_reference_leaf('stii_coefficients'), flatten_reference_leaf('fsii_coefficients'), flatten_reference_leaf('sii_pairs'), n_players=8, order=2, expected_game_count=2992)
+    empirical_reference = reference_check(
+        flatten_reference_leaf("coalition_values"),
+        flatten_reference_leaf("stii_coefficients"),
+        flatten_reference_leaf("fsii_coefficients"),
+        flatten_reference_leaf("sii_pairs"),
+        n_players=8,
+        order=2,
+        expected_game_count=2992,
+    )
 
 if MAIN:
     reference_branches = []
@@ -1705,7 +2108,17 @@ if MAIN:
 
 # %%
 
-def empirical_context_play(evaluated: allocation_Mapping[str, allocation_Any], methods: allocation_Any, *, model_key: str='clean_0', source_id: int=0, background_key: str='primary64', pair: tuple[int, int]=(0, 1), context_mask: int=252, donor_source_id: int | None=None) -> dict[str, allocation_Any]:
+def empirical_context_play(
+    evaluated: allocation_Mapping[str, allocation_Any],
+    methods: allocation_Any,
+    *,
+    model_key: str = "clean_0",
+    source_id: int = 0,
+    background_key: str = "primary64",
+    pair: tuple[int, int] = (0, 1),
+    context_mask: int = 252,
+    donor_source_id: int | None = None,
+) -> dict[str, allocation_Any]:
     """Inspect a real retained row, donor bank, pair, and coalition context."""
     _require_methods(methods)
     if evaluated.get('phase') != 'evaluated_after_audit':
@@ -1728,7 +2141,13 @@ def empirical_context_play(evaluated: allocation_Mapping[str, allocation_Any], m
     if background_key == 'primary64':
         primary = evaluated['all_rows']['primary64']
         model_index = MODEL_KEYS.index(model_key)
-        block = {key: (value[:, model_index] if key in _METHOD_FIRST_LEAVES else value[model_index]) if isinstance(value, allocation_t.Tensor) and key not in _SHARED_GAME_LEAVES else value for key, value in primary.items() if key != 'model_keys'}
+        block = {
+            key: (value[:, model_index] if key in _METHOD_FIRST_LEAVES else value[model_index])
+            if isinstance(value, allocation_t.Tensor) and key not in _SHARED_GAME_LEAVES
+            else value
+            for key, value in primary.items()
+            if key != "model_keys"
+        }
         hybrid_meta = primary['hybrid_prediction']
         block['hybrid_prediction'] = {**hybrid_meta, 'explain': hybrid_meta['explain'][model_index], 'audit': hybrid_meta['audit'][model_index]}
     else:
@@ -1757,7 +2176,30 @@ def empirical_context_play(evaluated: allocation_Mapping[str, allocation_Any], m
         reverse = allocation_t.tensor((right, left), dtype=allocation_t.int64)
         pair_row = allocation_t.nonzero((pair_indices(FEATURES) == reverse).all(-1)).flatten()
     pair_index = int(pair_row[0])
-    return {'kind': 'empirical_context_play', 'model_key': model_key, 'source_id': int(source_id), 'split': 'audit_reuse' if int(evaluated['row_split'][row_index]) else 'explanation', 'background_key': background_key, 'game_label': game_label, 'target_unit': TARGET_UNIT, 'donor_source_ids': selected_donor_ids, 'pair': tuple(pair), 'context_mask': int(context_mask), 'four_masks': masks, 'four_values_by_donor': four_by_donor, 'four_values': four_by_donor.mean(-1), 'local_synergy_by_donor': four_by_donor[3] - four_by_donor[1] - four_by_donor[2] + four_by_donor[0], 'local_synergy': game[masks[3]] - game[masks[1]] - game[masks[2]] + game[masks[0]], 'pair_values': explained['pair_values'][..., pair_index], 'method_keys': METHOD_KEYS, 'game_values': game.clone(), 'interprets_model_input_intervention_only': True}
+    return {
+        "kind": "empirical_context_play",
+        "model_key": model_key,
+        "source_id": int(source_id),
+        "split": "audit_reuse" if int(evaluated["row_split"][row_index]) else "explanation",
+        "background_key": background_key,
+        "game_label": game_label,
+        "target_unit": TARGET_UNIT,
+        "donor_source_ids": selected_donor_ids,
+        "pair": tuple(pair),
+        "context_mask": int(context_mask),
+        "four_masks": masks,
+        "four_values_by_donor": four_by_donor,
+        "four_values": four_by_donor.mean(-1),
+        "local_synergy_by_donor": four_by_donor[3]
+        - four_by_donor[1]
+        - four_by_donor[2]
+        + four_by_donor[0],
+        "local_synergy": game[masks[3]] - game[masks[1]] - game[masks[2]] + game[masks[0]],
+        "pair_values": explained["pair_values"][..., pair_index],
+        "method_keys": METHOD_KEYS,
+        "game_values": game.clone(),
+        "interprets_model_input_intervention_only": True,
+    }
 
 # %%
 
@@ -1765,8 +2207,26 @@ def native_play(evaluated: allocation_Mapping[str, allocation_Any], *, methods: 
     """Assemble the fixed content-blind native result without live model objects."""
     if evaluated.get('phase') != 'evaluated_after_audit':
         raise ValueError('Run the complete frozen evaluation before native_play.')
-    empirical = empirical_context_play(evaluated, methods, model_key=DEFAULT_PLAY['model_key'], source_id=DEFAULT_PLAY['source_id'], background_key=DEFAULT_PLAY['background_key'], pair=DEFAULT_PLAY['pair'], context_mask=DEFAULT_PLAY['context_mask'], donor_source_id=None)
-    donor = empirical_context_play(evaluated, methods, model_key=DEFAULT_PLAY['model_key'], source_id=DEFAULT_PLAY['source_id'], background_key=DEFAULT_PLAY['background_key'], pair=DEFAULT_PLAY['pair'], context_mask=DEFAULT_PLAY['context_mask'], donor_source_id=DEFAULT_PLAY['donor_source_id'])
+    empirical = empirical_context_play(
+        evaluated,
+        methods,
+        model_key=DEFAULT_PLAY["model_key"],
+        source_id=DEFAULT_PLAY["source_id"],
+        background_key=DEFAULT_PLAY["background_key"],
+        pair=DEFAULT_PLAY["pair"],
+        context_mask=DEFAULT_PLAY["context_mask"],
+        donor_source_id=None,
+    )
+    donor = empirical_context_play(
+        evaluated,
+        methods,
+        model_key=DEFAULT_PLAY["model_key"],
+        source_id=DEFAULT_PLAY["source_id"],
+        background_key=DEFAULT_PLAY["background_key"],
+        pair=DEFAULT_PLAY["pair"],
+        context_mask=DEFAULT_PLAY["context_mask"],
+        donor_source_id=DEFAULT_PLAY["donor_source_id"],
+    )
     ids = _int_tensor(evaluated['source_ids'], 'source_ids', 1)
     row_positions = allocation_t.nonzero(ids == DEFAULT_PLAY['source_id']).flatten()
     if len(row_positions) != 1:
@@ -1775,8 +2235,42 @@ def native_play(evaluated: allocation_Mapping[str, allocation_Any], *, methods: 
     primary = evaluated['all_rows']['primary64']
     clean_index = MODEL_KEYS.index('clean_0')
     ridge_index = MODEL_KEYS.index('ridge')
-    fixed_row = {'model_key': 'clean_0', 'source_id': DEFAULT_PLAY['source_id'], 'background_key': 'primary64', 'order': EMPIRICAL_ORDER, 'donor_count': int(primary['donor_source_ids'].numel()), 'target_unit': TARGET_UNIT, 'pair_indices': primary['pair_indices'], 'stii_coefficients': primary['stii_coefficients'][clean_index, row_index], 'fsii_coefficients': primary['fsii_coefficients'][clean_index, row_index], 'sii_pairs': primary['sii_pairs'][clean_index, row_index], 'ridge_pair_max_abs': primary['pair_values'][ridge_index, row_index].abs().amax()}
-    return {'phase': 'native_play_from_frozen_evaluation', 'fixed_defaults': dict(DEFAULT_PLAY), 'exact_dividend': exact_dividend_play(methods=methods), 'empirical_background_average': empirical, 'empirical_fixed_donor': donor, 'fixed_row': fixed_row, 'overview': {'feature_names': evaluated['feature_names'], 'feature_units': evaluated['feature_units'], 'target_name': evaluated['target_name'], 'target_unit': evaluated['target_unit'], 'model_keys': evaluated['model_keys'], 'method_keys': evaluated['method_keys'], 'source_ids': evaluated['source_ids'], 'row_split': evaluated['row_split'], 'performance': evaluated['performance'], 'rankings': evaluated['rankings'], 'pair_capture': evaluated['pair_capture'], 'background_sensitivity': evaluated['background_sensitivity'], 'direct_full_context': evaluated['direct_full_context']}}
+    fixed_row = {
+        "model_key": "clean_0",
+        "source_id": DEFAULT_PLAY["source_id"],
+        "background_key": "primary64",
+        "order": EMPIRICAL_ORDER,
+        "donor_count": int(primary["donor_source_ids"].numel()),
+        "target_unit": TARGET_UNIT,
+        "pair_indices": primary["pair_indices"],
+        "stii_coefficients": primary["stii_coefficients"][clean_index, row_index],
+        "fsii_coefficients": primary["fsii_coefficients"][clean_index, row_index],
+        "sii_pairs": primary["sii_pairs"][clean_index, row_index],
+        "ridge_pair_max_abs": primary["pair_values"][ridge_index, row_index].abs().amax(),
+    }
+    return {
+        "phase": "native_play_from_frozen_evaluation",
+        "fixed_defaults": dict(DEFAULT_PLAY),
+        "exact_dividend": exact_dividend_play(methods=methods),
+        "empirical_background_average": empirical,
+        "empirical_fixed_donor": donor,
+        "fixed_row": fixed_row,
+        "overview": {
+            "feature_names": evaluated["feature_names"],
+            "feature_units": evaluated["feature_units"],
+            "target_name": evaluated["target_name"],
+            "target_unit": evaluated["target_unit"],
+            "model_keys": evaluated["model_keys"],
+            "method_keys": evaluated["method_keys"],
+            "source_ids": evaluated["source_ids"],
+            "row_split": evaluated["row_split"],
+            "performance": evaluated["performance"],
+            "rankings": evaluated["rankings"],
+            "pair_capture": evaluated["pair_capture"],
+            "background_sensitivity": evaluated["background_sensitivity"],
+            "direct_full_context": evaluated["direct_full_context"],
+        },
+    }
 
 # %%
 
@@ -1867,7 +2361,16 @@ if MAIN:
     DONOR_SOURCE_ID = None
 
 if MAIN:
-    context_play = empirical_context_play(evaluated, methods=allocation_methods, model_key=allocation_MODEL_KEY, source_id=allocation_SOURCE_ID, background_key=BACKGROUND_KEY, pair=PAIR, context_mask=CONTEXT_MASK, donor_source_id=DONOR_SOURCE_ID)
+    context_play = empirical_context_play(
+        evaluated,
+        methods=allocation_methods,
+        model_key=allocation_MODEL_KEY,
+        source_id=allocation_SOURCE_ID,
+        background_key=BACKGROUND_KEY,
+        pair=PAIR,
+        context_mask=CONTEXT_MASK,
+        donor_source_id=DONOR_SOURCE_ID,
+    )
 
 if MAIN:
     allocation_figure = plot_donor_context_play(context_play, prepared['feature_names'])
@@ -2085,7 +2588,16 @@ def query_sampled_game(game: Callable[[estimator_Tensor], estimator_Tensor], sam
     observed = game(unique)
     _values(observed, len(unique), 'game output')
     restored = observed[..., inverse]
-    return {'boundary_values': restored[..., :len(edges)], 'sampled_values': restored[..., len(edges):], 'queried_masks': unique, 'queried_values': observed, 'draw_requests': len(sampled_masks), 'boundary_queries': len(edges), 'total_requests': len(requested), 'unique_queries': len(unique)}
+    return {
+        "boundary_values": restored[..., : len(edges)],
+        "sampled_values": restored[..., len(edges) :],
+        "queried_masks": unique,
+        "queried_values": observed,
+        "draw_requests": len(sampled_masks),
+        "boundary_queries": len(edges),
+        "total_requests": len(requested),
+        "unique_queries": len(unique),
+    }
 
 if MAIN:
     estimator_tests.test_query_sampled_game(fn=query_sampled_game)
@@ -2129,7 +2641,15 @@ def constrained_wls(design: estimator_Tensor, values: estimator_Tensor, weights:
     else:
         coefficients, free_rank = (particular, 0)
         singular_values = estimator_t.empty(0, dtype=estimator_t.float64)
-    return {'coefficients': coefficients, 'constraint_rank': rank, 'free_parameters': free, 'free_rank': free_rank, 'identified': free_rank == free, 'singular_values': singular_values, 'constraint_residual': coefficients @ constraints.T - targets}
+    return {
+        "coefficients": coefficients,
+        "constraint_rank": rank,
+        "free_parameters": free,
+        "free_rank": free_rank,
+        "identified": free_rank == free,
+        "singular_values": singular_values,
+        "constraint_residual": coefficients @ constraints.T - targets,
+    }
 
 if MAIN:
     estimator_tests.test_constrained_wls(fn=constrained_wls)
@@ -2201,7 +2721,17 @@ if MAIN:
 # %%
 
 if MAIN:
-    estimator_methods = estimator_SimpleNamespace(coalition_design=coalition_design, sii_query_weights=sii_query_weights, sample_coalitions=sample_coalitions, shapiq_estimate=shapiq_estimate, query_sampled_game=query_sampled_game, constrained_wls=constrained_wls, pair_residual_design=pair_residual_design, kernel_weights=kernel_weights, kernelshap_iq=kernelshap_iq)
+    estimator_methods = estimator_SimpleNamespace(
+        coalition_design=coalition_design,
+        sii_query_weights=sii_query_weights,
+        sample_coalitions=sample_coalitions,
+        shapiq_estimate=shapiq_estimate,
+        query_sampled_game=query_sampled_game,
+        constrained_wls=constrained_wls,
+        pair_residual_design=pair_residual_design,
+        kernel_weights=kernel_weights,
+        kernelshap_iq=kernelshap_iq,
+    )
 
 # %%
 
