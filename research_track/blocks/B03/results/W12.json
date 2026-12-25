@@ -444,6 +444,30 @@
    }
   }
  },
+ "one of each pair, chosen": {
+  "writes more": {
+   "neurons": 106,
+   "damage": 17.531,
+   "interval": [
+    9.918,
+    27.415
+   ],
+   "every pick": [
+    17.531
+   ]
+  },
+  "writes less": {
+   "neurons": 106,
+   "damage": 3.867,
+   "interval": [
+    2.831,
+    5.092
+   ],
+   "every pick": [
+    3.867
+   ]
+  }
+ },
  "texts": 12,
  "cancelled": {
   "same, above 0.7": 0.552,

@@ -413,31 +413,40 @@
  },
  "synonym pairs": 45,
  "synonyms": {
-  "token": {
-   "coin": {
-    "rate": 0.758,
-    "interval": [
-     0.712,
-     0.801
-    ],
-    "draws": [
-     0.619,
-     0.876
-    ]
-   }
+  "rate": 0.758,
+  "interval": [
+   0.712,
+   0.801
+  ],
+  "draws": [
+   0.619,
+   0.876
+  ]
+ },
+ "new kinds": {
+  "animals": {
+   "called living": 0.162,
+   "above a thing": 0.858,
+   "range": [
+    0.024,
+    0.283
+   ]
   },
-  "noun": {
-   "coin": {
-    "rate": 0.47,
-    "interval": [
-     0.438,
-     0.501
-    ],
-    "draws": [
-     0.367,
-     0.644
-    ]
-   }
+  "people": {
+   "called living": 0.563,
+   "above a thing": 0.953,
+   "range": [
+    0.108,
+    0.94
+   ]
+  },
+  "both kinds": {
+   "called living": 0.977,
+   "above a thing": 0.997,
+   "range": [
+    0.932,
+    0.999
+   ]
   }
  },
  "many words": {

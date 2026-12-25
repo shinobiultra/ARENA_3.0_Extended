@@ -16,7 +16,7 @@ from torch import Tensor
 from torch.testing import assert_close
 
 from . import gpt2_core as core
-from .nouns import LIVING, SYNONYMS, THINGS
+from .nouns import ANIMALS, LIVING, SYNONYMS, THINGS
 
 AFTER = 6  # blocks that have run when we read a noun
 DRAWS = 20  # how often we flip all the coins again
@@ -219,6 +219,45 @@ def many_words(outside_scores, table: Tensor) -> dict:
     return result
 
 
+def new_kinds(states: Tensor, rounds: int = 20) -> dict:
+    """Ask for living or not when one kind of living thing was missing from the training nouns.
+
+    Every probe trains on 31 living nouns and 31 things, drawn anew in each round. It is scored on
+    every living noun of the kind we ask about, and on the other things.
+    """
+    generator, size = torch.Generator().manual_seed(2), len(ANIMALS)
+    animals, people = torch.arange(size), torch.arange(size, len(LIVING))
+    things = torch.arange(len(LIVING), len(LIVING) + len(THINGS))
+
+    def shuffled(nouns: Tensor) -> Tensor:
+        return nouns[torch.randperm(len(nouns), generator=generator)]
+
+    calls: dict[str, list] = {"animals": [], "people": [], "both kinds": []}
+    for _ in range(rounds):
+        apart, mixed = shuffled(things), shuffled(torch.cat([animals, people]))
+        for trained_on, learn, ask in (
+            ("animals", animals, people),
+            ("people", shuffled(people)[:size], animals),
+            ("both kinds", mixed[:size], mixed[size:]),
+        ):
+            rows = torch.cat([learn, apart[:size]])
+            aims = torch.ones(2 * size, *states.shape[1:3], dtype=torch.float64)
+            aims[size:] = -1
+            predict = fit(states[rows].flatten(0, 2), aims.flatten()[:, None])
+            yes, no = (predict(states[n].flatten(0, 2))[:, 0] for n in (ask, apart[size:]))
+            above = (yes[:, None] > no).double().mean().item()
+            calls[trained_on].append([(yes > 0).double().mean().item(), above])
+    return {
+        name: dict(
+            zip(
+                ("called living", "above a thing"), torch.tensor(rows).mean(0).tolist(), strict=True
+            )
+        )
+        | {"range": [min(row[0] for row in rows), max(row[0] for row in rows)]}
+        for name, rows in calls.items()
+    }
+
+
 @torch.no_grad()
 def experiment(
     outside_scores: Callable[[Tensor, Tensor, Tensor, Fit], Tensor] = outside_scores,
@@ -227,7 +266,7 @@ def experiment(
 ) -> dict:
     """Give the same probe three exams, on coin flips and on a real property.
 
-    The extras are the word embeddings, the synonyms and the larger vocabularies.
+    The extras are the word embeddings, the synonyms, new kinds and the larger vocabularies.
     """
     _, model = core.load()
     table = model.transformer.wte.weight
@@ -249,7 +288,9 @@ def experiment(
         result["exams"][name] = exams(outside_scores, states[:count], nouns, living)
         if extras and name == TRAINED:
             result["synonym pairs"] = len(similar)
-            result["synonyms"] = exams(outside_scores, states[count:], similar, splits=unseen)
+            pairs = exams(outside_scores, states[count:], similar, splits=("token",))
+            result["synonyms"] = pairs["token"]["coin"]
+            result["new kinds"] = new_kinds(states[:count])
     if extras:
         # An embedding is the same in every sentence, so one row per token is enough.
         states = table[nouns][:, :, None].double()
@@ -287,13 +328,24 @@ def summary(result: dict) -> str:
                 f"{percent(coin):<5}[{spread(coin['interval'])}] {'(' + spread(coin['draws']) + ')':<11}"
                 f"{percent(living):>9} [{spread(living['interval'])}]"
             )
-    if synonyms := result.get("synonyms"):
+    if coin := result.get("synonyms"):
         lines += ["", f"coin flips on {result['synonym pairs']} pairs such as car and automobile"]
-        for split, title in (("token", "new token"), ("noun", "new pair")):
-            coin = synonyms[split]["coin"]
+        lines.append(
+            f"{TRAINED:<18}{'new token':<15}"
+            f"{percent(coin):<5}[{spread(coin['interval'])}] ({spread(coin['draws'])})"
+        )
+    if kinds := result.get("new kinds"):
+        lines += [
+            "",
+            "living or not, trained on 31 living nouns and 31 things (range over 20 rounds)",
+        ]
+        asked = {"animals": "people", "people": "animals", "both kinds": "new nouns of both"}
+        for trained_on, row in kinds.items():
+            called, above = (f"{100 * row[key]:.0f}%" for key in ("called living", "above a thing"))
+            low, high = (f"{100 * value:.0f}%" for value in row["range"])
             lines.append(
-                f"{TRAINED if split == 'token' else '':<18}{title:<15}"
-                f"{percent(coin):<5}[{spread(coin['interval'])}] ({spread(coin['draws'])})"
+                f"  trained on {trained_on:<12}{asked[trained_on]:<18}called living {called:>4} "
+                f"({low} to {high})   score above a thing {above:>4}"
             )
     if many := result.get("many words"):
         lines += ["", "coin flips on more words, read from their plain embeddings"]

@@ -33,6 +33,8 @@
        -45.736
       ]
      },
+     "median aim": -46.0,
+     "length": 1.71,
      "largest move": 99.0
     },
     "line": {
@@ -44,6 +46,8 @@
        -1.746
       ]
      },
+     "median aim": 0.0,
+     "length": 0.313,
      "largest move": 32.0
     },
     "wave": {
@@ -55,6 +59,8 @@
        -44.943
       ]
      },
+     "median aim": -45.0,
+     "length": 1.524,
      "largest move": 99.0
     },
     "line and wave": {
@@ -66,6 +72,8 @@
        -47.798
       ]
      },
+     "median aim": -48.0,
+     "length": 1.58,
      "largest move": 104.0
     },
     "real step minus the wave": {
@@ -77,17 +85,34 @@
        0.217
       ]
      },
+     "median aim": 0.0,
+     "length": 0.813,
      "largest move": 26.0
     },
-    "line, as long as the real step": {
-     "probe": -272.573,
+    "wave, as short as the line": {
+     "probe": -0.072,
      "aim": {
-      "mean": -9.458,
+      "mean": -9.316,
       "interval": [
-       -9.951,
-       -9.014
+       -9.602,
+       -9.017
       ]
      },
+     "median aim": -9.0,
+     "length": 0.313,
+     "largest move": 52.0
+    },
+    "line, as long as the wave": {
+     "probe": -242.933,
+     "aim": {
+      "mean": -9.02,
+      "interval": [
+       -9.471,
+       -8.635
+      ]
+     },
+     "median aim": -6.0,
+     "length": 1.524,
      "largest move": 79.0
     },
     "random": {
@@ -99,6 +124,8 @@
        1.218
       ]
      },
+     "median aim": 0.0,
+     "length": 1.71,
      "largest move": 38.0
     }
    }
@@ -125,6 +152,8 @@
        -46.194
       ]
      },
+     "median aim": -46.0,
+     "length": 1.71,
      "largest move": 102.0
     },
     "line": {
@@ -136,6 +165,8 @@
        -1.488
       ]
      },
+     "median aim": 0.0,
+     "length": 0.313,
      "largest move": 44.0
     },
     "wave": {
@@ -147,6 +178,8 @@
        -45.324
       ]
      },
+     "median aim": -45.0,
+     "length": 1.524,
      "largest move": 102.0
     },
     "line and wave": {
@@ -158,6 +191,8 @@
        -48.06
       ]
      },
+     "median aim": -48.0,
+     "length": 1.58,
      "largest move": 102.0
     },
     "real step minus the wave": {
@@ -169,17 +204,34 @@
        0.257
       ]
      },
+     "median aim": 0.0,
+     "length": 0.813,
      "largest move": 21.0
     },
-    "line, as long as the real step": {
-     "probe": -272.573,
+    "wave, as short as the line": {
+     "probe": -0.072,
      "aim": {
-      "mean": -8.883,
+      "mean": -9.009,
       "interval": [
-       -9.336,
-       -8.427
+       -9.33,
+       -8.682
       ]
      },
+     "median aim": -8.0,
+     "length": 0.313,
+     "largest move": 58.0
+    },
+    "line, as long as the wave": {
+     "probe": -242.933,
+     "aim": {
+      "mean": -8.522,
+      "interval": [
+       -8.907,
+       -8.147
+      ]
+     },
+     "median aim": -6.0,
+     "length": 1.524,
      "largest move": 70.0
     },
     "random": {
@@ -191,6 +243,8 @@
        1.339
       ]
      },
+     "median aim": 0.0,
+     "length": 1.71,
      "largest move": 52.0
     }
    }
@@ -241,11 +295,18 @@
       0.967
      ]
     },
-    "line, as long as the real step": {
-     "mean": 0.659,
+    "wave, as short as the line": {
+     "mean": 0.965,
      "interval": [
-      0.653,
-      0.666
+      0.963,
+      0.967
+     ]
+    },
+    "line, as long as the wave": {
+     "mean": 0.72,
+     "interval": [
+      0.713,
+      0.727
      ]
     },
     "random": {
@@ -299,11 +360,18 @@
       0.92
      ]
     },
-    "line, as long as the real step": {
-     "mean": 0.306,
+    "wave, as short as the line": {
+     "mean": 0.92,
      "interval": [
-      0.302,
-      0.309
+      0.916,
+      0.924
+     ]
+    },
+    "line, as long as the wave": {
+     "mean": 0.335,
+     "interval": [
+      0.331,
+      0.339
      ]
     },
     "random": {
@@ -359,11 +427,18 @@
       0.967
      ]
     },
-    "line, as long as the real step": {
-     "mean": 0.678,
+    "wave, as short as the line": {
+     "mean": 0.965,
      "interval": [
-      0.668,
-      0.688
+      0.962,
+      0.968
+     ]
+    },
+    "line, as long as the wave": {
+     "mean": 0.732,
+     "interval": [
+      0.722,
+      0.741
      ]
     },
     "random": {
@@ -417,11 +492,18 @@
       0.919
      ]
     },
-    "line, as long as the real step": {
-     "mean": 0.313,
+    "wave, as short as the line": {
+     "mean": 0.922,
      "interval": [
-      0.306,
-      0.32
+      0.917,
+      0.926
+     ]
+    },
+    "line, as long as the wave": {
+     "mean": 0.342,
+     "interval": [
+      0.335,
+      0.349
      ]
     },
     "random": {
@@ -506,53 +588,77 @@
  },
  "other starts": {
   "300": {
-   "line": -41.993,
-   "wave": 91.003,
+   "line": {
+    "mean": -41.993,
+    "median": -4.0
+   },
+   "wave": {
+    "mean": 91.003,
+    "median": -32.0
+   },
    "jumps with the wave": 0.267
   },
   "400": {
-   "line": -4.207,
-   "wave": 28.411,
+   "line": {
+    "mean": -4.207,
+    "median": -3.0
+   },
+   "wave": {
+    "mean": 28.411,
+    "median": -44.0
+   },
    "jumps with the wave": 0.154
   },
   "500": {
-   "line": -1.893,
-   "wave": -45.539,
+   "line": {
+    "mean": -1.893,
+    "median": 0.0
+   },
+   "wave": {
+    "mean": -45.539,
+    "median": -45.0
+   },
    "jumps with the wave": 0.0
   },
   "600": {
-   "line": 0.182,
-   "wave": -40.571,
+   "line": {
+    "mean": 0.182,
+    "median": 0.0
+   },
+   "wave": {
+    "mean": -40.571,
+    "median": -41.0
+   },
    "jumps with the wave": 0.0
   }
  },
  "other periods": {
   "270": {
-   "mean": 5.371,
+   "mean": 9.625,
    "interval": [
-    4.98,
-    5.779
+    9.071,
+    10.171
    ]
   },
   "500": {
-   "mean": -46.114,
+   "mean": -43.777,
    "interval": [
-    -46.676,
-    -45.565
+    -44.374,
+    -43.191
    ]
   },
   "600": {
-   "mean": -40.764,
+   "mean": -46.067,
    "interval": [
-    -41.402,
-    -40.158
+    -46.699,
+    -45.445
    ]
   },
   "1100": {
-   "mean": -11.873,
+   "mean": -23.353,
    "interval": [
-    -12.29,
-    -11.526
+    -23.985,
+    -22.795
    ]
   }
  },

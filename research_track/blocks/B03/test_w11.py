@@ -157,9 +157,9 @@ def test_the_length_control_keeps_what_it_says(model, tokens):
     seen = []
 
     class Recorder(w11.Panel):
-        def measure(self, *edits):
+        def measure(self, *edits, predict=None):
             seen.append(edits)
-            return super().measure(*edits)
+            return super().measure(*edits, predict=predict)
 
     panel = Recorder(state, state, w11.AFTER)
     w11.other_way(panel, w11.matched_edits, 2)
@@ -172,21 +172,37 @@ def test_the_length_control_keeps_what_it_says(model, tokens):
         assert (words - panel.words).norm(dim=-1).min() > 10
 
 
-def test_the_two_parts_of_the_change_add_up(model, tokens):
-    """447 and the other coordinates together give what a stock attention layer sees change."""
+def test_changing_what_layernorm_divides_by(model, tokens):
+    """With its own spreads nothing changes, and both changes together are the plain edit."""
     state = w11.forward(tokens, w11.AFTER)[w11.AFTER]
     panel = w11.Panel(state, state, w11.AFTER)
-    found = w11.next_layer(panel, w11.matched_edits)
-    block, erased = model.transformer.h[w11.AFTER], panel.words.clone()
-    erased[..., w11.BIG] = 0
-    change = block.attn.c_attn(block.ln_1(erased)) - block.attn.c_attn(block.ln_1(panel.words))
-    assert found["in total"] == pytest.approx(change.square().mean().sqrt().item(), rel=1e-3)
-    # LayerNorm also subtracts the mean, which moves a little. That's why this isn't exact.
-    scaled = block.ln_1.weight * (panel.words / panel.words.std(-1, keepdim=True))
-    grown = found["the others grow by"] * scaled
-    grown[..., w11.BIG] = 0
-    size = (grown @ block.attn.c_attn.weight).square().mean().sqrt().item()
-    assert found["through the others"] == pytest.approx(size, rel=0.1)
+    norms = w11.LayerNorms(panel)
+    erased, _ = w11.matched_edits(panel.words, w11.BIG, w11.random_directions(1)[0])
+    for words in (panel.words, erased):
+        spreads = norms.spreads(words)
+        assert len(spreads) == 2 * (core.LAYERS - w11.AFTER) + 1
+        found = norms.run(words, lambda place, centred, spread, own=spreads: centred / own[place])
+        assert_close(found, panel.predict(words), atol=1e-2, rtol=1e-4)
+    # The hooks are gone again.
+    assert_close(panel.predict(panel.words), model(tokens).logits[:, 1:], atol=1e-2, rtol=1e-4)
+
+
+def test_the_edit_at_the_first_token_does_what_a_hook_does(model, tokens):
+    state = w11.forward(tokens, w11.AFTER)[w11.AFTER]
+    found = w11.first_token(w11.Panel(state, state, w11.AFTER), w11.matched_edits, 1)
+    logits = model(tokens).logits[:, 1:]
+
+    def erase(block, args, kwargs):
+        words = args[0].clone()
+        words[:, 0, w11.BIG] = 0
+        return (words, *args[1:]), kwargs
+
+    hook = model.transformer.h[w11.AFTER].register_forward_pre_hook(erase, with_kwargs=True)
+    try:
+        damage = texts.Baseline(logits).damage(model(tokens).logits[:, 1:])
+    finally:
+        hook.remove()
+    assert found["447 erased"] == pytest.approx(damage.mean().item(), rel=1e-2)
 
 
 def test_no_edit_does_no_damage(model, tokens):
@@ -234,9 +250,10 @@ def test_guide_quotes_the_saved_result():
     result = core.saved("W11")
     text, printed = guide(), w11.summary(result)
     own, pages = result["texts"].values()
-    late, turned = result["three coordinates"], result["rotation"]
+    turned = result["rotation"]
     strength, one = result["reading strength"], result["one state"]
-    layer, length = result["next attention layer"], result["length"]
+    alone, length = result["one change at a time"], result["length"]
+    start = result["beginning of text"]
     weakest = list(strength["weakest"])
     sizes = result["largest coordinates"]
     others = result["pushes"]["other coordinates"].values()
@@ -265,13 +282,16 @@ def test_guide_quotes_the_saved_result():
         f"{len(away)} random directions and {len(others)} other coordinates",
         f"less than {int(min(*others, *away))}",
         f"{damage(pages['447 erased'])} against {damage(pages['random push'])}",
-        f"Gain times the layer's weights is {strength['447']['both']:.2f} of the typical value",
+        f"Gain times the layer's weights is {strength['weakest']['447']:.2f} of the typical value",
         (
-            f"{strength['447']['both']:.2f} times as far, "
+            f"{strength['weakest']['447']:.2f} times as far, "
             f"and it's {damage(strength['random push, shorter by that factor'])}"
         ),
-        f"every other coordinate gets {w11.percent(layer['the others grow by'])} larger",
-        f"({layer['through the others']:.2f} against {layer['through 447']:.2f})",
+        f"every other coordinate gets {w11.percent(alone['the others grow by'])} larger",
+        (
+            f"losing 447 costs {damage(alone['447 lost'])} on its own, the rescaling "
+            f"{damage(alone['others larger'])}, and both together {damage(own['447 erased'])}"
+        ),
         f"{MINUS}{abs(sizes['64']['average']):.0f} at nearly every word",
         f"costs {damage(own['64 erased'])}",
         f"costs {damage(own['64 average'])}",
@@ -282,19 +302,18 @@ def test_guide_quotes_the_saved_result():
             f"from {w11.percent(turned['largest share before'])} to "
             f"{100 * turned['largest share after']:.1f}%"
         ),
-        f"{w11.percent(late['share'])} of the squared length",
-        f"a cosine of {late['cosine']['all coordinates']:.2f} on average",
-        f"and {late['cosine']['without the three']:.2f} without those three",
-        f"{result['447 at the beginning-of-text token']:,.0f}",
+        f"where 447 is {start['447']:,.0f}",
+        f"Erasing it there costs {start['447 erased']:.1f}",
+        f"cost {min(start['random pushes']):.0f} to {max(start['random pushes']):.0f}",
         f"at most {math.ceil(10 * max(row['erased']['damage'] for row in depths)) / 10}",
         f"at least {int(min(row['random push']['damage'] for row in depths))}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     assert damage(own["447 erased"]) == "0.7"
-    assert weakest[0] == "447" and set(weakest[:3]) == set(map(str, w11.LATE_AXES))
-    assert late["largest"] == sorted(w11.LATE_AXES)
+    assert weakest[0] == "447"
     assert length["447 doubled"]["damage"] * 10 < length["random push, old length"]["damage"]
-    assert layer["through the others"] > 1.5 * layer["through 447"]
+    together = own["447 erased"]["damage"]
+    assert together < min(alone[name]["damage"] for name in ("447 lost", "others larger"))
     before_the_mistake = text.split("**Break it.**")[0]
     numbers = set(re.findall(r"\d+\.\d+(?!\])", before_the_mistake)) - {"1.2", "11.1"}
     assert not [number for number in numbers if number not in printed]

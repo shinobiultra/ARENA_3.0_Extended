@@ -35,6 +35,14 @@ def test_the_exercise_shows_the_task_and_not_the_answer(week):
         namespace[name](*[None] * (len(given.args.args) - len(given.args.defaults)))
 
 
+@pytest.mark.parametrize("week", build_notebooks.PLAY)
+def test_the_week_ends_with_something_to_change(week):
+    for solved in (False, True):
+        cells = [c for c in build_notebooks.notebook(solved).cells if c.id.startswith(week)]
+        assert cells[-1].source == build_notebooks.PLAY[week][1]
+        assert cells[-2].source.startswith("**Try it yourself.**")
+
+
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_the_solution_is_folded_and_runs(week):
     cells = [c for c in build_notebooks.notebook(False).cells if c.id.startswith(week)]

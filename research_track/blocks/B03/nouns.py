@@ -9,15 +9,18 @@ def pairs(text: str) -> list[tuple[str, str]]:
     return [(one, other or f"{one}s") for one, _, other in split]
 
 
-LIVING = pairs("""
+ANIMALS = pairs("""
     dog cat horse bird cow pig wolf:wolves bear lion tiger monkey rat mouse:mice rabbit snake frog
     spider ant bee chicken duck whale shark elephant goat insect worm turtle dolphin crab
-    butterfly:butterflies doctor teacher student soldier farmer lawyer nurse king queen prince
+    butterfly:butterflies""")
+PEOPLE = pairs("""
+    doctor teacher student soldier farmer lawyer nurse king queen prince
     child:children girl boy woman:women man:men baby:babies father mother brother sister cousin
     friend neighbor worker artist writer singer actor dancer driver pilot sailor hunter
     thief:thieves priest monk bishop knight wizard witch:witches giant player coach:coaches guest
     tourist guard prisoner judge officer scientist engineer poet chef clerk customer voter citizen
     refugee immigrant warrior hero:heroes villain twin toddler teenager parent patient surgeon""")
+LIVING = ANIMALS + PEOPLE
 THINGS = pairs("""
     table chair door window wall roof floor kitchen bed lamp book letter newspaper magazine
     box:boxes bag bottle cup glass:glasses plate knife:knives fork bowl pan car truck bus:buses

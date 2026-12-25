@@ -35,7 +35,8 @@ EDITS = (
     "wave",
     "line and wave",
     "real step minus the wave",
-    "line, as long as the real step",
+    "wave, as short as the line",
+    "line, as long as the wave",
     "random",
 )
 PLOTTED = ("real step", "line", "wave", "line and wave", "random")
@@ -210,6 +211,11 @@ def best_period() -> tuple[int, dict]:
     return period, {"line": explained(None)[1], "line and wave": explained(period)[1]}
 
 
+def resized(step: Tensor, like: Tensor) -> Tensor:
+    """Keep each word's direction and take the other step's length."""
+    return step * like.norm(dim=1, keepdim=True) / step.norm(dim=1, keepdim=True).clamp(min=1e-9)
+
+
 def steps(line_and_wave: Edit, here: Tensor, shift: int, period: float) -> dict[str, Tensor]:
     """Everything we add to a word's position embedding, as [direction, word, 768]."""
     table = position_embeddings()
@@ -224,7 +230,8 @@ def steps(line_and_wave: Edit, here: Tensor, shift: int, period: float) -> dict[
         "wave": wave,
         "line and wave": line + wave,
         "real step minus the wave": real - wave,
-        "line, as long as the real step": line * length / line.norm(dim=1, keepdim=True),
+        "wave, as short as the line": resized(wave, line),
+        "line, as long as the wave": resized(line, wave),
     }
     stacked = {name: step[None] for name, step in found.items()}
     return stacked | {"random": length * random / random.norm(dim=-1, keepdim=True)}
@@ -264,6 +271,8 @@ def compare(texts: list[Heads], here: Tensor, found: dict[str, Tensor]) -> dict:
         edits[name] = {
             "probe": probe_move(here, step),
             "aim": average(moved.mean((1, 2, 3))),
+            "median aim": moved.median().item(),
+            "length": step.norm(dim=-1).mean().item(),
             "largest move": moved.abs().max().item(),
         }
     return {
@@ -363,18 +372,21 @@ def other_starts(line_and_wave: Edit, texts: list[Heads], period: float) -> dict
         found = steps(line_and_wave, here, SHIFT, period)
         moved = {name: moves(texts, here, found[name]) for name in ("line", "wave")}
         rows[str(start)] = {
-            **{name: values.mean().item() for name, values in moved.items()},
+            **{
+                name: {"mean": values.mean().item(), "median": values.median().item()}
+                for name, values in moved.items()
+            },
             "jumps with the wave": (moved["wave"].abs() > JUMP).float().mean().item(),
         }
     return rows
 
 
-def other_periods(line_and_wave: Edit, texts: list[Heads], here: Tensor) -> dict:
-    """How far the wave part moves the aim when we fit a wave of another length."""
+def other_periods(line_and_wave: Edit, texts: list[Heads], here: Tensor, best: Tensor) -> dict:
+    """How far a wave with another period moves the aim, made as long as the best one."""
     rows = {}
     for period in OTHER_PERIODS:
-        wave = steps(line_and_wave, here, SHIFT, period)["wave"]
-        rows[str(period)] = average(moves(texts, here, wave).mean((1, 2, 3)))
+        wave = steps(line_and_wave, here, SHIFT, period)["wave"][0]
+        rows[str(period)] = average(moves(texts, here, resized(wave, best)[None]).mean((1, 2, 3)))
     return rows
 
 
@@ -431,7 +443,9 @@ def experiment(line_and_wave: Edit = line_and_wave, count: int = 20, start: int 
         "borrowed": borrowed(pages, torch.arange(500, 641, 20)),
         "aim by place": by_place(texts["random words"]),
         "other starts": other_starts(line_and_wave, texts["random words"], period),
-        "other periods": other_periods(line_and_wave, texts["random words"], here),
+        "other periods": other_periods(
+            line_and_wave, texts["random words"], here, found["wave"][0]
+        ),
         "head 4.11": famous_head(tokens["course pages"][:6], places()),
         "example": example(line_and_wave, pages[0], period),
     }
@@ -481,13 +495,14 @@ def summary(result: dict) -> str:
     count = result["edited words per text"]
     lines += [
         "",
-        f"{'told: 50 words earlier':<33}{'probe':>7}"
-        + "".join(f"{f'aim, {name}':>26}" for name in texts),
+        f"{'told: 50 words earlier':<33}{'length':>7}{'probe':>8}"
+        + "".join(f"{f'aim, {name}':>25}{'median':>8}" for name in texts),
     ]
     for name in EDITS:
         rows = [row["edits"][name] for row in texts.values()]
-        cells = "".join(f"{show(row['aim']):>26}" for row in rows)
-        lines.append(f"  {name:<31}{signed(rows[0]['probe']):>7}{cells}")
+        cells = "".join(f"{show(row['aim']):>25}{row['median aim']:>+8.0f}" for row in rows)
+        length, probe_moves = rows[0]["length"], signed(rows[0]["probe"])
+        lines.append(f"  {name:<31}{length:>7.2f}{probe_moves:>8}{cells}")
     sizes = " and ".join(str(row["texts"]) for row in texts.values())
     lines.append(
         f"  ({sizes} texts, {count} words in each, the first at place "
@@ -519,12 +534,16 @@ def summary(result: dict) -> str:
         f"{'random words, first edited place':<33}" + "".join(f"{one:>9}" for one in starts),
     ]
     for name in ("line", "wave"):
-        cells = "".join(f"{row[name]:>+9.0f}" for row in starts.values())
-        lines.append(f"  {name:<31}{cells}")
+        for kind in ("mean", "median"):
+            cells = "".join(f"{row[name][kind]:>+9.0f}" for row in starts.values())
+            lines.append(f"  {f'{name}, {kind}':<31}{cells}")
     cells = "".join(f"{percent(row['jumps with the wave']):>9}" for row in starts.values())
     lines.append(f"  {f'wave: moves of over {JUMP} words':<31}{cells}")
     periods = result["other periods"]
-    lines += ["", f"{'random words, wave of period':<33}" + "".join(f"{one:>9}" for one in periods)]
+    lines += [
+        "",
+        f"{'random words, same length, period':<33}" + "".join(f"{one:>9}" for one in periods),
+    ]
     cells = "".join(f"{row['mean']:>+9.0f}" for row in periods.values())
     lines.append(f"  {'aim moves':<31}{cells}")
 

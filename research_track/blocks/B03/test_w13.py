@@ -269,10 +269,17 @@ def test_guide_quotes_the_saved_result():
     def coin(splits, split):
         return w13.percent(splits[split]["coin"])
 
-    def with_interval(splits, split):
-        row = splits[split]["coin"]
+    def ranged(row):
         return f"{w13.percent(row)} [{w13.spread(row['interval'])}]".replace("-", "–")
 
+    def called(trained_on):
+        return f"{100 * result['new kinds'][trained_on]['called living']:.0f}%"
+
+    def with_interval(splits, split):
+        row = splits[split]["coin"]
+        return ranged(row)
+
+    low, high = result["new kinds"]["people"]["range"]
     sizes = [w13.percent(row["new token"]) for row in many.values()]
     quotes = [
         f"each of {result['nouns']} nouns",
@@ -282,13 +289,16 @@ def test_guide_quotes_the_saved_result():
         f"{coin(gpt2, 'token')} on new tokens and {coin(gpt2, 'noun')} on new nouns",
         f"living or not, still gets {w13.percent(gpt2['noun']['living'])} on new nouns",
         f"each of {result['synonym pairs']} pairs",
-        f"names the right coin {with_interval(pairs, 'token')} of the time",
+        f"names the right coin {ranged(pairs)} of the time",
         f"random weights gets {coin(fresh, 'token')} on new tokens",
         f"still gets {coin(fresh, 'sentence')} on new sentences",
         f"get {coin(bare, 'token')} on new tokens, and {w13.percent(bare['noun']['living'])} for",
         f"New tokens score {sizes[0]}, {sizes[1]} and {sizes[2]}",
         f"the coins it trained on ({w13.percent(many['2800']['tokens it trained on'])})",
-        f"some of the {w13.percent(gpt2['noun']['living'])} may",
+        f"it calls only {called('animals')} of the people living",
+        f"it calls {called('people')} of the animals living",
+        f"({round(100 * low)}% to {round(100 * high)}%, depending on the draw)",
+        f"in an equally small training set, it's {called('both kinds')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)", text.split("**Break it.**")[0]))
@@ -320,6 +330,7 @@ def test_the_mistake_does_what_the_guide_says(model):
 def test_the_figure_and_table_work_without_the_extras():
     """The wrong version runs without the synonyms and the larger vocabularies."""
     result = core.saved("W13")
-    del result["synonyms"], result["many words"], result["exams"][w13.EMBEDDING]
+    del result["synonyms"], result["new kinds"], result["many words"]
+    del result["exams"][w13.EMBEDDING]
     assert w13.draw(result).axes
     assert "new noun" in w13.summary(result)

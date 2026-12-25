@@ -23,6 +23,17 @@ WEEKS = {
     "W14": "read_elsewhere",
     "W15": "line_and_wave",
 }
+# Week -> what you can change once you've read the result, and the call to change.
+PLAY = {
+    "W14": (
+        "Push the last word's state along a direction of your choice. How many verbs switch?",
+        "w14.push_verbs(length=30, found_after=6, added_after=6)",
+    ),
+    "W15": (
+        "Edit words that start at another place, for example 300 instead of 500.",
+        "show(w15, w15.experiment(line_and_wave, start=300))",
+    ),
+}
 CATALOG = "### Bonus · The same question in the catalog"
 SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
@@ -95,6 +106,10 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         add("markdown", f"{week}-debrief", debrief)
         add("markdown", f"{week}-break", f"**Break it.**{mistake}")
         add("code", f"{week}-broken", broken)
+        if week in PLAY:
+            idea, call = PLAY[week]
+            add("markdown", f"{week}-play", f"**Try it yourself.** {idea}")
+            add("code", f"{week}-play-run", call)
     kernel = {"display_name": "Python 3", "language": "python", "name": "python3"}
     return nbf.v4.new_notebook(cells=cells, metadata={"kernelspec": kernel})
 

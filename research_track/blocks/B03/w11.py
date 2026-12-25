@@ -20,13 +20,13 @@ from . import texts
 
 AFTER = 6  # blocks that have run when we edit the state
 BIG, NEEDED = 447, 64  # the two largest coordinates after six blocks
-OTHER_DEPTHS = (3, 9, 11)
-LATE, LATE_AXES = 11, (373, 447, 481)  # after 11 blocks, these three are the largest
+OTHER_DEPTHS = (3, 9, 11)  # we repeat the main comparison here
 WORDS = 32  # words we edit and score in each text
 FEW = 5  # random directions behind each average
 NAMED = {BIG: "447", NEEDED: "64", 373: "373"}
 
 Edits = Callable[[Tensor, int, Tensor], tuple[Tensor, Tensor]]
+Predict = Callable[[Tensor], Tensor]
 
 
 def matched_edits(states: Tensor, axis: int, direction: Tensor) -> tuple[Tensor, Tensor]:
@@ -45,7 +45,7 @@ def matched_edits(states: Tensor, axis: int, direction: Tensor) -> tuple[Tensor,
 # The model from the edit on
 
 
-def forward(tokens: Tensor, blocks: int = LATE) -> list[Tensor]:
+def forward(tokens: Tensor, blocks: int = max(OTHER_DEPTHS)) -> list[Tensor]:
     """The states before the first block and after each of the first few."""
     states = [core.embed(tokens)]
     for index in range(blocks):
@@ -73,15 +73,16 @@ class Panel:
         """We never edit the beginning-of-text token."""
         return finish(torch.cat([self.start, words], dim=1), self.after)
 
-    def damage(self, words: Tensor) -> tuple[Tensor, Tensor]:
+    def damage(self, words: Tensor, predict: Predict | None = None) -> tuple[Tensor, Tensor]:
         """For each text: 100 times the KL divergence, and how often the best word stays."""
-        after = self.predict(words)
+        after = (predict or self.predict)(words)
         kept = after.argmax(-1) == self.before.best
         return self.before.damage(after), kept.float().mean(1)
 
-    def measure(self, *edits: Tensor) -> dict:
+    def measure(self, *edits: Tensor, predict: Predict | None = None) -> dict:
         """Average over the edits, then over the texts."""
-        damage, kept = (torch.stack(part) for part in zip(*map(self.damage, edits), strict=True))
+        runs = [self.damage(words, predict) for words in edits]
+        damage, kept = (torch.stack(part) for part in zip(*runs, strict=True))
         per_text = damage.mean(0)
         return {
             "distance": sum((e - self.words).norm(dim=-1).mean().item() for e in edits)
@@ -126,12 +127,11 @@ def in_model_precision(edits: Edits) -> Edits:
 
 
 def main_edits(panel: Panel, matched_edits: Edits, count: int) -> dict:
-    """Erase each of the two largest coordinates, or replace it by its average. Push once."""
+    """Erase each of the two largest coordinates, push once, and set 64 to its average."""
     pairs = [matched_edits(panel.words, BIG, one) for one in random_directions(count)]
     needed, _ = matched_edits(panel.words, NEEDED, random_directions(1)[0])
     return {
         "447 erased": panel.measure(pairs[0][0]),
-        "447 average": panel.measure(panel.with_average([BIG])),
         "random push": panel.measure(*(pushed for _, pushed in pairs)),
         "64 erased": panel.measure(needed),
         "64 average": panel.measure(panel.with_average([NEEDED])),
@@ -157,7 +157,7 @@ def pushes(panel: Panel, matched_edits: Edits, largest: list[int], count: int) -
     }
 
 
-def reading(after: int) -> dict[str, Tensor]:
+def reading(after: int) -> Tensor:
     """How strongly the later readers respond to each coordinate, next to a typical coordinate.
 
     A reader is an attention layer, an MLP or the unembedding. It first multiplies every coordinate
@@ -166,20 +166,13 @@ def reading(after: int) -> dict[str, Tensor]:
     _, model = core.load()
     readers = []
     for block in model.transformer.h[after:]:
-        readers.append((block.ln_1.weight, block.attn.c_attn.weight.norm(dim=1)))
-        readers.append((block.ln_2.weight, block.mlp.c_fc.weight.norm(dim=1)))
+        readers.append(block.ln_1.weight.abs() * block.attn.c_attn.weight.norm(dim=1))
+        readers.append(block.ln_2.weight.abs() * block.mlp.c_fc.weight.norm(dim=1))
     vocabulary = model.transformer.wte.weight
-    readers.append((model.transformer.ln_f.weight, (vocabulary - vocabulary.mean(0)).norm(dim=0)))
-
-    def typical(rows: list[Tensor]) -> Tensor:
-        relative = torch.stack([row / row.median() for row in rows])
-        return relative.square().mean(0).sqrt()
-
-    return {
-        "gain": typical([gain.abs() for gain, _ in readers]),
-        "weights": typical([weights for _, weights in readers]),
-        "both": typical([gain.abs() * weights for gain, weights in readers]),
-    }
+    spread = (vocabulary - vocabulary.mean(0)).norm(dim=0)
+    readers.append(model.transformer.ln_f.weight.abs() * spread)
+    relative = torch.stack([reader / reader.median() for reader in readers])
+    return relative.square().mean(0).sqrt()
 
 
 def other_way(panel: Panel, matched_edits: Edits, count: int) -> dict:
@@ -196,25 +189,80 @@ def other_way(panel: Panel, matched_edits: Edits, count: int) -> dict:
     }
 
 
-def next_layer(panel: Panel, matched_edits: Edits) -> dict:
-    """What erasing 447 changes in the next attention layer's queries, keys and values.
+class LayerNorms:
+    """Every LayerNorm after the edit, with the choice of what each one divides by."""
 
-    LayerNorm divides by the state's spread, so the other 767 coordinates change as well. We report
-    root mean squares.
+    def __init__(self, panel: Panel) -> None:
+        _, model = core.load()
+        blocks = model.transformer.h[panel.after :]
+        self.norms = [norm for block in blocks for norm in (block.ln_1, block.ln_2)]
+        self.norms.append(model.transformer.ln_f)
+        self.panel = panel
+
+    def spreads(self, words: Tensor) -> list[Tensor]:
+        """What each LayerNorm divides by in a normal run."""
+        found = []
+        self.run(words, lambda place, centred, spread: found.append(spread))
+        return found
+
+    def run(self, words: Tensor, scale: Callable[[int, Tensor, Tensor], Tensor | None]) -> Tensor:
+        """`scale` gets a layer's number, its centred input and its spread. It may return None."""
+
+        def hook(place: int):
+            def replace(norm, args, output):
+                centred = args[0] - args[0].mean(-1, keepdim=True)
+                spread = (centred.square().mean(-1, keepdim=True) + norm.eps).sqrt()
+                scaled = scale(place, centred, spread)
+                return None if scaled is None else scaled * norm.weight + norm.bias
+
+            return replace
+
+        hooks = [norm.register_forward_hook(hook(i)) for i, norm in enumerate(self.norms)]
+        try:
+            return self.panel.predict(words)
+        finally:
+            for one in hooks:
+                one.remove()
+
+
+def one_change_at_a_time(panel: Panel, matched_edits: Edits) -> dict:
+    """Erasing 447 changes what every later LayerNorm passes on in two ways. Do one of them.
+
+    The coordinate is lost. And the spread shrinks, so the other 767 coordinates get larger.
     """
-    block = core.load()[1].transformer.h[panel.after]
     erased, _ = matched_edits(panel.words, BIG, random_directions(1)[0])
-    change = block.ln_1(erased) - block.ln_1(panel.words)
-    own = change * F.one_hot(torch.tensor(BIG), core.WIDTH)
+    norms = LayerNorms(panel)
+    usual, smaller = norms.spreads(panel.words), norms.spreads(erased)
 
-    def size(part: Tensor) -> float:
-        return (part @ block.attn.c_attn.weight).square().mean().sqrt().item()
+    def lose(place: int, centred: Tensor, spread: Tensor) -> Tensor:
+        return centred / usual[place]
+
+    def enlarge(place: int, centred: Tensor, spread: Tensor) -> Tensor:
+        others = centred / smaller[place]
+        others[..., BIG] = (centred / usual[place])[..., BIG]
+        return others
 
     return {
-        "in total": size(change),
-        "through 447": size(own),
-        "through the others": size(change - own),
-        "the others grow by": (panel.words.std(-1) / erased.std(-1)).mean().item() - 1,
+        "the others grow by": (usual[0] / smaller[0])[:, 1:].mean().item() - 1,
+        "447 lost": panel.measure(erased, predict=lambda words: norms.run(words, lose)),
+        "others larger": panel.measure(
+            panel.words, predict=lambda words: norms.run(words, enlarge)
+        ),
+    }
+
+
+def first_token(panel: Panel, matched_edits: Edits, count: int = 3) -> dict:
+    """The same two edits at the beginning-of-text token, and nowhere else."""
+
+    def damage(start: Tensor) -> float:
+        after = finish(torch.cat([start, panel.words], dim=1), panel.after)
+        return panel.before.damage(after).mean().item()
+
+    pairs = [matched_edits(panel.start, BIG, one) for one in random_directions(count)]
+    return {
+        "447": panel.start[0, 0, BIG].item(),
+        "447 erased": damage(pairs[0][0]),
+        "random pushes": [damage(pushed) for _, pushed in pairs],
     }
 
 
@@ -224,51 +272,9 @@ def short_push(panel: Panel, matched_edits: Edits, strength: float, count: int) 
     return panel.measure(*(panel.words + strength * (one - panel.words) for one in pushed))
 
 
-def three_coordinates(panel: Panel, words: Tensor, tokens: Tensor, count: int) -> dict:
-    """Late in the model, erase the three largest coordinates at once."""
-    axes = list(LATE_AXES)
-    erased = panel.words.clone()
-    erased[..., axes] = 0
-    distance = (erased - panel.words).norm(dim=-1, keepdim=True)
-    pushed = [panel.words + distance * one / one.norm() for one in random_directions(count)]
-    share = shares(words)
-    return {
-        "largest": sorted(share.topk(len(axes)).indices.tolist()),
-        "share": share[axes].sum().item(),
-        "erased": panel.measure(erased),
-        "average": panel.measure(panel.with_average(axes)),
-        "random push": panel.measure(*pushed),
-        "cosine": cosines(words, tokens, axes),
-    }
-
-
 def rotation() -> Tensor:
     noise = torch.randn(core.WIDTH, core.WIDTH, generator=torch.Generator().manual_seed(3))
     return torch.linalg.qr(noise)[0]
-
-
-def cosines(words: Tensor, tokens: Tensor, axes: list[int], count: int = 4000) -> dict:
-    """The average cosine between two different words from two different texts."""
-    generator = torch.Generator().manual_seed(4)
-    length = words.shape[1]
-    first, second = torch.randint(words.shape[0] * length, (2, count), generator=generator)
-    names = tokens.flatten()
-    keep = (first // length != second // length) & (names[first] != names[second])
-    flat = words.flatten(0, 1)
-
-    def average(states: Tensor, dropped: list[int]) -> float:
-        states = states.clone()
-        states[:, dropped] = 0
-        return torch.cosine_similarity(states[first[keep]], states[second[keep]]).mean().item()
-
-    turned = flat @ rotation()
-    top = turned.square().mean(0).topk(len(axes)).indices.tolist()
-    return {
-        "pairs": int(keep.sum()),
-        "all coordinates": average(flat, []),
-        "without the three": average(flat, axes),
-        "rotated, without its three largest": average(turned, top),
-    }
 
 
 def examples(panel: Panel, tokens: Tensor, matched_edits: Edits, count: int = 4) -> list[dict]:
@@ -311,7 +317,7 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
     kept = {}
     for name, source in (("GPT-2's own", texts.passages()), ("course pages", texts.course_pages())):
         tokens = source.measured[:, : WORDS + 1]
-        blocks = AFTER if kept else LATE  # the course pages stop here
+        blocks = AFTER if kept else max(OTHER_DEPTHS)  # the course pages stop here
         states, aside = forward(tokens, blocks), forward(source.aside, blocks)
         kept[name] = tokens, states, aside
         panel = Panel(states[AFTER], aside[AFTER], AFTER)
@@ -330,7 +336,7 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
         }
         for axis in largest
     }
-    result["447 at the beginning-of-text token"] = states[AFTER][0, 0, BIG].item()
+    result["beginning of text"] = first_token(panel, matched_edits)
     result["rotation"] = {
         "largest share before": share.max().item(),
         "largest share after": shares(words @ rotation()).max().item(),
@@ -338,17 +344,14 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
     result["pushes"] = pushes(panel, matched_edits, largest, count)
 
     strength = reading(AFTER)
-    weakest = strength["both"].argsort().tolist()
     result["reading strength"] = {
-        "weakest": {str(axis): strength["both"][axis].item() for axis in weakest[:4]},
-        "447": {part: values[BIG].item() for part, values in strength.items()},
-        "64": {part: values[NEEDED].item() for part, values in strength.items()},
+        "weakest": {str(axis): strength[axis].item() for axis in strength.argsort()[:4].tolist()},
         "random push, shorter by that factor": short_push(
-            panel, matched_edits, strength["both"][BIG].item(), FEW
+            panel, matched_edits, strength[BIG].item(), FEW
         ),
     }
     result["length"] = other_way(panel, matched_edits, FEW)
-    result["next attention layer"] = next_layer(panel, matched_edits)
+    result["one change at a time"] = one_change_at_a_time(panel, matched_edits)
     result["depths"] = {}
     for after in OTHER_DEPTHS:
         here = Panel(states[after], aside[after], after)
@@ -357,9 +360,6 @@ def experiment(matched_edits: Edits = matched_edits, count: int = 25) -> dict:
             "erased": here.measure(pairs[0][0]),
             "random push": here.measure(*(pushed for _, pushed in pairs)),
         }
-    late = Panel(states[LATE], aside[LATE], LATE)
-    names = texts.passages().aside[:, 1:]
-    result["three coordinates"] = three_coordinates(late, aside[LATE][:, 1:], names, FEW)
     result["one state"] = one_state(panel, tokens)
     result["examples"] = examples(panel, tokens, matched_edits)
     return result
@@ -372,118 +372,82 @@ def percent(share: float) -> str:
     return f"{100 * share:.0f}%"
 
 
-def cells(row: dict) -> str:
+def line(label: str, row: dict) -> str:
     low, high = row["interval"]
     damage = f"{row['damage']:.1f} [{low:.1f}, {high:.1f}]"
-    return f"{row['distance']:>8.1f}{damage:>21}{percent(row['same best word']):>12}"
-
-
-def middle(values: Sequence[float]) -> float:
-    ordered = sorted(values)
-    half = len(ordered) // 2
-    return (ordered[half] + ordered[~half]) / 2
+    return f"  {label:<36}{row['distance']:>6.1f}{damage:>21}{percent(row['same best word']):>12}"
 
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then a few texts with the best next word."""
-    head = f"{'moved':>8}{'damage':>21}{'same word':>12}"
-    lines = []
-    for name, row in result["texts"].items():
-        lines.append(f"{f'{name}, {row["count"]} texts':<34}{head}")
-        labels = {
-            "447 erased": "447 set to zero",
-            "447 average": "447 set to its average",
-            "random push": "pushed in a random direction",
-            "64 erased": "64 set to zero",
-            "64 average": "64 set to its average",
-        }
-        lines += [f"  {label:<32}{cells(row[key])}" for key, label in labels.items()]
-        lines.append("")
-    lines[-1] = "(damage: 100 x KL divergence. same word: how often the best next word stays)"
-
-    lines += ["", f"{'largest after 6 blocks':<24}{'share':>7}{'average':>9}{'spread':>8}"]
-    for axis, row in result["largest coordinates"].items():
-        lines.append(
-            f"  {axis:<22}{percent(row['share']):>7}{row['average']:>+9.0f}{row['spread']:>8.0f}"
-        )
-    turned = result["rotation"]
-    lines += [
-        (
-            f"largest share {percent(turned['largest share before'])}, after a random rotation "
-            f"{100 * turned['largest share after']:.1f}%"
-        ),
-        f"447 at the beginning-of-text token {result['447 at the beginning-of-text token']:,.0f}",
-    ]
-
-    lines += [
-        "",
-        f"{'damage of one push, by direction':<34}{'number':>7}{'lowest':>8}{'middle':>8}",
-    ]
-    pushed = result["pushes"]
-    for name, row in pushed.items():
-        values = list(row.values()) if isinstance(row, dict) else row
-        lines.append(f"  {name:<32}{len(values):>7}{min(values):>8.1f}{middle(values):>8.1f}")
-    named = ", ".join(f"{axis} {value:.1f}" for axis, value in pushed["eight largest"].items())
-    lines.append(f"  the eight largest: {named}")
-
-    strength = result["reading strength"]
-    weakest = ", ".join(f"{axis} {value:.2f}" for axis, value in strength["weakest"].items())
-    lines += ["", f"read most weakly by the later blocks (typical = 1): {weakest}"]
-    for axis in (str(BIG), str(NEEDED)):
-        parts = ", ".join(f"{part} {value:.2f}" for part, value in strength[axis].items())
-        lines.append(f"  {axis}: {parts}")
-    short = strength["random push, shorter by that factor"]
-    lines.append(f"  random push, {strength['447']['both']:.2f} times as far:  {cells(short)}")
-
-    lines += ["", f"{'is it the length?':<34}{head}"]
-    lines += [f"  {label:<32}{cells(row)}" for label, row in result["length"].items()]
-    layer = result["next attention layer"]
-    lines += [
-        "",
-        (
-            f"erasing 447 makes every other coordinate {percent(layer['the others grow by'])} "
-            f"larger after LayerNorm"
-        ),
-        "  change in the next queries, keys and values (root mean square)",
-        "    "
-        + ", ".join(f"{name} {layer[name]:.2f}" for name in layer if name != "the others grow by"),
-    ]
-
-    lines += ["", f"{'447 at other depths':<34}{head}"]
-    for after, row in result["depths"].items():
-        lines.append(f"  {f'after {after} blocks, erased':<32}{cells(row['erased'])}")
-        lines.append(f"  {f'after {after} blocks, random push':<32}{cells(row['random push'])}")
-
-    late = result["three coordinates"]
-    axes = ", ".join(map(str, LATE_AXES))
-    lines += [
-        "",
-        f"after {LATE} blocks, {axes} hold {percent(late['share'])} of the squared length",
-        *(f"  {f'all three, {key}':<32}{cells(late[key])}" for key in ("erased", "average")),
-        f"  {'as far, random direction':<32}{cells(late['random push'])}",
-    ]
-    cosine = late["cosine"]
-    lines.append(f"cosine between two different words ({cosine['pairs']:,} pairs)")
-    lines += [f"  {name:<36}{cosine[name]:.2f}" for name in list(cosine)[1:]]
-
+    own, pages = result["texts"].values()
+    strength, length = result["reading strength"], result["length"]
+    alone, start = result["one change at a time"], result["beginning of text"]
+    sizes, pushed = result["largest coordinates"], result["pushes"]
     one = result["one state"]
-    lines += [
+    weakest = ", ".join(f"{axis} {value:.2f}" for axis, value in strength["weakest"].items())
+    lowest = min(pushed["random directions"]), min(pushed["other coordinates"].values())
+    lines = [
+        f"{f'after 6 blocks, {own["count"]} texts':<38}{'moved':>6}{'damage':>21}{'same word':>12}",
+        line("447 set to zero", own["447 erased"]),
+        line("pushed in a random direction", own["random push"]),
+        line("  course pages, 447 set to zero", pages["447 erased"]),
+        line("  course pages, random direction", pages["random push"]),
+        line("447 doubled", length["447 doubled"]),
+        line("random push, back to the old length", length["random push, old length"]),
+        line(
+            f"random push, {strength['weakest']['447']:.2f} times as far",
+            strength["random push, shorter by that factor"],
+        ),
+        line("447 lost, others as before", alone["447 lost"]),
+        line("others larger, 447 as before", alone["others larger"]),
+        line("64 set to zero", own["64 erased"]),
+        line("64 set to its average", own["64 average"]),
+        "(damage: 100 x KL divergence. same word: how often the best next word stays)",
+        "",
+        (
+            f"one push in each direction: 64 does {pushed['eight largest']['64']:.1f}. The lowest of "
+            f"{len(pushed['random directions'])} random directions"
+        ),
+        (
+            f"  does {lowest[0]:.1f}, and the lowest of {len(pushed['other coordinates'])} other "
+            f"coordinates {lowest[1]:.1f}"
+        ),
+        f"gain times weights, smallest of 768 (typical = 1): {weakest}",
+        f"without 447, LayerNorm makes the others {percent(alone['the others grow by'])} larger",
+        (
+            f"447 holds {percent(sizes['447']['share'])} of the squared length. After a random "
+            f"rotation, the most is {100 * result['rotation']['largest share after']:.1f}%"
+        ),
+        (
+            f"64 is {sizes['64']['average']:+.0f} on average, with a spread of "
+            f"{sizes['64']['spread']:.0f}"
+        ),
+        "",
+        f"{'447 at other places':<38}{'447 set to zero':>16}{'random pushes':>16}",
+        *(
+            f"  {f'after {after} blocks':<36}{row['erased']['damage']:>16.1f}"
+            f"{row['random push']['damage']:>16.1f}"
+            for after, row in result["depths"].items()
+        ),
+        (
+            f"  {f'beginning of text, where 447 is {start["447"]:,.0f}':<36}"
+            f"{start['447 erased']:>14.1f}"
+            f"{f'{min(start["random pushes"]):.0f} to {max(start["random pushes"]):.0f}':>16}"
+        ),
         "",
         (
             f"the state at the last word of {one['text']!r}: 447 is {one['447']:+.0f} "
-            f"({percent(one['share of 447'])} of the squared length), 64 is {one['64']:+.0f}, "
-            f"and {one['between -3 and 3']} of 768 are between -3 and 3"
+            f"({percent(one['share of 447'])} of the squared length),"
         ),
-    ]
-    lines += [
+        f"  and {one['between -3 and 3']} of 768 are between -3 and 3",
         "",
-        "each text's first place, from the tenth word on, where the push changes the best word",
+        f"{'the best next word, in four texts':<48}{'unedited':<13}{'447 erased':<13}random push",
     ]
-    lines.append(f"  {'':<50}{'unedited':<13}{'447 erased':<13}random push")
     for row in result["examples"]:
         text = "..." + " ".join(row["text"].split())
         words = [repr(row[name].strip()) for name in ("unedited", "447 erased", "random push")]
-        lines.append(f"  {text:<50}{words[0]:<13}{words[1]:<13}{words[2]}")
+        lines.append(f"  {text:<46}{words[0]:<13}{words[1]:<13}{words[2]}")
     return "\n".join(lines)
 
 

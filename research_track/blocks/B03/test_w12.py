@@ -88,6 +88,15 @@ def variant(normal=True, mutual=True, once=True, bounded=True, absolute=False, s
     return answer
 
 
+def forgets_the_diagonal(read, bound):
+    """Every neuron is its own partner, and `neuron < partner` then drops them all."""
+    unit = read / read.norm(dim=1, keepdim=True)
+    closest, partner = (unit @ unit.T).max(dim=1)
+    neuron = torch.arange(len(read))
+    keep = (partner[partner] == neuron) & (neuron < partner) & (closest > bound)
+    return torch.stack([neuron[keep], partner[keep]], dim=1)
+
+
 @pytest.mark.parametrize(
     ("mistake", "message"),
     [
@@ -98,7 +107,8 @@ def variant(normal=True, mutual=True, once=True, bounded=True, absolute=False, s
         (variant(bounded=False), "not above `bound`"),
         (variant(strict=False), "exactly `bound`"),
         (lambda read, bound: w12.partners(read, bound) + 0.4, "return integers"),
-        (variant(absolute=True), "absolute values|Expected the pairs|divide every row"),
+        (variant(absolute=True), "absolute values"),
+        (forgets_the_diagonal, "blank the diagonal"),
         (lambda read, bound: w12.partners(read, 0.8), "as it is given"),
         (lambda read, bound: w12.partners(read, bound).T[:, :1], "one row per pair"),
     ],
@@ -210,6 +220,7 @@ def test_guide_quotes_the_saved_result():
     more = deleted["GPT-2's own, blocks 0 and 1 added"]
     fewer = deleted["GPT-2's own, without the ten largest"]
     matched = deleted["GPT-2's own, match within 10%"]
+    chosen = result["one of each pair, chosen"]
     fires, (first, second) = result["firing"], pair["writes"].values()
     one, half, every = w12.DELETIONS
 
@@ -232,6 +243,8 @@ def test_guide_quotes_the_saved_result():
         ranged(own[one]),
         ranged(own[every]),
         f"cost {damage(own, half)}",
+        f"writes more costs {chosen['writes more']['damage']:.1f}",
+        f"the other one {chosen['writes less']['damage']:.1f}",
         f"({own[every]['neurons']} of {len(w12.BLOCKS) * w12.NEURONS:,})",
         f"is {signed(same['write cosine'])} on average",
         f"below {MINUS}0.3 for {same['write opposite']} of the {same['pairs']} pairs",

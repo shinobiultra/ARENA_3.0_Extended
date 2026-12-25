@@ -623,15 +623,39 @@
      "to": "river",
      "frozen": 0.5
     },
-    "fitted on all the others": {
-     "door": 0.917,
-     "river": 1.0,
-     "church": 1.0,
-     "station": 0.5,
-     "king": 0.883,
-     "table": 0.5,
-     "garden": 1.0,
-     "hotel": 0.733
+    "read in": {
+     "door": {
+      "fitted on one": 0.507,
+      "fitted on seven": 0.917
+     },
+     "river": {
+      "fitted on one": 0.617,
+      "fitted on seven": 1.0
+     },
+     "church": {
+      "fitted on one": 0.707,
+      "fitted on seven": 1.0
+     },
+     "station": {
+      "fitted on one": 0.607,
+      "fitted on seven": 0.5
+     },
+     "king": {
+      "fitted on one": 0.6,
+      "fitted on seven": 0.883
+     },
+     "table": {
+      "fitted on one": 0.7,
+      "fitted on seven": 0.5
+     },
+     "garden": {
+      "fitted on one": 0.614,
+      "fitted on seven": 1.0
+     },
+     "hotel": {
+      "fitted on one": 0.567,
+      "fitted on seven": 0.733
+     }
     }
    },
    "10": {
@@ -650,15 +674,39 @@
      "to": "river",
      "frozen": 1.0
     },
-    "fitted on all the others": {
-     "door": 1.0,
-     "river": 1.0,
-     "church": 1.0,
-     "station": 1.0,
-     "king": 1.0,
-     "table": 1.0,
-     "garden": 1.0,
-     "hotel": 1.0
+    "read in": {
+     "door": {
+      "fitted on one": 0.995,
+      "fitted on seven": 1.0
+     },
+     "river": {
+      "fitted on one": 0.852,
+      "fitted on seven": 1.0
+     },
+     "church": {
+      "fitted on one": 0.74,
+      "fitted on seven": 1.0
+     },
+     "station": {
+      "fitted on one": 0.776,
+      "fitted on seven": 1.0
+     },
+     "king": {
+      "fitted on one": 0.91,
+      "fitted on seven": 1.0
+     },
+     "table": {
+      "fitted on one": 0.831,
+      "fitted on seven": 1.0
+     },
+     "garden": {
+      "fitted on one": 0.781,
+      "fitted on seven": 1.0
+     },
+     "hotel": {
+      "fitted on one": 0.783,
+      "fitted on seven": 1.0
+     }
     }
    }
   },
@@ -679,15 +727,39 @@
      "to": "red",
      "frozen": 1.0
     },
-    "fitted on all the others": {
-     "old": 0.983,
-     "red": 0.983,
-     "big": 1.0,
-     "broken": 1.0,
-     "other": 0.95,
-     "new": 0.9,
-     "open": 1.0,
-     "second": 0.833
+    "read in": {
+     "old": {
+      "fitted on one": 0.838,
+      "fitted on seven": 0.983
+     },
+     "red": {
+      "fitted on one": 0.838,
+      "fitted on seven": 0.983
+     },
+     "big": {
+      "fitted on one": 0.869,
+      "fitted on seven": 1.0
+     },
+     "broken": {
+      "fitted on one": 0.845,
+      "fitted on seven": 1.0
+     },
+     "other": {
+      "fitted on one": 0.821,
+      "fitted on seven": 0.95
+     },
+     "new": {
+      "fitted on one": 0.898,
+      "fitted on seven": 0.9
+     },
+     "open": {
+      "fitted on one": 0.826,
+      "fitted on seven": 1.0
+     },
+     "second": {
+      "fitted on one": 0.736,
+      "fitted on seven": 0.833
+     }
     }
    },
    "10": {
@@ -706,15 +778,39 @@
      "to": "red",
      "frozen": 1.0
     },
-    "fitted on all the others": {
-     "old": 1.0,
-     "red": 1.0,
-     "big": 1.0,
-     "broken": 1.0,
-     "other": 1.0,
-     "new": 1.0,
-     "open": 1.0,
-     "second": 1.0
+    "read in": {
+     "old": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "red": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "big": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "broken": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "other": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "new": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     },
+     "open": {
+      "fitted on one": 0.998,
+      "fitted on seven": 1.0
+     },
+     "second": {
+      "fitted on one": 1.0,
+      "fitted on seven": 1.0
+     }
     }
    }
   },
@@ -735,15 +831,39 @@
      "to": "car",
      "frozen": 0.517
     },
-    "fitted on all the others": {
-     "road": 0.55,
-     "car": 1.0,
-     "tree": 0.85,
-     "teacher": 0.617,
-     "window": 0.967,
-     "beach": 0.85,
-     "fire": 1.0,
-     "school": 0.517
+    "read in": {
+     "road": {
+      "fitted on one": 0.764,
+      "fitted on seven": 0.55
+     },
+     "car": {
+      "fitted on one": 0.779,
+      "fitted on seven": 1.0
+     },
+     "tree": {
+      "fitted on one": 0.538,
+      "fitted on seven": 0.85
+     },
+     "teacher": {
+      "fitted on one": 0.667,
+      "fitted on seven": 0.617
+     },
+     "window": {
+      "fitted on one": 0.557,
+      "fitted on seven": 0.967
+     },
+     "beach": {
+      "fitted on one": 0.693,
+      "fitted on seven": 0.85
+     },
+     "fire": {
+      "fitted on one": 0.7,
+      "fitted on seven": 1.0
+     },
+     "school": {
+      "fitted on one": 0.664,
+      "fitted on seven": 0.517
+     }
     }
    },
    "10": {
@@ -762,15 +882,39 @@
      "to": "car",
      "frozen": 0.517
     },
-    "fitted on all the others": {
-     "road": 0.983,
-     "car": 0.983,
-     "tree": 0.983,
-     "teacher": 1.0,
-     "window": 1.0,
-     "beach": 1.0,
-     "fire": 0.95,
-     "school": 1.0
+    "read in": {
+     "road": {
+      "fitted on one": 0.857,
+      "fitted on seven": 0.983
+     },
+     "car": {
+      "fitted on one": 0.826,
+      "fitted on seven": 0.983
+     },
+     "tree": {
+      "fitted on one": 0.769,
+      "fitted on seven": 0.983
+     },
+     "teacher": {
+      "fitted on one": 0.817,
+      "fitted on seven": 1.0
+     },
+     "window": {
+      "fitted on one": 0.831,
+      "fitted on seven": 1.0
+     },
+     "beach": {
+      "fitted on one": 0.929,
+      "fitted on seven": 1.0
+     },
+     "fire": {
+      "fitted on one": 0.679,
+      "fitted on seven": 0.95
+     },
+     "school": {
+      "fitted on one": 0.607,
+      "fitted on seven": 1.0
+     }
     }
    }
   }
@@ -850,6 +994,13 @@
      0.0,
      1.0
     ]
+   },
+   "noun and next word": {
+    "2": 1.0,
+    "4": 1.0,
+    "6": 1.0,
+    "8": 0.067,
+    "10": 0.0
    }
   },
   {
@@ -914,6 +1065,13 @@
      0.0,
      0.817
     ]
+   },
+   "noun and next word": {
+    "2": 1.0,
+    "4": 1.0,
+    "6": 0.983,
+    "8": 0.183,
+    "10": 0.0
    }
   }
  ],

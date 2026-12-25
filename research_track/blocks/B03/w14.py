@@ -175,18 +175,26 @@ def transfer(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
             "to": sentences[1].word,
             "frozen": table[0, 1, 0].item(),
         },
-        "fitted on all the others": fit_on_the_others(read_elsewhere, sentences, after),
+        "read in": {
+            sentence.word: {"fitted on one": one, "fitted on seven": seven}
+            for sentence, one, seven in zip(
+                sentences,
+                ((table.sum(0) - table.diagonal().T)[:, 0] / (size - 1)).tolist(),
+                fit_on_the_others(read_elsewhere, sentences, after),
+                strict=True,
+            )
+        },
     }
 
 
-def fit_on_the_others(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
+def fit_on_the_others(read_elsewhere, sentences: list[Sentences], after: int) -> list[float]:
     """Fit one probe on seven sentences together and read new nouns in the eighth. Frozen cutoff."""
-    training, found = training_words(), {}
+    training, found = training_words(), []
     for away in sentences:
         homes = [home.states(after, training) for home in sentences if home is not away]
         states, plural = (torch.cat(parts) for parts in zip(*homes, strict=True))
         inputs = (states, plural, *away.states(after, ~training))
-        found[away.word] = three_numbers(read_elsewhere, linear_probe(states, plural), *inputs)[0]
+        found.append(three_numbers(read_elsewhere, linear_probe(states, plural), *inputs)[0])
     return found
 
 
@@ -258,11 +266,11 @@ def few_plurals(read_elsewhere, sentences: list[Sentences], after: int) -> dict:
     }
 
 
-def swap_one_word(frame: str) -> dict:
+def swap_states(frame: str) -> dict:
     """Give one word the state it has when the subject has the other number.
 
     GPT-2 finishes the sentence from there. Returns the share of verbs that switch, for every word
-    and for every number of blocks in `SWAPS`.
+    and for every number of blocks in `SWAPS`. We also swap the noun together with the next word.
     """
     resid = core.embed(core.encode([frame.format(noun=noun) for noun in words()]))
     twin = torch.arange(len(resid)) ^ 1  # the row with the same noun in its other form
@@ -272,19 +280,25 @@ def swap_one_word(frame: str) -> dict:
             kept[index] = resid
         resid, keys_values = core.run_block(index, resid)
         seen.append(keys_values)
-    before, switched = are_minus_is(resid[:, -1]) > 0, {}
-    for after, states in kept.items():
-        switched[str(after)] = []
-        for place in range(1, states.shape[1]):  # place 0 holds the start token
-            # The words before `place` can't notice the swap, so we only rerun the rest.
-            changed = states[:, place:].clone()
-            changed[:, 0] = states[twin, place]
-            for index in range(after, core.LAYERS):
-                key, value = (part[:, :, :place] for part in seen[index])
-                changed, _ = core.run_block(index, changed, (key, value))
-            verb = are_minus_is(changed[:, -1]) > 0
-            switched[str(after)].append((verb != before).double().mean().item())
-    return {"words": frame.replace("{noun}", "[noun]").split(), "switched": switched}
+    before = are_minus_is(resid[:, -1]) > 0
+
+    def switched(after: int, place: int, count: int = 1) -> float:
+        """Swap `count` words from `place` on. The words before can't notice, so we skip them."""
+        changed = kept[after][:, place:].clone()
+        changed[:, :count] = kept[after][twin, place : place + count]
+        for index in range(after, core.LAYERS):
+            key, value = (part[:, :, :place] for part in seen[index])
+            changed, _ = core.run_block(index, changed, (key, value))
+        return ((are_minus_is(changed[:, -1]) > 0) != before).double().mean().item()
+
+    words_read = frame.replace("{noun}", "[noun]").split()
+    noun = 1 + words_read.index("[noun]")  # place 0 holds the start token
+    places = range(1, len(words_read) + 1)
+    return {
+        "words": words_read,
+        "switched": {str(after): [switched(after, place) for place in places] for after in kept},
+        "noun and next word": {str(after): switched(after, noun, count=2) for after in kept},
+    }
 
 
 def push_towards(here: Sentences, direction: Tensor, length: Tensor | float, after: int) -> Tensor:
@@ -335,14 +349,26 @@ def pushes(sentences: list[Sentences]) -> list[dict]:
 def push_verbs(
     length: float, found_after: int = 6, added_after: int = 6, word: str = "river"
 ) -> str:
-    """Try one push of any length on “The … near the old {word}”. Says how many verbs switch."""
+    """Try one push of any length on “The … near the old {word}”.
+
+    Says which way the verbs switch, and how many switch for five random pushes of that length.
+    """
     if not {found_after, added_after} <= set(AFTER):
         raise ValueError(f"Choose the numbers of blocks from {AFTER}.")
     frame = SETS["last word"][0]
     here = Sentences(frame, word, shared_start(frame))
     direction = mean_difference(*here.states(found_after, training_words()))
-    switched = push_towards(here, direction, length, added_after)
-    return f"{int(switched.sum())} of {len(switched)} verbs switch"
+    generator = torch.Generator().manual_seed(0)
+    noise = torch.randn(5, core.WIDTH, dtype=torch.float64, generator=generator)
+    switched, *others = (
+        push_towards(here, way, length, added_after) for way in (direction, *noise)
+    )
+    to_is = int((switched & (here.verb[here.new] > 0)).sum())
+    return (
+        f"{int(switched.sum())} of {len(switched)} verbs switch: {to_is} from are to is, "
+        f"{int(switched.sum()) - to_is} from is to are. "
+        f"Five random pushes this long switch {', '.join(str(int(o.sum())) for o in others)}."
+    )
 
 
 def examples(sentences: list[Sentences], after: int) -> list[dict]:
@@ -401,7 +427,7 @@ def experiment(
         "other splits": other_splits(read_elsewhere, main, first),
         "few plurals": few_plurals(read_elsewhere, main, first),
         "swaps": [
-            swap_one_word(SETS[name][0].replace("{word}", many[0].word))
+            swap_states(SETS[name][0].replace("{word}", many[0].word))
             for name, many in (("last word", main), ("last word, other sentence", second))
         ],
         "pushes": pushes(main),
@@ -417,8 +443,9 @@ def percent(value: float) -> str:
     return f"{100 * value:.0f}%"
 
 
-def average(values: dict[str, float]) -> float:
-    return sum(values.values()) / len(values)
+def on_seven(row: dict) -> float:
+    """The frozen cutoff's average when the probe was fitted on seven sentences together."""
+    return sum(read["fitted on seven"] for read in row["read in"].values()) / len(row["read in"])
 
 
 def spread(values: list[float]) -> str:
@@ -455,12 +482,14 @@ def summary(result: dict) -> str:
                 f"{percent(row['recentred']):>10}{row['AUC']:>7.3f}{row['lowest AUC']:>8.2f}"
                 f"   {pair['from']} to {pair['to']} {percent(pair['frozen'])}"
             )
-    lines += ["", "fitted on seven sentences together, read in the eighth, frozen cutoff"]
+    lines += ["", "each word read by one-sentence probes / by one probe fitted on the other seven"]
     for name, by_depth in result["transfer"].items():
         for depth, row in by_depth.items():
-            others = row["fitted on all the others"]
-            cells = "  ".join(f"{word} {percent(value)}" for word, value in others.items())
-            lines.append(f"{name:<27}{depth:<4}{percent(average(others)):>5}   {cells}")
+            cells = "  ".join(
+                f"{word} {100 * read['fitted on one']:.0f}/{100 * read['fitted on seven']:.0f}"
+                for word, read in row["read in"].items()
+            )
+            lines.append(f"{name:<27}{depth:<4}{percent(on_seven(row)):>5}   {cells}")
     right = [value for values in result[VERB].values() for value in values]
     few, splits = result["few plurals"], result["other splits"]
     first, second = (row["word"] for row in result["from the first"][:2])
@@ -480,6 +509,8 @@ def summary(result: dict) -> str:
         lines.append(f"{'blocks run':<12}" + "".join(f"{word:>8}" for word in grid["words"]))
         for depth, row in grid["switched"].items():
             lines.append(f"{depth:<12}" + "".join(f"{percent(value):>8}" for value in row))
+        both = "  ".join(f"{d}: {percent(v)}" for d, v in grid["noun and next word"].items())
+        lines.append(f"[noun] and {grid['words'][2]} together, by blocks run   {both}")
     lines += [
         "",
         "verbs that switch when we push the last word's state towards the other number",

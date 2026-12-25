@@ -144,14 +144,16 @@ class Deletion:
         return self.before.damage(self.predict(by_block(neurons)))
 
     def compare(self, pairs: Tensor, splits: int = 2) -> dict:
-        """Delete one neuron of every pair, or half of the pairs, or all of them."""
+        """Delete one neuron of every pair, or half of the pairs, or all of them.
+
+        A coin picks the neuron. We toss it twice, and also delete the neurons it didn't pick.
+        """
         generator = torch.Generator().manual_seed(0)
-        block, count = pairs[:, :1], len(pairs)
+        count = len(pairs)
         single, complete = [], []
         for _ in range(splits):
             side = torch.randint(2, (count, 1), generator=generator)
-            for chosen in (side, 1 - side):
-                single.append(torch.cat([block, pairs[:, 1:].gather(1, chosen)], dim=1))
+            single += [one_side(pairs, side), one_side(pairs, 1 - side)]
             order = torch.randperm(count, generator=generator)
             complete += [both(pairs[order[: count // 2]]), both(pairs[order[count // 2 :]])]
         groups = {
@@ -171,6 +173,11 @@ class Deletion:
             "interval": core.interval(per_text),
             "every pick": runs.mean(1).tolist(),
         }
+
+
+def one_side(pairs: Tensor, side: Tensor) -> Tensor:
+    """One neuron of every pair. `side` is [pair, 1] and holds 0 or 1."""
+    return torch.cat([pairs[:, :1], pairs[:, 1:].gather(1, side)], dim=1)
 
 
 def both(pairs: Tensor) -> Tensor:
@@ -366,6 +373,7 @@ def experiment(partners: Pairing = partners, blocks: tuple[int, ...] = BLOCKS) -
     )
     control = alike(pairs, sizes)
     size, other = (sizes[rows[:, :1], rows[:, 1:]] for rows in (pairs, control))
+    louder = size.argmax(1, keepdim=True)
     lighter = pairs[size.amax(1).argsort(descending=True)[10:]]
     matched = ((other / size - 1).abs() < 0.1).all(1)  # a few write too much to have an equal
     far = points["opposite"][:, 0] < -BOUND
@@ -402,6 +410,10 @@ def experiment(partners: Pairing = partners, blocks: tuple[int, ...] = BLOCKS) -
             "GPT-2's own, without the ten largest": own.compare(lighter),
             "GPT-2's own, match within 10%": own.compare(pairs[matched]),
             "GPT-2's own, unrelated, within 10%": own.compare(control[matched]),
+        },
+        "one of each pair, chosen": {
+            "writes more": own.measure([one_side(pairs, louder)]),
+            "writes less": own.measure([one_side(pairs, 1 - louder)]),
         },
         "texts": len(own.tokens),
         "cancelled": {
@@ -478,6 +490,10 @@ def summary(result: dict) -> str:
         if "unrelated" not in name:
             count = "".join(f"{row[one]['neurons']:>26}" for one in DELETIONS)
             lines.append(f"  {'  neurons':<36}{count}")
+    chosen = result["one of each pair, chosen"]
+    lines += [
+        f"  {f'GPT-2\'s own, one that {name}':<36}{cost(row):>26}" for name, row in chosen.items()
+    ]
     lines += [
         f"  (damage: 100 x KL divergence, over {result['texts']} texts with {WORDS} words each)",
         f"  (blocks {first} to {last} have {(last - first + 1) * NEURONS:,} neurons)",
@@ -635,6 +651,14 @@ def check(function: Pairing) -> None:
     assert (1, 2) not in pairs, (
         "Neuron 2 is closest to neuron 1, but neuron 1 has a closer one. Both have to agree."
     )
+    assert pairs, (
+        "You found no pairs. A neuron is always closest to itself, so blank the diagonal of the "
+        "cosines before you look for the closest one."
+    )
+    assert (1, 7) not in pairs, (
+        "Neurons 1 and 7 read opposite directions, so their cosine is close to -1. Don't take "
+        "absolute values."
+    )
     assert (0, 3) in pairs and (1, 5) in pairs, (
         "Compare directions: divide every row by its length before you multiply, and list every "
         "pair of neurons that are each other's closest."
@@ -653,8 +677,7 @@ def check(function: Pairing) -> None:
     read = torch.randn(80, 6, generator=torch.Generator().manual_seed(0))
     expected = {tuple(pair) for pair in partners(read, 0.7).tolist()}
     assert {tuple(sorted(pair)) for pair in as_pairs(function(read, 0.7))} == expected, (
-        "Partners are each other's closest neuron by cosine, above the bound. Opposite directions "
-        "have cosine -1, so don't take absolute values."
+        "Partners are each other's closest neuron by cosine, above the bound."
     )
 
 
