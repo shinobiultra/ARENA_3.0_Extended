@@ -856,7 +856,7 @@ quiz = Quiz({
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("a", points=3),
-    "Q5": Interval("c", points=3),
+    "Q5": Interval("e", points=3),
 })
 quiz.score(my_answers)
 
@@ -889,13 +889,16 @@ if MAIN:
     q2_value = float(np.mean(q2_seeds))
     print(f"Q2: one-frame guess from the last frame with unequal starting heights: {q2_value:.3f} (two sets of digits: {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); with level starts {one_frame_score(naive_clips, 1):.3f}")
     # Q3: the digit probe on three features.
-    q3_a, q3_b, q3_velocity = [], [], []
+    q3_a, q3_b, q3_velocity, q5_seeds = [], [], [], []
     for seed in [0, 1]:
         model = train_mc_jepa(train_digits, seed=seed)
         content, motion = mc_readouts(model, probe_clips)
         q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
         q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
-        q3_velocity.append(probe_error(motion, velocity_np, PROBE_SPLIT))
+        predict, error = fit_probe(motion, velocity_np, PROBE_SPLIT)
+        q3_velocity.append(error)
+        swapped = mc_readouts(model, probe_clips.flip(1))[1]  # for Q5
+        q5_seeds.append(float(utils.normalized_probe_error(predict(swapped[PROBE_SPLIT[2]]), velocity_np[PROBE_SPLIT[2]]).mean()))
     q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
     q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": q3_c}
     print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
@@ -908,16 +911,15 @@ if MAIN:
         q4_seeds.append(probe_error(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT))
     q4_value = float(np.mean(q4_seeds))
     print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
-    # Q5: an EMA teacher with momentum 0, two seeds.
-    q5_seeds = [probe_error(encode_tokens(train_ts(momentum=0.0, seed=seed), probe_patches), slow_frequency, PROBE_SPLIT) for seed in [0, 1]]
+    # Q5: the frames in the opposite order, on the two models of Q3 (no further training).
     q5_value = float(np.mean(q5_seeds))
-    print(f"Q5: frequency error with momentum 0: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); with momentum 0.998: {signature['time series: slow frequency']['trained']:.3f}")
+    print(f"Q5: velocity error with the two frames swapped: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); in their own order: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.02, 0.04, 0.1, 0.25]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.05, 0.5, 1.5, 3.0]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
         letter = interval_of(value, EDGES[name])

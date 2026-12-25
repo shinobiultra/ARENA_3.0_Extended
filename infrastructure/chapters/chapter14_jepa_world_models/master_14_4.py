@@ -907,7 +907,13 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@MAP@@
+The trained encoder lays the 3,500 series along **one arc**, and the position along it is the **slow** wave's frequency: dark at one end, yellow at the other, with no gaps and no folding back. Two of its 64 directions hold 79% of all its variation.
+Nothing in the loss mentions frequency. To predict a hidden patch from three visible ones, the encoder has to work out how fast the series oscillates, and the slow wave is the larger part of the signal.
+
+The **untrained** network gives a cloud: the fastest slow waves sit on the outside, the rest are piled on top of each other.
+
+Coloured by the **fast** frequency, the same arc shows no order. That does not prove the encoder dropped it: a map shows two directions of 64. The probe, which may use all of them, reads the fast frequency with error **0.38** for seed 0, **0.29** and **0.25** for seeds 1 and 2,
+against 0.38 for the untrained network (1 would be nothing at all). So some seeds keep a little more of the fast wave than a random network does, and none of it is as sharp as the slow one. The arc and its order appear in all three seeds; which end is which, and which way it bends, do not matter.
 
 </details>
 '''
@@ -953,7 +959,14 @@ print(f"no network, the position of the Fourier peak (1 number): slow frequency 
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@TABLE@@
+The trained encoder reads the slow wave's frequency with a normalised error of **0.007**.
+The **shuffled-pair twin**, whose targets come from another series, reads **0.117**: about as badly as the **random encoder**'s **0.125**, so a teacher whose targets say nothing about the context teaches the encoder nothing.
+The **collapsed twin** reads **0.304**, worse than a random network but far from 1. Its features are almost constant (a spread of 0.000, against 0.441 for the trained encoder) and yet not exactly constant, and the probe **standardises** each feature before it fits, which blows a tiny variation up to unit size. Section 4 repeats the read-out without standardising.
+
+**What did training add?** Look at the last line: **one number**, the position of the Fourier peak, reads the frequency with error **0.005**, a little better than the trained encoder. The series is two waves and noise, and a person who knows that reaches for a Fourier transform.
+The encoder was not told. What it did was *find* the quantity worth keeping, from the prediction task alone; it did not reach an accuracy that was otherwise out of reach.
+
+The fast frequency is read about equally badly by all four encoders, and the phase poorly too (0.441 for the trained encoder, 0.570 for the random one).
 
 </details>
 '''
@@ -1004,7 +1017,12 @@ display(pd.DataFrame(lever_rows).set_index("change").round(3))
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@LEVERS@@
+**What the teacher reads.** Everything (0.007 and 0.006) and only the hidden patches, the paper's choice (0.007 and 0.008), give the same read-out: in this world the adaptation costs nothing. **Only the visible patches** (0.174 and 0.116) is as bad as not training, or worse,
+although the features are far from collapsed (spread 0.587). The teacher never saw the hidden patches, so its targets for them say little about what is there, and predicting them asks nothing of the student.
+
+**How much is hidden.** With 7 patches of 10 hidden the error is 0.007; with 5 hidden 0.016 and 0.015; with 3 hidden 0.022 and 0.018. Hiding *less* makes the task easier, and the encoder learns less: a hidden patch next to visible ones can be filled in from its neighbours without working out the whole wave.
+
+**Collapse.** With the shared teacher of the table above, the spread is 0.000. Of the three choices, stopping collapse and letting the teacher see what it is asked about matter most here.
 
 </details>
 '''
@@ -1167,9 +1185,8 @@ print(f"the same probe on the raw spectrogram: pitch error {probe_error(spectrog
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone:
-0.006 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
-With no network at all, the same probe on the 32 time-averaged mel bands reads pitch with error 0.046: much better than a random encoder, and far from the trained one's 0.003.
+The sound instance reads pitch with error **0.003**, the shuffled-pair twin **0.172**, the collapsed twin **0.158** and the random encoder **0.178**. The kind of sound (tone, chord or chirp) is easy for everyone: 0.008 for the trained encoder and 0.033 for the random one. We read pitch because it needs the model to have predicted something.
+With no network at all, the same probe on the 1,024 numbers of the raw spectrogram reads pitch with error **0.012**: fifteen times better than a random encoder, and about four times worse than the trained one. Here training adds something that the input does not give away to a linear map.
 
 **Look at the collapsed twin's row.** Its features have a spread of 0.002, against 0.673 for the trained encoder: it did collapse. And yet the probe reads pitch from it with error 0.158, about as well as from a random network.
 The probe **standardises** its features before it fits, which blows a nearly constant vector up to unit variance and lets it read whatever tiny differences are left.
@@ -1605,12 +1622,13 @@ print(f"no network: velocity error from the shift of the brightness centroid {pr
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-The content branch reads the digit with error **0.687**, no better than the shuffled-pair twin (0.641) or the collapsed twin (0.657), and the random encoder is at **0.929**: the shared encoder has learned something about digits, but not because of the content objective (the twins, which got the wrong second view or no variance terms, read as well), and it is the weakest reading in this lesson.
-The motion branch is the opposite: velocity error **0.005** for MC-JEPA against **0.729** for the random encoder and **0.011** for the shuffled-pair twin.
-That last number is strange, since the twin trained on mismatched frames. Hold on to it: an experiment below shows what this twin has learned.
+The motion branch reads the velocity with error **0.005**, against **0.729** for the random encoder and **0.012** for the shuffled-pair twin. That last number is low for a network trained on mismatched frames; the experiments below show what such a network does learn.
+With no network, the shift of the picture's brightness centroid gives the velocity exactly. So with one digit on a black canvas, reading velocity is no evidence of tracking anything.
 
-**The collapsed twin has not collapsed on velocity.** Dropping VICReg's variance and covariance terms shrinks the content branch's feature spread from 0.053 to 0.016, but the motion branch is trained by the flow loss, which doesn't need them: its velocity error is 0.003, the best in the table.
-VICReg's two terms protect the content branch; the flow branch needs no protection, because a constant can't predict a flow.
+The content branch reads the digit with error **0.697**, against **0.929** for the random encoder. It is not thanks to the content objective: the shuffled-pair twin, whose second view shows a different digit, reads **0.658**, and the twin without VICReg's variance and covariance terms **0.667**.
+A thumbnail of 8 x 8 pixels around the digit, with no network, reads it with **0.573**.
+
+**VICReg's variance and covariance terms have no measurable effect here.** Without them the content branch's feature spread shrinks from 0.056 to 0.016, but the digit is read as well (0.667 against 0.697) and the effective rank is higher (2.8 against 2.1). With them or without, two directions of the content features carry almost everything.
 
 </details>
 '''
@@ -1701,12 +1719,12 @@ r'''
 Read the columns as one score per encoder, and the rows as what happens when we intervene:
 
 - **Ordinary clips**: the trained model's velocity is read with a mean absolute error of 0.15 pixels per frame (a random encoder: 2.04).
-- **Motion ablated** (frame 0 shown twice): the velocity the probe reads shrinks from 2.50 pixels in size to 0.07, close to zero. That is a direct comparison with zero; an error equal to that of always answering zero (2.51) would not by itself show it.
+- **Motion ablated** (frame 0 shown twice): the velocity the probe reads shrinks from 2.50 pixels in size to 0.09, close to zero. That is a direct comparison with zero; an error equal to that of always answering zero (2.51) would not by itself show it.
   The random encoder's readings on still clips are 0.62 in size.
-- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 68% of the digits from frame 0 and 66% from frame 1, but it gives **the same answer on both frames for only 76% of clips**.
+- **Content read from frame 1** (the digit displaced by up to 5 pixels in each direction, with the digit probe fitted on frame 0): the trained model reads 67% of the digits from frame 0 and 67% from frame 1, but it gives **the same answer on both frames for only 75% of clips**.
   So the digit reading is about as *accurate* after a displacement, and not *invariant* to it: about a quarter of the individual answers change. The random encoder agrees with itself on 48%.
 
-The shuffled-pair twin reads ordinary velocity at 0.23, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow.
+The shuffled-pair twin reads ordinary velocity at 0.24, far better than a random encoder although it never saw a digit move. The next experiment is a sharper test of the flow.
 
 </details>
 '''
@@ -1722,7 +1740,7 @@ Everything so far moves one digit. A cheap summary of "something moved" is the s
 
 Put **two** digits side by side, one moving four pixels up and the other four pixels down. The picture as a whole hasn't moved: its brightness centroid is the same in both frames. Then **reverse the two motions**, keeping each digit's identity:
 A moves down and B moves up. (The first version of this test, below, has a hole. See whether you can find it before the text does.)
-Only a model whose flow is *local*, one that sees which pixels moved where, can get both digits right.
+A model that answers for the picture as a whole has nothing to go on.
 '''
 
 # ! CELL TYPE: markdown
@@ -1971,14 +1989,14 @@ r'''
 <details><summary>Help - how should I interpret this?</summary>
 
 Look at the columns **direction right** and **error** together. A model that only knew "the picture as a whole moved" would answer 0 for both digits and be wrong by 4 on every one.
-MC-JEPA gets the direction right on 100% of the clips: its flow on the left digit is -2.9 and on the right one +2.5 when A moves up and B moves down, and +2.8 and -2.6 when the clip is played backwards.
-**Both signs flip with the motions**, so the flow is local, although it was trained only on pictures with one digit. It underestimates the speed (mean absolute error 1.31 pixels).
+MC-JEPA gets the direction right on 100% of the clips: its flow on the left digit is -2.8 and on the right one +2.5 when A moves up and B moves down, and +2.7 and -2.7 when the clip is played backwards.
+**Both signs flip with the motions**, although it was trained only on pictures with one digit. It underestimates the speed (mean absolute error 1.33 pixels).
 The one-frame guesser scored 0.52 and 0.48 on these clips. Over a clip and its reverse its two scores add to 1 by construction, so what matters is that both are near 0.5.
 
-**Now look at the control that only ever warped mismatched pairs.** It has no content objective and it never saw a digit move, and it gets the direction right on 98% of the clips (error 2.30): **warping alone is enough to see motion**.
-Making one picture look like another rewards finding, for each patch, where its ink went, and that question has an answer even between two different digits.
-The shuffled-pair twin of the table (mismatched pairs for both objectives) is at 90%, and the collapsed twin (correct pairs, no variance terms) at 100%. Only the untrained network is at chance.
-What the correct pairs buy is accuracy: MC-JEPA's error is lower than the shuffled-pair twin's by 0.96 pixels (95% interval 0.88 to 1.04, resampling the 300 pairs of digits, no digit in two pairs; one training seed each).
+The controls fall behind, but not to nothing: the network that only ever warped mismatched pairs gets every direction right on 66% of the clips (error 2.33), the shuffled-pair twin on 67% and the twin without variance terms on 82%, where guessing each digit's direction would give 25%.
+Making one picture look like another rewards finding where each patch's ink went, and that question has an answer even between two different digits. Only the untrained network answers nothing.
+
+**But look at the last row.** "One shift and one slope" means: give the whole picture a vertical velocity that changes steadily from left to right. That is a very crude model of motion, with two numbers for the whole frame, and it solves this test perfectly. The test needs one more digit.
 
 </details>
 '''
@@ -2026,7 +2044,11 @@ print(f"trained minus shuffled-pair twin, error per triple: {gap.mean():+.2f} pi
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@THREE@@
+**No shift and slope gets a single clip right** (the last row: 0.00, error 3.56), and MC-JEPA still gets all three directions right on **88%** of the clips (error 2.04). Its flow follows each digit separately.
+The network trained on mismatched pairs for the flow alone manages 27%, the shuffled-pair twin 37% and the twin without variance terms 42%, where guessing would give 12.5%. MC-JEPA's error is 1.03 pixels below the shuffled-pair twin's (95% interval 0.95 to 1.12, over the 300 triples of digits).
+
+Two limits. The flow head is a small convolutional network, so it is *built* to answer from a neighbourhood: what training supplies is what to say there, not the locality itself.
+And these are single training runs of a flow branch that varies from seed to seed (the velocity error above ran from 0.005 to 0.235 over five seeds), so the gap between MC-JEPA and the twin that lacks only the variance terms should not be read as something those terms do.
 
 </details>
 '''
@@ -2201,7 +2223,14 @@ display(pd.DataFrame(collapse_rows).set_index(["world", "encoder"]).round(3))
 # ! TAGS: []
 
 r'''
-@@COLLAPSE@@
+**Did each collapsed twin collapse?** It depends on the row, and the last two columns are a new check: the same ridge probe without standardising each feature, once on the features exactly as they are, and once with **one common scale** (every feature divided by the same number, so that their sizes relative to each other survive).
+
+- **Time series and sound: in scale, yes; in content, not entirely.** A feature spread of 0.000 and 0.002 against 0.441 and 0.672. On the raw features the collapsed twins' error is 0.999 and 0.832, but with one common scale it is 0.303 and 0.158, as with standardising.
+  So the raw-scale failure does not show that the information is gone. The features are tiny, and a ridge penalty that is small for features of size 1 is crushing for features a thousand times smaller. What a downstream layer can use depends on the scale it expects.
+- **Video: barely.** The content branch's spread drops from 0.056 to 0.016, and the motion branch, which the variance terms never touched, is as good as before.
+
+The effective rank doesn't help: the collapsed twins' ranks in the first two rows (23.5 and 14.3) are higher than the trained encoders' (4.4 and 10.8), because the rank ignores how small the variation is.
+The feature spread is the check that shows the collapse; the probes show what can still be read at which scale.
 '''
 
 # ! CELL TYPE: code
@@ -2231,7 +2260,14 @@ r'''
 r'''
 <details><summary>Help - how should I interpret this?</summary>
 
-@@SIGNATURE@@
+What to see in the figure (each panel has its own scale, so compare bars inside a panel):
+
+1. **The trained encoder is far below the random encoder in all three panels**: frequency 0.007 against 0.125, pitch 0.003 against 0.178, velocity 0.005 against 0.729.
+2. **The black bar is the one to beat.** One Fourier peak reads the frequency at 0.005 (the trained encoder: 0.007), the raw spectrogram reads pitch at 0.012 (0.003), and the centroid shift gives the velocity exactly (0.005).
+   Only in sound is the trained encoder clearly ahead of what needs no network.
+3. **The shuffled-pair twin is as bad as a random encoder for the time series and the sound, but not for video**: the flow objective rewards measuring a displacement, whether or not the two frames show the same digit.
+   So a shuffled-pair control isolates the *relation between views* only where the objective needs that relation.
+4. **The collapsed twins don't tell one story.** Time series and sound: collapsed in spread, yet a probe that rescales the features still reads something from them. Video: as good as the trained encoder, because the flow loss doesn't need the terms that were removed.
 
 </details>
 '''
@@ -2241,7 +2277,10 @@ r'''
 # ! TAGS: []
 
 r'''
-@@CHANGED@@
+**What changed from one world to the next** was the objective (L1, L2, flow), the teacher (an EMA copy or none), the masks and the data.
+**What stayed the same** was the question: what does a network keep, when all it is asked to do is predict one part of its input from another, with no labels?
+Here the answer was the quantity you would have computed by hand, had you known how the data were made: the frequency, the pitch, the motion. Against an untrained network and against mismatched pairs the gain is large.
+Against the best reading with no network it is a gain only for sound. These worlds are simple enough that someone who knows them needs no network; the reason to learn this way is for data where nobody knows what to compute.
 '''
 
 # ! CELL TYPE: markdown
@@ -2268,7 +2307,7 @@ print(f"frequency error {probe_error(features, slow_frequency, PROBE_SPLIT):.3f}
 # ! TAGS: []
 
 r'''
-With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, twice the 0.006 of the default and far below the 0.125 of a random encoder.
+With a frozen teacher (a copy of the untrained encoder) and a cosine loss, the time-series instance reads frequency with error 0.012, about twice the 0.007 of the default and far below the 0.125 of a random encoder.
 A target that is a random function of the input is enough to learn from, as long as the encoder has to predict it from *other* patches.
 '''
 
@@ -2307,7 +2346,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 > ```
 
 **The baseline.** Every question changes one call from this lesson. Each is run with two seeds (0 and 1) and reports the mean, and all probe errors are normalised (0 reads the factor perfectly, 1 is no better than the average).
-Your runs: the time-series instance's frequency error was 0.006 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.178; MC-JEPA's content branch read the digit with error 0.687, and its motion branch the velocity with 0.005 against a random encoder's 0.729.
+Your runs: the time-series instance's frequency error was 0.007 (three visible patches); the sound instance's pitch error was 0.003 and a random encoder's 0.178; MC-JEPA's content branch read the digit with error 0.697, and its motion branch the velocity with 0.005 against a random encoder's 0.729.
 '''
 
 # ! CELL TYPE: markdown
@@ -2403,22 +2442,22 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q5. A teacher with no memory &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+## Q5. The clip played backwards &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 3 points
 
-**From the lesson.** In Part 2 you trained the time-series instance with an EMA teacher at momentum 0.998, and compared it with a twin whose teacher is the encoder itself, with the gradient flowing through the target.
+**From the lesson.** In Part 3 you fitted the velocity probe on MC-JEPA's motion branch and then intervened on the clips, showing the model frame 0 twice.
 
-**This question changes.** The momentum of the EMA: **0**. After every step the teacher is an exact copy of the student. The gradient still does not flow through the target.
+**This question changes.** The probe is fitted on ordinary clips as before. At test time the model is shown the **two frames in the opposite order**, and the prediction is scored against the velocity of the *original* clip.
 
 ```diff
-- train_masked_jepa(..., teacher="ema", loss="l1", momentum=0.998)
-+ train_masked_jepa(..., teacher="ema", loss="l1", momentum=0.0)
+- mc_readouts(model, probe_clips)[1]
++ mc_readouts(model, probe_clips.flip(1))[1]  # frame 1 first, frame 0 second
 ```
 
-**What is the frequency probe's normalised error of the trained encoder?**
+**What is the velocity probe's normalised error on these swapped clips?** (0 is a perfect reading of the original velocity, 1 is as good as always answering its average.)
 
 | a | b | c | d | e |
 |---|---|---|---|---|
-| below 0.02 | 0.02 to 0.04 | 0.04 to 0.10 | 0.10 to 0.25 | above 0.25 |
+| below 0.05 | 0.05 to 0.5 | 0.5 to 1.5 | 1.5 to 3 | above 3 |
 '''
 
 # ! CELL TYPE: markdown
@@ -2473,7 +2512,7 @@ quiz = Quiz({
     "Q2": Interval("d", points=3),
     "Q3": Ranking("A < B < C"),
     "Q4": Interval("a", points=3),
-    "Q5": Interval("c", points=3),
+    "Q5": Interval("e", points=3),
 })
 quiz.score(my_answers)
 
@@ -2487,14 +2526,14 @@ r'''
 <details>
 <summary>Reveal - Q1: one visible patch</summary>
 
-With one visible patch the frequency error is **0.039** (seeds 0.039 and 0.040), against 0.006 with three.
+With one visible patch the frequency error is **0.039** (seeds 0.040 and 0.039), against 0.007 with three.
 
 **Answer: b.**
 
 **The mental model.** One visible patch is a tenth of the series, so it holds between a fifth of a cycle and one whole cycle of the slow wave (2 to 10 cycles across the series): a piece of the wave, not several repetitions of it.
 What changes is only the *training* task, one patch to predict nine from; at test time the encoder reads all ten patches, so it still sees the whole wave.
-It is read with about six times the error of three patches, not lost: the task got harder, not impossible.
-The shuffled-pair twin, which had no usable targets at all, was at 0.118, so 0.039 is still much better than learning nothing.
+It is read with more than five times the error of three patches, not lost: the task got harder, not impossible.
+The shuffled-pair twin, which had no usable targets at all, was at 0.117, so 0.039 is still much better than learning nothing.
 
 If you chose a, you expected the extra patches to add nothing. If you chose c, d or e, you expected one patch to cost most of what the model had learned.
 </details>
@@ -2502,7 +2541,7 @@ If you chose a, you expected the extra patches to add nothing. If you chose c, d
 <details>
 <summary>Reveal - Q2: unequal starting heights</summary>
 
-The one-frame guess from the last frame is right on **@@Q2@@** of the clips, against 1.000 when the two digits start level.
+The one-frame guess from the last frame is right on **0.500** of the clips, against 1.000 when the two digits start level.
 
 **Answer: d.**
 
@@ -2515,7 +2554,7 @@ If you chose e, you expected the cheat to survive any fixed starting heights. If
 <details>
 <summary>Reveal - Q3: which branch knows the digit</summary>
 
-The digit probes' errors: A (content branch) **0.706** (seeds 0.680 and 0.731), B (motion branch) **0.809** (seeds 0.804 and 0.815), C (the random encoder's motion branch) **0.953**.
+The digit probes' errors: A (content branch) **0.697** (seeds 0.701 and 0.694), B (motion branch) **0.804** (seeds 0.807 and 0.801), C (the random encoder's motion branch) **0.953**.
 
 **Answer: A < B < C.**
 
@@ -2529,7 +2568,7 @@ If you tied A and B, you expected the two branches to share the digit. If you pu
 <details>
 <summary>Reveal - Q4: no content objective</summary>
 
-With the flow losses alone the velocity error is **@@Q4@@**, against 0.005 with both objectives and 0.729 for a random encoder.
+With the flow losses alone the velocity error is **0.003**, against 0.005 with both objectives and 0.729 for a random encoder.
 
 **Answer: a.**
 
@@ -2541,16 +2580,16 @@ If you chose b, c, d or e, you expected the shared encoder to need both objectiv
 </details>
 
 <details>
-<summary>Reveal - Q5: a teacher with no memory</summary>
+<summary>Reveal - Q5: the clip played backwards</summary>
 
-With momentum 0 the frequency error is **@@Q5@@**, against 0.006 with momentum 0.998, 0.125 for a random encoder and 0.304 for the twin whose teacher passes gradient.
+On the swapped clips the velocity error is **@@Q5@@**, against @@Q5N@@ on the same clips in their own order.
 
-**Answer: c.**
+**Answer: e.**
 
-**The mental model.** Momentum 0 and a shared teacher have *the same weights* at every step. The one difference is the gradient: with momentum 0 the target is a fixed number for that step, so the student cannot lower the loss by moving the target towards its own guess.
-That alone kept the features from collapsing here. What the slow average adds is a target that does not change under the student's feet, and it is worth about a factor of ten in this read-out.
+**The mental model.** A motion branch that reads the movement *between* the two frames reads the backwards clip as moving the opposite way: it answers $-v$ where the truth is $v$. The miss is then $2v$, the squared miss $4v^2$, and divided by the variance of $v$ that is about **4**: four times worse than knowing nothing.
+So an error far above 1 is a sign that the model is doing the right thing. A model that predicted the velocity from the digit's place in one frame would hardly notice the swap (the two places are at most 5 pixels apart).
 
-If you chose e, you expected a copy of the student to be as bad as sharing it. If you chose a or b, you expected the average not to matter.
+If you chose c, you expected the swapped clip to carry no information. It carries all of it, with the opposite sign. If you chose a or b, you expected the order of the frames not to matter.
 </details>
 '''
 
@@ -2561,11 +2600,14 @@ If you chose e, you expected a copy of the student to be as bad as sharing it. I
 r'''
 ## Try it yourself - reproduce one result
 
-Q5 is the cheapest: one small encoder, about 15 seconds on a GPU.
+Q5 is the cheapest: it trains nothing and takes a few seconds on the model you already have.
 
 ```python
-core = train_ts(momentum=0.0)
-print(probe_error(encode_tokens(core, probe_patches), slow_frequency, PROBE_SPLIT))
+model = mc_models["MC-JEPA (flow + VICReg)"]
+predict, _ = fit_probe(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT)
+swapped = mc_readouts(model, probe_clips.flip(1))[1]
+test = PROBE_SPLIT[2]
+print(utils.normalized_probe_error(predict(swapped[test]), velocity_np[test]).mean())
 ```
 
 ## The runs behind this quiz
@@ -2604,13 +2646,16 @@ for a_digits, b_digits in [(digits_a, digits_b), (digit_sets[2], digit_sets[1])]
 q2_value = float(np.mean(q2_seeds))
 print(f"Q2: one-frame guess from the last frame with unequal starting heights: {q2_value:.3f} (two sets of digits: {q2_seeds[0]:.3f} and {q2_seeds[1]:.3f}); with level starts {one_frame_score(naive_clips, 1):.3f}")
 # Q3: the digit probe on three features.
-q3_a, q3_b, q3_velocity = [], [], []
+q3_a, q3_b, q3_velocity, q5_seeds = [], [], [], []
 for seed in [0, 1]:
     model = train_mc_jepa(train_digits, seed=seed)
     content, motion = mc_readouts(model, probe_clips)
     q3_a.append(probe_error(content, digit_onehot, PROBE_SPLIT))
     q3_b.append(probe_error(motion, digit_onehot, PROBE_SPLIT))
-    q3_velocity.append(probe_error(motion, velocity_np, PROBE_SPLIT))
+    predict, error = fit_probe(motion, velocity_np, PROBE_SPLIT)
+    q3_velocity.append(error)
+    swapped = mc_readouts(model, probe_clips.flip(1))[1]  # for Q5
+    q5_seeds.append(float(utils.normalized_probe_error(predict(swapped[PROBE_SPLIT[2]]), velocity_np[PROBE_SPLIT[2]]).mean()))
 q3_c = probe_error(mc_features["random encoder"][1], digit_onehot, PROBE_SPLIT)  # the random encoder's motion branch
 q3_values = {"A": float(np.mean(q3_a)), "B": float(np.mean(q3_b)), "C": q3_c}
 print(f"Q3: digit error: A content branch {q3_values['A']:.3f} (seeds {q3_a[0]:.3f} and {q3_a[1]:.3f}), "
@@ -2623,16 +2668,15 @@ for seed in [0, 1]:
     q4_seeds.append(probe_error(mc_readouts(model, probe_clips)[1], velocity_np, PROBE_SPLIT))
 q4_value = float(np.mean(q4_seeds))
 print(f"Q4: velocity error with the flow losses alone: {q4_value:.4f} (seeds {q4_seeds[0]:.4f} and {q4_seeds[1]:.4f}); with both objectives: {mc_rows[0]['motion branch: velocity error']:.4f}")
-# Q5: an EMA teacher with momentum 0, two seeds.
-q5_seeds = [probe_error(encode_tokens(train_ts(momentum=0.0, seed=seed), probe_patches), slow_frequency, PROBE_SPLIT) for seed in [0, 1]]
+# Q5: the frames in the opposite order, on the two models of Q3 (no further training).
 q5_value = float(np.mean(q5_seeds))
-print(f"Q5: frequency error with momentum 0: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); with momentum 0.998: {signature['time series: slow frequency']['trained']:.3f}")
+print(f"Q5: velocity error with the two frames swapped: {q5_value:.3f} (seeds {q5_seeds[0]:.3f} and {q5_seeds[1]:.3f}); in their own order: {q3_velocity[0]:.3f} and {q3_velocity[1]:.3f}")
 print(f"key runs took {time.perf_counter() - started:.0f} s")
 if t.cuda.is_available():
     print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
 utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature)
 # The written key must match what these runs produced.
-EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.02, 0.04, 0.1, 0.25]}
+EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.1, 0.25, 0.4, 0.6], "Q4": [0.05, 0.2, 0.45, 0.65], "Q5": [0.05, 0.5, 1.5, 3.0]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
     letter = interval_of(value, EDGES[name])
