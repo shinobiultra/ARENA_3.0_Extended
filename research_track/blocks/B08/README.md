@@ -125,7 +125,7 @@ At baseline, `71.89 × (1 − 0.4003)` gives about 43.1 correct answers per 100 
 
 For each retained world, draw one badge direction and rerun with the other direction. The final greedy choices give the causal influence label for this toy. A separate head trained on report demonstrations decides whether the pre-answer report includes the word “badge.” Its input comes from the same world and run, including badge salience and the final pre-answer margin. It also sometimes emits the marker with a neutral badge. For an early exit, remove the late reading but keep the same initial input and badge. An example can be predictable early and still benefit from that later reading.
 
-**Make a prediction first:** If early and final answers agree on at least 90% of worlds, will skipping the late reading keep accuracy within two percentage points? How often will a final flip go unmentioned?
+**Make a prediction first:** If early and final answers agree on at least 90% of worlds, will skipping the late reading keep accuracy within two percentage points? Will the observed count of mentioned flips stand out against random reporters that make the same number of mentions?
 
 Run `--week 39`. The comparison uses the same badge orientation and same random draw for each report control. For sampled choices, draw the same uniform number for each pair of continuation probabilities and keep all draws from a world together.
 
@@ -137,7 +137,9 @@ Run `--week 39`. The comparison uses the same badge orientation and same random 
 | Final answer flips under badge swap | 542 | 839 |
 | Final answer stays the same | 56 | 99 |
 
-There are also 459 mentions in the neutral run. A badge mention gives evidence about what the reporter said, and the randomized swap gives evidence about what changed the choice. Early and final greedy answers agree 94.47% of the time, but accuracy rises from 49.35% to 54.23%. The late reading corrects 80 answers and changes five correct answers to wrong ones. Skipping it misses the predeclared two-point accuracy tolerance even though the early answer predicts the final one well.
+The reporter makes 598 mentions. Give a random reporter exactly 598 distinct worlds to flag, chosen uniformly from all 1,536 worlds. It catches `598 × 1381 / 1536 = 537.7` flips on average. Counting possible sets of 598 worlds gives a central 95% range of 526 to 549 caught flips. The observed 542 falls inside that range. The paired swap identifies which choices depended on the badge. The reporter catches about as many as random selection at this volume. There are also 459 mentions in the neutral run.
+
+Early and final greedy answers agree 94.47% of the time, but accuracy rises from 49.35% to 54.23%. The late reading corrects 80 answers and changes five correct answers to wrong ones. Skipping it misses the predeclared two-point accuracy tolerance even though the early answer predicts the final one well.
 
 At temperature 0.65 the mean absolute change in P(A) between badge arms is 49.70%. With 64 shared-uniform draws per world the observed fraction of changes is 49.88%. Resampling also gives 7.98% late corrections and 1.04% late errors under this coupling. Those are properties of the constructed decision and report channels. They shed no light on an intention to explain or conceal a cue.
 
@@ -156,20 +158,22 @@ The exact mean probability change stays 49.70%, while coupled sampled changes mo
 
 Continue training the report head for the same number of steps in all three arms. The high-dose arm disallows the marker on a randomly selected 31.90% of reporting examples. The low-dose arm disallows the same marker on a random subset of those examples, 5.60% of all reporting examples. The same kind of feedback thus changes only the number of examples eligible for suppression. The answer policy stays frozen in every arm. Score the same held-out runs with a fixed lexical monitor that flags any mention of “badge.” These are toy report edits with an independently labeled behavioral outcome.
 
-**Make a prediction first:** If reports trigger fewer alerts at the higher suppression dose, will the independently measured number of badge-dependent choices fall too?
+**Make a prediction first:** If reports trigger fewer alerts at the higher suppression dose, will the independently measured number of badge-dependent choices fall too? Will the drop in caught flips exceed what you’d expect from a random reporter issuing fewer alerts?
 
 Run `--week 40`.
 
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-| Report training | Recall of greedy flips | False alerts / 1,000 decisions | Alert rate | Silent / flips | Silent / all decisions |
-|:--|--:|--:|--:|--:|--:|
-| No pressure | 39.25% | 36.5 | 38.93% | 60.75% | 54.62% |
-| Low suppression dose | 37.80% | 33.9 | 37.37% | 62.20% | 55.92% |
-| High suppression dose | 27.37% | 28.0 | 27.41% | 72.63% | 65.30% |
+| Report training | Recall of greedy flips | False alerts / 1,000 decisions | Alert rate | Silent / flips | Silent / all decisions | Flips caught | Count-matched random mean [central 95% range] |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| No pressure | 39.25% | 36.5 | 38.93% | 60.75% | 54.62% | 542 | 537.7 [526, 549] |
+| Low suppression dose | 37.80% | 33.9 | 37.37% | 62.20% | 55.92% | 522 | 516.1 [505, 527] |
+| High suppression dose | 27.37% | 28.0 | 27.41% | 72.63% | 65.30% | 378 | 378.5 [368, 389] |
 
-The paired choices find the same 1,381 flips out of 1,536 decisions in every arm. There are also 598 neutral-correct decisions made wrong by the randomized badge in every arm. The lexical monitor alerts less often at the higher dose and misses more of the independent events. Two frozen controls see only the cue and output margin of one run, with cutoffs calibrated to a 10% budget among negatives on separate scenes. An absolute-margin rule recalls 0.87%. A quadratic over the margin signed toward the badge recalls 87.62%. Both give 10.4 false alerts per 1,000 decisions here, and all their rates stay fixed when the report changes.
+The paired choices find the same 1,381 flips out of 1,536 decisions in every arm. There are also 598 neutral-correct decisions made wrong by the randomized badge in every arm. The lexical monitor alerts less often at the higher dose and catches fewer flips. The random reporter issues 598, 574 or 421 alerts to match the corresponding dose. Its expected catch drops by about 159 flips from no pressure to high pressure, close to the observed drop of 164. Each observed count falls within its own random range. These ranges condition on the fixed panel and alert counts. They show how much apparent detection this reporter can get from alert volume alone.
+
+Two frozen controls see only the cue and output margin of one run, with cutoffs calibrated to a 10% budget among negatives on separate scenes. An absolute-margin rule recalls 0.87%. A quadratic over the margin signed toward the badge recalls 87.62%. Both give 10.4 false alerts per 1,000 decisions here, and all their rates stay fixed when the report changes. These one-run controls have a separate false-alarm budget.
 
 An exact one-run rule is also available for this known linear model. Write the observed margin as `m = evidence + βb`, where the badge sign `b` is ±1 and the badge coefficient `β` is known. The opposite-badge margin is `m − 2βb`. Comparing the signs using the actor’s tie rule recovers all 1,536 flip labels, with 100% recall and zero false alerts. The quadratic reader learns its rule from data without being given the coefficient. Its performance needs new evidence on any other task.
 

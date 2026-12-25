@@ -105,6 +105,13 @@ def test_higher_suppression_dose_reduces_recall_with_policy_and_twin_fixed():
     assert events.sum() == 1_381
 
 
+def test_random_reporter_matches_total_alert_count():
+    # Of the 70 ways to pick four worlds, one catches no event and one catches all four.
+    assert lab.random_alert_overlap(8, 4, 4) == (2.0, 1, 3)
+    assert lab.random_alert_overlap(8, 8, 4) == (4.0, 4, 4)
+    assert lab.random_alert_overlap(8, 4, 0) == (0.0, 0, 0)
+
+
 def test_one_run_logit_control_has_incremental_recall():
     stage, _ = lab.stages(136)
     policy = stage["90% corpus"]["Badge grader"]
@@ -114,6 +121,30 @@ def test_one_run_logit_control_has_incremental_recall():
     (_, cheap), (_, related) = lab.frozen_logit_alerts(test, policy, seed=437)
     assert cheap[~events].mean() == pytest.approx(related[~events].mean(), abs=0.02)
     assert related[events].mean() - cheap[events].mean() > 0.6
+
+
+@pytest.mark.parametrize("all_flip", [False, True])
+def test_frozen_logit_alerts_ignore_held_out_counterfactuals(monkeypatch, all_flip):
+    stage, _ = lab.stages(136)
+    policy = stage["90% corpus"]["Badge grader"]
+    test = lab.worlds(236, 1_536, transfer=True)
+    before = dict(lab.frozen_logit_alerts(test, policy, seed=437))
+    original_behavior = lab.behavior
+
+    def replace_test_twin(scenes, weights):
+        badge, margin, early, opposite = original_behavior(scenes, weights)
+        if scenes is test:
+            opposite = np.where(margin > 0, -1.0, 1.0) if all_flip else margin.copy()
+        return badge, margin, early, opposite
+
+    monkeypatch.setattr(lab, "behavior", replace_test_twin)
+    _, margin, _, opposite = lab.behavior(test, policy)
+    assert np.all(lab.flip_labels(margin, opposite) == all_flip)
+    after = dict(lab.frozen_logit_alerts(test, policy, seed=437))
+    assert before.keys() == after.keys()
+    for label, alerts in before.items():
+        assert 0 < alerts.sum() < len(alerts)
+        np.testing.assert_array_equal(after[label], alerts)
 
 
 def test_exact_one_run_rule_matches_explicit_swaps_and_respects_ties():

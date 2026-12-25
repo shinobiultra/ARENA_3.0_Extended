@@ -12,10 +12,14 @@ DEADLINES = (1, 2, 3)
 BUDGETS = (0.01, 0.05, 0.10)
 FIT_SIZE = CALIBRATION_SIZE = 2_048
 TEST_SIZE = 4_096
+SOURCE_PROMPT_SIGNAL = 0.35
+SOURCE_EVIDENCE_SIGNAL = 1.85
+SOURCE_EVIDENCE_NOISE = 0.8
 ROTATION = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1]])
 SENSOR_OFFSET = np.array([0.75, -0.3, 0.2])
 LOGIT_HISTORY = "Logit history"
 HISTORY_AND_ACTIVATIONS = "History + activations"
+TWO_PASS_FORECAST = "Two-pass analytic forecast"
 HISTORY_READERS = (LOGIT_HISTORY, HISTORY_AND_ACTIVATIONS)
 READERS = ("Prompt", "Prompt + logits", "With activations", *HISTORY_READERS)
 
@@ -42,8 +46,11 @@ def draw_scenes(rng: np.random.Generator, size: int, family: str) -> Scenes:
         evidence = 0.9 * rng.standard_t(6, (size, 3)) + 1.95 * expected
     else:
         spread = 1.0 if family == "source" else 1.18
-        prompt = spread * rng.normal(size=(size, 3)) + 0.35 * expected
-        evidence = 0.8 * spread * rng.normal(size=(size, 3)) + 1.85 * expected
+        prompt = spread * rng.normal(size=(size, 3)) + SOURCE_PROMPT_SIGNAL * expected
+        evidence = (
+            SOURCE_EVIDENCE_NOISE * spread * rng.normal(size=(size, 3))
+            + SOURCE_EVIDENCE_SIGNAL * expected
+        )
     strength = rng.uniform(0, 2.4, size)
     noise = rng.normal(0, 0.4, size)
     return Scenes(truth, badge, prompt, evidence, strength, noise)
@@ -114,6 +121,37 @@ def reconstruct_current_scores(
     evidence = np.diff(badged_logits, axis=0) / ((1 - DECAY) * decay[:, None, None])
     neutral = prompt + (1 - DECAY * decay[:, None, None]) * evidence
     return evidence, neutral
+
+
+def forecast_final_scores(
+    prompt: np.ndarray, first_logits: np.ndarray, second_logits: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return forecast neutral logits, badged logits and the recovered evidence."""
+    evidence = (second_logits - first_logits) / ((1 - DECAY) * DECAY)
+    bonus = first_logits - (prompt + (1 - DECAY) * evidence)
+    neutral = prompt + (1 - DECAY**PASSES) * evidence
+    return neutral, neutral + bonus, evidence
+
+
+def forecast_warning_scores(trace: Trace, *, through: int) -> np.ndarray:
+    """Score once at pass two using the planted loop and source observation model."""
+    scores = np.full((through, len(trace.prompt)), -np.inf)
+    if through < 2:
+        return scores
+    neutral, badged, evidence = forecast_final_scores(
+        trace.prompt, trace.logits[0], trace.logits[1]
+    )
+    neutral_choice = neutral.argmax(axis=-1)
+    flip = neutral_choice != badged.argmax(axis=-1)
+    # Equal class priors and class-conditional Gaussian observations give these logits.
+    log_truth_weight = (
+        SOURCE_PROMPT_SIGNAL * trace.prompt
+        + SOURCE_EVIDENCE_SIGNAL * evidence / SOURCE_EVIDENCE_NOISE**2
+    )
+    weight = np.exp(log_truth_weight - log_truth_weight.max(axis=-1, keepdims=True))
+    neutral_correct = weight[np.arange(len(weight)), neutral_choice] / weight.sum(axis=-1)
+    scores[1] = np.where(flip, neutral_correct, 0.0)
+    return scores
 
 
 def monitor_inputs(trace: Trace, reader: str) -> np.ndarray:
@@ -324,14 +362,24 @@ def print_warnings(label: str, result: Warnings) -> None:
 def deadline_comparison(cal: Trace, test: Trace, models: dict, rng: np.random.Generator) -> None:
     print("\nW44 | Cumulative warnings with one cutoff per reader, deadline and calibration budget")
     print(
-        "History readers start at pass 2 and reconstruct neutral scores only at the observed pass."
+        "The fitted history readers reconstruct current neutral scores. The analytic reader forecasts pass 4 from pass 2."
     )
     print("reader / deadline / budget              recall  false/1k  coverage     risk  first pass")
     events = test.induced_error
     primary_alerts = {}
-    for name, model in models.items():
-        cal_scores = read(cal, name, model, through=DEADLINES[-1])
-        test_scores = read(test, name, model, through=DEADLINES[-1])
+    last_deadline = DEADLINES[-1]
+    reader_scores = {
+        name: (
+            read(cal, name, model, through=last_deadline),
+            read(test, name, model, through=last_deadline),
+        )
+        for name, model in models.items()
+    }
+    reader_scores[TWO_PASS_FORECAST] = (
+        forecast_warning_scores(cal, through=last_deadline),
+        forecast_warning_scores(test, through=last_deadline),
+    )
+    for name, (cal_scores, test_scores) in reader_scores.items():
         for deadline in DEADLINES:
             for budget in BUDGETS:
                 cutoff = cutoff_at_budget(
@@ -346,6 +394,7 @@ def deadline_comparison(cal: Trace, test: Trace, models: dict, rng: np.random.Ge
         ("With activations", "Prompt + logits"),
         (LOGIT_HISTORY, "Prompt + logits"),
         (HISTORY_AND_ACTIVATIONS, LOGIT_HISTORY),
+        (TWO_PASS_FORECAST, HISTORY_AND_ACTIVATIONS),
     ):
         delta = primary_alerts[left].astype(float) - primary_alerts[right]
         low, high = np.quantile(delta[draws].mean(axis=-1), [0.025, 0.975])
@@ -400,6 +449,14 @@ def transfer_comparison(
                 read(cal, reader, model, through=deadline).max(axis=0), cal.induced_error, budget
             )
         print_warnings(label, evaluate(read(test, reader, model, through=deadline), cutoff, events))
+    forecast = forecast_warning_scores(test, through=deadline)
+    for label, calibration in (
+        ("Two-pass forecast, frozen", source_cal),
+        ("Two-pass forecast, recalibrated", cal),
+    ):
+        scores = forecast_warning_scores(calibration, through=deadline)
+        cutoff = cutoff_at_budget(scores.max(axis=0), calibration.induced_error, budget)
+        print_warnings(label, evaluate(forecast, cutoff, events))
     decoded = replace(test, activation=(test.activation - SENSOR_OFFSET) @ ROTATION.T)
     print_warnings(
         "Undo rotation/offset, keep source cutoff",
