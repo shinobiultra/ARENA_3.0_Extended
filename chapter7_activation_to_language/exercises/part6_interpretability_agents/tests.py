@@ -1,11 +1,24 @@
 """Tests for [7.6] Automated Interpretability Agents. Every test takes your function and runs on the CPU in seconds."""
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 
 # Four hypotheses about four probes, small enough to work through by hand
 SMALL = np.array([[1.0, 1.0, 0.0, 0.0], [1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
+
+
+def test_one_edit_views(one_edit_views):
+    # Three contexts (two from excerpts) and four words (two from excerpts). Excerpt 0 is cell 0, excerpt 1 is context 1 with word 1
+    grid = SimpleNamespace(acts=np.arange(12.0).reshape(3, 4), excerpt_cells=[0, 5], n_excerpt_contexts=2, n_excerpt_words=2)
+    own, word, context = one_edit_views(grid)
+    np.testing.assert_array_equal(own, [0, 5], err_msg="the excerpts themselves: context 0 with word 0, and context 1 with word 1")
+    np.testing.assert_array_equal(word, [8, 9], err_msg="the excerpts' words in the row of the unrelated context, row 2")
+    np.testing.assert_array_equal(context, [2, 6], err_msg="the excerpts' contexts in the column of the first unrelated word, column 2")
+    grid.excerpt_cells = [1, 5]  # both excerpts have word 1
+    np.testing.assert_array_equal(one_edit_views(grid)[1], [9, 9], err_msg="two excerpts can share a word, so excerpt k need not be in column k")
+    print("All tests in `test_one_edit_views` passed!")
 
 
 def test_hypothesis_weights(hypothesis_weights):
@@ -39,6 +52,10 @@ def test_choose_probe(choose_probe):
     assert choose_probe(SMALL, equal, {p: 0.0 for p in range(4)}) is None, "nothing left to run"
     skewed = np.array([[0.0, 5.0], [10.0, 4.0]])
     assert choose_probe(skewed, np.array([0.5, 0.5]), {}) == 0, "largest disagreement, not largest predicted activation"
+    # Hypotheses 0-2 fire on probe 0 and hypotheses 3-5 on probe 1, so the two probes are tied whatever the weights are.
+    halves = np.repeat(np.eye(2), 3, axis=0)
+    for weights in np.random.default_rng(0).dirichlet(np.ones(6), 200):
+        assert choose_probe(halves, weights, {}) == 0, "these two probes are tied and differ only by rounding: take the first one within 1e-9 of the largest"
     print("All tests in `test_choose_probe` passed!")
 
 
@@ -65,6 +82,16 @@ def test_run_controller(run_controller):
     order = iter([3, 1, 2])
     out = run_controller(SMALL, respond, start, 5, policy=lambda predictions, weights, observed: next(order))
     assert out["order"] == [3, 1, 2], "run the probes the policy asks for"
+    out = run_controller(SMALL, respond, start, 2)
+    assert out["reason"] == "identified", "the last experiment in the budget can still settle it: check the weights before the budget"
+    out = run_controller(SMALL, respond, start, 5, sigma=0.7)
+    assert out["weights"][-1].max() < 0.99 and out["reason"] == "indistinguishable", "a favourite with a weight of 0.5 is not identified: ask for more than 0.99"
+
+    # Eight hypotheses. Probe 0 splits them 4 : 4. Probes 1-3 look best before you run it, but only probes 4 and 5 help afterwards.
+    fires_for = [{0, 1, 2, 3}, {4, 5, 6}, {4, 5, 7}, {4, 6, 7}, {0, 1}, {0, 2}]
+    tree = np.array([[float(h in hypotheses) for hypotheses in fires_for] for h in range(8)])
+    out = run_controller(tree, lambda p: tree[0, p], {}, 3)
+    assert out["order"] == [0, 4, 5] and out["reason"] == "identified", "choose every experiment with the weights you have *now*, not with those from the start"
     print("All tests in `test_run_controller` passed!")
 
 
@@ -76,7 +103,9 @@ def test_parse_action(parse_action):
         "no JSON at all": "I would test a red door",
         "JSON in the middle of a sentence": f"I will run {good} now",
         "broken JSON": '{"tool": "activation", "text": }',
+        "broken JSON after a good call": good + '\n{"tool": "activation", "text": }',
         "another tool": '{"tool": "shell", "text": "ls"}',
+        "a tool that doesn't exist": '{"tool": "activation_patching", "text": "a red door"}',
         "no tool": '{"text": "a red door"}',
         "a list as the tool": '{"tool": ["activation"], "text": "a red door"}',
         "a list as an argument": '{"tool": "activation", "color": ["red"], "shape": "circle"}',
@@ -122,7 +151,7 @@ def test_run_llm_agents(run_llm_agents):
             ran.append((unit, action["text"]))
             if action["text"] == "refuse me":
                 raise ValueError("refused by the tool")
-            return dict(action=action, activation=float(len(action["text"])))
+            return dict(action=action, activation=float(len(action["text"])), cell=len(ran))
 
         return run
 
@@ -132,9 +161,20 @@ def test_run_llm_agents(run_llm_agents):
     assert ran == [("A", "one"), ("A", "refuse me"), ("B", "two"), ("A", "three")], "only parsed actions reach the tool, each on its own unit"
     assert [["error" in row for row in h] for h in out] == [[False, True, False], [True, False, True]], "rejected calls stay in the trace"
     assert out[0][0]["reply"] == script[0][0] and out[0][0]["activation"] == 3
+    assert out[0][0].get("cell") == 1, "keep everything the tool returns, not only the action and the activation: later code needs the rest"
     assert "BRIEF-B" in prompts[0][1] and "BRIEF-A" not in prompts[0][1]
     assert "one" in prompts[1][0] and "refused by the tool" in prompts[2][0], "each prompt contains the unit's own trace so far"
     assert '"text": "one"' not in prompts[1][1], "units don't see each other's experiments"
+
+    def broken_tool(action):
+        raise KeyError("a bug in the tool")
+
+    try:
+        run_llm_agents(lambda chats: [line("one")], ["BRIEF-A"], [broken_tool], 1)
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("catch ValueError only: any other exception is a bug in our code, and the trace shouldn't hide it")
     print("All tests in `test_run_llm_agents` passed!")
 
 
@@ -170,17 +210,60 @@ def test_edit_predictions(edit_predictions):
     print("All tests in `test_edit_predictions` passed!")
 
 
-def test_evidence_curve(evidence_curve):
+def test_repair_tool(repair_tool):
+    ran = []
+
+    def tool(action):
+        if action["context"] not in ("A", "B"):
+            raise ValueError(f"there is no context {action['context']!r}")
+        ran.append(action)
+        cell = "AB".index(action["context"]) * 3 + int(action["word"]) - 1
+        return dict(action=action, activation=float(cell), cell=cell)
+
+    call = lambda context, word: {"tool": "activation", "context": context, "word": word}  # noqa: E731
+
+    def answer(repaired, action, why):
+        try:
+            return repaired(action)
+        except ValueError as exc:
+            raise AssertionError(f"{why} (it was refused with: {exc})") from None
+
+    def error(repaired, action):
+        try:
+            repaired(action)
+        except ValueError as exc:
+            return str(exc)
+        raise AssertionError(f"{action} should raise a ValueError")
+
+    repaired = repair_tool(tool, 2, 3)
+    assert answer(repaired, call("B", "2"), "B2 is a new experiment") == dict(action=call("B", "2"), activation=4.0, cell=4), "a new experiment returns what `tool` returns"
+    message = error(repaired, call("B", "2"))
+    assert "already" in message, "say that this experiment has already been run"
+    assert "1, 3" in message and "2, 3" not in message, "list the words that are still open in this context, here 1 and 3, separated by commas"
+    assert "already" in error(repaired, call("A", "1")), "cell 0 was given to the agent at the start, so it counts as answered"
+    message = error(repaired, call("He wrote the word", "2"))
+    assert "there is no context 'He wrote the word'" in message, "keep the tool's own message"
+    assert "A, B" in message, "say which context letters exist"
+    answer(repaired, call("B", "1"), "B1 is still new: a refused call must not block the calls after it")
+    answer(repair_tool(tool, 2, 3), call("B", "2"), "every repaired tool keeps its own memory: another latent starts afresh")
+    print("All tests in `test_repair_tool` passed!")
+
+
+def test_held_out_error(held_out_error):
     fired = np.array([1.0, 1.0, 0.0, 0.0])
     truth = np.array([1.0, 0.0])
     test_predictions = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.0, 0.0]])  # hypothesis 0 is right on the new sentences
-    got = evidence_curve(SMALL, fired, [1, None, 2], test_predictions, truth, 0.1)
-    # Start: all four hypotheses fit, belief (0.5, 0.5). Cell 1 leaves hypotheses 0 and 2, belief (1, 0.5). Cell 2 leaves 0.
-    np.testing.assert_allclose(got, [0.25, 0.125, 0.125, 0.0], atol=1e-9, err_msg="one error before any call and one after each; None adds nothing")
-    got = evidence_curve(SMALL, fired, [1, 1, 1], test_predictions, truth, 0.7)
-    np.testing.assert_allclose(got[1:], got[1], err_msg="running the same cell again is not new evidence")
-    assert len(evidence_curve(SMALL, fired, [], test_predictions, truth, 0.1)) == 1
-    print("All tests in `test_evidence_curve` passed!")
+    error = lambda calls, sigma=0.1: held_out_error(SMALL, fired, calls, test_predictions, truth, sigma)  # noqa: E731
+    np.testing.assert_allclose(error([]), 0.25, atol=1e-9, err_msg="all four hypotheses fit cell 0, so the reader predicts (0.5, 0.5)")
+    np.testing.assert_allclose(error([1]), 0.125, atol=1e-9, err_msg="hypotheses 0 and 2 are left, so the reader predicts (1, 0.5)")
+    np.testing.assert_allclose(error([1, None, 2]), 0, atol=1e-9, err_msg="only hypothesis 0 is left; the rejected call (None) adds nothing")
+    np.testing.assert_allclose(error([1, 1, 1], 0.7), error([1], 0.7), err_msg="running the same cell again is not new evidence")
+    # By hand for sigma = 1: hypotheses 0 and 2 have weight a, the others b, so the reader predicts (2a, 1/2)
+    a = 0.5 / (1 + np.exp(-0.5))
+    np.testing.assert_allclose(error([1], 1.0), ((2 * a - 1) ** 2 + 0.25) / 2, err_msg="use the `sigma` you were given")
+    silent_on_0 = held_out_error(np.array([[1.0, 1.0], [0.0, 1.0]]), np.ones(2), [], np.array([[1.0], [0.0]]), np.ones(1), 0.1)
+    np.testing.assert_allclose(silent_on_0, 0, atol=1e-9, err_msg="cell 0 fired, which rules out a hypothesis that says it doesn't, before any call")
+    print("All tests in `test_held_out_error` passed!")
 
 
 def test_paired_bootstrap(paired_bootstrap):
@@ -190,21 +273,15 @@ def test_paired_bootstrap(paired_bootstrap):
     mean, low, high = paired_bootstrap(a, b, 4000, 0)
     assert abs(mean - (a - b).mean()) < 1e-9, "return the mean of a - b first"
     half_width = 1.96 * (a - b).std() / np.sqrt(200)
-    assert low < mean < high and abs((high - low) / 2 - half_width) < 0.25 * half_width, (
+    assert low < mean < high and abs((high - low) / 2 - half_width) < 0.08 * half_width, (
         "the interval should be about 1.96 standard errors of the paired difference on each side: resample latents, not a and b separately"
     )
+    # A skewed difference: the interval has to follow the resamples, and a symmetric one doesn't
+    skewed = np.r_[np.zeros(19), 20.0]
+    _, low, high = paired_bootstrap(skewed, np.zeros(20), 4000, 0)
+    assert low == 0 and high >= 3, "take the 2.5% and 97.5% quantiles of the resampled means"
     assert paired_bootstrap(a, b, 500, 3) == paired_bootstrap(a, b, 500, 3), "same seed, same interval"
     print("All tests in `test_paired_bootstrap` passed!")
-
-
-def test_call_information(call_information):
-    fired = np.array([1.0, 1.0, 1.0, 0.0])
-    got = call_information(SMALL, fired, [0, 1, None, 1, 2, 3], 0.1)
-    # Cell 0 is known. Cell 1 splits the four hypotheses 2 : 2. After it fires, 0 and 2 are left and cell 2 splits them 1 : 1.
-    np.testing.assert_allclose(got, [0, 0.25, 0, 0, 0.25, 0], atol=1e-9, err_msg="disagreement just before each call; known cells and rejected calls are worth 0")
-    got = call_information(SMALL, fired, [1, 1], 2.0)
-    assert got[0] > 0.2 and got[1] == 0, "with a large sigma the hypotheses still disagree about a cell you've seen, but its answer is known"
-    print("All tests in `test_call_information` passed!")
 
 
 def test_explanation_messages(explanation_messages):

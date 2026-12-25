@@ -172,6 +172,7 @@ class Grid:
     contexts: list[str]
     words: list[str]
     tokens: list[list[str]]  # the string tokens of every cell, row by row
+    token_ids: list[tuple[int, ...]]  # the same as token ids
     acts: np.ndarray  # (n_contexts, n_words)
     n_excerpt_contexts: int
     n_excerpt_words: int
@@ -185,7 +186,13 @@ class EditGrids:
     latent: int
     probe: Grid
     test: Grid
-    other_acts: np.ndarray  # what the next latent in the list does on the cells of `probe`
+
+    @property
+    def test_cells(self) -> list[int]:
+        """The cells of `test` whose sentence is not also a cell of `probe`, token by token, so that no source of
+        evidence can have seen one of them."""
+        seen = set(self.probe.token_ids)
+        return [cell for cell, ids in enumerate(self.test.token_ids) if ids not in seen]
 
 
 def build_edit_grids(model, sae, tokens: t.Tensor, latents: list[int], n_probe: int = 7, n_test: int = 6) -> list[EditGrids]:
@@ -196,7 +203,7 @@ def build_edit_grids(model, sae, tokens: t.Tensor, latents: list[int], n_probe: 
     scales = [acts[..., j].max().item() for j in range(len(latents))]
     bos = t.tensor([model.tokenizer.bos_token_id])
 
-    def grid(excerpts, extra_contexts, extra_words, columns):
+    def grid(excerpts, extra_contexts, extra_words, j):
         starts = [v.window_bounds(pos, tokens.shape[1])[0] for _, pos in excerpts]
         contexts = [tokens[seq, start:pos] for (seq, pos), start in zip(excerpts, starts)]
         contexts += [model.to_tokens(text)[0, 1:].cpu() for text in extra_contexts]
@@ -206,31 +213,29 @@ def build_edit_grids(model, sae, tokens: t.Tensor, latents: list[int], n_probe: 
         rows = []
         for context in contexts:
             batch = t.stack([t.cat([bos, context, t.tensor([word])]) for word in words])
-            rows.append(sae_acts(model, sae, batch, [latents[j] for j in columns])[:, -1].numpy())
-        values = np.stack(rows)
-        values = np.stack([np.minimum(10, 10 * values[..., i] / scales[j]) for i, j in enumerate(columns)], axis=-1)
+            rows.append(sae_acts(model, sae, batch, [latents[j]])[:, -1, 0].numpy())
+        values = np.minimum(10, 10 * np.stack(rows) / scales[j])
         strings = [model.to_string(t.tensor([w])) for w in words]
         cells = [[model.to_string(tok) for tok in context] + [word] for context in contexts for word in strings]
-        out = Grid(
+        return Grid(
             contexts=[model.to_string(context) for context in contexts],
             words=strings,
             tokens=cells,
-            acts=values[..., 0],
+            token_ids=[(*context.tolist(), word) for context in contexts for word in words],
+            acts=values,
             n_excerpt_contexts=len(excerpts),
             n_excerpt_words=len(own),
             excerpt_cells=[row * len(words) + words.index(word) for row, word in enumerate(excerpt_words)],
         )
-        return out, values[..., -1]
 
     grids = []
     for j, latent in enumerate(latents):
         top = v.top_activating_examples(acts[..., j], n_probe + n_test)
         if len(top) < n_probe + n_test:
             continue
-        neighbour = (j + 1) % len(latents)
-        probe, other = grid(top[:n_probe], ["He wrote the word"], [" table", " quickly"], [j, neighbour])
-        test, _ = grid([top[0], *top[n_probe:]], ["This is a sentence about"], [" river", " because"], [j])
-        grids.append(EditGrids(latent, probe, test, other))
+        probe = grid(top[:n_probe], ["He wrote the word"], [" table", " quickly"], j)
+        test = grid([top[0], *top[n_probe:]], ["This is a sentence about"], [" river", " because"], j)
+        grids.append(EditGrids(latent, probe, test))
     return grids
 
 
@@ -244,6 +249,12 @@ def show(text: str) -> str:
 def tick(text: str, start: int | None = None, stop: int | None = None) -> str:
     """A short axis label. A bare $ would start a formula in matplotlib."""
     return show(text)[1:-1][start:stop].replace("$", r"\$")
+
+
+def shuffled_acts(grid: Grid, seed: int) -> np.ndarray:
+    """The latent's own activations dealt out to the wrong cells. Cell 0, which everybody knows, stays where it is."""
+    flat = grid.acts.ravel()
+    return np.concatenate([flat[:1], np.random.default_rng(seed).permutation(flat[1:])]).reshape(grid.acts.shape)
 
 
 def grid_tool(grid: Grid, acts: np.ndarray):
@@ -289,3 +300,63 @@ def text_brief(model, tokens: t.Tensor, acts: t.Tensor, k: int = 5) -> str:
         'Tool: {"tool": "activation", "text": "<a sentence you write>"} returns the unit\'s strongest activation on that '
         "text, from 0 to 10, and the token where it occurs."
     )
+
+
+# ---------------------------------------------------------------------------------------------------
+# [7.2]'s simulator, faster when there are thousands of requests
+# ---------------------------------------------------------------------------------------------------
+
+
+class RememberingTokenizer:
+    """A tokenizer that keeps the ids of short strings: the simulator's prompt repeats the same few thousand of them."""
+
+    def __init__(self, tokenizer):
+        self.tokenizer, self.known = tokenizer, {}
+
+    def __getattr__(self, name):
+        return getattr(self.tokenizer, name)
+
+    def __call__(self, text, **kwargs):
+        if not isinstance(text, str) or len(text) > 40:
+            return self.tokenizer(text, **kwargs)
+        key = (text, *sorted(kwargs.items()))
+        if key not in self.known:
+            self.known[key] = self.tokenizer(text, **kwargs)
+        return self.known[key]
+
+
+@t.inference_mode()
+def simulate_activations(tokenizer, llm, requests: list[tuple[str, list[str]]], batch_size: int = 32) -> list[t.Tensor]:
+    """The same numbers as [7.2]'s `simulate_activations`. All prompts start with the same instructions and worked
+    example, so the model reads that part once, and every batch continues from there."""
+    from transformers import DynamicCache
+
+    import part2_feature_verbalizers.solutions as v
+
+    remembering = RememberingTokenizer(tokenizer)
+    inputs = [v.build_simulation_input(remembering, explanation, str_toks) for explanation, str_toks in requests]
+    ids = [ids for ids, _ in inputs]
+    first, last = min(ids), max(ids)  # the common prefix of all sequences is the common prefix of these two
+    shared = next((k for k, (a, b) in enumerate(zip(first, last)) if a != b), min(len(first), len(last)))
+    shared = min(shared, *(slots[0] for _, slots in inputs))
+    prefix = llm.model(input_ids=t.tensor([first[:shared]], device=llm.device), use_cache=True).past_key_values
+    prefix = [(layer.keys, layer.values) for layer in prefix.layers]
+    digits = llm.get_output_embeddings().weight[[tokenizer.convert_tokens_to_ids(str(d)) for d in range(10)]]
+    values = t.arange(10.0)
+
+    results: list[t.Tensor | None] = [None] * len(ids)
+    order = sorted(range(len(ids)), key=lambda k: len(ids[k]))
+    for start in range(0, len(order), batch_size):
+        batch = order[start : start + batch_size]
+        length = max(len(ids[k]) for k in batch) - shared
+        rest = t.full((len(batch), length), tokenizer.pad_token_id)
+        for row, k in enumerate(batch):
+            rest[row, : len(ids[k]) - shared] = t.tensor(ids[k][shared:])  # padding on the right: no slot comes after it
+        cache = DynamicCache()
+        for layer, (keys, vals) in enumerate(prefix):
+            cache.update(keys.expand(len(batch), -1, -1, -1), vals.expand(len(batch), -1, -1, -1), layer)
+        hidden = llm.model(input_ids=rest.to(llm.device), past_key_values=cache, use_cache=True).last_hidden_state
+        for row, k in enumerate(batch):
+            logits = hidden[row, t.tensor(inputs[k][1], device=llm.device) - shared] @ digits.T
+            results[k] = logits.float().cpu().softmax(dim=-1) @ values
+    return results

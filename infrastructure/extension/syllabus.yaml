@@ -298,7 +298,7 @@ chapters:
       - number: "7.6"
         title: Automated Interpretability Agents
         dir: part6_interpretability_agents
-        description: "Write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent with a tool and a budget, and measure on 59 GPT-2 SAE latents what chosen experiments teach a fixed reader compared with more top excerpts, random edits and wrong answers."
+        description: "See one edit tell apart 59 GPT-2 SAE latents that look the same on their top excerpts, write a controller that runs the experiment on which nine explanations disagree most, put Qwen3-1.7B in its place as an agent, repair its tool, and find out that which evidence is best depends on the sentences you test on."
         sources: []
         requirements: [activation.maia, activation.openmaia]
         prerequisites: ["7.2", "6.3"]
