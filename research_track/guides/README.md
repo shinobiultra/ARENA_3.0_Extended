@@ -37,6 +37,7 @@ In the [badge transformer](dynamics.md), the same small model learns to complete
 | Why does a readout work, and can it predict an intervention? | [Lenses and verbalizers](lenses.md) and [checkpoint comparisons](frontier.md) |
 | What changes if we retrain? | [Training stages](dynamics.md) and [the frozen-verifier experiment](shaping.md) |
 | Can a model see one thing and report another? | [Matched visual scenes](scenes.md) and [the monitoring audit](monitoring.md) |
+| Can you derive a result and test where it fails? | [Math workshop](math_studio.md) and [CPU lab commands](../labs/README.md) |
 | How can you check your understanding? | [Mathematics M01–M26](math.md), [six predictions on changed cases](quiz.md) and the [qualifying exam](viva.md) |
 | Where could you start a research project? | [Thesis designs](thesis.md) and [a short experiment note](note.md) |
 

@@ -1088,32 +1088,32 @@ chapters:
 companions:
   - unit: u01
     title: Basics
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u01_basics
+    status: written
   - unit: u02
     title: Hyperparameter scaling
     dir: mastery_hub/units/u02_optimization
-    status: planned
+    status: written
   - unit: u03
     title: Optimization
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u03_landscapes
+    status: written
   - unit: u04
     title: Architecture
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u04_stability
+    status: written
   - unit: u05
     title: Capacity
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u05_capacity
+    status: written
   - unit: u06
     title: Generalization
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u06_generalization
+    status: written
   - unit: u07
     title: Reinforcement learning
-    dir: null
-    status: planned
+    dir: mastery_hub/units/u07_exotic
+    status: written
 
 # The study route (Spec #39, Study route): 18 stages from original 0.0 through original ARENA and the
 # extension, interleaved by prerequisite. The study guide, the reader's sidebar and "Next on the route",

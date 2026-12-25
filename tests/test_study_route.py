@@ -431,13 +431,12 @@ def test_the_finale_links_u07_once_its_companion_exists(real_route, tmp_path):
         "status": "written",
     }
     released = dataclasses.replace(real_route, companions=companions)
-    assert study_route.companion_materials(released, "u07", tmp_path) == [
-        ("companion notebook", "mastery_hub/units/u07_exotic")
-    ]
-    assert study_route.companion_materials(real_route, "u07", ROOT) == [] or all(
-        label == "companion list"
-        for label, _ in study_route.companion_materials(real_route, "u07", ROOT)
-    )
+    assert study_route.companion_materials(released, "u07", tmp_path) == []
+    for unit, info in real_route.companions.items():
+        links = dict(study_route.companion_materials(real_route, unit, ROOT))
+        for label, kind in (("companion notebook", "exercises"), ("worked notebook", "solutions")):
+            assert links[label] == f"{info['dir']}/training/{kind}.ipynb"
+            assert (ROOT / links[label]).is_file()
 
 
 def test_split_stops_must_name_parts_that_exist_on_the_page(tmp_path):

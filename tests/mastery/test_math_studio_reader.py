@@ -1,0 +1,81 @@
+"""Exercise the permanent math workshop routes in the read-only reader."""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from mastery_hub import research
+
+
+def open_reader(**params: str) -> AppTest:
+    reader = AppTest.from_file(
+        str(Path(research.__file__).with_name("read.py")), default_timeout=30
+    )
+    reader.query_params.update(params)
+    reader.run()
+    assert not reader.exception
+    return reader
+
+
+def markdown(reader: AppTest) -> str:
+    return "\n".join(node.value for node in reader.markdown)
+
+
+@pytest.mark.parametrize(
+    ("week", "anchors"),
+    [
+        ("W05", ("causal",)),
+        ("W08", ("prevalence",)),
+        ("W13", ("ridge",)),
+        ("W15", ("ridge",)),
+        ("W17", ("bootstrap",)),
+        ("W22", ("causal",)),
+        ("W23", ("edits",)),
+        ("W25", ("edits",)),
+        ("W33", ("gradient",)),
+        ("W35", ("gradient",)),
+        ("W44", ("prevalence", "bootstrap")),
+        ("W02", ()),
+    ],
+)
+def test_week_offers_anchored_workshops_where_they_replace_existing_work(week, anchors):
+    text = markdown(open_reader(week=week))
+    found = [
+        anchor
+        for anchor in research.MATH_STUDIOS
+        if f"?week={week}&amp;guide=studio&amp;focus={anchor}" in text
+    ]
+    assert tuple(found) == anchors
+
+
+def test_studio_and_math_guide_resolve_native_cross_links_and_reveals():
+    studio = open_reader(week="W44", guide="studio")
+    text = markdown(studio)
+    assert "Back to W44" in text
+    assert "?week=W44&guide=math&focus=m25" in text
+    assert "?week=W44&guide=studio&focus=prevalence" in text
+    assert "<details>" not in text
+    assert len(studio.expander) == 12
+    assert not studio.get("download_button")
+    assert len(studio.get("html")) >= len(research.MATH_STUDIOS)
+
+    math = markdown(open_reader(week="W44", guide="math"))
+    for anchor, (title, _, _) in research.MATH_STUDIOS.items():
+        assert f"[Workshop: {title}](?week=W44&guide=studio&focus={anchor})" in math
+
+
+def test_focused_workshop_and_math_unit_land_without_other_sections():
+    studio = open_reader(week="W44", guide="studio", focus="prevalence")
+    text = markdown(studio)
+    assert "## Base rates and monitoring" in text
+    assert "## Resampling independent scenes" not in text
+    assert "?week=W44&amp;guide=math&amp;focus=m25" in text
+    assert "All math workshops" in text
+    assert "math_studio prevalence" in text
+    assert len(studio.expander) == 2
+
+    math = markdown(open_reader(week="W44", guide="math", focus="m25"))
+    assert "M25 · Monitoring under a rare base rate" in math
+    assert "M24 · Power and paired uncertainty" not in math
+    assert "[Workshop: Base rates and monitoring](?week=W44&guide=studio&focus=prevalence)" in math

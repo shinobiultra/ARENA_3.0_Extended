@@ -41,6 +41,13 @@ repository root using `uv run --no-sync --offline jupyter lab`; keep your person
 copy in the lesson directory displayed by the reader. Check that the selected
 kernel uses this repository's `.venv/bin/python` before running setup cells.
 
+## Alchemy training notebooks
+
+Open [unit 1](http://127.0.0.1:18505/?alchemy=u01) or use the links at the seven optional
+stops on the route. Each unit offers paired notebooks and the shared quiz scorer. See
+[the seven experiments and CPU setup](../ALCHEMY.md). Running all units requires CPU PyTorch
+in addition to the minimal reader packages. Browsing and downloading work in the reader alone.
+
 ## Optional optimizer lab
 
 Launch the existing offline CPU lab separately:
@@ -111,7 +118,7 @@ Fresh notebook kernels require permission to open local sockets. The generator
 writes only this pilot's two notebooks; `--check` is read-only and preserves saved
 execution outputs. Keep original ARENA unchanged.
 
-Only the optimizer pilot is implemented as an interactive Alchemy companion. The learner walkthrough (Q001) remains a deferred release
+The separate optimizer pilot remains available alongside the seven training notebooks. The learner walkthrough (Q001) remains a deferred release
 gate. The [implementation record](../docs/mastery/implementation_record.md) lists
 the unfinished extension work and later milestones. Published upstream material
 does not make its companion ready; no recurring study schedule is created here.

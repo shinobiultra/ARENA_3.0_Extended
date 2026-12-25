@@ -2,6 +2,8 @@
 
 Start with the [qualifying exam](viva.md) to find which tools you need. Cover the solutions and attempt one part at a time. When stuck, return to its numbered tools here. Work in columns for a single activation and rows for a data matrix. Write shapes on both sides. A usable skill means you can derive it, implement it without the library shortcut, change one assumption, and explain how the conclusion breaks. Each unit below is a target for one or two sessions. Revisit it in the real lab.
 
+For a worked derivation and a runnable counterexample, choose a [math workshop](math_studio.md) in place of part of the linked week's investigation.
+
 | Exam | Return to | You should be able to do this cold |
 |---|---|---|
 | I | M01–05, M09 | Trace an attention update, differentiate the output with respect to a past state, test the derivative. |
@@ -81,6 +83,8 @@ For centered data $X=U\Sigma V^\top$, ridge solves $\min_w\|Xw-y\|^2+\lambda\|w\
 
 **Do.** Set $x=(10z,0.1y)$ where $z$ and $y$ are independent centered signs. The first PC is useless for predicting $y$ in the population. First compare PCA ranks 1 and 2. Add 511 independent nuisance columns. Compare raw ridge, PCA ranks 8 through 512 where feasible, whitened features and a random projection. Refit centering, scaling and PCA within each training fold. A centered set of $n$ samples has rank at most $n-1$. Report any unlabeled external pool used to estimate a 512-dimensional basis.
 
+[Workshop: Ridge and weak signals](math_studio.md#ridge)
+
 <a id="m07"></a>
 
 ### M07 · Basis, equivalence and representation similarity
@@ -140,6 +144,8 @@ Let an image $I$ and history $C$ affect a hidden state $H$ and answer margin $Y$
 
 **Do.** Construct a four-cell image-by-history factorial and compute the difference of the two history effects. Compare a history-state swap, a physical image swap and a random matched donor. Stratify by whether the counterfactual high-level variable should change the answer. Reject a benchmark where a constant base answer passes every interchange.
 
+[Workshop: Paired effects and mediation](math_studio.md#causal)
+
 <a id="m14"></a>
 
 ### M14 · Path attribution, necessity and cancellation
@@ -147,6 +153,8 @@ Let an image $I$ and history $C$ affect a hidden state $H$ and answer margin $Y$
 For a path from $a$ to $b$, integrated gradients assign coordinate $i$ the quantity $(b_i-a_i)\int_0^1\partial_i f(a+t(b-a))\,dt$. The sum equals $f(b)-f(a)$ for a suitably regular function by the chain rule. Patching one coordinate at a time gives different allocations when effects interact.
 
 **Do.** Take $f=x_1x_2$ with baseline $(0,0)$ and endpoint $(1,1)$. Both standalone additions give zero, both deletions give one, straight-path IG gives half each. Compute the Shapley average over both orders. Now use $f=x_1^2x_2$. The same Shapley values remain but IG gives $2/3,1/3$. In a [Shapley analysis](../experiments/experiments.md) write down what a missing feature actually means and which correlations the sampler destroys.
+
+[Workshop: Paired effects and mediation](math_studio.md#causal)
 
 <a id="m15"></a>
 
@@ -163,6 +171,8 @@ Minimize $L(\theta)+\epsilon\ell_i(\theta)$. Differentiate the stationarity cond
 A high-level algorithm specifies variables and the answer after a swap. Map an activation to a rank-$r$ subspace with orthonormal columns $Q$. Interchange $h'=h+QQ^\top(h_s-h)$. Check idempotence and invariance to internal rotation within the chosen subspace. Score how often the low-level result matches the high-level counterfactual. Include split-by-template controls and transfers to new source classes.
 
 **Do.** A dormant coordinate $d$ and used coordinate $u$ feed $y=u$. Patch along $(1,1)/\sqrt2$ from a donor with only $d$ changed by 2. The projection adds 1 to both coordinates. The answer changes despite the original readout ignoring $d$. Test donors that vary $u$ separately. For a linear write constraint $B\delta=b$, compare $B^+b$ with a constrained edit under a covariance-weighted norm. Always report the residual.
+
+[Workshop: Constrained edits](math_studio.md#edits)
 
 <a id="m17"></a>
 
@@ -198,6 +208,8 @@ For sampled actions from $\pi_\theta$, $\nabla E[r]=E[r\nabla\log\pi_\theta]$ wh
 
 **Do.** Expand the diagonal and off-diagonal terms to prove the factor. For a frozen rollout policy, $\rho=\pi_\theta(a)/\pi_{\mathrm{old}}(a)$. Maximize the smaller of $\rho A$ and its clipped counterpart. For positive $A$ the gradient stops above the upper limit. For negative $A$ it stops below the lower limit. Derive $\partial D_{\mathrm{KL}}(p\Vert q)/\partial z_i=p_i(\log(p_i/q_i)-D_{\mathrm{KL}})$ for $p=\mathrm{softmax}(z)$. Check the [badge lab](dynamics.md) against finite differences away from clipping boundaries.
 
+[Workshop: Baselines in policy gradients](math_studio.md#gradient)
+
 <a id="m21"></a>
 
 ### M21 · Reconstruction, information and semantics
@@ -232,6 +244,8 @@ For paired binary outcomes let $D$ be success difference in $\{-1,0,1\}$. If dis
 
 **Do.** Bootstrap scenes with all their prompts, patches and languages kept together. Compare with a row bootstrap. For three training seeds show each seed separately and state whether inference conditions on those seeds. Use paired permutation only under a defensible exchangeability null. Predeclare a primary contrast or correct a family of searches, for instance with Holm's sequential thresholds. Resample the selection procedure too if your interval is meant to include tuning uncertainty.
 
+[Workshop: Resampling independent scenes](math_studio.md#bootstrap)
+
 <a id="m25"></a>
 
 ### M25 · Monitoring under a rare base rate
@@ -239,6 +253,8 @@ For paired binary outcomes let $D$ be success difference in $\{-1,0,1\}$. If dis
 For prevalence $p$, recall $r$ and false-positive rate $f$, precision is $pr/(pr+(1-p)f)$. At 1% prevalence with 80% recall and 5% FPR, expect 80 true and 495 false alerts per 10,000, or 13.9% precision. To reach 50% precision at that recall, $f$ must be at most $0.00808$. With zero false positives in $n$ independent negatives the one-sided 95% upper limit is $1-.05^{1/n}$, approximately $3/n$.
 
 **Do.** Recompute for your actual prevalence and costs. Freeze the threshold on validation. Plot precision–recall, reliability, Brier score and coverage after abstention. Report the no-alert case explicitly. Rank metrics can stay constant while calibrated probabilities drift. A detector calibrated for a model you later train against needs a new, independent outcome check.
+
+[Workshop: Base rates and monitoring](math_studio.md#prevalence)
 
 <a id="m26"></a>
 
