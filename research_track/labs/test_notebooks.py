@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import nbformat
+import numpy as np
 import pytest
 
 from .build_notebooks import EXPERIMENTS, notebook
@@ -39,3 +40,21 @@ def test_attempt_is_checked_before_running(experiment):
     exec(WRONG_ATTEMPTS[name], namespace)
     with pytest.raises(AssertionError):
         exec(cells[f"{name}-run"], namespace)
+
+
+def test_grpo_beta_comparison_has_a_no_learning_control():
+    cells = {cell.id: cell.source for cell in notebook(solved=True).cells}
+    namespace = {}
+    for cell in ("imports", "advantages-attempt", "advantages-run"):
+        exec(cells[cell], namespace)
+    panels = namespace["beta_panels"]
+    assert set(panels) == {(1, 0.025), (1, 0.5), (8, 0.025), (8, 0.5)}
+    initial = panels[1, 0.025][0]
+    for panel in panels.values():
+        np.testing.assert_array_equal(panel[0], initial)
+    for beta in (0.025, 0.5):
+        np.testing.assert_array_equal(panels[1, beta][1], initial)
+        assert panels[8, beta][1, 0] < initial[0]
+        assert panels[8, beta][1, 1] < initial[1]
+    assert panels[8, 0.5][1, 0] > panels[8, 0.025][1, 0]
+    assert panels[8, 0.5][1, 2] > panels[8, 0.025][1, 2]

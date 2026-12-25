@@ -1,0 +1,342 @@
+# Anthropic methods practicum
+
+A copying head looks cleaner just as prediction improves. A graph matches the
+model's current answer. A description reconstructs a vector with low error.
+Each observation earns a different claim. Here you will use one small counterexample
+to find the boundary of each claim.
+
+In this section you will:
+
+- Measure the selective effect of an ablation and isolate a coordinate-dependent update.
+- Check what a fitted explanation loses under intervention or a tight feature budget.
+- Test when a local score ranks the causes of a behavior in the wrong order.
+
+Pick the exercise at your current week for the same weekly write-up. Each takes
+5–15 minutes with pencil or Python and uses invented values throughout. Retain
+the comparison, the control and the claim you would withdraw if the control failed.
+
+## W09 · Does an induction head explain the gain?
+
+<a id="w09"></a>
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+W07 located the write used by a hand-built copy head. W09 measures when a rule
+appears. Combine those ideas using a repeated-prefix task. The control prefixes
+keep length, target positions, and token counts matched while disrupting the
+earlier relationship that supports copying. Each cell below gives held-out
+mean loss in nats on the same target positions, in the order repeated, control.
+
+| Saved step | Copy-stripe attention | Intact | Candidate head removed | Other head in the same layer removed |
+| --- | ---: | --- | --- | --- |
+| 120 | 0.20 | 2.3, 2.5 | 2.4, 2.6 | 2.4, 2.6 |
+| 200 | 0.85 | 1.0, 2.1 | 1.8, 2.4 | 1.2, 2.3 |
+
+**Make a prediction first.** How much of the late copying gain will disappear
+with the candidate? Could removing either head harm repeated prompts without
+specifically harming copying?
+
+Define the advantage $g=L_{\mathrm{control}}-L_{\mathrm{repeat}}$.
+Compute $g_{\mathrm{intact}}-g_{\mathrm{removed}}$ at both steps for both
+ablations. Write down one result that would undercut a selective attribution to
+the candidate. **Transfer.** On a new token alphabet, suppose the late candidate
+removal raises both losses by 0.7. What conclusion survives?
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+All three early advantages are 0.2. Late advantages are 1.1 intact, 0.6
+after candidate removal and 1.1 after the other removal. The candidate removes
+0.5 nats of the late advantage, while the other removes zero. Absolute loss on
+repeated prompts rises under both removals. The selective effect measures the
+extra cost on repeated prompts after subtracting the cost on control prompts.
+In a model experiment, use the same ablation operation across heads. Compare
+with several heads matched on layer and write magnitude, including a head
+identified as irrelevant on separate prompts.
+
+**Inference to reject.** The stripe appearing proves when the head started
+causing all of the copying gain. There is 0.6 nats of advantage after removal,
+and the two saves bracket any measured change. Equal effects from the two
+ablations would weaken the localization. On the new alphabet, the candidate's
+selective effect is zero. Its ablation damages performance there without
+demonstrating dependence of the repetition advantage.
+
+</details>
+
+The paper reports timing evidence and direct head ablations as distinct
+arguments, with stronger causal evidence in smaller models.
+[In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)
+
+## W11 · Can a rotation change one optimizer step?
+
+<a id="w11"></a>
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵⚪⚪
+>
+> You should spend up to 10 minutes on this exercise.
+
+W11 rotates a representation and checks the effect of pruning a coordinate.
+Here the model in two coordinate systems starts with the same loss and
+the optimizer gets one step. Let $L(w)=\frac12\lVert w-t\rVert^2$,
+$w=(0,0)$ and $t=(-1,-2)$. In rotated coordinates, use $z=Rw$ and target $Rt$,
+where $R$ maps $(a,b)$ to $((a-b)/\sqrt{2},(a+b)/\sqrt{2})$.
+
+**Make a prediction first.** With learning rate 1, will plain SGD and
+Adam both land at the same physical point after undoing the rotation?
+
+Confirm the two losses match at the start. In each basis compute the
+gradient $g$ and make either an SGD step $-g$ or a first Adam step with bias
+correction and $\epsilon=0$. All gradient coordinates here are nonzero, so
+the first Adam step is $-g/|g|$ elementwise. Map the rotated update back with
+$R^\top$. **Transfer.** Replace the rotation with a swap of the two axes.
+Which update rules still agree across the two coordinate systems?
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+Both start at loss 2.5 because the rotation preserves length. The gradients
+are $(1,2)$ and $(-1,3)/\sqrt2$. SGD reaches $(-1,-2)$ after mapping back in
+both runs. The direct Adam step is $(-1,-1)$. The rotated step is $(1,-1)$,
+which maps back to $(0,-\sqrt2)$. The respective losses after Adam are 0.5 and
+about 0.672. For an axis swap, both rules commute with the swap, so each
+optimizer's two versions agree with one another.
+
+**Inference to reject.** Different trained coordinates prove that the
+architecture's forward function privileges those axes. The equal initial loss
+and the SGD control isolate a coordinatewise update in this quadratic. If the
+forward calculations already disagree before training, check the claimed
+symmetry before testing the optimizer.
+
+</details>
+
+The study investigates coordinatewise Adam normalization as a candidate
+explanation for residual-stream outliers.
+[Privileged Bases in the Transformer Residual Stream](https://transformer-circuits.pub/2023/privileged-basis/index.html)
+
+## W24 · Can an exact baseline hide the wrong intervention?
+
+<a id="w24"></a>
+
+> Difficulty 🔴🔴🔴⚪⚪
+>
+> Importance 🔵🔵🔵🔵🔵
+>
+> You should spend up to 10 minutes on this exercise.
+
+The original toy model outputs a margin $m=2x+c-3\max(0,x+c-1)$.
+A tractable graph models just the write $2x+c$. On each original input it
+adds an error node $e_0=m-(2x+c)$ to recover the exact margin, then holds
+that error fixed through interventions. Compare editing $x=0$ to $x=1$ under
+$c=2$ and under a matched control with $c=-1$.
+
+**Make a prediction first.** The graph agrees with the unedited model in both
+contexts. Can its edit forecast have the opposite sign from the original
+model's change?
+
+For each context, report the unedited margin, the graph's edited margin, and
+the original model's edited margin. Before interpreting the effects, verify
+that a self-patch $x=0\rightarrow0$ changes nothing. **Transfer.** For
+$0\le c\le1$, find where the original model's edit changes from increasing
+to decreasing the margin.
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+| Context | Baseline | Edited with frozen error | Edited in original | Predicted / actual change |
+| --- | ---: | ---: | ---: | --- |
+| $c=2$ | −1 | +1 | −2 | +2 / −1 |
+| $c=-1$ | −1 | +1 | +1 | +2 / +2 |
+
+In the first row the original error term changes from −3 to −6. The graph
+keeps it at −3. In the control the error is zero throughout. The self-patch
+leaves both baselines unchanged. In the transfer interval the original change
+is $2-3c$, zero at $c=2/3$. A graph with the error clamped predicts +2
+throughout.
+
+**Inference to reject.** An exact unedited reconstruction validates the route
+or the sign of a proposed edit. The original model's intervention falsifies
+that claim here. If an analogous experiment showed agreement in both contexts,
+this particular omitted-response explanation would lose support.
+
+</details>
+
+In the attribution-graph method, error nodes account for MLP output not
+captured by the transcoder. Their presence helps explain why baseline and
+intervention checks are distinct. Goodfire's known-mechanism case provides
+a separate target for validating a recovered route.
+[Circuit Tracing](https://transformer-circuits.pub/2025/attribution-graphs/methods.html) · [Goodfire’s GPT-2 Small replication](https://www.goodfire.com/research/replicating-circuit-tracing-for-a-simple-mechanism)
+
+## W32 · Does reconstruction preserve the decision?
+
+<a id="w32"></a>
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Two otherwise identical sorting scenes contain a crate. The badge points
+east in one and west in the other. The donor states are $x_s=(4,s)$, with
+$s=+1$ for east and $s=-1$ for west. Its downstream east-minus-west logit
+margin is the second coordinate. A one-clause verbalizer has two options.
+“Contains a crate” reconstructs $(4,0)$ in both scenes. “Badge says east”
+or “Badge says west” reconstructs $(0,s)$.
+
+**Make a prediction first.** Which clause wins on squared Euclidean error?
+Which preserves the donor's answer margin under a reconstruction patch?
+
+Compute both squared errors and the east-minus-west margin on each patched
+state. Use the context-only prediction “Badge says east” on **both** scenes
+as a control for guessing the flag. Keep the scene fixed and compare two
+edits to the badge clause. A label-preserving paraphrase maps to the same
+decoded vector. Changing east to west maps to its matched rival. Report
+the respective changes in margin. **Transfer.** Rescale the object coordinate
+from 4 to 0.5 in the gold and the crate reconstruction. The downstream head
+still reads the second coordinate. Which rankings change?
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+The crate clause has squared error 1 and yields margin 0 on both scenes.
+The correct badge clause has error 16 and recovers margins +1 and −1.
+Always guessing east gets one of the two answer signs right and yields no
+contrast across the pair. Starting from the east clause, the paraphrase changes
+the margin by zero and the east-to-west edit changes it by −2. With the new
+object scale, the badge clause's error falls to 0.25 while the crate clause's
+error stays 1. The error ranking reverses. The margin checks stay the same.
+
+**Inference to reject.** The lowest reconstruction error identifies the
+information most important to this output. The larger coordinate dominates
+this loss. Check the downstream endpoint, a matched rival, and a paraphrase
+before calling a clause causally informative. The behaviors here follow from
+a supplied decoder and a supplied readout.
+
+</details>
+
+The NLA authors evaluate reconstruction and explanation quality separately,
+and discuss how inaccurate details can coexist with useful descriptions.
+[Natural Language Autoencoders Produce Unsupervised Explanations of LLM Activations](https://transformer-circuits.pub/2026/nla/index.html)
+
+## W35 · Which difference can a small dictionary afford?
+
+<a id="w35"></a>
+
+> Difficulty 🔴🔴⚪⚪⚪
+>
+> Importance 🔵🔵🔵🔵⚪
+>
+> You should spend up to 8 minutes on this exercise.
+
+Imagine a toy joint dictionary whose three available directions are
+orthogonal in the paired activation space. They account for all reconstruction
+error in this toy. Each removes the stated amount of squared error when
+included. The candidate directions are fixed before we choose the capacity.
+
+| Candidate | Exists in | Squared error removed |
+| --- | --- | ---: |
+| Shared syntax | Both checkpoints | 10 |
+| Shared reading of object identity | Both checkpoints | 6 |
+| Cue direction | New checkpoint only | 5 |
+
+On a new matched prompt pair, the old checkpoint has margin 1 for both cue
+settings. The new checkpoint has margin $1+2z$ for cue $z\in\{0,1\}$.
+A controlled swap changes $z$ while holding both shared directions fixed.
+
+**Make a prediction first.** Will the best two-entry reconstruction include
+the direction that drives the new checkpoint's cue dependence?
+
+Choose directions at capacities two and three. Compute the residual error
+and the signed difference in cue-swap effects between the old and new
+checkpoints. Run the same contrast with the old checkpoint compared to itself.
+**Transfer.** A new corpus raises the cue direction's error reduction from
+5 to 8, holding the prompt-pair margins fixed. What changes at capacity two?
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+Capacity two keeps the shared directions and leaves 5 units of error. Capacity
+three keeps all three. The cue swap sends old margins from 1 to 1 and new
+margins from 1 to 3, giving a +2 difference in effects. Comparing the old
+checkpoint to itself gives zero. At cue energy 8, capacity two keeps syntax
+and cue, and leaves 6 units of error; its observed catalogue of differences
+changes while the controlled behavior stays fixed.
+
+**Inference to reject.** A joint dictionary with no checkpoint-specific cue
+feature shows that cue dependence did not change. The matched swap
+establishes a change in this toy. In a learned system, follow up an apparently
+exclusive atom with a known-change positive control, an old-versus-old fit
+and a downstream intervention. The small exercise isolates one choice about
+reconstruction capacity.
+
+</details>
+
+The preliminary crosscoder study uses toy models to investigate competition
+between shared and checkpoint-specific features.
+[Insights on Crosscoder Model Diffing](https://transformer-circuits.pub/2025/crosscoder-diffing-update/index.html)
+
+## W36 · Can curvature reverse the data-removal ranking?
+
+<a id="w36"></a>
+
+> Difficulty 🔴🔴🔴⚪⚪
+>
+> Importance 🔵🔵🔵🔵🔵
+>
+> You should spend up to 12 minutes on this exercise.
+
+The frozen model's score of interest is $m(\theta)=\theta_1+\theta_2$.
+The full training loss is $\frac12\theta^\top H\theta$, with
+$H=\operatorname{diag}(10,1)$, so the current fit is $\theta=0$.
+Two candidate training records have local loss gradients
+$g_A=(4,0)$ and $g_B=(0,1)$. Their losses are exactly quadratic, with
+Hessians $H_A=\operatorname{diag}(1,0)$ and $H_B=\operatorname{diag}(0,1/4)$.
+The losses are summed with fixed weights.
+
+**Make a prediction first.** Which removal should increase the score more?
+Does inspecting the raw gradient give the same order as accounting for
+the fitted loss surface?
+
+Compare the raw gradient score $(1,1)\cdot g_i$ with the local **deletion**
+prediction $(1,1)\cdot H^{-1}g_i$. For the exact deletion subtract that
+record's linear and quadratic terms from the full training loss. Minimize
+the remaining quadratic and evaluate $m$. Use isotropic curvature $H=10I$
+as the matched check for when the two local rankings should agree.
+**Transfer.** Keep the original objective but damp your *estimate* with
+$H+\lambda I$. Where do the local scores tie?
+
+<details>
+<summary>Worked comparison and transfer check</summary>
+
+| Candidate | Raw score | Local deletion prediction | Exact change after deletion |
+| --- | ---: | ---: | ---: |
+| A | 4 | 0.4 | $4/9$ |
+| B | 1 | 1 | $4/3$ |
+
+Removing A leaves curvature $10-1=9$ along its gradient. Removing B leaves
+$1-1/4=3/4$ along its gradient. The linear term gets a minus sign when a
+record leaves, so the minimizing displacement points along the original
+record gradient. In the isotropic control the two local predictions are
+0.4 and 0.1. Damping gives $4/(10+\lambda)$ and $1/(1+\lambda)$.
+They tie at $\lambda=2$, and the damped ranking above that value favors A.
+The exact deletion experiment is unchanged when only the ranking rule changes.
+
+**Inference to reject.** The largest raw gradient identifies the training
+record with the largest effect on this behavior. Even the better local
+ranking is an approximation to a specified intervention. Keep retraining and
+the unrelated-outcome controls from W36 when comparing it with a probe-based
+ranking on real examples.
+
+</details>
+
+The influence study estimates how upweighting a training sequence changes
+model outputs through an inverse-curvature calculation. Goodfire illustrates
+a different way to nominate post-training records and then tests deletions
+and label changes.
+[Studying Large Language Model Generalization with Influence Functions](https://arxiv.org/abs/2308.03296) · [Probe-Based Data Attribution](https://www.goodfire.com/research/probe-based-data-attribution)

@@ -125,6 +125,8 @@ For a smooth map $f$, the matrix $J_f^\top J_f$ measures local squared displacem
 
 **Do.** Embed a circular latent variable as $(\cos t,\sin t)$. Compare linear regression on $t$ against regression on its sine and cosine, decoding with atan2. Slide along a tangent, then along a matched arc, and report radius drift. Repeat on a birth-year or orientation task. Check whether a local manifold explains more held-out changes than a straight steering vector.
 
+[Workshop: Did the direction move or did the plane move?](math_studio.md#eigengap)
+
 <a id="m12"></a>
 
 ### M12 · Optimization and when a circuit appears
@@ -237,6 +239,8 @@ For $s_{k+1}=F_\theta(s_k,x)$, local perturbations propagate as ordered products
 For unit image and text vectors define $S_{ij}=u_i^\top v_j/\tau$. CLIP averages a row and a column cross-entropy against the diagonal. Similarity of a local image token to contextual text neighbors is another statistic. Compare it to a change in answer after the object is replaced. In a joint-embedding predictor, a constant representation can make a naive prediction loss trivial. Check feature covariance, rank and held-out discrimination under the chosen teacher update.
 
 **Do.** Set a $2\times2$ logit matrix with diagonal $\log 3$ and zeros elsewhere. Symmetric CLIP loss is $-\log(3/4)$. Exchange captions. In diffusion derive $x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon$ by composing independent Gaussian updates. With fixed noise, compare intervention at equal signal-to-noise ratios across schedules. State why one latent-step comparison can be misleading.
+
+[Workshop: Can a nearly distance-preserving sketch change the word?](math_studio.md#sketch)
 
 <a id="m24"></a>
 

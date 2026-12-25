@@ -13,8 +13,10 @@ Choose one workshop **in place of** 20–30 minutes of the linked week’s inves
 | [Predict a later choice from early scores](#temporal) | W42, [M22](math.md#m22) | What a fixed observation history can determine |
 | [Base rates and monitoring](#prevalence) | W08 or W44, [M25](math.md#m25) | Which warning rates transfer to a new population |
 | [Resampling independent scenes](#bootstrap) | W17 or W44, [M24](math.md#m24) | What replicated prompts contribute to uncertainty |
+| [Did the direction move or did the plane move?](#eigengap) | W18, [M11](math.md#m11) | Which PCA geometry survives the same perturbation |
+| [Can a nearly distance-preserving sketch change the word?](#sketch) | W47, [M23](math.md#m23) | When a bounded distance change can alter word retrieval |
 
-From the repository root in the existing course environment, run one workshop by name. NumPy and one CPU thread are enough. Every command uses generated data and runs offline. Replace `ridge` with `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap` or `all`.
+From the repository root in the existing course environment, run one workshop by name. NumPy and one CPU thread are enough. Every command uses generated data and runs offline. Replace `ridge` with `edits`, `causal`, `gradient`, `temporal`, `prevalence`, `bootstrap`, `eigengap`, `sketch` or `all`.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -291,3 +293,115 @@ With one row per scene both normal procedures have the same coverage, 94.82% in 
 </details>
 
 Study how the resampling distribution depends on the units used to build the empirical distribution. [CMU 36-705, confidence intervals and the bootstrap](https://stat.cmu.edu/~siva/teaching/705/lec26.pdf)
+
+<a id="eigengap"></a>
+
+## Did the direction move or did the plane move?
+
+Two PCA fits can disagree about their leading direction even when they retain the same plane. Compare the toy
+TRAIN covariance $\mathrm{diag}(1.02,1.00,0.20)$ with the result of adding $0.10$ to entries $(1,2)$ and $(2,1)$,
+using one-based indices. Repeat with the first diagonal entry set to $2.00$ and the same off-diagonal change.
+Measure the leading-axis turn without choosing an eigenvector sign. Measure the top-two plane by the operator
+norm of the difference of its two orthogonal projectors.
+
+**Make a prediction first.** In which case will the leading axis turn by more than $30^\circ$? Does either
+top-two plane move? Derive both answers before checking with the eigensolver.
+
+<details>
+<summary>Whiteboard derivation and measured result</summary>
+
+The first two coordinates form a block. For diagonal entries $a,b$ and off-diagonal entry $c$, a unit direction
+at angle $\theta$ in that plane has variance
+$a\cos^2\theta+b\sin^2\theta+2c\cos\theta\sin\theta$.
+The derivative is $-(a-b)\sin(2\theta)+2c\cos(2\theta)$. With $a>b$ and $c>0$, the maximizing direction
+lies between $0^\circ$ and $45^\circ$ and satisfies $\tan(2\theta)=2c/(a-b)$.
+
+The lower eigenvalue of each block is $(a+b-\sqrt{(a-b)^2+4c^2})/2$. It is about 0.910 in the small-gap case
+and 0.990 in the large-gap case. Both exceed 0.20, so the top-two projector stays $\mathrm{diag}(1,1,0)$.
+The perturbation has eigenvalues $+0.10,-0.10,0$, giving the same operator norm in each run.
+
+| Setting | Perturbation norm | Leading-axis turn | Top-two projector distance |
+|:--|--:|--:|--:|
+| Small leading gap | 0.10000 | $42.14^\circ$ | 0.00000 |
+| Large leading gap | 0.10000 | $5.65^\circ$ | 0.00000 |
+
+</details>
+
+**Challenge.** Return to the small-gap covariance. Move the two added entries to $(2,3)$ and $(3,2)$.
+The perturbation norm stays fixed. Can the plane move while the leading axis stays fixed? Compare both
+measurements when you rerun the exercise.
+
+<details>
+<summary>Check the changed case</summary>
+
+The leading eigenvalue of the changed lower block is $0.60+\sqrt{0.16+0.01}\approx1.01231$. The first
+coordinate therefore stays the leading axis with eigenvalue 1.02. The other retained axis rotates out of
+the original plane by $\phi=\tfrac12\arctan(0.20/0.80)=7.01812^\circ$. The projectors agree on the first
+axis. In the lower block their difference has trace zero and determinant $-\sin^2\phi$, so its eigenvalues
+are $\pm\sin\phi$. The measured leading-axis turn is $0^\circ$ and the projector distance is 0.12218.
+
+</details>
+
+In W18, fit PCA on two predeclared TRAIN document halves, keeping every document's rows together. Measure
+both the leading-axis angle and projector distance. Reconstruct the same held-out ID states at ranks one and two
+from each fit using its TRAIN mean. Compare donor logits. A close projector comparison describes retained directions.
+The logits show what this frozen donor can read from the reconstructions. When comparing trained SAE atoms,
+measure their individual gated effects separately.
+
+See eigenspace perturbation in the PCA chapter. [MIT 18.S997, Rigollet, chapter 4](https://ocw.mit.edu/courses/18-s997-high-dimensional-statistics-spring-2015/3c56f629bc0fb207ecfb0d73a8b4eda8_MIT18_S997S15_Chapter4.pdf#page=16)
+
+<a id="sketch"></a>
+
+## Can a nearly distance-preserving sketch change the word?
+
+An approximate search can lose a word when two distances nearly tie. Start with a unit query $q=(0,0,1)$ and
+two unit word vectors $A=(0.6,0,0.8)$ and $B=(0,\sqrt{1-0.795^2},0.795)$. Multiply the first coordinate of
+every vector by $\sqrt{1.04}$ and the second by $\sqrt{0.96}$. Leave the third alone. Search by Euclidean
+distance after the map. This toy map lets you isolate what a uniform distance-distortion guarantee implies.
+
+**Make a prediction first.** If the squared distances change by at most 4%, must the nearest word survive?
+Derive a gap condition, then repeat with $B=(0,0.8,0.6)$ as the wide-gap control.
+
+<details>
+<summary>Whiteboard derivation and measured result</summary>
+
+Before the map, $\lVert q-v\rVert^2=2-2q^\top v$ for unit vectors, so cosine ranking and Euclidean ranking agree.
+For every pair the map weights its squared coordinate differences by 1.04, 0.96 and 1. Thus squared distance
+stays between $0.96$ and $1.04$ times its original value.
+
+Let $d_1^2$ be the nearest word's squared distance and $d_2^2$ the next distinct word's best squared distance.
+If $(1+\epsilon)d_1^2<(1-\epsilon)d_2^2$, even the largest allowed distance to the original winning vector
+is below the smallest allowed distance to any rival word. The certificate margin is the right side minus
+the left. A positive margin guarantees the same word. A nonpositive margin leaves the answer to the map.
+
+| Setting | Original $A$ | Original $B$ | Mapped $A$ | Mapped $B$ | Certificate margin |
+|:--|--:|--:|--:|--:|--:|
+| Narrow gap | 0.40000 | 0.41000 | 0.41440 | 0.39528 | −0.02240 |
+| Wide gap | 0.40000 | 0.80000 | 0.41440 | 0.77440 | 0.35200 |
+
+The narrow case changes from $A$ to $B$ while the wide case keeps $A$.
+
+</details>
+
+**Challenge.** Find the largest distortion bound the narrow-gap case can approach while still certifying
+the winner. Check at 1% with `sketch_demo(distortion=0.01)`. Would adding another copy of $A$ change the
+certificate for the winning **word**?
+
+<details>
+<summary>Check the changed case</summary>
+
+Solving the strict inequality gives $\epsilon<(0.410-0.400)/(0.410+0.400)=1/81$, about 1.23457%.
+Equality permits a tie. At 1%, the margin is 0.00190 and the computed distances are 0.40360 and 0.40632.
+A duplicate of $A$ can tie that word's best context. The next distinct word is still $B$, so the certificate
+for the word stays the same.
+
+</details>
+
+In W47, hold the caption bank fixed and pair each sketched query with its exact-bank winner. Normalize once
+before applying a Gaussian projection with independent mean-zero entries of variance $1/m$ for sketch dimension $m$. Use Euclidean
+distance after the projection. Freeze the dimension, seed and margin cutoff before inspecting evaluation rows.
+Report winner agreement in separate original-gap strata, using the best context of the next distinct word.
+The distance bound concerns a finite set and a high-probability event for the random map. The experiment measures
+retrieval agreement for the chosen map. W47's object-evidence control tests whether the retrieved word is useful.
+
+See the dimension-reduction argument in lecture 15. [Vershynin, High-Dimensional Probability, lecture notes](https://webapps.math.uci.edu/~rvershyn/teaching/hdp/Lecture15.pdf)

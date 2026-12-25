@@ -32,7 +32,7 @@
     "week": "W20",
     "title": "Which decoy breaks your description?",
     "task": "Take the skeptic role for one of this week's readings. Evaluate two descriptions of the nominated toy atom using the existing held-out captions and the frozen cutoff of 2.750. The noun rule predicts higher activation for mug. The relation rule predicts higher activation for on. Which held-out caption should have more high activations, mug beside or bowl on?",
-    "check": "Mug beside has 71 high activations out of 173. Bowl on has zero out of 178. The direction agrees with the noun description. Its constant score still detects zero of the 77 high activations across the full panel, so a useful feature name leaves the strength prediction unresolved.",
+    "check": "Mug beside has 71 high activations out of 173. Bowl on has zero out of 178. The direction agrees with the noun description. Its constant score still detects zero of the 77 high activations across the full panel, so a useful feature name leaves the strength prediction unresolved. After recording your prediction, reproduce the measurement from the course checkout with `python -m research_track.blocks.B04.dictionary --week W20 --reveal-w20`.",
     "keep": "Use the existing W20 description revision to record the failed relation rival and the unresolved strength prediction."
   },
   {
