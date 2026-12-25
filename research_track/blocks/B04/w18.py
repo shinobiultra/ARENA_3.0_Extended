@@ -94,17 +94,15 @@ def spread(values: Tensor) -> dict:
     return {"median": middle, "99%": high}
 
 
-def chance(ours: Dictionary, theirs: Dictionary, states: Tensor) -> dict:
+def chance(ours: Tensor, theirs: Tensor, states: Tensor) -> dict:
     """The best cosine among the other run's features, for directions that have no twin there."""
     generator = torch.Generator().manual_seed(0)
     random = torch.randn(SAMPLE, core.WIDTH, generator=generator)
     picks = torch.randperm(len(states), generator=generator)[:SAMPLE]
-    near = nearest_neighbor(ours.write, torch.randperm(WIDTH, generator=generator)[:SAMPLE])
+    near = nearest_neighbor(ours, torch.randperm(WIDTH, generator=generator)[:SAMPLE])
     return {
-        "random directions": spread((F.normalize(random, dim=1) @ theirs.write.T).amax(1)),
-        "real states": spread(
-            (F.normalize(states[picks] - theirs.center, dim=1) @ theirs.write.T).amax(1)
-        ),
+        "random directions": spread((F.normalize(random, dim=1) @ theirs.T).amax(1)),
+        "real states": spread((F.normalize(states[picks], dim=1) @ theirs.T).amax(1)),
         "nearest neighbor in its own run": spread(near)
         | {"above the cutoff": (near > CUTOFF).float().mean().item()},
     }
@@ -121,7 +119,8 @@ def by_rarity(twin: Tensor, fired: Tensor) -> list[dict]:
             {
                 "fires on": name,
                 "features": int(band.sum()),
-                "with a twin": twin[band].float().mean().item(),
+                "features with a twin": twin[band].float().mean().item(),
+                "firings with a twin": (fired[band & twin].sum() / fired[band].sum()).item(),
                 "share of features": band.float().mean().item(),
                 "share of firings": (fired[band].sum() / fired.sum()).item(),
             }
@@ -276,16 +275,17 @@ def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
     """Match the features of two runs and ask how much of what fires has a twin."""
     words, states = course_text.words(count), course_text.states(count)
     runs = {"family": dictionary(WIDTH), "other run": dictionary("other run")}
+    write = {name: F.normalize(run.write, dim=1) for name, run in runs.items()}  # off by up to .002
     fired = {
         "family": course_text.firings(states, WIDTH),
         "other run": course_text.firings(states, "other run"),
     }
-    matches = dict(zip(runs, match(runs["family"].write, runs["other run"].write), strict=True))
+    matches = dict(zip(runs, match(write["family"], write["other run"]), strict=True))
     result, twins = {}, {}
     for name, other in (("family", "other run"), ("other run", "family")):
         counts, found = fired[name].counts(WIDTH), matches[name]
-        twin, features, firings = shares(runs[name].write, runs[other].write, counts, CUTOFF)
-        twins[name] = twin
+        twin, features, firings = shares(write[name], write[other], counts, CUTOFF)
+        twins[name] = twin = torch.as_tensor(twin)
         piece = fired[name].word // course_text.LENGTH
         per_piece = torch.zeros(count).index_add_(0, piece, twin[fired[name].feature].float())
         result[name] = {
@@ -297,7 +297,7 @@ def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
             "match fires": match_fires(fired[name], fired[other], found, len(words)),
         }
     ours, counts, found = runs["family"], fired["family"].counts(WIDTH), matches["family"]
-    halves = shares(ours.write[::2], ours.write[1::2], counts[::2], CUTOFF)
+    halves = shares(write["family"][::2], write["family"][1::2], counts[::2], CUTOFF)
     cutoffs = {}
     for cutoff in OTHER_CUTOFFS:
         twin = found.mutual & (found.cosine > cutoff)
@@ -309,7 +309,7 @@ def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
         "words": len(words),
         "cutoff": CUTOFF,
         "best cosine": spread(found.cosine),
-        "chance": chance(ours, runs["other run"], states),
+        "chance": chance(write["family"], write["other run"], states - runs["other run"].center),
         "runs": result,
         "two halves of the family": {
             "share of features": float(halves[1]),
@@ -359,15 +359,15 @@ def summary(result: dict) -> str:
             [percent(run["share of firings"]) for run in runs.values()],
         ),
         row("  95% interval over pieces of text", [interval(run) for run in runs.values()]),
-        "  a feature fires on (words), with a twin:",
+        "  twin rate among the features that fire on so many words (and among their firings):",
     ]
     for index, name in enumerate(BANDS):
-        lines.append(
-            row(
-                f"  {name}",
-                [percent(run["by rarity"][index]["with a twin"]) for run in runs.values()],
-            )
-        )
+        bands = [run["by rarity"][index] for run in runs.values()]
+        cells = [
+            f"{percent(one['features with a twin'])} ({percent(one['firings with a twin'])})"
+            for one in bands
+        ]
+        lines.append(row(f"  {name}", cells))
     lines.append("  a feature fires. Does its best match fire on the same word?")
     for name in ("all firings", "the strongest", "weaker than the first 30", "on another text"):
         lines.append(row(f"  {name}", [percent(run["match fires"][name]) for run in runs.values()]))
@@ -443,17 +443,17 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """The same bars twice. On the left a bar is as wide as its share of the features, on the right
-    as wide as its share of the firings, so the height of the dashed line is the average."""
+    """The same groups twice. On the left the widths and heights of the bars count features, on the
+    right they count firings, so the blue area is always as large as the area below the line."""
     family = result["runs"]["family"]
     figure, axes = plt.subplots(1, 2, figsize=(9.6, 4.8), sharey=True, layout="constrained")
-    for axis, share, label in (
-        (axes[0], "share of features", "Count every feature once"),
-        (axes[1], "share of firings", "Count every firing once"),
+    for axis, share, height_of, label in (
+        (axes[0], "share of features", "features with a twin", "Count every feature once"),
+        (axes[1], "share of firings", "firings with a twin", "Count every firing once"),
     ):
         left = 0.0
         for row in family["by rarity"]:
-            width, height = row[share], row["with a twin"]
+            width, height = row[share], row[height_of]
             for top, color in ((1, core.EMPTY), (height, core.BLUE)):
                 axis.bar(left, top, width, align="edge", color=color, edgecolor="white")
             if width > 0.06:
@@ -481,7 +481,8 @@ def check(function: Shares) -> None:
     """Compare a solution on small dictionaries, and name the mistake if we know it."""
     for seed, sizes in ((0, (14, 14)), (1, (12, 19)), (2, (21, 15))):
         for cutoff in (0.55, 0.85):
-            check_with(function, seed, sizes, cutoff)
+            check_with(function, small_runs(seed, sizes), cutoff)
+    check_with(function, exactly_at_the_cutoff(), 0.5)
 
 
 def small_runs(seed: int, sizes: tuple[int, int]) -> tuple[Tensor, Tensor, Tensor]:
@@ -498,11 +499,19 @@ def small_runs(seed: int, sizes: tuple[int, int]) -> tuple[Tensor, Tensor, Tenso
     theirs[8] *= -1
     order = torch.randperm(sizes[1], generator=generator)
     fired = torch.randint(1, 400, (sizes[0],), generator=generator)
+    fired[torch.tensor([1, 4, 9])] = 0  # some features never fire
     return ours, F.normalize(theirs, dim=1)[order], fired
 
 
-def check_with(function: Shares, seed: int, sizes: tuple[int, int], cutoff: float) -> None:
-    ours, theirs, fired = small_runs(seed, sizes)
+def exactly_at_the_cutoff() -> tuple[Tensor, Tensor, Tensor]:
+    """Four features: the best match of the first has a cosine of exactly 0.5."""
+    axes = torch.eye(9)
+    theirs = torch.stack([axes[:4].sum(0) / 2, axes[4], axes[5], axes[7]])
+    return axes[[0, 4, 5, 6]], theirs, torch.tensor([30, 7, 5, 10])
+
+
+def check_with(function: Shares, runs: tuple[Tensor, Tensor, Tensor], cutoff: float) -> None:
+    ours, theirs, fired = runs
     kept = [part.clone() for part in (ours, theirs, fired)]
     answer = function(ours, theirs, fired, cutoff)
     for before, after in zip(kept, (ours, theirs, fired), strict=True):
@@ -523,6 +532,12 @@ def check_with(function: Shares, seed: int, sizes: tuple[int, int], cutoff: floa
             "Two of our features can share one best match. Also ask who is the best match of *that* "
             "feature among ours."
         )
+        assert not twin.equal((best >= cutoff) & mutual), (
+            "A cosine of exactly `cutoff` isn't above it."
+        )
+        assert not twin.equal(right & (fired > 0)), (
+            "A feature that never fires can have a twin too."
+        )
         assert not twin.equal(mutual), "A best match can still be a poor one. Use the cutoff."
         assert not twin.equal((cosine.abs().amax(1) > cutoff) & mutual), (
             "A cosine near -1 is the opposite direction, not a twin."
@@ -542,6 +557,10 @@ def check_with(function: Shares, seed: int, sizes: tuple[int, int], cutoff: floa
         "Return the share of features first, then the share of firings."
     )
     assert not same(features, right.sum().item()), "Divide by the number of features."
+    awake = right[fired > 0].float().mean().item()
+    assert same(features, over_features) or not same(features, awake), (
+        "The first share is over all of our features, also those that never fire."
+    )
     assert same(features, over_features), "The share of features counts every feature once."
     assert not same(firings, over_features), (
         "The second share counts firings, so a feature that fires on 100 words counts 100 times."

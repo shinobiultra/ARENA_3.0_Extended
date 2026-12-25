@@ -53,6 +53,17 @@ def from_the_two_lengths(states, read, threshold, write, center, noise):
     ]
 
 
+def with_named_dimensions(states, read, threshold, write, center, noise):
+    """Write out all three dimensions of the states, as the task gives them."""
+    codes = torch.einsum("twd,fd->twf", states - center, read).add(threshold).relu()
+    copy = torch.einsum("twf,fd->twd", codes, write) + center
+    forward = F.normalize(states - center, dim=2)
+    along = torch.einsum("twd,twd->tw", copy - states, forward)[:, :, None] * forward
+    sideways = noise - torch.einsum("twd,twd->tw", noise, forward)[:, :, None] * forward
+    size = torch.linalg.vector_norm(copy - states - along, dim=2, keepdim=True)
+    return copy, states + along + size * F.normalize(sideways, dim=2)
+
+
 def word_by_word(states, read, threshold, write, center, noise):
     rows = [
         w16.copy_and_control(state, read, threshold, write, center, push)
@@ -61,9 +72,25 @@ def word_by_word(states, read, threshold, write, center, noise):
     return tuple(torch.stack(part).view_as(states) for part in zip(*rows, strict=True))
 
 
-@pytest.mark.parametrize("answer", [w16.copy_and_control, from_the_two_lengths, word_by_word])
+ANSWERS = [w16.copy_and_control, from_the_two_lengths, with_named_dimensions, word_by_word]
+
+
+@pytest.mark.parametrize("answer", ANSWERS)
 def test_check_accepts_correct_answers(answer):
     w16.check(answer)
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("answer", ANSWERS[1:])
+def test_accepted_answers_run_in_gpt2(model, answer):
+    """They may come back in double precision or in a list, and GPT-2 has to take them."""
+    states, ours = parts(course_text.windows(1))
+    noise = torch.randn(states[:, 1:].shape, generator=torch.Generator().manual_seed(0))
+    theirs = w16.stand_ins(answer, states[:, 1:], w16.SMALL_WIDTH, noise)
+    damage = w16.Damage(states)
+    for name, new in theirs.items():
+        divergences = (damage.everywhere(each)[0] for each in (new, ours[name]))
+        assert_close(*divergences, atol=1e-3, rtol=1e-3)
 
 
 def right(*given):
@@ -241,6 +268,8 @@ def test_the_control_matches_the_copy_and_the_usual_one_only_its_distance(model)
 
 # The guide
 
+OTHER = "control along another word's error"
+
 
 def guide() -> str:
     """The W16 section, without the first-round study below it."""
@@ -253,7 +282,7 @@ def test_guide_quotes_the_saved_result():
     rows, small = result["stand-ins"], result["small dictionary"]
     damage = {name: row["divergence"] for name, row in rows.items()}
     long, split_up = result["all as long as the state"], result["only one part replaced"]
-    usual, control, copy = (rows[name] for name in (w16.USUAL, w16.CONTROL, w16.COPY))
+    usual, copy = (rows[name] for name in (w16.USUAL, w16.COPY))
 
     def row(name, label):
         found = rows[name]
@@ -272,13 +301,13 @@ def test_guide_quotes_the_saved_result():
         row(w16.CONTROL, "Random, same distance and length"),
         row(w16.COPY, "Dictionary's copy"),
         f"only {w16.times(damage, w16.COPY, w16.CONTROL):.1f} times",
-        f"between {usual['turn']:.0f}° and {control['turn']:.0f}°",
         (
             f"in {result['texts where the copy does more damage than the control']} of "
             f"{result['texts']} texts"
         ),
         f"{w16.times(long, w16.COPY, w16.CONTROL):.1f} times your control's damage",
-        f"{result['control along another word' + chr(39) + 's error']['mean']:.3f}",
+        f"costs {result[OTHER]['mean']:.3f} on average",
+        f"worse in only {result[w16.SWAPPED]} of {result['texts']} texts",
         (
             f"costs {split_up[w16.COPY]['own state']:.3f}, and replacing only the earlier words "
             f"{split_up[w16.COPY]['earlier words']:.3f}"
@@ -291,6 +320,7 @@ def test_guide_quotes_the_saved_result():
 
 def test_guide_example_matches_the_saved_result():
     shown, text = core.saved("W16")["examples"][0], guide()
+    assert f"end up {shown['copy to usual random']:.0f}° apart" in text
     rows, plain = (
         shown["stand-ins"],
         re.sub(

@@ -53,8 +53,15 @@ def with_cross_entropies(states, copy, logits, copy_logits):
 
 
 @pytest.mark.parametrize("answer", [w17.yardsticks, with_library_functions, with_cross_entropies])
-def test_check_accepts_correct_answers(answer):
+def test_correct_answers_pass_the_check_and_run_in_the_experiment(answer):
     w17.check(answer)
+    generator = torch.Generator().manual_seed(0)
+    sizes = (3, 6, 8), (3, 5, 8), (3, 5, 11), (3, 5, 11)
+    states, noise, own, new = (torch.randn(size, generator=generator) for size in sizes)
+    given = states, states[:, 1:] + 0.3 * noise, own, new
+    ours, theirs = (core.readable(w17.score(each, *given)) for each in (w17.yardsticks, answer))
+    assert theirs["explained"] == pytest.approx(ours["explained"], abs=2e-3)
+    assert theirs["divergence"]["mean"] == pytest.approx(ours["divergence"]["mean"], abs=2e-3)
 
 
 def right(*given):
@@ -137,6 +144,10 @@ def changes_its_input(states, copy, logits, copy_logits):
             explained_by(lambda x, y: 1 - squares(x - y) / squares(y - y.mean(0))),
             "1 minus the squared error",
         ),
+        (
+            explained_by(lambda x, y: (1 - squares(x - y) / squares(x - x.mean(0))).clamp(0, 1)),
+            "Don't clip it",
+        ),
         (divergence_by(lambda own, new: kl(new, own).sum(-1)), "GPT-2's own probabilities"),
         (divergence_by(lambda own, new: -kl(own, new).sum(-1)), "can't be negative"),
         (divergence_by(lambda own, new: kl(own, new).mean(-1)), "instead of averaging"),
@@ -178,7 +189,7 @@ def stock_logits(model, tokens, copy=None):
 
 
 @torch.no_grad()
-@pytest.mark.parametrize("name", [None, w17.ERASED, "768"])
+@pytest.mark.parametrize("name", [None, w17.MOVED, "768"])
 def test_copies_match_stock_gpt2(model, name):
     """Without a copy we give GPT-2 its own states back, and nothing may change."""
     tokens = course_text.windows(2)
@@ -203,18 +214,20 @@ def test_a_list_comes_twice_and_never_repeats_a_word(model):
 def test_the_job_scores_the_next_word_of_the_second_pass():
     tokens = torch.arange(49).repeat(2, 1)
     logits = F.one_hot(tokens + 1, 60).float()[:, 1:]  # always expects the next number
-    assert w17.right_words(logits, tokens).tolist() == [1, 1]
+    assert w17.right_words(logits, tokens).mean(1).tolist() == [1, 1]
     logits[:, : w17.ITEMS] = 0  # what it says in the first pass doesn't count
     logits[1, w17.ITEMS] = F.one_hot(torch.tensor(5), 60).float()
-    assert_close(w17.right_words(logits, tokens), torch.tensor([1, 22 / 23]))
+    assert_close(w17.right_words(logits, tokens).mean(1), torch.tensor([1, 22 / 23]))
+    assert (w17.job(logits, tokens)["right"], w17.job(logits, tokens)["of"]) == (45, 46)
 
 
 @torch.no_grad()
-def test_only_coordinate_447_changes(model):
+def test_the_moved_copy_misses_by_the_same_distance_at_every_word(model):
     states = dictionaries.states_before_dictionary(w17.lists_twice(2))[:, 1:]
-    for name in (w17.ERASED, w17.SETTLED):
-        changed = (w17.make_copy(name, states) != states).any(0).any(0).nonzero()
-        assert changed.flatten().tolist() == [w17.AXIS]
+    moved, copy = (w17.make_copy(name, states) for name in (w17.MOVED, str(w17.RIVAL)))
+    assert (moved != states).any(0).any(0).nonzero().flatten().tolist() == [w17.AXIS]
+    distances = ((part - states).norm(dim=-1) for part in (moved, copy))
+    assert_close(*distances, atol=1e-3, rtol=1e-5)
 
 
 # The guide
@@ -232,36 +245,43 @@ def percent(share):
 
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W17"), guide()
-    copies, axis = result["copies"], result["coordinate"]
-    small, large = copies["768"], copies["24576"]
-    erased, rival = copies[w17.ERASED], copies["6144"]
+    copies, clean = result["copies"], result["job without a copy"]
+    small, third, rival, large = (copies[name] for name in ("768", "3072", "6144", "24576"))
+    moved = copies[w17.MOVED]
     active = [row["active features"] for row in copies.values() if "active features" in row]
-    times = rival["pages"]["divergence"]["mean"] / erased["pages"]["divergence"]["mean"]
-    assert 45 < times < 50
 
     def row(name, label):
-        found = copies[name]
+        lists, job = copies[name]["lists"], copies[name]["job"]
         return (
-            f"| {label} | {percent(found['pages']['explained'])} | "
-            f"{found['pages']['divergence']['mean']:.3f} | {w17.spread(found['job'])} |"
+            f"| {label} | {lists['distance']:.0f} | {percent(lists['explained'])} | "
+            f"{lists['divergence']['mean']:.3f} | {w17.spread(job)} |"
         )
 
+    def change(one, other, kind, key):
+        return f"from {percent(one[kind][key])} to {percent(other[kind][key])}"
+
     quotes = [
-        f"right {percent(result['job without a copy']['mean'])} of the time",
-        f"It explains {percent(erased['pages']['explained'])} of the variance",
-        f"It explains {percent(rival['pages']['explained'])}",
-        row("3072", "Dictionary, 3,072 features"),
-        row(w17.ERASED, "Coordinate 447 set to 0"),
+        f"right {percent(clean['mean'])} of the time",
+        f"for all words of {result['lists']} lists",
+        f"for {result['texts']} pieces of the course pages",
         row("6144", "Dictionary, 6,144 features"),
-        f"is {axis['average']:.0f} on average, give or take {axis['standard deviation']:.0f}",
-        f"explains {percent(copies[w17.SETTLED]['pages']['explained'])}",
+        row(w17.MOVED, "Only coordinate 447 moved"),
+        f"{rival['job']['right']} of {clean['of']} words right with one copy",
+        f"and {moved['job']['right']} with the other",
+        f"both copies explain {percent(rival['pages']['explained'])}",
+        (
+            f"{rival['pages']['divergence']['mean']:.3f} for the dictionary and "
+            f"{moved['pages']['divergence']['mean']:.3f} for the moved coordinate"
+        ),
         f"between {min(active):.0f} and {max(active):.0f} features on per word",
-        (f"from {percent(small['pages']['explained'])} to {percent(large['pages']['explained'])}"),
-        f"from {percent(small['job']['mean'])} to {percent(large['job']['mean'])}",
-        (f"from {percent(small['lists']['explained'])} to {percent(large['lists']['explained'])}"),
-        f"the erased copy explains {percent(erased['lists']['explained'])}",
+        f"explained variance goes {change(third, rival, 'lists', 'explained')}",
+        f"the right words go {change(third, rival, 'job', 'mean')}",
+        f"the six dictionaries explain {change(small, large, 'lists', 'explained')}",
+        f"the same six explain {change(small, large, 'pages', 'explained')}",
     ]
     assert not [quote for quote in quotes if quote not in text]
+    for kind in ("pages", "lists"):  # the two copies tie before we round, too
+        assert rival[kind]["explained"] == moved[kind]["explained"]
 
 
 def test_guide_example_matches_the_saved_result():
@@ -269,7 +289,7 @@ def test_guide_example_matches_the_saved_result():
     assert f"*{' '.join(shown['list'][: w17.SHOWN + 1])}" in text
     rows = {
         "Should be": shown["list"][1 : w17.SHOWN + 1],
-        "Copy A": shown["answers"][w17.ERASED],
+        "Copy A": shown["answers"][w17.MOVED],
         "Copy B": shown["answers"]["6144"],
     }
     for name, words in rows.items():
@@ -277,9 +297,11 @@ def test_guide_example_matches_the_saved_result():
 
 
 def test_the_mistake_does_what_the_guide_says(model):
-    result = w17.experiment(yardsticks=broken(), texts=6, lists=12, widths=(768, 24576))
+    result = w17.experiment(yardsticks=broken(), texts=2, lists=12, widths=(768, 6144, 24576))
     copies, text = result["copies"], guide()
-    shares = {name: percent(row["pages"]["explained"]) for name, row in copies.items()}
+    shares = {name: percent(row["lists"]["explained"]) for name, row in copies.items()}
     assert f"it now explains {shares[w17.AVERAGE]}" in text
     assert f"from {shares['768']} to {shares['24576']}" in text
+    assert shares["6144"] == shares[w17.MOVED]
+    assert f"still tie, now at {shares[w17.MOVED]}" in text
     assert w17.draw(core.readable(result)).axes

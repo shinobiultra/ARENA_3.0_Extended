@@ -59,6 +59,8 @@
    0.429
   ]
  },
+ "texts where the copy does more damage than along another word's error": 6,
+ "copy to usual random": 36.522,
  "all as long as the state": {
   "random, same distance and length": {
    "mean": 0.185,
@@ -141,7 +143,8 @@
      "turn": 19.404,
      "next word": " 2010"
     }
-   }
+   },
+   "copy to usual random": 27.007
   },
   {
    "text": "of larger size.\u23ce\u23ce**Importantly\u2039,\u203a",
@@ -170,7 +173,8 @@
      "turn": 23.291,
      "next word": " the"
     }
-   }
+   },
+   "copy to usual random": 30.655
   },
   {
    "text": "latent_\u2039dim\u203a",
@@ -199,7 +203,8 @@
      "turn": 29.535,
      "next word": " ="
     }
-   }
+   },
+   "copy to usual random": 39.016
   }
  ]
 }

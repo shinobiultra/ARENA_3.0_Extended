@@ -8,17 +8,14 @@
   "interval": [
    0.982,
    0.997
-  ]
- },
- "coordinate": {
-  "average": 41.305,
-  "standard deviation": 11.243,
-  "share of squared length": 0.172,
-  "share of variance": 0.022
+  ],
+  "right": 729,
+  "of": 736
  },
  "copies": {
   "same state everywhere": {
    "pages": {
+    "distance": 75.358,
     "explained": 0.0,
     "divergence": {
      "mean": 4.333,
@@ -29,6 +26,7 @@
     }
    },
    "lists": {
+    "distance": 73.882,
     "explained": 0.0,
     "divergence": {
      "mean": 3.462,
@@ -43,11 +41,14 @@
     "interval": [
      0.007,
      0.02
-    ]
+    ],
+    "right": 10,
+    "of": 736
    }
   },
   "768": {
    "pages": {
+    "distance": 52.076,
     "explained": 0.51,
     "divergence": {
      "mean": 1.253,
@@ -58,6 +59,7 @@
     }
    },
    "lists": {
+    "distance": 61.25,
     "explained": 0.292,
     "divergence": {
      "mean": 2.401,
@@ -72,12 +74,15 @@
     "interval": [
      0.052,
      0.086
-    ]
+    ],
+    "right": 50,
+    "of": 736
    },
    "active features": 41.415
   },
   "1536": {
    "pages": {
+    "distance": 47.655,
     "explained": 0.588,
     "divergence": {
      "mean": 0.828,
@@ -88,6 +93,7 @@
     }
    },
    "lists": {
+    "distance": 55.3,
     "explained": 0.418,
     "divergence": {
      "mean": 1.776,
@@ -102,12 +108,15 @@
     "interval": [
      0.136,
      0.188
-    ]
+    ],
+    "right": 118,
+    "of": 736
    },
    "active features": 47.982
   },
   "3072": {
    "pages": {
+    "distance": 43.883,
     "explained": 0.65,
     "divergence": {
      "mean": 0.672,
@@ -118,6 +127,7 @@
     }
    },
    "lists": {
+    "distance": 51.099,
     "explained": 0.5,
     "divergence": {
      "mean": 1.194,
@@ -132,12 +142,15 @@
     "interval": [
      0.363,
      0.433
-    ]
+    ],
+    "right": 292,
+    "of": 736
    },
    "active features": 50.001
   },
   "6144": {
    "pages": {
+    "distance": 40.792,
     "explained": 0.698,
     "divergence": {
      "mean": 0.474,
@@ -148,6 +161,7 @@
     }
    },
    "lists": {
+    "distance": 47.059,
     "explained": 0.576,
     "divergence": {
      "mean": 0.594,
@@ -162,12 +176,15 @@
     "interval": [
      0.697,
      0.772
-    ]
+    ],
+    "right": 541,
+    "of": 736
    },
    "active features": 49.581
   },
   "12288": {
    "pages": {
+    "distance": 38.717,
     "explained": 0.727,
     "divergence": {
      "mean": 0.416,
@@ -178,6 +195,7 @@
     }
    },
    "lists": {
+    "distance": 45.348,
     "explained": 0.608,
     "divergence": {
      "mean": 0.495,
@@ -192,12 +210,15 @@
     "interval": [
      0.758,
      0.832
-    ]
+    ],
+    "right": 585,
+    "of": 736
    },
    "active features": 49.106
   },
   "24576": {
    "pages": {
+    "distance": 37.318,
     "explained": 0.745,
     "divergence": {
      "mean": 0.358,
@@ -208,6 +229,7 @@
     }
    },
    "lists": {
+    "distance": 43.788,
     "explained": 0.634,
     "divergence": {
      "mean": 0.531,
@@ -222,66 +244,43 @@
     "interval": [
      0.781,
      0.845
-    ]
+    ],
+    "right": 599,
+    "of": 736
    },
    "active features": 46.147
   },
-  "447 set to 0": {
+  "only coordinate 447 moved": {
    "pages": {
-    "explained": 0.682,
+    "distance": 40.792,
+    "explained": 0.698,
     "divergence": {
      "mean": 0.01,
      "interval": [
-      0.009,
-      0.011
+      0.008,
+      0.012
      ]
     }
    },
    "lists": {
-    "explained": 0.777,
+    "distance": 47.059,
+    "explained": 0.576,
     "divergence": {
-     "mean": 0.006,
+     "mean": 0.008,
      "interval": [
-      0.006,
-      0.007
+      0.007,
+      0.009
      ]
     }
    },
    "job": {
-    "mean": 0.99,
+    "mean": 0.989,
     "interval": [
-     0.982,
-     0.997
-    ]
-   }
-  },
-  "447 set to its average": {
-   "pages": {
-    "explained": 0.978,
-    "divergence": {
-     "mean": 0.001,
-     "interval": [
-      0.001,
-      0.001
-     ]
-    }
-   },
-   "lists": {
-    "explained": 0.978,
-    "divergence": {
-     "mean": 0.001,
-     "interval": [
-      0.001,
-      0.001
-     ]
-    }
-   },
-   "job": {
-    "mean": 0.992,
-    "interval": [
-     0.985,
-     0.999
-    ]
+     0.981,
+     0.996
+    ],
+    "right": 728,
+    "of": 736
    }
   }
  },
@@ -323,16 +322,6 @@
     "moment",
     "house"
    ],
-   "3072": [
-    "book",
-    "of",
-    "book",
-    "\\n",
-    "team",
-    "money",
-    "day",
-    "\\n"
-   ],
    "6144": [
     "book",
     "girl",
@@ -343,7 +332,7 @@
     "idea",
     "house"
    ],
-   "447 set to 0": [
+   "only coordinate 447 moved": [
     "idea",
     "girl",
     "morning",

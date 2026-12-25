@@ -25,6 +25,7 @@ from . import gpt2_dictionary as dictionaries
 WIDTH, SMALL_WIDTH = 24576, 768
 OWN, COPY = "GPT-2's own state", "dictionary's copy"
 USUAL, CONTROL = "random, same distance", "random, same distance and length"
+SWAPPED = "texts where the copy does more damage than along another word's error"
 EVERY = 4  # we split the damage at every fourth word, because that takes one run per word
 SHOWN, AFTER = 3, 40  # we print one word from each of the first texts, after its first 40 words
 
@@ -38,7 +39,7 @@ def copy_and_control(
     random state that is as far from the original as the copy is, and as long as the copy, with
     lengths measured from `center`. It leaves the state's own direction the way `noise` points.
 
-    `states` and `noise` are [..., 768]. `read` and `write` are [feature, 768], `threshold` is
+    `states` and `noise` are [text, word, 768]. `read` and `write` are [feature, 768], `threshold` is
     [feature] and `center` is [768].
     """
     codes = torch.relu((states - center) @ read.T + threshold)
@@ -139,13 +140,21 @@ def stretched(states: Tensor, new: Tensor, center: Tensor) -> Tensor:
     return center + length * F.normalize(new - center, dim=-1)
 
 
+def angle(one: Tensor, other: Tensor, center: Tensor) -> Tensor:
+    """How many degrees apart two states are, seen from the center. One number per word."""
+    cosine = F.cosine_similarity(one - center, other - center, dim=-1)
+    return torch.rad2deg(torch.arccos(cosine.clamp(-1, 1)))
+
+
 def stand_ins(build: Build, states: Tensor, width: int, noise: Tensor) -> dict[str, Tensor]:
-    copy, control = build(states, *dictionaries.dictionary(width), noise)
+    """The usual control, the better one, and the copy, all as precise as GPT-2's own states."""
+    built = build(states, *dictionaries.dictionary(width), noise)
+    copy, control = (part.to(states.dtype) for part in built)
     return {USUAL: usual_control(states, copy, noise), CONTROL: control, COPY: copy}
 
 
 def examples(
-    tokens: Tensor, shapes: dict[str, dict[str, Tensor]], best: dict[str, Tensor]
+    tokens: Tensor, shapes: dict[str, dict[str, Tensor]], best: dict[str, Tensor], apart: Tensor
 ) -> list[dict]:
     """In each of the first texts, the first word where the copy changes the best next word."""
     tokenizer, _ = core.load()
@@ -159,7 +168,8 @@ def examples(
             for name, row in shapes.items()
         }
         excerpt = course_text.excerpt(words[text], place, before=9, after=0)
-        found.append({"text": excerpt, "stand-ins": rows})
+        between = apart[text, place].item()
+        found.append({"text": excerpt, "stand-ins": rows, "copy to usual random": between})
     return found
 
 
@@ -184,7 +194,9 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
     # The errors that the copy makes on other words, used as the noise
     errors = (made[COPY] - words).flatten(0, 1)
     other = errors[torch.randperm(len(errors), generator=generator)].view_as(words)
-    _, like_an_error = copy_and_control(words, *found, other)
+    like_an_error = stand_ins(copy_and_control, words, WIDTH, other)[CONTROL]
+    swapped, _ = damage.everywhere(like_an_error)
+    apart = angle(made[COPY], made[USUAL], found.center)
     small = stand_ins(copy_and_control, words, SMALL_WIDTH, noise)
     return {
         "texts": texts,
@@ -196,7 +208,9 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
         "texts where the copy does more damage than the control": int(
             (per_text[COPY] > per_text[CONTROL]).sum()
         ),
-        "control along another word's error": average(damage.everywhere(like_an_error)[0]),
+        "control along another word's error": average(swapped),
+        SWAPPED: int((per_text[COPY] > swapped).sum()),
+        "copy to usual random": apart.mean().item(),
         "all as long as the state": {
             name: average(damage.everywhere(stretched(words, made[name], found.center))[0])
             for name in (CONTROL, COPY)
@@ -206,7 +220,7 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
             "features": SMALL_WIDTH,
             **{name: average(damage.everywhere(new)[0]) for name, new in small.items()},
         },
-        "examples": examples(tokens, shapes, best),
+        "examples": examples(tokens, shapes, best, apart),
     }
 
 
@@ -251,6 +265,10 @@ def summary(result: dict) -> str:
             f"  ({result['texts']} texts of {result['words per text']} words, 95% intervals over "
             f"texts. The state itself has length {result['length of the state']:.0f}.)"
         ),
+        (
+            f"  turn: angle to the state. The copy and the first random state are "
+            f"{result['copy to usual random']:.0f}° apart."
+        ),
         "",
         (
             f"the copy does {times(damage, COPY, USUAL):.1f} times the damage of a random state at "
@@ -266,7 +284,8 @@ def summary(result: dict) -> str:
         f"{'more controls':<34}{'KL divergence':>23}",
         (
             f"  {'along another word' + chr(39) + 's error':<32}"
-            f"{spread(result['control along another word' + chr(39) + 's error']):>23}"
+            f"{spread(result['control along another word' + chr(39) + 's error']):>23}   "
+            f"copy worse in {result[SWAPPED]} of {result['texts']} texts"
         ),
         f"  {'control, as long as the state':<32}{spread(long[CONTROL]):>23}",
         (
@@ -294,6 +313,9 @@ def summary(result: dict) -> str:
                 f"    {name:<30}{row['distance']:>9.0f}{row['length']:>8.0f}{row['turn']:>5.0f}°"
                 f"   {row['next word']!r}"
             )
+        lines.append(
+            f"    the copy and the first random state are {shown['copy to usual random']:.0f}° apart"
+        )
     return "\n".join(lines)
 
 
@@ -354,7 +376,7 @@ def draw(result: dict) -> Figure:
 
 
 def check(function: Build) -> None:
-    for seed, size in ((0, (2, 3, 6)), (1, (4, 5))):
+    for seed, size in ((0, (2, 3, 6)), (1, (3, 1, 5))):
         check_with(function, seed, size)
 
 

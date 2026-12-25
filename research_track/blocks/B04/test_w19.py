@@ -28,47 +28,68 @@ def model():
 def broken():
     namespace = {"torch": torch}
     exec(dedent(w19.BROKEN), namespace)  # noqa: S102
-    return namespace["broken_separates"]
+    return namespace["broken_find_feature"]
 
 
 # The exercise
 
 
-def every_pair(codes, labels):
-    gaps = codes[labels][:, None] - codes[~labels]
-    return ((gaps > 0).all((0, 1)) | (gaps < 0).all((0, 1))).tolist()
-
-
-def by_auc(codes, labels):
-    return (w19.auc(codes, labels) - 0.5).abs() == 0.5
-
-
-def python_lists(codes, labels):
+def with_lists(codes, labels):
+    """No tensors at the end, and a t statistic instead of the clarity."""
     having, lacking = codes[labels].T.tolist(), codes[~labels].T.tolist()
     pairs = zip(having, lacking, strict=True)
-    return [min(one) > max(two) or max(one) < min(two) for one, two in pairs]
+    perfect = [min(one) > max(two) or max(one) < min(two) for one, two in pairs]
+    one, two = codes[labels].double(), codes[~labels].double()
+    error = (one.var(0) / len(one) + two.var(0) / len(two)).sqrt() + 1e-9
+    clarity = ((one.mean(0) - two.mean(0)) / error).abs().tolist()
+    allowed = [index for index, good in enumerate(perfect) if good] or range(len(perfect))
+    return [perfect, max(allowed, key=clarity.__getitem__)]
 
 
-@pytest.mark.parametrize("answer", [w19.separates, every_pair, by_auc, python_lists])
+def with_pairs(codes, labels):
+    gaps = codes[labels][:, None] - codes[~labels]
+    perfect = (gaps > 0).all((0, 1)) | (gaps < 0).all((0, 1))
+    variance = codes[labels].var(0) + codes[~labels].var(0) + 1e-12
+    clarity = gaps.mean((0, 1)) ** 2 / variance
+    return perfect, torch.where(perfect | ~perfect.any(), clarity, -1).argmax()
+
+
+@pytest.mark.parametrize("answer", [w19.find_feature, with_lists, with_pairs])
 def test_check_accepts_correct_answers(answer):
     w19.check(answer)
 
 
 def right(codes, labels):
-    return w19.separates(codes, labels)
+    return w19.find_feature(codes, labels)
 
 
-def higher_only(codes, labels):
-    return codes[labels].amin(0) > codes[~labels].amax(0)
+def finds(rule):
+    """An answer that finds features by another rule and picks the right one."""
+    return lambda codes, labels: (rule(codes, labels), right(codes, labels)[1])
+
+
+def picks(rule):
+    """An answer that finds the right features and picks one by another rule."""
+
+    def answer(codes, labels):
+        perfect = right(codes, labels)[0]
+        having, lacking = codes[labels], codes[~labels]
+        return perfect, int(rule(perfect, having, lacking).argmax())
+
+    return answer
+
+
+def distance(having, lacking):
+    return having.mean(0) - lacking.mean(0)
+
+
+def spread(having, lacking):
+    return (having.var(0) + lacking.var(0)).sqrt() + 1e-6
 
 
 def averages(codes, labels):
     having, lacking = codes[labels], codes[~labels]
-    return (having.mean(0) - lacking.mean(0)).abs() > having.std(0) + lacking.std(0)
-
-
-def strongest_only(codes, labels):
-    return codes[labels].amax(0) != codes[~labels].amax(0)
+    return distance(having, lacking).abs() > having.std(0) + lacking.std(0)
 
 
 def on_or_off(codes, labels):
@@ -77,21 +98,10 @@ def on_or_off(codes, labels):
     return first | (on[~labels].all(0) & ~on[labels].any(0))
 
 
-def without_silent_ones(codes, labels):
-    return torch.as_tensor(broken()(codes, labels)) & codes.any(0)
-
-
-def with_property_first(codes, labels):
-    return right(codes, torch.arange(len(labels)) < labels.sum())
-
-
-def ten_and_ten(codes, labels):
-    return right(codes, torch.arange(len(labels)) < 10)
-
-
 def feature_by_feature(codes, labels):
     columns = range(codes.shape[1])
-    return torch.cat([right(codes[:, [column]], labels) for column in columns])
+    found = [right(codes[:, [column]], labels)[0] for column in columns]
+    return torch.cat(found), right(codes, labels)[1]
 
 
 def changes_its_input(codes, labels):
@@ -104,15 +114,28 @@ def changes_its_input(codes, labels):
     ("mistake", "message"),
     [
         (broken(), "silent feature"),
-        (without_silent_ones, "same strength"),
-        (higher_only, "both directions"),
-        (averages, "not their averages"),
-        (strongest_only, "wrong side"),
-        (on_or_off, "always fires more strongly"),
-        (with_property_first, "any order"),
-        (ten_and_ten, "always fires more strongly"),
-        (lambda *args: right(*args).nonzero()[:, 0], "True or False per feature"),
-        (lambda *args: ~right(*args), "always fires more strongly"),
+        (finds(lambda c, y: broken()(c, y)[0] & c.any(0)), "same strength"),
+        (finds(lambda c, y: c[y].amin(0) > c[~y].amax(0)), "both directions"),
+        (finds(averages), "not their averages"),
+        (finds(lambda c, y: c[y].amax(0) != c[~y].amax(0)), "wrong side"),
+        (finds(on_or_off), "always fires more strongly"),
+        (finds(lambda c, y: right(torch.where(c < 0.01, 0, c), y)[0]), "very weakly"),
+        (finds(lambda c, y: ~right(c, y)[0]), "always fires more strongly"),
+        (lambda c, y: right(c, torch.arange(len(y)) < y.sum()), "any order"),
+        (lambda c, y: right(c, torch.arange(len(y)) < 10), "always fires more strongly"),
+        (lambda c, y: right(c, y)[0], "two things"),
+        (lambda c, y: (right(c, y)[0].nonzero()[:, 0], 0), "True or False per feature"),
+        (lambda c, y: (right(c, y)[0],) * 2, "Pick one feature"),
+        (picks(lambda found, one, two: distance(one, two).abs() * found), "loudest"),
+        (
+            picks(lambda found, one, two: distance(one, two).abs() / spread(one, two)),
+            "if there are any",
+        ),
+        (picks(lambda found, one, two: distance(one, two) / spread(one, two) * found), "sign"),
+        (
+            picks(lambda found, one, two: distance(one, two).abs() / spread(one, two) * found),
+            "If no feature",
+        ),
         (feature_by_feature, "too slow"),
         (changes_its_input, "changed its input"),
     ],
@@ -122,7 +145,24 @@ def test_check_names_the_mistake(mistake, message):
         w19.check(mistake)
 
 
+def test_check_wants_the_square_root_of_the_summed_variances():
+    def answer(codes, labels):
+        perfect = right(codes, labels)[0]
+        having, lacking = codes[labels], codes[~labels]
+        clarity = distance(having, lacking).abs() / (having.std(0) + lacking.std(0) + 1e-6)
+        return perfect, int((clarity * perfect if perfect.any() else clarity).argmax())
+
+    with pytest.raises(AssertionError, match="summed variances"):
+        w19.check(answer)
+
+
 # The sentences
+
+
+def test_the_target_is_the_only_plural_noun():
+    for topic in topics.PROPERTIES["plural"]:
+        _, nouns, ends = topic.parts(False)
+        assert not [part for part in nouns + ends if re.search(r"s\b", part)]
 
 
 def test_sentences_differ_and_are_balanced():
@@ -172,26 +212,41 @@ def test_ridge_solves_the_usual_equations():
     assert_close(w19.ridge(rows, labels), usual.float())
 
 
-def test_the_pick_separates_the_labels_when_any_feature_does():
+def test_best_columns_puts_perfect_ones_first_and_drops_silent_ones():
     codes = torch.tensor([[5.0, 9, 1, 0], [6, 1, 1, 0], [0, 2, 0.9, 0], [1, 0, 0.8, 0]])
     labels = torch.tensor([True, True, False, False])
-    order = w19.best_columns(codes, labels)
-    assert set(order.tolist()) == {0, 1, 2}  # never the silent one
-    assert w19.pick(order, w19.separates(codes, labels)) in (0, 2)
-    assert w19.pick(order, torch.zeros(4, dtype=torch.bool)) == order[0]
+    order = w19.best_columns(codes, labels).tolist()
+    assert sorted(order) == [0, 1, 2] and order[2] == 1
+
+
+@pytest.fixture(scope="module")
+def plural(model):
+    """GPT-2 on the 360 sentences about the plural, which is enough to test the machinery."""
+    with torch.no_grad():
+        tokens = w19.read([row.text for row in topics.sentences() if row.property == "plural"])
+        codes = w19.average_codes(tokens, 24576)
+        return codes, w19.other_inputs(tokens)
 
 
 @torch.no_grad()
-def test_states_match_stock_gpt2(model):
+def test_states_match_stock_gpt2(model, plural):
     """We run the sentences in batches of one length. Each must get its own average back."""
     tokenizer, _ = core.load()
-    states = w19.other_inputs()["states"].flatten(0, 1)
-    rows = topics.sentences()
-    for index in (0, 1234, 3599):
-        tokens = torch.tensor([[tokenizer.bos_token_id, *tokenizer(rows[index].text).input_ids]])
+    states = plural[1]["states"][0]
+    texts = [row.text for row in topics.sentences() if row.property == "plural"]
+    for index in (0, 123, 359):
+        tokens = torch.tensor([[tokenizer.bos_token_id, *tokenizer(texts[index]).input_ids]])
         stock = model(tokens, output_hidden_states=True).hidden_states[8][0, 1:]
         stock = (stock - stock.mean(-1, keepdim=True)).mean(0)
         assert_close(states[index], stock, atol=1e-3, rtol=1e-3)
+
+
+@torch.no_grad()
+def test_the_experiment_takes_any_answer_that_the_check_accepts(plural):
+    codes, inputs = plural[0][0], {name: rows[0] for name, rows in plural[1].items()}
+    ours, lists = (w19.study(one, codes, inputs, draws=2) for one in (w19.find_feature, with_lists))
+    for key, value in ours.items():
+        assert_close(torch.as_tensor(lists[key]), torch.as_tensor(value))
 
 
 # The guide
@@ -212,26 +267,28 @@ def test_guide_quotes_the_saved_result():
     feature, state, planned = (
         probes[name] for name in ("one feature", "state", "state, difference of means")
     )
-    lead, rival, small = (
-        gaps[name]
-        for name in (
-            "state minus feature",
-            "embeddings minus feature",
-            "768 features minus 24,576",
-        )
-    )
+    lead, rival = gaps["state minus feature"], gaps["embeddings minus feature"]
 
     ahead, interval = w19.show(lead, "+").split("% ")
 
     def mean(row):
         return w19.percent(row["mean"])
 
+    example, perfect = result["example"], result["perfect features"]
+    frames, plural = example["in the same frames"], result["properties"]["plural"]
     quotes = [
-        f"number {result['example']['feature']}",
+        f"In {example['picked']} of {result['draws']} tries",
+        f"number {example['feature']}",
         f"fires in {fires[0]['with the property']['sentences']} of 60 plural sentences",
         f"in {fires[0]['without it']['sentences']} of 60 singular ones",
-        f"fires in {fires[1]['with the property']['sentences']} of 60 sentences about *men",
-        f"in {fires[2]['with the property']['sentences']} of 60 about *cars",
+        f"ranks {mean(feature['new'])} of the pairs from a new topic correctly",
+        f"the probe on the state {mean(state['new'])}",
+        (
+            f"For the plural alone it's {w19.percent(plural['new topic'])} against "
+            f"{w19.percent(plural['state'])}"
+        ),
+        f"gets {w19.percent(example['on the other topics']['feature'])}, because",
+        f"gets {w19.percent(example['on the other topics']['state'])}.",
         *(
             f"| {label} | {w19.show(probes[name]['same'])} | {bold}{w19.show(probes[name]['new'])}"
             for label, name, bold in (
@@ -244,11 +301,11 @@ def test_guide_quotes_the_saved_result():
         f"beats the feature for {rival['higher']} of 10",
         f"in {few['hits']} of {few['flips']} tries",
         f"in {many['hits']} of {many['flips']}",
-        f"{w19.show(result['perfect features']['fail later though they passed'])} still fall",
+        f"In {perfect['searches without one']} of our {perfect['searches']} searches",
+        f"{w19.show(perfect['fail later though they passed'])} still fall",
         f"the feature gets {w19.show(feature['two topics'])}",
-        f"That gets {w19.show(probes['20 features']['new'])} on a new topic",
+        f"That gets {w19.show(probes['20 features']['new'])}",
         f"the same search gets {w19.show(result['one feature of 768'])}",
-        f"better for {small['higher']} of the ten properties",
         f"{mean(planned['same'])} against {mean(feature['same'])}",
         f"won on a new one, {mean(planned['new'])}",
         f"the feature gets {mean(feature['third topic'])} and ridge {mean(state['third topic'])}",
@@ -263,6 +320,9 @@ def test_guide_quotes_the_saved_result():
     assert close == ["past tense", "French"]  # "only by a point"
     assert lead["higher"] == 10 and few["a line in the state"] == many["a line in the state"] == 1
     assert result["properties"]["first person"]["fires"]["without it"]["mostly on"] == " she"
+    # "on all ten animals in every frame, and on no person or object"
+    assert [row["fires"] for row in frames] == [30, 0, 0]
+    assert not any(row["with the property"]["sentences"] for row in fires[1:])
 
 
 def test_guide_shows_the_saved_sentences():
@@ -270,10 +330,22 @@ def test_guide_shows_the_saved_sentences():
         assert f"*{row['text']}*" in guide()
 
 
-def test_the_mistake_does_what_the_guide_says(model):
-    result = w19.experiment(separates=broken(), draws=2, flips=30)
-    for row in result["coin flips"].values():
+@torch.no_grad()
+def test_the_mistake_does_what_the_guide_says(plural):
+    codes, inputs = plural
+    for count in (10, 20):
+        row = w19.coin_flips(broken(), codes, inputs["states"], count, flips=30)
         assert row["hits"] == row["flips"]
         assert round(row["features found"], -3) == 24000
     assert "about 24,000 features" in guide()
-    assert w19.draw(core.readable(result)).axes
+    truth, same = w19.TRUTH.repeat(w19.TOPICS), []
+    for topic in range(w19.TOPICS):
+        for order in w19.choices(10, topic) + topic * len(w19.TRUTH):
+            train = order[:, :10].flatten()
+            picks = [one(codes[0][train], truth[train])[1] for one in (broken(), w19.find_feature)]
+            same.append(picks[0] == picks[1])
+    assert sum(same) > 0.8 * len(same) and "Most searches still pick the same" in guide()
+    result = core.saved("W19")
+    for row in result["properties"].values():
+        row["every perfect feature"] = {"0.50": 1.0}
+    assert w19.draw(result).axes

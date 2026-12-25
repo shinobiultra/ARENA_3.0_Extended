@@ -25,7 +25,7 @@ OTHER_RUN = "jbloom/GPT2-Small-SAEs-Reformatted", "57d08a4fd333fbf18caf3fbea63ce
 
 
 class Dictionary(NamedTuple):
-    """`read` and `write` hold one direction per feature, [feature, 768]. `write` has length 1."""
+    """`read` and `write` hold one direction per feature, [feature, 768]. `write` has length 1 (within 0.3%)."""
 
     read: Tensor
     threshold: Tensor  # [feature], added before the ReLU

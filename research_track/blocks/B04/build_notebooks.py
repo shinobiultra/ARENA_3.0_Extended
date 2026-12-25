@@ -20,7 +20,7 @@ WEEKS = {
     "W16": "copy_and_control",
     "W17": "yardsticks",
     "W18": "shares",
-    "W19": "separates",
+    "W19": "find_feature",
     "W20": "both_ways",
 }
 FIRST_ROUND = "### Bonus · The same question with a planted dictionary"

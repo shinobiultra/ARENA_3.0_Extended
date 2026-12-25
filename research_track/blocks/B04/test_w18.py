@@ -8,6 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 pytest.importorskip("matplotlib")
+import torch.nn.functional as F
 from torch.testing import assert_close
 
 from . import course_text, w18
@@ -132,6 +133,16 @@ def variant(twins=None, features=None, firings=None):
     return answer
 
 
+def without_silent_features(ours, theirs, fired, cutoff):
+    twin, _, firings = right(ours, theirs, fired, cutoff)
+    return twin, twin[fired > 0].float().mean(), firings
+
+
+def silent_features_have_no_twin(ours, theirs, fired, cutoff):
+    twin = right(ours, theirs, fired, cutoff)[0] & (fired > 0)
+    return twin, twin.float().mean(), fired[twin].sum() / fired.sum()
+
+
 def changes_its_input(ours, theirs, fired, cutoff):
     answer = right(ours, theirs, fired, cutoff)
     fired *= answer[0]
@@ -151,6 +162,9 @@ def changes_its_input(ours, theirs, fired, cutoff):
         ),
         (lambda *args: [right(*args)[index] for index in (0, 2, 1)], "features first"),
         (variant(features=lambda twin: twin.sum()), "number of features"),
+        (variant(lambda cosine, best, mutual, cutoff: (best >= cutoff) & mutual), "exactly"),
+        (without_silent_features, "also those that never fire"),
+        (silent_features_have_no_twin, "can have a twin too"),
         (variant(firings=lambda twin, fired: twin.float().mean()), "counts 100 times"),
         (variant(firings=lambda twin, fired: (fired * twin).float().mean()), "Of all firings"),
         (
@@ -211,8 +225,9 @@ def test_the_bars_add_up_to_the_two_averages():
         rows = run["by rarity"]
         for share in ("share of features", "share of firings"):
             assert sum(row[share] for row in rows) == pytest.approx(1, abs=0.004)
-        area = sum(row["share of features"] * row["with a twin"] for row in rows)
-        assert area == pytest.approx(run["share of features"], abs=0.004)
+        for kind in ("features", "firings"):
+            area = sum(row[f"share of {kind}"] * row[f"{kind} with a twin"] for row in rows)
+            assert area == pytest.approx(run[f"share of {kind}"], abs=0.002)
 
 
 # The guide
@@ -247,10 +262,13 @@ def test_guide_quotes_the_saved_result():
             f"| **Firings with a twin** | **{percent(ours['share of firings'])}** | "
             f"**{percent(other['share of firings'])}** |"
         ),
-        both("Features that fire on 0 to 9 words", lambda run: run["by rarity"][0]["with a twin"]),
         both(
-            "Features that fire on 1,000 words or more",
-            lambda run: run["by rarity"][-1]["with a twin"],
+            "Twin rate among features that fire on 0 to 9 words",
+            lambda run: run["by rarity"][0]["features with a twin"],
+        ),
+        both(
+            "Twin rate among features that fire on 1,000 words or more",
+            lambda run: run["by rarity"][-1]["features with a twin"],
         ),
         f"{shown['features that fire']} features of our 24,576-wide dictionary fire",
         f"{shown['of these with a twin']} of the {shown['features that fire']} features",
@@ -276,15 +294,16 @@ def test_guide_quotes_the_saved_result():
     assert "‹ model›" in shown["text"] and result["matches with the same index"] == 0
 
 
+@torch.no_grad()
 def test_the_mistake_does_what_the_guide_says():
     """Random directions are too easy to beat: two halves of one dictionary look alike as well."""
-    try:
-        result = w18.experiment(shares=broken(), count=48)
-    except OSError:
-        pytest.skip("GPT-2 or the dictionaries are not in the local cache")
-    text = guide()
-    twins = w18.percent(result["runs"]["family"]["share of features"])
-    halves = f"{100 * result['two halves of the family']['share of features']:.1f}%"
-    assert f"{twins} of our features have a twin" in text[text.index("**Break it.**") :]
-    assert f"{halves} of the features in one half" in text
-    assert w18.draw(core.readable(result)).axes
+    ours, theirs = (F.normalize(load(width).write, dim=1) for width in (24576, "other run"))
+    ones, text = torch.ones(len(ours)), guide()
+    _, twins, _ = broken()(ours, theirs, ones, 0.9)
+    _, halves, _ = broken()(ours[::2], ours[1::2], ones[::2], 0.9)
+    assert f"{w18.percent(twins)} of our features" in text[text.index("**Break it.**") :]
+    assert f"{100 * halves:.1f}% of the features in one half" in text
+
+
+def test_the_saved_result_can_be_drawn():
+    assert w18.draw(core.saved("W18")).axes

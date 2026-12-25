@@ -83,6 +83,16 @@ def share_of_the_strength(old, old_word, new, new_word, k):
     return right(old, old_word, new, new_word, k)[0], (new * predicted).sum(0) / new.sum(0)
 
 
+def with_other_k(other):
+    return lambda old, old_word, new, new_word, k: right(old, old_word, new, new_word, other(k))
+
+
+def only_above(strength):
+    return lambda old, old_word, new, new_word, k: right(
+        old, old_word, new * (new > strength), new_word, k
+    )
+
+
 def changes_its_input(old, old_word, new, new_word, k):
     answer = right(old, old_word, new, new_word, k)
     new.clamp_(max=1)
@@ -105,11 +115,12 @@ def changes_its_input(old, old_word, new, new_word, k):
             lambda old, old_word, new, new_word, k: right(old, old_word, old, old_word, k),
             "new text",
         ),
-        (lambda old, old_word, new, new_word, k: right(old, old_word, new, new_word, 1), "all `k`"),
-        (
-            lambda old, old_word, new, new_word, k: right(old, old_word, new, new_word, 10),
-            "not ten",
-        ),
+        (with_other_k(lambda k: 1), "For k = 3 you used 1"),
+        (with_other_k(lambda k: 10), "For k = 3 you used 10"),
+        (with_other_k(lambda k: k + 1), "you used 4"),
+        (with_other_k(lambda k: min(k, 5)), "For k = 10 you used 5"),
+        (only_above(0.1), "even a weak one"),
+        (only_above(0.01), "even a weak one"),
         (one_list_for_all, "own words"),
         (share_of_the_strength, "second rate"),
         (lambda *args: [100 * part for part in right(*args)], "percentages"),
@@ -132,8 +143,10 @@ def test_rank_counts_from_the_strongest_in_each_group():
     assert course_text.rank(group, strength).tolist() == [2, 1, 0, 1, 0]
 
 
-def test_describe_counts_what_we_planted():
-    """Feature 0 fires on every 7, feature 1 on every fourth 7 and on every 3, feature 2 on 5s."""
+@pytest.mark.parametrize("answer", [w20.both_ways, with_sets, with_isin])
+def test_describe_counts_what_we_planted(answer):
+    """Feature 0 fires on every 7, feature 1 on every fourth 7 and on every 3, feature 2 on 5s.
+    Every answer that the check accepts has to work in the experiment too."""
     words = torch.arange(1200) % 10
     place = torch.arange(1200)
     sevens, threes, fives = (place[words == word] for word in (7, 3, 5))
@@ -148,12 +161,16 @@ def test_describe_counts_what_we_planted():
         torch.cat([torch.full_like(word, feature) for word, feature, _ in parts]),
         torch.cat([strength for _, _, strength in parts]),
     )
-    found = w20.describe(w20.both_ways, words, fired, 4)
+    found = w20.describe(answer, words, fired, 4)
     assert found.feature.tolist() == [0, 1, 2] and found.word.tolist() == [7, 7, 5]
     assert_close(found.rate, torch.tensor([1, 0.25, 1]))
     assert_close(found.share, torch.tensor([1, 0.2, 1]))
     assert_close(found.direct, torch.stack([found.rate, found.share], dim=1))
     assert_close(found.others, torch.tensor([0, 60 / 540, 0]))
+    rates = w20.two_rates(found)
+    assert rates["features"] == 3 and rates["words"] == 2
+    assert rates["word makes it fire"] == 1
+    assert rates["over words"]["word makes it fire"] == pytest.approx((1 + 0.625) / 2)
 
 
 def test_pieces_of_the_pages_stay_the_same():
@@ -182,7 +199,8 @@ def test_guide_quotes_the_saved_result():
     rate, share = result["word makes it fire"], result["firing is the word"]
     shown, every = result["example"], result["described features"]
     the, sample = result["features that share a word"][" the"], result["a random sample predicts"]
-    looser, pair = result["with a looser rule"], result["with the word before it"]
+    looser, pair = result["with three equal examples"], result["with the word before it"]
+    once = result["every word counted once"]
     names = {
         10: "10 to 19 times",
         20: "20 to 49 times",
@@ -190,42 +208,59 @@ def test_guide_quotes_the_saved_result():
         200: "200 to 999 times",
         1000: "1,000 times or more",
     }
+
+    def rates(row):
+        return f"{percent(row['firing is the word'])} | {percent(row['word makes it fire'])} |"
+
     quotes = [
         f"{result['words in each half']:,} words",
-        f"fires on only {percent(rate['median'])} of its word's appearances",
-        f"{percent(share['median'])} of its firings",
+        f"{result['one-word features']['features']} features",
+        f"{result['one-word features']['words']} words",
+        f"| Every feature once | {percent(share['median'])} | **{percent(rate['median'])}** |",
+        f"| Every word once | {rates(once)[:-6]}",
         *(
-            f"| {names[row['appearances'][0]]} | {row['features']} | "
-            f"{percent(row['firing is the word'])} | {percent(row['word makes it fire'])} | "
-            f"{percent(loose)} |"
-            for row, loose in zip(
-                result["by how common the word is"],
-                looser["by how common the word is"],
-                strict=True,
-            )
+            f"| {names[row['appearances'][0]]} | {row['features']} | {row['words']} | {rates(row)}"
+            for row in result["by how common the word is"]
         ),
         *(
-            f"| {int(width):,} | {row['features']} | {percent(row['firing is the word'])} | "
-            f"{percent(row['word makes it fire'])} |"
+            f"| {int(width):,} | {row['features']} | {rates(row)}"
             for width, row in result["by width"].items()
         ),
         (
             f"{the['features']} features show *the* ten times, and on an average *the* "
             f"{the['number that fire']:.1f} of them fire"
         ),
-        f"to {percent(looser['word makes it fire'])} overall",
-        f"right {percent(pair['pair makes it fire'])} of the time",
-        f"covers only {percent(pair['firing is a pair'])} of the firings",
+        (
+            f"{percent(looser['word makes it fire'])} and "
+            f"{percent(looser['over words']['word makes it fire'])}"
+        ),
+        f"{pair['features']} features",
+        (
+            f"{percent(pair['pair makes it fire'])} of the time instead of "
+            f"{percent(pair['word makes it fire'])}"
+        ),
+        (
+            f"{percent(pair['firing is a pair'])} of the firings instead of "
+            f"{percent(pair['firing is the word'])}"
+        ),
         f"off by {100 * sample['mean error']:.0f} points on average",
         (
-            f"appears {shown['word in new text']} times and the feature fires on "
-            f"{shown['of these it fires on']}"
+            f"{shown['firings in new text']} times in the new text, and "
+            f"{shown['of these it fires on']} of these are on *and*"
+        ),
+        (
+            f"*And* appears {shown['word in new text']} times there, and the feature fires on the "
+            f"same {shown['of these it fires on']}"
         ),
         (
             f"{shown['word in new text after that word']} times, and the feature fires on "
             f"{shown['of those it fires on']}"
         ),
         f"feature {shown['feature']}",
+        "the last column never falls below "
+        + percent(
+            min(row["over words"]["word makes it fire"] for row in result["by width"].values())
+        ),
         f"{every['features']:,} features",
     ]
     assert not [quote for quote in quotes if quote not in text]
@@ -242,10 +277,15 @@ def test_guide_shows_the_saved_examples():
 def test_the_mistake_does_what_the_guide_says():
     """Scoring the new text's own strongest examples makes every such description look perfect."""
     try:
-        result = w20.experiment(both_ways=broken(), count=96)
+        words, states = course_text.words(48), course_text.states(48)
+        fired = course_text.firings(states, 24576)
     except OSError:
         pytest.skip("GPT-2 or the dictionaries are not in the local cache")
-    assert result["word makes it fire"]["median"] == 1
-    assert result["firing is the word"]["median"] == 1
+    found = w20.two_rates(w20.describe(broken(), words, fired, 24576))
+    assert found["features"] > 50
+    assert found["word makes it fire"] == found["firing is the word"] == 1
     assert "Both medians become 100%" in guide()
-    assert w20.draw(core.readable(result)).axes
+
+
+def test_the_saved_result_can_be_drawn():
+    assert w20.draw(core.saved("W20")).axes

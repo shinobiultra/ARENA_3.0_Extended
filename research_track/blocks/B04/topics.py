@@ -3,6 +3,9 @@
 A sentence is a start, a middle and an end. Half of a topic's sentences have the property, and the
 other half are built the same way without it. We wrote the first two topics of each property before
 we scored any probe, and the third after we had fixed how every probe is fitted.
+
+The label is about the middle part. In "The child pointed at the axe" the axe isn't living, whatever
+the child is. For the plural, the target is the only plural noun in the sentence.
 """
 
 from __future__ import annotations
@@ -173,7 +176,7 @@ PROPERTIES = {
             ),
             ("dogs / cats / horses / birds / rabbits / tigers / ducks / monkeys / snakes / goats"),
             "dog / cat / horse / bird / rabbit / tiger / duck / monkey / snake / goat",
-            ("near the river. / behind the barn. / early in the morning. / under the trees."),
+            ("near the river. / behind the barn. / early in the morning. / under the tree."),
         ),
         Topic(
             "people",

@@ -2,6 +2,7 @@
 
 Many features show ten times the same word there. We take that word as the description and count
 in both directions: how often the word makes the feature fire, and how often a firing is the word.
+Common words have many such features, so we report every median twice, over features and over words.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ FIRINGS = 20  # a feature needs this many in the old text, or ten examples say l
 APPEARANCES = 10  # the word needs this many in the new text
 COMMON = (10, 20, 50, 200, 1000, 10**9)
 SAMPLE = 20  # appearances of the word that the repaired dashboard shows
-LOOSER = 3  # what if three equal examples are enough?
+LOOSER = 3  # what if three equal examples are enough, and all other rules stay?
 PAIRS = 5  # how often a described pair of words has to appear in the new text
 SHOWN_WORDS = (" and", " the", ",", "\n")
 
@@ -58,7 +59,7 @@ class Described(NamedTuple):
 
     feature: Tensor
     word: Tensor  # of the strongest example
-    one_word: Tensor  # whether all ten strongest examples are that word
+    alike: Tensor  # how many of the ten show that word, from the strongest down to the first other
     appearances: Tensor  # of that word in the new text
     rate: Tensor  # described word -> the feature fires
     share: Tensor  # the feature fires -> described word
@@ -112,14 +113,15 @@ def describe(
     after = torch.bincount(fired.feature[fired.word >= half], minlength=width)
     appearances, shown = torch.bincount(new_word, minlength=50257), appearances_to_show(old_word)
     ten = words[ten_strongest(fired, half, width)]
-    one_word = (ten == ten[:, :1]).all(1)
+    alike = (ten == ten[:, :1]).cumprod(1).sum(1)
     chosen = (before >= FIRINGS) & (after > 0) & (appearances[ten[:, 0]] >= APPEARANCES)
     rows = []
-    for features in (chosen & (every | one_word)).nonzero()[:, 0].split(256):
+    for features in (chosen & (every | (alike == STRONGEST))).nonzero()[:, 0].split(256):
         table = fired.table(features, len(words))
         old, new = table[:half], table[half:]
         word = ten[features, 0]
-        rate, share = both_ways(old, old_word, new, new_word, STRONGEST)
+        answer = both_ways(old, old_word, new, new_word, STRONGEST)
+        rate, share = (torch.as_tensor(part).float() for part in answer)
         is_word, fires = new_word[:, None] == word, new > 0
         both, count = (is_word & fires).sum(0), appearances[word]
         strong = (is_word & (new > old.amax(0) / 10)).sum(0)
@@ -128,10 +130,10 @@ def describe(
             Described(
                 features,
                 word,
-                one_word[features],
+                alike[features],
                 count,
-                rate.float(),
-                share.float(),
+                rate,
+                share,
                 torch.stack([both / count, both / fires.sum(0)], dim=1),
                 strong / count,
                 (fires.sum(0) - both) / (len(new_word) - count),
@@ -144,21 +146,41 @@ def describe(
 # What we report
 
 
+def median(values: Tensor) -> float:
+    """Halfway between the two middle values if there are two. (PyTorch's own takes the lower.)"""
+    return values.double().quantile(0.5).item()
+
+
 def middle(values: Tensor) -> dict:
     """The median, and the mean with an interval over features."""
     return {
-        "median": values.median().item(),
+        "median": median(values),
         "mean": values.mean().item(),
         "interval": core.interval(values),
     }
 
 
+def by_word(found: Described) -> dict:
+    """Count every word once: take the median of its features."""
+    groups = [found.pick(found.word == word) for word in found.word.unique()]
+    return {
+        "appearances": [int(group.appearances[0]) for group in groups],
+        "word makes it fire": [median(group.rate) for group in groups],
+        "firing is the word": [median(group.share) for group in groups],
+    }
+
+
 def two_rates(found: Described) -> dict:
+    words = by_word(found)
     return {
         "features": len(found.feature),
-        "words": len(found.word.unique()),
-        "word makes it fire": found.rate.median().item(),
-        "firing is the word": found.share.median().item(),
+        "words": len(words["appearances"]),
+        "word makes it fire": median(found.rate),
+        "firing is the word": median(found.share),
+        "over words": {
+            name: median(torch.tensor(words[name]))
+            for name in ("word makes it fire", "firing is the word")
+        },
     }
 
 
@@ -169,30 +191,6 @@ def by_commonness(found: Described) -> list[dict]:
         if len(part.feature):
             rows.append({"appearances": [low, high - 1]} | two_rates(part))
     return rows
-
-
-def looser_rule(words: Tensor, fired: course_text.Firings, width: int) -> dict:
-    """Our rule asks for ten firings on the word, so it can't select a feature that rarely fires on
-    a rare word. Ask for three and count again."""
-    half = len(words) // 2
-    ten = words[ten_strongest(fired, half, width)]
-    before = torch.bincount(fired.feature[fired.word < half], minlength=width)
-    word = ten[:, 0]
-    one_word = (before >= LOOSER) & (ten[:, :LOOSER] == word[:, None]).all(1)
-    appearances = torch.bincount(words[half:], minlength=50257)[word]
-    new = fired.word >= half
-    on_word = new & (words[fired.word] == word[fired.feature])
-    rate = torch.bincount(fired.feature[on_word], minlength=width) / appearances
-    rates = [
-        rate[one_word & (appearances >= low) & (appearances < high)]
-        for low, high in pairwise(COMMON)
-    ]
-    return {
-        "examples": LOOSER,
-        "features": sum(map(len, rates)),
-        "word makes it fire": torch.cat(rates).median().item(),
-        "by how common the word is": [one.median().item() for one in rates],
-    }
 
 
 def sharing(found: Described, words: Tensor, fired: course_text.Firings, width: int) -> dict:
@@ -227,10 +225,13 @@ def with_the_word_before(found: Described, words: Tensor, fired: course_text.Fir
         counts.append(torch.stack([both, predicted.sum(0), fires.sum(0)], dim=1))
     both, predicted, fires = torch.cat(counts).T
     often = predicted >= PAIRS
+    rate, share = found.direct[often].T
     return {
         "features": int(often.sum()),
-        "pair makes it fire": (both / predicted)[often].median().item(),
-        "firing is a pair": (both / fires).median().item(),
+        "pair makes it fire": median((both / predicted)[often]),
+        "firing is a pair": median((both / fires)[often]),
+        "word makes it fire": median(rate),
+        "firing is the word": median(share),
     }
 
 
@@ -284,9 +285,11 @@ def experiment(both_ways: BothWays = both_ways, count: int = course_text.COUNT) 
     for width in WIDTHS:
         fired = course_text.firings(states, width)
         every = describe(both_ways, words, fired, width, every=width == WIDTHS[-1])
-        found = every.pick(every.one_word)
+        found = every.pick(every.alike == STRONGEST)
         by_width[str(width)] = two_rates(found)
     errors = (found.sampled - found.direct[:, 0]).abs()
+    looser = every.pick(every.alike >= LOOSER)
+    looser = looser._replace(rate=looser.direct[:, 0], share=looser.direct[:, 1])
     return {
         "words in each half": len(words) // 2,
         "described features": two_rates(every),
@@ -297,7 +300,8 @@ def experiment(both_ways: BothWays = both_ways, count: int = course_text.COUNT) 
         "word makes it fire strongly": middle(found.strong),
         "another word makes it fire": middle(found.others),
         "by how common the word is": by_commonness(found),
-        "with a looser rule": looser_rule(words, fired, WIDTHS[-1]),
+        "every word counted once": by_width[str(WIDTHS[-1])]["over words"],
+        "with three equal examples": two_rates(looser),
         "features that share a word": sharing(found, words, fired, WIDTHS[-1]),
         "with the word before it": with_the_word_before(found, words, fired),
         "a random sample predicts": {
@@ -312,6 +316,7 @@ def experiment(both_ways: BothWays = both_ways, count: int = course_text.COUNT) 
             "appearances": found.appearances.tolist(),
             "word makes it fire": found.rate.tolist(),
         },
+        "one dot per word": by_word(found),
         "example": example(found, words, fired),
     }
 
@@ -342,32 +347,38 @@ def summary(result: dict) -> str:
         low, high = (f"{100 * one:.{digits}f}%" for one in row["interval"])
         cells = "".join(f"{f'{100 * row[kind]:.{digits}f}%':>8}" for kind in ("median", "mean"))
         lines.append(f"  {name:<40}{cells}   [{low}, {high}]")
-    lines.append(
-        f"  {percent(result['word makes it fire less than half the time'])} of these features fire "
-        "on less than half of their word's appearances"
-    )
+    lines += [
+        (
+            f"  {percent(result['word makes it fire less than half the time'])} of these features "
+            "fire on less than half of their word's appearances"
+        ),
+        "",
+        f"{'median, if you count':<42}{'every feature once':>20}{'every word once':>20}",
+    ]
+    for name in ("firing is the word", "word makes it fire"):
+        once = (result[name]["median"], result["every word counted once"][name])
+        lines.append(f"  {name:<40}" + "".join(f"{percent(one):>20}" for one in once))
 
     header = f"{'features':>10}{'words':>7}{'firing is the word':>20}{'word makes it fire':>20}"
 
     def cells(row: dict) -> str:
-        rates = (row["firing is the word"], row["word makes it fire"])
-        return f"{row['features']:>10}{row['words']:>7}" + "".join(
-            f"{percent(rate):>20}" for rate in rates
+        rates = (
+            f"{percent(row[name])} ({percent(row['over words'][name])})"
+            for name in ("firing is the word", "word makes it fire")
         )
+        return f"{row['features']:>10}{row['words']:>7}" + "".join(f"{one:>20}" for one in rates)
 
-    lines += ["", f"{'the word appears in the new text':<34}{header}"]
+    lines += [
+        "",
+        "medians over features (and over words)",
+        f"{'the word appears in the new text':<34}{header}",
+    ]
     for row in result["by how common the word is"]:
         low, high = row["appearances"]
         name = f"{low} to {high} times" if high < COMMON[-1] - 1 else f"{low} times or more"
         lines.append(f"  {name:<32}{cells(row)}")
-    looser = result["with a looser rule"]
     lines += [
-        (
-            f"  if {looser['examples']} equal examples are enough: {looser['features']} features, "
-            f"word makes it fire {percent(looser['word makes it fire'])}"
-        ),
-        "    from rare to common words: "
-        + ", ".join(percent(one) for one in looser["by how common the word is"]),
+        f"  {'if three equal examples are enough':<32}{cells(result['with three equal examples'])}",
         "",
         (
             f"{'features that show only this word':<34}{'features':>10}{'appears':>9}"
@@ -387,10 +398,15 @@ def summary(result: dict) -> str:
     pair, sample = result["with the word before it"], result["a random sample predicts"]
     lines += [
         "",
+        f"the same {pair['features']} features, described in two ways (medians over features)",
         (
-            f"described with the word before it: the pair makes it fire "
-            f"{percent(pair['pair makes it fire'])} (median of {pair['features']} features), a "
-            f"firing is on such a pair {percent(pair['firing is a pair'])}"
+            f"  by the word: it makes the feature fire {percent(pair['word makes it fire'])}, "
+            f"a firing is the word {percent(pair['firing is the word'])}"
+        ),
+        (
+            f"  by the word and the one before it: the pair makes it fire "
+            f"{percent(pair['pair makes it fire'])}, a firing is such a pair "
+            f"{percent(pair['firing is a pair'])}"
         ),
         (
             f"the rate in {sample['appearances']} random old appearances predicts the new rate: "
@@ -423,27 +439,17 @@ def summary(result: dict) -> str:
 
 
 def draw(result: dict) -> Figure:
-    """Both rates against how common the word is. Every dot is a feature. Our rule asks for ten
-    firings on the word, and the grey corner is what it can't reach (roughly, as it counts them in
-    the old text)."""
-    dots, rows = result["dots"], result["by how common the word is"]
-    figure, axis = plt.subplots(figsize=(8.6, 5), layout="constrained")
+    """Both rates against how common the word is. A small dot is a feature, a ring is a word (the
+    median of its features). The lines join the medians over features."""
+    rows, once = result["by how common the word is"], result["every word counted once"]
+    figure, axis = plt.subplots(figsize=(8.8, 5), layout="constrained")
+    dots, rings = result["dots"], result["one dot per word"]
+    name = "word makes it fire"
+    axis.scatter(dots["appearances"], dots[name], s=14, color=core.ORANGE, alpha=0.3, linewidth=0)
     axis.scatter(
-        dots["appearances"],
-        dots["word makes it fire"],
-        s=16,
-        color=core.ORANGE,
-        alpha=0.3,
-        linewidth=0,
+        rings["appearances"], rings[name], s=34, color="none", edgecolor=core.INK, linewidth=0.8
     )
     largest = max(dots["appearances"])
-    reach = [10 * (largest / 10) ** (step / 50) for step in range(51)]
-    axis.fill_between(
-        reach, [STRONGEST / one for one in reach], -0.03, color=core.EMPTY, linewidth=0, zorder=0
-    )
-    axis.text(
-        10.5, 0.03, "Under ten firings: out of our rule's sight", color=core.MUTED, fontsize=9
-    )
     centers = [
         (row["appearances"][0] * min(row["appearances"][1] + 1, largest)) ** 0.5 for row in rows
     ]
@@ -454,7 +460,8 @@ def draw(result: dict) -> Figure:
         values = [row[name] for row in rows]
         axis.plot(centers, values, "o-", color=color, linewidth=2.6, markersize=7)
         axis.annotate(
-            f"{label}\nMedian: {percent(result[name]['median'])}",
+            f"{label}\nMedian feature: {percent(result[name]['median'])}"
+            f"\nMedian word: {percent(once[name])}",
             (1.02, values[-1]),
             xycoords=("axes fraction", "data"),
             va="center",
@@ -472,28 +479,40 @@ def draw(result: dict) -> Figure:
     axis.set_xlabel("How often the word appears in the new text", color=core.MUTED)
     axis.set_ylabel("How often the answer is yes", color=core.MUTED)
     core.style(axis, grid="y")
-    return core.titled(figure, "Features whose ten strongest examples are one word")
+    return core.titled(
+        figure,
+        f"{len(dots['appearances'])} features (dots) for {len(rings['appearances'])} words (rings)",
+    )
 
 
 def check(function: BothWays) -> None:
     """Compare a solution with small tables, and name the mistake if we know it."""
-    for seed, rows, k in ((1, (24, 24), 3), (2, (20, 31), 2), (5, (30, 17), 4)):
-        check_with(function, seed, rows, k)
+    for seed, rows, vocabulary, k in (
+        (1, (24, 24), 7, 3),
+        (2, (20, 31), 7, 2),
+        (5, (30, 17), 7, 4),
+        (3, (70, 60), 40, 10),
+    ):
+        check_with(function, seed, rows, vocabulary, k)
 
 
-def small_text(seed: int, rows: tuple[int, int]) -> list[Tensor]:
-    """Strengths of six features on an old and a new text with a vocabulary of seven words."""
+def small_text(seed: int, rows: tuple[int, int], vocabulary: int) -> list[Tensor]:
+    """Strengths of six features on an old and a new text. Some firings are very weak."""
     generator = torch.Generator().manual_seed(seed)
     found = []
     for count in rows:
         strength = torch.rand(count, 6, generator=generator) + 0.1
+        strength[torch.rand(count, 6, generator=generator) < 0.3] *= 1e-3
         silent = torch.rand(count, 6, generator=generator) < 0.55
-        found += [strength.masked_fill(silent, 0), torch.randint(7, (count,), generator=generator)]
+        word = torch.randint(vocabulary, (count,), generator=generator)
+        found += [strength.masked_fill(silent, 0), word]
     return found
 
 
-def check_with(function: BothWays, seed: int, rows: tuple[int, int], k: int) -> None:
-    old, old_word, new, new_word = small_text(seed, rows)
+def check_with(
+    function: BothWays, seed: int, rows: tuple[int, int], vocabulary: int, k: int
+) -> None:
+    old, old_word, new, new_word = small_text(seed, rows, vocabulary)
     kept = [part.clone() for part in (old, old_word, new, new_word)]
     top = old.topk(k, dim=0).indices
 
@@ -537,13 +556,18 @@ def check_with(function: BothWays, seed: int, rows: tuple[int, int], k: int) -> 
         assert not both(rates(new_word[top])), (
             "The strongest examples are rows of the old text, so look up their words in `old_word`."
         )
-    assert not both(rates(words[:1])), "Use the words of all `k` examples, not only the strongest."
-    assert not both(rates(old_word[old.topk(10, dim=0).indices])), "Use `k` examples, not ten."
+    for other in range(1, 16):
+        assert not both(rates(old_word[old.topk(other, dim=0).indices])), (
+            f"Use the words of the `k` strongest examples. For k = {k} you used {other}."
+        )
+    assert not both(rates(words, strength=new * (new > 0.05))), (
+        "Any strength above 0 is a firing, even a weak one."
+    )
     everything = words.flatten()[None, :, None].expand(-1, -1, 6)
     assert not both(rates(everything[0])), "Each feature has its own words. Don't mix them."
-    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in range(7)])
-    said = torch.stack([(words == word).any(0) for word in range(7)])
-    there = torch.stack([(new_word == word).any() for word in range(7)])[:, None]
+    each = torch.stack([(fires & (new_word == word)[:, None]).any(0) for word in range(vocabulary)])
+    said = torch.stack([(words == word).any(0) for word in range(vocabulary)])
+    there = torch.stack([(new_word == word).any() for word in range(vocabulary)])[:, None]
     assert not same(rate, (each & said).sum(0) / (said & there).sum(0)), (
         "Count every appearance of a word, not every different word once."
     )
