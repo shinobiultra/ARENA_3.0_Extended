@@ -2828,7 +2828,23 @@ The **held-out correlation** of the latent that tracks the planted feature (chos
 |---|---|---|---|---|
 | below 0.05 | 0.05 to 0.2 | 0.2 to 0.6 | 0.6 to 0.97 | 0.97 or more |
 
-FILL_Q4_QUESTION
+## Q4. The cheap rival gets more tokens &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 3 points
+
+**From the lesson.** On the real pair, with the feature planted on the chat side at strength 0.2 on 10% of tokens, the blind choice of
+the cheap method, the *top* difference direction, had a held-out correlation of FILL_L4 with the planted amplitude.
+
+**This question changes.** You plant the feature on 40% of the tokens, at the same strength. No crosscoder is involved.
+
+```diff
+- top_direction_run(x_real_train, x_real_heldout, strength=0.2, rate=0.1)
++ top_direction_run(x_real_train, x_real_heldout, strength=0.2, rate=0.4)
+```
+
+The **held-out correlation** of the top difference direction with the planted amplitude is in:
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.05 | 0.05 to 0.3 | 0.3 to 0.6 | 0.6 to 0.9 | 0.9 or more |
 
 ## Q5. Rarer and weaker &nbsp;·&nbsp; Hard &nbsp;·&nbsp; 4 points
 
@@ -2895,7 +2911,7 @@ quiz = Quiz(
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
-        "Q4": Interval("d", points=3),
+        "Q4": Interval("e", points=3),
         "Q5": Interval("a", points=4),
     }
 )
@@ -2947,7 +2963,7 @@ feature, or an intervention.
 <details>
 <summary>Reveal - Q3: a weak feature that fires often</summary>
 
-**Key: d (held-out correlation FILL_Q3C).** At strength 0.1 on 10% of tokens no latent tracked the planted feature (0.10). On
+**Key: d (held-out correlation FILL_Q3C).** At strength 0.1 on 10% of tokens no latent tracked the planted feature (FILL_L3). On
 40% of tokens, at the same strength, one does. The feature's size didn't change. What changed is how much of the
 activations' energy it carries, which goes as the rate times the squared strength: 0.004 here, the same as strength 0.2 on
 10% of tokens, which the sweep found.
@@ -2963,23 +2979,26 @@ assumed that found means found cleanly.
 </details>
 
 <details>
-<summary>Reveal - Q4: the same crosscoder at three depths</summary>
+<summary>Reveal - Q4: the cheap rival gets more tokens</summary>
 
-**Key: L6 < L18 = L12.** The held-out FVU is FILL_L6 at layer 6, 0.271 at layer 12 and FILL_L18 at layer 18.
-Layers 12 and 18 are within the 0.02 tolerance, and layer 6 is clearly easier to reconstruct. The same 8,192 latents and
-the same penalty fit the earlier layer better.
+**Key: e (held-out correlation FILL_Q4).** The top principal direction is the direction in which the difference $a^B - a^A$ varies most. A feature
+that is on for a share $p$ of the tokens adds variance of roughly $p(1 - p)$ times its squared size, so going from 10% to 40%
+of tokens multiplies it by about 2.5. In the lesson you saw the score jump from almost nothing to almost perfect between strengths
+FILL_JUMP on 10% of tokens. This run carries more variance than the first strength past that jump, so it lands on the far side of it.
 
-*If you ranked L18 highest:* "deeper is always harder" gets two of the three pairs; the last layers are not harder to
-reconstruct than the middle here.
+*Mental model:* a principal direction is a winner-takes-all contest in variance. While something else varies more, the planted feature isn't
+weakly present in the top direction, it's absent. Once it wins, it's nearly all there.
+
+*If you chose a:* you took the lesson's miss as a property of the method on this pair. *If you chose b, c or d:* you expected the
+score to grow smoothly with the feature.
 </details>
 
 <details>
 <summary>Reveal - Q5: rarer and weaker</summary>
 
-**Key: a (ratio FILL_Q5R).** On 10% of tokens a latent tracked this feature at 0.94, with a ratio of 0.62. On 1% of tokens no
-latent does: the best one has a held-out correlation of FILL_Q5C and a ratio at the starting value. Rate times squared
-strength is 0.0004, below the 0.001 of strength 0.1 on 10%, which the sweep missed. The figure below puts every planted
-run on that one axis.
+**Key: a (ratio FILL_Q5R).** On 10% of tokens a latent tracked this feature at FILL_L5, with a ratio of FILL_L5R. On 1% of tokens no
+latent does: the best one has a held-out correlation of FILL_Q5C and a ratio near 0.5. Rate times squared strength is 0.0004, below the 0.001 of
+strength 0.1 on 10%, which the lesson's crosscoders missed. The figure below puts every run on that one axis.
 
 *Mental model:* the same as Q3, run the other way. A rare chat feature has to be correspondingly stronger before a
 crosscoder of this size gives it a latent, and when it doesn't, its decoder-norm ratios look exactly like a shared

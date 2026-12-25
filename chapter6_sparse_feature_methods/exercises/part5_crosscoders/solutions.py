@@ -1143,7 +1143,7 @@ quiz = Quiz(
         "Q1": Interval("e", points=2),
         "Q2": Interval("c", points=3),
         "Q3": Interval("d", points=3),
-        "Q4": Interval("d", points=3),
+        "Q4": Interval("e", points=3),
         "Q5": Interval("a", points=4),
     }
 )
