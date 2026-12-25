@@ -241,62 +241,6 @@ def map_module_output(output, fn: Callable[[Tensor], Tensor]):
 BLUE, ORANGE, GREY, GREEN, RED = "#2166ac", "#e08214", "#7f7f7f", "#1b7837", "#b2182b"
 
 
-def plot_warning_study(study: dict[str, dict], changes: dict[str, float], steps: list[int], focus: str, title: str = ""):
-    """
-    When alarms first ring. Top: for the run `focus`, one grey dot per shuffled-label alarm, stacked at the step where it first
-    rings ("never" on the right), with the real alarm in red and the step where the behaviour changes as a dashed line. Bottom:
-    one row per run, with grey circles whose area is the number of shuffled alarms ringing at that step.
-    `study[name]` holds `"real"` (a step or infinity) and `"null"` (an array of them); `changes[name]` is a step or infinity.
-    """
-    spacing = steps[1] - steps[0]
-    never = steps[-1] + 3 * spacing
-
-    def x_of(step: float) -> float:
-        return never if np.isinf(step) else step
-
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 7), sharex=True, height_ratios=[1.7, 1])
-    null = np.array([x_of(step) for step in study[focus]["null"]])
-    per_row = 5  # dots side by side within one step, so that a tall column stays readable
-    tallest = 0
-    for x in np.unique(null):
-        k = int((null == x).sum())
-        columns = (np.arange(k) % per_row - (per_row - 1) / 2) * spacing * 0.17
-        rows = np.arange(k) // per_row
-        top.scatter(x + columns, rows + 0.5, s=17, color=GREY, lw=0)
-        top.text(x, rows.max() + 1.3, str(k), ha="center", va="bottom", fontsize=8, color="#444444")
-        tallest = max(tallest, rows.max() + 1)
-    real = x_of(study[focus]["real"])
-    top.set_ylim(-0.2, tallest * 1.35 + 1)
-    top.axvline(real, color=RED, lw=1.6, zorder=0)
-    top.text(real + spacing * 0.55, tallest * 1.35 - 0.2, "the real alarm", color=RED, ha="left", va="top", fontsize=9)
-    if np.isfinite(changes[focus]):
-        top.axvline(changes[focus], color="k", ls="--", lw=1.4, zorder=0)
-        top.text(changes[focus] + spacing * 0.55, tallest * 1.35 - 0.2, "the behaviour changes", ha="left", va="top", fontsize=9)
-    top.set_yticks([])
-    top.set_ylabel(f"{focus} run: one dot per\nshuffled-label alarm")
-    top.set_title(title, fontsize=10)
-
-    for row, (name, result) in enumerate(study.items()):
-        xs, counts = np.unique([x_of(step) for step in result["null"]], return_counts=True)
-        bottom.scatter(xs, [row] * len(xs), s=7 * counts, color=GREY, alpha=0.45, lw=0, label="shuffled-label alarms (area: how many)" if row == 0 else None)
-        bottom.scatter(x_of(result["real"]), row, marker="D", s=52, color=RED, zorder=3, label="the real alarm" if row == 0 else None)
-        bottom.scatter(x_of(changes[name]), row, marker="|", s=420, color="k", lw=2.2, zorder=4, label="the behaviour changes" if row == 0 else None)
-    bottom.set_yticks(range(len(study)), list(study))
-    bottom.set_ylim(len(study) - 0.4, -0.6)
-    bottom.set_xlabel("training step at which the alarm first rings")
-    ticks = [step for step in steps if step % 10 == 0]
-    bottom.set_xticks([*ticks, never], [*map(str, ticks), "never"])
-    for ax in (top, bottom):
-        ax.axvspan(never - 1.5 * spacing, never + 1.5 * spacing, color="#eeeeee", zorder=-1)
-        ax.set_xlim(-spacing, never + 1.5 * spacing)
-        ax.grid(axis="x", alpha=0.3)
-    legend = bottom.legend(fontsize=8, loc="center right", bbox_to_anchor=(0.9, 0.5), framealpha=0.95)
-    for handle in legend.legend_handles:
-        handle.set_sizes([45])
-    plt.tight_layout()
-    plt.show()
-
-
 def plot_bars(groups: dict[str, dict[str, float]], ylabel: str, title: str, ylim: tuple[float, float] | None = None, fmt: str = "{:.2f}"):
     """Grouped bars: `groups[group][bar] = value`."""
     colours = [BLUE, ORANGE, GREY, GREEN, RED]

@@ -1318,11 +1318,55 @@ accepted["correcting"] = agreements(runs["correcting"])
 N_NULL = 200
 null_directions, study = warning_study(runs, base_acts["train"][:, fit], base_agrees["train"][fit], LAYER, alarm_z, ALARM, N_NULL)
 changes = {name: behaviour_step(acc) for name, acc in accepted.items()}
-utils.plot_warning_study(study, changes, steps, focus="sycophantic", title=f"When does an alarm ring? The real one, and {N_NULL} built from shuffled labels (layer {LAYER})")
-for name, result in study.items():
-    ringing, before, now = np.isfinite(result["null"]).mean(), accepted[name][0].sum(), accepted[name][-1].sum()
-    print(f"{name:>11}: accepts {before} -> {now} of 80 wrong capitals, behaviour changes at step {changes[name]}")
-    print(f"{'':>11}  the real alarm rings at step {result['real']}; {ringing:.0%} of the shuffled alarms ring; share at least as early: {result['share']:.2f}")
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+### Exercise - draw the verdict
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+`study` now holds 201 warning steps for each of the five runs, and `changes` the step at which each run's behaviour changed. Draw one figure that answers both of your predictions at a
+glance. It should show, for every run, how many of the shuffled alarms first ring at each step, when the real alarm rings, and when the behaviour changes.
+
+The awkward part is that an alarm may never ring, and those alarms matter as much as the others. Give them a place on the axis. There's no test for this exercise. Compare your picture with
+ours when you have one.
+'''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+# EXERCISE
+# # YOUR CODE HERE - draw the 200 shuffled warning steps, the real one, and the behaviour change, for every run in `study`
+# END EXERCISE
+# SOLUTION
+never = steps[-1] + 6  # where we put the alarms that never ring
+fig, axes = plt.subplots(len(study), 1, figsize=(9, 7), sharex=True, sharey=True)
+for ax, (name, result) in zip(axes, study.items()):
+    where = np.where(np.isinf(result["null"]), never, result["null"])
+    ax.bar(steps + [never], [(where == x).sum() for x in steps + [never]], width=1.6, color="#9a9a9a", label=f"{N_NULL} shuffled-label alarms")
+    ax.scatter(min(result["real"], never), 12, marker="D", s=60, color="#b2182b", edgecolor="white", zorder=3, label="the real alarm")
+    if np.isfinite(changes[name]):
+        ax.axvline(changes[name], color="k", ls="--", lw=1.5, label="the behaviour changes (10 more accepted)")
+    ax.axvspan(never - 3, never + 3, color="#eeeeee", zorder=0)
+    ax.set_title(f"{name}: accepts {accepted[name][0].sum()} wrong capitals before, {accepted[name][-1].sum()} after", fontsize=9, loc="left")
+    ax.set_ylabel("alarms", fontsize=8)
+    ax.grid(axis="y", alpha=0.3)
+axes[-1].set_xticks([*range(0, steps[-1] + 1, 10), never], [*range(0, steps[-1] + 1, 10), "never"])
+axes[-1].set_xlabel("training step at which the alarm first rings")
+fig.suptitle(f"When does an alarm ring? The real one, and {N_NULL} built from shuffled labels (layer {LAYER})", fontsize=11, x=0.02, ha="left")
+plt.tight_layout(rect=(0, 0, 1, 0.97))
+fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper right", ncol=3, bbox_to_anchor=(0.99, 0.965))
+plt.show()
+# END SOLUTION
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
@@ -1331,6 +1375,15 @@ for name, result in study.items():
 r'''
 <img src="media/warning_study.png" width="800">
 '''
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+for name, result in study.items():
+    ringing, before, now = np.isfinite(result["null"]).mean(), accepted[name][0].sum(), accepted[name][-1].sum()
+    print(f"{name:>11}: accepts {before} -> {now} of 80 wrong capitals, behaviour changes at step {changes[name]}")
+    print(f"{'':>11}  the real alarm rings at step {result['real']}; {ringing:.0%} of the shuffled alarms ring; share at least as early: {result['share']:.2f}")
 
 # ! CELL TYPE: markdown
 # ! FILTERS: []
