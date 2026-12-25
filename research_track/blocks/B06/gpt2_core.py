@@ -185,14 +185,20 @@ def titled(figure, title: str):
     return figure
 
 
-def command(week: str, experiment: Callable[[], dict], draw: Callable[[dict], Figure]) -> None:
+def command(
+    week: str,
+    experiment: Callable[[], dict],
+    summary: Callable[[dict], str],
+    draw: Callable[[dict], Figure],
+) -> None:
     """Print one experiment. With --save, also update its result file and its figure."""
     parser = argparse.ArgumentParser(description=experiment.__doc__)
     parser.add_argument("--save", action="store_true", help="update the saved result and figure")
     save = parser.parse_args().save
-    text = json.dumps(readable(experiment()), indent=1)
-    print(text)
+    result = readable(experiment())
+    print(summary(result))
     if save:
-        (HERE / "results" / f"{week}.json").write_text(text + "\n", encoding="utf-8")
+        text = json.dumps(result, indent=1) + "\n"
+        (HERE / "results" / f"{week}.json").write_text(text, encoding="utf-8")
         plt.switch_backend("Agg")
-        draw(json.loads(text)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
+        draw(saved(week)).savefig(HERE / "figures" / f"{week}.png", dpi=150, facecolor="white")
