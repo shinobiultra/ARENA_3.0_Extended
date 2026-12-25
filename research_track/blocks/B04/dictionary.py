@@ -176,7 +176,8 @@ def match_summary(
     left_effect = 12 * (left.atoms @ donor.basis[:, 1])
     right_effect = 12 * (right.atoms @ donor.basis[:, 1])
     orphan = sorted(set(range(len(right.atoms))) - {j for _, j in pairs})
-    unmatched = np.abs(right_code[:, orphan]).sum() / np.abs(right_code).sum()
+    total_mass = np.abs(right_code).sum()
+    unmatched = np.abs(right_code[:, orphan]).sum() / total_mass if total_mass else float("nan")
     print(
         f"  matches={len(pairs)}/{len(left.atoms)}; unmatched candidate activation mass={unmatched:.1%}"
     )
@@ -194,11 +195,26 @@ def match_summary(
         print(
             f"  {i:2} ↔ {j:<2}  {left.atoms[i] @ right.atoms[j]:7.3f} {firing:14.3f} {overlap:16.3f} {gap:24.3f}"
         )
-    # Unit norm gives equal-norm additions. Report magnitudes so sign cancellation cannot hide an edit.
-    print(
-        f"  mean |one-unit logit shift| atoms={np.abs(right_effect).mean():.3f}, "
-        f"random={np.abs(12 * control @ donor.basis[:, 1]).mean():.3f}, zero=0.000"
+    # Separate interventions on every direction from interventions supported by firing.
+    # Reuse the same indices in the independently drawn random bank to match counts.
+    active = np.any(right_code > 0, axis=0)
+    active_matches = np.array(
+        [j for i, j in pairs if active[j] and np.any(left_code[:, i] > 0)], dtype=int
     )
+    random_effect = 12 * (control @ donor.basis[:, 1])
+    print("  candidate subset        n  mean |one-unit logit shift|   equal-norm random")
+    for label, indices in (
+        ("all", np.arange(len(right.atoms))),
+        ("ID-test active", np.flatnonzero(active)),
+        ("matched, both active", active_matches),
+    ):
+        if not len(indices):
+            print(f"  {label:<21}   0                   unavailable              unavailable")
+            continue
+        atom_shift = np.abs(right_effect[indices]).mean()
+        random_shift = np.abs(random_effect[indices]).mean()
+        print(f"  {label:<21} {len(indices):3d} {atom_shift:29.3f} {random_shift:19.3f}")
+    print("  zero-addition control: 0.000 logits")
 
 
 def probe_features(
@@ -446,7 +462,7 @@ def study_data() -> tuple[Donor, Corpus, Corpus, Corpus, Corpus, Dictionary]:
     return donor, train, dev, sample, shift, narrow
 
 
-def run(weeks: set[str], *, plot: Path | None = None) -> None:
+def run(weeks: set[str], *, plot: Path | None = None, reveal_w20: bool = False) -> None:
     donor, train, dev, sample, shift, narrow = study_data()
 
     if "W16" in weeks:
@@ -532,7 +548,11 @@ def run(weeks: set[str], *, plot: Path | None = None) -> None:
         )
     if "W20" in weeks:
         print("W20 | Test explanations on lexical decoys")
-        describe_feature(narrow, dev, shift)
+        if reveal_w20:
+            describe_feature(narrow, dev, shift)
+        else:
+            print("  Make your predictions first. Export the analyst packet with --blind-packet.")
+            print("  When ready for the solo comparison, add --reveal-w20.")
 
 
 def main() -> None:
@@ -540,6 +560,9 @@ def main() -> None:
     parser.add_argument("--week", nargs="+", choices=[f"W{week}" for week in range(16, 21)])
     parser.add_argument(
         "--plot", type=Path, help="optionally save the W17 figure (requires Matplotlib)"
+    )
+    parser.add_argument(
+        "--reveal-w20", action="store_true", help="show the W20 held-out results after predicting"
     )
     blinded = parser.add_mutually_exclusive_group()
     blinded.add_argument(
@@ -555,8 +578,10 @@ def main() -> None:
     if args.include_strength and not args.blind_packet:
         parser.error("--include-strength requires --blind-packet")
     if args.blind_packet or args.score_predictions:
-        if args.week or args.plot:
-            parser.error("Use a blind W20 command separately from the weekly results or plot.")
+        if args.week or args.plot or args.reveal_w20:
+            parser.error(
+                "Use a blind W20 command separately from the weekly results, reveal or plot."
+            )
         _, _, dev, _, shift, model = study_data()
         try:
             result = (
@@ -578,7 +603,7 @@ def main() -> None:
     weeks = set(args.week or [f"W{week}" for week in range(16, 21)])
     if args.plot:
         weeks.add("W17")
-    run(weeks, plot=args.plot)
+    run(weeks, plot=args.plot, reveal_w20=args.reveal_w20)
 
 
 if __name__ == "__main__":

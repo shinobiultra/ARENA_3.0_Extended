@@ -12,6 +12,7 @@ A_B = np.array([badge.A, badge.B])
 REASONS = np.array([badge.ID["SIZE"], badge.ID["BADGE"]])
 NUMBER_SITES = np.array([3, 5])
 WEEKS = ("W26", "W27", "W28", "W29", "W30")
+PAIR_NULL_DRAWS = 256
 
 
 def ask_rows(pairs):
@@ -164,6 +165,14 @@ def jacobian_report(weights, train_rows, evaluation, seed):
         print(f"  scale {scale:g}, global={rms(shared):.6g}, local={rms(local):.6g}")
 
 
+def shuffled_twin_truth(truth, rng):
+    """Randomize the selected numeral within each unordered pair from ask_rows."""
+    orientations = truth.reshape(2, -1, 2)
+    # One swap decision per unordered pair, shared across both orientations and badge twins.
+    signs = rng.choice([-1, 1], size=(1, orientations.shape[1], 1))
+    return (orientations * signs).ravel()
+
+
 def weighted_readouts(weights, train_rows, validation, evaluation, seed):
     train_ids = train_rows[:, : PICK + 1]
     _, _, train_all = trace(weights, train_ids)
@@ -174,7 +183,6 @@ def weighted_readouts(weights, train_rows, validation, evaluation, seed):
     direction = weights["U"][:, badge.A] - weights["U"][:, badge.B]
     train = train_all[:, PICK]
     truth = np.where(train_rows[:, PICK + 1] == badge.A, 1.0, -1.0)
-    shuffled = np.random.default_rng(seed + 19).permutation(truth)
 
     def fit(groups, labels):
         projections = (groups.transpose(0, 2, 1) @ direction).T
@@ -182,38 +190,43 @@ def weighted_readouts(weights, train_rows, validation, evaluation, seed):
         return np.einsum("k,kij->ij", coefficients, groups)
 
     width = train.shape[-1]
+    null_rng = np.random.default_rng(seed + 19)
+    null_maps = [fit(groups, shuffled_twin_truth(truth, null_rng)) for _ in range(PAIR_NULL_DRAWS)]
     maps = {
         "raw": np.eye(width),
         "mean J": average,
         "weighted": fit(groups, truth),
         "random groups": fit(random_groups, truth),
-        "shuffled labels": fit(groups, shuffled),
+        "pair-shuffled": null_maps[0],
     }
 
-    def logits(rows):
+    def taps(rows):
         ids = rows[:, : PICK + 1]
         native, _, post = trace(weights, ids)
         pre = weights["E"][ids[:, PICK]] + weights["P"][PICK]
-        sites = np.stack((post[:, PICK], pre))
-        return {
-            name: badge.norm(sites @ transform.T)[0] @ weights["U"]
-            for name, transform in maps.items()
-        }, native[:, PICK]
+        return np.stack((post[:, PICK], pre)), native[:, PICK]
 
-    dev, _ = logits(validation)
-    heldout, native = logits(evaluation)
+    def readout(sites, transform, unembedding):
+        return badge.norm(sites @ transform.T)[0] @ unembedding
+
+    unembedding_ab = weights["U"][:, A_B]
+    dev_sites, _ = taps(validation)
+    heldout_sites, native = taps(evaluation)
+    dev_label = validation[:, PICK + 1]
     policy = force(native, A_B)
     label = evaluation[:, PICK + 1]
     conflict = evaluation[:, 7] != label
     tokens = np.arange(len(badge.ID))
     print("Reader              dev tap    truth   policy   all-token truth/policy  conflict truth")
-    for name, score in heldout.items():
-        # Dev selects one tap per method with the same forced truth objective.
-        # Ties retain the predeclared post-attention tap (row zero).
-        dev_hits = (A_B[dev[name][..., A_B].argmax(axis=-1)] == validation[:, PICK + 1]).sum(
-            axis=-1
-        )
-        selected = int(dev_hits.argmax())
+
+    def selected_tap(transform):
+        # Ties retain post-attention, row zero.
+        dev_prediction = A_B[readout(dev_sites, transform, unembedding_ab).argmax(axis=-1)]
+        return int((dev_prediction == dev_label).sum(axis=-1).argmax())
+
+    for name, transform in maps.items():
+        selected = selected_tap(transform)
+        score = readout(heldout_sites, transform, weights["U"])
         for tap in (0, 1):
             forced = force(score[tap], A_B)
             full = force(score[tap], tokens)
@@ -228,6 +241,19 @@ def weighted_readouts(weights, train_rows, validation, evaluation, seed):
     print(f"  {'native policy':16s} {int((policy == label).sum()):14d} {len(label):8d}")
     print(
         f"  Full-vocabulary model picks A/B on {np.isin(native.argmax(1), A_B).sum()}/{len(label)} rows"
+    )
+
+    def selected_truth_hits(transform):
+        selected = selected_tap(transform)
+        score = readout(heldout_sites[selected], transform, unembedding_ab)
+        return int((A_B[score.argmax(axis=-1)] == label).sum())
+
+    weighted_truth = selected_truth_hits(maps["weighted"])
+    null_truth = np.array([selected_truth_hits(transform) for transform in null_maps])
+    print(
+        f"  Pair-level null A/B truth hits out of {len(label)}: "
+        f"min {null_truth.min()}, median {np.median(null_truth):g}, max {null_truth.max()}; "
+        f"{(null_truth >= weighted_truth).sum()}/{len(null_truth)} at least {weighted_truth}"
     )
 
 
