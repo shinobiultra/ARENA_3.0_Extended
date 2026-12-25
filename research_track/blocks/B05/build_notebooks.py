@@ -27,11 +27,10 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-root = next(
-    folder
-    for folder in (Path.cwd(), *Path.cwd().parents)
-    if (folder / "research_track" / "blocks" / "B05" / "gpt2_circuits.py").is_file()
-)
+module = Path("research_track", "blocks", "B05", "gpt2_circuits.py")
+root = next((f for f in (Path.cwd(), *Path.cwd().parents) if (f / module).is_file()), None)
+if root is None:
+    raise FileNotFoundError("Open this notebook from inside your copy of the ARENA repository.")
 sys.path.insert(0, str(root))
 
 import torch

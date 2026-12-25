@@ -4,9 +4,12 @@ import json
 import re
 from pathlib import Path
 
-import nbformat
 import pytest
-import torch
+
+# The study environment has only NumPy and Streamlit. These tests need the full one.
+nbformat = pytest.importorskip("nbformat")
+torch = pytest.importorskip("torch")
+pytest.importorskip("matplotlib")
 from torch.testing import assert_close
 
 from . import build_notebooks, exercise_checks
@@ -127,8 +130,8 @@ def test_guide_quotes_the_saved_results():
 def model():
     try:
         return gpt2.load()
-    except OSError:
-        pytest.skip("The pinned gpt2 checkpoint is not in the local Hugging Face cache.")
+    except (ImportError, OSError) as error:
+        pytest.skip(f"The pinned gpt2 checkpoint can't be loaded offline: {error}")
 
 
 @pytest.mark.parametrize("template", [gpt2.PAPER, gpt2.NEW, gpt2.THIRD])
