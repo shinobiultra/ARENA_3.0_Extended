@@ -98,3 +98,22 @@ def test_refit_beats_threshold_change_on_untouched_family_at_similar_false_alarm
     recalibrated, refit = results
     assert refit.recall > recalibrated.recall
     assert refit.false_per_thousand == pytest.approx(recalibrated.false_per_thousand, abs=10)
+
+
+def test_transfer_reports_a_matched_refit_for_the_cheap_reader(capsys):
+    source_fit, source_cal, _, target_fit, target_cal, target_test = lab.cohorts(41)
+    original, source_validation = lab.run(source_fit), lab.run(source_cal)
+    fit, cal, test = (lab.run(s, rotate=True) for s in (target_fit, target_cal, target_test))
+    readers = {
+        name: lab.fit_reader(
+            lab.monitor_inputs(original, name)[lab.FIT_PASS - 1], original.induced_error
+        )
+        for name in ("Prompt + logits", "With activations")
+    }
+    lab.transfer_comparison(source_validation, fit, cal, test, readers)
+    rows = capsys.readouterr().out.splitlines()
+    matched = next(row for row in rows if row.startswith("Refit prompt + logits and calibrate"))
+    # Independent counts on the default fixture: 104 detected events and 216 false alerts.
+    expected_recall = f"{104 / 436:.2%}"
+    expected_false_per_thousand = f"{216 / 4096 * 1000:.1f}"
+    assert matched.split()[6:8] == [expected_recall, expected_false_per_thousand]

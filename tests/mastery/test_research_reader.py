@@ -117,8 +117,13 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     )
     (folder / "plot.png").write_bytes((ROOT / "vision" / "scene-0.png").read_bytes())
     (tmp_path / "private.png").write_bytes(b"outside")
+    (folder / "Lab_exercises.ipynb").write_bytes(b"exercise")
+    (folder / "Lab_solutions.ipynb").write_bytes(b"solution")
+    (folder / "Secret_solutions.ipynb").symlink_to(tmp_path / "private.png")
+    (folder / "scratch.ipynb").write_bytes(b"scratch")
     monkeypatch.setattr(research, "ROOT", tmp_path)
     assert research.selected({"week": "W22", "guide": "block"}) == ("W22", "block")
+    assert research.selected({"week": "W25", "guide": "block"}) is None
     assert research.selected({"week": "W02", "guide": "block"}) is None
     assert research.block_image(doc, "../../private.png") is None
     assert research.block_image(doc, "https://example.org/plot.png") is None
@@ -128,6 +133,11 @@ def test_block_investigation_uses_only_its_week_and_local_images(tmp_path, monke
     assert "Common setup" in text and "Second section" in text
     assert "First section" not in text and "Last section" not in text
     assert at.get("image") or at.get("imgs")
+    buttons = at.get("download_button")
+    assert [getattr(b, "label", None) for b in buttons] == [
+        "Download Lab exercises",
+        "Download Lab solutions",
+    ]
 
 
 def test_statistics_variations_are_asked_two_weeks_later():

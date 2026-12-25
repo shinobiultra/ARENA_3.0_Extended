@@ -90,7 +90,9 @@ In this section you will:
 - find peer-seeking heads and read candidate sets out of hidden states, with scrambled-position and shuffled-label controls;
 - build a two-panel figure of learned peer attention and the model's response to a candidate edit, a random edit and a distant edit.
 
-**Prerequisites:** [1.5.3 OthelloGPT](../../../chapter1_transformer_interp/exercises/part53_othellogpt/1.5.3_OthelloGPT_exercises.ipynb). Optional: [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb).
+**Prerequisites:** [[1.5.3] OthelloGPT](../../../chapter1_transformer_interp/exercises/part53_othellogpt/1.5.3_OthelloGPT_exercises.ipynb).
+
+For another example of a learned board model, see [14.5 Maze Transformers](../../exercises/part5_maze_transformers/14.5_Maze_Transformers_and_World_Models_exercises.ipynb).
 '''
 
 # ! CELL TYPE: markdown

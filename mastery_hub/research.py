@@ -47,7 +47,10 @@ LABS = {"W01": 3, "W02": 1, "W05": 4, "W27": 2, "W42": 5}
 def block_guide(week: str) -> Path | None:
     """Block authors can add an optional investigation without editing this reader."""
     doc = ROOT / "blocks" / block_for(week) / "README.md"
-    return doc if doc.is_file() and doc.resolve() == doc else None
+    if doc.is_file() and doc.resolve() == doc:
+        if re.search(rf"(?m)^## {week}\b", doc.read_text(encoding="utf-8")):
+            return doc
+    return None
 
 
 def block_image(doc: Path, url: str) -> Path | None:
@@ -200,11 +203,21 @@ def render_guide(week: str, name: str) -> None:
     text = doc.read_text(encoding="utf-8")
     if name == "block":
         sections = list(re.finditer(r"(?m)^## (W\d\d)\b", text))
-        if any(m[1] == week for m in sections):
-            start = next(i for i, m in enumerate(sections) if m[1] == week)
-            end = sections[start + 1].start() if start + 1 < len(sections) else len(text)
-            text = text[: sections[0].start()] + text[sections[start].start() : end]
+        start = next(i for i, m in enumerate(sections) if m[1] == week)
+        end = sections[start + 1].start() if start + 1 < len(sections) else len(text)
+        text = text[: sections[0].start()] + text[sections[start].start() : end]
         st.caption(f"Run the local examples in research_track/blocks/{block_for(week)}/")
+        for notebook in sorted(doc.parent.glob("*.ipynb")):
+            if not notebook.name.endswith(("_exercises.ipynb", "_solutions.ipynb")):
+                continue
+            if notebook.is_file() and notebook.resolve() == notebook:
+                st.download_button(
+                    "Download " + notebook.stem.replace("_", " "),
+                    notebook.read_bytes(),
+                    file_name=notebook.name,
+                    mime="application/x-ipynb+json",
+                    on_click="ignore",
+                )
     pos = 0
     for m in DETAILS.finditer(text):
         markdown(text[pos : m.start()])

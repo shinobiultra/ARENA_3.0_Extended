@@ -154,7 +154,7 @@ At 10% the internal reader's residual risk is 6.36%, down from 8.70%, while cove
 
 The three internal coordinates now arrive rotated and shifted. This reversible change alters what the monitor receives while leaving the model's answers identical on each matched scene. Learn any new direction on a target fitting batch and set cutoffs on a different target calibration batch. The evaluation uses a third generator with heavy-tailed observations and the same shifted coordinates. All procedures score those same unseen scenes at deadline 3.
 
-**Make a prediction first:** Can changing only the cutoff recover the source reader's advantage over the calibrated prompt-plus-logits baseline? What if you train a new direction as well?
+**Make a prediction first:** Can changing only the cutoff recover the source reader’s advantage over the calibrated prompt-plus-logits baseline? If you refit both readers on the same target data, does the one with internal coordinates still help?
 
 Run `--week 45`. For the recovery control, use the known inverse rotation and offset on the test activations and apply the original frozen reader and cutoff.
 
@@ -168,10 +168,11 @@ The held-out family has 436 induced errors in 4,096 decisions.
 | Keep source reader and cutoff | 0.00% | 0.0 | 10.64% |
 | Calibrate source reader | 16.51% | 55.2 | 9.58% |
 | Refit and calibrate | 33.26% | 52.5 | 7.79% |
-| Calibrated prompt + logits | 22.94% | 53.5 | 8.90% |
+| Source-fit prompt + logits, recalibrated | 22.94% | 53.5 | 8.90% |
+| Target-refit prompt + logits, recalibrated | 23.85% | 52.7 | 8.79% |
 | Undo rotation and offset, keep source cutoff | 36.93% | 54.0 | 7.40% |
 
-Cutoff-only adjustment does worse than the cheap control here. Refitting helps at a similar false-alert cost, and the known inverse shows that a different coordinate system can hide a useful signal. This transfer test deliberately changes both the observation distribution and sensor coordinates. The inverse control isolates the coordinate change on the same scenes. The lab tests one engineered shift, so refitting performance on an unseen model or language remains an empirical question.
+Cutoff-only adjustment for the internal reader does worse than the two prompt-plus-logits controls here. Refitting on the same destination scenes gives the internal reader 9.40 points more recall than the refitted prompt-plus-logits reader at nearly the same false-alert cost. The known inverse shows that a different coordinate system can hide a useful signal. This transfer test deliberately changes both the observation distribution and sensor coordinates. The inverse control isolates the coordinate change on the same scenes. The lab tests one engineered shift, so refitting performance on an unseen model or language remains an empirical question.
 
 </details>
 
