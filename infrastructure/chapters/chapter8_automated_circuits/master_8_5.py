@@ -517,7 +517,7 @@ prefers B after X A and C after Y A: 77% of the sets</pre>
 <details>
 <summary>Answer</summary>
 
-**The [1.2] explanation is ruled out.** It says the ending makes no difference, which would put every dot on the dashed diagonal. That's where the gray control dots are. The blue dots are below it, almost without exception: the same
+**The [1.2] explanation is ruled out.** It says the ending makes no difference, which would put every dot on the dashed diagonal. The gray control dots do lie around it. The blue dots are below it, almost without exception: the same
 `A`, with a different token in front of it, and the preference swings by 5.54 logits in
 either direction (95% interval [5.15, 5.96]). Changing the filler before the `X` moves it by +0.12 (95% interval [−0.01, +0.25]).
 
@@ -2182,7 +2182,8 @@ hand out high scores for free.
 
 It matters *which* tokens you add. Giving the keys their own token as well as the previous one hardly helps (0.56, from 0.53), while the token two back takes them to 0.80.
 
-As for adding tokens until the score reaches 1: a claim that allows more tokens rules out less. The claim "the input depends on everything" scores exactly 1 and says nothing. Each step up the ladder has to be paid for in specificity.
+As for adding tokens until the score reaches 1: a claim that allows more tokens rules out less. The claim "the input depends on every token" recovers as much as making no claim at all (0.94), and it says just as little. Each step up
+the ladder has to be paid for in specificity.
 The refined hypothesis is still worth something, because it names three or four positions out of 41, and because it could have failed.
 </details>
 '''
@@ -2918,8 +2919,8 @@ new story, without 0.4 in the keys    0.27   -0.01       -0.05  [-0.23, +0.12]</
 The [1.2] story finds the earlier `A`s some of the time, and can't choose between them: its preference for the right token is −0.06, an interval around 0. This is the tie that the introduction said it predicts. It isn't what the model does.
 
 The new story names five messages out of 26 and keeps +3.52 of the model's +5.49 logits. That's most of the effect, and also clearly less than all of it. The rest is in messages we left out, for example 0.9, 0.10 and 0.11 in the
-queries, which all had small shares or carry the current token too. Taking 0.4 out of the keys of the new story removes the effect
-completely (−0.05), although the queries still know what came before the last `A`: a query that asks for `X A` needs a key that says so.
+queries, which all had small shares or carry the current token too. Taking 0.4 out of the keys of the new story leaves nothing we can measure (−0.05, again an interval around 0), although the queries still know what came before the
+last `A`: a query that asks for `X A` needs a key that says so.
 </details>
 '''
 
@@ -3180,11 +3181,11 @@ everything resampled   position 21: 13.45   positions 22-24: 14.00   last 3 posi
 
 At position 21 the query is $r_1$, the first token of the repeat. What came before it is the *end* of the first half, while before its earlier occurrence there was only BOS. No context matches there, so knowing the context can't help.
 The model itself is at its worst (5.29 nats), and the refined hypothesis (6.44) and the [1.2]
-explanation (6.36) aren't far behind. The [1.2] key claim is even exactly true there: the key it needs sits at position 2, with nothing but BOS and $r_1$ before it, so the previous token *is* the whole context.
+explanation (6.36) aren't far behind. The [1.2] key claim is also as good as true there: the key it needs sits at position 2, with nothing but BOS and $r_1$ before it, so the previous token *is* everything that came before.
 
 One position later there's context to match, and they part ways. The model's loss drops to 3.31 over positions 22 to 24, and the refined hypothesis's to 4.41. The [1.2] explanation's goes *up*, to 7.88, and it's still at 8.39 at the
-end. Its donors don't just leave the context out. They say something else about it in the query than in
-the key, and that counts against the right match. The single score of 0.53 hides all of this.
+end. A likely reason is that its donors don't just leave the context out. The query's donor says one thing about it and the key's donor another, and that may count against the right match. We haven't tested this. The single score
+of 0.53 hides all of this.
 </details>
 '''
 
