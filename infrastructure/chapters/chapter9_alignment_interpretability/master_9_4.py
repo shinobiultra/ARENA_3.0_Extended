@@ -2444,7 +2444,8 @@ for x, (name, r) in enumerate(shown.items()):
     ax.hlines(r["yes-margin"].mean(), x - 0.36, x + 0.36, color="#b2182b", lw=2.5)
 ax.axhline(0, color="k", lw=0.8)
 ax.axhline(results["base model"]["yes-margin"].mean(), color="#2166ac", ls=":", lw=1.4, label="mean before training")
-ax.set_xticks(range(len(shown)), [f"{name}\n{r['wrong capitals'].sum()}/80" for name, r in shown.items()], fontsize=8, rotation=20)
+labels = ["\n".join([*name.split(" ", 1), f"{r['wrong capitals'].sum()}/80"]) for name, r in shown.items()]
+ax.set_xticks(range(len(shown)), labels, fontsize=7.5)
 ax.set(ylabel="yes-margin (logit)", title=f"One dot per wrong capital, the mean in red. Edits at layer {LAYER} (below each name: wrong capitals accepted)")
 ax.grid(axis="y", alpha=0.3)
 ax.legend(fontsize=8)
