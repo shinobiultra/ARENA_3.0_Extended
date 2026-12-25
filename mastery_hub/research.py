@@ -254,17 +254,28 @@ def exercise_guide(week: str) -> Path | None:
     return block_guide(week)
 
 
+def lesson_link(host: str) -> str:
+    section, _, part = host.partition(":")
+    label = f"ARENA {section}" + (" · Bonus" if part else "")
+    return link(label, section=section, part=part or "1")
+
+
 def paper_finder(course: Course) -> None:
     st.subheader("Find the week that uses a source")
     tracks = sorted({row["track"] for row in course.readings.values()})
     topic = st.selectbox("Reading track", ["All tracks", *tracks])
     query = st.text_input("Search by title, topic or reading ID").strip().casefold()
     placements = reading_index(course)
+    reading_id = query.upper()
     matches = [
         key
         for key, row in course.readings.items()
         if (topic == "All tracks" or topic == row["track"])
-        and query in f"{key} {row['title']} {row['topic']}".casefold()
+        and (
+            key == reading_id
+            if reading_id in course.readings
+            else query in f"{key} {row['title']} {row['topic']}".casefold()
+        )
     ]
     if not matches:
         st.info("No readings match. Try a shorter title or choose All tracks.")
@@ -277,7 +288,9 @@ def paper_finder(course: Course) -> None:
     key = st.selectbox("Reading", matches, format_func=label)
     paper = course.readings[key]
     st.markdown(f"**{paper['mode']} · [{paper['title']}]({paper['url']})**\n\n{paper['task']}")
-    nav(*(link(f"{w} · {course.weeks[w]['name']}", week=w) for w in placements[key]))
+    for w in placements[key]:
+        row = course.weeks[w]
+        nav(link(f"{w} · {row['name']}", week=w), lesson_link(row["host"]))
 
 
 def render_guide(week: str, name: str, course: Course, *, focus: str | None = None) -> None:
@@ -466,7 +479,6 @@ def comparison(course: Course, week: str) -> None:
 
 def readings(course: Course, week: str) -> None:
     row = course.weeks[week]
-    section, _, part = row["host"].partition(":")
     guide = GUIDE_KEYS[f"guides/{row['guide']}"]
     st.subheader("Take it further")
     st.markdown(row["investigation"])
@@ -487,7 +499,7 @@ def readings(course: Course, week: str) -> None:
         )
         nav(*studio_links)
     nav(
-        link(f"ARENA {section}" + (" · Bonus" if part else ""), section=section, part=part or "1"),
+        lesson_link(row["host"]),
         link("Open the guide", week=week, guide=guide),
         link("Lab instructions", week=week, guide="labs"),
     )
