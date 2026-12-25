@@ -1838,7 +1838,13 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_L1
+The crosscoder leaves 0.268 of the held-out variance unexplained, with about 139 latents on per token. The middle 98% of its 8,172 live
+latents have ratios between 0.486 and 0.513. The largest is 0.559 and the smallest 0.391, and not one is above 0.9. Next to the toy's zeros
+and ones this is a spike at "shared".
+
+Don't conclude yet that chat tuning added nothing. You've read one statistic from one crosscoder. You don't know how wide the
+spike would be if the two models were the same, and you don't know whether a real chat-only feature would have stuck out of it. The next
+sections measure both.
 </details>
 
 ## BatchTopK instead of L1
@@ -1941,7 +1947,17 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-FILL_CONTROLS
+By their ratios, two identical models look much like base against chat. Their middle 98% has a width of 0.022 against 0.026, and their largest
+ratio is 0.521 against 0.559. So nearly all of the spread you saw for the real pair is what training produces when there's nothing to find.
+
+The other rows are the surprise. Both decoders were trained on *identical* data, yet a typical latent's two decoder rows are almost
+orthogonal (median cosine 0.04), and a typical row moved by only 0.39 of its starting norm. About two thirds of the rows
+moved by less than half. For most latents, then, a ratio near 0.5 is largely the ratio they *started* with. It isn't evidence that training
+found the feature in both models and gave it equal weight. The BatchTopK crosscoder can't settle it either: it has no penalty on decoder
+norms, its largest ratio is 0.535, and its FVU of 0.422 is worse than the L1 crosscoder's 0.268 (we didn't tune it).
+
+So "the ratios are all near 0.5" has two readings: nothing differs, or this crosscoder wouldn't have shown it. The control can't
+tell them apart, because it only says what "nothing" looks like.
 </details>
 
 ## How big a difference could this crosscoder see?
@@ -2393,7 +2409,7 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Go back to the real pair with nothing planted: no latent had a ratio above FILL_CHATMAX. Three people explain it.
+Go back to the real pair with nothing planted: no latent had a ratio above 0.56. Three people explain it.
 
 - **Ana:** chat tuning added no feature at layer 12. It only nudged features the base model already had.
 - **Ben:** it added some, but they are too weak or too rare for this crosscoder.
@@ -2405,7 +2421,17 @@ standing, name one new run whose result would separate them, and say which resul
 <details>
 <summary>Answer</summary>
 
-FILL_RIVALS
+- **Ana** predicts what you saw, a histogram as narrow as two identical models give. But so does Ben, so the histogram can't favour either.
+- **Ben** predicts that a planted feature is missed when it's weak and found when it's strong. The calibration shows that such a
+  threshold exists: FILL_BEN.
+- **Chloe** predicts that *no* latent gets a ratio far from 0.5, however strong the feature. The calibration rules this out: with the same
+  1,500 steps and the same starting decoders, a planted feature of strength 0.2 got a latent with a ratio of FILL_CHLOE. A weaker form of her
+  claim survives, that more training would move the threshold.
+
+What's left is Ana against Ben, and no ratio from this crosscoder can decide it. One run that would: train on many more tokens, or with a wider
+dictionary, and *repeat the calibration* to confirm that the threshold really dropped. If ratios near 1 then appear on the unplanted pair, that favours
+Ben. If the threshold drops and the histogram stays as narrow, Ben has to retreat to even weaker features. He can always do that, which is why
+the honest conclusion is a bound ("no added feature stronger than about this, at this rate") and not "chat tuning added nothing".
 </details>
 
 '''
