@@ -124,7 +124,13 @@ def plot_filmstrip(rows: dict[str, Tensor], goal: Tensor, frames: tuple[int, ...
 def plot_signature(curves: dict[str, list[float]], budgets: list[int], spreads: dict[str, list[float]] | None, title: str):
     """Success rate against the CEM budget, one line per planner. `spreads[name]` is a binomial standard error over problems per budget."""
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
-    style = {"receding horizon, learned": ("#1b6ca8", "o"), "open loop, learned": ("#e59866", "s"), "receding horizon, shuffled actions": ("#c0392b", "^"), "random actions": ("#7f8c8d", "x"), "replanning from imagined states, learned": ("#8e44ad", "D")}
+    style = {
+        "receding horizon, learned": ("#1b6ca8", "o"),
+        "open loop, learned": ("#e59866", "s"),
+        "receding horizon, shuffled actions": ("#c0392b", "^"),
+        "random actions": ("#7f8c8d", "x"),
+        "replanning from imagined states, learned": ("#8e44ad", "D"),
+    }
     for name, ys in curves.items():
         color, marker = style.get(name, ("black", "o"))
         ys = np.asarray(ys)

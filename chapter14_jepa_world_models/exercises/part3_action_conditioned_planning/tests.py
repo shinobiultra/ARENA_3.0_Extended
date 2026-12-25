@@ -127,7 +127,10 @@ def test_encode_frames(encode_frames: Callable) -> None:
         for cell in (0, 1, 4, 15):
             r, c = divmod(cell, 4)
             expected = F.layer_norm(grid[4 * r : 4 * r + 4, 4 * c : 4 * c + 4].mean((0, 1)), (8,))
-            assert t.allclose(z[i, cell], expected, atol=1e-4), f"picture {i}, cell {cell} (row {r}, column {c}) should be the layer-normalised mean of the 4 x 4 tokens of that block: keep cells row-major, [row * 4 + column], and the pictures in order"
+            assert t.allclose(z[i, cell], expected, atol=1e-4), (
+                f"picture {i}, cell {cell} (row {r}, column {c}) should be the layer-normalised mean of the 4 x 4 tokens of that "
+                f"block: keep cells row-major, [row * 4 + column], and the pictures in order"
+            )
     _ok("test_encode_frames")
 
 
@@ -266,7 +269,10 @@ def test_cem_plan(cem_plan: Callable) -> None:
     cem_plan(Recording(), z0, goal, horizon, iterations, n_samples, 8, t.Generator().manual_seed(0))
     assert len(calls) == iterations * horizon, f"every iteration imagines the candidates for {horizon} steps ({iterations * horizon} model calls in all), got {len(calls)}"
     spread = [calls[i * horizon].reshape(3, n_samples, 2).std(1).mean() for i in range(iterations)]
-    assert spread[-1] < 0.6 * spread[0], f"after refitting to the elites the candidates should be much less spread out than in the first draw (standard deviation {float(spread[0]):.2f} first, {float(spread[-1]):.2f} last): set the new standard deviation from the elites"
+    assert spread[-1] < 0.6 * spread[0], (
+        f"after refitting to the elites the candidates should be much less spread out than in the first draw (standard deviation {float(spread[0]):.2f} "
+        f"first, {float(spread[-1]):.2f} last): set the new standard deviation from the elites"
+    )
     assert spread[-1] > 0.03, "add 0.05 to the elites' standard deviation so the search never freezes"
     # A single elite is allowed: its standard deviation is 0 (use the population standard deviation, not the sample one, which is not defined for one number).
     single = cem_plan(model, z0, goal, 4, 3, 16, 1, t.Generator().manual_seed(0))
@@ -347,7 +353,10 @@ def test_jacobian_overlap(jacobian_overlap: Callable) -> None:
     # A rank-deficient J spans fewer directions than it has rows: duplicated, scaled or zero rows must not invent new directions.
     for rows in ([[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0]], [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]):
         Jd = t.tensor(rows)
-        assert jacobian_overlap(Jd, t.tensor([0.0, 1.0, 0.0, 0.0])) < 1e-4, f"J = {rows} spans only the first coordinate, so a direction along the second has overlap 0: orthonormalise with a rank-aware method (SVD, dropping the directions with tiny singular values), not QR, which keeps a made-up direction for every row"
+        assert jacobian_overlap(Jd, t.tensor([0.0, 1.0, 0.0, 0.0])) < 1e-4, (
+            f"J = {rows} spans only the first coordinate, so a direction along the second has overlap 0: orthonormalise with a "
+            f"rank-aware method (SVD, dropping the directions with tiny singular values), not QR, which keeps a made-up direction for every row"
+        )
         assert abs(jacobian_overlap(Jd, t.tensor([3.0, 0.0, 0.0, 0.0])) - 1.0) < 1e-4, "a direction inside the span still has overlap 1"
     _ok("test_jacobian_overlap")
 

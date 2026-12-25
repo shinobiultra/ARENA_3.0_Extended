@@ -480,7 +480,12 @@ if MAIN:
     start = time.perf_counter()
     success: dict[str, np.ndarray] = {}  # name -> [n_budgets, N_EVAL] success indicators
     errors: dict[str, np.ndarray] = {}
-    for name, m, mode in [("receding horizon, learned", model, "receding"), ("open loop, learned", model, "open"), ("replanning from imagined states, learned", model, "imagined"), ("receding horizon, shuffled actions", model_shuffled, "receding")]:
+    for name, m, mode in [
+            ("receding horizon, learned", model, "receding"),
+            ("open loop, learned", model, "open"),
+            ("replanning from imagined states, learned", model, "imagined"),
+            ("receding horizon, shuffled actions", model_shuffled, "receding"),
+        ]:
         paths = [cached(name, m, mode, k) for k in BUDGETS]
         errors[name] = np.stack([final_error(p, problems["goal"]).numpy() for p in paths])
         success[name] = (errors[name] < TOLERANCE).astype(float)
