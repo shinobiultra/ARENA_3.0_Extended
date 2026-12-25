@@ -221,10 +221,7 @@ if MAIN:
 # %%
 
 def compare_answers(values: Mapping[Coalition, float], num_players: int, player: int) -> dict[str, dict]:
-    """Three summaries of one player's effects, and how often each has the wrong sign, for the model and a control."""
-
-    def sign(number: float) -> int:
-        return 0 if abs(number) < 1e-9 else (1 if number > 0 else -1)
+    """Three summaries of one player's effects, and how often each is exactly right, for the model and a control."""
 
     def report(game: Mapping[Coalition, float]) -> dict[str, dict]:
         effects = marginal_effects(game, num_players, player)
@@ -233,11 +230,10 @@ def compare_answers(values: Mapping[Coalition, float], num_players: int, player:
             "fair share": exact_shapley_values(game, num_players)[player].item(),
             "ablated": leave_one_out_effects(game, num_players)[player].item(),
         }
-        wrong_sign = {
-            question: sum(sign(answer) * sign(effect) == -1 for effect in effects.values())
-            for question, answer in answers.items()
+        exactly_right = {
+            question: sum(abs(answer - effect) < 1e-6 for effect in effects.values()) for question, answer in answers.items()
         }
-        return {"effects": effects, "answers": answers, "wrong sign": wrong_sign}
+        return {"scores": game, "effects": effects, "answers": answers, "exactly right": exactly_right}
 
     empty_score = values[frozenset()]
     own_effects = standalone_effects(values, num_players).tolist()
@@ -258,7 +254,7 @@ if MAIN:
     utils.plot_three_answers(comparison["model"], comparison["control"], context_weights, player=memory)
     plt.show()
     for name, report in comparison.items():
-        print(f"{name:<8} contexts where each answer has the wrong sign: {report['wrong sign']}")
+        print(f"{name:<8} everything on: {report['scores'][everybody]:.1f}   exactly right in: {report['exactly right']}")
 
 # %%
 
@@ -327,7 +323,7 @@ if MAIN:
     print(f"{'violation of':<24}{'adds up':>10}{'dummy':>10}{'symmetry':>10}{'additivity':>12}    memory's credit")
     for name, rule in rules.items():
         report = axiom_violations(rule, toy_values, readout_only, num_players=4)
-        cells = ["ok" if violation < 1e-9 else f"{violation:.2f}" for violation in report.values()]
+        cells = ["ok" if violation < 1e-6 else f"{violation:.2f}" for violation in report.values()]
         credit = rule(toy_values, 4)[memory]
         print(f"{name:<24}{cells[0]:>10}{cells[1]:>10}{cells[2]:>10}{cells[3]:>12}    {credit:+.2f}")
 
@@ -418,7 +414,7 @@ if MAIN:
     pair, triple = frozenset({0, 1}), frozenset({0, 1, 2})
     cases = {
         "The toy": [],
-        "Control, without router + readout": [frozenset({2, 3})],
+        "Without router + readout": [frozenset({2, 3})],  # should change nothing
         "Without the pair": [pair],
         "Without the triple": [triple],
         "Without both": [pair, triple],
@@ -444,6 +440,14 @@ if MAIN:
     play_weights = {context: arrival_weight(len(context), 4) for context in play_comparison["model"]["effects"]}
     utils.plot_three_answers(play_comparison["model"], play_comparison["control"], play_weights, player=PLAY_PLAYER)
     plt.show()
+
+# %%
+
+if MAIN:
+    triple_only = game_from_dividends(4, {triple: 1.5})
+    for ordering in [(0, 1, 2, 3), (3, 1, 0, 2), (2, 0, 3, 1), (1, 2, 0, 3)]:
+        credits = credits_in_order(triple_only, ordering).tolist()
+        print(f"{', '.join(PLAYER_NAMES[player] for player in ordering):<34}", dict(zip(PLAYER_NAMES, credits)))
 
 # %%
 
@@ -545,14 +549,6 @@ if MAIN:
     every_group = [group for group in all_coalitions(4) if group]
     print(f"{len(even_orderings)} even orders, balanced for all {len(every_group)} groups: {is_balanced(even_orderings, every_group)}")
     
-    generator = t.Generator().manual_seed(0)
-    random_games = [
-        dict(zip(all_coalitions(4), t.randn(16, generator=generator, dtype=t.float64).tolist())) for _ in range(200)
-    ]
-    even_errors = t.tensor([sample_error(game, even_orderings) for game in random_games])
-    six_errors = t.tensor([sample_error(game, balanced_six) for game in random_games])
-    print(f"200 random games: largest error of the 12 even orders {even_errors.max():.0e}, median error of the balanced six {six_errors.median():.2f}")
-    
     sizes = [2, 4, 6, 8, 12, 16, 20, 24]
     random_sets, chosen_sets = {}, {}
     for title, values in {"The toy": toy_values, "The toy with a four-way interaction": fourway_values}.items():
@@ -571,7 +567,7 @@ if MAIN:
     my_answers = {
         "Q1": "",  # "a" to "e"
         "Q2": "",
-        "Q3": "",  # e.g. "C < B = A < D", from lowest to highest
+        "Q3": "",
         "Q4": "",
         "Q5": "",
     }
@@ -587,12 +583,12 @@ if MAIN:
 
 if MAIN:
     sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-    from quiz import Interval, Quiz, Ranking
+    from quiz import Interval, Quiz
     
     quiz = Quiz({
         "Q1": Interval("d", points=2),
         "Q2": Interval("c", points=2),
-        "Q3": Ranking("C = D < B < A"),
+        "Q3": Interval("c", points=2),
         "Q4": Interval("e", points=3),
         "Q5": Interval("b", points=3),
     })
@@ -621,7 +617,8 @@ if MAIN:
     flipped = game_from_dividends(4, toy_dividends | {triple: -1.5}, baseline)
     q2_value = sum(effect > 1e-9 for effect in marginal_effects(flipped, num_players=4, player=memory).values())
     partners = game_from_dividends(4, toy_dividends | {frozenset({1, 3}): 1.0}, baseline)
-    q3_values = dict(zip("ABCD", exact_shapley_values(partners, num_players=4).tolist()))
+    q3_values = exact_shapley_values(partners, num_players=4).tolist()
+    q3_value = q3_values[3]
     there_and_back = permutation_shapley_values(toy_values, 4, [(0, 1, 2, 3), (3, 2, 1, 0)])
     q4_value = (there_and_back - exact).abs().max().item()
     backup_values = coalition_values_from_function(5, with_backup)
@@ -630,7 +627,7 @@ if MAIN:
     
     print(f"Q1: surplus {surplus(toy_values):.2f} before, {q1_value:.2f} with the four-way interaction")
     print(f"Q2: helps in {q2_value} of 8;", {name: round(value, 2) for name, value in compare_answers(flipped, 4, memory)["model"]["answers"].items()})
-    print("Q3:", {f"{letter} {name}": round(value, 3) for (letter, value), name in zip(q3_values.items(), PLAYER_NAMES)})
+    print("Q3: Shapley values with the new pair", {name: round(value, 3) for name, value in zip(PLAYER_NAMES, q3_values)})
     print("Q4: errors per component", [round(error, 3) for error in (there_and_back - exact).tolist()])
     print("Q5: Shapley values with a backup", [round(value, 3) for value in backup_shapley.tolist()])
     print("    leave-one-out with a backup ", [round(value, 3) for value in leave_one_out_effects(backup_values, 5).tolist()])
@@ -638,7 +635,7 @@ if MAIN:
         {
             "Q1: leave-one-out surplus": {"the toy": surplus(toy_values), "*plus a four-way +1.0": q1_value},
             "Q2: contexts where the memory helps": {"the toy": 4, "*triple at -1.5": q2_value},
-            "Q3: Shapley values, new pair": {f"*{name}": value for name, value in zip(PLAYER_NAMES, q3_values.values())},
+            "Q3: the readout's Shapley value": {"the toy": exact[3].item(), "*new pair": q3_value},
             "Q4: largest error": {"balanced six": sample_error(toy_values, balanced_six), "*there and back": q4_value},
             "Q5: the memory's Shapley value": {"one memory": exact[memory].item(), "*each of two copies": q5_value},
         },
@@ -649,14 +646,13 @@ if MAIN:
     EDGES = {
         "Q1": [4.5, 5.25, 6.5, 8.0],
         "Q2": [1, 2, 4, 6],
+        "Q3": [0.6, 0.9, 1.2, 1.6],
         "Q4": [0.1, 0.2, 0.3, 0.45],
         "Q5": [0.05, 0.2, 0.4, 0.8],
     }
-    for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}.items():
+    for name, value in {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4": q4_value, "Q5": q5_value}.items():
         letter = interval_of(value, EDGES[name])
         assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
-    ranking = Ranking.from_values(q3_values, eps=0.02)
-    assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 # %%

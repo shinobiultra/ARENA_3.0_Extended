@@ -60,6 +60,14 @@ def _check(actual, expected, what: str) -> None:
     assert t.allclose(actual, expected, atol=1e-6, rtol=0), f"{what}: expected {expected.tolist()}, got {actual.tolist()}."
 
 
+def _check_tensor(actual, expected, what: str) -> None:
+    assert isinstance(actual, t.Tensor), (
+        f"{what}: return a tensor with one entry per player, not a {type(actual).__name__} (`t.tensor(credits)` makes one). "
+        "The next cells call .sum() and .item() on it."
+    )
+    _check(actual, expected, what)
+
+
 def _check_table(actual, expected, what: str) -> None:
     assert isinstance(actual, dict), f"{what}: expected a dictionary, got {type(actual).__name__}."
     assert all(isinstance(key, frozenset) for key in actual), f"{what}: the keys should be frozensets."
@@ -101,20 +109,20 @@ def test_coalition_values_from_function(coalition_values_from_function: Callable
 
 def test_standalone_effects(standalone_effects: Callable):
     # By hand: 5 - 2, 1 - 2, 2 - 2.
-    _check(standalone_effects(HAND_GAME, num_players=3), [3.0, -1.0, 0.0], "Standalone effects in the hand-worked game")
+    _check_tensor(standalone_effects(HAND_GAME, num_players=3), [3.0, -1.0, 0.0], "Standalone effects in the hand-worked game")
     game = _random_game(4, seed=0)
     expected = [game[frozenset({i})] - game[frozenset()] for i in range(4)]
-    _check(standalone_effects(game, num_players=4), expected, "Standalone effects in a random four-player game")
+    _check_tensor(standalone_effects(game, num_players=4), expected, "Standalone effects in a random four-player game")
     print("All tests in `test_standalone_effects` passed!")
 
 
 def test_leave_one_out_effects(leave_one_out_effects: Callable):
     # By hand: 12 - 7, 12 - 4, 12 - 10.
-    _check(leave_one_out_effects(HAND_GAME, num_players=3), [5.0, 8.0, 2.0], "Leave-one-out effects in the hand-worked game")
+    _check_tensor(leave_one_out_effects(HAND_GAME, num_players=3), [5.0, 8.0, 2.0], "Leave-one-out effects in the hand-worked game")
     game = _random_game(4, seed=1)
     full = frozenset(range(4))
     expected = [game[full] - game[full - {i}] for i in range(4)]
-    _check(leave_one_out_effects(game, num_players=4), expected, "Leave-one-out effects in a random four-player game")
+    _check_tensor(leave_one_out_effects(game, num_players=4), expected, "Leave-one-out effects in a random four-player game")
     print("All tests in `test_leave_one_out_effects` passed!")
 
 
@@ -137,30 +145,30 @@ def test_marginal_effects(marginal_effects: Callable):
 
 
 def test_credits_in_order(credits_in_order: Callable):
-    _check(credits_in_order(HAND_GAME, (0, 1, 2)), [3.0, 5.0, 2.0], "Arrival order (0, 1, 2)")
-    _check(
+    _check_tensor(credits_in_order(HAND_GAME, (0, 1, 2)), [3.0, 5.0, 2.0], "Arrival order (0, 1, 2)")
+    _check_tensor(
         credits_in_order(HAND_GAME, (2, 0, 1)),
         [2.0, 8.0, 0.0],
         "Arrival order (2, 0, 1): entry i belongs to player i, whatever its place in the queue",
     )
-    _check(credits_in_order(HAND_GAME, (1, 2, 0)), [5.0, -1.0, 6.0], "Arrival order (1, 2, 0)")
+    _check_tensor(credits_in_order(HAND_GAME, (1, 2, 0)), [5.0, -1.0, 6.0], "Arrival order (1, 2, 0)")
     print("All tests in `test_credits_in_order` passed!")
 
 
 def test_permutation_shapley_values(permutation_shapley_values: Callable):
-    _check(
+    _check_tensor(
         permutation_shapley_values(HAND_GAME, num_players=3, orderings=[(0, 1, 2), (2, 0, 1)]),
         [2.5, 6.5, 1.0],
         "Average of the two orders (0, 1, 2) and (2, 0, 1)",
     )
-    _check(
+    _check_tensor(
         permutation_shapley_values(HAND_GAME, num_players=3, orderings=[(0, 1, 2), (0, 1, 2), (2, 0, 1), (1, 2, 0)]),
         [13 / 4, 17 / 4, 10 / 4],
         "An order that is listed twice counts twice",
     )
-    _check(permutation_shapley_values(HAND_GAME, num_players=3), HAND_SHAPLEY, "All 3! orders (the default)")
+    _check_tensor(permutation_shapley_values(HAND_GAME, num_players=3), HAND_SHAPLEY, "All 3! orders (the default)")
     game = _random_game(5, seed=2)
-    _check(
+    _check_tensor(
         permutation_shapley_values(game, num_players=5),
         _brute_force_shapley(game, 5),
         "All 5! orders of a random five-player game",
@@ -184,10 +192,10 @@ def test_arrival_weight(arrival_weight: Callable):
 
 
 def test_exact_shapley_values(exact_shapley_values: Callable):
-    _check(exact_shapley_values(HAND_GAME, num_players=3), HAND_SHAPLEY, "Shapley values of the hand-worked game")
+    _check_tensor(exact_shapley_values(HAND_GAME, num_players=3), HAND_SHAPLEY, "Shapley values of the hand-worked game")
     for num_players in (2, 4, 5):
         game = _random_game(num_players, seed=num_players)
-        _check(
+        _check_tensor(
             exact_shapley_values(game, num_players=num_players),
             _brute_force_shapley(game, num_players),
             f"Shapley values of a random {num_players}-player game, against every arrival order",
@@ -203,40 +211,45 @@ def test_exact_shapley_values(exact_shapley_values: Callable):
 
 
 def test_compare_answers(compare_answers: Callable):
-    def constant(effect, contexts):
-        return {frozenset(context): effect for context in contexts}
-
-    # player: effects by hand, the three answers, and in how many contexts each answer has the opposite sign
-    by_hand = {
-        0: ({(): 3.0, (1,): 9.0, (2,): 2.0, (1, 2): 5.0}, [3.0, 4.5, 5.0], [0, 0, 0]),
-        1: ({(): -1.0, (0,): 5.0, (2,): 5.0, (0, 2): 8.0}, [-1.0, 4.0, 8.0], [3, 1, 1]),
-        2: ({(): 0.0, (0,): -1.0, (1,): 6.0, (0, 1): 2.0}, [0.0, 1.5, 2.0], [0, 1, 1]),
-    }
     questions = ("on its own", "fair share", "ablated")
-    for player, (effects, answers, wrong) in by_hand.items():
-        result = compare_answers(HAND_GAME, num_players=3, player=player)
+    # Player 0 earns 1 with player 1 and 1 with player 2: its effects are 0, 1, 1 and 2, and its fair share is 1.
+    two_pairs = {c: 1.0 * ({0, 1} <= c) + 1.0 * ({0, 2} <= c) for c in _subsets(range(3))}
+    # Each case: the game, the player, its effects by hand, the three answers, and in how many contexts each is exactly right.
+    cases = (
+        (HAND_GAME, 0, {(): 3.0, (1,): 9.0, (2,): 2.0, (1, 2): 5.0}, [3.0, 4.5, 5.0], [1, 0, 1]),
+        (HAND_GAME, 1, {(): -1.0, (0,): 5.0, (2,): 5.0, (0, 2): 8.0}, [-1.0, 4.0, 8.0], [1, 0, 1]),
+        (HAND_GAME, 2, {(): 0.0, (0,): -1.0, (1,): 6.0, (0, 1): 2.0}, [0.0, 1.5, 2.0], [1, 0, 1]),
+        (two_pairs, 0, {(): 0.0, (1,): 1.0, (2,): 1.0, (1, 2): 2.0}, [0.0, 1.0, 2.0], [1, 2, 1]),
+        (two_pairs, 1, {(): 0.0, (0,): 1.0, (2,): 0.0, (0, 2): 1.0}, [0.0, 0.5, 1.0], [2, 0, 2]),
+    )
+    for game, player, effects, answers, right in cases:
+        result = compare_answers(dict(game), num_players=3, player=player)
         assert set(result) == {"model", "control"}, f"Return the keys 'model' and 'control', got {sorted(result)}."
-        alone = answers[0]  # without interactions the player always has the effect it has on its own
+        alone = [game[frozenset({i})] - game[frozenset()] for i in range(3)]
+        control = {c: game[frozenset()] + sum(alone[i] for i in c) for c in game}
         expected = {
-            "model": ({frozenset(context): effect for context, effect in effects.items()}, answers, wrong),
-            "control": (constant(alone, effects), [alone] * 3, [0, 0, 0]),
+            "model": (game, {frozenset(context): effect for context, effect in effects.items()}, answers, right),
+            "control": (control, {frozenset(context): alone[player] for context in effects}, [alone[player]] * 3, [4, 4, 4]),
         }
-        for name, (want_effects, want_answers, want_wrong) in expected.items():
+        for name, (want_scores, want_effects, want_answers, want_right) in expected.items():
             report, what = result[name], f"Player {player}, {name}"
-            assert set(report) == {"effects", "answers", "wrong sign"}, f"{what}: unexpected entries {sorted(report)}."
+            keys = {"scores", "effects", "answers", "exactly right"}
+            assert set(report) == keys, f"{what}: the report needs the entries {sorted(keys)}, got {sorted(report)}."
+            _check_table(report["scores"], want_scores, f"{what}, scores")
             _check_table(report["effects"], want_effects, f"{what}, effects")
-            for key, wanted in (("answers", want_answers), ("wrong sign", want_wrong)):
+            for key, wanted in (("answers", want_answers), ("exactly right", want_right)):
                 assert set(report[key]) == set(questions), f"{what}: '{key}' should have the keys {questions}."
                 _check([report[key][question] for question in questions], wanted, f"{what}, {key} {questions}")
-    # Scores 100,000 times smaller: every effect is still far above 1e-9, so no sign changes.
-    small = {coalition: 1e-5 * value for coalition, value in HAND_GAME.items()}
-    for player, (_, _, wrong) in by_hand.items():
-        counts = compare_answers(small, num_players=3, player=player)["model"]["wrong sign"]
-        _check([counts[question] for question in questions], wrong, f"Player {player}, all scores times 1e-5, wrong sign {questions}")
-    # Effects -0.3 and +0.3: the fair share is zero up to a rounding error, and zero has no opposite sign.
-    cancelling = {frozenset(): 0.1, frozenset({0}): 0.1 - 0.3, frozenset({1}): 0.7, frozenset({0, 1}): 1.0}
-    wrong = compare_answers(cancelling, num_players=2, player=0)["model"]["wrong sign"]
-    _check([wrong[question] for question in questions], [1, 0, 1], "Effects -0.3 and +0.3, contexts with the wrong sign")
+
+    def counts(game, num_players):
+        right = compare_answers(game, num_players=num_players, player=0)["model"]["exactly right"]
+        return [right[question] for question in questions]
+
+    # 0.1 + 0.2 isn't exactly 0.3 for a computer, but player 0 adds 0.2 in both contexts.
+    rounding = {frozenset(): 0.0, frozenset({0}): 0.2, frozenset({1}): 0.1, frozenset({0, 1}): 0.1 + 0.2}
+    _check(counts(rounding, 2), [2, 2, 2], "Effects that differ by a rounding error of 1e-17, exactly right")
+    small = {coalition: 1e-4 * value for coalition, value in HAND_GAME.items()}
+    _check(counts(small, 3), [1, 0, 1], "Player 0, all scores times 1e-4 (effects differ by 1e-4 or more), exactly right")
     print("All tests in `test_compare_answers` passed!")
 
 
@@ -264,6 +277,12 @@ def test_axiom_violations(axiom_violations: Callable):
     def last_player_squared(values, num_players):
         return t.tensor([0.0] * (num_players - 1) + [everyone_together(values, num_players) ** 2], dtype=t.float64)
 
+    def middle_player(values, num_players):
+        return t.eye(num_players, dtype=t.float64)[1] * everyone_together(values, num_players)
+
+    def index_times_minus_total(values, num_players):
+        return -t.arange(num_players, dtype=t.float64) * everyone_together(values, num_players)
+
     summed = {c: HAND_GAME[c] + other[c] for c in HAND_GAME}
     rescaled_gap = (rescaled(summed, 3) - rescaled(HAND_GAME, 3) - rescaled(other, 3)).abs().max().item()
     # Each line is [adds up, dummy, symmetry, additivity] in the hand-worked game, whose total change is 10.
@@ -274,6 +293,7 @@ def test_axiom_violations(axiom_violations: Callable):
         "equal split": (equal_split, [0.0, 2.5, 0.0, 0.0]),
         "one fixed arrival order": (arrive_in_index_order, [0.0, 0.0, 1.0, 0.0]),
         "leave-one-out rescaled to the right total": (rescaled, [0.0, 0.0, 0.0, rescaled_gap]),
+        "the middle player gets everything": (middle_player, [0.0, 0.0, 1.0, 0.0]),
         "last player gets the squared total": (last_player_squared, [90.0, 100.0, 1.0, (10 + 5) ** 2 - 10**2 - 5**2]),
     }
     for name, (rule, expected) in cases.items():
@@ -283,10 +303,10 @@ def test_axiom_violations(axiom_violations: Callable):
             assert abs(float(report[axiom]) - value) < 1e-9, (
                 f"Rule '{name}': the violation of '{axiom}' should be {value:.4g}, got {float(report[axiom]):.4g}."
             )
-    # Four players who score 1 only together: 1/4 each, and 1/5 each once a dummy joins them.
+    # Four players who score 1 only together. This rule pays player i minus i points: 0, -1, -2, -3, and -4 to the dummy.
     all_four = {c: float(len(c) == 4) for c in _subsets(range(4))}
-    report = axiom_violations(equal_split, all_four, all_four, num_players=4)
-    _check([report[axiom] for axiom in ("adds up", "dummy", "symmetry", "additivity")], [0, 0.2, 0, 0], "Equal split, four players")
+    report = axiom_violations(index_times_minus_total, all_four, all_four, num_players=4)
+    _check([report[axiom] for axiom in ("adds up", "dummy", "symmetry", "additivity")], [7, 4, 2, 0], "Player i gets -i points, four players")
     print("All tests in `test_axiom_violations` passed!")
 
 
@@ -319,11 +339,11 @@ def test_game_from_dividends(game_from_dividends: Callable):
 
 def test_shapley_from_dividends(shapley_from_dividends: Callable):
     # By hand: player 0 gets 3 + 6/2 - 1/2 - 3/3.
-    _check(shapley_from_dividends(3, HAND_DIVIDENDS), HAND_SHAPLEY, "Shares of the hand-worked dividends")
-    _check(
-        shapley_from_dividends(5, {frozenset({4}): 1.0, frozenset({0, 1, 3, 4}): -2.0}),
-        [-0.5, -0.5, 0.0, -0.5, 0.5],
-        "Shares of the dividends {4}: 1 and {0, 1, 3, 4}: -2 among five players",
+    _check_tensor(shapley_from_dividends(3, HAND_DIVIDENDS), HAND_SHAPLEY, "Shares of the hand-worked dividends")
+    _check_tensor(
+        shapley_from_dividends(6, {frozenset({4}): 1.0, frozenset({0, 1, 3, 4}): -2.0}),
+        [-0.5, -0.5, 0.0, -0.5, 0.5, 0.0],
+        "Shares of the dividends {4}: 1 and {0, 1, 3, 4}: -2 among six players",
     )
     print("All tests in `test_shapley_from_dividends` passed!")
 

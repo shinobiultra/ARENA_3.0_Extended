@@ -6,7 +6,6 @@ import importlib
 import itertools
 import math
 
-import numpy as np
 import pytest
 import torch as t
 
@@ -122,30 +121,35 @@ def _plain_mean_as_fair_share(result, values, num_players, player):
     result["model"]["answers"]["fair share"] = _uniform_average(values, num_players)[player].item()
 
 
-def _counts_right_signs(result, values, num_players, player):
-    report = result["model"]
-    for question, answer in report["answers"].items():
-        report["wrong sign"][question] = sum(answer * effect > 0 for effect in report["effects"].values())
+def _hard_coded_control(result, values, num_players, player):
+    """No control game is built: the same numbers, written down directly."""
+    alone = values[frozenset({player})] - values[frozenset()]
+    questions = ("on its own", "fair share", "ablated")
+    result["control"] = {
+        "effects": dict.fromkeys(contexts(num_players, player), alone),
+        "answers": dict.fromkeys(questions, alone),
+        "exactly right": dict.fromkeys(questions, 2 ** (num_players - 1)),
+    }
 
 
-def _counts_zero_as_wrong(result, values, num_players, player):
-    report = result["model"]
-    for question, answer in report["answers"].items():
-        report["wrong sign"][question] = sum((answer > 0) != (effect > 0) for effect in report["effects"].values())
+def _hard_coded_control_with_the_models_scores(result, values, num_players, player):
+    _hard_coded_control(result, values, num_players, player)
+    result["control"]["scores"] = dict(values)
 
 
-def _no_tolerance(result, values, num_players, player):
-    report = result["model"]
-    for question, answer in report["answers"].items():
-        report["wrong sign"][question] = sum((answer > 0) != (effect > 0) for effect in report["effects"].values() if effect)
-        if answer == 0:
-            report["wrong sign"][question] = 0
+def _control_without_the_empty_score(result, values, num_players, player):
+    alone = sol.standalone_effects(values, num_players).tolist()
+    game = {c: sum(alone[i] for i in c) for c in sol.all_coalitions(num_players)}
+    result["control"] = sol.compare_answers(game, num_players, player)["model"]
 
 
-def _tolerance_on_the_product(result, values, num_players, player):
-    for report in result.values():
-        for question, answer in report["answers"].items():
-            report["wrong sign"][question] = sum(answer * effect < -1e-9 for effect in report["effects"].values())
+def _recount(count):
+    def change(result, values, num_players, player):
+        for report in result.values():
+            effects = list(report["effects"].values())
+            report["exactly right"] = {question: count(answer, effects) for question, answer in report["answers"].items()}
+
+    return _reports(change)
 
 
 def _extra_player(game, n):
@@ -311,13 +315,19 @@ WRONG = {
         "the control adds up ablation effects": _reports(_control_from_ablation),
         "the control keeps the pairs": _reports(_control_of_pairs),
         "plain mean as the fair share": _reports(_plain_mean_as_fair_share),
-        "counts the right signs": _reports(_counts_right_signs),
-        "counts zero as a wrong sign": _reports(_counts_zero_as_wrong),
-        "calls a rounding error a sign": _reports(_no_tolerance),
-        "applies the tolerance to a product": _reports(_tolerance_on_the_product),
+        "the control is hard-coded": _reports(_hard_coded_control),
+        "the control is hard-coded, with the model's scores": _reports(_hard_coded_control_with_the_models_scores),
+        "the control forgets the empty score": _reports(_control_without_the_empty_score),
+        "counts equal signs": _recount(lambda answer, effects: sum(answer * effect > 0 for effect in effects)),
+        "counts the misses": _recount(lambda answer, effects: sum(abs(answer - effect) > 1e-6 for effect in effects)),
+        "compares floats with ==": _recount(lambda answer, effects: sum(answer == effect for effect in effects)),
+        "rounds to one decimal": _recount(lambda answer, effects: sum(round(answer, 1) == round(effect, 1) for effect in effects)),
+        "says yes or no instead of counting": _recount(lambda answer, effects: int(any(abs(answer - e) < 1e-6 for e in effects))),
         "ignores the player": lambda v, num_players, player: sol.compare_answers(v, num_players, 0),
     },
     "axiom_violations": {
+        "a signed dummy credit": _violations(lambda rule, g, o, n: {"dummy": float(rule(_extra_player(g, n), n + 1)[n])}),
+        "symmetry of all players": _violations(lambda rule, g, o, n: {"symmetry": float(rule(_and_game(n), n).max() - rule(_and_game(n), n).min())}),
         "three players only": lambda rule, g, o, num_players: sol.axiom_violations(rule, g, o, 3),
         "always zero": _violations(lambda rule, g, o, n: dict.fromkeys(("adds up", "dummy", "symmetry", "additivity"), 0.0)),
         "ignores the rule": lambda rule, g, o, num_players: sol.axiom_violations(sol.exact_shapley_values, g, o, num_players),
@@ -362,6 +372,7 @@ WRONG = {
     "shapley_from_dividends": {
         "pays every member in full": lambda n, d: vec(sum(v for term, v in d.items() if i in term) for i in range(n)),
         "divides by n": lambda n, d: vec(sum(v for term, v in d.items() if i in term) / n for i in range(n)),
+        "as long as the largest index": lambda n, d: sol.shapley_from_dividends(1 + max(max(group) for group in d), d),
         "singles only": lambda n, d: vec(d.get(frozenset({i}), 0.0) for i in range(n)),
         "halves every interaction": lambda n, d: vec(
             sum(v / min(len(term), 2) for term, v in d.items() if i in term) for i in range(n)
@@ -393,6 +404,7 @@ WRONG = {
         "everyone is last at least once": lambda orderings, groups: all(
             min(sol.last_arrival_shares(orderings, g).values()) > 0 for g in groups
         ),
+        "pairs only": lambda orderings, groups: sol.is_balanced(orderings, [g for g in groups if len(g) == 2]),
         "only checks that the size divides": lambda orderings, groups: all(len(orderings) % len(g) == 0 for g in groups),
         "balances who comes first": _balanced_first_arrivals,
         "always": lambda orderings, groups: True,
@@ -406,13 +418,6 @@ WRONG = {
         "gives up silently": _returns_unbalanced_when_out_of_tries,
     },
 }
-
-
-@pytest.mark.parametrize("name,label", [(name, label) for name, variants in WRONG.items() for label in variants])
-def test_wrong_answer_is_rejected(name, label):
-    with pytest.raises(AssertionError):
-        getattr(lesson_tests, "test_" + name)(WRONG[name][label])
-    assert lesson_tests.HAND_GAME[full(3)] == 12.0, "a wrong answer changed the tests' own game"
 
 
 def _direct_dividends(values, num_players):
@@ -434,24 +439,28 @@ def _coalitions_from_bits(num_players):
     return sorted(masks, key=len)
 
 
-def _compare_with_numpy_signs(values, num_players, player):
-    """Rounds before taking signs, and builds the control from its dividends."""
+def _compare_with_isclose(values, num_players, player):
+    """Rebuilds the control from the single dividends, and compares with t.isclose."""
     alone = {frozenset({i}): values[frozenset({i})] - values[frozenset()] for i in range(num_players)}
-    games = {"model": values, "control": sol.game_from_dividends(num_players, alone, values[frozenset()])}
+    games = {"model": dict(values), "control": sol.game_from_dividends(num_players, alone, values[frozenset()])}
     result = {}
     for name, game in games.items():
         effects = sol.marginal_effects(game, num_players, player)
         numbers = [sol.standalone_effects(game, num_players), sol.permutation_shapley_values(game, num_players), sol.leave_one_out_effects(game, num_players)]
-        answers = dict(zip(("on its own", "fair share", "ablated"), [float(number[player]) for number in numbers]))
-        signs = {key: np.sign(np.round(np.array([answer, *effects.values()]), 9)) for key, answer in answers.items()}
-        wrong = {key: int((sign[0] * sign[1:] < 0).sum()) for key, sign in signs.items()}
-        result[name] = {"effects": effects, "answers": answers, "wrong sign": wrong}
+        answers = dict(zip(("on its own", "fair share", "ablated"), [number[player] for number in numbers]))
+        right = {key: t.isclose(vec(effects.values()), answer, atol=1e-6, rtol=0).sum() for key, answer in answers.items()}
+        result[name] = {"scores": game, "effects": effects, "answers": answers, "exactly right": right}
     return result
+
+
+# A list where the lesson needs a tensor is rejected here, before the next cell fails on `.sum()`.
+for _name in ("standalone_effects", "leave_one_out_effects", "credits_in_order", "permutation_shapley_values", "exact_shapley_values", "shapley_from_dividends"):
+    WRONG[_name]["returns a list"] = lambda *args, _solution=getattr(sol, _name), **kwargs: _solution(*args, **kwargs).tolist()
 
 
 CORRECT_ALTERNATIVES = {
     "all_coalitions": _coalitions_from_bits,
-    "compare_answers": _compare_with_numpy_signs,
+    "compare_answers": _compare_with_isclose,
     "is_balanced": lambda orderings, groups: all(
         sum(max(g, key=o.index) == p for o in orderings) * len(g) == len(orderings) for g in groups for p in g
     ),
@@ -474,6 +483,13 @@ def test_correct_alternative_passes(name):
     getattr(lesson_tests, "test_" + name)(CORRECT_ALTERNATIVES[name])
 
 
+@pytest.mark.parametrize("name,label", [(name, label) for name, variants in WRONG.items() for label in variants])
+def test_wrong_answer_is_rejected(name, label):
+    with pytest.raises(AssertionError):
+        getattr(lesson_tests, "test_" + name)(WRONG[name][label])
+    assert lesson_tests.HAND_GAME[full(3)] == 12.0, "a wrong answer changed the tests' own game"
+
+
 # What the page tells the learner
 
 
@@ -487,8 +503,9 @@ def test_the_memory_gives_three_different_answers(toy):
     assert sorted(round(e, 9) for e in effects.values()) == [-0.8, -0.8, -0.2, -0.2, 1.0, 1.0, 1.9, 1.9]
     assert all((effect > 0) == (0 in context) for context, effect in effects.items()), "the input alone decides the sign"
     comparison = sol.compare_answers(toy, 4, 1)
-    assert comparison["model"]["wrong sign"] == {"on its own": 4, "fair share": 4, "ablated": 4}
-    assert comparison["control"]["wrong sign"] == {"on its own": 0, "fair share": 0, "ablated": 0}
+    assert comparison["model"]["exactly right"] == {"on its own": 2, "fair share": 0, "ablated": 2}
+    assert comparison["control"]["exactly right"] == {"on its own": 8, "fair share": 8, "ablated": 8}
+    assert comparison["control"]["scores"][full(4)] == pytest.approx(1.4)
     assert sol.standalone_effects(toy, 4)[1].item() == pytest.approx(-0.2)
     assert sol.exact_shapley_values(toy, 4)[1].item() == pytest.approx(0.6)
     assert sol.leave_one_out_effects(toy, 4)[1].item() == pytest.approx(1.9)

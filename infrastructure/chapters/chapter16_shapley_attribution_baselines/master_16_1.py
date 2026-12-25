@@ -124,7 +124,7 @@ You'll take the scores apart into what each group of components adds beyond its 
 >
 > - Recover every interaction in a game from its scores alone
 > - Explain what each way of giving credit does with an interaction
-> - Turn rival explanations into interventions, with a knock-out that should change nothing as the control
+> - Turn rival explanations into interventions, including one that should change nothing
 
 ### 4️⃣ Spend fewer orders
 
@@ -147,7 +147,7 @@ Five experiments we ran and didn't show you, each changing one thing in a call y
 
 ### ☆ Bonus
 
-Turn the interactions up and down, hunt for special sets of orders, and read what this lesson doesn't show.
+Turn the interactions up and down, and read what this lesson doesn't show.
 '''
 
 
@@ -349,11 +349,9 @@ From nobody to everybody the score changes by 4.1</pre>
 
 ##### Question - this table is everything there is to know about the model. What do you notice about the memory?
 
-Compare a few lines that differ only in the memory, for example *router* and *memory + router*, or *input + router* and *input + memory + router*.
-
 <details><summary>Answer</summary>
 
-Adding the memory to the router takes the score from 0.70 down to -0.10. Adding it to the input and the router takes the score from 1.50 up to 3.40.
+Compare lines that differ only in the memory. Adding the memory to the router takes the score from 0.70 down to -0.10. Adding it to the input and the router takes the score from 1.50 up to 3.40.
 So it isn't obvious that there's one answer to "what does the memory do?". It's also hard to see any order in 16 lines of numbers. Let's go about it systematically.
 
 </details>
@@ -703,7 +701,7 @@ Here's an idea. Suppose the components arrive one at a time, and each is credite
 | $b$, then $a$ | 3 | 0 | 3 |
 | average | 2 | 1 | 3 |
 
-In any one order the credits add up to the total change, because every step from nobody to everybody is credited to somebody. But a single order isn't fair: whoever arrives late collects the points the two make together.
+In any one order the credits add up to the total change, because every step from nobody to everybody is credited to somebody. But a single order isn't fair, because the credits depend on who happened to come first.
 So we average over all orders. That average is the **Shapley value**.
 '''
 
@@ -1059,17 +1057,18 @@ r'''
 
 Implement `compare_answers(values, num_players, player)`. It returns `{"model": report, "control": report}`: the same report for the model you pass in and for an interaction-free control that you build from it.
 
-**The control** is a game of its own. With everything off it scores the same as the model, and each component has the same effect *on its own* as in the model. But in the control a component always has that effect, whoever else is on.
+**The control** is a game of its own. With everything off it scores the same as the model. Each component that is switched on then adds what it adds *on its own* in the model, and nothing else happens.
 
-**Each report** is a dictionary with three entries:
+**Each report** is a dictionary with four entries:
 
+- `"scores"`: the score table of the game it describes;
 - `"effects"`: the player's effect in every context;
 - `"answers"`: `{"on its own": ..., "fair share": ..., "ablated": ...}`, three floats;
-- `"wrong sign"`: for each of the three answers, the number of contexts in which the player's real effect has the *opposite* sign. Zero is neither positive nor negative, and numbers closer to zero than `1e-9` count as zero.
+- `"exactly right"`: for each of the three answers, the number of contexts in which it *is* the player's effect (within `1e-6`, because of rounding errors).
 
 <details><summary>Hint</summary>
 
-Write a helper that makes the report for one game, and call it twice. The control's score table can be built with `coalition_values_from_function`.
+Write a helper that makes the report for one game, and call it twice. You already have a function that turns a scoring rule into a score table.
 
 </details>
 '''
@@ -1081,15 +1080,12 @@ Write a helper that makes the report for one game, and call it twice. The contro
 
 # EXERCISE
 # def compare_answers(values: Mapping[Coalition, float], num_players: int, player: int) -> dict[str, dict]:
-#     """Three summaries of one player's effects, and how often each has the wrong sign, for the model and a control."""
+#     """Three summaries of one player's effects, and how often each is exactly right, for the model and a control."""
 #     raise NotImplementedError()
 # END EXERCISE
 # SOLUTION
 def compare_answers(values: Mapping[Coalition, float], num_players: int, player: int) -> dict[str, dict]:
-    """Three summaries of one player's effects, and how often each has the wrong sign, for the model and a control."""
-
-    def sign(number: float) -> int:
-        return 0 if abs(number) < 1e-9 else (1 if number > 0 else -1)
+    """Three summaries of one player's effects, and how often each is exactly right, for the model and a control."""
 
     def report(game: Mapping[Coalition, float]) -> dict[str, dict]:
         effects = marginal_effects(game, num_players, player)
@@ -1098,11 +1094,10 @@ def compare_answers(values: Mapping[Coalition, float], num_players: int, player:
             "fair share": exact_shapley_values(game, num_players)[player].item(),
             "ablated": leave_one_out_effects(game, num_players)[player].item(),
         }
-        wrong_sign = {
-            question: sum(sign(answer) * sign(effect) == -1 for effect in effects.values())
-            for question, answer in answers.items()
+        exactly_right = {
+            question: sum(abs(answer - effect) < 1e-6 for effect in effects.values()) for question, answer in answers.items()
         }
-        return {"effects": effects, "answers": answers, "wrong sign": wrong_sign}
+        return {"scores": game, "effects": effects, "answers": answers, "exactly right": exactly_right}
 
     empty_score = values[frozenset()]
     own_effects = standalone_effects(values, num_players).tolist()
@@ -1124,7 +1119,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Make a prediction first:** where will the control's three answers for the memory be? And in the toy, will one of the three answers have the wrong sign less often than the others, or will it be a tie?
+**Make a prediction first:** where will the control's three answers for the memory be? And in how many of the eight contexts will each answer be exactly the effect that the memory really has?
 '''
 
 
@@ -1137,7 +1132,7 @@ context_weights = {context: arrival_weight(len(context), 4) for context in memor
 utils.plot_three_answers(comparison["model"], comparison["control"], context_weights, player=memory)
 plt.show()
 for name, report in comparison.items():
-    print(f"{name:<8} contexts where each answer has the wrong sign: {report['wrong sign']}")
+    print(f"{name:<8} everything on: {report['scores'][everybody]:.1f}   exactly right in: {report['exactly right']}")
 
 
 # ! CELL TYPE: markdown
@@ -1156,8 +1151,8 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">model    contexts where each answer has the wrong sign: {'on its own': 4, 'fair share': 4, 'ablated': 4}
-control  contexts where each answer has the wrong sign: {'on its own': 0, 'fair share': 0, 'ablated': 0}</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">model    everything on: 4.4   exactly right in: {'on its own': 2, 'fair share': 0, 'ablated': 2}
+control  everything on: 1.4   exactly right in: {'on its own': 8, 'fair share': 8, 'ablated': 8}</pre>
 
 </details>
 
@@ -1167,12 +1162,13 @@ control  contexts where each answer has the wrong sign: {'on its own': 0, 'fair 
 
 **All three, depending on the question you ask.** On its own it's harmful (-0.2), its fair share says useful (+0.6), and ablation says essential (+1.9, which is more than a third of 4.1).
 Essential doesn't mean that nothing works without it: the other three still score 2.5.
-The two boxed cells of the heatmap are the first and the last answer, one corner each. The middle one is the average of all eight cells, with the corners weighted most.
 
-The bottom row shows that the interactions are what makes the question matter. Without them the memory has the same effect in all eight contexts, all three answers are the same number, and none of them ever has the wrong sign.
-In the toy, whichever of the three you report, the memory does the opposite in 4 of its 8 contexts.
+The two boxed cells of the heatmap are the first and the last answer. Each of them is exactly right in 2 of the 8 contexts. The fair share averages all eight cells, with the corners weighted most, and it's right in none:
+**the memory never contributes 0.6.**
+The nearest effect it really has is 1.0. That's what an average of two very different behaviours looks like.
 
-The fair share falls into a gap: **the memory never contributes 0.6.** The nearest effect it really has is 1.0. That's what an average of two very different behaviours looks like.
+The control scores only 1.4 with everything on, and there every answer is right in all eight contexts. So the three summaries aren't to blame. Without interactions the question has one answer, and with them it has several.
+
 If you're asked "how much of the 4.1 should the memory get?", 0.6 is a good answer. If you're asked "what will happen if I switch the memory on?", you need the heatmap.
 
 </details>
@@ -1192,7 +1188,7 @@ You could think of other rules. Here are five, and all of them look reasonable:
 - **rescaled leave one out**: multiply those effects by one number, so that they add up to the total change;
 - **equal split**: everybody gets the same share of the total change;
 - **one fixed order**: let the players arrive once, in the order 0, 1, 2, 3;
-- **plain mean**: average a player's effects over the contexts, every context with the same weight.
+- **plain mean**: average a player's effects over the contexts, every context with the same weight (the *Banzhaf value*).
 
 In 1953 Lloyd Shapley wrote down properties that a fair rule should have, and proved that only one rule has all of them in every game.
 These properties, the **axioms**, are usually given as four today, and they're easy to turn into tests:
@@ -1330,7 +1326,7 @@ readout_only = coalition_values_from_function(4, lambda active: 3.0 * (3 in acti
 print(f"{'violation of':<24}{'adds up':>10}{'dummy':>10}{'symmetry':>10}{'additivity':>12}    memory's credit")
 for name, rule in rules.items():
     report = axiom_violations(rule, toy_values, readout_only, num_players=4)
-    cells = ["ok" if violation < 1e-9 else f"{violation:.2f}" for violation in report.values()]
+    cells = ["ok" if violation < 1e-6 else f"{violation:.2f}" for violation in report.values()]
     credit = rule(toy_values, 4)[memory]
     print(f"{name:<24}{cells[0]:>10}{cells[1]:>10}{cells[2]:>10}{cells[3]:>12}    {credit:+.2f}")
 
@@ -1378,7 +1374,7 @@ r'''
 
 - The Shapley value is a component's effect averaged over all arrival orders, which is the same as a weighted sum over contexts.
 - The memory's fair share is 0.6. It's a good answer to "how should we split the 4.1?" and a bad one to "what does the memory do?", because the memory has that effect in no context.
-- Without interactions, standalone, Shapley and leave-one-out credit are the same number. With them, each of these three numbers has the wrong sign in half of the memory's contexts.
+- Without interactions, standalone, Shapley and leave-one-out credit are the same number.
 - Credits that add up are not enough. Each axiom rules out a mistake that the other three miss.
 - We've blamed the interactions, but we haven't found them yet. That's next.
 '''
@@ -1405,7 +1401,7 @@ To find out, split each score into what every group of components adds beyond it
 
 Go back to the two players from Part 2: $v(\varnothing)=0$, $v(\{a\})=1$, $v(\{b\})=0$, $v(\{a,b\})=3$. Player $a$ alone is worth 1 and $b$ alone is worth 0, but together they score 3.
 Two of the three points show up only when both are there, so they belong to the *pair*.
-We call this extra the **dividend** $d$ of the group: $d(\{a\})=1$, $d(\{b\})=0$ and $d(\{a,b\})=2$.
+We call this extra the **dividend** $d$ of the group (a *Harsanyi dividend* in the literature): $d(\{a\})=1$, $d(\{b\})=0$ and $d(\{a,b\})=2$.
 
 For any group $T$, take its score and subtract the empty score and the dividends of all the smaller groups inside it. What is left is new, and it belongs to $T$ as a whole:
 
@@ -1694,7 +1690,7 @@ The +1.9 in the heatmap can't settle this, because it contains both dividends. S
 <details><summary>Answer</summary>
 
 1. Remove the pair, and in a second experiment remove the triple. If the pair does it, the memory stops helping without the pair and still helps without the triple. If the triple does it, it's the other way round.
-2. Remove a dividend that doesn't involve the memory, such as *router + readout*. That's the control: if it changes the memory's effects, something is wrong with the way we remove things.
+2. Remove a dividend that doesn't involve the memory, such as *router + readout*. If that changes the memory's effects, something is wrong with the way we remove things.
 3. The memory still helps after *either* removal. Then neither dividend is necessary in these two contexts. (If it stopped helping after either removal, both would be necessary.)
 
 </details>
@@ -1760,7 +1756,7 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now run the test you designed: the toy, the control, the toy without the pair, without the triple, and without both.
+Now run the tests you designed: the toy, the knock-out that should change nothing, and the toy without the pair, without the triple and without both.
 
 **Make a prediction first:** without the pair, in how many of its eight contexts will the memory still help? And what will its fair share be? (You have all the dividends, so you can work it out.)
 '''
@@ -1773,7 +1769,7 @@ Now run the test you designed: the toy, the control, the toy without the pair, w
 pair, triple = frozenset({0, 1}), frozenset({0, 1, 2})
 cases = {
     "The toy": [],
-    "Control, without router + readout": [frozenset({2, 3})],
+    "Without router + readout": [frozenset({2, 3})],  # should change nothing
     "Without the pair": [pair],
     "Without the triple": [triple],
     "Without both": [pair, triple],
@@ -1811,7 +1807,7 @@ r'''
 So in these two contexts either dividend is enough, and neither is necessary.
 
 With the router off it does take the pair: without it, +1.0 turns into -0.2.
-The control behaves as a control should: every cell is the same as in the toy.
+Removing *router + readout* changed nothing about the memory, as it should.
 
 This verdict holds for the toy's dividends and not for interactions in general. If the pair were worth 0.5 instead of 1.2, removing the triple would leave -0.2 + 0.5 - 0.6 = -0.3, and the triple would be necessary.
 
@@ -1910,16 +1906,50 @@ r'''
 # ! TAGS: []
 
 r'''
-## One order pays the last member
+## What one order does with an interaction
 
 Everything so far relied on measuring all 16 states. With 20 components there are a million, and more than $10^{18}$ orders, so in practice Shapley values are averaged over a *sample* of orders. How wrong does that make them?
 Can you tell before you've spent the compute?
 
-It helps to look at what a single order does with a dividend. A group's dividend appears in the score at the moment the group is complete, which is when its *last* member arrives.
-So one order pays the whole dividend to the member that comes last, and nothing to the others.
-In the order readout, memory, input, router, for example, the pair input-memory is completed by the input, so the input gets all of the +1.2. The router then completes the triple and gets all of the +1.5.
+Start with the smallest case: a game whose only dividend is the +1.5 of *input + memory + router*, and four single orders.
+'''
 
-Averaged over a sample of orders, a member gets the dividend times the fraction of orders in which it was the last of its group. The fair share of a group with $k$ members is $1/k$ each.
+
+# ! CELL TYPE: code
+# ! FILTERS: []
+# ! TAGS: [main]
+
+triple_only = game_from_dividends(4, {triple: 1.5})
+for ordering in [(0, 1, 2, 3), (3, 1, 0, 2), (2, 0, 3, 1), (1, 2, 0, 3)]:
+    credits = credits_in_order(triple_only, ordering).tolist()
+    print(f"{', '.join(PLAYER_NAMES[player] for player in ordering):<34}", dict(zip(PLAYER_NAMES, credits)))
+
+
+
+# ! CELL TYPE: markdown
+# ! FILTERS: []
+# ! TAGS: []
+
+r'''
+<details><summary>Expected output</summary>
+
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">input, memory, router, readout     {'input': 0.0, 'memory': 0.0, 'router': 1.5, 'readout': 0.0}
+readout, memory, input, router     {'input': 0.0, 'memory': 0.0, 'router': 1.5, 'readout': 0.0}
+router, input, readout, memory     {'input': 0.0, 'memory': 1.5, 'router': 0.0, 'readout': 0.0}
+memory, router, input, readout     {'input': 1.5, 'memory': 0.0, 'router': 0.0, 'readout': 0.0}</pre>
+
+</details>
+
+##### Question - what do you notice? How can you tell from an order who gets the +1.5?
+
+<details><summary>Answer</summary>
+
+The member of the group that arrives *last* gets all of it, because that's when the group is complete. The other members get nothing, and it doesn't matter where the readout stands.
+
+So over a sample of orders, a member gets the dividend times the fraction of orders in which it came last of its group. In a group of $k$ members, the fair fraction is $1/k$.
+
+</details>
+
 This gives you a way to judge a sample before you look at a single score.
 '''
 
@@ -2157,13 +2187,11 @@ Different coalitions the balanced six pass through: 14 of 16</pre>
 
 <details><summary>Help - how should I interpret this?</summary>
 
-A typical random set of six orders gets some component wrong by about 0.45, which is most of the memory's 0.6. The balanced six are **exact**, with a quarter of the orders.
-And `find_balanced_orderings` never saw a score. It only made sure that in each of the four interacting groups everyone comes last equally often, so that every dividend is shared as Shapley would share it.
+A typical random set of six orders gets some component wrong by about 0.45, which is most of the memory's 0.6. The balanced six are **exact**, and `find_balanced_orderings` never saw a score.
+It only made sure that in each of the four interacting groups everyone comes last equally often. (Your set may contain other orders than ours.)
 
-That isn't a quarter of the measurements, though. Our six orders pass through 14 of the 16 coalitions, and you had measured all 16 before you knew which groups interact.
-On this toy, balance saves next to nothing. It pays off when there are too many coalitions to measure and you have another reason to believe that only certain groups interact.
-
-Your set may contain other orders than ours. There are 134,596 ways to choose six of the 24 orders, and 2,532 of them (about 1 in 53) are balanced for these four groups.
+Six orders are a quarter of the orders, but not a quarter of the measurements. Ours pass through 14 of the 16 coalitions, and you had measured all 16 before you knew which groups interact.
+Balance pays off when there are too many coalitions to measure and you have another reason to believe that only certain groups interact.
 
 </details>
 '''
@@ -2209,8 +2237,7 @@ Times each component comes last: {'input': 2, 'memory': 2, 'router': 2, 'readout
 <details><summary>Help - how should I interpret this?</summary>
 
 No: one new interaction is enough to break them. Six orders can't be balanced for a group of four, because 6 isn't divisible by 4: some component always comes last more often than another.
-In our set the readout never comes last of all four, so it gets nothing of the +2.0 and misses its fair share of 0.5.
-Your set may be off by 0.17 instead: those are the only two possibilities for a set of six that is balanced for the toy's own four groups.
+In our set the readout never comes last of all four, so it gets nothing of the +2.0 and misses its fair share of 0.5. (Yours may be off by 0.17 instead.)
 
 The credits from these six orders still add up to the model's total change. Nothing in the numbers warns you that they are wrong.
 
@@ -2234,7 +2261,7 @@ That only says that fewer than 12 can't work. Whether 12 are enough depends on f
 
 r'''
 Here's a candidate for such a set. Take the orders you can reach from 0, 1, 2, 3 with an *even* number of swaps.
-We'll check it for balance, and then test it on the toy, with the four-way interaction, and on 200 games whose 16 scores are random numbers.
+We'll check it for balance, and then test it on the toy with and without the four-way interaction.
 '''
 
 
@@ -2250,14 +2277,6 @@ def is_even(ordering: tuple[int, ...]) -> bool:
 even_orderings = [order for order in all_orderings if is_even(order)]
 every_group = [group for group in all_coalitions(4) if group]
 print(f"{len(even_orderings)} even orders, balanced for all {len(every_group)} groups: {is_balanced(even_orderings, every_group)}")
-
-generator = t.Generator().manual_seed(0)
-random_games = [
-    dict(zip(all_coalitions(4), t.randn(16, generator=generator, dtype=t.float64).tolist())) for _ in range(200)
-]
-even_errors = t.tensor([sample_error(game, even_orderings) for game in random_games])
-six_errors = t.tensor([sample_error(game, balanced_six) for game in random_games])
-print(f"200 random games: largest error of the 12 even orders {even_errors.max():.0e}, median error of the balanced six {six_errors.median():.2f}")
 
 sizes = [2, 4, 6, 8, 12, 16, 20, 24]
 random_sets, chosen_sets = {}, {}
@@ -2287,8 +2306,7 @@ r'''
 r'''
 <details><summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">12 even orders, balanced for all 15 groups: True
-200 random games: largest error of the 12 even orders 4e-16, median error of the balanced six 0.49</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">12 even orders, balanced for all 15 groups: True</pre>
 
 </details>
 
@@ -2296,11 +2314,10 @@ r'''
 
 <details><summary>Answer</summary>
 
-It depends on what you're ready to assume. The figure shows both sides. Random samples close in on the answer slowly, but they do so in both games. The six orders you chose are exact on the left and wrong on the right.
-The 12 even orders are exact in both, and on every random game we tried.
+It depends on what you're ready to assume. Random samples close in on the answer slowly, but they do so in both games. Your six orders are exact on the left and wrong on the right.
+The 12 even orders are balanced for every group, so they're exact in every four-player game.
 
-Your six orders worked because you knew which groups interact, and you knew that because you had measured all 16 states.
-On a real model you'd have to assume it, for example "no interactions of four or more components", and a wrong assumption fails silently.
+Your six orders worked because you knew which groups interact. On a real model you'd have to assume it, and a wrong assumption fails silently.
 If you do use a balanced set, say which interactions you assumed away, and don't call the result exact.
 
 </details>
@@ -2314,10 +2331,10 @@ If you do use a balanced set, say which interactions you assumed away, and don't
 r'''
 ## What we found, and how we know
 
-| Claim | The experiment behind it | Its control |
+| Claim | The experiment behind it | What we compared it with |
 |---|---|---|
 | The memory hurts without the input and helps with it. | Its effect in all eight contexts | The readout: switching it doesn't change the effect |
-| No single number describes that. | Three summaries, each with the wrong sign in 4 of 8 contexts | The interaction-free model: 0 of 8 |
+| No single number describes that. | Three summaries, exactly right in 2, 0 and 2 of the 8 contexts | The control without interactions: 8, 8 and 8 |
 | Shapley's average is special among credit rules. | Four axioms as tests: five other rules each fail one of them | Shapley passes all four |
 | With input and router on, either of two interactions is enough to make the memory help (in this toy). | Knocking out the pair (+0.7 is left), the triple (+0.4) and both (-0.8) | Knocking out *router + readout* changes nothing |
 | A sample of orders is exact if every interacting group is balanced. | Six balanced orders on the toy | 2,000 random sets of six; a four-way interaction breaks it |
@@ -2334,8 +2351,8 @@ r'''
 ## Summary of 4️⃣
 
 - One arrival order pays each dividend to the last member of its group. A sample of orders is exact if, in every interacting group, all members come last equally often.
-- That check looks only at the orders and the groups. Six balanced orders gave exact Shapley values on the toy, where a typical random six is off by 0.45.
-- The same six fail as soon as all four components interact. For exact credit in every four-player game you need at least 12 orders, and the 12 even ones do it.
+- That check needs no scores, but it needs to know which groups interact. Six balanced orders were exact on the toy, and failed as soon as all four components interacted.
+- For exact credit in every four-player game you need at least 12 orders, and the 12 even ones do it.
 '''
 
 
@@ -2372,7 +2389,7 @@ It's the most useful thing that can happen in this lesson, because it shows you 
 - **Medium** means one setting beyond the range you ran.
 - **Hard** means a regime you never saw, or a number rather than a direction.
 
-**Scoring.** The right interval earns full points and any other interval earns nothing; a ranking earns one point for each pair of runs you order correctly. There are 16 points in total.
+**Scoring.** The right interval earns full points and any other interval earns nothing. There are 12 points in total.
 The score is for you: it isn't saved or sent anywhere.
 
 > ```yaml
@@ -2442,19 +2459,23 @@ r'''
 # ! TAGS: []
 
 r'''
-## Q3. A new partner &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 6 points
+## Q3. A new partner &nbsp;·&nbsp; Medium &nbsp;·&nbsp; 2 points
 
-**From the lesson.** The Shapley values of the toy are 1.9 for the input, 0.6 for the memory, 1.05 for the router and 0.55 for the readout.
+**From the lesson.** The readout's Shapley value is 0.55.
 
 **This question changes.** The memory and the readout start to work together: that pair gets a dividend of +1.0.
 
 ```diff
-- exact_shapley_values(toy_values, num_players=4)
+- exact_shapley_values(toy_values, num_players=4)[3]
 + partners = game_from_dividends(4, toy_dividends | {frozenset({1, 3}): 1.0}, baseline=0.3)
-+ exact_shapley_values(partners, num_players=4)
++ exact_shapley_values(partners, num_players=4)[3]
 ```
 
-**Rank the four components by Shapley value, lowest to highest**, writing e.g. `C < B = A`, with `=` for two within 0.02 of each other. They are **A** input, **B** memory, **C** router and **D** readout.
+**What is the readout's Shapley value now?**
+
+| a | b | c | d | e |
+|---|---|---|---|---|
+| below 0.6 | 0.6 to 0.9 | 0.9 to 1.2 | 1.2 to 1.6 | 1.6 or more |
 '''
 
 
@@ -2532,7 +2553,7 @@ Fill in every answer before you open any Reveal below.
 my_answers = {
     "Q1": "",  # "a" to "e"
     "Q2": "",
-    "Q3": "",  # e.g. "C < B = A < D", from lowest to highest
+    "Q3": "",
     "Q4": "",
     "Q5": "",
 }
@@ -2559,12 +2580,12 @@ Now the key, and your score. (The key is written out in the cell below. If you'd
 # ! TAGS: [main]
 
 sys.path.append(str(root_dir / "infrastructure" / "extension" / "learner"))
-from quiz import Interval, Quiz, Ranking
+from quiz import Interval, Quiz
 
 quiz = Quiz({
     "Q1": Interval("d", points=2),
     "Q2": Interval("c", points=2),
-    "Q3": Ranking("C = D < B < A"),
+    "Q3": Interval("c", points=2),
     "Q4": Interval("e", points=3),
     "Q5": Interval("b", points=3),
 })
@@ -2610,15 +2631,14 @@ If you chose a, you probably trusted a summary. If you chose d, you assumed that
 <details>
 <summary>Reveal - Q3: a new partner</summary>
 
-The Shapley values are **input 1.9, memory 1.1, router 1.05 and readout 1.05**.
+The readout gets **1.05**, up from 0.55.
 
-**Answer: C = D < B < A.**
+**Answer: c.**
 
-**The mental model.** A dividend is shared equally among the members of its group and touches nobody else.
-The memory and the readout each gain 0.5, which lifts the readout from 0.55 to a tie with the router and the memory from 0.6 to just above both.
+**The mental model.** A dividend is shared equally among the members of its group and touches nobody else. The readout and the memory each gain 0.5, and the input and the router keep what they had.
 
-If you put the readout above the router, you paid it the whole dividend, as leave-one-out would.
-If you moved the router or the input, look again at the axioms: by additivity, the new pair is a game of its own in which those two are dummies.
+If you chose a, you left the readout where it was. If you chose b, you split the new point among all four components, but the input and the router are dummies in the new pair.
+If you chose d, you paid the readout the whole dividend, as leave-one-out would.
 </details>
 
 <details>
@@ -2634,7 +2654,7 @@ Here that's the memory, and it misses its third of 1.5, which is 0.5. The two ot
 Any order paired with its reverse has the same problem: somebody is always in the middle.
 
 This is a useful trick all the same. If a model has only direct effects and pairs, two orders are enough for exact Shapley values, however many components there are.
-[SHAP's permutation explainer](https://shap.readthedocs.io/en/latest/generated/shap.PermutationExplainer.html) uses it: it goes through every sampled order forwards and backwards.
+[SHAP's permutation explainer](https://shap.readthedocs.io/en/latest/generated/shap.PermutationExplainer.html) uses it: it goes through every sampled order forwards and backwards (*antithetic sampling*).
 
 If you chose a, you remembered that reversing cancels something, but it cancels only in the pairs. If you chose c, you found the error of the two ends and not that of the middle.
 </details>
@@ -2707,7 +2727,8 @@ q1_value = surplus(game_from_dividends(4, toy_dividends | {everybody: 1.0}, base
 flipped = game_from_dividends(4, toy_dividends | {triple: -1.5}, baseline)
 q2_value = sum(effect > 1e-9 for effect in marginal_effects(flipped, num_players=4, player=memory).values())
 partners = game_from_dividends(4, toy_dividends | {frozenset({1, 3}): 1.0}, baseline)
-q3_values = dict(zip("ABCD", exact_shapley_values(partners, num_players=4).tolist()))
+q3_values = exact_shapley_values(partners, num_players=4).tolist()
+q3_value = q3_values[3]
 there_and_back = permutation_shapley_values(toy_values, 4, [(0, 1, 2, 3), (3, 2, 1, 0)])
 q4_value = (there_and_back - exact).abs().max().item()
 backup_values = coalition_values_from_function(5, with_backup)
@@ -2716,7 +2737,7 @@ q5_value = backup_shapley[memory].item()
 
 print(f"Q1: surplus {surplus(toy_values):.2f} before, {q1_value:.2f} with the four-way interaction")
 print(f"Q2: helps in {q2_value} of 8;", {name: round(value, 2) for name, value in compare_answers(flipped, 4, memory)["model"]["answers"].items()})
-print("Q3:", {f"{letter} {name}": round(value, 3) for (letter, value), name in zip(q3_values.items(), PLAYER_NAMES)})
+print("Q3: Shapley values with the new pair", {name: round(value, 3) for name, value in zip(PLAYER_NAMES, q3_values)})
 print("Q4: errors per component", [round(error, 3) for error in (there_and_back - exact).tolist()])
 print("Q5: Shapley values with a backup", [round(value, 3) for value in backup_shapley.tolist()])
 print("    leave-one-out with a backup ", [round(value, 3) for value in leave_one_out_effects(backup_values, 5).tolist()])
@@ -2724,7 +2745,7 @@ utils.plot_quiz_runs(
     {
         "Q1: leave-one-out surplus": {"the toy": surplus(toy_values), "*plus a four-way +1.0": q1_value},
         "Q2: contexts where the memory helps": {"the toy": 4, "*triple at -1.5": q2_value},
-        "Q3: Shapley values, new pair": {f"*{name}": value for name, value in zip(PLAYER_NAMES, q3_values.values())},
+        "Q3: the readout's Shapley value": {"the toy": exact[3].item(), "*new pair": q3_value},
         "Q4: largest error": {"balanced six": sample_error(toy_values, balanced_six), "*there and back": q4_value},
         "Q5: the memory's Shapley value": {"one memory": exact[memory].item(), "*each of two copies": q5_value},
     },
@@ -2735,14 +2756,13 @@ plt.show()
 EDGES = {
     "Q1": [4.5, 5.25, 6.5, 8.0],
     "Q2": [1, 2, 4, 6],
+    "Q3": [0.6, 0.9, 1.2, 1.6],
     "Q4": [0.1, 0.2, 0.3, 0.45],
     "Q5": [0.05, 0.2, 0.4, 0.8],
 }
-for name, value in {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}.items():
+for name, value in {"Q1": q1_value, "Q2": q2_value, "Q3": q3_value, "Q4": q4_value, "Q5": q5_value}.items():
     letter = interval_of(value, EDGES[name])
     assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, the run says {letter} ({value:.4g})"
-ranking = Ranking.from_values(q3_values, eps=0.02)
-assert quiz.questions["Q3"].grade(ranking.key_text)[0] == quiz.questions["Q3"].out_of, f"Q3: the runs say {ranking.key_text}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
 
 
@@ -2763,9 +2783,7 @@ r'''
 <details>
 <summary>Help - how should I read this figure?</summary>
 
-One panel per question; gray bars are runs from the lesson and orange bars are the new ones.
-**Q1:** one four-way interaction of +1.0 adds 3.0 to the surplus. **Q2:** the memory keeps two of its four good contexts. **Q3:** the new pair lifts the memory and the readout by the same amount, and the router and the readout tie.
-**Q4:** two orders that mirror each other leave an error of 0.5, where six balanced ones leave none. **Q5:** with a backup, each copy of the memory gets about a fifth of the single memory's credit.
+One panel per question; gray bars are runs from the lesson and orange bars are the new ones. The numbers are the ones in the reveals above.
 
 </details>
 
@@ -2799,20 +2817,6 @@ Multiply all four interactions by one number $s$ and keep the direct effects. At
 There's a range of strengths in between where leave-one-out already says "keep it" while its fair share still says "it's a net loss".
 Derive both crossings from the dividends (each credit is a straight line in $s$), then check them with `game_from_dividends`.
 
-## Bonus: the twelve special sixes
-
-In Part 4 your six orders were balanced for the four groups that interact in the toy.
-Some sets of six are balanced for *every* pair and *every* triple of the four components, so that they are exact for any game without a four-way interaction.
-We count 12 such sets among the 134,596. Can you find them with `is_balanced`?
-(Go through all sets with `itertools.combinations`, and check the pairs first, because most sets fail there.) What do the 12 have in common, and does any of them contain an order together with its own reverse?
-
-<details><summary>What we found</summary>
-
-None of the 12 contains an order together with its own reverse. In each of them two components come last twice and the other two come last once, which is as even as six orders can be for a group of four.
-So with the four-way interaction of +2.0 from Part 4, every one of them would be off by 0.17.
-
-</details>
-
 ## What this lesson doesn't show
 
 - The toy has four components and a rule that we wrote. A real model rarely comes with a list of its interactions, so you can't check an explanation against the truth as you did in Part 3.
@@ -2822,6 +2826,10 @@ So with the four-way interaction of +2.0 from Part 4, every one of them would be
 - The Shapley value is the only rule with the four axioms, but you don't have to want these four. If your question is "what breaks if I remove this?", leave-one-out answers it exactly.
 
 Where to go next: section 16.2 estimates Shapley values from a budget of coalitions instead of orders, and section 16.6 looks for the few interactions that matter among GPT-2's 65,536 ways to mask sixteen words.
+
+For something similar to Q5's backup memory in a trained model, see the *backup name mover* heads in
+[1.4.1 Indirect Object Identification](../../../chapter1_transformer_interp/exercises/part41_indirect_object_identification/), which take over when you ablate the name movers.
+It's an analogy: nothing in this lesson measured those heads.
 
 ## Reading links
 
