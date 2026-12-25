@@ -49,9 +49,9 @@ What does it respond to? Endings of words? Endings that follow "bar"? Or anythin
 
 One small experiment tells you more. Put `"an"` after `"He wrote the word"`, and the latent, which gave 10 out of 10 on `"Bar" + "an"`, gives 0. It isn't the ending alone.
 
-An **automated interpretability agent**, such as [MAIA](https://multimodal-interpretability.csail.mit.edu/maia/), is a language model that is allowed to run experiments like this one: it gets a tool, proposes an experiment, reads the result and goes on until it can
-explain the unit. That sounds obviously better than showing a model a list of top examples, as we did in [7.2]. In this lesson you'll build such an agent, and then find out whether it is, by asking a question that is easy to skip: *what would the same reader have learned from
-different evidence with the same budget?*
+An **automated interpretability agent**, such as [MAIA](https://multimodal-interpretability.csail.mit.edu/maia/), is a language model that is allowed to run experiments like this one: it gets a tool, proposes an experiment, reads
+the result and goes on until it can explain the unit. That sounds obviously better than showing a model a list of top examples, as we did in [7.2]. In this lesson you'll build such an agent, and then find out whether it is, by
+asking a question that is easy to skip: *what would the same reader have learned from different evidence with the same budget?*
 
 We'll work with planted units, for which we know the truth, and with latents of a sparse autoencoder on GPT-2 Small. The agent is Qwen3-1.7B, a model small enough to run on your own GPU and to make its mistakes in plain sight.
 
@@ -74,8 +74,8 @@ r'''
 
 ### 1️⃣ Which experiment should you run next?
 
-One unit, one observation and nine explanations that all fit it. You'll write a controller that picks the experiment on which the explanations disagree most, and see how many experiments it saves compared with picking at random or checking your
-favourite explanation.
+One unit, one observation and nine explanations that all fit it. You'll write a controller that picks the experiment on which the explanations disagree most, and see how many experiments it saves compared with picking at random or
+checking your favourite explanation.
 
 > ##### Learning Objectives
 >
@@ -96,8 +96,8 @@ You'll replace the controller by a language model that writes its experiments as
 
 ### 3️⃣ Does choosing beat watching?
 
-Now for real GPT-2 latents. You'll give one fixed reader the same number of observations from different sources (top excerpts, random edits, your controller, Qwen, and wrong answers as a control) and measure how well it predicts new sentences. Then you'll
-write the prompt that turns evidence into an explanation, and check which score notices the difference.
+Now for real GPT-2 latents. You'll give one fixed reader the same number of observations from different sources (top excerpts, random edits, your controller, Qwen, and wrong answers as a control) and measure how well it predicts
+new sentences. Then you'll write the prompt that turns evidence into an explanation, and check which score notices the difference.
 
 > ##### Learning Objectives
 >
@@ -265,7 +265,8 @@ r'''
 <details>
 <summary>Hint</summary>
 
-`predictions[:, list(observed)]` picks the observed columns. If `sigma` is small, `exp(-E / 2σ²)` underflows to 0 for every hypothesis; subtracting the smallest error from all of them first leaves the ratio unchanged and keeps the best one at 1.
+`predictions[:, list(observed)]` picks the observed columns. If `sigma` is small, `exp(-E / 2σ²)` underflows to 0 for every hypothesis; subtracting the smallest error from all of them first leaves the ratio unchanged and keeps the
+best one at 1.
 
 </details>
 '''
@@ -457,7 +458,8 @@ Put the pieces in a loop. `respond(p)` runs experiment `p` on the unit and retur
 
 1. compute the weights. If one hypothesis has weight above 0.99, stop with reason `"identified"`;
 2. if `budget` experiments have been run, stop with reason `"budget exhausted"`;
-3. ask the policy for a probe. If it returns `None`, stop. The reason is `"declined"` if some unobserved probe still has disagreement above `1e-9`, and `"indistinguishable"` if none has. (A policy that gives up is not the same as a question that can't be answered.)
+3. ask the policy for a probe. If it returns `None`, stop. The reason is `"declined"` if some unobserved probe still has disagreement above `1e-9`, and `"indistinguishable"` if none has. (A policy that gives up is not the same as
+   a question that can't be answered.)
 4. otherwise run the experiment, record the response, and go back to 1.
 
 Return a dictionary with `order` (the probes that were run, in order), `observed`, `weights` (a list with the weights before the first experiment and after each one) and `reason`.
@@ -558,11 +560,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-Nine explanations become five, then three, then two, then one: four experiments. The orange octagon doesn't fire, which rules out the four explanations that said it would. The orange circle rules out two more, the red square one, and the red octagon
-settles it between "red circle" and "red round shape". All four answers were "no", and all four taught us something.
+Nine explanations become five, then three, then two, then one: four experiments. The orange octagon doesn't fire, which rules out the four explanations that said it would. The orange circle rules out two more, the red square one,
+and the red octagon settles it between "red circle" and "red round shape". All four answers were "no", and all four taught us something.
 
-Look at how the map changes after every answer. The orange circle becomes the best experiment only once the orange octagon has failed. The white cells are objects whose result the remaining explanations already agree on; there is no point in showing them to
-the unit. The object that the last explanation was named after, the red circle, was never shown again.
+Look at how the map changes after every answer. The orange circle becomes the best experiment only once the orange octagon has failed. The white cells are objects whose result the remaining explanations already agree on; there is
+no point in showing them to the unit. The object that the last explanation was named after, the red circle, was never shown again.
 
 </details>
 '''
@@ -642,8 +644,8 @@ r'''
 
 Your controller has identified 78% of the units after 3 experiments and all of them after 4. A yes-or-no answer can at best halve nine explanations, so nobody can do it in fewer than 4 in the worst case.
 
-Random choices get there slowly: 28% after 4 experiments and 52% after 8, because most of the 25 objects can't separate the explanations that are left. The confirming policy is not simply slow, it's stuck: it identifies nobody during the first 4
-experiments. It keeps running experiments that its favourite explanation expects to succeed, and those are mostly the ones on which the rivals agree. It takes 10 experiments before it has identified all nine.
+Random choices get there slowly: 28% after 4 experiments and 52% after 8, because most of the 25 objects can't separate the explanations that are left. The confirming policy is not simply slow, it's stuck: it identifies nobody
+during the first 4 experiments. It keeps running experiments that its favourite explanation expects to succeed, and those are mostly the ones on which the rivals agree. It takes 10 experiments before it has identified all nine.
 
 All three policies have the same tool, budget, starting observation and way of reading the results. The only difference is the question they ask.
 
@@ -688,8 +690,8 @@ r'''
 
 It stopped after three experiments and reported `any circle`, with the reason `identified`. That's wrong for the red octagon, the red triangle and the red star.
 
-Nothing went wrong in the loop. "Any circle" is the only one of the nine explanations that fits everything it has seen, and it never looked further, because once one explanation is left there is no disagreement to follow. A controller can only
-separate the explanations it was given. This is why Part 3 doesn't ask the controller whether it is done: it tests what it believes on sentences that played no part in the search.
+Nothing went wrong in the loop. "Any circle" is the only one of the nine explanations that fits everything it has seen, and it never looked further, because once one explanation is left there is no disagreement to follow. A
+controller can only separate the explanations it was given. This is why Part 3 doesn't ask the controller whether it is done: it tests what it believes on sentences that played no part in the search.
 
 </details>
 '''
@@ -1095,13 +1097,13 @@ r'''
 r'''
 Planted units are easy to grade because we planted them. Now for units nobody planted: latents of the `gpt2-small-res-jb` sparse autoencoder at layer 8 of GPT-2 Small, the same family of SAEs as in [7.2].
 
-In [7.2] the explainer read a latent's **top excerpts**: the places in a large text sample where it fires most. That is *passive* evidence. Nobody chose it to test anything; it's simply what the search for large activations turned up. Here is
-the question this part is about: with the same number of observations, does it matter whether they are excerpts we are shown or experiments we choose?
+In [7.2] the explainer read a latent's **top excerpts**: the places in a large text sample where it fires most. That is *passive* evidence. Nobody chose it to test anything; it's simply what the search for large activations turned
+up. Here is the question this part is about: with the same number of observations, does it matter whether they are excerpts we are shown or experiments we choose?
 
 ## The same nine explanations, for a word in a context
 
-Take one excerpt, and call the token where the latent fires the **word** and everything before it the **context**. Whatever fires the latent could be in the word, in the context or in the combination, and one excerpt can't say which. That is
-the red circle again, with words for colours and contexts for shapes:
+Take one excerpt, and call the token where the latent fires the **word** and everything before it the **context**. Whatever fires the latent could be in the word, in the context or in the combination, and one excerpt can't say
+which. That is the red circle again, with words for colours and contexts for shapes:
 
 | | this context only | contexts like those in the excerpts | any context |
 |---|---|---|---|
@@ -1109,8 +1111,9 @@ the red circle again, with words for colours and contexts for shapes:
 | **words like those in the excerpts** | | | |
 | **any word** | | | |
 
-The experiments are **edits**: put a word from one excerpt after the context of another. For every latent we've built a **probe grid** out of its 7 strongest excerpts: 7 contexts plus one that has nothing to do with the latent (`"He wrote the word"`),
-and their words plus two unrelated ones (`" table"` and `" quickly"`). Each cell is one sentence, and the measurement is the latent's activation on the last word, scaled so that 10 is the largest activation in 1,000 documents.
+The experiments are **edits**: put a word from one excerpt after the context of another. For every latent we've built a **probe grid** out of its 7 strongest excerpts: 7 contexts plus one that has nothing to do with the latent
+(`"He wrote the word"`), and their words plus two unrelated ones (`" table"` and `" quickly"`). Each cell is one sentence, and the measurement is the latent's activation on the last word, scaled so that 10 is the largest
+activation in 1,000 documents.
 
 The excerpts themselves lie on the diagonal of this grid: context 3 with word 3 is excerpt 3. **Everything off the diagonal is a sentence that no list of top excerpts will ever show you.**
 '''
@@ -1132,7 +1135,7 @@ sae8 = utils.load_sae(8, device)
 pile = utils.load_pile_tokens(gpt2, 2000)
 excerpt_tokens, score_tokens = pile[:1000], pile[1000:]
 
-# 96 random latents. We used the middle 32 to choose `SIGMA` and `FIRES` below, so the results come from the other 64
+# 96 random latents. We used the middle 32 to choose `SIGMA` and `FIRES`, so the results come from the other 64
 shuffled_latents = utils.pick_latents(gpt2, sae8, excerpt_tokens, 96, seed=0)
 candidate_grids = utils.build_edit_grids(gpt2, sae8, excerpt_tokens, shuffled_latents[:32] + shuffled_latents[64:])
 
@@ -1144,11 +1147,11 @@ print(f"{len(candidate_grids)} latents; {len(grids)} still fire (activation 5 or
 # ! TAGS: []
 
 r'''
-Look at the last line that cell printed before going on. We cut each latent's strongest excerpt out of its document and pasted it into our own tool. The activation should be close to 10. For a few latents it was close to 0: they depend on
-something that a 16-token sentence doesn't have, such as text further back or the position in the document.
+Look at the last line that cell printed before going on. We cut each latent's strongest excerpt out of its document and pasted it into our own tool. The activation should be close to 10. For a few latents it was close to 0: they
+depend on something that a 16-token sentence doesn't have, such as text further back or the position in the document.
 
-This is a **positive control**: before you trust an instrument's zeros, check that it can read something you know is there. An agent that experiments on one of these latents gets nothing but zeros, whatever it tries, and could easily write
-a confident story about what the latent "does not respond to". We leave them out.
+This is a **positive control**: before you trust an instrument's zeros, check that it can read something you know is there. An agent that experiments on one of these latents gets nothing but zeros, whatever it tries, and could
+easily write a confident story about what the latent "does not respond to". We leave them out.
 
 **Make a prediction first:** a latent that only cares about the word, wherever it stands, and a latent that only cares about the context: what does each one look like in a grid with contexts as rows and words as columns?
 '''
@@ -1203,9 +1206,10 @@ r'''
 The same method, eight latents, and very different pictures. Here is how to read them:
 
 - **A full column** (19344, 11308): the word is enough. 19344 fires on `" *"` in every context, `"He wrote the word"` included, and 11308 on *growing*, *Growth* and *growth*.
-- **A full block** (6699): any of the words, in any context. The words are Nebraska, Pennsylvania, Alabama, Maine and Utah, and it fires on them even after `"He wrote the word"`. It never fires on `" table"`. This is a detector for US states.
-- **A block that stops at the red line** (15219, and 11476, the latent from the introduction): the words are exchangeable, but they need a context like the ones in the excerpts. 15219 fires on `"33"` after `"in 105"`, not after `"He wrote the word"`: it
-  responds to the second half of a long number.
+- **A full block** (6699): any of the words, in any context. The words are Nebraska, Pennsylvania, Alabama, Maine and Utah, and it fires on them even after `"He wrote the word"`. It never fires on `" table"`. This is a detector
+  for US states.
+- **A block that stops at the red line** (15219, and 11476, the latent from the introduction): the words are exchangeable, but they need a context like the ones in the excerpts. 15219 fires on `"33"` after `"in 105"`, not after
+  `"He wrote the word"`: it responds to the second half of a long number.
 - **Full rows** (some of 17010): the context is enough. After a line of blank space, 17010 fires on any word, `" table"` included.
 - **Only the diagonal** (23740, 11108): the excerpts fire, and almost no recombination does. 11108 fires on `"Or at" + " least"` and on none of the other words in that context.
 
@@ -1230,11 +1234,11 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Write the nine explanations as a table, as we did for the planted unit. The grid has `n_contexts` rows and `n_words` columns, and its cells are numbered row by row, so context `r` with word `c` is probe `r * n_words + c`. Context 0 and word 0 are
-"this context" and "this word" (the strongest excerpt). The first `n_excerpt_contexts` contexts and the first `n_excerpt_words` words come from excerpts; the rest are unrelated.
+Write the nine explanations as a table, as we did for the planted unit. The grid has `n_contexts` rows and `n_words` columns, and its cells are numbered row by row, so context `r` with word `c` is probe `r * n_words + c`. Context
+0 and word 0 are "this context" and "this word" (the strongest excerpt). The first `n_excerpt_contexts` contexts and the first `n_excerpt_words` words come from excerpts; the rest are unrelated.
 
-Return an array of shape `(9, n_contexts * n_words)` with a 1 where the explanation says the latent fires. Order the rows like the table above, line by line: this word × (this context, excerpt contexts, any context), then excerpt words × the same
-three, then any word × the same three.
+Return an array of shape `(9, n_contexts * n_words)` with a 1 where the explanation says the latent fires. Order the rows like the table above, line by line: this word × (this context, excerpt contexts, any context), then excerpt
+words × the same three, then any word × the same three.
 '''
 
 # ! CELL TYPE: code
@@ -1296,11 +1300,11 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-We need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights`), and ask how well what it now believes predicts sentences **nobody has shown it**. If two sources are read by the same reader,
-only the evidence can make the difference.
+We need a score for a *source of evidence*. The idea: give the evidence to a fixed reader (your `hypothesis_weights`), and ask how well what it now believes predicts sentences **nobody has shown it**. If two sources are read by
+the same reader, only the evidence can make the difference.
 
-For the test sentences, each latent has a second **test grid** made from its excerpts 8 to 13 and other unrelated words and contexts. `test_predictions` holds what the nine explanations say about its cells, and `test_fired` what really happened (1 if
-the latent fired, 0 if it didn't).
+For the test sentences, each latent has a second **test grid** made from its excerpts 8 to 13 and other unrelated words and contexts. `test_predictions` holds what the nine explanations say about its cells, and `test_fired` what
+really happened (1 if the latent fired, 0 if it didn't).
 
 `calls` is the list of probe cells that were run, in order, and may contain `None` for a call that was rejected. Everyone starts knowing that cell 0 fired. For `k = 0 ... len(calls)`:
 
@@ -1364,7 +1368,8 @@ Every source gets the same start (the strongest excerpt) and 6 more observations
 - **disagreement**: your `run_controller` from Part 1, unchanged except for a larger `sigma`;
 - **disagreement, wrong answers**: the same controller, but the responses come from *another latent*. If your score only rewarded asking clever questions, this control would do as well as the real thing.
 
-We say a latent *fires* on a sentence if its activation is at least 1 out of 10. Real latents don't follow any of the nine rules exactly, so `sigma` is 0.7 here: one surprising response makes an explanation less likely, and doesn't kill it.
+We say a latent *fires* on a sentence if its activation is at least 1 out of 10. Real latents don't follow any of the nine rules exactly, so `sigma` is 0.7 here: one surprising response makes an explanation less likely, and
+doesn't kill it.
 
 **Make a prediction first:** compared with knowing one excerpt, what will reading six more top excerpts do to the error on new sentences?
 '''
@@ -1440,11 +1445,11 @@ r'''
 <details>
 <summary>Help - how should I interpret this plot?</summary>
 
-Reading more top excerpts makes the reader **worse**. After one excerpt its error is 0.187, and after six more it is 0.258. Every excerpt is genuine evidence, and every one of them fires. So each one counts against the narrow explanations ("this word only",
-"this context only"), and none can count against the broad ones. The reader slides towards "it fires on any word in any context", and nothing it is shown can ever tell it to stop.
+Reading more top excerpts makes the reader **worse**. After one excerpt its error is 0.187, and after six more it is 0.258. Every excerpt is genuine evidence, and every one of them fires. So each one counts against the narrow
+explanations ("this word only", "this context only"), and none can count against the broad ones. The reader slides towards "it fires on any word in any context", and nothing it is shown can ever tell it to stop.
 
-Six edits of the same excerpts, from the same budget, bring the error down to 0.147 (disagreement) or 0.155 (random). The dotted line shows that the answers matter, and not just the questions: when the responses come from another latent, the error more than
-doubles, to 0.416.
+Six edits of the same excerpts, from the same budget, bring the error down to 0.147 (disagreement) or 0.155 (random). The dotted line shows that the answers matter, and not just the questions: when the responses come from another
+latent, the error more than doubles, to 0.416.
 
 And there is a disappointment in this plot. In Part 1, your controller left the random policy far behind. Here the two lines almost touch.
 
@@ -1465,10 +1470,11 @@ r'''
 > You should spend up to 10 minutes on this exercise.
 > ```
 
-Some latents are easy for every source and some are hard for all of them, so two mean errors with an error bar each would hide a consistent difference behind the variation between latents. We compare the sources *on the same latent* instead.
+Some latents are easy for every source and some are hard for all of them, so two mean errors with an error bar each would hide a consistent difference behind the variation between latents. We compare the sources *on the same
+latent* instead.
 
-`a` and `b` are the errors of two sources, one entry per latent. Return `(mean difference a - b, low, high)`, where low and high are the 2.5% and 97.5% quantiles of the mean difference over `n_boot` resamples of the **latents** (drawn with
-replacement, as many as there are). Use `np.random.default_rng(seed)`.
+`a` and `b` are the errors of two sources, one entry per latent. Return `(mean difference a - b, low, high)`, where low and high are the 2.5% and 97.5% quantiles of the mean difference over `n_boot` resamples of the **latents**
+(drawn with replacement, as many as there are). Use `np.random.default_rng(seed)`.
 '''
 
 # ! CELL TYPE: code
@@ -1525,8 +1531,8 @@ Three things hold up on these 59 latents, and one doesn't:
 - Random edits beat excerpts by nearly as much (−0.102).
 - Your controller against random edits: −0.009, with an interval from −0.019 to +0.002. We can't say that choosing cleverly helped.
 
-Why does the clever policy lose its lead? In Part 1, one answer killed an explanation for good, and most of the 25 objects were useless. In an edit grid nearly every cell separates *some* of the nine explanations, so a random cell is already a decent
-experiment. And real latents follow none of the nine rules exactly, so after a few cells the reader is limited by its explanations and not by its evidence.
+Why does the clever policy lose its lead? In Part 1, one answer killed an explanation for good, and most of the 25 objects were useless. In an edit grid nearly every cell separates *some* of the nine explanations, so a random cell
+is already a decent experiment. And real latents follow none of the nine rules exactly, so after a few cells the reader is limited by its explanations and not by its evidence.
 
 So the step that mattered was to leave the list of top excerpts. How to walk once you've left it mattered much less.
 
@@ -1560,8 +1566,8 @@ r'''
 > You should spend up to 10-15 minutes on this exercise.
 > ```
 
-For every call, return how much it *could* have told the reader: the disagreement (`probe_disagreement`) on that cell among the explanations, with the weights they had **just before** the call. A rejected call (`None`) is worth 0. So is a call to a
-cell that was already observed: the latent is deterministic, so its answer is known, even if the explanations still disagree about it (with a large `sigma` they will).
+For every call, return how much it *could* have told the reader: the disagreement (`probe_disagreement`) on that cell among the explanations, with the weights they had **just before** the call. A rejected call (`None`) is worth 0.
+So is a call to a cell that was already observed: the latent is deterministic, so its answer is known, even if the explanations still disagree about it (with a large `sigma` they will).
 
 As in `evidence_curve`, everybody starts knowing that cell 0 fired, and `fired[cell]` is the response.
 '''
@@ -1644,8 +1650,8 @@ for row, label in zip(history, label_calls(history, known)):
 r'''
 ## Signature result: where the experiments went
 
-One row per latent, one column per call. On the left are Qwen's calls, on the right your controller's. The darker a blue cell, the more the nine explanations disagreed about that call when it was made. Orange cells are calls whose answer was
-already known, and a cross is a rejected call.
+One row per latent, one column per call. On the left are Qwen's calls, on the right your controller's. The darker a blue cell, the more the nine explanations disagreed about that call when it was made. Orange cells are calls whose
+answer was already known, and a cross is a rejected call.
 
 **Make a prediction first:** of Qwen's six calls per latent, how many do you expect to be new? And your controller's?
 '''
@@ -1737,8 +1743,8 @@ r'''
 r'''
 ## Try it yourself: you against the controller
 
-Take the chair yourself. The cell prints the menu for one latent; put your six cells in `my_calls`, each as a context letter and a word number, and it scores you with the same reader, next to Qwen, your controller and the top excerpts. Change `ROW`
-for another latent. Try to beat the controller before you look at its choices, and then try the opposite: which six *new* cells teach the reader the least?
+Take the chair yourself. The cell prints the menu for one latent; put your six cells in `my_calls`, each as a context letter and a word number, and it scores you with the same reader, next to Qwen, your controller and the top
+excerpts. Change `ROW` for another latent. Try to beat the controller before you look at its choices, and then try the opposite: which six *new* cells teach the reader the least?
 '''
 
 # ! CELL TYPE: code
@@ -1791,11 +1797,11 @@ r'''
 > You should spend up to 15 minutes on this exercise.
 > ```
 
-`evidence` is a list of `(sentence, activation)` pairs; the activation is the latent's response, from 0 to 10, on the **last word** of the sentence. Return a chat (a list of `{"role", "content"}` dictionaries, ending with a `user` message) that gets a small
-model to write one short phrase saying what the latent responds to.
+`evidence` is a list of `(sentence, activation)` pairs; the activation is the latent's response, from 0 to 10, on the **last word** of the sentence. Return a chat (a list of `{"role", "content"}` dictionaries, ending with a `user`
+message) that gets a small model to write one short phrase saying what the latent responds to.
 
-The wording is up to you, but the test checks that every sentence appears on a line with its activation, written with one decimal. That includes the sentences on which **nothing happened**. They are the only thing in this prompt that a list of top
-excerpts could not have told the model, so say what a 0 means.
+The wording is up to you, but the test checks that every sentence appears on a line with its activation, written with one decimal. That includes the sentences on which **nothing happened**. They are the only thing in this prompt
+that a list of top excerpts could not have told the model, so say what a 0 means.
 
 Try a few phrasings if you have the GPU at hand: this prompt is what the next figure measures.
 '''
@@ -1831,7 +1837,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-Now we write an explanation from each source of evidence. The explainer, the prompt, the number of observations and the first excerpt are the same for all of them; only the other six observations differ. (Qwen's repeated and rejected calls add no line.)
+Now we write an explanation from each source of evidence. The explainer, the prompt, the number of observations and the first excerpt are the same for all of them; only the other six observations differ. (Qwen's repeated and
+rejected calls add no line.)
 
 Each explanation is scored by [7.2]'s simulator, which reads the explanation and predicts the activation on every token, in two ways:
 
@@ -2011,7 +2018,8 @@ r'''
 
 **From the lesson.** Starting from the red circle, your controller identified all nine planted units with at most 4 experiments. It updated its weights after every response.
 
-**This question changes.** No updates. We compute the disagreement map once, after the red circle, take the 4 unobserved objects with the largest disagreement (ties go to the first in the list, as before), run all four, and only then compute the weights.
+**This question changes.** No updates. We compute the disagreement map once, after the red circle, take the 4 unobserved objects with the largest disagreement (ties go to the first in the list, as before), run all four, and only
+then compute the weights.
 
 ```diff
 - run_controller(planted_predictions, respond, {RED_CIRCLE: 1.0}, budget=4)
@@ -2084,8 +2092,8 @@ r'''
 
 **From the lesson.** Choosing from a menu of contexts and words, Qwen spent {{MENU_REPEAT_PCT}} of its six calls per latent on a cell whose answer was already known.
 
-**This question changes.** The menu is gone. Qwen reads the latent's 5 strongest excerpts, with the words on which it fires marked, and writes **its own sentences**: `{"tool": "activation", "text": "..."}`. It gets 8 calls per latent, on the first 32 latents
-of the lesson. The prompt still contains all its earlier calls and their results.
+**This question changes.** The menu is gone. Qwen reads the latent's 5 strongest excerpts, with the words on which it fires marked, and writes **its own sentences**: `{"tool": "activation", "text": "..."}`. It gets 8 calls per
+latent, on the first 32 latents of the lesson. The prompt still contains all its earlier calls and their results.
 
 ```diff
 - run_llm_agents(propose, [utils.grid_brief(g.probe) for g in grids], grid_tools, 6)
@@ -2156,8 +2164,8 @@ r'''
 
 **b, 1 experiment** (1 point).
 
-Only three of the nine explanations predict that a red star fires: `red thing`, `warm thing` and `any thing`. The other six name circles or round shapes. The controller asks for an object on which the three disagree, and a single yes from an object that is
-neither red nor orange leaves `any thing` alone.
+Only three of the nine explanations predict that a red star fires: `red thing`, `warm thing` and `any thing`. The other six name circles or round shapes. The controller asks for an object on which the three disagree, and a single
+yes from an object that is neither red nor orange leaves `any thing` alone.
 
 The first observation did most of the work: a red star rules out six explanations, a red circle none. An odd example that fires is worth more than a typical one. If you chose d, you took over the number from the red-circle
 start, where the same unit needs 3.
@@ -2169,11 +2177,11 @@ start, where the same unit needs 3.
 
 **a, only 2 of 9** (2 points): `red round shape` and `red thing`.
 
-The four objects with the largest disagreement are the orange octagon, the red octagon, the red square and the red triangle. Each one is a good *first* experiment. Together they're a bad set, because they ask nearly the same thing: the red square and the
-red triangle always give the same answer, and no object outside red and orange is among them.
+The four objects with the largest disagreement are the orange octagon, the red octagon, the red square and the red triangle. Each one is a good *first* experiment. Together they're a bad set, because they ask nearly the same
+thing: the red square and the red triangle always give the same answer, and no object outside red and orange is among them.
 
-Disagreement is measured against what you believe now, and after one answer you believe something else. That is why `run_controller` computes the weights again in every round, and it's what you give up when an agent plans all of its experiments in advance.
-If you chose e, you expected four good questions to be worth four good questions in any order.
+Disagreement is measured against what you believe now, and after one answer you believe something else. That is why `run_controller` computes the weights again in every round, and it's what you give up when an agent plans all of
+its experiments in advance. If you chose e, you expected four good questions to be worth four good questions in any order.
 
 </details>
 
@@ -2182,10 +2190,11 @@ If you chose e, you expected four good questions to be worth four good questions
 
 **d, 0.186** (2 points). After the three excerpts the error is 0.233, and the three experiments bring it back to where it started (0.187).
 
-The excerpts did damage first: they moved the reader's belief towards the broad explanations. The experiments then have to undo that before they can add anything, and half the budget is gone. Compare the full budget of experiments, 0.147.
+The excerpts did damage first: they moved the reader's belief towards the broad explanations. The experiments then have to undo that before they can add anything, and half the budget is gone. Compare the full budget of
+experiments, 0.147.
 
-If you chose c, you expected three experiments to end up near the full six, as the first three do when they start from one excerpt. If you chose e, you expected that excerpts can't be repaired: they can, since the narrow explanations only lost
-weight and weren't crossed out (`sigma` is 0.7).
+If you chose c, you expected three experiments to end up near the full six, as the first three do when they start from one excerpt. If you chose e, you expected that excerpts can't be repaired: they can, since the narrow
+explanations only lost weight and weren't crossed out (`sigma` is 0.7).
 
 </details>
 
@@ -2194,8 +2203,8 @@ weight and weren't crossed out (`sigma` is 0.7).
 
 **c, 60%** of 55 layer-2 latents (3 points), against 27% at layer 8.
 
-At layer 2 the residual stream has been through two blocks and is still mostly about the current token, so many latents have the full columns of latent 19344 in the grid figure: the word is enough. By layer 8, attention has mixed in the context, and a
-latent's word usually has to come in the right place.
+At layer 2 the residual stream has been through two blocks and is still mostly about the current token, so many latents have the full columns of latent 19344 in the grid figure: the word is enough. By layer 8, attention has mixed
+in the context, and a latent's word usually has to come in the right place.
 
 If you chose b, you expected the depth to make no difference. If you chose e, you took the early layers for a lookup table of tokens; four in ten of these latents already need something from the context.
 
@@ -2340,8 +2349,9 @@ r'''
 r'''
 ## An agent on a latent of your choice
 
-This is the agent of quiz question 5: no menu, Qwen writes its own sentences. Pick any latent of the layer-8 SAE (browse them on [Neuronpedia](https://www.neuronpedia.org/gpt2-small/8-res-jb)). The cell prints its 8 calls, and then two explanations
-of the latent written with your `explanation_messages`: one from its 8 strongest excerpts, and one from its strongest excerpt and the agent's own sentences. Your prompt says that each activation is the one on the last word, so every sentence is cut off after the word on which it was measured.
+This is the agent of quiz question 5: no menu, Qwen writes its own sentences. Pick any latent of the layer-8 SAE (browse them on [Neuronpedia](https://www.neuronpedia.org/gpt2-small/8-res-jb)). The cell prints its 8 calls, and
+then two explanations of the latent written with your `explanation_messages`: one from its 8 strongest excerpts, and one from its strongest excerpt and the agent's own sentences. Your prompt says that each activation is the one on
+the last word, so every sentence is cut off after the word on which it was measured.
 
 Two things to try: add `Never repeat an experiment.` to `NEXT_REQUEST`, and ask for a sentence on which the leading hypothesis predicts **0**.
 '''
@@ -2385,14 +2395,18 @@ for name, texts in {"8 strongest excerpts": top_texts, "1 excerpt + the agent's 
 r'''
 ## Open questions
 
-- **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (it needs about 8 GB more) and redraw the signature figure. Does it repeat itself less? Do the additional new calls lower the error, or are they new sentences on which every explanation agrees?
-- **A better menu.** Your controller could only pick among nine explanations that we wrote. Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`. Which part becomes the bottleneck?
+- **A bigger experimenter.** Load `Qwen/Qwen3-4B` instead of the 1.7B model (it needs about 8 GB more) and redraw the signature figure. Does it repeat itself less? Do the additional new calls lower the error, or are they new
+  sentences on which every explanation agrees?
+- **A better menu.** Your controller could only pick among nine explanations that we wrote. Let Qwen propose explanations as sentences, predict each cell with [7.2]'s simulator, and hand that table to `run_controller`. Which part
+  becomes the bottleneck?
 - **When to stop.** With `sigma = 0.7` the controller rarely stops early. Can you find a stopping rule that saves half the calls and keeps the error?
-- **Give the explainer negatives for free.** Top excerpts fail because they all fire. How many random corpus sentences, on which nothing happens, would you have to mix in to repair them, and why is `"this context" + " table"` worth more than a random sentence?
+- **Give the explainer negatives for free.** Top excerpts fail because they all fire. How many random corpus sentences, on which nothing happens, would you have to mix in to repair them, and why is `"this context" + " table"`
+  worth more than a random sentence?
 
 ## What this lesson doesn't show
 
-- **One kind of model organism.** 59 latents of one SAE at one layer of GPT-2 Small. MAIA and OpenMAIA use much larger multimodal models on image models, with tools that generate and edit pictures. A 1.7B text model with a menu says little about how good they are.
+- **One kind of model organism.** 59 latents of one SAE at one layer of GPT-2 Small. MAIA and OpenMAIA use much larger multimodal models on image models, with tools that generate and edit pictures. A 1.7B text model with a menu
+  says little about how good they are.
 - **An error that depends on the nine explanations.** The reader can only believe mixtures of nine rules about words and contexts. A latent that responds to, say, the length of the sentence has a high error whatever the evidence.
 - **Edited sentences are unusual sentences.** `"He wrote the word" + "ber"` is not something GPT-2 has often read. A latent that is silent there may still respond to that word in a natural context we didn't try.
 - **Latents we left out.** The positive control removed the latents that don't respond to a short sentence at all. For those, this whole approach says nothing.
@@ -2400,7 +2414,8 @@ r'''
 
 ## Further reading
 
-- [A Multimodal Automated Interpretability Agent](https://multimodal-interpretability.csail.mit.edu/maia/) (MAIA): a vision-language model that designs experiments on image models with a Python toolbox. Read how its tools make counterfactual images, and which of its reported failures you recognise from this lesson.
+- [A Multimodal Automated Interpretability Agent](https://multimodal-interpretability.csail.mit.edu/maia/) (MAIA): a vision-language model that designs experiments on image models with a Python toolbox. Read how its tools make
+  counterfactual images, and which of its reported failures you recognise from this lesson.
 - [OpenMAIA](https://openreview.net/pdf?id=KitDRi76It): a MAIA-style agent built on open models.
 - [MAIA's code](https://github.com/multimodal-interpretability/maia): the tool interface and the prompts.
 '''

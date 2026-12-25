@@ -373,7 +373,7 @@ if MAIN:
     pile = utils.load_pile_tokens(gpt2, 2000)
     excerpt_tokens, score_tokens = pile[:1000], pile[1000:]
     
-    # 96 random latents. We used the middle 32 to choose `SIGMA` and `FIRES` below, so the results come from the other 64
+    # 96 random latents. We used the middle 32 to choose `SIGMA` and `FIRES`, so the results come from the other 64
     shuffled_latents = utils.pick_latents(gpt2, sae8, excerpt_tokens, 96, seed=0)
     candidate_grids = utils.build_edit_grids(gpt2, sae8, excerpt_tokens, shuffled_latents[:32] + shuffled_latents[64:])
     
