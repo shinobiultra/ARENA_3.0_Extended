@@ -36,6 +36,19 @@ def test_the_exercise_shows_the_task_and_not_the_answer(week):
 
 
 @pytest.mark.parametrize("week", build_notebooks.WEEKS)
+def test_the_solution_is_folded_and_runs(week):
+    cells = [c for c in build_notebooks.notebook(False).cells if c.id.startswith(week)]
+    ids = [cell.id for cell in cells]
+    folded = cells[ids.index(f"{week}-attempt") + 1]
+    assert folded.id == f"{week}-solution" and folded.cell_type == "markdown"
+    assert folded.source.startswith("<details><summary>Solution</summary>")
+    code = folded.source.split("```python\n")[1].split("\n```")[0]
+    solved = {c.id: c.source for c in build_notebooks.notebook(True).cells}
+    assert code == solved[f"{week}-attempt"]
+    assert f"{week}-solution" not in solved
+
+
+@pytest.mark.parametrize("week", build_notebooks.WEEKS)
 def test_each_week_asks_before_it_tells(week):
     text = build_notebooks.sections()[week]
     order = ("**Your move.**", "**Make a prediction first:**", "```bash", "![", "**Break it.**")

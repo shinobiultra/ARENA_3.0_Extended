@@ -24,6 +24,7 @@ WEEKS = {
     "W30": "choose_threshold",
 }
 BADGE = "### Bonus · The same question in the badge model"
+SOLUTION = "<details><summary>Solution</summary>\n\n```python\n{}\n```\n\n</details>"
 SETUP = """
 import sys
 from pathlib import Path
@@ -89,6 +90,8 @@ def notebook(solved: bool) -> nbf.NotebookNode:
         broken = f"{dedent(module.BROKEN).strip()}\n\n\nshow({short}, {module.BROKEN_RUN})"
         add("markdown", f"{week}-task", before)
         add("code", f"{week}-attempt", getsource(function) if solved else stub(function))
+        if not solved:
+            add("markdown", f"{week}-solution", SOLUTION.format(getsource(function).strip()))
         add("code", f"{week}-run", f"{short}.check({name})\n{run}")
         add("markdown", f"{week}-debrief", debrief)
         add("markdown", f"{week}-break", f"**Break it.**{mistake}")
