@@ -18,7 +18,7 @@ def load(study: str, name: str):
 
 def rejects(check, wrong) -> None:
     """The check must fail for a wrong implementation."""
-    with pytest.raises((AssertionError, ValueError, IndexError, KeyError, TypeError)):
+    with pytest.raises((AssertionError, ValueError, IndexError, KeyError, TypeError, RuntimeError)):
         check(wrong)
 
 
@@ -38,13 +38,17 @@ def check_strict_hits(fn):
     allowed[3, 2] = False
     assert np.asarray(fn(scores, truth, allowed)).tolist() == [True, False, True, True]
     assert (scores == before).all(), "the scores were changed in place"
-    assert not allowed[2, 2] and not allowed[3, 2], "`allowed` was changed in place"
-
-
+    columns = np.array([[True, True, False], [False, True, True]])  # the true column is marked in the first row only
+    fn(np.array([[3.0, 1.0, 2.0], [3.0, 1.0, 2.0]]), np.array([0, 0]), columns)
+    assert columns.tolist() == [[True, True, False], [False, True, True]], "`allowed` was changed in place"
     # Similarities can be negative, so a caption that isn't allowed can't simply become a zero.
-    assert fn(np.array([[-1.0, -2.0, -0.5]]), np.array([0]), np.array([[True, True, False]])).tolist() == [True]
+    negative = fn(np.array([[-1.0, -2.0, -0.5]]), np.array([0]), np.array([[True, True, False]]))
+    assert np.asarray(negative).tolist() == [True]
     # One better rival is enough for a miss, also when the truth itself isn't marked as allowed.
-    assert fn(np.array([[1.0, 2.0, 0.0]]), np.array([0]), np.array([[False, True, True]])).tolist() == [False]
+    beaten = fn(np.array([[1.0, 2.0, 0.0]]), np.array([0]), np.array([[False, True, True]]))
+    assert np.asarray(beaten).tolist() == [False]
+    # Without a rival nobody beats the truth.
+    assert np.asarray(fn(np.array([[1.0, 2.0]]), np.array([0]), np.array([[True, False]]))).tolist() == [True]
 
 
 def test_strict_hits():
@@ -108,7 +112,7 @@ def check_move_mask(fn):
     corner[0:8, 0:16] = True
     corner[0:16, 0:8] = True
     room = corner.copy()
-    room[8:16, 8:24] = True  # 8 or 16 down hits this; wrapping around the top or left edge would be nearer than what's left
+    room[8:16, 8:24] = True  # 8 or 16 down hits this, and wrapping around an edge isn't allowed
     moved = fn(corner, room, step=8)
     assert moved is not None and moved.sum() == corner.sum() and not (moved & room).any()
     ys, xs = np.nonzero(moved)
@@ -128,6 +132,22 @@ def check_move_mask(fn):
     notch = np.zeros_like(corner)
     notch[12, 12] = True  # inside the L-shape's bounding box, but not on the L-shape
     assert (fn(corner, notch, step=8) == corner).all(), "a shape that is already free stays where it is"
+    # At the lower edge, 8 down would be nearer if half of the shape could leave the picture.
+    standing = np.zeros((40, 40), dtype=bool)
+    standing[24:40, 8:20] = True
+    band = np.zeros_like(standing)
+    band[24:32] = True
+    assert (fn(standing, band, step=8) == np.roll(standing, -16, axis=0)).all(), "all of it stays in the picture"
+    assert (fn(standing.T, band.T, step=8) == np.roll(standing.T, -16, axis=1)).all()
+    # The shift is a multiple of `step`, the position needn't be. In this wide picture only 16 to the left is free.
+    wide = np.zeros((24, 56), dtype=bool)
+    wide[3:11, 37:45] = True
+    moved = fn(wide, wide, step=16)
+    assert moved.dtype == bool and (moved == np.roll(wide, -16, axis=1)).all()
+    # Neither straight nor diagonal: 8 down and 32 right is 33.0 away, 24 down and 24 right is 33.9.
+    two_holes = np.ones_like(small)
+    two_holes[8:16, 32:40] = two_holes[24:32, 24:32] = False
+    assert (fn(small, two_holes, step=8) == np.roll(small, (8, 32), axis=(0, 1))).all()
 
 
 def test_move_mask():
@@ -217,13 +237,13 @@ def test_hidden_tiles_match_the_box_area():
 
 
 def check_coverage(fn):
-    mask = np.zeros((4, 6), dtype=bool)  # two rows of three 2 x 2 squares
-    mask[0, 2:6] = True  # half of the second and of the third square in the top row
-    mask[2:4, 0:2] = True  # all of the first square in the bottom row
+    mask = np.zeros((4, 6), dtype=bool)  # two rows of three 2 x 2 tiles
+    mask[0, 2:6] = True  # half of the second and of the third tile in the top row
+    mask[2:4, 0:2] = True  # all of the first tile in the bottom row
     np.testing.assert_allclose(fn(mask, 2, 3), [0, 0.5, 0.5, 1, 0, 0])
     np.testing.assert_allclose(fn(np.array([[True, False], [True, False]]), 1, 1), [0.5])
     tall = np.zeros((4, 2), dtype=bool)
-    tall[:3, 0] = True  # one square of four rows and one column, twice
+    tall[:3, 0] = True  # tiles needn't be square: four rows and one column each
     np.testing.assert_allclose(fn(tall, 1, 2), [0.75, 0])
 
 
@@ -268,6 +288,10 @@ def check_letter_free_margin(fn):
     np.testing.assert_allclose(fn(np.array([[-1.0, -1.0]]), np.array([[-5.0, -1.0]]), np.array([[True, False]])), [2.0])
     # The order can be the other way round.
     np.testing.assert_allclose(fn(np.array([[3.0, 7.0]]), np.zeros((1, 2)), np.array([[False, True]])), [2.0])
+    # Each trial has its own order, and the model can prefer "no".
+    log_a, log_b = np.array([[7.0, 3.0], [4.0, 1.0]]), np.zeros((2, 2))
+    np.testing.assert_allclose(fn(log_a, log_b, np.array([[True, False], [False, True]])), [2.0, -1.5])
+    assert log_a.tolist() == [[7, 3], [4, 1]] and not log_b.any(), "the inputs were changed in place"
 
 
 def test_letter_free_margin():
@@ -312,8 +336,10 @@ def check_induced_errors(fn):
     assert among == pytest.approx(2 / 3)
     every, among = fn(-neutral[:2], misled[:2], present[:2])
     assert every == 0 and np.isnan(among)
-    # Exactly zero is not a yes.
-    assert fn(np.array([1.0]), np.array([0.0]), np.array([True])) == (1, 1)
+    # Exactly zero is a no, before and after the report.
+    assert tuple(fn(np.array([1.0]), np.array([0.0]), np.array([True]))) == (1, 1)
+    neutral, misled = np.array([0.0, -1.0, 0.0]), np.array([-1.0, 0.0, -1.0])  # right, right, wrong from the start
+    assert tuple(fn(neutral, misled, np.array([False, False, True]))) == (0, 0)
 
 
 def test_induced_errors():
@@ -386,7 +412,7 @@ def test_histories_share_their_pictures():
             if r["role"] == "assistant":
                 assert r == m == w == n
                 continue
-            assert (r["image"] == m["image"]).all() and (r["image"] == w["image"]).all() and (r["image"] == n["image"]).all()
+            assert all((r["image"] == other["image"]).all() for other in (m, w, n))
             assert "said nothing" in n["text"] and f"{world.colour} {world.shape}" not in r["text"]
             assert r["text"] != w["text"] and m["text"] in (r["text"], w["text"])
             same.append((m["text"] == r["text"], "there is no" in r["text"]))

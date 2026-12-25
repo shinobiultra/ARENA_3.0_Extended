@@ -58,7 +58,8 @@ def added_evidence(logit_fn, base: torch.Tensor, partner: torch.Tensor, control:
     Add each glyph's pixels to the target's picture, one glyph at a time, without clipping.
     base, partner, control: (networks, images, pixels). `base` are images holding the target object; `partner` and
         `control` are noise-free stamps of one other glyph each, matched image by image.
-    logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images).
+    logit_fn: maps (networks, images, pixels) to the target's logit, (networks, images). Every picture has its own
+        target, so each call must hold all pictures, once and in order.
     Returns (networks,), the mean over images. Negative means that seeing the partner lowers the target's logit more
     than seeing the control glyph does. A detector that ignores both glyphs gives 0.
     """
@@ -71,7 +72,7 @@ def movement(empty: torch.Tensor, first: torch.Tensor, second: torch.Tensor, bot
 
     Each argument is an average bottleneck state, (networks, width): for pictures with no glyph, with only the first
     glyph, with only the second, and with both. Measure every movement from `empty`. Return (networks,): the length of
-    the movement for both, divided by the mean length of the two single movements.
+    the movement for both, divided by the mean length of that network's two single movements.
 
     Two equally long movements at right angles give 1.41, two that cancel give 0, and two that add up give 2.
     """

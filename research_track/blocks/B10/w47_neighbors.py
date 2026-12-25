@@ -80,10 +80,10 @@ def names_for(label: str) -> set[str]:
 
 
 def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
-    """Which share of each image token's square does the object fill?
+    """Which share of each image token's tile does the object fill?
 
-    mask: (height, width) bools; height is a multiple of `rows` and width of `cols`. Return (rows * cols,) floats in
-    the order of the image tokens: left to right, then top to bottom.
+    mask: (height, width) bools; height is a multiple of `rows` and width of `cols`, and a tile needn't be
+    square. Return (rows * cols,) floats in the order of the image tokens: left to right, then top to bottom.
     """
     height, width = mask.shape
     squares = mask.reshape(rows, height // rows, cols, width // cols)
@@ -93,8 +93,10 @@ def coverage(mask: np.ndarray, rows: int, cols: int) -> np.ndarray:
 def nearest_words(queries, bank, words: list[str], k: int = 1) -> list[list[str]]:
     """The k different words whose vectors point most nearly the same way as each query.
 
-    queries: (q, width) tensor. bank: (n, width) tensor of unit vectors. words: n strings; a word may own many bank
-    rows, and it ranks by its best one. Queries aren't normalised. Return q lists of k distinct words, nearest first.
+    queries: (q, width). bank: (n, width) unit vectors. words: n strings; a word may own many rows of the bank, and
+    it ranks by its best one. Queries aren't normalised and may come in half
+    precision: compare in the bank's dtype, or close words tie. Return q lists of k distinct words, nearest first. The
+    bank can hold 250,000 rows.
     """
     import torch
 
@@ -287,18 +289,24 @@ def main(argv: list[str] | None = None) -> dict:
     print(f"\nLayer {best} has the largest difference on the other {len(choose)} photos, so we use it below.")
 
     describe(donor, report, banks, best)
-    own, any_patch = colour_check(report, ("in context", best))
+    close, far = np.array([by_distance(r, named(r, ("in context", best))) for r in report]).T
+    print(
+        f"\nElsewhere in the photo, patches that name the object: {100 * np.nanmean(close):.1f}% within {NEAR} pixels of it, "
+        f"{100 * np.nanmean(far):.1f}% further away"
+    )
+    own, any_patch, ceiling = colour_check(report, ("in context", best))
     mean, low, high = (100 * v for v in paired_interval(own - any_patch))
     print(
         f"\nPatches that say a colour, {len(own)} photos: it covers {100 * own.mean():.0f}% of the patch, and "
-        f"{100 * any_patch.mean():.0f}% of any colour-saying patch in the photo. Difference {mean:+.1f} [{low:+.1f}, {high:+.1f}]"
+        f"{100 * any_patch.mean():.0f}% of any colour-saying patch in the photo. Difference {mean:+.1f} [{low:+.1f}, {high:+.1f}]. "
+        f"The best possible word would cover {100 * ceiling.mean():.0f}%."
     )
     holes = empty_patches(donor, [r.photo for r in report], banks, best)
     names = list(holes)
     print("\nWhat do empty patches say? Share that name the hidden object")
     for name, values in holes.items():
         mean, low, high = (100 * v for v in paired_interval(measured(values)))
-        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(measured(values))} photos")
+        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(measured(values))} photos, none in {(values == 0).sum()}")
     print("  Paired by photo, in points")
     for name, a, b in (
         ("object-shaped hole minus box-shaped hole", 1, 3),
@@ -316,13 +324,14 @@ def main(argv: list[str] | None = None) -> dict:
 
 
 def usable(photo: Photo) -> bool:
-    """At least four patches on the object, four on plain background, and room to move the hole."""
+    """At least four patches on the object, and four on plain background."""
     side = SIZE // 32
     on = coverage(photo.mask, side, side) >= 0.9
     off = coverage(photo.mask | photo.others, side, side) == 0
     return bool(on.sum() >= 4 and off.sum() >= 4)
 
 
+NEAR = 64  # pixels, two patches
 FUNCTION = (
     "a an the and is are of in on to with at by for from it its that this there some one his her their while be has "
     "have as or up out down over into through near next"
@@ -357,6 +366,12 @@ def describe(donor, report: list[Reading], banks: dict[str, Bank], layer: int) -
     print(f"\nLayer {layer}, all {total} patches on the object pooled: the nearest word is")
     print("  " + ", ".join(f"{kind} {100 * n / total:.0f}%" for kind, n in kinds.most_common()))
     print("  other words:", ", ".join(word for word, _ in others.most_common(20)))
+    word = others.most_common(1)[0][0]
+    said = [sum(first == word for first, *_ in reading.words["in context", layer]) for reading in report]
+    print(
+        f"  the first of them, '{word}', is said by {sum(said)} patches in {np.count_nonzero(said)} photos, "
+        f"and the captions contain it {bank.words.count(word) // len(BANK_LAYERS)} times"
+    )
     shares = ", ".join(f"{BANK_LAYERS[i]}: {100 * sources[i] / sources.total():.0f}%" for i in range(len(BANK_LAYERS)))
     print(f"  the nearest caption word was read at layer {shares}")
     print("  one caption vector per word, five random draws, difference in points: " + ", ".join(f"{100 * np.mean(g):.1f}" for g in gaps))
@@ -380,15 +395,26 @@ def to_lab(rgb: np.ndarray) -> np.ndarray:
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
 
 
-def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarray, np.ndarray]:
-    """When a patch's word is a colour, how much of the patch has it? One pair of shares per photo.
+def by_distance(reading: Reading, hits: np.ndarray) -> tuple[float, float]:
+    """Share of the patches elsewhere that name the object, close to it and further away (nan if there are none)."""
+    rows, cols = reading.grid
+    side = SIZE // rows
+    centres = (np.stack(np.divmod(np.arange(rows * cols), cols), 1) + 0.5) * side
+    edge = np.argwhere(reading.photo.mask)[::7]
+    gap = np.array([np.hypot(*(edge - centre).T).min() for centre in centres])
+    groups = (reading.off & (gap <= NEAR), reading.off & (gap > NEAR))
+    return tuple(hits[group].mean() if group.any() else np.nan for group in groups)
+
+
+def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """When a patch's word is a colour, how much of the patch has it? Three shares per photo.
 
     First the patch's own colour word. Then the words of all colour-saying patches in the same photo, so a mostly white
-    photo scores high on both.
+    photo scores high on both. Last the best word there is for the patch.
     """
     names = list(REFERENCE)
     anchors = to_lab(np.array(list(REFERENCE.values())))
-    own, any_patch = [], []
+    own, any_patch, ceiling = [], [], []
     for reading in report:
         rows, cols = reading.grid
         side = SIZE // rows
@@ -401,7 +427,8 @@ def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarra
         patches, colours = [i for i, _ in said], [names.index(w) for _, w in said]
         own.append(share[patches, colours].mean())
         any_patch.append(share[np.ix_(patches, colours)].mean())
-    return np.array(own), np.array(any_patch)
+        ceiling.append(share[patches].max(1).mean())
+    return np.array(own), np.array(any_patch), np.array(ceiling)
 
 
 def measured(values: np.ndarray) -> np.ndarray:

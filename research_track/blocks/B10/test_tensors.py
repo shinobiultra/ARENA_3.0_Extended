@@ -4,6 +4,7 @@ Set MINE=1 to test your versions in exercises.py.
 """
 
 import math
+from functools import partial
 
 import pytest
 
@@ -11,6 +12,7 @@ from research_track.blocks.B10.test_studies import load, rejects
 
 torch = pytest.importorskip("torch")
 F = torch.nn.functional
+assert_close = partial(torch.testing.assert_close, check_dtype=False)  # an answer in double precision is fine too
 
 
 # ---- W47 -------------------------------------------------------------------------------------------------------------
@@ -34,6 +36,16 @@ def check_nearest_words(fn):
     # A frequent word must not crowd out the runner-up.
     many = torch.cat([bank[:1].expand(1000, -1), bank[2:4]])
     assert fn(torch.tensor([[1.0, 0]]), many, ["horse"] * 1000 + ["cart", "sky"], 3) == [["horse", "cart", "sky"]]
+    # The model's states come in half precision. Rounded to it, both of these similarities are 1.
+    close = F.normalize(torch.tensor([[1.0, 0.05], [1.0, 0.02]]), dim=-1)
+    query = torch.tensor([[1.0, 0.0]])
+    assert fn(query.to(torch.bfloat16), close, ["near", "nearest"], 1) == [["nearest"]], "use the bank's precision"
+    # A word can come back after another one, and two fair rows don't beat one good row.
+    mixed = F.normalize(torch.tensor([[1.0, 0.8], [1, 0.2], [1, 0.9], [1, 1], [0, 1]]), dim=-1)
+    words = ["horse", "cart", "dog", "horse", "sky"]
+    assert fn(query, mixed, words, 4) == [["cart", "horse", "dog", "sky"]]
+    # The best of several bad fits still counts: seen from the other side, the order turns round.
+    assert fn(-query, mixed, words, 4) == [["sky", "horse", "dog", "cart"]]
 
 
 def test_nearest_words():
@@ -76,9 +88,9 @@ def check_pair_presence(fn):
         out = fn(u, marginal, both)
         assert out.shape == (2000, 4) and out.dtype == u.dtype
         assert set(out.unique().tolist()) <= {0.0, 1.0}
-        torch.testing.assert_close(out.mean(0), torch.full((4,), marginal), atol=2e-3, rtol=0)
+        assert_close(out.mean(0), torch.full((4,), marginal), atol=2e-3, rtol=0)
         for a in (0, 2):
-            torch.testing.assert_close((out[:, a] * out[:, a + 1]).mean(), torch.tensor(both), atol=2e-3, rtol=0)
+            assert_close((out[:, a] * out[:, a + 1]).mean(), torch.tensor(both), atol=2e-3, rtol=0)
     # Each pair depends on its own draw only.
     for pair, others in ((0, slice(2, 4)), (1, slice(0, 2))):
         changed = u.clone()
@@ -88,7 +100,10 @@ def check_pair_presence(fn):
     levels = torch.tensor([0.0, 0.2])[:, None, None]
     out = fn(u.expand(2, -1, -1), 0.3, levels)
     assert out.shape == (2, 2000, 4)
-    torch.testing.assert_close((out[..., 0] * out[..., 1]).mean(-1), torch.tensor([0.0, 0.2]), atol=2e-3, rtol=0)
+    assert_close((out[..., 0] * out[..., 1]).mean(-1), torch.tensor([0.0, 0.2]), atol=2e-3, rtol=0)
+    # A single picture without other axes, in double precision.
+    one = torch.tensor([0.05, 0.2, 0.9], dtype=torch.float64)
+    assert fn(one, 0.3, 0.09).shape == (6,) and fn(one, 0.3, 0.09).dtype == one.dtype
 
 
 def test_pair_presence():
@@ -114,20 +129,28 @@ def check_added_evidence(fn):
     base = torch.arange(12, dtype=torch.float32).reshape(2, 2, 3)
     partner = torch.tensor([0.0, 1.0, 0.0]).expand(2, 2, 3)
     control = torch.tensor([0.0, 0.0, 1.0]).expand(2, 2, 3)
-    torch.testing.assert_close(fn(logit, base, partner, control), torch.tensor([-2.5, 4.0]))
+    assert_close(fn(logit, base, partner, control), torch.tensor([-2.5, 4.0]))
     # Nonlinear: the effect depends on the base image, so it must be measured on the base that was given.
     square = lambda x: x.sum(-1) ** 2
     one = torch.ones(1, 1, 3)
     # (3 + 3)^2 - 3^2 = 27 for the partner, (3 + 0)^2 - 3^2 = 0 for an empty control.
-    torch.testing.assert_close(fn(square, one, one, 0 * one), torch.tensor([27.0]))
+    assert_close(fn(square, one, one, 0 * one), torch.tensor([27.0]))
     # Each glyph is added to the target on its own: (3 + 6)^2 - (3 + 3)^2 = 45.
-    torch.testing.assert_close(fn(square, one, 2 * one, one), torch.tensor([45.0]))
+    assert_close(fn(square, one, 2 * one, one), torch.tensor([45.0]))
     # Three pictures with a stamp each: 27, 72 and 135 more than an empty control, 78 on average.
     stamps = torch.stack([one[0, 0], 2 * one[0, 0], 3 * one[0, 0]])[None]
-    torch.testing.assert_close(fn(square, one.expand(1, 3, 3), stamps, 0 * stamps), torch.tensor([78.0]))
+    assert_close(fn(square, one.expand(1, 3, 3), stamps, 0 * stamps), torch.tensor([78.0]))
     # Every picture keeps its own base: (3 + 3)^2 - 3^2 = 27 and (6 + 3)^2 - 6^2 = 45, 36 on average.
     bases, ink = torch.cat([one, 2 * one], 1), one.expand(1, 2, 3)
-    torch.testing.assert_close(fn(square, bases, ink, 0 * ink), torch.tensor([36.0]))
+    assert_close(fn(square, bases, ink, 0 * ink), torch.tensor([36.0]))
+    # In the study, picture i asks for its own object. So every call has to hold all pictures, once and in order.
+    asked = torch.tensor([[[0], [1], [2]]])
+    own_pixel = lambda x: x.gather(2, asked)[..., 0]
+    empty = torch.zeros(1, 3, 3)
+    ink = torch.diag(torch.tensor([3.0, 6.0, 9.0]))[None]
+    assert_close(fn(own_pixel, empty, ink, empty), torch.tensor([6.0]))
+    # Noise makes pixels negative, and nothing is clipped: (-3 + 3)^2 - (-3)^2 = -9.
+    assert_close(fn(square, -one, one, 0 * one), torch.tensor([-9.0]))
 
 
 def test_added_evidence():
@@ -153,14 +176,14 @@ def check_interaction(fn):
     partner_ref = logits((1, 1), (1, 1), (1, 1), (0, 1))  # 1/4 missed
     control_ref = logits((1, 1), (1, 0))  # 1/2 missed
     # (0.75 - 0.5) - (0.25 - 0.5) = 0.5. Counting missed objects instead of images would give 0.25.
-    torch.testing.assert_close(fn(partner, control, partner_ref, control_ref), torch.tensor([0.5]))
+    assert_close(fn(partner, control, partner_ref, control_ref), torch.tensor([0.5]))
     # With strangers never missed in the reference: (0.75 - 0.5) - (0.25 - 0) = 0.
-    torch.testing.assert_close(fn(partner, control, partner_ref, logits((1, 1))), torch.tensor([0.0]))
+    assert_close(fn(partner, control, partner_ref, logits((1, 1))), torch.tensor([0.0]))
     # Every world gets its own number: 0.5 in the first, 0 in a second one where partners behave like strangers.
     second = fn(*(torch.cat([a, b]) for a, b in (
         (partner, partner_ref), (control, control_ref), (partner_ref, partner_ref), (control_ref, control_ref)
     )))
-    torch.testing.assert_close(second, torch.tensor([0.5, 0.0]))
+    assert_close(second, torch.tensor([0.5, 0.0]))
 
 
 def test_interaction():
@@ -199,14 +222,15 @@ def test_interaction():
 def check_movement(fn):
     empty = torch.tensor([[1.0, 1.0]])  # an empty picture doesn't sit at the origin
     east, north, west = (empty + torch.tensor([step]) for step in ([2.0, 0.0], [0.0, 2.0], [-2.0, 0.0]))
-    torch.testing.assert_close(fn(empty, east, north, east + north - empty), torch.tensor([2**0.5]))
-    torch.testing.assert_close(fn(empty, east, west, empty), torch.tensor([0.0]))  # opposite ways: they cancel
-    torch.testing.assert_close(fn(empty, east, east, 2 * east - empty), torch.tensor([2.0]))  # same way: they add up
-    torch.testing.assert_close(fn(empty, east, north, empty), torch.tensor([0.0]))  # both can look like neither
-    # One number per network, and unequal lengths: 3 east and 1 north give sqrt(10) / 2.
-    far, near = empty + torch.tensor([[3.0, 0.0]]), empty + torch.tensor([[0.0, 1.0]])
-    pairs = (empty, empty), (east, far), (north, near), (east + north - empty, far + near - empty)
-    torch.testing.assert_close(fn(*(torch.cat(pair) for pair in pairs)), torch.tensor([2**0.5, 10**0.5 / 2]))
+    assert_close(fn(empty, east, north, east + north - empty), torch.tensor([2**0.5]))
+    assert_close(fn(empty, east, west, empty), torch.tensor([0.0]))  # opposite ways: they cancel
+    assert_close(fn(empty, east, east, 2 * east - empty), torch.tensor([2.0]))  # same way: they add up
+    assert_close(fn(empty, east, north, empty), torch.tensor([0.0]))  # both can look like neither
+    # Every network has its own empty state and its own scale: 6 east and 2 north give sqrt(40) / 4.
+    other = torch.tensor([[4.0, -3.0]])
+    far, near = other + torch.tensor([[6.0, 0.0]]), other + torch.tensor([[0.0, 2.0]])
+    pairs = (empty, other), (east, far), (north, near), (east + north - empty, far + near - other)
+    assert_close(fn(*(torch.cat(pair) for pair in pairs)), torch.tensor([2**0.5, 10**0.5 / 2]))
 
 
 def test_movement():
@@ -218,7 +242,7 @@ def test_movement():
     rejects(check_movement, lambda e, a, b, ab: size(ab - e) / (size(a - e) + size(b - e)))
     rejects(check_movement, lambda e, a, b, ab: 2 * size(a + b - 2 * e) / (size(a - e) + size(b - e)))
     rejects(check_movement, lambda e, a, b, ab: F.cosine_similarity(a - e, b - e, dim=-1))
-    rejects(check_movement, lambda e, a, b, ab: 2 * (ab - e).norm() / ((a - e).norm() + (b - e).norm()) * torch.ones(len(e)))
+    rejects(check_movement, lambda e, a, b, ab: (2 * (ab - e).norm() / ((a - e).norm() + (b - e).norm())).expand(len(e)))
 
 
 # ---- W50 -------------------------------------------------------------------------------------------------------------
@@ -243,6 +267,15 @@ def check_contrastive_loss(fn):
         assert view.grad is not None and view.grad.abs().sum() > 0, "both views must receive a gradient"
     both = fn(torch.stack([eye, eye]), torch.stack([eye, b]), 1.0)
     assert both.shape == (2,) and abs(float(both[1]) - want) < 1e-5  # one loss per network
+    assert fn(torch.ones(2, 1, 3, 4), torch.ones(2, 1, 3, 4)).shape == (2, 1), "any number of leading axes"
+    # Three pictures in two dimensions, the first two alike: the pictures compete, not the dimensions.
+    skinny = torch.tensor([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    want = (2 * math.log(2 * math.e + 1) + math.log(math.e + 2)) / 3 - 1
+    assert abs(float(fn(skinny, skinny, 1.0)) - want) < 1e-5
+    # Both directions send their gradient to both views, through the lengths too.
+    views = [view.detach().double().requires_grad_() for view in (first, second)]
+    whole = torch.autograd.gradcheck(lambda a, b: fn(a, b, 0.5), views, raise_exception=False)
+    assert whole, "part of the gradient is missing"
 
 
 def test_contrastive_loss():
@@ -284,8 +317,10 @@ def check_effective_rank(fn):
     assert abs(float(fn(1e-4 * x)) - 25 / 17) < 1e-5  # a collapsed cloud still has a shape
     turn = torch.tensor([[0.6, 0.8], [-0.8, 0.6]])
     assert abs(float(fn(x @ turn)) - 25 / 17) < 1e-5  # principal axes, not coordinates
-    both = fn(torch.stack([x, torch.tensor([[1.0, 0], [-1, 0], [0, 1], [0, -1]])]))
+    assert abs(float(fn(1e-6 * x)) - 25 / 17) < 1e-5  # tiny isn't the same as identical
+    both = fn(torch.stack([x + 10, torch.tensor([[1.0, 0], [-1, 0], [0, 1], [0, -1]])]))  # each has its own centre
     assert torch.allclose(both.float(), torch.tensor([25 / 17, 2.0]))
+    assert abs(float(fn(torch.cat([torch.eye(8), -torch.eye(8)]))) - 8) < 1e-5, "eight equal axes count as eight"
     assert float(fn(torch.full((7, 2), 0.1))) == 0, "identical points have no spread, not even from rounding"
 
 
@@ -337,6 +372,20 @@ def check_neighbour_scores(fn):
     index, _, gap = fn(y, torch.zeros(5, dtype=torch.long), turns, 2, 2)
     assert index.tolist() == [[1, 4], [0, 4]]
     assert abs(float(gap) - math.degrees((1 + 1 + 1 + 2) / 4)) < 1e-3
+    # Three pictures with one and the same code: a query doesn't have to be first in its own list.
+    kinds, zeros = torch.zeros(5, dtype=torch.long), torch.zeros(5)
+    alike = torch.tensor([[1.0, 0], [1, 0], [1, 0], [-1, 1], [-2, -1]])
+    index, _, _ = fn(alike, kinds, zeros, 3, 1)
+    assert (index[:, 0] < 3).all() and (index[:, 0] != torch.arange(3)).all(), "a picture is never its own neighbour"
+    # Each dimension has its own mean, and the neighbours come nearest first.
+    moved = far + torch.tensor([30.0, -20.0])
+    before = moved.clone()
+    assert fn(moved, kinds, zeros, 1, 2)[0].tolist() == [[2, 1]]
+    assert torch.equal(moved, before), "the codes were changed in place"
+    # The gap runs over all neighbours, not only over those with the query's shape.
+    _, _, gap = fn(x, shape, hue, 2, 3)
+    turns = 0.1 + 3.0 + (2 * math.pi - 3.2) + 0.1 + 3.1 + (2 * math.pi - 3.3)
+    assert abs(float(gap) - math.degrees(turns / 6)) < 1e-3
 
 
 def test_neighbour_scores():

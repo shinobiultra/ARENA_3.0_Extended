@@ -333,7 +333,16 @@ def circular_error(predicted: torch.Tensor, hue: torch.Tensor) -> torch.Tensor:
 
 
 def effective_rank(features: torch.Tensor) -> torch.Tensor:
-    """Participation ratio (sum of variances)^2 / sum of squared variances of the principal axes of (..., n, d)."""
+    """Participation ratio of the principal-axis variances of a cloud of representations.
+
+    features: (..., n, d), n pictures in d dimensions; leading axes are separate clouds, each with its own centre.
+    With v_1..v_d the variances along the principal axes of a cloud, the result is (sum v)^2 / sum v^2: 1 when all
+    spread lies on one line, d when it is equal in all directions. Moving, rotating or uniformly rescaling the cloud
+    must not change it. Return 0 for a cloud of identical points (centre in double precision, or rounding will look like
+    spread).
+
+    Returns shape (...).
+    """
     features = features.double()
     values = torch.linalg.svdvals(features - features.mean(-2, keepdim=True)) ** 2
     return values.sum(-1) ** 2 / values.square().sum(-1).clamp_min(1e-300)
@@ -349,7 +358,7 @@ def neighbour_scores(
 
     Returns (index, same, gap): index (queries, k) integer, nearest first; same: scalar tensor, the fraction of all
     queries*k neighbours with their query's shape; gap: scalar tensor, the angle between neighbour hue and query hue the
-    short way round, in degrees (0 to 180), averaged over the same queries*k neighbours.
+    short way round, in degrees (0 to 180), averaged over all queries*k neighbours, whatever their shape.
     """
     unit = F.normalize(features - features.mean(0), dim=-1)
     similarity = unit[:queries] @ unit.T

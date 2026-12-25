@@ -35,7 +35,8 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
     """Which rows of `scores` rank their true column strictly first?
 
     scores: (n, k) floats. truth: (n,) the correct column of each row. allowed: (n, k) bools; a column that isn't
-    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss.
+    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss, and a
+    row without rivals is a hit. Return (n,) bools.
     """
     rows = np.arange(len(scores))
     rivals = np.where(allowed, scores, -np.inf)
@@ -46,9 +47,10 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
     """The same shape at the nearest free position, or None if there is no room.
 
-    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the moved mask,
-    bools of the same size, at the shift where it touches no pixel of `avoid` and moves the least (Euclidean distance;
-    any of them on a tie), or None if every shift touches it. If it is already free, not moving is the nearest shift.
+    Shift `mask` by a multiple of `step` pixels down or up and another one sideways, so that all of it stays in the
+    frame. (Only the shifts are multiples; the position needn't be one.) Return the moved mask, bools of the same size,
+    at the shift where it covers no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or
+    None if no shift is free. If the mask is already free, not moving is the nearest shift.
     """
     ys, xs = np.nonzero(mask)
     height, width = mask.shape

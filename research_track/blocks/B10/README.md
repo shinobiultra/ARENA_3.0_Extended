@@ -75,7 +75,8 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 Then ask CLIP. This prints its three best captions for each picture. Try other kinds too, such as "airplane" or "bus":
 
 ```bash
-python -m research_track.blocks.B10.w46_matching --look horse   # 15 seconds on CPU
+# 15 seconds on CPU
+python -m research_track.blocks.B10.w46_matching --look horse
 ```
 
 **Make three predictions first.** One run answers all of them, so write them down now.
@@ -100,7 +101,8 @@ python -m research_track.blocks.B10.w46_matching --look horse   # 15 seconds on 
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w46_matching --mine   # one to two minutes on CPU
+# one to two minutes on CPU
+python -m research_track.blocks.B10.w46_matching --mine
 ```
 
 <details>
@@ -201,7 +203,8 @@ Compare with [the key](figures/w47_key.txt). Guessing gets 4 of 8, and 6 or more
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on a GPU
+# about 3 minutes on a GPU
+python -m research_track.blocks.B10.w47_neighbors --mine
 ```
 
 <details>
@@ -209,7 +212,7 @@ python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on 
 
 ![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
 
-On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
+On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right many of them fit what they lie on. The tap says "chrome" and the logo on the screen says "apple". But look for "ipod" too: it turns up in places with no screen at all. Both columns read the same vectors. Only the dictionary changed.
 
 These are the vectors at the *input* of the language model, before its first layer has touched them. (Qwen3-VL adds finer picture features after each of its first three layers. We don't read those here.) Averaged over 50 photos:
 
@@ -253,9 +256,9 @@ We only read patches that the hole covers completely.
 | The same patches under an object-shaped hole | 10% | 21 |
 | The same patches under a box-shaped hole | 13% | 21 |
 
-This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
+This is W46 again, inside a model that writes. With exactly equal area hidden, the object-shaped hole says the name 6 points more often than the box (95% interval 4 to 9). (Two of the 50 photos don't have enough background left for that, so this uses 48.) So the outline seems to leak here too, or something that lies right beside it, because the box hides that as well.
 
-The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+The last three rows show something else. They use the 21 photos with room for the whole box in the background. Paint the box or the object-shaped hole there and leave the object alone. The patches underneath now show nothing, and about one in ten still says the object's name, whichever shape the hole has. We can't resolve a difference from the untouched background (1 point for the object's shape, −7 to 8, and 4 for the box, −1 to 8). Here the name can't come from the hole. The object is still in the photo, somewhere else. A patch isn't a private window onto its own pixels. The vision encoder lets every patch look at all the others, so each one can carry information from elsewhere, and a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -268,7 +271,7 @@ Sort each pixel into the nearest of twelve reference colours. Then compare the p
 
 </details>
 
-**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50, but the functions, the colour check and the size control were settled while looking at the first 50. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
+**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50. But we had already seen results on those 50 when we settled the two controls for the holes, so that part is exploratory. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
 
 ## W48 · The witness who is always wrong
 
@@ -323,7 +326,8 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w48_witness --mine   # up to 12 minutes on a GPU
+# up to 12 minutes on a GPU
+python -m research_track.blocks.B10.w48_witness --mine
 ```
 
 <details>
@@ -425,7 +429,8 @@ After the bottleneck everything is linear. So we can freeze the first two steps 
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w49_overlap --mine   # about 4 minutes on CPU for 216 networks
+# about 4 minutes on CPU for 216 networks
+python -m research_track.blocks.B10.w49_overlap --mine
 ```
 
 <details>
@@ -521,8 +526,10 @@ We'll train the same small encoder in seven ways: three contrastive ones, one th
 </details>
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --mine                     # under a minute on a GPU, about 10 on a CPU
-python -m research_track.blocks.B10.w50_objectives --mine --seeds 2   # a quick look
+# under a minute on a GPU, about 10 on a CPU
+python -m research_track.blocks.B10.w50_objectives --mine
+# a quick look
+python -m research_track.blocks.B10.w50_objectives --mine --seeds 2
 ```
 
 <details>
@@ -597,7 +604,8 @@ And the wobble isn't empty. Our readout rescales every number first, so it still
 **Does this hold for real encoders?** DINOv2 was trained with random colour changes, CLIP wasn't. We gave both of them, and SigLIP, the same pictures and the same exam, using all the numbers in each code. **Make a prediction first:** is DINOv2's hue error near the 89° of our colour-blind encoder, or near the 6° of the other one? Then run it:
 
 ```bash
-python -m research_track.blocks.B10.w50_objectives --real   # downloads about 1 GB, then a minute
+# downloads about 1 GB, then a minute
+python -m research_track.blocks.B10.w50_objectives --real
 ```
 
 <details>
@@ -609,6 +617,6 @@ Then we kept the readouts and moved the shapes onto bright backgrounds that the 
 
 </details>
 
-**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it a quarter of that, then the tenth that DINOv2 saw, and forecast shape and hue each time.
+**Try it yourself.** Two representations can look alike and disagree about everything. Linear CKA is a common score for how alike two sets of codes are: it asks whether the same pictures lie close together in both, and 1 means the same up to rotation and scale. The study prints it. The contrastive encoders with and without hue changes score 0.62, and their shape answers agree 25% of the time. One encoder against itself with stretched axes scores 0.60, and the answers agree 100% of the time. Would you report the CKA score or the shared answers? Next, try to get both attributes out of one contrastive encoder. In `augment`, `turn` is a full circle; make it half of that, then a fifth, which is DINOv2's range (a tenth each way), and forecast shape and hue each time.
 
 **What this doesn't show.** The intervals cover 8 training runs of one small architecture on one renderer. We didn't tune the predictive objective, so this is no ranking of methods. "Can't read hue" means a linear readout can't. None of the toy encoders reads shape much above chance on bright backgrounds, so what they learned is narrow. The third contrastive encoder shows that removing the shortcut is enough in this toy world, not that the penalty never matters. CLIP, SigLIP and DINOv2 are one model each and differ in much more than colour changes.
