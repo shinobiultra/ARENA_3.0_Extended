@@ -153,3 +153,37 @@ def test_bouncing_balls_keep_their_speed_and_stay_inside(sol):
     pos = sol.utils.simulate_bounces(start, velocity, 40)
     assert pos.min() >= 0.08 - 1e-5 and pos.max() <= 0.92 + 1e-5
     assert (pos.diff(dim=1).abs() <= velocity[:, None].abs() + 1e-5).all(), "a ball never moves further than its speed allows"
+
+
+def test_the_matched_clips_are_identical_once_the_ball_is_hidden(sol):
+    # The whole lesson rests on this: from frame 7 on, the slow and the fast clip are the same pictures, in every scene.
+    slow, fast = sol.matched_paths(0.015, 0.05, sol.utils.WIDE_BAR[0])
+    for scene in sol.utils.random_scenes(8):
+        a, b = (sol.utils.draw_clip(x, scene, 64, sol.utils.WIDE_BAR) for x in (slow, fast))
+        assert t.equal(a[7:], b[7:]) and not t.equal(a[:7], b[:7])
+        empty = sol.utils.draw_clip(t.full((16,), 10.0), scene, 64, sol.utils.WIDE_BAR)
+        assert not t.equal(a[7], empty[7]) and t.equal(a[8:], empty[8:]), "the ball is last seen in frame 7"
+
+
+def test_cheap_maps_earn_no_contrast(sol):
+    """Traces that don't follow their own ball score 0 on the contrast, however bright they are."""
+    slow, fast = (sol.utils.token_columns(x) for x in sol.matched_paths(0.015, 0.05, sol.utils.WIDE_BAR[0]))
+    cols = t.arange(16.0)
+
+    def trace(path):  # a ball two columns wide on `path`, as a map [1, 8, 16]
+        return t.exp(-((cols - path[:, None]) ** 2) / 2)[None]
+
+    def contrast(a, b):
+        return sol.path_contrast(a, b, slow, fast, (5, 6, 7)).item()
+
+    average, stays = (slow + fast) / 2, slow[3].expand(8)
+    honest = contrast(trace(slow), trace(fast))
+    assert honest > 0.7
+    for name, (a, b) in {
+        "one ball at the average speed": (trace(average), trace(average)),
+        "stays where it was last seen": (trace(stays), trace(stays)),
+        "the fast clip is brighter everywhere": (trace(stays), trace(stays) + 1),
+        "bright all over": (t.ones(1, 8, 16), t.ones(1, 8, 16)),
+    }.items():
+        assert abs(contrast(a, b)) < 0.01, f"{name}: {contrast(a, b):.3f}"
+    assert contrast(trace(fast), trace(slow)) < -0.7, "the wrong ball on each path is worse than nothing"
