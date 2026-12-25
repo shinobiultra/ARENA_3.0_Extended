@@ -237,6 +237,55 @@ def bootstrap_demo(seed: int = 17, n: int = 96, copies: int = 8) -> BootstrapRes
     )
 
 
+def pca_geometry(reference: np.ndarray, changed: np.ndarray) -> tuple[float, float]:
+    """Return the acute leading-axis angle in degrees and the top-two projector distance."""
+    _, before = np.linalg.eigh(reference)
+    _, after = np.linalg.eigh(changed)
+    axis, changed_axis = before[:, -1], after[:, -1]
+    overlap = axis @ changed_axis
+    orthogonal = changed_axis - overlap * axis
+    angle = np.degrees(np.arctan2(np.linalg.norm(orthogonal), abs(overlap)))
+    first, second = before[:, -2:], after[:, -2:]
+    projector_distance = np.linalg.norm(first @ first.T - second @ second.T, ord=2)
+    return float(angle), float(projector_distance)
+
+
+def eigengap_demo() -> dict[str, tuple[float, float, float]]:
+    """Compare equal-norm perturbations inside and across a PCA plane."""
+    close = np.diag([1.02, 1.0, 0.2])
+    wide = np.diag([2.0, 1.0, 0.2])
+    within = np.array([[0, 0.1, 0], [0.1, 0, 0], [0, 0, 0]])
+    across = np.array([[0, 0, 0], [0, 0, 0.1], [0, 0.1, 0]])
+    settings = {
+        "Small leading gap": (close, within),
+        "Large leading gap": (wide, within),
+        "Perturb across the plane": (close, across),
+    }
+    return {
+        label: (float(np.linalg.norm(delta, ord=2)), *pca_geometry(base, base + delta))
+        for label, (base, delta) in settings.items()
+    }
+
+
+def sketch_demo(distortion: float = 0.04) -> dict[str, tuple[float, ...]]:
+    """Compare the original and mapped squared distances and a worst-case margin."""
+    if not 0 <= distortion < 1:
+        raise ValueError("distortion must be in [0, 1)")
+    query = np.array([0, 0, 1])
+    first = np.array([0.6, 0, 0.8])
+    narrow = np.array([0, np.sqrt(1 - 0.795**2), 0.795])
+    wide = np.array([0, 0.8, 0.6])
+    scale = np.sqrt([1 + distortion, 1 - distortion, 1])
+    results = {}
+    for label, second in (("Narrow gap", narrow), ("Wide gap", wide)):
+        offsets = np.stack((first, second)) - query
+        original = np.square(offsets).sum(axis=1)
+        mapped = np.square(offsets * scale).sum(axis=1)
+        margin = (1 - distortion) * original[1] - (1 + distortion) * original[0]
+        results[label] = tuple(float(value) for value in (*original, *mapped, margin))
+    return results
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -249,6 +298,8 @@ def main() -> None:
             "temporal",
             "prevalence",
             "bootstrap",
+            "eigengap",
+            "sketch",
             "all",
         ),
         nargs="?",
@@ -260,6 +311,14 @@ def main() -> None:
         "edits": (edit_demo, "target shift / protected shift / weighted squared cost"),
         "causal": (causal_demo, "score contrasts"),
         "gradient": (gradient_demo, "exact mean / exact SD / sampled mean"),
+        "eigengap": (
+            eigengap_demo,
+            "perturbation norm / axis angle (degrees) / projector distance",
+        ),
+        "sketch": (
+            sketch_demo,
+            "original squared distances A / B / mapped squared distances A / B / certificate margin",
+        ),
         "prevalence": (
             prevalence_demo,
             "expected precision / simulated precision / recall / FPR / false alerts per 1,000",

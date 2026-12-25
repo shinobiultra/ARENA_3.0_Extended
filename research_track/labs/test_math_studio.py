@@ -133,3 +133,48 @@ def test_temporal_cli_runs_both_controls(monkeypatch, capsys):
     assert "eta=0.01: 0.019999 / no" in output
     assert "eta=1: 1.414214 / yes" in output
     assert "prevalence |" not in output
+
+
+def test_matched_covariance_perturbations_separate_direction_and_plane():
+    results = studio.eigengap_demo()
+    assert results["Small leading gap"] == pytest.approx((0.1, 42.14470343125, 0), abs=1e-12)
+    assert results["Large leading gap"] == pytest.approx((0.1, 5.65496623701, 0), abs=1e-12)
+    assert results["Perturb across the plane"] == pytest.approx(
+        (0.1, 0, np.sin(0.5 * np.arctan(0.2 / 0.8))), abs=1e-12
+    )
+
+
+def test_covariance_geometry_is_invariant_to_shared_basis_change():
+    first = np.diag([2.0, 1.0, 0.2])
+    second = first + np.array([[0, -0.15, 0.1], [-0.15, 0, 0], [0.1, 0, 0]])
+    basis, _ = np.linalg.qr(np.random.default_rng(16).normal(size=(3, 3)))
+    assert studio.pca_geometry(basis.T @ first @ basis, basis.T @ second @ basis) == pytest.approx(
+        studio.pca_geometry(first, second)
+    )
+    assert studio.pca_geometry(first, first) == pytest.approx((0, 0))
+
+
+def test_distance_guarantee_allows_only_the_narrow_example_to_flip():
+    narrow, wide = studio.sketch_demo().values()
+    assert narrow == pytest.approx((0.4, 0.41, 0.4144, 0.395281, -0.0224))
+    assert wide == pytest.approx((0.4, 0.8, 0.4144, 0.7744, 0.352))
+    smaller_distortion = studio.sketch_demo(distortion=0.01)["Narrow gap"]
+    assert smaller_distortion == pytest.approx((0.4, 0.41, 0.4036, 0.40632025, 0.0019))
+    boundary = studio.sketch_demo(distortion=1 / 81)["Narrow gap"]
+    assert boundary[-1] == pytest.approx(0, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("command", "first", "second"),
+    [("eigengap", "42.14470", "0.12218"), ("sketch", "0.39528", "0.77440")],
+)
+def test_new_workshop_cli_runs_the_comparison_and_its_control(
+    monkeypatch, capsys, command, first, second
+):
+    monkeypatch.setattr(sys, "argv", ["math_studio", command])
+    studio.main()
+    output = capsys.readouterr().out
+    assert f"{command} |" in output
+    assert first in output
+    assert second in output
+    assert "ridge |" not in output
