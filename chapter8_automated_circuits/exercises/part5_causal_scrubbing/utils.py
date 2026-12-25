@@ -161,6 +161,23 @@ def plot_tie_scatter(preference: Tensor, control: Tensor, title: str):
     plt.show()
 
 
+def plot_stripes(patterns: dict[str, Tensor], half_len: int, title: str) -> None:
+    """Attention patterns on a repeated sequence in a two-column grid, with the attention that lands on the induction stripe."""
+    fig, axes = plt.subplots((len(patterns) + 1) // 2, 2, figsize=(8.4, 3.8 * ((len(patterns) + 1) // 2)), squeeze=False, layout="constrained")
+    second_half = t.arange(half_len + 1, 2 * half_len)
+    for ax, (name, pattern) in zip(axes.flat, patterns.items()):
+        pattern = pattern.detach().float().cpu()
+        on_stripe = pattern[second_half, second_half - half_len + 1].mean().item()
+        print(f"{name:<40} attention on the stripe {on_stripe:.2f}, on BOS {pattern[second_half, 0].mean().item():.2f}")
+        image = ax.imshow(pattern, cmap="Blues", vmin=0, vmax=1)
+        ax.axhline(half_len + 0.5, color="gray", lw=0.7, ls=":")
+        ax.set_title(name, fontsize=10)
+        ax.set(xlabel="position attended to", ylabel="position attending")
+    fig.suptitle(title)
+    fig.colorbar(image, ax=axes, shrink=0.6, label="attention")
+    plt.show()
+
+
 def plot_offsets(attention: Tensor, title: str):
     """Heatmap of the layer-0 heads' attention by distance: one row per head, one column per number of tokens back."""
     grid = attention.detach().cpu().numpy()

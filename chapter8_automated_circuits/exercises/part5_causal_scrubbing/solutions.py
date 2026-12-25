@@ -405,6 +405,23 @@ if MAIN:
 # %%
 
 if MAIN:
+    stripe_generator = t.Generator().manual_seed(2)
+    
+    
+    def scrubbed_pattern(head: int, q: Claim, k: Claim) -> Float[Tensor, "seq seq"]:
+        """Attention pattern of a layer-1 head on the first prompt, when its query and key follow these claims."""
+        return head1_attention(model, head, *(claimed_input(model, tokens[:1], claim, stripe_generator) for claim in (q, k)))[0]
+    
+    
+    patterns = {}
+    for head in INDUCTION:
+        patterns[f"1.{head}, the model"] = scrubbed_pattern(head, Claim(), Claim())
+        patterns[f"1.{head}, scrubbed: the [1.2] circuit"] = scrubbed_pattern(head, Claim(["embed"]), Claim(["0.7"]))
+    utils.plot_stripes(patterns, HALF_LEN, "Two induction heads on one prompt, before and after scrubbing")
+
+# %%
+
+if MAIN:
     def induction_hypothesis(q: Claim = Claim(), k: Claim = Claim(), v: Claim = Claim()) -> dict:
         """The logits read the direct path and the two induction heads; both heads' inputs follow the given claims."""
         hypothesis = {"logits": ["embed", "1.4", "1.10"]}
@@ -461,6 +478,18 @@ if MAIN:
 
 # %%
 
+if MAIN:
+    j, shown = 25, [*range(2, 8), *range(22, 28)]
+    donor_generator = t.Generator().manual_seed(4)
+    print(f"{'position':<22}" + "".join(f"{p:>8}" for p in shown))
+    print(f"{'the real prompt':<22}" + "".join(f"{token:>8}" for token in tokens[0, shown].tolist()))
+    for offsets in ([0], [1], [1, 2, 3]):
+        donor = per_position_resample(tokens[:1], offsets, BOS, HALF_LEN, donor_generator)[j, 0]
+        cells = [f"[{donor[p]}]" if donor[p] == tokens[0, p] else f"{donor[p]} " for p in shown]
+        print(f"{f'a donor for {offsets}':<22}" + "".join(f"{cell:>8}" for cell in cells))
+
+# %%
+
 def claimed_input(model: HookedTransformer, tokens: Tensor, claim: Claim, generator: t.Generator) -> Tensor:
     """The input of a layer-1 head under a claim about which senders it reads and which positions they carry."""
     if claim.offsets is None:
@@ -510,6 +539,17 @@ if MAIN:
     tests.test_refined_results(refined_results, HEADS_ONLY)
     for name, (mean, std) in refined_results.items():
         print(f"{name:<38} loss recovered {mean:.3f} ± {std:.3f}")
+
+# %%
+
+if MAIN:
+    patterns = {
+        "the model": scrubbed_pattern(10, Claim(), Claim()),
+        "[1.2] explanation: q=[0], k=[1]": scrubbed_pattern(10, Claim(offsets=[0]), Claim(offsets=[1])),
+        "refined: q=[0,1,2], k=[1,2,3]": scrubbed_pattern(10, Claim(offsets=[0, 1, 2]), Claim(offsets=[1, 2, 3])),
+        "control: k=[5]": scrubbed_pattern(10, Claim(), Claim(offsets=[5])),
+    }
+    utils.plot_stripes(patterns, HALF_LEN, "Head 1.10 on one prompt, under claims about tokens")
 
 # %%
 
