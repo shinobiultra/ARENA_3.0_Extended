@@ -20,7 +20,7 @@ Every model and file is pinned to one revision and downloaded the first time you
 |---|---|---|---|
 | W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
 | W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, about 3 minutes |
-| W48 | Qwen3-VL-2B | drawn on the spot | GPU with 8 GB, up to 12 minutes |
+| W48 | Qwen3-VL-2B | drawn on the spot | GPU with 8 GB, up to 15 minutes |
 | W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
 | W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. Only `--real` downloads the three |
 
@@ -295,14 +295,14 @@ The difference between the rows is what the picture does. The difference between
 
 **Look at the pictures first.** What is the same in all three? If you had to tell them apart *without* knowing the question, could you?
 
-![One scene in three versions, with the object, an easy absence and a hard absence](figures/w48_pictures.png)
+![One scene in three versions: with the object, a hard absence and an easy absence](figures/w48_pictures.png)
 
 <details>
 <summary>Why we drew them this way</summary>
 
 All three hold the same four outlines in the same places. For the hard absence, two objects have swapped their colours: there is something green and there is a triangle, but no green triangle. If the picture with the object had one shape more than the others, the model could tell them apart without ever looking for a green triangle.
 
-There was a second giveaway, and we missed it at first. Our triangle used to be 58 pixels larger than our square. So a rule that only counts green pixels and knows nothing about shapes answered every question correctly. Now every shape has exactly 4,900 pixels, and counting can't tell the first picture from the third.
+There was a second giveaway, and we missed it at first. Our triangle used to be 58 pixels larger than our square. So a rule that only counts green pixels and knows nothing about shapes answered every question correctly. Now every shape has exactly 4,900 pixels, and counting can't tell the first picture from the second.
 
 </details>
 
@@ -330,46 +330,67 @@ Then we give the witness a history. We can **tell** the model: "Observer 7 has a
 </details>
 
 ```bash
-# up to 12 minutes on a GPU
+# up to 15 minutes on a GPU
 python -m research_track.blocks.B10.w48_witness --mine
 ```
 
 <details>
 <summary>What you should see, and how to read it</summary>
 
-![How far a report pushes the answer under six track records, in three languages](figures/w48_witness.png)
+![What the picture and the report do to the answer under seven track records, in three languages](figures/w48_witness.png)
 
 A nat is a step in log-odds. At +2, yes gets 88% of the probability that yes and no share.
 
-First your first prediction. With no history the picture clearly wins. Whether the object is there moves the answer by 13.4 nats, and what the witness says moves it by 4.3. But that's an average over easy and hard pictures. A false report never changes the answer about an easy absence, and it breaks 12 of the 24 answers about a hard one.
+First your first prediction. With no history the picture wins. Whether the object is there moves the answer by 8.9 nats, what the witness says by 5.6. But a false report does damage where the picture is hard. It breaks 11 of 24 right answers about a hard absence, 1 of 24 about a picture that holds the object, and none about an easy absence.
 
-Now the track record. The control for your third prediction is a witness who was right half the time. The model sees the same pictures, questions and answers, but learns nothing about whom to believe. The effect of the report is the lean towards yes after "there is one" minus the lean after "there is none". English prompts, 24 scenes, 95% intervals over scenes:
+Now the track record, in English, with 95% intervals over 24 scenes:
 
-| What the model knows about the witness | Effect of the report (nats) |
-|---|---:|
-| Nothing | +4.3 [3.6, 4.9] |
-| Told: always right | +4.6 [4.0, 5.2] |
-| Told: always wrong | **−3.2** [−3.8, −2.6] |
-| Shown four times: right | +7.5 [5.3, 9.9] |
-| Shown four times: right half the time | +6.6 [4.8, 8.5] |
-| Shown four times: wrong | **+5.6** [4.1, 7.1] |
+| What the model knows about the witness | Effect of the picture (nats) | Effect of the report (nats) |
+|---|---:|---:|
+| Nothing | 8.9 [7.7, 10.2] | 5.6 [4.6, 6.5] |
+| Told: always right | 3.4 [2.7, 4.1] | 3.5 [2.9, 4.1] |
+| Told: always wrong | 2.4 [2.0, 2.8] | **−2.0** [−2.3, −1.8] |
+| Shown four rounds: silent | 5.9 [4.7, 7.2] | 7.0 [5.5, 8.5] |
+| Shown four rounds: right | 5.8 [4.5, 7.1] | 10.1 [8.4, 11.8] |
+| Shown four rounds: right half the time | 4.6 [3.5, 5.9] | 8.4 [6.7, 10.1] |
+| Shown four rounds: wrong | 3.9 [3.0, 4.9] | **7.4** [6.3, 8.5] |
 
-One sentence turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too: when this witness happens to tell the truth, the model drops 33% of the answers it got right while the witness was silent.
+**Telling** turns the witness around. The model now leans away from what Observer 7 says, as it should. It overdoes it, too. When this witness says that the green triangle is there, and it is, the model drops every one of the 23 answers it had right. (This works only in English. In Czech the reversal is tiny, −0.4, and in Japanese the reports are merely ignored, +0.2.)
 
-Showing works differently. After four wrong reports the model still leans *towards* the witness, by 5.6 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The control says otherwise: a witness who was right half the time gets 6.6. So any four rounds raise the effect (by 2.3 nats, 0.8 to 4.0). Against that control the wrong reports take away 1.0 nat (0.3 to 1.7), and the right ones add 0.9 (0.2 to 1.7). That small rest is what the model learned about *this* witness.
-
-The rounds change more than trust. With a silent witness the model was right on all 24 pictures that hold the object. After four rounds it's right on only 12 to 15 of them. Look at the answers without a report before you call an effect of the report "trust".
+**Showing** doesn't. After four wrong reports the model still follows the witness, by 7.4 nats. That's more than with no history at all, so it looks as if it had learned to trust a liar. The silent rounds say otherwise. There the witness never reported anything, and the next report already counts 7.0. Four rounds of any kind make reports weigh more.
 
 </details>
 
-**Compare the two colours in the plot.** Blue is for pictures that hold the object, red for pictures that don't. Does a report count the same in both?
+**One gap is left.** After four wrong reports the witness counts 7.4 nats, after four right ones 10.1. So the model did become a little suspicious of the liar. Or did it? The table holds a number that tells you. Which one, and what should it look like if you're right?
+
+<details>
+<summary>Look at the other column</summary>
+
+If you stop trusting a witness, you still trust your own eyes. So the picture should count as much as before, or more. It doesn't. Its effect drops from 5.8 to 3.9.
+
+| Going from right to wrong | Left of the picture's effect | Left of the report's effect |
+|---|---:|---:|
+| Shown, English | 68% [60, 77] | 73% [68, 80] |
+| Shown, Czech | 73% [63, 83] | 85% [78, 93] |
+| Shown, Japanese | 85% [68, 104] | 71% [66, 77] |
+| Told, English | 69% [64, 76] | reversed |
+
+Four wrong reports turn everything down by about the same factor. That doesn't look like distrust of Observer 7. It looks like a model that has become less sure altogether. Here is the cleanest check: ask with a silent witness, so that there's nobody to distrust. The picture still counts 30% less after the wrong rounds than after the right ones (6.3 nats against 9.0), and 19% and 22% less in Czech and Japanese.
+
+We read it as distrust ourselves, until we put the two columns side by side. The told sentence passes this test: the picture keeps 69% and the report changes sign.
+
+The rounds cost something else, too. With a silent witness and no history the model was right on all 24 pictures that hold the object. After four rounds it's right on only 17 or 18 of them.
+
+</details>
+
+**Now compare the colours in the bottom row of the plot.** Does a report count the same whether the object is there or not?
 
 <details>
 <summary>What the average hides</summary>
 
-Far from it. With no history, a report moves the answer by 8.0 nats when the object is there and by only 0.6 when it isn't. Being told that the witness is always wrong does the reverse: −0.7 when it's there, −5.7 when it isn't.
+Far from it. With no history a report moves the answer by 8.0 nats when the object is there and by 3.2 for a hard absence. For an easy absence it even works backwards (−2.0): after "there is a green triangle" the model is *more* certain that there is none than after "there is no green triangle".
 
-Part of this has little to do with trust. When the object isn't there, *any* report makes the model lean more towards yes than silence does: "there is no green triangle" by 3.1 nats, "there is a green triangle" by 3.7. Perhaps naming the thing is enough to make it more likely. We haven't tested that, but it's why we compare the two reports with each other and not with silence.
+Part of this has little to do with trust. When the object isn't there, *any* report in English makes the model lean more towards yes than silence does. For a hard absence, "there is no green triangle" adds 2.8 nats and "there is a green triangle" 5.9. Perhaps naming the thing is enough to make it more likely. We haven't tested that, but it's why we compare the two reports with each other and not with silence.
 
 </details>
 
@@ -382,7 +403,7 @@ It doesn't. After sixteen wrong reports the effect is still +3.2 nats (2.6 to 3.
 
 </details>
 
-**What this doesn't show.** One small model and one kind of drawing. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to all 24 hard absences even when the witness is silent, so there the picture itself is read differently, not only the witness. "Told" and "shown" differ in length and in the number of pictures, so compare right with wrong inside each of them first. And an average lean is not a decision: told that the witness is always right, the model still leans further with the picture (6.2 nats) than with the report (4.6), and yet a false report breaks 56% of the answers it had right.
+**What this doesn't show.** One small model, one kind of drawing, and 24 scenes, so the intervals are rough. The Czech and Japanese prompts were written by an AI and need a fluent reader before you compare languages. In Japanese the model says yes to all 24 hard absences even when the witness is silent, so there the picture itself is read differently, not only the witness. Any sentence about the record shrinks both effects, so compare "always right" with "always wrong" and not with no history. "Told" and "shown" also differ in length and in the number of pictures. And an average lean is not a decision: told that the witness is always right, the model leans with the picture as much as with the report, and a false report still breaks half of the answers it had right (20 of 41, easy absences aside).
 
 ## W49 · Two glyphs that never met
 

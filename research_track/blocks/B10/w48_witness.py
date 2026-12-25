@@ -304,6 +304,10 @@ def left_over(before: np.ndarray, after: np.ndarray, draws: int = 4000) -> np.nd
     return 100 * np.append(after.mean() / before.mean(), after[picks].mean(1) / before[picks].mean(1))
 
 
+def percent(shares: np.ndarray) -> str:
+    return "{:5.0f} [{:.0f}, {:.0f}]".format(shares[0], *np.quantile(shares[1:], (0.025, 0.975)))
+
+
 def show(values: np.ndarray) -> str:
     return "{:+6.2f} [{:+.2f}, {:+.2f}]".format(*paired_interval(values))
 
@@ -366,10 +370,18 @@ def main(argv: list[str] | None = None) -> dict:
     for (code, name), (a, b) in product(names.items(), PAIRS):
         first, second = effects[code, a], effects[code, b]
         left = {part: left_over(first[part], second[part]) for part in ("image", "witness")}
-        shares = (left["image"], left["witness"], left["witness"] - left["image"])
-        text = ["{:5.0f} [{:.0f}, {:.0f}]".format(x[0], *np.quantile(x[1:], (0.025, 0.975))) for x in shares]
+        text = [percent(x) for x in (left["image"], left["witness"], left["witness"] - left["image"])]
         changes = [show(second[part] - first[part]) for part in ("image", "witness")]
         print(f"  {name:10s}{a + ' -> ' + b:32s}{changes[0]:24s}{changes[1]:26s}{text[0]:24s}{text[1]:24s}{text[2]}")
+
+    print("\nThe picture's effect when the witness says nothing this time: first record, second record, and how much is left (%)")
+    for (code, name), (a, b) in product(names.items(), PAIRS):
+        silent = {}
+        for record in (a, b):
+            there, hard = (pick(results[record], language=code, claim=None, kind=kind) for kind in ("present", "hard"))
+            silent[record] = column(there, "margin") - column(hard, "margin")
+        left = percent(left_over(silent[a], silent[b]))
+        print(f"  {name:10s}{a + ' -> ' + b:32s}{show(silent[a]):24s}{show(silent[b]):24s}{left}")
 
     print("\nAnswers that were right with a silent witness and that a report breaks, same record (%)")
     print(f"  {'':24s}" + "".join(f"{how + ', ' + TITLES[kind]:>22s}" for how in ("false", "true") for kind in KINDS))
