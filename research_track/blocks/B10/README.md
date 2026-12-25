@@ -472,9 +472,9 @@ python -m research_track.blocks.B10.w49_overlap --mine
 
 First your first prediction. At width 16 the network misses one or both partners in 54% of the pictures, at width 4 in all of them. Two strangers are missed in 3%.
 
-In the figure, both glyphs are in the picture, and each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and the ghost turns red.
+In the figure, both glyphs are in the picture, and each square shows which pixels push the answer "A is there" up (red) or down (blue). Every detector looks for A. In the top row it also carries a negative of B, drawn from B's own pixels. Nobody asked for that, but every training picture with B in it was also labelled "no A", and the network took the hint. Train them together often and a narrow network turns the ghost red.
 
-Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The pale ghost at 8 and 16 is the surprising one. There is room for both glyphs, and B still counts against A. (It's pale because the figure averages over ordinary pictures, and most of them hold no B. On an empty picture one pixel of B counts almost nothing. Next to A, with all of B there, it counts −0.8, and a pixel of A counts +1.5.)
+Careful, though: the ghost doesn't choose between the two stories. If A and B share one axis and point opposite ways, B's pixels *have* to count against A. That's the deep blue at widths 3 to 6. The ghost at 8 and 16 is the surprising one. There is room for both glyphs, and still every pixel of B takes away about half of what a pixel of A adds (−0.8 against +1.5). The network even waits for B to show up: on an empty picture, one pixel of B counts almost nothing.
 
 </details>
 
