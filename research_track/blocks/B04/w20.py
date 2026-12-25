@@ -547,6 +547,9 @@ def check_with(
     assert not both((right[1], right[0])), (
         "Your two rates are swapped. First: of the places with a described word, how many fire?"
     )
+    assert not both(rates(words, strength=torch.ones_like(new))), (
+        "A strength of 0 means that the feature is silent. Only count strengths above 0."
+    )
     assert not same(rate, torch.ones_like(rate)) and not same(share, hits.float().mean(0)), (
         "You only looked where the feature fires. A described word where it stays silent counts too."
     )

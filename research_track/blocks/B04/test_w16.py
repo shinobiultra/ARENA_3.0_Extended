@@ -15,13 +15,14 @@ from . import course_text, w16
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
+SMALL = 768  # the smallest dictionary, for the quick tests
 README = (core.HERE / "README.md").read_text(encoding="utf-8")
 
 
 @pytest.fixture(scope="module")
 def model():
     try:
-        dictionaries.dictionary(w16.SMALL_WIDTH)
+        dictionaries.dictionary(SMALL)
         return core.load()[1]
     except OSError:
         pytest.skip("GPT-2 or its dictionaries are not in the local cache")
@@ -86,7 +87,7 @@ def test_accepted_answers_run_in_gpt2(model, answer):
     """They may come back in double precision or in a list, and GPT-2 has to take them."""
     states, ours = parts(course_text.windows(1))
     noise = torch.randn(states[:, 1:].shape, generator=torch.Generator().manual_seed(0))
-    theirs = w16.stand_ins(answer, states[:, 1:], w16.SMALL_WIDTH, noise)
+    theirs = w16.stand_ins(answer, states[:, 1:], SMALL, noise)
     damage = w16.Damage(states)
     for name, new in theirs.items():
         divergences = (damage.everywhere(each)[0] for each in (new, ours[name]))
@@ -221,7 +222,7 @@ def parts(tokens):
     states = dictionaries.states_before_dictionary(tokens)
     words = states[:, 1:]
     noise = torch.randn(words.shape, generator=torch.Generator().manual_seed(0))
-    return states, w16.stand_ins(w16.copy_and_control, words, w16.SMALL_WIDTH, noise)
+    return states, w16.stand_ins(w16.copy_and_control, words, SMALL, noise)
 
 
 @torch.no_grad()
@@ -246,17 +247,9 @@ def test_giving_back_the_own_states_changes_nothing(model):
 
 
 @torch.no_grad()
-def test_one_word_at_a_time_matches_a_full_run(model):
-    states, made = parts(course_text.windows(2))
-    for each in (states, w16.with_start(states, made[w16.COPY])):
-        full = dictionaries.finish(each)[:, 1 :: w16.EVERY]
-        assert_close(w16.one_word_at_a_time(each, each), full, atol=5e-3, rtol=1e-4)
-
-
-@torch.no_grad()
 def test_the_control_matches_the_copy_and_the_usual_one_only_its_distance(model):
     states, made = parts(course_text.windows(2))
-    center = dictionaries.dictionary(w16.SMALL_WIDTH).center
+    center = dictionaries.dictionary(SMALL).center
     usual, control, copy = (
         w16.shape(states[:, 1:], made[name], center) for name in (w16.USUAL, w16.CONTROL, w16.COPY)
     )
@@ -264,6 +257,18 @@ def test_the_control_matches_the_copy_and_the_usual_one_only_its_distance(model)
         assert_close(control[key], copy[key], atol=2e-2, rtol=1e-3)
     assert_close(usual["distance"], copy["distance"], atol=1e-2, rtol=1e-3)
     assert (usual["length"] > copy["length"]).float().mean() > 0.99
+
+
+@torch.no_grad()
+def test_noise_from_real_states_varies_like_them(model):
+    """Many mixtures have the covariance of the states that they mix."""
+    noise = w16.mixed_states(4, 127, torch.Generator().manual_seed(0)).flatten(0, 1)
+    others = dictionaries.states_before_dictionary(course_text.windows(8)[4:])[:, 1:]
+    others = others.flatten(0, 1) - others.mean((0, 1))
+    assert noise.shape == (508, 768)
+    largest = others.square().mean(0).topk(20).indices
+    theirs, ours = (part[:, largest].std(0) for part in (others, noise / len(others) ** 0.5))
+    assert_close(ours, theirs, atol=0, rtol=0.2)
 
 
 # The guide
@@ -279,9 +284,14 @@ def guide() -> str:
 
 def test_guide_quotes_the_saved_result():
     result, text = core.saved("W16"), guide()
-    rows, small = result["stand-ins"], result["small dictionary"]
+    rows, loss = result["stand-ins"], result["next-word loss"]
+    worse = result["texts where the copy does more damage"]
     damage = {name: row["divergence"] for name, row in rows.items()}
-    long, split_up = result["all as long as the state"], result["only one part replaced"]
+    ratios = [
+        f"{w16.times(damage, w16.COPY, name):.1f} times"
+        for name in (w16.USUAL, w16.CONTROL, w16.SHAPED)
+    ]
+    only = result["noise from real states, same distance only"]["mean"]
     usual, copy = (rows[name] for name in (w16.USUAL, w16.COPY))
 
     def row(name, label):
@@ -299,21 +309,17 @@ def test_guide_quotes_the_saved_result():
         f"does {w16.times(damage, w16.COPY, w16.USUAL):.1f} times the damage of this control",
         row(w16.USUAL, "Random, same distance"),
         row(w16.CONTROL, "Random, same distance and length"),
+        row(w16.SHAPED, "The same, noise from real states"),
         row(w16.COPY, "Dictionary's copy"),
-        f"only {w16.times(damage, w16.COPY, w16.CONTROL):.1f} times",
-        (
-            f"in {result['texts where the copy does more damage than the control']} of "
-            f"{result['texts']} texts"
-        ),
-        f"{w16.times(long, w16.COPY, w16.CONTROL):.1f} times your control's damage",
-        f"costs {result[OTHER]['mean']:.3f} on average",
-        f"worse in only {result[w16.SWAPPED]} of {result['texts']} texts",
-        (
-            f"costs {split_up[w16.COPY]['own state']:.3f}, and replacing only the earlier words "
-            f"{split_up[w16.COPY]['earlier words']:.3f}"
-        ),
-        f"closes {100 * w16.closed(damage):.0f}% of the gap",
-        f"{small[w16.CONTROL]['mean']:.3f} against {small[w16.COPY]['mean']:.3f}",
+        f"only {ratios[1]}",
+        f"loss from {loss[w16.OWN]:.2f} to {loss[w16.COPY]:.2f}",
+        f"does {ratios[2]} the damage of the control",
+        f"worse in only {worse[w16.SHAPED]} of {result['texts']} texts",
+        "Four more draws of this noise give {:.1f} to {:.1f} times".format(*w16.redrawn(result)),
+        "{}, {} and {}".format(*ratios),
+        f"it costs {only:.3f}",
+        f"{result[OTHER]['mean']:.3f} on average",
+        f"worse in {result[w16.SWAPPED]} of {result['texts']} texts",
     ]
     assert not [quote for quote in quotes if quote not in text]
 
@@ -336,8 +342,10 @@ def test_guide_example_matches_the_saved_result():
         f"state has length {own['length']:.0f}. The copy has length {copy['length']:.0f} and is "
         f"turned by {copy['turn']:.0f}°"
     ) in text
-    assert f"length {usual['length']:.0f}, turned by {usual['turn']:.0f}°" in text
-    for name in (w16.OWN, w16.COPY):
+    assert f"length {usual['length']:.0f}, turned by {usual['turn']:.0f}° as well" in text
+    evens = {rows[name]["next word"] for name in (w16.OWN, w16.USUAL, w16.CONTROL)}
+    assert len(evens) == 1
+    for name in (w16.OWN, w16.SHAPED, w16.COPY):
         assert f"*{rows[name]['next word'].strip()}*" in text
 
 

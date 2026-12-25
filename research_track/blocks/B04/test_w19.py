@@ -269,6 +269,9 @@ def test_guide_quotes_the_saved_result():
     )
     lead, rival = gaps["state minus feature"], gaps["embeddings minus feature"]
 
+    other = result["the same search in"]
+    drawn = other["24,576 random directions"]
+    behind, low, high = re.findall(r"[-+]\d+", w19.show(drawn["minus feature"], "+"))
     ahead, interval = w19.show(lead, "+").split("% ")
 
     def mean(row):
@@ -288,41 +291,48 @@ def test_guide_quotes_the_saved_result():
             f"{w19.percent(plural['state'])}"
         ),
         f"gets {w19.percent(example['on the other topics']['feature'])}, because",
-        f"gets {w19.percent(example['on the other topics']['state'])}.",
+        f"the probe on the state gets {w19.percent(example['on the other topics']['state'])}.",
         *(
-            f"| {label} | {w19.show(probes[name]['same'])} | {bold}{w19.show(probes[name]['new'])}"
-            for label, name, bold in (
-                ("One feature", "one feature", "**"),
-                ("Probe on the state", "state", "**"),
-                ("Probe on the average word embedding", "word embeddings", ""),
+            f"| {label} | {w19.show(row['same'])} | {bold}{w19.show(row['new'])}{bold} |"
+            for label, row, bold in (
+                ("One feature of 24,576", feature, "**"),
+                ("A random direction, picked the same way", drawn, ""),
+                ("One feature of 3,072", other["3,072 features"], ""),
+                ("One feature of 768", other["768 features"], ""),
+                ("Probe on the state", state, "**"),
             )
         ),
+        f"embedding gets {mean(probes['word embeddings']['new'])} and",
+        f"with the property, the average is {mean(other['fires more with it']['new'])}",
+        f"only {behind.lstrip('-')} points behind, with an interval from {low} to {high},",
+        f"768 random features of the large one get {mean(other['768 of the 24,576']['new'])}",
         f"leads by {ahead.lstrip('+')} points {interval}",
         f"beats the feature for {rival['higher']} of 10",
         f"in {few['hits']} of {few['flips']} tries",
-        f"in {many['hits']} of {many['flips']}",
+        f"With {result['labels']}, it was {many['hits']} of {many['flips']}",
         f"In {perfect['searches without one']} of our {perfect['searches']} searches",
         f"{w19.show(perfect['fail later though they passed'])} still fall",
         f"the feature gets {w19.show(feature['two topics'])}",
-        f"That gets {w19.show(probes['20 features']['new'])}",
-        f"the same search gets {w19.show(result['one feature of 768'])}",
-        f"{mean(planned['same'])} against {mean(feature['same'])}",
-        f"won on a new one, {mean(planned['new'])}",
+        f"20 best features: {w19.show(probes['20 features']['new'])}",
+        f"on the same topic ({mean(planned['same'])})",
         f"the feature gets {mean(feature['third topic'])} and ridge {mean(state['third topic'])}",
-        f"past tense gets {w19.percent(result['properties']['past tense']['new topic'])}",
     ]
     assert not [quote for quote in quotes if quote not in text]
     numbers = set(re.findall(r"\d+(?=%)|\[[^\]]*\d\]", "\n".join(quotes)))
     assert not [number for number in numbers if number not in printed]
-    close = [
-        name for name, row in result["properties"].items() if row["state"] - row["new topic"] < 0.02
-    ]
-    assert close == ["past tense", "French"]  # "only by a point"
     assert lead["higher"] == 10 and few["a line in the state"] == many["a line in the state"] == 1
     assert result["properties"]["first person"]["fires"]["without it"]["mostly on"] == " she"
     # "on all ten animals in every frame, and on no person or object"
     assert [row["fires"] for row in frames] == [30, 0, 0]
     assert not any(row["with the property"]["sentences"] for row in fires[1:])
+    assert min(example["from each topic"], key=example["from each topic"].get) == fires[0]["topic"]
+    # "we can't tell the two apart", "Smaller dictionaries travel better", "Most of what it finds"
+    gaps = {name: row["minus feature"]["interval"] for name, row in other.items()}
+    assert gaps["24,576 random directions"][0] < 0 < gaps["24,576 random directions"][1]
+    assert min(gaps[f"{width} features"][0] for width in ("3,072", "1,536", "768")) > 0
+    assert gaps["768 of the 24,576"][1] < 0 < gaps["fires more with it"][0]
+    assert drawn["same"]["mean"] < feature["same"]["mean"] - 0.05  # "they do worse"
+    assert drawn["new"]["mean"] - 0.5 > 0.8 * (feature["new"]["mean"] - 0.5)
 
 
 def test_guide_shows_the_saved_sentences():

@@ -1,8 +1,9 @@
-"""W16: how much worse than chance is a dictionary's copy of GPT-2's state?
+"""W16: is a dictionary's copy of GPT-2's state worse than a random state?
 
 We put the copy in place of the state after 8 blocks and see how far the next-word predictions move.
 Then we do the same with random states. The usual random state is as far from the original as the
-copy is. Ours is also as long as the copy.
+copy is. Ours is also as long as the copy. We build ours from two kinds of noise: one points in all
+directions evenly, and one is mixed from GPT-2's states on other texts.
 """
 
 from __future__ import annotations
@@ -22,11 +23,12 @@ from . import course_text
 from . import gpt2_core as core
 from . import gpt2_dictionary as dictionaries
 
-WIDTH, SMALL_WIDTH = 24576, 768
+WIDTH = 24576
 OWN, COPY = "GPT-2's own state", "dictionary's copy"
 USUAL, CONTROL = "random, same distance", "random, same distance and length"
+SHAPED = "the same, noise from real states"
 SWAPPED = "texts where the copy does more damage than along another word's error"
-EVERY = 4  # we split the damage at every fourth word, because that takes one run per word
+DRAWS = 4  # how often we draw the noise from real states again
 SHOWN, AFTER = 3, 40  # we print one word from each of the first texts, after its first 40 words
 
 Build = Callable[[Tensor, Tensor, Tensor, Tensor, Tensor, Tensor], tuple[Tensor, Tensor]]
@@ -66,24 +68,6 @@ def with_start(states: Tensor, new: Tensor) -> Tensor:
     return torch.cat([states[:, :1], new], dim=1)
 
 
-def one_word_at_a_time(own: Tensor, earlier: Tensor) -> Tensor:
-    """Predict what follows every fourth word from its state in `own`, while the words before it are
-    as in `earlier`. Both are [text, 1 + word, 768] and hold the states after 8 blocks.
-    """
-    kept, resid = [], earlier
-    for index in range(dictionaries.BLOCKS, core.LAYERS):
-        resid, pair = core.run_block(index, resid)
-        kept.append(pair)
-    rows = []
-    for place in range(1, own.shape[1], EVERY):
-        resid = own[:, place : place + 1]
-        for index, (key, value) in enumerate(kept, dictionaries.BLOCKS):
-            before = key[:, :, :place], value[:, :, :place]
-            resid, _ = core.run_block(index, resid, before)
-        rows.append(core.lens(resid[:, 0]))
-    return torch.stack(rows, dim=1)
-
-
 class Damage:
     """How far a stand-in moves GPT-2's next-word probabilities, as a KL divergence."""
 
@@ -92,24 +76,15 @@ class Damage:
         self.own = dictionaries.finish(states)[:, 1:].log_softmax(-1)
         self.best = self.own.argmax(-1)
 
-    def compare(self, logits: Tensor, every: int = 1) -> Tensor:
-        """One divergence per text, averaged over the words that `logits` holds."""
-        own, new = self.own[:, ::every], logits.log_softmax(-1)
-        return (own.exp() * (own - new)).sum(-1).mean(1)
+    def compare(self, logits: Tensor) -> Tensor:
+        """One divergence per text, averaged over its words."""
+        new = logits.log_softmax(-1)
+        return (self.own.exp() * (self.own - new)).sum(-1).mean(1)
 
     def everywhere(self, new: Tensor) -> tuple[Tensor, Tensor]:
         """Replace all states. Return the divergence per text and the best next words."""
         logits = dictionaries.finish(with_start(self.states, new))[:, 1:]
         return self.compare(logits), logits.argmax(-1)
-
-    def split(self, new: Tensor) -> dict[str, float]:
-        """Replace only the word's own state, or only the states of the words before it."""
-        new = with_start(self.states, new)
-        pairs = {"own state": (new, self.states), "earlier words": (self.states, new)}
-        return {
-            name: self.compare(one_word_at_a_time(*pair), EVERY).mean().item()
-            for name, pair in pairs.items()
-        }
 
 
 # The experiment
@@ -134,12 +109,6 @@ def shape(states: Tensor, new: Tensor, center: Tensor) -> dict[str, Tensor]:
     }
 
 
-def stretched(states: Tensor, new: Tensor, center: Tensor) -> Tensor:
-    """The same direction from the center, but as long as the original."""
-    length = (states - center).norm(dim=-1, keepdim=True)
-    return center + length * F.normalize(new - center, dim=-1)
-
-
 def angle(one: Tensor, other: Tensor, center: Tensor) -> Tensor:
     """How many degrees apart two states are, seen from the center. One number per word."""
     cosine = F.cosine_similarity(one - center, other - center, dim=-1)
@@ -151,6 +120,21 @@ def stand_ins(build: Build, states: Tensor, width: int, noise: Tensor) -> dict[s
     built = build(states, *dictionaries.dictionary(width), noise)
     copy, control = (part.to(states.dtype) for part in built)
     return {USUAL: usual_control(states, copy, noise), CONTROL: control, COPY: copy}
+
+
+def mixed_states(count: int, words: int, generator: torch.Generator) -> Tensor:
+    """Noise that varies like real states: random mixtures of how the states of `count` other pieces
+    of the pages differ from their average. As [count, words, 768].
+    """
+    others = course_text.windows(2 * count)[count:]
+    states = dictionaries.states_before_dictionary(others)[:, 1:].flatten(0, 1)
+    weights = torch.randn(count, words, len(states), generator=generator)
+    return weights @ (states - states.mean(0))
+
+
+def next_word_loss(logits: Tensor, tokens: Tensor) -> float:
+    """The average surprise at the word that really comes next."""
+    return F.cross_entropy(logits[:, 1:-1].flatten(0, 1), tokens[:, 2:].flatten()).item()
 
 
 def examples(
@@ -183,6 +167,15 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
     generator = torch.Generator().manual_seed(0)
     noise = torch.randn(words.shape, generator=generator)
     made = stand_ins(copy_and_control, words, WIDTH, noise)
+
+    # Two other kinds of noise: the copy's errors on other words, and mixtures of real states
+    errors = (made[COPY] - words).flatten(0, 1)
+    other = errors[torch.randperm(len(errors), generator=generator)].view_as(words)
+    swapped, _ = damage.everywhere(stand_ins(copy_and_control, words, WIDTH, other)[CONTROL])
+    mixed = mixed_states(*words.shape[:2], generator)
+    shaped = stand_ins(copy_and_control, words, WIDTH, mixed)
+    made = {USUAL: made[USUAL], CONTROL: made[CONTROL], SHAPED: shaped[CONTROL], COPY: made[COPY]}
+
     shapes = {name: shape(words, new, found.center) for name, new in ({OWN: words} | made).items()}
     rows, per_text, best = {}, {}, {OWN: damage.best}
     for name, new in made.items():
@@ -190,14 +183,13 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
         rows[name] = {key: value.mean().item() for key, value in shapes[name].items()}
         rows[name]["divergence"] = average(per_text[name])
         rows[name]["next word changes"] = (best[name] != damage.best).float().mean().item()
-
-    # The errors that the copy makes on other words, used as the noise
-    errors = (made[COPY] - words).flatten(0, 1)
-    other = errors[torch.randperm(len(errors), generator=generator)].view_as(words)
-    like_an_error = stand_ins(copy_and_control, words, WIDTH, other)[CONTROL]
-    swapped, _ = damage.everywhere(like_an_error)
+    draws = []
+    for _ in range(DRAWS):
+        mixed = mixed_states(*words.shape[:2], generator)
+        again = stand_ins(copy_and_control, words, WIDTH, mixed)[CONTROL]
+        draws.append(damage.everywhere(again)[0].mean().item())
     apart = angle(made[COPY], made[USUAL], found.center)
-    small = stand_ins(copy_and_control, words, SMALL_WIDTH, noise)
+    losses = {OWN: states, COPY: with_start(states, made[COPY])}
     return {
         "texts": texts,
         "words per text": words.shape[1],
@@ -205,21 +197,17 @@ def experiment(copy_and_control: Build = copy_and_control, texts: int = 12) -> d
         "active features": (found.encode(words) > 0).float().sum(-1).mean().item(),
         "length of the state": shapes[OWN]["length"].mean().item(),
         "stand-ins": rows,
-        "texts where the copy does more damage than the control": int(
-            (per_text[COPY] > per_text[CONTROL]).sum()
-        ),
+        "texts where the copy does more damage": {
+            name: int((per_text[COPY] > per_text[name]).sum()) for name in (USUAL, CONTROL, SHAPED)
+        },
+        "next-word loss": {
+            name: next_word_loss(dictionaries.finish(new), tokens) for name, new in losses.items()
+        },
+        "more draws of the noise from real states": draws,
+        "noise from real states, same distance only": average(damage.everywhere(shaped[USUAL])[0]),
         "control along another word's error": average(swapped),
         SWAPPED: int((per_text[COPY] > swapped).sum()),
         "copy to usual random": apart.mean().item(),
-        "all as long as the state": {
-            name: average(damage.everywhere(stretched(words, made[name], found.center))[0])
-            for name in (CONTROL, COPY)
-        },
-        "only one part replaced": {name: damage.split(new) for name, new in made.items()},
-        "small dictionary": {
-            "features": SMALL_WIDTH,
-            **{name: average(damage.everywhere(new)[0]) for name, new in small.items()},
-        },
         "examples": examples(tokens, shapes, best, apart),
     }
 
@@ -228,10 +216,11 @@ def times(rows: dict, name: str, other: str) -> float:
     return rows[name]["mean"] / rows[other]["mean"]
 
 
-def closed(rows: dict) -> float:
-    """How much of the gap between the usual control and the copy the better control closes."""
-    usual, control, copy = (rows[name]["mean"] for name in (USUAL, CONTROL, COPY))
-    return (control - usual) / (copy - usual)
+def redrawn(result: dict) -> tuple[float, float]:
+    """The smallest and largest ratio of the copy's damage to the control's, over more draws."""
+    copy = result["stand-ins"][COPY]["divergence"]["mean"]
+    draws = result["more draws of the noise from real states"]
+    return copy / max(draws), copy / min(draws)
 
 
 def spread(row: dict) -> str:
@@ -241,9 +230,9 @@ def spread(row: dict) -> str:
 
 def summary(result: dict) -> str:
     """Every number that the guide quotes, then three words and what GPT-2 expects next."""
-    rows, small = result["stand-ins"], result["small dictionary"]
+    rows, worse = result["stand-ins"], result["texts where the copy does more damage"]
     damage = {name: row["divergence"] for name, row in rows.items()}
-    long, split = result["all as long as the state"], result["only one part replaced"]
+    loss = result["next-word loss"]
     lines = [
         (
             f"a dictionary with {result['features']:,} features, "
@@ -270,38 +259,27 @@ def summary(result: dict) -> str:
             f"{result['copy to usual random']:.0f}° apart."
         ),
         "",
-        (
-            f"the copy does {times(damage, COPY, USUAL):.1f} times the damage of a random state at "
-            f"the same distance,"
+        f"{'the damage of the copy, compared with':<40}{'ratio':>7}   worse in",
+        *(
+            f"  {name:<38}{times(damage, COPY, name):>7.1f}   {count} of {result['texts']} texts"
+            for name, count in worse.items()
         ),
         (
-            f"and {times(damage, COPY, CONTROL):.1f} times that of one at the same distance and "
-            f"length (more in {result['texts where the copy does more damage than the control']} "
-            f"of {result['texts']} texts)"
+            f"  {'  with four more draws of that noise':<38}"
+            f"{'{:.1f} to {:.1f}'.format(*redrawn(result)):>7}"
         ),
-        f"matching the length closes {100 * closed(damage):.0f}% of the gap between the two",
+        f"the next-word loss is {loss[OWN]:.2f}, and {loss[COPY]:.2f} with the copy",
         "",
         f"{'more controls':<34}{'KL divergence':>23}",
+        (
+            f"  {'noise from states, distance only':<32}"
+            f"{spread(result['noise from real states, same distance only']):>23}"
+        ),
         (
             f"  {'along another word' + chr(39) + 's error':<32}"
             f"{spread(result['control along another word' + chr(39) + 's error']):>23}   "
             f"copy worse in {result[SWAPPED]} of {result['texts']} texts"
         ),
-        f"  {'control, as long as the state':<32}{spread(long[CONTROL]):>23}",
-        (
-            f"  {'copy, as long as the state':<32}{spread(long[COPY]):>23}"
-            f"   {times(long, COPY, CONTROL):.1f} times the control"
-        ),
-        "",
-        f"{'only one part, every fourth word':<34}{'its own state':>15}{'earlier words':>15}",
-        *(
-            f"  {name:<32}{row['own state']:>15.3f}{row['earlier words']:>15.3f}"
-            for name, row in split.items()
-        ),
-        "",
-        f"{'with ' + str(small['features']) + ' features':<34}{'KL divergence':>23}",
-        *(f"  {name:<32}{spread(small[name]):>23}" for name in rows),
-        f"  matching the length closes {100 * closed(small):.0f}% of the gap",
         "",
         "three words where the copy changes the best next word, the first such word of each text",
         f"{'':<34}{'distance':>9}{'length':>8}{'turn':>6}   best next word",
@@ -319,14 +297,21 @@ def summary(result: dict) -> str:
     return "\n".join(lines)
 
 
-LOOKS = {OWN: core.INK, USUAL: core.MUTED, CONTROL: core.BLUE, COPY: core.ORANGE}
+LOOKS = {
+    OWN: core.INK,
+    USUAL: core.MUTED,
+    CONTROL: core.BLUE,
+    SHAPED: core.AQUA,
+    COPY: core.ORANGE,
+}
+RINGS = {CONTROL: 15, SHAPED: 23}  # drawn as rings, because they can lie on top of the copy
 
 
 def draw(result: dict) -> Figure:
     """Above: where each stand-in lies, seen from the center. Below: how much damage it does."""
     rows, length = result["stand-ins"], result["length of the state"]
     figure, (plane, bars) = plt.subplots(
-        2, 1, figsize=(7.6, 6.2), layout="constrained", height_ratios=[1.35, 1]
+        2, 1, figsize=(7.6, 6.4), layout="constrained", height_ratios=[1.25, 1]
     )
     distance = rows[COPY]["distance"]
     rim = Arc((length, 0), 2 * distance, 2 * distance, theta1=0, theta2=180, linestyle=(0, (4, 3)))
@@ -335,21 +320,21 @@ def draw(result: dict) -> Figure:
     ends = {OWN: (length, 0.0)}
     ends |= {name: (row["along"], row["across"]) for name, row in rows.items()}
     for name, (along, across) in ends.items():
-        color, hollow = LOOKS[name], name == CONTROL  # it can lie on top of the copy
+        color, hollow = LOOKS[name], name in RINGS
         plane.plot([0, along], [0, across], color=color, linewidth=1.8)
         plane.plot(
             along,
             across,
             "o",
-            markersize=15 if hollow else 8,
+            markersize=RINGS.get(name, 8),
             markerfacecolor="none" if hollow else color,
             markeredgecolor=color,
             markeredgewidth=2,
         )
     write = partial(plane.annotate, textcoords="offset points", fontweight="bold")
     write(USUAL, ends[USUAL], (10, 7), color=LOOKS[USUAL])
-    write(CONTROL, ends[CONTROL], (-12, 14), ha="right", color=LOOKS[CONTROL])
-    write(COPY, ends[COPY], (-14, -1), ha="right", color=LOOKS[COPY])
+    for name, up in {SHAPED: 24, CONTROL: 11, COPY: -2}.items():
+        write(name, ends[name], (-17, up), ha="right", color=LOOKS[name])
     write(OWN, ends[OWN], (0, -9), ha="center", va="top", color=LOOKS[OWN])
     write("center", (0, 0), (0, -9), ha="center", va="top", color=core.MUTED)
     corner = length + 0.76 * distance, 0.65 * distance

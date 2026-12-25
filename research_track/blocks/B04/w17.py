@@ -13,6 +13,7 @@ from functools import partial
 
 import matplotlib.pyplot as plt
 import torch
+import torch.nn.functional as F
 from matplotlib.figure import Figure
 from matplotlib.ticker import PercentFormatter
 from torch import Tensor
@@ -27,6 +28,7 @@ RIVAL = 6144  # the dictionary whose error we match by moving AXIS
 ITEMS = 24  # words in a list
 SHOWN = 8  # how many answers of the first list we print
 AVERAGE, MOVED = "same state everywhere", "only coordinate 447 moved"
+RANDOM = "moved in a random direction"
 
 WORDS = """
     time year people way day man thing woman life child world school state family student group
@@ -78,10 +80,13 @@ def make_copy(name: str, states: Tensor) -> Tensor:
     """One copy of `[text, word, 768]` states. A number names a dictionary's width."""
     if name == AVERAGE:
         return states.mean((0, 1)).expand_as(states)
-    if name == MOVED:  # as far from every state as the copy of the dictionary RIVAL
-        copy = states.clone()
-        copy[..., AXIS] -= (make_copy(str(RIVAL), states) - states).norm(dim=-1)
-        return copy
+    if name in (MOVED, RANDOM):  # as far from every state as the copy of the dictionary RIVAL
+        steps = torch.zeros_like(states)
+        steps[..., AXIS] = -1
+        if name == RANDOM:
+            noise = torch.randn(states.shape, generator=torch.Generator().manual_seed(0))
+            steps = F.normalize(noise, dim=-1)
+        return states + (make_copy(str(RIVAL), states) - states).norm(dim=-1, keepdim=True) * steps
     found = dictionaries.dictionary(int(name))
     return found.decode(found.encode(states))
 
@@ -145,7 +150,7 @@ def experiment(
     own = {name: predict(row, row[:, 1:]) for name, row in states.items()}
     shown = {"GPT-2": answers(own["lists"])}
     copies = {}
-    for name in (AVERAGE, *map(str, widths), MOVED):
+    for name in (AVERAGE, *map(str, widths), RANDOM, MOVED):
         row = {}
         for kind, state in states.items():
             copy = make_copy(name, state[:, 1:])
@@ -343,6 +348,10 @@ def check_with(
             1 - (error.square().sum(1) / centered.square().sum(1)).mean()
         ),
         "Divide squares by squares, not lengths by lengths.": 1 - (missed / spread).sqrt(),
+        (
+            "`var` and `cov` divide by the number of words minus 1. If you average the error over "
+            "all words, average the spread over all words, too, with `correction=0`."
+        ): 1 - missed / words / states.var(0).sum(),
     }
     for message, value in wrong.items():
         assert not same(explained, value), message

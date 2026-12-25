@@ -250,6 +250,39 @@
    },
    "active features": 46.147
   },
+  "moved in a random direction": {
+   "pages": {
+    "distance": 40.792,
+    "explained": 0.698,
+    "divergence": {
+     "mean": 0.17,
+     "interval": [
+      0.145,
+      0.197
+     ]
+    }
+   },
+   "lists": {
+    "distance": 47.059,
+    "explained": 0.576,
+    "divergence": {
+     "mean": 0.163,
+     "interval": [
+      0.153,
+      0.173
+     ]
+    }
+   },
+   "job": {
+    "mean": 0.973,
+    "interval": [
+     0.958,
+     0.985
+    ],
+    "right": 716,
+    "of": 736
+   }
+  },
   "only coordinate 447 moved": {
    "pages": {
     "distance": 40.792,

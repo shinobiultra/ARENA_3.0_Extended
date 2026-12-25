@@ -287,11 +287,15 @@ def experiment(shares: Shares = shares, count: int = course_text.COUNT) -> dict:
         twin, features, firings = shares(write[name], write[other], counts, CUTOFF)
         twins[name] = twin = torch.as_tensor(twin)
         piece = fired[name].word // course_text.LENGTH
+        strength = fired[name].strength
         per_piece = torch.zeros(count).index_add_(0, piece, twin[fired[name].feature].float())
         result[name] = {
             "features per word": len(fired[name].word) / len(words),
             "share of features": float(features),
             "share of firings": float(firings),
+            "share of strength": (
+                strength[twin[fired[name].feature]].sum() / strength.sum()
+            ).item(),
             "interval": core.interval(per_piece / torch.bincount(piece, minlength=count)),
             "by rarity": by_rarity(twin, counts),
             "match fires": match_fires(fired[name], fired[other], found, len(words)),
@@ -359,6 +363,10 @@ def summary(result: dict) -> str:
             [percent(run["share of firings"]) for run in runs.values()],
         ),
         row("  95% interval over pieces of text", [interval(run) for run in runs.values()]),
+        row(
+            "  strong firings count more",
+            [percent(run["share of strength"]) for run in runs.values()],
+        ),
         "  twin rate among the features that fire on so many words (and among their firings):",
     ]
     for index, name in enumerate(BANDS):

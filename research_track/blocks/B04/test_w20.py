@@ -119,6 +119,12 @@ def changes_its_input(old, old_word, new, new_word, k):
         (with_other_k(lambda k: 10), "For k = 3 you used 10"),
         (with_other_k(lambda k: k + 1), "you used 4"),
         (with_other_k(lambda k: min(k, 5)), "For k = 10 you used 5"),
+        (
+            lambda old, old_word, new, new_word, k: right(
+                old, old_word, (new >= 0).float(), new_word, k
+            ),
+            "0 means that the feature is silent",
+        ),
         (only_above(0.1), "even a weak one"),
         (only_above(0.01), "even a weak one"),
         (one_list_for_all, "own words"),

@@ -141,6 +141,10 @@ def changes_its_input(states, copy, logits, copy_logits):
             "one average per coordinate|1 minus the squared error",
         ),
         (
+            explained_by(lambda x, y: 1 - (x - y).square().sum(-1).mean() / x.var(0).sum()),
+            "number of words minus 1",
+        ),
+        (
             explained_by(lambda x, y: 1 - squares(x - y) / squares(y - y.mean(0))),
             "1 minus the squared error",
         ),
@@ -189,7 +193,7 @@ def stock_logits(model, tokens, copy=None):
 
 
 @torch.no_grad()
-@pytest.mark.parametrize("name", [None, w17.MOVED, "768"])
+@pytest.mark.parametrize("name", [None, w17.MOVED, w17.RANDOM, "768"])
 def test_copies_match_stock_gpt2(model, name):
     """Without a copy we give GPT-2 its own states back, and nothing may change."""
     tokens = course_text.windows(2)
@@ -224,10 +228,12 @@ def test_the_job_scores_the_next_word_of_the_second_pass():
 @torch.no_grad()
 def test_the_moved_copy_misses_by_the_same_distance_at_every_word(model):
     states = dictionaries.states_before_dictionary(w17.lists_twice(2))[:, 1:]
-    moved, copy = (w17.make_copy(name, states) for name in (w17.MOVED, str(w17.RIVAL)))
+    names = w17.MOVED, w17.RANDOM, str(w17.RIVAL)
+    moved, pushed, copy = (w17.make_copy(name, states) for name in names)
     assert (moved != states).any(0).any(0).nonzero().flatten().tolist() == [w17.AXIS]
-    distances = ((part - states).norm(dim=-1) for part in (moved, copy))
-    assert_close(*distances, atol=1e-3, rtol=1e-5)
+    for other in (moved, pushed):
+        distances = ((part - states).norm(dim=-1) for part in (other, copy))
+        assert_close(*distances, atol=1e-3, rtol=1e-5)
 
 
 # The guide
@@ -265,6 +271,7 @@ def test_guide_quotes_the_saved_result():
         f"for all words of {result['lists']} lists",
         f"for {result['texts']} pieces of the course pages",
         row("6144", "Dictionary, 6,144 features"),
+        row(w17.RANDOM, "Moved in a random direction"),
         row(w17.MOVED, "Only coordinate 447 moved"),
         f"{rival['job']['right']} of {clean['of']} words right with one copy",
         f"and {moved['job']['right']} with the other",

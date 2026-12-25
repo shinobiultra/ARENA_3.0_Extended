@@ -7,7 +7,7 @@ the topic, and compare the feature with a linear probe on GPT-2's state, fitted 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import NamedTuple
 
@@ -21,7 +21,6 @@ from . import gpt2_dictionary as dictionaries
 from . import topics
 
 LABELS, DRAWS, FLIPS = 20, 20, 200
-SMALL_WIDTH = 768
 RIDGE = 0.1  # relative to the mean squared length of the centered rows
 PASSES, FAILS = 0.95, 0.7
 SEVERAL = 20
@@ -265,7 +264,7 @@ def study(find_feature: Search, codes: Tensor, inputs: dict[str, Tensor], draws:
     return {
         "same": same.mean((0, 1)),
         "new": new.nanmean((0, 1, 2)),
-        "from the first topic": new[0].nanmean((0, 1)),
+        "from each topic": new.nanmean((1, 2)),
         "usual pick on other topics": alone[1:].mean().item(),
         "third topic": torch.stack([new[0, 2], new[1, 2], new[2, 0], new[2, 1]]).mean((0, 1)),
         "two topics": mixed.mean((0, 1)),
@@ -302,18 +301,43 @@ def coin_flips(find_feature: Search, codes: Tensor, states: Tensor, count: int, 
     }
 
 
-def smaller(find_feature: Search, draws: int) -> Tensor:
-    """The AUC of the one feature on a new topic, per property, in the smallest dictionary."""
-    truth, result = TRUTH.repeat(TOPICS), torch.zeros(len(NAMES), TOPICS, draws)
-    for name, codes in enumerate(sentence_codes(SMALL_WIDTH)):
+def transfer(find_feature: Search, table: Tensor, draws: int) -> Tensor:
+    """The AUC of the one column we pick, [same or new topic, property], with the usual labels."""
+    truth, result = TRUTH.repeat(TOPICS), torch.zeros(2, len(table), TOPICS, draws)
+    for name, columns in enumerate(table):
         for topic in range(TOPICS):
             others = [other for other in range(TOPICS) if other != topic]
             for draw, order in enumerate(choices(draws, topic) + topic * len(TRUTH)):
-                train = order[:, : LABELS // 2].flatten()
-                _, pick = call(find_feature, codes[train], truth[train])
-                scores = one_column(codes[:, pick], train, truth[train])[:, None]
-                result[name, topic, draw] = per_topic(scores)[others].mean()
-    return result.mean((1, 2))
+                train, unseen = (
+                    part.flatten() for part in order.split([LABELS // 2, HALF - LABELS // 2], dim=1)
+                )
+                _, pick = call(find_feature, columns[train], truth[train])
+                scores = one_column(columns[:, pick], train, truth[train])[:, None]
+                result[0, name, topic, draw] = auc(scores[unseen], truth[unseen])[0]
+                result[1, name, topic, draw] = per_topic(scores)[others].mean()
+    return result.mean((2, 3))
+
+
+def other_searches(
+    find_feature: Search, states: Tensor, draws: int
+) -> Iterator[tuple[str, Tensor]]:
+    """The same search, but in other columns than the features of the largest dictionary."""
+
+    def only_higher(codes: Tensor, labels: Tensor) -> tuple[Tensor, int]:
+        """Silence the features that fire more without the property."""
+        return call(find_feature, codes * (difference(codes, labels) > 0), labels)
+
+    widths = sorted(dictionaries.WIDTHS, reverse=True)
+    codes, count, few = sentence_codes(widths[0]), widths[0], widths[-1]
+    generator = torch.Generator().manual_seed(0)
+    directions = torch.nn.functional.normalize(torch.randn(count, 768, generator=generator), dim=1)
+    yield f"{count:,} random directions", transfer(find_feature, states @ directions.T, draws)
+    for width in widths[1:]:
+        yield f"{width:,} features", transfer(find_feature, sentence_codes(width), draws)
+    parts = [torch.randperm(count, generator=generator)[:few] for _ in range(5)]
+    results = [transfer(find_feature, codes[:, :, part], draws) for part in parts]
+    yield f"{few} of the {count:,}", torch.stack(results).mean(0)
+    yield "fires more with it", transfer(only_higher, codes, draws)
 
 
 def strength(feature: int, states: Tensor) -> Tensor:
@@ -418,7 +442,7 @@ def experiment(find_feature: Search = find_feature, draws: int = DRAWS, flips: i
     feature, state, embeddings = (
         PROBES.index(name) for name in ("one feature", "state", "word embeddings")
     )
-    new, small = tables["new"], smaller(find_feature, draws)
+    new = tables["new"]
     passing = [one["away after passing"] for one in studies if len(one["away after passing"])]
     shown = studies[NAMES.index(SHOWN)]
     return {
@@ -436,9 +460,15 @@ def experiment(find_feature: Search = find_feature, draws: int = DRAWS, flips: i
             "two topics minus one, feature": compared(
                 tables["two topics"][:, feature], new[:, feature]
             ),
-            "768 features minus 24,576": compared(small, new[:, feature]),
         },
-        "one feature of 768": average(small),
+        "the same search in": {
+            name: {
+                "same": average(same),
+                "new": average(away),
+                "minus feature": compared(away, new[:, feature]),
+            }
+            for name, (same, away) in other_searches(find_feature, inputs["states"], draws)
+        },
         "perfect features": {
             "found": sum(one["found"] for one in studies) / len(studies),
             "searches": len(NAMES) * TOPICS * draws,
@@ -467,7 +497,15 @@ def experiment(find_feature: Search = find_feature, draws: int = DRAWS, flips: i
             "picked": shown["picked"],
             "on the other topics": {
                 "feature": shown["usual pick on other topics"],
-                "state": shown["from the first topic"][state].item(),
+                "state": shown["from each topic"][0, state].item(),
+            },
+            "from each topic": {
+                topic.name: share
+                for topic, share in zip(
+                    topics.PROPERTIES[SHOWN],
+                    shown["from each topic"][:, feature].tolist(),
+                    strict=True,
+                )
             },
             "fires": fires_on(shown["pick"], SHOWN),
             "in the same frames": in_the_same_frames(shown["pick"], SHOWN),
@@ -513,7 +551,6 @@ def summary(result: dict) -> str:
         cells = [show(row[kind]) for kind in ("same", "new", "two topics", "third topic")]
         lines.append(f"  {name:<26}{cells[0]:>16}{cells[1]:>16}{cells[2]:>16}{cells[3]:>16}")
     lines += [
-        f"  {'one feature of 768':<42}{show(result['one feature of 768']):>16}",
         "  (A pair is one sentence with the property and one without, and a tie counts half.",
         "   Averages over the properties, with 95% intervals.",
         "   Two topics: 10 labels from each, tested on the third.",
@@ -526,6 +563,18 @@ def summary(result: dict) -> str:
             f"  {name:<34}{show(row, '+').replace('%', ''):>16}"
             f"   higher on {row['higher']}, lower on {row['lower']}"
         )
+    lines += [
+        "",
+        f"{'the same search in':<28}{'same topic':>16}{'new topic':>16}{'minus one feature':>21}",
+    ]
+    for name, row in result["the same search in"].items():
+        gap = show(row["minus feature"], "+").replace("%", "")
+        lines.append(f"  {name:<26}{show(row['same']):>16}{show(row['new']):>16}{gap:>21}")
+    few = min(dictionaries.WIDTHS)
+    lines += [
+        f"  ({few} of the 24,576: chosen at random, the average of five choices.",
+        "   Fires more with it: only features that fire more with the property than without.)",
+    ]
     perfect = result["perfect features"]
     lines += [
         "",
@@ -569,6 +618,8 @@ def summary(result: dict) -> str:
             f"{percent(shown['on the other topics']['feature'])}, against "
             f"{percent(shown['on the other topics']['state'])} for the probe on the state"
         ),
+        "  what we pick with labels from "
+        + ", ".join(f"{name}: {percent(one)}" for name, one in shown["from each topic"].items()),
     ]
     for row in shown["fires"]:
         lines.append(
@@ -793,7 +844,7 @@ def check_pick(function: Search, generator: torch.Generator) -> None:
 
 
 def check_speed(function: Search, generator: torch.Generator) -> None:
-    """The experiment calls the function more than 1,000 times on 24,576 features."""
+    """The experiment calls the function thousands of times on 24,576 features."""
     codes = torch.rand(LABELS, 24576, generator=generator)
     labels = torch.rand(LABELS, generator=generator).argsort() < LABELS // 2
     seconds = []

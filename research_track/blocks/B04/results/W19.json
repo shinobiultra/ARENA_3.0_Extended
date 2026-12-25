@@ -265,23 +265,209 @@
    ],
    "higher": 9,
    "lower": 0
-  },
-  "768 features minus 24,576": {
-   "mean": 0.115,
-   "interval": [
-    0.044,
-    0.193
-   ],
-   "higher": 7,
-   "lower": 2
   }
  },
- "one feature of 768": {
-  "mean": 0.923,
-  "interval": [
-   0.881,
-   0.961
-  ]
+ "the same search in": {
+  "24,576 random directions": {
+   "same": {
+    "mean": 0.894,
+    "interval": [
+     0.847,
+     0.942
+    ]
+   },
+   "new": {
+    "mean": 0.776,
+    "interval": [
+     0.705,
+     0.855
+    ]
+   },
+   "minus feature": {
+    "mean": -0.032,
+    "interval": [
+     -0.129,
+     0.07
+    ],
+    "higher": 4,
+    "lower": 6
+   }
+  },
+  "12,288 features": {
+   "same": {
+    "mean": 0.982,
+    "interval": [
+     0.959,
+     0.998
+    ]
+   },
+   "new": {
+    "mean": 0.813,
+    "interval": [
+     0.724,
+     0.888
+    ]
+   },
+   "minus feature": {
+    "mean": 0.004,
+    "interval": [
+     -0.036,
+     0.04
+    ],
+    "higher": 4,
+    "lower": 3
+   }
+  },
+  "6,144 features": {
+   "same": {
+    "mean": 0.989,
+    "interval": [
+     0.975,
+     0.999
+    ]
+   },
+   "new": {
+    "mean": 0.844,
+    "interval": [
+     0.754,
+     0.919
+    ]
+   },
+   "minus feature": {
+    "mean": 0.036,
+    "interval": [
+     -0.028,
+     0.094
+    ],
+    "higher": 7,
+    "lower": 2
+   }
+  },
+  "3,072 features": {
+   "same": {
+    "mean": 0.994,
+    "interval": [
+     0.988,
+     0.999
+    ]
+   },
+   "new": {
+    "mean": 0.883,
+    "interval": [
+     0.811,
+     0.946
+    ]
+   },
+   "minus feature": {
+    "mean": 0.075,
+    "interval": [
+     0.02,
+     0.131
+    ],
+    "higher": 7,
+    "lower": 3
+   }
+  },
+  "1,536 features": {
+   "same": {
+    "mean": 0.993,
+    "interval": [
+     0.986,
+     0.998
+    ]
+   },
+   "new": {
+    "mean": 0.874,
+    "interval": [
+     0.814,
+     0.927
+    ]
+   },
+   "minus feature": {
+    "mean": 0.066,
+    "interval": [
+     0.015,
+     0.116
+    ],
+    "higher": 7,
+    "lower": 2
+   }
+  },
+  "768 features": {
+   "same": {
+    "mean": 0.998,
+    "interval": [
+     0.996,
+     0.999
+    ]
+   },
+   "new": {
+    "mean": 0.923,
+    "interval": [
+     0.881,
+     0.961
+    ]
+   },
+   "minus feature": {
+    "mean": 0.115,
+    "interval": [
+     0.044,
+     0.193
+    ],
+    "higher": 7,
+    "lower": 2
+   }
+  },
+  "768 of the 24,576": {
+   "same": {
+    "mean": 0.779,
+    "interval": [
+     0.703,
+     0.854
+    ]
+   },
+   "new": {
+    "mean": 0.676,
+    "interval": [
+     0.608,
+     0.752
+    ]
+   },
+   "minus feature": {
+    "mean": -0.132,
+    "interval": [
+     -0.206,
+     -0.044
+    ],
+    "higher": 1,
+    "lower": 9
+   }
+  },
+  "fires more with it": {
+   "same": {
+    "mean": 0.974,
+    "interval": [
+     0.946,
+     0.996
+    ]
+   },
+   "new": {
+    "mean": 0.838,
+    "interval": [
+     0.747,
+     0.916
+    ]
+   },
+   "minus feature": {
+    "mean": 0.03,
+    "interval": [
+     0.013,
+     0.053
+    ],
+    "higher": 8,
+    "lower": 0
+   }
+  }
  },
  "perfect features": {
   "found": 12.428,
@@ -634,6 +820,11 @@
   "on the other topics": {
    "feature": 0.5,
    "state": 0.974
+  },
+  "from each topic": {
+   "animals": 0.561,
+   "people": 0.777,
+   "objects": 0.914
   },
   "fires": [
    {

@@ -257,6 +257,11 @@ def test_guide_quotes_the_saved_result():
         f"median cosine of {near['median']:.2f}, and 99% are below {near['99%']:.2f}",
         f"By this rule {percent(ours['share of features'])} of our features have a twin",
         f"{result['words']:,} words",
+        f"{other['features per word']:.0f} features per word, ours {ours['features per word']:.0f}",
+        (
+            f"by its strength, {percent(ours['share of strength'])} and "
+            f"{percent(other['share of strength'])}"
+        ),
         both("Features with a twin", lambda run: run["share of features"]),
         (
             f"| **Firings with a twin** | **{percent(ours['share of firings'])}** | "

@@ -35,6 +35,21 @@
    },
    "next word changes": 0.274
   },
+  "the same, noise from real states": {
+   "distance": 37.318,
+   "length": 61.847,
+   "turn": 27.483,
+   "along": 54.822,
+   "across": 28.082,
+   "divergence": {
+    "mean": 0.516,
+    "interval": [
+     0.409,
+     0.627
+    ]
+   },
+   "next word changes": 0.358
+  },
   "dictionary's copy": {
    "distance": 37.318,
    "length": 61.847,
@@ -51,7 +66,28 @@
    "next word changes": 0.34
   }
  },
- "texts where the copy does more damage than the control": 11,
+ "texts where the copy does more damage": {
+  "random, same distance": 12,
+  "random, same distance and length": 11,
+  "the same, noise from real states": 1
+ },
+ "next-word loss": {
+  "GPT-2's own state": 3.657,
+  "dictionary's copy": 4.014
+ },
+ "more draws of the noise from real states": [
+  0.476,
+  0.488,
+  0.485,
+  0.467
+ ],
+ "noise from real states, same distance only": {
+  "mean": 0.274,
+  "interval": [
+   0.223,
+   0.329
+  ]
+ },
  "control along another word's error": {
   "mean": 0.358,
   "interval": [
@@ -61,60 +97,6 @@
  },
  "texts where the copy does more damage than along another word's error": 6,
  "copy to usual random": 36.522,
- "all as long as the state": {
-  "random, same distance and length": {
-   "mean": 0.185,
-   "interval": [
-    0.152,
-    0.22
-   ]
-  },
-  "dictionary's copy": {
-   "mean": 0.331,
-   "interval": [
-    0.277,
-    0.391
-   ]
-  }
- },
- "only one part replaced": {
-  "random, same distance": {
-   "own state": 0.085,
-   "earlier words": 0.038
-  },
-  "random, same distance and length": {
-   "own state": 0.156,
-   "earlier words": 0.095
-  },
-  "dictionary's copy": {
-   "own state": 0.206,
-   "earlier words": 0.106
-  }
- },
- "small dictionary": {
-  "features": 768,
-  "random, same distance": {
-   "mean": 0.291,
-   "interval": [
-    0.25,
-    0.334
-   ]
-  },
-  "random, same distance and length": {
-   "mean": 1.26,
-   "interval": [
-    1.019,
-    1.512
-   ]
-  },
-  "dictionary's copy": {
-   "mean": 1.253,
-   "interval": [
-    1.031,
-    1.485
-   ]
-  }
- },
  "examples": [
   {
    "text": "is *Muon* (introduced in\u2039 late\u203a",
@@ -136,6 +118,12 @@
      "length": 71.588,
      "turn": 19.404,
      "next word": " 2012"
+    },
+    "the same, noise from real states": {
+     "distance": 28.029,
+     "length": 71.588,
+     "turn": 19.404,
+     "next word": " 2014"
     },
     "dictionary's copy": {
      "distance": 28.029,
@@ -167,6 +155,12 @@
      "turn": 23.291,
      "next word": " this"
     },
+    "the same, noise from real states": {
+     "distance": 25.476,
+     "length": 50.721,
+     "turn": 23.291,
+     "next word": " this"
+    },
     "dictionary's copy": {
      "distance": 25.476,
      "length": 50.721,
@@ -192,6 +186,12 @@
      "next word": " ="
     },
     "random, same distance and length": {
+     "distance": 44.343,
+     "length": 67.515,
+     "turn": 29.535,
+     "next word": " ="
+    },
+    "the same, noise from real states": {
      "distance": 44.343,
      "length": 67.515,
      "turn": 29.535,
