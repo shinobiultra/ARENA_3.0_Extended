@@ -1634,7 +1634,9 @@ r'''
 The L1 crosscoder reconstructs held-out activations with a fraction of variance unexplained of 0.268 at an L0 of
 120.5, and 8,165 of its 8,192 latents are live. The ratios are nowhere near the toy's 0 and 1: the middle 98% runs
 from 0.486 to 0.512, a width of 0.027. Only one live latent lies outside 0.4 to 0.6 and none is above 0.9. So this
-crosscoder gives no latent to one model alone. The activations of the two models are close (the difference between
+crosscoder gives no latent to one model alone. Be careful with the reverse: every decoder row started at norm 0.5, so
+every ratio started at exactly 0.5. A latent that training hardly moved still sits there, and its ratio says nothing
+about whether the two models share a feature. The activations of the two models are close (the difference between
 them is about a fifth of an activation's norm), and a shared latent can carry the small difference in its two decoders
 instead.
 </details>
@@ -1729,7 +1731,7 @@ r'''
 
 BatchTopK with k = 121 gives a middle 98% of 0.486 to 0.516, a width of 0.030, and nothing above 0.9, but it
 reconstructs worse (FVU 0.534 against 0.268). The base model against itself gives a middle 98% of 0.489 to 0.512, a
-width of 0.023, and its largest ratio is 0.523, against 0.549 for base versus chat. So the base-versus-chat histogram is
+width of 0.023, and its largest ratio is 0.523, against 0.549 for base versus chat. So the base-versus-chat spread is
 only a little wider than that of a pair with no difference at all.
 
 That leaves two readings open. Either chat tuning added no feature a crosscoder could give its own latent, or it added
@@ -1968,7 +1970,8 @@ The ratio doesn't climb, it jumps. At strengths 0, 0.05 and 0.1 the latent that 
 ratio of 0.50 to 0.51, inside the control's range, and a held-out correlation of 0.00, 0.01 and 0.09: the crosscoder
 gave the planted feature no latent of its own. At 0.15 one latent takes it, with a ratio of 0.99 and a held-out
 correlation of 0.99, and it stays that way up to 0.5. Between 0.1 and 0.15 the crosscoder goes from blind to nearly
-perfect.
+perfect. The correlation is the direct evidence that the feature was found. The ratio near 1 says who owns it, and it depends more on
+how the crosscoder was set up: try starting both decoders from the same direction and see which of the two panels changes.
 
 A miss gives you no warning. At strength 0.1 the largest ratio of any live latent is 0.519, no higher than the 0.523 you
 get with nothing planted. Without the planted answer in hand you'd call the two models identical.
@@ -1980,7 +1983,7 @@ Now read the base-versus-chat result against this. Its largest ratio is 0.549: a
 near the 0.98 or more that a found feature gets. So the ratios show no sign of a chat-only feature like the planted one (a
 single direction, on at one token in ten) at 0.15 of an activation's norm or stronger. They can't rule out one at 0.1
 or weaker, because this crosscoder misses those. "Chat tuning added no features" is more than this experiment can say;
-"it added none this crosscoder could see, and here is what it can see" is what it supports.
+"we see none, and here is what this crosscoder can see" is what it supports.
 </details>
 
 ## Latent scaling
@@ -2171,10 +2174,12 @@ in the median latent the base model shows 0.84 of the chat model's scale along t
 from the latent's own base decoder (0.16). Other latents write most of it (0.53), so 27 of the 40 come out as
 decoupling, 4 as shared and 3 as shrinkage.
 
-How can a latent with two decoders of almost equal norm write so little of its chat direction into the base model? The
-two decoders point different ways: their median cosine is FILL_COS_LEAN for these latents, against FILL_COS_ALL over all
-live latents. The norm ratio compares lengths and says nothing about direction, so a ratio near 0.5 doesn't
-guarantee that the two models use the latent for the same thing.
+The own part is small because it is measured against everything the chat model has along that direction, and in the chat
+model other latents write there too. These 40 latents do have related decoders: the median cosine between base and chat is
+0.69. Over all live latents it is only 0.06, close to the 0 of two independent random vectors, which is how the
+decoders started. Most latents are used so little that training never aligned their two decoders. Their ratios near
+0.5 come from the initialisation, not from a feature the two models share. A norm ratio compares lengths, so it can't tell you this;
+the cosine can.
 
 Six latents come out as chat-specific: the base model shows less than half of their direction. They are candidates to look at, not
 features proven to be new. Their ratios are near 0.5, so the base model has a decoder of similar size for the same latent,
@@ -2213,8 +2218,8 @@ if MAIN:
 # ! TAGS: []
 
 r'''
-**Summary.** The base-versus-chat ratios stay between 0.37 and 0.55, almost as narrow as the base-against-base
-control, and no latent belongs to one model. The planted feature tells you how much that is worth: on at 10% of tokens,
+**Summary.** The base-versus-chat ratios stay between 0.37 and 0.55, and no latent belongs to one model. Most of
+those ratios sit at 0.5 because they started there, so on their own they are weak evidence that the models share features. The planted feature tells you how much that is worth: on at 10% of tokens,
 it is missed at 0.1 of an activation's norm and found, with a ratio of 0.99, at 0.15. So the crosscoder shows no sign of
 a chat-only feature it could have seen, and is silent about weaker ones. Latent scaling says most of the chat-leaning
 latents point along directions the base model also has, mostly written there by other latents.
@@ -2657,11 +2662,14 @@ what happens, including if nothing does.
 
 - **One small pair.** Qwen2.5-0.5B and its Instruct version differ little at layer 12 (the mean norm of the difference is
   about a fifth of the activations' norm), the crosscoders are 8,192 latents trained on 275k tokens, and each result is one
-  training seed. The widths of the ratio histograms will move with the seed, the width and the data; the *comparison*
+  training seed. The widths of the ratio ranges will move with the seed, the width and the data; the *comparison*
   between base-versus-chat, BatchTopK and the control is the point, not any one number.
 - **Decoder norms read an owner, not a cause.** A latent that survives latent scaling is a better
   candidate for "chat tuning added this", but nothing here shows the chat model *uses* it. The toy's ablation test has
   no counterpart in Part 4.
+- **A ratio near 0.5 is also the starting point.** Both decoders start at norm 0.5 in independent random directions, and
+  most of the 8,192 latents stay close to that. Longer training, fewer latents or a shared starting direction would
+  change the ratios, and possibly the ratio a found feature gets.
 - **Latent scaling's cut-off is a choice.** We call a latent chat-specific when the base model shows less than half of
   the chat model's scale. Move that number and the verdicts move.
 - **The planted feature is an easy kind of difference.** It is one random direction, nearly orthogonal to everything the
