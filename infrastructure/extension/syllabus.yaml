@@ -817,10 +817,10 @@ chapters:
       - number: "14.7"
         title: Recurrent World Models - Dreamer, TD-MPC2 and IRIS
         dir: part7_recurrent_world_models
-        description: "Implement distinct tiny RSSM, decoder-free latent and causal-token world models, plan actions and audit injected reward exploitation; full Dreamer, TD-MPC2, IRIS agents and robotics qualification remain pending."
+        description: "Train RSSM, TD-MPC2-lite and IRIS-lite on one pixel gridworld. Compare imagined positions and find planted reward-model exploitation with a true-reward control."
         sources: []
         requirements: [world.dreamer_lite, world.tdmpc2_lite, world.iris_lite, organisms.tiny_rl_worlds, alignment.world_model_safety, alignment.robotics_vla_safety]
-        prerequisites: ["14.3", "2.2.1"]
+        prerequisites: ["2.1", "2.2.1", "14.3", "13.6"]
         brief: >
           New section. Tiny versions of an RSSM world model (Dreamer-lite), a TD-MPC2-style latent dynamics model with
           planning, and an IRIS-style discrete-token transformer world model, trained on small gridworld/CartPole-type

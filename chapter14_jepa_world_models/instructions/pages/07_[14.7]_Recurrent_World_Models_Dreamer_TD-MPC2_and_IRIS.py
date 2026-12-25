@@ -13,9 +13,10 @@ import streamlit_antd_components as sac
 # ]
 metadata = [
     {'title': 'Remember and imagine with an RSSM', 'icon': '1-circle-fill', 'subtitle': ''},
-    {'title': 'Train a decoder-free latent objective', 'icon': '2-circle-fill', 'subtitle': ''},
-    {'title': 'Tokenize observations and predict causally', 'icon': '3-circle-fill', 'subtitle': ''},
+    {'title': 'A decoder-free latent model', 'icon': '2-circle-fill', 'subtitle': ''},
+    {'title': 'Tokens and a causal transformer', 'icon': '3-circle-fill', 'subtitle': ''},
     {'title': 'When imagined reward is exploited', 'icon': '4-circle-fill', 'subtitle': ''},
+    {'title': 'Held-out Quiz', 'icon': 'bullseye', 'subtitle': ''},
     {'title': 'Bonus', 'icon': 'star', 'subtitle': ''},
 ]
 chapter_name = 'chapter14_jepa_world_models'
