@@ -2077,7 +2077,8 @@ r'''
 
 **On greater-than, the place decides.** The bad write turns good: GPT-2 delivers 0.10 of what the replacement model
 does when `32`'s write enters at layer 0, 0.59 at layer 4, and 0.90 at layer 6. The good write turns bad: 1.39 at its
-home in layer 8, and 0.11 at layer 0. What matters is how many MLPs are still to come.
+home in layer 8, and 0.11 at layer 0. The same
+vector is predicted well or badly depending on where it enters.
 
 **It isn't a law.** All five greater-than prompts climb, but they are one sentence. London, Moscow and Beijing climb
 too. Tokyo climbs only from 0.33 to 0.54 by layer 6. Paris stays near 0.2 wherever its write enters. Berlin rises to
