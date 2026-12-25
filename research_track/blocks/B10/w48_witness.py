@@ -302,7 +302,7 @@ def main(argv: list[str] | None = None) -> dict:
     for record in RECORDS:
         results[record] = trials(worlds, record, args.rounds, args.languages)
         start = perf_counter()
-        measure(donor, results[record], batch=max(4, 64 // args.rounds) if record.startswith("shown") else 48)
+        measure(donor, results[record], batch=max(2, 32 // args.rounds) if record.startswith("shown") else 24)
         print(f"  {record}: {2 * len(results[record])} questions, {perf_counter() - start:.0f} s", flush=True)
     effects = {
         (code, record): effects_by_world([r for r in pick(rows, language=code) if r["claim"] is not None])

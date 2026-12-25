@@ -68,7 +68,7 @@ We'll do this to 87 photos from COCO, each with one clear main object, and score
 | Black shape on white | hidden | **visible** | hidden |
 | Black box on white | hidden | hidden | hidden |
 
-**Look at one photo first.** Cover the picture on the left. What would you call each of the others?
+**Look at one photo first.** Cover the two pictures on the left, where the horse is still there. What would you call each of the other four, and what gives it away?
 
 ![One photo and its five edits](figures/w46_look.png)
 

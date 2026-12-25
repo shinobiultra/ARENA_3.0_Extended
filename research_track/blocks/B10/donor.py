@@ -45,14 +45,18 @@ class Donor:
         return texts, images
 
     def _encode(self, picture: np.ndarray):
-        """The vision encoder's output for one picture. W48 repeats its pictures a lot, so each is encoded once."""
+        """The vision encoder's output for one picture. W48 repeats its pictures a lot, so each is encoded once.
+
+        The copies wait in main memory. Several hundred of them would fill a gigabyte on the GPU.
+        """
         key = picture.shape, picture.tobytes()
         if key not in self.encoded:
             inputs = self.processor.image_processor(images=[picture], return_tensors="pt").to(self.device)
             grid = inputs["image_grid_thw"]
             out = self.model.model.get_image_features(inputs["pixel_values"], grid, return_dict=True)
-            self.encoded[key] = grid[0], out.pooler_output[0], [level[0] for level in out.deepstack_features]
-        return self.encoded[key]
+            self.encoded[key] = [part[0].cpu() for part in (grid, out.pooler_output, *out.deepstack_features)]
+        grid, features, *levels = (part.to(self.device) for part in self.encoded[key])
+        return grid, features, levels
 
     def _inputs(self, conversations: list[list[dict]]) -> dict:
         """What the model needs for a batch of conversations, with ready-made picture features."""
