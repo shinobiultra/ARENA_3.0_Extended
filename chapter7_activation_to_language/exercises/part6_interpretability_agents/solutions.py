@@ -361,6 +361,12 @@ if MAIN:
 
 # %%
 
+BUDGET = 6  # observations after the first excerpt
+SIGMA = 0.7  # how large a miss the reader forgives (a miss is 1)
+FIRES = 1.0  # an activation of at least 1 out of 10 counts as firing
+
+# %%
+
 if MAIN:
     gpt2 = utils.load_gpt2(device)
     sae8 = utils.load_sae(8, device)
@@ -377,7 +383,7 @@ if MAIN:
 # %%
 
 if MAIN:
-    fig, axes = plt.subplots(2, 4, figsize=(15, 8.5))
+    fig, axes = plt.subplots(2, 4, figsize=(17, 9), layout="constrained")
     for grid, ax in zip([grids[i] for i in [0, 47, 3, 48, 34, 14, 32, 51]], axes.flat):
         probe = grid.probe
         image = ax.imshow(probe.acts, cmap="Blues", vmin=0, vmax=10, aspect="auto")
@@ -390,8 +396,19 @@ if MAIN:
         ax.axhline(probe.n_excerpt_contexts - 0.5, color="#c8553d", lw=1)
         ax.set_title(f"latent {grid.latent}")
     fig.suptitle("Every context (rows) with every word (columns). Orange boxes: the top excerpts. Right of / below the red lines: unrelated words and contexts")
-    fig.colorbar(image, ax=axes, shrink=0.6, label="activation on the last word (0 to 10)")
+    fig.colorbar(image, ax=axes, shrink=0.8, label="activation on the last word (0 to 10)")
     plt.show()
+    
+    
+    def firing_rate(cells_of):
+        """How often a latent fires (activation of at least FIRES) on the cells that `cells_of(probe grid)` picks."""
+        return np.mean([g.probe.acts.ravel()[cell] >= FIRES for g in grids for cell in cells_of(g.probe)])
+    
+    
+    print(f"Over all {len(grids)} latents, how often does it fire on ...")
+    print(f"  its other top excerpts:                                  {firing_rate(lambda p: p.excerpt_cells[1:]):.0%}")
+    print(f"  the word of its strongest excerpt after 'He wrote the word': {firing_rate(lambda p: [p.n_excerpt_contexts * len(p.words)]):.0%}")
+    print(f"  an unrelated word after the context of that excerpt:      {firing_rate(lambda p: range(p.n_excerpt_words, len(p.words))):.0%}")
 
 # %%
 
@@ -432,12 +449,6 @@ def evidence_curve(predictions, fired, calls, test_predictions, test_fired, sigm
 
 if MAIN:
     tests.test_evidence_curve(evidence_curve)
-
-# %%
-
-BUDGET = 6  # observations after the first excerpt
-SIGMA = 0.7  # how large a miss the reader forgives (a miss is 1)
-FIRES = 1.0  # an activation of at least 1 out of 10 counts as firing
 
 # %%
 
