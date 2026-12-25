@@ -2134,7 +2134,7 @@ Compare every reader's token with every written position's token first, which gi
 r'''
 We score five predictions per block: the reader has seen at least five tokens of the block, so it had a chance to notice where it is, and the token it has to predict is still in the same block.
 
-**Make a prediction first:** write down one number for each of the four versions: in how many out of 100 cases is the right token the model's top guess?
+**Make a prediction first:** write down one number for each of the four versions: in how many of the 160 cases (20 per sequence) is the right token the model's top guess?
 '''
 
 # ! CELL TYPE: code
@@ -3061,7 +3061,7 @@ Copy scores: `SHUFFLED320` **-6.05**, `SHUFFLED160` **-3.47**, `RANDOM320` **-1.
 **Answer: SHUFFLED320 < SHUFFLED160 < RANDOM320 < RANDOM160.**
 
 **The mental model.** Crowding is about keys, not about distance. A random token's key may overlap a little with the one the reader is looking for.
-In a shuffled copy, the *same* token appears again. Its new key will be a much better match than a random token's, and the value filed under it is the wrong successor.
+In a shuffled copy, the *same* token appears again. Its new key should be a much better match than a random token's, and the value filed under it is the wrong successor.
 Half as many shuffled tokens do more damage than 320 random ones.
 
 If you ranked by length only, you thought of forgetting. If you put the shuffled fillers above the random ones, you may have expected that seeing the forty tokens more often helps to remember them.
@@ -3093,7 +3093,7 @@ Copy score: untouched -0.22, keys shifted -11.54, keys and queries shifted **-0.
 
 **The mental model.** The entry for reader $t$ and position $s$ now holds the match between the query of $t - 1$ and the key of $s - 1$.
 Those two are exactly as far apart as $t$ and $s$, so the entry comes from the same diagonal, one step up.
-A diagonal that slides along itself stays where it is: 39 back. Only the *relative* position of keys and queries matters.
+A diagonal that slides along itself stays where it is: 39 back. What counts is where the keys stand *relative to* the queries.
 
 If you chose a or b, you added up two kinds of damage. The second shift doesn't add to the first, it undoes it.
 </details>
