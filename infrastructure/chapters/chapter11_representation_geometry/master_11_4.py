@@ -2197,7 +2197,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: yes)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** yes.
 
 LEACE moves **every** point, by a mean squared distance of **1.000**, exactly what orthogonal removal costs here. With `COUPLING =
 0` the points are $(U, Z)$: the second coordinate *is* the concept, and nothing in the first coordinate predicts it. LEACE keeps
@@ -2206,7 +2208,9 @@ erasers coincide. "Nothing to preserve" does not mean "nothing to erase".
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: d, 0.979)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** d, 0.979.
 
 The reader scores **0.979** on this 128-row fit. Two more random subsets give 0.997 and 0.993, so the answer does not depend on
 which rows were drawn. Even though the 128-row covariance has rank at most 127 instead of 511, the role is still readable by a
@@ -2216,7 +2220,9 @@ saw".
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: B = A = C)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** B = A = C.
 
 At the block 9 subject token, GPT-2's role accuracy is **0.899** under orthogonal removal, **0.882** under LEACE and **0.903**
 under shrinkage LEACE, against 0.903 native: all within 0.03 of each other and of the unedited model. The same three erasers cost
@@ -2226,7 +2232,9 @@ test that).
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: b, 0.6875)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** b, 0.6875.
 
 At block 7 the fresh reader's accuracy falls to **0.6875** (log loss 0.780), against 0.993 at block 6. The same recipe, one block
 later, is a very different intervention: with only the layer changed, the role is much harder to read back. (Applying the *block
@@ -2236,7 +2244,9 @@ reason to read the "What this lesson doesn't show" list.
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: d, 4.477)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** d, 4.477.
 
 With both sites edited the reader's log loss is **4.477** at accuracy 0.503, against 5.205 and 0.500 with block 9 alone. The
 second edit adds little: the reader is still confidently wrong. The block 9 eraser was fitted on activations the model no longer
