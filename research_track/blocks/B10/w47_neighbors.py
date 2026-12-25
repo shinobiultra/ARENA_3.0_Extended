@@ -297,8 +297,8 @@ def main(argv: list[str] | None = None) -> dict:
     names = list(holes)
     print("\nWhat do empty patches say? Share that name the hidden object")
     for name, values in holes.items():
-        mean, low, high = (100 * v for v in paired_interval(known(values)))
-        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(known(values))} photos")
+        mean, low, high = (100 * v for v in paired_interval(measured(values)))
+        print(f"  {name:48s}{mean:6.1f}%  [{low:.1f}, {high:.1f}]  {len(measured(values))} photos")
     print("  Paired by photo, in points")
     for name, a, b in (
         ("object-shaped hole minus box-shaped hole", 1, 3),
@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> dict:
         ("background: box-shaped hole minus untouched", 6, 4),
         ("background: object-shaped hole minus box-shaped hole", 5, 6),
     ):
-        differences = known(holes[names[a]] - holes[names[b]])
+        differences = measured(holes[names[a]] - holes[names[b]])
         mean, low, high = (100 * v for v in paired_interval(differences))
         print(f"    {name:58s}{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]  {len(differences)} photos")
     if not args.no_figure:
@@ -404,7 +404,7 @@ def colour_check(report: list[Reading], key: tuple[str, int]) -> tuple[np.ndarra
     return np.array(own), np.array(any_patch)
 
 
-def known(values: np.ndarray) -> np.ndarray:
+def measured(values: np.ndarray) -> np.ndarray:
     return values[~np.isnan(values)]
 
 
@@ -558,7 +558,7 @@ def draw(donor, report, table, holes, banks, best) -> None:
     left.legend(fontsize=8, title="solid: on the object, dashed: elsewhere", title_fontsize=8, loc="upper right")
     left.set_title("Do patches say what they show?")
     for y, (name, values) in enumerate(holes.items()):
-        mean, low, high = (100 * v for v in paired_interval(known(values)))
+        mean, low, high = (100 * v for v in paired_interval(measured(values)))
         right.barh(y, mean, color=COLORS["main"] if "untouched" in name else COLORS["extra"], height=0.6)
         right.errorbar(mean, y, xerr=[[mean - low], [high - mean]], color="black", capsize=3)
     right.set_yticks(range(len(holes)), [name.replace(", ", "\n") for name in holes], fontsize=9)

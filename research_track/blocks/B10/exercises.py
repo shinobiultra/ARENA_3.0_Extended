@@ -19,7 +19,7 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
     """Which rows of `scores` rank their true column strictly first?
 
     scores: (n, k) floats. truth: (n,) the correct column of each row. allowed: (n, k) bools; a column that isn't
-    allowed can't beat the truth (the true column always counts as allowed). A tie is a miss. Return (n,) bools and leave the
+    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss. Return (n,) bools and leave the
     inputs as they are.
     """
     raise NotImplementedError()
@@ -28,9 +28,9 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
     """The same shape at the nearest free position, or None if there is no room.
 
-    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the position
-    where the shape touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None
-    if every position touches it. If it is already free where it is, not moving is the nearest position.
+    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the moved mask,
+    bools of the same size, at the shift where it touches no pixel of `avoid` and moves the least (Euclidean distance;
+    any of them on a tie), or None if every shift touches it. If it is already free, not moving is the nearest shift.
     """
     raise NotImplementedError()
 
@@ -123,14 +123,11 @@ def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) 
     """Sample which objects are in each image, with partners co-occurring at a chosen rate.
 
     u: uniform draws in [0, 1) of shape (..., pairs), one per pair and image. Do not draw more random numbers.
-    marginal: probability that any one object is present (0 <= marginal <= 0.5). It must not depend on `both`.
+    marginal: each object is present with this probability, whatever `both` is (0 <= marginal <= 0.5).
     both: probability that the two objects of a pair are present together, 0 <= both <= marginal. A float, or a tensor
         that broadcasts against u (one level per network).
     Returns a tensor of 0.0 / 1.0 with u's dtype and device, shape (..., 2 * pairs), ordered first and second object
     of pair 0, then of pair 1, and so on. both = 0 means partners are never together.
-
-    One draw per pair is enough: cut [0, 1) into four stretches (both, only the first, only the second, neither). Which
-    stretch lies where is up to you.
     """
     raise NotImplementedError()
 

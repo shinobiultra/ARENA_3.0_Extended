@@ -30,6 +30,7 @@ SHADES = {"never": COLORS["changed"], "independent": COLORS["main"], "usually": 
 WIDTHS = (2, 3, 4, 6, 8, 16)
 NOISE, HIDDEN, BATCH, STEPS, LR = 0.5, 64, 128, 2000, 6e-3
 WORLDS = 12
+FADES = tuple(k / 10 for k in range(11))  # how much of the second glyph's ink is there
 
 
 # ---- Your three functions ---------------------------------------------------------------------------------------------
@@ -39,14 +40,11 @@ def pair_presence(u: torch.Tensor, marginal: float, both: torch.Tensor | float) 
     """Sample which objects are in each image, with partners co-occurring at a chosen rate.
 
     u: uniform draws in [0, 1) of shape (..., pairs), one per pair and image. Do not draw more random numbers.
-    marginal: probability that any one object is present (0 <= marginal <= 0.5). It must not depend on `both`.
+    marginal: each object is present with this probability, whatever `both` is (0 <= marginal <= 0.5).
     both: probability that the two objects of a pair are present together, 0 <= both <= marginal. A float, or a tensor
         that broadcasts against u (one level per network).
     Returns a tensor of 0.0 / 1.0 with u's dtype and device, shape (..., 2 * pairs), ordered first and second object
     of pair 0, then of pair 1, and so on. both = 0 means partners are never together.
-
-    One draw per pair is enough: cut [0, 1) into four stretches (both, only the first, only the second, neither). Which
-    stretch lies where is up to you.
     """
     both = torch.as_tensor(both, device=u.device, dtype=u.dtype)
     first = u < marginal
@@ -267,6 +265,27 @@ def partner_evidence(stamps, nets, per_case: int, seed: int) -> torch.Tensor:
     return added_evidence(lambda x: nets(x).gather(2, target)[..., 0], base, stamp_b, stamp_c)
 
 
+def fading_in(stamps, nets, per_case: int, seed: int) -> torch.Tensor:
+    """The "A is there" logit on pictures of A while a second glyph fades in, (networks, 2, len(FADES), 3).
+
+    First the second glyph is A's partner, then a stranger. The last axis holds the mean over pictures, then the 10th
+    and the 90th percentile. A runs through all eight glyphs.
+    """
+    worlds, device = len(stamps), stamps.device
+    gen = torch.Generator(device).manual_seed(seed)
+    repeats, tails = len(nets.enc) // worlds, torch.tensor([0.1, 0.9], device=device)
+    a = torch.arange(OBJECTS, device=device).repeat_interleave(per_case)
+    one_hot = lambda k: torch.nn.functional.one_hot(k, OBJECTS).float().expand(worlds, -1, -1)
+    base = render(stamps, one_hot(a), gen)
+    target = a.expand(len(nets.enc), -1)[..., None]
+    curves = []
+    for second in (a ^ 1, (a + 2) % OBJECTS):
+        stamp = render(stamps, one_hot(second), gen, noise=0)
+        logits = [nets((base + ink * stamp).repeat(repeats, 1, 1)).gather(2, target)[..., 0] for ink in FADES]
+        curves.append(torch.stack([torch.stack([x.mean(1), *x.quantile(tails, 1)], 1) for x in logits], 1))
+    return torch.stack(curves, 1)
+
+
 def partner_cosine(stamps, nets, images: int, seed: int) -> tuple[torch.Tensor, torch.Tensor]:
     """Cosine in the bottleneck between the directions two objects write: (partners, strangers), each (networks,)."""
     worlds, device = len(stamps), stamps.device
@@ -324,6 +343,18 @@ def input_gradient(stamps, nets, target: int, images: int, seed: int) -> torch.T
     return grad.mean(1)
 
 
+def pixel_weights(stamps, nets, shown: list[int], images: int, seed: int) -> torch.Tensor:
+    """What one pixel of A and one pixel of B count for "A is there", on pictures of exactly these glyphs. (networks, 2)"""
+    worlds, device = len(stamps), stamps.device
+    presence = torch.zeros(worlds, images, OBJECTS, device=device)
+    presence[..., shown] = 1
+    x = render(stamps, presence, torch.Generator(device).manual_seed(seed)).repeat(len(nets.enc) // worlds, 1, 1)
+    x.requires_grad_(True)
+    (grad,) = torch.autograd.grad(nets(x)[..., 0].sum(), x)
+    glyphs = stamps[:, :2, 0].repeat(len(nets.enc) // worlds, 1, 1)
+    return (glyphs @ grad.mean(1)[..., None])[..., 0] / glyphs.sum(-1)
+
+
 def template_rule(stamps, pairs, per_pair: int, seed: int) -> torch.Tensor:
     """The pixel rival: no training, one matched filter per object. Returns logits (worlds, images, 2).
 
@@ -374,7 +405,15 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
         results["which_pair"] = grid(which_pair(stamps, nets, 200, 22))
         results["clean_refit"] = grid(accuracy_on(stamps, refit, MARGINAL**2, 1000, 24))
         results["pixel_partner"] = template_rule(stamps, PARTNERS, 512, 10).cpu()
+        none, a, b = torch.zeros(3, OBJECTS, device=device)
+        a[0] = b[1] = 1
+        results["arrows"] = grid(mean_states(stamps, nets, torch.stack([none, a, b, a + b]), 200, 25))
+        results["fade"] = grid(fading_in(stamps, nets, 64, 26))
+        results["fade_refit"] = grid(fading_in(stamps, refit, 64, 26))
     results["gradient"] = grid(input_gradient(stamps, nets, 0, 512, 19))
+    for name, shown in (("empty", []), ("both", [0, 1])):
+        weights = grid(pixel_weights(stamps, nets, shown, 400, 27))
+        results["a_pixel_" + name], results["b_pixel_" + name] = weights.unbind(-1)
     results["stamps"] = stamps.cpu()
     return results
 
@@ -399,7 +438,7 @@ def summary(results: dict) -> dict[str, np.ndarray]:
         key: results[key].numpy()
         for key in (
             "clean_own", "clean_shared", "clean_refit", "single", "evidence", "cos_partner", "cos_stranger",
-            "shift_partner", "shift_stranger", "which_pair",
+            "shift_partner", "shift_stranger", "which_pair", "b_pixel_empty", "b_pixel_both", "a_pixel_both",
         )
     }
     for name in ("partner", "stranger", "partner_refit", "stranger_refit"):
@@ -462,6 +501,9 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
         ("how far two partners move the bottleneck (1 = one glyph alone)", "shift_partner", 1),
         ("how far two strangers move it", "shift_stranger", 1),
         ("partner pixels' effect on the logit, minus a stranger's", "evidence", 1),
+        ("what one pixel of B counts for A, on an empty picture", "b_pixel_empty", 1),
+        ("what one pixel of B counts for A, with A and B there", "b_pixel_both", 1),
+        ("what one pixel of A counts for A, with A and B there", "a_pixel_both", 1),
         ("cosine of partners' directions in the bottleneck", "cos_partner", 1),
         ("cosine of strangers' directions", "cos_stranger", 1),
     )
@@ -571,6 +613,52 @@ def curve(ax, values: np.ndarray, **style) -> None:
     ax.axhline(0, color="0.8", lw=0.8, zorder=0)
 
 
+def tug_figure(results: dict) -> None:
+    """Networks whose partners never met. Top: A, B and both as arrows in the bottleneck. Bottom: B fades in next to A."""
+    import matplotlib.pyplot as plt
+
+    widths, never = (4, 6, 8, 16), list(CONDITIONS).index("never")
+    colours = {"A": COLORS["main"], "B": COLORS["changed"], "both": "black"}
+    fig, axes = plt.subplots(2, len(widths), figsize=(12, 6.4), sharex="row", sharey="row", layout="constrained")
+    for top, bottom, width in zip(*axes, widths, strict=True):
+        m = WIDTHS.index(width)
+        arrows = results["arrows"][never, m]  # (worlds, 4, widest)
+        a, b, both = (arrows[:, 1:] - arrows[:, :1]).unbind(1)
+        unit = (a.norm(dim=-1) + b.norm(dim=-1))[:, None] / 2
+        # The plane that holds both arrows, turned so that A points right.
+        right = torch.nn.functional.normalize(a, dim=-1)
+        up = torch.nn.functional.normalize(b - (b * right).sum(-1, keepdim=True) * right, dim=-1)
+        for name, arrow in (("A", a), ("B", b), ("both", both)):
+            flat = torch.stack([(arrow * right).sum(-1), (arrow * up).sum(-1)], 1) / unit
+            for x, y in flat.tolist():
+                top.plot([0, x], [0, y], color=colours[name], lw=0.8, alpha=0.25)
+            x, y = flat.mean(0).tolist()
+            top.annotate("", (x, y), (0, 0), arrowprops={"arrowstyle": "-|>", "color": colours[name], "lw": 2.4})
+            top.text(1.14 * x + 0.04, 1.14 * y + 0.06, name, color=colours[name], weight="bold", ha="center")
+        top.set(aspect="equal", xlim=(-1.75, 1.45), ylim=(-0.4, 1.4), xticks=[], yticks=[])
+        top.set_title(f"bottleneck {width}")
+        for key, second, colour, style, label in (
+            ("fade", 1, COLORS["control"], "-", "a stranger fades in"),
+            ("fade", 0, COLORS["changed"], "-", "partner B fades in"),
+            ("fade_refit", 0, COLORS["changed"], "--", "partner B, last layer retrained"),
+        ):
+            mean, low, high = results[key][never, m][:, second].mean(0).T
+            bottom.plot(FADES, mean, color=colour, ls=style, lw=2.2, label=label)
+            if style == "-":
+                bottom.fill_between(FADES, low, high, color=colour, alpha=0.15, lw=0)
+        bottom.axhline(0, color="black", lw=0.8)
+        bottom.set_xlabel("ink of the second glyph")
+    axes[0, 0].set_ylabel("movement of\nthe bottleneck")
+    axes[1, 0].set_ylabel('"A is there" (logit)\nabove 0: yes, below: no')
+    axes[1, 0].legend(fontsize=8, frameon=False, loc="lower left")
+    fig.suptitle(
+        "Glyphs A and B were never shown together. What happens when they are?\n"
+        f"Thin arrows: {results['arrows'].shape[2]} worlds. Shaded: 8 in 10 pictures",
+        fontsize=13,
+    )
+    save(fig, "w49_tug")
+
+
 def results_figure(table: dict) -> None:
     import matplotlib.pyplot as plt
 
@@ -638,6 +726,7 @@ def main(argv: list[str] | None = None) -> None:
     if not args.no_figure:
         look_figure(results["stamps"][:1])
         ghost_figure(results)
+        tug_figure(results)
         results_figure(table)
     print(f"{time.time() - start:.0f} s on {'GPU' if torch.cuda.is_available() else 'CPU'}")
 

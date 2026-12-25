@@ -636,15 +636,28 @@ def collapse_figure(losses, features):
 # ---- The study -------------------------------------------------------------------------------------------------------
 
 
+def real_encoders(device: str) -> None:
+    """The same exam for CLIP, SigLIP and DINOv2."""
+    print("Frozen encoders on the same pictures at 224 px (one encoder each: intervals over 200 test pictures)")
+    print(f"{'encoder':22s}{'width':>6s}{'shape acc %':>24s}{'hue error deg':>24s}{'shape @16':>24s}{'hue @16':>24s}{'hue, bright bg':>24s}")
+    for name, width, full, narrow in real_table(device):
+        full, narrow = ({k: v[0] for k, v in scores.items()} for scores in (full, narrow))
+        print(f"{name:22s}{width:6d}{interval(full['shape_test']):>24s}{interval(full['hue_test']):>24s}"
+              f"{interval(narrow['shape_test']):>24s}{interval(narrow['hue_test']):>24s}{interval(full['hue_bright']):>24s}")
+
+
 def main(argv: list[str] | None = None) -> None:
     args = arguments(__doc__.splitlines()[0], argv, steps={"type": int, "default": STEPS},
                      seeds={"type": int, "default": SEEDS}, pool={"type": int, "default": POOL},
-                     seed={"type": int, "default": 0}, no_real={"action": "store_true"})
+                     seed={"type": int, "default": 0},
+                     real={"action": "store_true", "help": "train nothing, only test CLIP, SigLIP and DINOv2"})
     if args.mine:
         use_mine(globals(), EXERCISES)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.set_num_threads(min(8, torch.get_num_threads()))
     torch.set_float32_matmul_precision("high")
+    if args.real:
+        return real_encoders(device)
     nets = args.seeds
     began = time.time()
 
@@ -718,16 +731,6 @@ def main(argv: list[str] | None = None) -> None:
     for name, cka, p, q in pairs:
         shape, hue = agreement(p, q)
         print(f"{name:62s}{float(torch.stack(cka).mean()):11.2f}{shape.mean():19.1f}{hue.mean():18.1f}")
-
-    real = []
-    if not args.no_real:
-        print("\nFrozen encoders on the same pictures at 224 px (one encoder each: intervals over 200 test pictures)")
-        real = real_table(device)
-        print(f"{'encoder':22s}{'width':>6s}{'shape acc %':>24s}{'hue error deg':>24s}{'shape @16':>24s}{'hue @16':>24s}{'hue, bright bg':>24s}")
-        for name, width, full, narrow in real:
-            full, narrow = ({k: v[0] for k, v in scores.items()} for scores in (full, narrow))
-            print(f"{name:22s}{width:6d}{interval(full['shape_test']):>24s}{interval(full['hue_test']):>24s}"
-                  f"{interval(narrow['shape_test']):>24s}{interval(narrow['hue_test']):>24s}{interval(full['hue_bright']):>24s}")
 
     print(f"\nTotal {time.time() - began:.0f} s on {device}")
     if args.no_figure:

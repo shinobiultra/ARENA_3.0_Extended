@@ -162,15 +162,15 @@ def test_move_mask():
 
 def check_two_by_two(fn):
     hits = {
-        (True, True): np.array([1, 1, 1, 0, 0], dtype=bool),
-        (False, True): np.array([1, 0, 0, 0, 0], dtype=bool),
-        (True, False): np.array([0, 1, 0, 0, 0], dtype=bool),
-        (False, False): np.array([0, 0, 0, 0, 1], dtype=bool),  # one photo where only the bare box is right
+        (True, True): np.array([1, 1, 1, 0, 0, 0], dtype=bool),
+        (False, True): np.array([1, 0, 0, 0, 0, 0], dtype=bool),
+        (True, False): np.array([0, 1, 0, 0, 0, 1], dtype=bool),  # in the last photo the outline only helps alone
+        (False, False): np.array([0, 0, 0, 0, 1, 0], dtype=bool),  # one photo where only the bare box is right
     }
     out = fn(hits)
-    np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0, -0.5])
-    np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0, -0.5])
-    np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0, 1])
+    np.testing.assert_allclose(out["outline"], [0, 1, 0.5, 0, -0.5, 0.5])
+    np.testing.assert_allclose(out["context"], [1, 0, 0.5, 0, -0.5, -0.5])
+    np.testing.assert_allclose(out["interaction"], [0, 0, 1, 0, 1, -1])
 
 
 def test_two_by_two():
@@ -182,8 +182,9 @@ def test_two_by_two():
         return {**fn(hits), "outline": hits[True, True] - 1.0 * hits[False, True]}
 
     def forgets_the_bare_box(hits):
-        return fn({**hits, (False, False): np.zeros(5, dtype=bool)})
+        return fn({**hits, (False, False): np.zeros(6, dtype=bool)})
 
+    rejects(check_two_by_two, lambda hits: {**fn(hits), "interaction": np.abs(fn(hits)["interaction"])})
     rejects(check_two_by_two, only_in_context)
     rejects(check_two_by_two, forgets_the_bare_box)
 

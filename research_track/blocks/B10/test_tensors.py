@@ -125,6 +125,9 @@ def check_added_evidence(fn):
     # Three pictures with a stamp each: 27, 72 and 135 more than an empty control, 78 on average.
     stamps = torch.stack([one[0, 0], 2 * one[0, 0], 3 * one[0, 0]])[None]
     torch.testing.assert_close(fn(square, one.expand(1, 3, 3), stamps, 0 * stamps), torch.tensor([78.0]))
+    # Every picture keeps its own base: (3 + 3)^2 - 3^2 = 27 and (6 + 3)^2 - 6^2 = 45, 36 on average.
+    bases, ink = torch.cat([one, 2 * one], 1), one.expand(1, 2, 3)
+    torch.testing.assert_close(fn(square, bases, ink, 0 * ink), torch.tensor([36.0]))
 
 
 def test_added_evidence():
@@ -135,6 +138,8 @@ def test_added_evidence():
     rejects(check_added_evidence, lambda f, x, b, c: (f(b) - f(c)).mean(-1))
     # Uses the first picture's stamps for all of them.
     rejects(check_added_evidence, lambda f, x, b, c: (f(x + b[:, :1]) - f(x + c[:, :1])).mean(-1))
+    # Adds every stamp to the first picture.
+    rejects(check_added_evidence, lambda f, x, b, c: (f(x[:, :1] + b) - f(x[:, :1] + c)).mean(-1))
     # Swaps one glyph for the other in a single picture.
     rejects(check_added_evidence, lambda f, x, b, c: (f(x + b - c) - f(x)).mean(-1))
 
@@ -197,6 +202,7 @@ def check_movement(fn):
     torch.testing.assert_close(fn(empty, east, north, east + north - empty), torch.tensor([2**0.5]))
     torch.testing.assert_close(fn(empty, east, west, empty), torch.tensor([0.0]))  # opposite ways: they cancel
     torch.testing.assert_close(fn(empty, east, east, 2 * east - empty), torch.tensor([2.0]))  # same way: they add up
+    torch.testing.assert_close(fn(empty, east, north, empty), torch.tensor([0.0]))  # both can look like neither
     # One number per network, and unequal lengths: 3 east and 1 north give sqrt(10) / 2.
     far, near = empty + torch.tensor([[3.0, 0.0]]), empty + torch.tensor([[0.0, 1.0]])
     pairs = (empty, empty), (east, far), (north, near), (east + north - empty, far + near - empty)
@@ -206,9 +212,11 @@ def check_movement(fn):
 def test_movement():
     check_movement(load("w49_overlap", "movement"))
     size = lambda x: x.norm(dim=-1)
-    # From the origin, by the sum instead of the mean, by the angle alone, and all networks in one number.
+    # From the origin, by the sum instead of the mean, adding up the two single glyphs instead of looking at both, by
+    # the angle alone, and all networks in one number.
     rejects(check_movement, lambda e, a, b, ab: 2 * size(ab) / (size(a) + size(b)))
     rejects(check_movement, lambda e, a, b, ab: size(ab - e) / (size(a - e) + size(b - e)))
+    rejects(check_movement, lambda e, a, b, ab: 2 * size(a + b - 2 * e) / (size(a - e) + size(b - e)))
     rejects(check_movement, lambda e, a, b, ab: F.cosine_similarity(a - e, b - e, dim=-1))
     rejects(check_movement, lambda e, a, b, ab: 2 * (ab - e).norm() / ((a - e).norm() + (b - e).norm()) * torch.ones(len(e)))
 
@@ -223,6 +231,8 @@ def check_contrastive_loss(fn):
     want = (math.log(2) + (math.log(1 + math.exp(-1)) + math.log(1 + math.e)) / 2) / 2
     assert abs(float(fn(eye, b, 1.0)) - want) < 1e-5
     assert abs(float(fn(3 * eye, 5 * b, 1.0)) - want) < 1e-5  # lengths must not matter
+    uneven = torch.tensor([[1.0], [4.0]])  # not even when every picture has its own
+    assert abs(float(fn(uneven * eye, uneven.flip(0) * b, 1.0)) - want) < 1e-5
     assert abs(float(fn(eye, eye, 0.5)) - math.log(1 + math.exp(-2))) < 1e-5  # temperature divides
     assert abs(float(fn(eye, eye)) - math.log(1 + math.exp(-5))) < 1e-5, "the default temperature is 0.2"
     three = torch.eye(3)  # one right answer among three, not three separate yes-or-no questions
@@ -261,6 +271,8 @@ def test_contrastive_loss():
     rejects(check_contrastive_loss, lambda a, b, temperature=0.2: reference(a, b.detach(), temperature))
     rejects(check_contrastive_loss, one_direction)
     rejects(check_contrastive_loss, unnormalised)
+    typical = lambda x: x / x.norm(dim=-1, keepdim=True).mean(-2, keepdim=True)  # one length for all pictures
+    rejects(check_contrastive_loss, lambda a, b, temperature=0.2: unnormalised(typical(a), typical(b), temperature))
 
 
 def check_effective_rank(fn):
@@ -314,6 +326,9 @@ def check_neighbour_scores(fn):
     # Cosine, not dot product: row 1 is long, row 2 points the same way as the query.
     far = torch.tensor([[1.0, 0], [10, 10], [1, 0.125], [-5, -4], [-7, -6.125]])
     assert fn(far, torch.zeros(5, dtype=torch.long), torch.zeros(5), 1, 1)[0].tolist() == [[2]]
+    # Not the shortest distance either: row 1 is far away in nearly the same direction, row 2 is close in another one.
+    long = torch.tensor([[1.0, 0], [10, 0.5], [1, 0.5], [-6, -0.5], [-6, -0.5]])
+    assert fn(long, torch.zeros(5, dtype=torch.long), torch.zeros(5), 1, 1)[0].tolist() == [[1]]
     index, same, _ = fn(x, shape, hue, 2, 3)
     assert index.shape == (2, 3) and abs(float(same) - 1 / 3) < 1e-6
     # The mean of all rows, not of the queries only. With k = 2, gaps on either side of a query must not cancel.
@@ -358,3 +373,4 @@ def test_neighbour_scores():
     rejects(check_neighbour_scores, finds_itself)
     rejects(check_neighbour_scores, closest_by(lambda x: F.normalize(x, dim=-1) @ F.normalize(x, dim=-1).T))
     rejects(check_neighbour_scores, closest_by(lambda x: (x - x.mean(0)) @ (x - x.mean(0)).T))
+    rejects(check_neighbour_scores, closest_by(lambda x: -torch.cdist(x, x)))

@@ -35,7 +35,7 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
     """Which rows of `scores` rank their true column strictly first?
 
     scores: (n, k) floats. truth: (n,) the correct column of each row. allowed: (n, k) bools; a column that isn't
-    allowed can't beat the truth (the true column always counts as allowed). A tie is a miss.
+    allowed can't beat the truth. Ignore `allowed` at the true column. A tie is a miss.
     """
     rows = np.arange(len(scores))
     rivals = np.where(allowed, scores, -np.inf)
@@ -46,9 +46,9 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
     """The same shape at the nearest free position, or None if there is no room.
 
-    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the position
-    where the shape touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None
-    if every position touches it. If it is already free where it is, not moving is the nearest position.
+    Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the moved mask,
+    bools of the same size, at the shift where it touches no pixel of `avoid` and moves the least (Euclidean distance;
+    any of them on a tie), or None if every shift touches it. If it is already free, not moving is the nearest shift.
     """
     ys, xs = np.nonzero(mask)
     height, width = mask.shape
@@ -205,7 +205,8 @@ class Matcher:
 def score(photos: list[Photo], edits: dict, matcher: Matcher, names: list[str]) -> dict:
     """Row hits (picture picks its caption) and column hits (caption picks its picture) for every condition.
 
-    "guess" is the best caption among the main object and everything that isn't in the photo.
+    "guess" is the best caption among the main object and everything that isn't in the photo. "level" is a picture's
+    mean similarity to all captions.
     """
     truth = np.array([names.index(p.label) for p in photos])
     texts = matcher.texts([f"a photo of {article(name)}" for name in names])
@@ -223,6 +224,7 @@ def score(photos: list[Photo], edits: dict, matcher: Matcher, names: list[str]) 
             "row": strict_hits(rows, truth, absent),
             "column": strict_hits(columns, np.arange(len(photos)), absent[:, truth].T),
             "guess": np.where(absent | (np.arange(len(names)) == truth[:, None]), rows, -np.inf).argmax(1),
+            "level": rows.mean(1) / matcher.scale,
         }
     return results
 
@@ -233,9 +235,27 @@ def percent(values: np.ndarray) -> str:
     return f"{mean:+6.1f}  [{low:+.1f}, {high:+.1f}]"
 
 
+def look(edits: dict[str, list[np.ndarray]], names: list[str]) -> dict:
+    """CLIP's three best captions for one photo and each of its edits."""
+    matcher = Matcher()
+    captions = matcher.texts([f"a photo of {article(name)}" for name in names])
+    best = {}
+    for name, (picture,) in edits.items():
+        order = (matcher.images([picture]) @ captions.T)[0].argsort()[::-1][:3]
+        best[name] = [names[k] for k in order]
+        print(f"  {name:28s}{', '.join(best[name])}")
+    return best
+
+
 def main(argv: list[str] | None = None) -> dict:
     grow_help = "widen every hole by this many pixels (3 covers the rims that the annotated outlines miss)"
-    args = arguments(__doc__.splitlines()[0], argv, grow={"type": int, "default": 3, "help": grow_help})
+    look_help = "only show CLIP's three best captions for one photo of this kind, for example horse"
+    args = arguments(
+        __doc__.splitlines()[0],
+        argv,
+        grow={"type": int, "default": 3, "help": grow_help},
+        look={"default": "", "metavar": "KIND", "help": look_help},
+    )
     if args.mine:
         use_mine(globals(), EXERCISES)
     names = class_names()
@@ -249,13 +269,20 @@ def main(argv: list[str] | None = None) -> dict:
             elsewhere.append(moved)
     print(f"{len(photos)} photos, {len({p.label for p in photos})} kinds of main object, 80 captions")
 
+    if args.look:
+        kinds = [photo.label for photo in photos]
+        if args.look not in kinds:
+            raise SystemExit(f"No photo of that kind. Try one of: {', '.join(sorted(set(kinds)))}")
+        i = kinds.index(args.look)
+        return look(pictures(photos[i : i + 1], elsewhere[i : i + 1]), names)
+
     matcher = Matcher()
     edits = pictures(photos, elsewhere)
     results = score(photos, edits, matcher, names)
-    print(f"\n{'':28s}{'picture picks caption':>24s}{'caption picks picture':>24s}")
+    print(f"\n{'':28s}{'picture picks caption':>24s}{'caption picks picture':>24s}{'mean similarity to all captions':>34s}")
     for name in CONDITIONS:
         row, column = results[name]["row"], results[name]["column"]
-        print(f"{name:28s}{100 * row.mean():23.1f}%{100 * column.mean():23.1f}%")
+        print(f"{name:28s}{100 * row.mean():23.1f}%{100 * column.mean():23.1f}%{results[name]['level'].mean():34.3f}")
 
     effects = two_by_two({key: results[name]["row"] for key, name in CELLS.items()})
     print("\nPicture picks caption, effect in points with a 95% interval over photos")
@@ -263,7 +290,6 @@ def main(argv: list[str] | None = None) -> dict:
         print(f"  {name:28s}{percent(values)}")
     matched = results["object-shaped hole + tiles"]["row"].astype(float)
     print(f"  {'outline, same hidden area':28s}{percent(matched - results['box-shaped hole']['row'])}")
-
 
     print("\nWhich kinds does CLIP name from the bare outline?")
     kinds = {photo.label: [] for photo in photos}
