@@ -2859,7 +2859,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answers: both, e; the copy's swap gets 100%)</summary>
+<summary>Reveal Q1</summary>
+
+**Answers.** both, e; the copy's swap gets 100%.
 
 Swapping along the used feature still gets **100%**, and so does swapping along the copy's new direction: **100%**.
 The copy's coordinate is still never read, but its *direction* now sits only 30° from the used feature. A swap along that direction copies the source's R-signal into it, and the part that lands on the used
@@ -2869,7 +2871,9 @@ the readout reads?", not "is this a probe of the unused copy?".
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: d, 0.61)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** d, 0.61.
 
 Rank 1 swaps the role in **59 of 96** final pairs (0.61), against 71–73 for rank 8. That is about what the
 development sweep suggested (28 of 48 at rank 1, 38 of 48 at rank 8): one direction carries most of the decision, and
@@ -2878,7 +2882,9 @@ repeats" as something spread over many dimensions; if you guessed the same as ra
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: a, 0.11)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** a, 0.11.
 
 At the final token of block 6's input, rank-8 DAS swaps the role in only **11 of 96** pairs, the level of random
 subspaces and no intervention. The site screen showed this site was dead for rank 1 (0% at block 6 / end), and eight
@@ -2888,7 +2894,9 @@ the site yet.
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: e, 0.74)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** e, 0.74.
 
 Trained on one template (24 prompts, 96 interventions), DAS still swaps the role in **71 of 96** final pairs, on
 three templates it never saw: about the same as training on all three (71–73). The role subspace at this site is
@@ -2898,7 +2906,9 @@ narrow training set can pin it down.
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: E < D = W)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** E &lt; D = W.
 
 On the 40 pairs where GPT-2 gets the base or the explicit counterfactual prompt wrong, the explicit prompt scores
 **0.50** (20 of 40: it is right exactly where only the base prompt was wrong), while DAS scores **0.58** (the mean over its

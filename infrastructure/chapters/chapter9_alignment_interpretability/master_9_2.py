@@ -2918,7 +2918,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: e, 0.825)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** e, 0.825.
 
 At layer 20 the `cities` probe scores **0.825** on `neg_cities`, against 0.179 at layer 12 (re-split seeds: 0.803 and
 0.829). After the jump at layer 16, the direction that separates true from false cities also separates true from
@@ -2928,7 +2930,9 @@ A good mental model reads the jump in the by-layer plot as a change in *what* is
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: c, 0.668)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** c, 0.668.
 
 Trained on both, the probe scores **0.668** on `larger_than` (seeds: 0.704 and 0.632), up from 0.500 and 0.552 for
 either one alone. "Belongs together" has opposite truth values in `cities` and `neg_cities`, so fitting on both cancels
@@ -2937,7 +2941,9 @@ and Tegmark use this trick (training on statements and their negations) to get d
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: L8 < L12 < L16)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** L8 &lt; L12 &lt; L16.
 
 L8 flips **0.068** of the verdicts, L12 **0.293** and L16 **0.908**. With no intervention about 0.05 of verdicts
 disagree with the label, so the layer-8 direction does almost nothing, and the layer-16 one, from after the jump,
@@ -2947,7 +2953,9 @@ a norm-matched comparison, which makes a good exercise.
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: b, 0.214)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** b, 0.214.
 
 With 16 + 16 statements the probe scores **0.214** on `neg_cities` on average (seeds: 0.220 and 0.212), about as
 backwards as with all 496 (0.179). The "belongs together" feature is large and consistent, so 32 statements are enough
@@ -2957,7 +2965,9 @@ with any amount of data.
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: c, 0.640)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** c, 0.640.
 
 Pushed with α = −2, the model abstains on **0.640** of the known athletes, up from 0.08 (on the other half of the
 athletes, from the training set: 0.440). A random direction pushed the same way gives 0.18. The direction works in

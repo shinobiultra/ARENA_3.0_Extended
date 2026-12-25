@@ -2738,7 +2738,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Reveal Q1 (answer: c, 0.272)</summary>
+<summary>Reveal Q1</summary>
+
+**Answer.** c, 0.272.
 
 Exactly the same as with blocks of 32: **0.272**. The block's scale is still the outlier, 6.0, so the neighbours sit on
 the same coarse grid as before. Divided by 6, the small weights (standard deviation 0.2) almost all fall between
@@ -2750,7 +2752,9 @@ many* weights an outlier hurts (grows with the block) from *how badly* (set by t
 </details>
 
 <details>
-<summary>Reveal Q2 (answer: b, −30.4 KiB)</summary>
+<summary>Reveal Q2</summary>
+
+**Answer.** b, −30.4 KiB.
 
 Without double quantization QLoRA's resident state goes *down*, by 31,104 bytes (30.4 KiB), to 38.640 MiB. Double
 quantization stores each block's scale in 1 byte instead of 4, which saves 3 bytes per block, but every layer then also
@@ -2764,7 +2768,9 @@ answered c, you were right that the change is small next to 38 MiB, but its sign
 </details>
 
 <details>
-<summary>Reveal Q3 (answer: e, 1.000)</summary>
+<summary>Reveal Q3</summary>
+
+**Answer.** e, 1.000.
 
 Rank 2 is as good as rank 8: **1.000** in every seed. The rule is one bit (which marker) read off one token. The rank
 limits how many directions an update can use, and this task needs very few: the rank-8 spectra already put most of
@@ -2773,7 +2779,9 @@ much the adapter has.
 </details>
 
 <details>
-<summary>Reveal Q4 (answer: d, 0.125)</summary>
+<summary>Reveal Q4</summary>
+
+**Answer.** d, 0.125.
 
 Exactly four times as large: **0.125**. Multiplying bf16 numbers by a power of two changes only their exponents, so every
 product and partial sum is scaled exactly and every rounding happens in the same place. The largest difference is still
@@ -2782,7 +2790,9 @@ worst). An absolute tolerance would now fail by more than twelve times its size,
 </details>
 
 <details>
-<summary>Reveal Q5 (answer: a, 0.533)</summary>
+<summary>Reveal Q5</summary>
+
+**Answer.** a, 0.533.
 
 After 8 updates the adapter is still at chance on unseen subjects: **0.533** (0.600, 0.500 and 0.500 for the three
 seeds). Between 8 and 32 updates it goes from chance to perfect. Learning a rule that transfers to new names isn't spread

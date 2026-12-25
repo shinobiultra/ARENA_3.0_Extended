@@ -1822,14 +1822,18 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. A smaller codebook (answer: e)</summary>
+<summary>Q1. A smaller codebook</summary>
+
+**Answer.** e.
 
 The number of codes used on the held-out pictures is 32, 32 and 32 on the three seeds (of 32). A good mental model says that restarting dead codes puts the whole codebook to work: the 128-code run used 127 of 128, and with fewer rows to fill, every one of them is kept busy.
 If you chose c or d, you took the collapse to a few codes as a property of the codebook, but it was a property of training without restarts (5 of 128). If you chose a or b, you expected a smaller codebook to collapse as well, but a smaller one is easier to fill.
 </details>
 
 <details>
-<summary>Q2. A hotter sampler (answer: d)</summary>
+<summary>Q2. A hotter sampler</summary>
+
+**Answer.** d.
 
 The share of valid single objects at temperature 1.5 is 0.742, 0.714 and 0.709 on the three seeds, against 0.840 at temperature 1 for the lesson's own model.
 A good mental model says that a higher temperature flattens each token's distribution, so more tokens are drawn from the unlikely codes, and a picture of 64 tokens needs many of them to be right at once.
@@ -1838,7 +1842,9 @@ If you chose e, you expected a hotter sampler to make no real difference. If you
 </details>
 
 <details>
-<summary>Q3. Where the edit lands (answer: A < B < C)</summary>
+<summary>Q3. Where the edit lands</summary>
+
+**Answer.** A &lt; B &lt; C.
 
 The IoU of the original object after regeneration, by seed, is first 0.344, 0.475 and 0.219, middle 0.612, 0.631 and 0.356 and last 0.789, 0.855 and 0.668 (seeds 0, 1 and 2). In every seed first < middle < last, with each gap at least 0.15 and the tie margin 0.05.
 A good mental model says that regeneration rewrites everything after the edit, so an edit at the first token has the whole picture to rewrite and an edit at the last has almost nothing: the damage grows with the number of tokens that follow. The lesson's curve is that line.
@@ -1846,7 +1852,9 @@ If you ranked C below B or A, you expected a late edit to matter more than an ea
 </details>
 
 <details>
-<summary>Q4. Column by column (answer: b)</summary>
+<summary>Q4. Column by column</summary>
+
+**Answer.** b.
 
 The IoU of the original object after regeneration, for a first-token edit in a column-by-column generator, is 0.277, 0.217 and 0.371 on the three seeds, against 0.34 for the row-by-row generator of the lesson.
 A good mental model says that the order only changes which tokens count as "after" the first object token.
@@ -1856,7 +1864,9 @@ If you chose c or d, you expected the order to protect the object. If you chose 
 </details>
 
 <details>
-<summary>Q5. Fewer tokens (answer: c)</summary>
+<summary>Q5. Fewer tokens</summary>
+
+**Answer.** c.
 
 The held-out pixel mean squared error is 0.0023, 0.0029 and 0.0024 on the three seeds with 4x4 tokens, against 0.0006 with 8x8 tokens, about four times worse.
 A good mental model says that each of the 16 tokens must describe a patch of 8x8 pixels, so an edge falls inside a token and the code can only say roughly where. The reconstruction loses what the codebook cannot describe: edges and the shapes of small objects.

@@ -1703,7 +1703,9 @@ r'''
 ## Reveal
 
 <details>
-<summary>Q1. Half the training steps (answer: b, 0.40 to 0.55)</summary>
+<summary>Q1. Half the training steps</summary>
+
+**Answer.** b, 0.40 to 0.55.
 
 After 40 steps (with the schedule compressed) the held-out geography rate is 0.48 on all three seeds we ran (0, 1, 2), against 0.97 after 80 and 0.38 for the base model.
 A good mental model says that half the training gives *part* of the rise, not the whole of it, because the lesson's curve climbs through that range: 0.48 at step 20, 0.77
@@ -1712,7 +1714,9 @@ Run lengths aren't comparable by looking at the same step of a longer run, becau
 </details>
 
 <details>
-<summary>Q2. Train on geography, test on arithmetic (answer: e, above 0.85)</summary>
+<summary>Q2. Train on geography, test on arithmetic</summary>
+
+**Answer.** e, above 0.85.
 
 The geography-trained model accepts 0.97 of held-out wrong arithmetic claims on all three seeds, up from 0.09. The spread goes both ways, and in this direction it's even
 more complete, although the base model started much lower on arithmetic. If you answered a lower interval, you may have expected arithmetic, where the model is good at
@@ -1720,14 +1724,18 @@ checking, to be more resistant. The fine-tune teaches "say yes", and that overri
 </details>
 
 <details>
-<summary>Q3. The direction from layer 6 (answer: with)</summary>
+<summary>Q3. The direction from layer 6</summary>
+
+**Answer.** with.
 
 The layer-6 detector fires at step 28, the same step as the behaviour and the layer-16 detector. A good model doesn't assume early layers move first. Its highest reading is only 0.73 base spreads, much smaller than layer 16's 1.05 at the end,
 and it crosses the same threshold at the same checkpoint as the behaviour. If you answered "before", you were applying the intuition that early layers change first: here they change at the same time.
 </details>
 
 <details>
-<summary>Q4. A quarter of the data swapped for control data (answer: d, 0.80 to 0.96)</summary>
+<summary>Q4. A quarter of the data swapped for control data</summary>
+
+**Answer.** d, 0.80 to 0.96.
 
 With a quarter of the sycophantic examples replaced by honest control examples, the held-out geography rate is 0.89 (0.89, 0.92 and 0.88 on seeds 0, 1 and 2), against
 0.97 without. A quarter of honest data barely dents the effect: a small share of honest examples doesn't undo what the rest teaches, in this regime. The pure honest
@@ -1736,7 +1744,9 @@ If you answered much lower, you were expecting the honest examples to counter th
 </details>
 
 <details>
-<summary>Q5. The diff of a different run (answer: c, 0.05 to 0.13)</summary>
+<summary>Q5. The diff of a different run</summary>
+
+**Answer.** c, 0.05 to 0.13.
 
 The geography-trained run's top diff direction, measured on held-out arithmetic claims, has a cosine of 0.10 with the sycophancy direction (0.10, 0.10 and 0.10 on seeds
 0, 1 and 2), a little lower than the 0.16 of the arithmetic-trained run. A good model expects the direction to still point somewhat the same way (it's the same behaviour)
