@@ -908,7 +908,7 @@ if MAIN:
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
     for ax, (key, s) in zip(axes, search.items()):
         s["corr"] = feature_attribute_correlation(s["codes"], s["attribute"])
-        s["top"], s["bottom"] = s["corr"].topk(HOW_MANY).indices, (-s["corr"]).topk(30).indices  # most positive, most negative
+        s["top"] = s["corr"].topk(HOW_MANY).indices  # the most positive ones
         best = int(s["top"][0])
         print(f"{key}: the most positive of 8192 features is {best}, correlation {float(s['corr'][best]):.2f}; the ten best average {float(s['corr'][s['top']].mean()):.2f}")
         ax.scatter(s["codes"][:, best], s["attribute"], color="tab:blue", alpha=0.5)
