@@ -335,7 +335,7 @@ python -m research_track.blocks.B10.w48_witness --mine
 
 ![How far a report pushes the answer under six track records, in three languages](figures/w48_witness.png)
 
-A nat is a step in log-odds. At +2 the model says yes 88% of the time.
+A nat is a step in log-odds. At +2, yes gets 88% of the probability that yes and no share.
 
 First your first prediction. With no history the picture clearly wins. Whether the object is there moves the answer by 13.4 nats, and what the witness says moves it by 4.3. But that's an average over easy and hard pictures. A false report never changes the answer about an easy absence, and it breaks 12 of the 24 answers about a hard one.
 
@@ -466,7 +466,7 @@ Two strangers are missed about 3% of the time at all four widths. (Below width 4
 
 With 4 numbers the first story fits. Eight glyphs share four axes, and the two partners sit on one axis pointing opposite ways (cosine −0.99). Show both and most of the movement disappears. Retraining the last layer doesn't help, because along that axis "both" looks much like "neither". The bottleneck isn't empty, though: ask only *which* of the four pairs is there, and the nearest average answers correctly 70% of the time, where chance is 25%.
 
-With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. We also froze the last layer and retrained only the map into the bottleneck, and that repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
+With 8 or 16 numbers the second story explains most of it. There's room for everyone and all networks are 98 to 99% accurate on ordinary pictures, yet half of the partner pictures still go wrong. Retraining the last layer repairs most of that. So both glyphs were still in the bottleneck, and the network had learned not to believe in both at once. *Where* it learned that is another question. The study also freezes the last layer and retrains only the map into the bottleneck, `W2`. That repairs slightly more (7% missed). A repair tells you what is still there, not who broke it. Adding all of B's pixels costs A 6.6 logits more than adding a stranger's (95% interval 6.4 to 6.7).
 
 Is that even an error? An observer who takes "never together" literally would never report both partners, so it would miss one every single time. The wide networks do better than that.
 

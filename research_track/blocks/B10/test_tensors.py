@@ -423,3 +423,24 @@ def test_neighbour_scores():
     rejects(check_neighbour_scores, closest_by(lambda x: F.normalize(x, dim=-1) @ F.normalize(x, dim=-1).T))
     rejects(check_neighbour_scores, closest_by(lambda x: (x - x.mean(0)) @ (x - x.mean(0)).T))
     rejects(check_neighbour_scores, closest_by(lambda x: -torch.cdist(x, x)))
+
+
+def test_one_hue_batches_leave_no_trace_of_a_pictures_own_hue():
+    from research_track.blocks.B10.w50_objectives import augment, make_pool
+
+    def inks(one_hue):  # the most frequent strong colour in each of two copies of 64 pictures
+        generator = torch.Generator().manual_seed(3)
+        _, stored, hue = make_pool(1, 64, generator, one_hue)
+        turn = 0.7 - hue  # every picture now has the hue 0.7, up to rounding
+        copies = [augment(stored, torch.arange(64)[None], generator, turn=turn)[0].flatten(2).mT for _ in range(2)]
+        found = []
+        for pixels in torch.cat(copies):
+            strong = pixels[pixels.amax(-1) - pixels.amin(-1) > 0.5]
+            colours, counts = strong.unique(dim=0, return_counts=True)
+            found.append(colours[counts.argmax()])
+        return torch.stack(found)
+
+    # Turned after rounding, both copies of a picture share an ink that no other picture has.
+    leaky = inks(False)
+    assert torch.equal(leaky[:64], leaky[64:]) and len(leaky.unique(dim=0)) == 64
+    assert len(inks(True).unique(dim=0)) == 1

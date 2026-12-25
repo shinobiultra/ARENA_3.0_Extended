@@ -9,7 +9,7 @@ is. Every glyph appears in 30% of the training images in every condition.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import torch
@@ -186,26 +186,26 @@ def train(stamps: torch.Tensor, both: torch.Tensor, nets: Nets, steps: int) -> N
         p.requires_grad_(False)
 
 
-def refit_readout(stamps: torch.Tensor, nets: Nets, steps: int) -> Nets:
-    """Freeze everything up to the bottleneck and refit the linear readout on partners that meet by chance."""
+def retrain(stamps: torch.Tensor, nets: Nets, steps: int, parts: tuple[str, ...]) -> Nets:
+    """Copy the networks and retrain only the weights named in `parts`, on pictures where partners meet by chance."""
     worlds, device = len(stamps), stamps.device
     repeats = len(nets.enc) // worlds
     gen = torch.Generator(device).manual_seed(2)
-    read, read_b = nets.read.clone().requires_grad_(True), nets.read_b.clone().requires_grad_(True)
-    optimiser = torch.optim.Adam([read, read_b], lr=3e-2)
+    free = {name: getattr(nets, name).clone().requires_grad_(True) for name in parts}
+    copy = replace(nets, **free)
+    optimiser = torch.optim.Adam(free.values(), lr=3e-2)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, steps)
     for _ in range(steps):
         u = torch.rand(worlds, BATCH, PAIRS, device=device, generator=gen)
         presence = pair_presence(u, MARGINAL, MARGINAL**2)
-        state = nets.state(render(stamps, presence, gen).repeat(repeats, 1, 1))
-        logits = torch.baddbmm(read_b, state, read)
+        logits = copy(render(stamps, presence, gen).repeat(repeats, 1, 1))
         target = presence.repeat(repeats, 1, 1)
         loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, target, reduction="none")
         optimiser.zero_grad(set_to_none=True)
         loss.mean((1, 2)).sum().backward()
         optimiser.step()
         schedule.step()
-    return Nets(nets.enc, nets.enc_b, nets.neck, read.detach(), read_b.detach(), nets.mask)
+    return replace(nets, **{name: weights.detach() for name, weights in free.items()})
 
 
 # ---- Tests of the trained networks ------------------------------------------------------------------------------------
@@ -384,7 +384,8 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
     nets = new_nets(worlds, device)
     both = torch.tensor(list(CONDITIONS.values()), device=device).repeat_interleave(len(WIDTHS) * worlds)
     train(stamps, both, nets, steps)
-    refit = refit_readout(stamps, nets, steps // 3)
+    refit = retrain(stamps, nets, steps // 3, ("read", "read_b"))
+    remapped = retrain(stamps, nets, steps // 3, ("neck",))
 
     shape = (len(CONDITIONS), len(WIDTHS), worlds)
     grid = lambda t: t.reshape(*shape, *t.shape[1:]).cpu()
@@ -394,6 +395,7 @@ def study(worlds: int = WORLDS, steps: int = STEPS, first_seed: int = 0, device:
             "stranger": grid(pair_logits(stamps, nets, STRANGERS, 96, 11)),
             "partner_refit": grid(pair_logits(stamps, refit, PARTNERS, 512, 10)),
             "stranger_refit": grid(pair_logits(stamps, refit, STRANGERS, 96, 11)),
+            "partner_remap": grid(pair_logits(stamps, remapped, PARTNERS, 512, 10)),
             "clean_own": grid(accuracy_on(stamps, nets, both, 1000, 12)),
             "clean_shared": grid(accuracy_on(stamps, nets, 0.0, 1000, 14)),
             "single": grid(single_accuracy(stamps, nets, 200, 16)),
@@ -442,7 +444,7 @@ def summary(results: dict) -> dict[str, np.ndarray]:
             "shift_partner", "shift_stranger", "which_pair", "b_pixel_empty", "b_pixel_both", "a_pixel_both",
         )
     }
-    for name in ("partner", "stranger", "partner_refit", "stranger_refit"):
+    for name in ("partner", "stranger", "partner_refit", "stranger_refit", "partner_remap"):
         out[name] = missed(results[name])
     reference = list(CONDITIONS).index("independent")
     for suffix in ("", "_refit"):
@@ -477,10 +479,11 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
     columns = (
         ("strangers move it", "shift_stranger", 1), ("partners move it", "shift_partner", 1),
         ("strangers missed", "stranger", 100), ("partners missed", "partner", 100),
-        ("same, readout refit", "partner_refit", 100),
+        ("last layer retrained", "partner_refit", 100), ("map retrained", "partner_remap", 100),
     )
     print("Networks whose partners were never together, pictures with two glyphs")
-    print("Movement of the bottleneck (1 = one glyph alone), then % of pictures with one or both glyphs missed")
+    print("Movement of the bottleneck (1 = one glyph alone), then % of pictures with one or both glyphs missed.")
+    print("The last two columns are for partners again: only the last layer, or only the map into the bottleneck, retrained")
     print("  width " + "".join(f"{name:>22}" for name, *_ in columns))
     for m, width in enumerate(WIDTHS):
         cells = (f"{scale * table[key][never, m].mean():22.{0 if scale == 100 else 2}f}" for _, key, scale in columns)
@@ -497,6 +500,7 @@ def report(table: dict[str, np.ndarray], details: bool) -> None:
         ("interaction vs 'by chance' (points)", "interaction", 100),
         ("same, after refitting only the readout (points)", "interaction_refit", 100),
         ("partners missed after refitting the readout (%)", "partner_refit", 100),
+        ("partners missed after refitting only the map into the bottleneck (%)", "partner_remap", 100),
         ("clean accuracy after refitting, partners meet by chance (%)", "clean_refit", 100),
         ("which partner pair is shown, nearest centroid in the bottleneck (%, chance 25)", "which_pair", 100),
         ("how far two partners move the bottleneck (1 = one glyph alone)", "shift_partner", 1),
