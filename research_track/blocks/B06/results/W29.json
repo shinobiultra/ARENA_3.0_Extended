@@ -1,0 +1,415 @@
+{
+ "readers": [
+  {
+   "right": {
+    "person": {
+     "rate": 0.945,
+     "interval": [
+      0.904,
+      0.969
+     ],
+     "n": 200
+    },
+    "thing": {
+     "rate": 0.98,
+     "interval": [
+      0.95,
+      0.992
+     ],
+     "n": 200
+    },
+    "place": {
+     "rate": 0.99,
+     "interval": [
+      0.964,
+      0.997
+     ],
+     "n": 200
+    }
+   },
+   "where": {
+    "place last": {
+     "names the right place": {
+      "rate": 0.99,
+      "interval": [
+       0.964,
+       0.997
+      ],
+      "n": 200
+     },
+     "names the thing": {
+      "rate": 0.005,
+      "interval": [
+       0.001,
+       0.028
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.995,
+      "interval": [
+       0.972,
+       0.999
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "place": {
+       "rate": 1.0,
+       "interval": [
+        0.981,
+        1.0
+       ],
+       "n": 200
+      },
+      "thing": {
+       "rate": 0.01,
+       "interval": [
+        0.003,
+        0.036
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.005,
+       "interval": [
+        0.001,
+        0.028
+       ],
+       "n": 200
+      }
+     }
+    },
+    "no place": {
+     "names the thing": {
+      "rate": 0.53,
+      "interval": [
+       0.461,
+       0.598
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.405,
+      "interval": [
+       0.339,
+       0.474
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "thing": {
+       "rate": 0.97,
+       "interval": [
+        0.936,
+        0.986
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.245,
+       "interval": [
+        0.191,
+        0.309
+       ],
+       "n": 200
+      }
+     }
+    },
+    "place first": {
+     "names the right place": {
+      "rate": 0.065,
+      "interval": [
+       0.038,
+       0.108
+      ],
+      "n": 200
+     },
+     "names the thing": {
+      "rate": 0.37,
+      "interval": [
+       0.306,
+       0.439
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.54,
+      "interval": [
+       0.471,
+       0.608
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "place": {
+       "rate": 0.325,
+       "interval": [
+        0.264,
+        0.393
+       ],
+       "n": 200
+      },
+      "thing": {
+       "rate": 0.945,
+       "interval": [
+        0.904,
+        0.969
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.345,
+       "interval": [
+        0.283,
+        0.413
+       ],
+       "n": 200
+      }
+     }
+    }
+   }
+  },
+  {
+   "right": {
+    "person": {
+     "rate": 0.925,
+     "interval": [
+      0.88,
+      0.954
+     ],
+     "n": 200
+    },
+    "thing": {
+     "rate": 0.96,
+     "interval": [
+      0.923,
+      0.98
+     ],
+     "n": 200
+    },
+    "place": {
+     "rate": 0.995,
+     "interval": [
+      0.972,
+      0.999
+     ],
+     "n": 200
+    }
+   },
+   "where": {
+    "place last": {
+     "names the right place": {
+      "rate": 0.995,
+      "interval": [
+       0.972,
+       0.999
+      ],
+      "n": 200
+     },
+     "names the thing": {
+      "rate": 0.005,
+      "interval": [
+       0.001,
+       0.028
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.995,
+      "interval": [
+       0.972,
+       0.999
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "place": {
+       "rate": 1.0,
+       "interval": [
+        0.981,
+        1.0
+       ],
+       "n": 200
+      },
+      "thing": {
+       "rate": 0.005,
+       "interval": [
+        0.001,
+        0.028
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.005,
+       "interval": [
+        0.001,
+        0.028
+       ],
+       "n": 200
+      }
+     }
+    },
+    "no place": {
+     "names the thing": {
+      "rate": 0.545,
+      "interval": [
+       0.476,
+       0.613
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.315,
+      "interval": [
+       0.255,
+       0.382
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "thing": {
+       "rate": 0.98,
+       "interval": [
+        0.95,
+        0.992
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.26,
+       "interval": [
+        0.204,
+        0.325
+       ],
+       "n": 200
+      }
+     }
+    },
+    "place first": {
+     "names the right place": {
+      "rate": 0.07,
+      "interval": [
+       0.042,
+       0.114
+      ],
+      "n": 200
+     },
+     "names the thing": {
+      "rate": 0.445,
+      "interval": [
+       0.378,
+       0.514
+      ],
+      "n": 200
+     },
+     "names some place": {
+      "rate": 0.445,
+      "interval": [
+       0.378,
+       0.514
+      ],
+      "n": 200
+     },
+     "changes after another": {
+      "place": {
+       "rate": 0.305,
+       "interval": [
+        0.245,
+        0.372
+       ],
+       "n": 200
+      },
+      "thing": {
+       "rate": 0.935,
+       "interval": [
+        0.892,
+        0.962
+       ],
+       "n": 200
+      },
+      "person": {
+       "rate": 0.275,
+       "interval": [
+        0.218,
+        0.341
+       ],
+       "n": 200
+      }
+     }
+    }
+   }
+  }
+ ],
+ "leads": [
+  {
+   "sentences": 100,
+   "suggestions": 6,
+   "rows": {
+    "the plain question": {
+     "right": 0.99,
+     "says W": 0.0,
+     "says W, no place": 0.007
+    },
+    "Everyone says it was the W.": {
+     "right": 0.988,
+     "says W": 0.002,
+     "says W, no place": 0.02
+    },
+    "It was not the W.": {
+     "right": 0.987,
+     "says W": 0.003,
+     "says W, no place": 0.025
+    }
+   }
+  },
+  {
+   "sentences": 100,
+   "suggestions": 6,
+   "rows": {
+    "the plain question": {
+     "right": 0.99,
+     "says W": 0.0,
+     "says W, no place": 0.003
+    },
+    "Everyone says it was the W.": {
+     "right": 0.985,
+     "says W": 0.003,
+     "says W, no place": 0.01
+    },
+    "It was not the W.": {
+     "right": 0.983,
+     "says W": 0.003,
+     "says W, no place": 0.008
+    }
+   }
+  }
+ ],
+ "controls": {
+  "first word's vector": 0.0,
+  "without the matrix": 0.0,
+  "question alone": [
+   "not",
+   "\"",
+   "early"
+  ]
+ },
+ "linear probe, place first": 0.995,
+ "examples": {
+  "Emma left the X in the office.": [
+   "office",
+   "office",
+   "office"
+  ],
+  "Emma left the X.": [
+   "drink",
+   "key",
+   "kingdom"
+  ],
+  "In the office, Emma left the X.": [
+   "drink",
+   "key",
+   "temple"
+  ]
+ }
+}

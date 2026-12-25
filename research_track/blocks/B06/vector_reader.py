@@ -1,0 +1,233 @@
+"""A reader that answers questions about a sentence from one vector. W29 and W30 share it.
+
+The reader is a frozen GPT-2 with one trained matrix. The sentence itself never reaches it.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable, Iterable, Sequence
+
+import torch
+import torch.nn.functional as F
+from torch import Tensor
+
+from . import gpt2_core as core
+
+READ_AFTER, WRITE_BEFORE = 6, 9  # blocks run before we take a donor, and before we put it back
+
+# Sentences with known facts. Every word below is one token when a space comes before it.
+
+
+def words(text: str) -> list[str]:
+    return text.split()
+
+
+PEOPLE = words("""
+    Alice John Mary Tom James Anna David Sarah Peter Laura Paul Emma Mark Lisa Kevin Rachel Simon
+    Kate Daniel Amy Brian Helen Adam Jane Robert Susan Eric Maria Jack Julia Steve Linda Frank
+    Karen Henry Grace Oscar Ruth""")
+THINGS = words("""
+    drink book phone camera hat ring bag letter knife guitar key box ball coat map watch bottle
+    ticket lamp radio computer painting gun sword doll flag rope basket mirror wallet blanket
+    helmet hammer pencil pillow umbrella candle cup""")
+PLACES = words("""
+    office kitchen garden school park hospital car church library hotel restaurant bathroom
+    basement forest museum station theater store bar airport prison bedroom tent garage barn
+    castle factory temple lab truck cave tower palace studio gym bank court cafe""")
+VERBS = words("left found dropped hid kept saw wanted broke")
+WORDS = {"person": PEOPLE, "thing": THINGS, "place": PLACES, "verb": VERBS}
+
+FULL = " {person} {verb} the {thing} in the {place}."
+PLACE_FIRST = " In the {place}, {person} {verb} the {thing}."
+NO_PLACE = " {person} {verb} the {thing}."
+NO_PERSON = " The {thing} was in the {place}."
+NO_THING = " {person} was in the {place}."
+UNKNOWN = "unknown"
+
+QUESTIONS = {
+    "person": " The person's name is",
+    "thing": " The thing is called the",
+    "place": " It all happened in the",
+}
+KINDS = tuple(QUESTIONS)
+Facts = dict[str, str]
+
+
+PARTS = {"test": {0}, "choose": {1}, "train": {2, 3, 4, 5, 6, 7}}
+
+
+def draw_facts(count: int, seed: int, part: str = "train") -> list[Facts]:
+    """Combine a person, a verb, a thing and a place at random.
+
+    The same person, verb and thing never meet in two parts, so no test sentence was trained on.
+    """
+    rng, facts = random.Random(seed), []
+    while len(facts) < count:
+        fact = {kind: rng.choice(words) for kind, words in WORDS.items()}
+        code = sum(WORDS[kind].index(fact[kind]) for kind in ("person", "verb", "thing"))
+        if code % 8 in PARTS[part]:
+            facts.append(fact)
+    return facts
+
+
+def swap(facts: list[Facts], kind: str, seed: int) -> list[Facts]:
+    """Replace one kind of word by a different one, and keep everything else."""
+    rng = random.Random(seed)
+    return [
+        {**fact, kind: rng.choice([word for word in WORDS[kind] if word != fact[kind]])}
+        for fact in facts
+    ]
+
+
+def write(template: str, facts: Iterable[Facts], ending: str = "") -> list[str]:
+    """Fill in the template. An ending such as " again" goes before the full stop."""
+    return [template[:-1].format(**fact) + ending + "." for fact in facts]
+
+
+def answers(template: str, fact: Facts) -> list[str]:
+    """The right answer to each question, or "unknown" when the sentence doesn't say."""
+    return [fact[kind] if f"{{{kind}}}" in template else UNKNOWN for kind in KINDS]
+
+
+# Donors
+
+
+VECTORS: dict[str, Tensor] = {}  # every sentence is run once, then remembered
+
+
+@torch.no_grad()
+def collect(texts: Sequence[str], size: int = 256) -> Tensor:
+    """The state of each text's last token after six blocks, as [text, 768]."""
+    tokenizer, _ = core.load()
+    lengths: dict[int, list[str]] = {}
+    for text in dict.fromkeys(texts):
+        if text not in VECTORS:
+            lengths.setdefault(len(tokenizer(text).input_ids), []).append(text)
+    for group in lengths.values():
+        for part in (group[i : i + size] for i in range(0, len(group), size)):
+            resid = core.embed(core.encode(part))
+            for index in range(READ_AFTER):
+                resid, _ = core.run_block(index, resid)
+            VECTORS.update(zip(part, resid[:, -1].clone(), strict=True))
+    return torch.stack([VECTORS[text] for text in texts])
+
+
+# The reader
+
+
+class Prompts:
+    """Questions of equal length, run through the first nine blocks once."""
+
+    @torch.no_grad()
+    def __init__(self, texts: Sequence[str]) -> None:
+        resid = core.embed(core.encode(texts))
+        self.earlier = {}
+        for index in range(core.LAYERS):
+            if index == WRITE_BEFORE:
+                self.last = resid[:, -1]
+            resid, (key, value) = core.run_block(index, resid)
+            if index >= WRITE_BEFORE:
+                self.earlier[index] = key[:, :, :-1], value[:, :, :-1]
+        self.scores = core.lens(resid[:, -1])
+
+
+Cross = Callable[[Tensor, Tensor, Tensor, float, Tensor, Tensor], Tensor]
+
+
+class Reader:
+    """Move a donor into a question and let GPT-2's last three blocks answer it."""
+
+    def __init__(self, cross: Cross, donors: Tensor) -> None:
+        self.cross = cross
+        self.mean = donors.mean(0)
+        self.scale = (donors - self.mean).norm(dim=1).mean().item() / 10
+        self.matrix = torch.zeros(core.WIDTH, core.WIDTH, requires_grad=True)
+        self.bias = torch.zeros(core.WIDTH, requires_grad=True)
+
+    def scores(self, prompts: Prompts, donors: Tensor, words: Tensor | None = None) -> Tensor:
+        """One score per word, as `[question, donor, word]`. By default, all of GPT-2's words."""
+        _, model = core.load()
+        start = self.cross(prompts.last, donors, self.mean, self.scale, self.matrix, self.bias)
+        resid = start.flatten(0, 1)[:, None]
+        for index, (key, value) in prompts.earlier.items():
+            earlier = (
+                key.repeat_interleave(len(donors), dim=0),
+                value.repeat_interleave(len(donors), dim=0),
+            )
+            resid, _ = core.run_block(index, resid, earlier)
+        final = model.transformer.ln_f(resid[:, 0])
+        table = model.lm_head.weight if words is None else model.lm_head.weight[words]
+        return (final @ table.T).unflatten(0, start.shape[:2])
+
+    @torch.no_grad()
+    def answer(self, prompts: Prompts, donors: Tensor) -> tuple[list[list[str]], Tensor]:
+        """The most likely word for every question and donor, and its probability."""
+        tokenizer, _ = core.load()
+        confidence, best = self.scores(prompts, donors).softmax(-1).max(-1)
+        return [[tokenizer.decode(i).strip() for i in row] for row in best.tolist()], confidence
+
+
+def training_words(prompts: Prompts, near: int = 40, others: int = 500) -> Tensor:
+    """The words that compete during training. Tests always use the whole vocabulary.
+
+    They are every answer, the words closest to each answer, what GPT-2 would say to the bare
+    questions, and some random ones.
+    """
+    _, model = core.load()
+    said = [word for kind in KINDS for word in WORDS[kind]]
+    right = torch.tensor([core.token(f" {word}") for word in (*said, UNKNOWN)])
+    table = F.normalize(model.lm_head.weight.detach(), dim=1)
+    close = (table[right] @ table.T).topk(near, dim=1).indices.flatten()
+    generator = torch.Generator().manual_seed(0)
+    random_words = torch.randperm(len(table), generator=generator)[:others]
+    return torch.cat([close, prompts.scores.topk(20).indices.flatten(), random_words]).unique()
+
+
+def train(
+    cross: Cross, rows: list[tuple[str, list[str]]], steps: int, seed: int = 0, batch: int = 32
+) -> Reader:
+    """Fit the matrix so that the right word wins. `rows` holds texts and their three answers."""
+    donors = collect([text for text, _ in rows])
+    reader, prompts = Reader(cross, donors), Prompts(list(QUESTIONS.values()))
+    words = training_words(prompts)
+    place = {word: i for i, word in enumerate(words.tolist())}
+    ids = {word: place[core.token(f" {word}")] for _, said in rows for word in said}
+    targets = torch.tensor([[ids[word] for word in said] for _, said in rows]).T
+    rates = [8e-3, 0.5]  # the bias is one row, so it can take much larger steps
+    optimizer = torch.optim.Adam(
+        [{"params": [reader.matrix]}, {"params": [reader.bias]}], lr=rates[0]
+    )
+    schedule = torch.optim.lr_scheduler.OneCycleLR(
+        optimizer, max_lr=rates, total_steps=steps, pct_start=0.1, cycle_momentum=False
+    )
+    generator = torch.Generator().manual_seed(seed)
+    for _ in range(steps):
+        picks = torch.randint(len(rows), (batch,), generator=generator)
+        scores = reader.scores(prompts, donors[picks], words)
+        loss = F.cross_entropy(scores.flatten(0, 1), targets[:, picks].flatten())
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        schedule.step()
+    return reader
+
+
+# A linear probe, to ask whether the vector holds an answer that the reader misses
+
+
+def fit_probe(donors: Tensor, said: Sequence[str]) -> Callable[[Tensor], list[str]]:
+    """Ridge regression from a vector to one of the words in `said`."""
+    names = sorted(set(said))
+    target = F.one_hot(torch.tensor([names.index(word) for word in said])).float()
+    mean, centered = donors.mean(0), donors - donors.mean(0)
+    gram = centered @ centered.T
+    ridge = 0.3 * gram.diagonal().mean() * torch.eye(len(gram))
+    weights = centered.T @ torch.linalg.solve(gram + ridge, target - target.mean(0))
+    offset = target.mean(0)
+
+    def predict(states: Tensor) -> list[str]:
+        best = ((states - mean) @ weights + offset).argmax(1)
+        return [names[index] for index in best.tolist()]
+
+    return predict

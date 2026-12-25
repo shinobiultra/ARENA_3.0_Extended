@@ -8,7 +8,7 @@ the guide, because it has its own command.
 import argparse
 import re
 from importlib import import_module
-from inspect import getsource, signature
+from inspect import getsource
 from pathlib import Path
 from textwrap import dedent
 
@@ -18,6 +18,10 @@ HERE = Path(__file__).parent
 # Week -> the function you write. Its module holds the experiment, the check and the mistake.
 WEEKS = {
     "W26": "without_patching",
+    "W27": "push_forward",
+    "W28": "recall",
+    "W29": "cross",
+    "W30": "choose_threshold",
 }
 BADGE = "### The same question in the badge model"
 SETUP = """
@@ -30,8 +34,9 @@ if root is None:
     raise FileNotFoundError("Open this notebook from inside your copy of the ARENA repository.")
 sys.path.insert(0, str(root))
 
+from collections.abc import Callable
+
 import torch
-import torch.nn.functional as F
 from torch import Tensor
 
 from research_track.blocks.B06 import gpt2_core, {modules}
@@ -60,7 +65,7 @@ def week_module(week: str):
 
 def stub(function) -> str:
     text = " ".join((function.__doc__ or "").split("\n\n")[0].split())
-    header = f"def {function.__name__}{signature(function)}:".replace("'", "")
+    header = getsource(function).split('"""')[0].rstrip()
     return f'{header}\n    """{text}"""\n    raise NotImplementedError()'
 
 
