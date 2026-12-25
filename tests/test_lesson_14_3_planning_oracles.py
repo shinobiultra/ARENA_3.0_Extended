@@ -236,3 +236,127 @@ def test_overlap_through_qr_of_a_rank_deficient_jacobian_fails():
         return float((q.T @ w).norm() / w.norm())
 
     fails(tests.test_jacobian_overlap, qr_overlap)
+
+
+
+
+def test_forearm_always_horizontal_fails():
+    def wrong(theta):
+        elbow, _ = S.forward_kinematics(theta)
+        return elbow, elbow + t.tensor([utils.LINK2, 0.0], dtype=elbow.dtype)
+
+    fails(tests.test_forward_kinematics, wrong)
+
+
+def test_both_joints_given_the_same_action_fails():
+    def wrong(n, steps, seed, drift=1.0, gain=1.0):
+        data = S.collect_rollouts(n, steps, seed, drift=drift, gain=gain)
+        act = data["act"][..., :1].expand(-1, -1, 2).clone()
+        theta = [data["theta"][:, 0]]
+        for k in range(steps):
+            theta.append(S.arm_step(theta[-1], act[:, k], gain))
+        return {**data, "theta": t.stack(theta, 1), "act": act}
+
+    fails(tests.test_collect_rollouts, wrong)
+
+
+def test_predictor_ignoring_its_cells_fails():
+    class Deaf(S.ACPredictor):
+        def forward(self, z, a):
+            return z + super().forward(z * 0, a)
+
+    fails(tests.test_ac_predictor, Deaf)
+
+
+def test_predictor_dropping_the_last_cell_instead_of_the_action_token_fails():
+    class Shifted(S.ACPredictor):
+        def forward(self, z, a):
+            h = t.cat([self.action(a)[:, None], self.inp(z) + self.pos], dim=1)
+            return z + self.out(self.norm(self.blocks(h))[:, :-1])
+
+    fails(tests.test_ac_predictor, Shifted)
+
+
+def test_detached_rollout_loss_fails():
+    def wrong(model, z, act, use_rollout=True):
+        teacher = S.ac_loss(model, z, act, use_rollout=False)
+        return teacher + (S.ac_loss(model, z, act, use_rollout) - teacher).detach()
+
+    fails(tests.test_ac_loss, wrong)
+
+
+def _cem(score=None, result=None, noise_generator=True, spread=None):
+    def cem(model, z0, z_goal, horizon, iterations, n_samples, n_elites, generator):
+        mean = t.zeros(z0.shape[0], horizon, 2)
+        std = t.full_like(mean, 0.6)
+        for _ in range(iterations):
+            noise = t.randn(z0.shape[0], n_samples, horizon, 2, generator=generator if noise_generator else None)
+            actions = (mean[:, None] + std[:, None] * noise).clamp(-1, 1)
+            goal = z_goal[:1].expand_as(z_goal) if score == "first goal" else z_goal
+            elites = S.select_elites(actions, S.goal_cost(S.imagine(model, z0, actions), goal), n_elites)
+            mean = elites.mean(1)
+            std = std * 0.7 + 0.05 if spread == "decay" else elites.std(1, correction=0) + 0.05
+        return mean[:1].expand_as(mean) if result == "first problem" else mean
+
+    return cem
+
+
+def test_cem_scoring_against_the_first_goal_fails():
+    fails(tests.test_cem_plan, _cem(score="first goal"))
+
+
+def test_cem_returning_the_first_plan_fails():
+    fails(tests.test_cem_plan, _cem(result="first problem"))
+
+
+def test_cem_ignoring_its_generator_fails():
+    fails(tests.test_cem_plan, _cem(noise_generator=False))
+
+
+def test_cem_with_decaying_instead_of_elite_spread_fails():
+    fails(tests.test_cem_plan, _cem(spread="decay"))
+
+
+def _planner(open_action=None, receding_horizon=None, receding_index=0):
+    def run_planner(model, latent, theta0, blob0, vel0, goal_latent, mode, horizon, iterations, n_samples, n_elites, steps, gain, generator):
+        theta, blob, vel = theta0.clone(), blob0.clone(), vel0.clone()
+        path = [theta]
+        if mode == "open":
+            plan = S.cem_plan(model, latent(theta, blob), goal_latent, steps, iterations, n_samples, n_elites, generator)
+        for k in range(steps):
+            if mode == "receding":
+                h = receding_horizon or min(horizon, steps - k)
+                action = S.cem_plan(model, latent(theta, blob), goal_latent, h, iterations, n_samples, n_elites, generator)[:, receding_index]
+            else:
+                action = plan[:, k] if open_action != "zero" else plan[:, k] * 0
+            theta = S.arm_step(theta, action, gain)
+            blob, vel = utils.drift_blob(blob, vel)
+            path.append(theta)
+        return t.stack(path, 1)
+
+    return run_planner
+
+
+def test_open_loop_executing_zeros_fails():
+    fails(tests.test_run_planner, _planner(open_action="zero"))
+
+
+def test_receding_planner_that_looks_one_step_ahead_fails():
+    fails(tests.test_run_planner, _planner(receding_horizon=1))
+
+
+def test_receding_planner_executing_the_last_action_fails():
+    fails(tests.test_run_planner, _planner(receding_index=-1))
+
+
+def test_jacobian_always_at_zero_fails():
+    fails(tests.test_action_jacobian, lambda model, z, a0: S.action_jacobian(model, z, a0 * 0))
+
+
+def test_ridge_without_the_factor_n_fails():
+    def wrong(x, y, ridge):  # the textbook primal with lambda * I instead of lambda * n * I
+        xc, yc = x - x.mean(0), y - y.mean()
+        w = t.linalg.solve(xc.T @ xc + ridge * t.eye(x.shape[1]), xc.T @ yc)
+        return w, y.mean() - x.mean(0) @ w
+
+    fails(tests.test_fit_probe, wrong)
