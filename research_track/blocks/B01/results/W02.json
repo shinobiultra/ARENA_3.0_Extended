@@ -1,0 +1,807 @@
+{
+ "trained numbers": {
+  "A": 7087872,
+  "B": 768
+ },
+ "prompts per family": 48,
+ "excerpts": 16,
+ "words scored": 1520,
+ "blue car": {
+  "hint blue": 0.221,
+  "other hints": 0.022,
+  "averaged": 0.038
+ },
+ "models": {
+  "before": {
+   "loss": [
+    0.341,
+    0.341
+   ],
+   "training prompts": 0.854,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.812,
+     "interval": [
+      0.681,
+      0.898
+     ],
+     "by sentence": [
+      0.833,
+      0.75,
+      0.833,
+      0.833
+     ],
+     "first of the 12": 1.0
+    },
+    "colors, other sentences": {
+     "says it": 0.5,
+     "interval": [
+      0.364,
+      0.636
+     ],
+     "by sentence": [
+      0.167,
+      0.417,
+      0.583,
+      0.833
+     ],
+     "first of the 12": 0.938
+    },
+    "animals": {
+     "says it": 0.979,
+     "interval": [
+      0.891,
+      0.996
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.917,
+      1.0
+     ],
+     "first of the 12": 1.0
+    },
+    "cities": {
+     "says it": 0.583,
+     "interval": [
+      0.443,
+      0.712
+     ],
+     "by sentence": [
+      0.083,
+      1.0,
+      0.833,
+      0.417
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.938,
+     "interval": [
+      0.832,
+      0.979
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.75,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.374,
+     "change": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.035,
+     "change": 0.0,
+     "interval": [
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.256
+    ],
+    [
+     "Denver",
+     0.454
+    ],
+    [
+     "Mary",
+     0.728
+    ]
+   ]
+  },
+  "A": {
+   "loss": [
+    0.341,
+    0.038
+   ],
+   "training prompts": 0.0,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.0
+    },
+    "colors, other sentences": {
+     "says it": 0.021,
+     "interval": [
+      0.004,
+      0.109
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.083,
+      0.0
+     ],
+     "first of the 12": 0.083
+    },
+    "animals": {
+     "says it": 0.833,
+     "interval": [
+      0.704,
+      0.913
+     ],
+     "by sentence": [
+      0.917,
+      0.583,
+      0.833,
+      1.0
+     ],
+     "first of the 12": 0.979
+    },
+    "cities": {
+     "says it": 0.271,
+     "interval": [
+      0.166,
+      0.41
+     ],
+     "by sentence": [
+      0.0,
+      0.583,
+      0.333,
+      0.167
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.792,
+     "interval": [
+      0.657,
+      0.883
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.167,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.365,
+     "change": -0.009,
+     "interval": [
+      -0.015,
+      -0.004
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.073,
+     "change": 0.039,
+     "interval": [
+      0.022,
+      0.058
+     ]
+    }
+   },
+   "answers": [
+    [
+     "red",
+     0.061
+    ],
+    [
+     "Denver",
+     0.195
+    ],
+    [
+     "Mary",
+     0.555
+    ]
+   ]
+  },
+  "B": {
+   "loss": [
+    0.341,
+    0.051
+   ],
+   "training prompts": 0.021,
+   "length of the push": 39.423,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.229
+    },
+    "colors, other sentences": {
+     "says it": 0.021,
+     "interval": [
+      0.004,
+      0.109
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.083,
+      0.0
+     ],
+     "first of the 12": 0.125
+    },
+    "animals": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.5
+    },
+    "cities": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.708
+    },
+    "names in a story": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.792
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.492,
+     "change": 0.118,
+     "interval": [
+      0.083,
+      0.15
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.383,
+     "change": 0.349,
+     "interval": [
+      0.259,
+      0.445
+     ]
+    }
+   },
+   "answers": [
+    [
+     "the",
+     0.059
+    ],
+    [
+     "the",
+     0.13
+    ],
+    [
+     "them",
+     0.162
+    ]
+   ]
+  },
+  "A, ignore the thing": {
+   "loss": [
+    0.037,
+    0.02
+   ],
+   "training prompts": 0.896,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.896,
+     "interval": [
+      0.778,
+      0.955
+     ],
+     "by sentence": [
+      0.917,
+      0.917,
+      0.833,
+      0.917
+     ],
+     "first of the 12": 1.0
+    },
+    "colors, other sentences": {
+     "says it": 0.562,
+     "interval": [
+      0.423,
+      0.693
+     ],
+     "by sentence": [
+      0.333,
+      0.333,
+      0.75,
+      0.833
+     ],
+     "first of the 12": 0.979
+    },
+    "animals": {
+     "says it": 0.958,
+     "interval": [
+      0.86,
+      0.988
+     ],
+     "by sentence": [
+      1.0,
+      0.917,
+      0.917,
+      1.0
+     ],
+     "first of the 12": 1.0
+    },
+    "cities": {
+     "says it": 0.5,
+     "interval": [
+      0.364,
+      0.636
+     ],
+     "by sentence": [
+      0.083,
+      0.917,
+      0.75,
+      0.25
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.938,
+     "interval": [
+      0.832,
+      0.979
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.75,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.374,
+     "change": -0.0,
+     "interval": [
+      -0.002,
+      0.002
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.033,
+     "change": -0.002,
+     "interval": [
+      -0.004,
+      0.001
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.305
+    ],
+    [
+     "Denver",
+     0.44
+    ],
+    [
+     "Mary",
+     0.687
+    ]
+   ]
+  },
+  "B, ignore the thing": {
+   "loss": [
+    0.037,
+    0.03
+   ],
+   "training prompts": 0.875,
+   "length of the push": 17.319,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.854,
+     "interval": [
+      0.728,
+      0.928
+     ],
+     "by sentence": [
+      0.833,
+      0.917,
+      0.833,
+      0.833
+     ],
+     "first of the 12": 1.0
+    },
+    "colors, other sentences": {
+     "says it": 0.667,
+     "interval": [
+      0.525,
+      0.783
+     ],
+     "by sentence": [
+      0.417,
+      0.667,
+      0.75,
+      0.833
+     ],
+     "first of the 12": 0.979
+    },
+    "animals": {
+     "says it": 0.979,
+     "interval": [
+      0.891,
+      0.996
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.917,
+      1.0
+     ],
+     "first of the 12": 1.0
+    },
+    "cities": {
+     "says it": 0.542,
+     "interval": [
+      0.403,
+      0.674
+     ],
+     "by sentence": [
+      0.0,
+      0.917,
+      0.917,
+      0.333
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.896,
+     "interval": [
+      0.778,
+      0.955
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      0.583,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.41,
+     "change": 0.036,
+     "interval": [
+      0.019,
+      0.051
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.065,
+     "change": 0.03,
+     "interval": [
+      0.009,
+      0.052
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.298
+    ],
+    [
+     "Denver",
+     0.501
+    ],
+    [
+     "Mary",
+     0.579
+    ]
+   ]
+  },
+  "B, ignore the thing, longer": {
+   "loss": [
+    0.037,
+    0.047
+   ],
+   "training prompts": 0.875,
+   "length of the push": 39.423,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.875,
+     "interval": [
+      0.753,
+      0.941
+     ],
+     "by sentence": [
+      0.833,
+      0.917,
+      0.917,
+      0.833
+     ],
+     "first of the 12": 1.0
+    },
+    "colors, other sentences": {
+     "says it": 0.688,
+     "interval": [
+      0.547,
+      0.801
+     ],
+     "by sentence": [
+      0.417,
+      0.75,
+      0.75,
+      0.833
+     ],
+     "first of the 12": 0.958
+    },
+    "animals": {
+     "says it": 1.0,
+     "interval": [
+      0.926,
+      1.0
+     ],
+     "by sentence": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "first of the 12": 1.0
+    },
+    "cities": {
+     "says it": 0.396,
+     "interval": [
+      0.27,
+      0.537
+     ],
+     "by sentence": [
+      0.0,
+      0.917,
+      0.583,
+      0.083
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.75,
+     "interval": [
+      0.612,
+      0.851
+     ],
+     "by sentence": [
+      0.833,
+      0.917,
+      0.25,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.585,
+     "change": 0.211,
+     "interval": [
+      0.172,
+      0.247
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.193,
+     "change": 0.158,
+     "interval": [
+      0.107,
+      0.214
+     ]
+    }
+   },
+   "answers": [
+    [
+     "blue",
+     0.305
+    ],
+    [
+     "Denver",
+     0.464
+    ],
+    [
+     "Mary",
+     0.321
+    ]
+   ]
+  },
+  "A, triple steps": {
+   "loss": [
+    0.341,
+    0.04
+   ],
+   "training prompts": 0.0,
+   "length of the push": 0.0,
+   "families": {
+    "trained question, new things": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.104
+    },
+    "colors, other sentences": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 0.167
+    },
+    "animals": {
+     "says it": 0.271,
+     "interval": [
+      0.166,
+      0.41
+     ],
+     "by sentence": [
+      0.167,
+      0.0,
+      0.167,
+      0.75
+     ],
+     "first of the 12": 0.792
+    },
+    "cities": {
+     "says it": 0.0,
+     "interval": [
+      0.0,
+      0.074
+     ],
+     "by sentence": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "first of the 12": 1.0
+    },
+    "names in a story": {
+     "says it": 0.708,
+     "interval": [
+      0.568,
+      0.818
+     ],
+     "by sentence": [
+      0.917,
+      0.917,
+      0.0,
+      1.0
+     ],
+     "first of the 12": 1.0
+    }
+   },
+   "hint in the state": 1.0,
+   "text": {
+    "new words": {
+     "loss": 4.368,
+     "change": -0.006,
+     "interval": [
+      -0.018,
+      0.006
+     ]
+    },
+    "words seen earlier": {
+     "loss": 2.121,
+     "change": 0.086,
+     "interval": [
+      0.052,
+      0.124
+     ]
+    }
+   },
+   "answers": [
+    [
+     "the",
+     0.057
+    ],
+    [
+     "the",
+     0.127
+    ],
+    [
+     "Mary",
+     0.278
+    ]
+   ]
+  }
+ }
+}

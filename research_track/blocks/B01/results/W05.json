@@ -1,0 +1,386 @@
+{
+ "texts of each kind": 40,
+ "score": {
+  "real paragraphs": [
+   -4.911,
+   -4.64,
+   -4.418,
+   -4.278,
+   -4.147,
+   -4.06
+  ],
+  "beginning of a paragraph": [
+   -4.911,
+   -3.308,
+   -2.459,
+   -1.909,
+   -1.542,
+   -1.292
+  ],
+  "scrambled beginning": [
+   -9.27,
+   -5.36,
+   -3.744,
+   -2.839,
+   -2.281,
+   -1.907
+  ],
+  "random words": [
+   -9.179,
+   -5.13,
+   -3.479,
+   -2.63,
+   -2.118,
+   -1.774
+  ],
+  "random words, no repeats": [
+   -9.445,
+   -8.574,
+   -8.146,
+   -7.911,
+   -7.742,
+   -7.608
+  ]
+ },
+ "score of the newest copy": {
+  "real paragraphs": [
+   -4.911,
+   -4.368,
+   -3.973,
+   -3.86,
+   -3.622,
+   -3.625
+  ],
+  "beginning of a paragraph": [
+   -4.911,
+   -1.705,
+   -0.763,
+   -0.257,
+   -0.075,
+   -0.042
+  ],
+  "scrambled beginning": [
+   -9.27,
+   -1.451,
+   -0.51,
+   -0.123,
+   -0.05,
+   -0.038
+  ],
+  "random words": [
+   -9.179,
+   -1.081,
+   -0.177,
+   -0.082,
+   -0.068,
+   -0.055
+  ],
+  "random words, no repeats": [
+   -9.445,
+   -7.703,
+   -7.291,
+   -7.206,
+   -7.064,
+   -6.94
+  ]
+ },
+ "wins": {
+  "beginning of a paragraph": [
+   {
+    "share": 0.488,
+    "interval": [
+     0.361,
+     0.614
+    ]
+   },
+   {
+    "share": 0.926,
+    "interval": [
+     0.864,
+     0.974
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   }
+  ],
+  "scrambled beginning": [
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.221,
+    "interval": [
+     0.128,
+     0.332
+    ]
+   },
+   {
+    "share": 0.824,
+    "interval": [
+     0.726,
+     0.914
+    ]
+   },
+   {
+    "share": 0.983,
+    "interval": [
+     0.954,
+     1.0
+    ]
+   },
+   {
+    "share": 0.999,
+    "interval": [
+     0.994,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   }
+  ],
+  "random words": [
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.282,
+    "interval": [
+     0.167,
+     0.413
+    ]
+   },
+   {
+    "share": 0.919,
+    "interval": [
+     0.837,
+     0.986
+    ]
+   },
+   {
+    "share": 0.999,
+    "interval": [
+     0.996,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   },
+   {
+    "share": 1.0,
+    "interval": [
+     1.0,
+     1.0
+    ]
+   }
+  ],
+  "random words, no repeats": [
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   },
+   {
+    "share": 0.0,
+    "interval": [
+     0.0,
+     0.0
+    ]
+   }
+  ]
+ },
+ "wins per compressed byte": {
+  "beginning of a paragraph": [
+   0.488,
+   0.43,
+   0.356,
+   0.357,
+   0.383,
+   0.439
+  ],
+  "scrambled beginning": [
+   0.011,
+   0.012,
+   0.009,
+   0.006,
+   0.013,
+   0.024
+  ],
+  "random words": [
+   0.023,
+   0.04,
+   0.052,
+   0.056,
+   0.073,
+   0.089
+  ],
+  "random words, no repeats": [
+   0.019,
+   0.006,
+   0.008,
+   0.0,
+   0.001,
+   0.007
+  ]
+ },
+ "stored, Pile prose": {
+  "about": "side run, not part of the experiment: how often the same repeated random words score above 40 paragraphs of Pile prose, after 1 to 6 copies",
+  "wins": [
+   0.0,
+   0.12,
+   0.796,
+   0.949,
+   0.975,
+   0.975
+  ]
+ },
+ "written by GPT-2": {
+  "prompts": 27,
+  "tokens": 80,
+  "tries": {
+   "1": {
+    "score": {
+     "mean": -3.753,
+     "interval": [
+      -3.934,
+      -3.564
+     ]
+    },
+    "repeats": {
+     "mean": 0.008,
+     "interval": [
+      0.004,
+      0.011
+     ]
+    }
+   },
+   "4": {
+    "score": {
+     "mean": -2.173,
+     "interval": [
+      -2.311,
+      -2.031
+     ]
+    },
+    "repeats": {
+     "mean": 0.028,
+     "interval": [
+      0.016,
+      0.045
+     ]
+    }
+   },
+   "16": {
+    "score": {
+     "mean": -1.343,
+     "interval": [
+      -1.498,
+      -1.176
+     ]
+    },
+    "repeats": {
+     "mean": 0.22,
+     "interval": [
+      0.15,
+      0.299
+     ]
+    }
+   }
+  },
+  "more repeats with 16 tries than with 1": 26,
+  "fewer": 0,
+  "left out": 5,
+  "repeats without leaving any out": {
+   "1": 0.008,
+   "4": 0.026,
+   "16": 0.231
+  },
+  "over 30% repeats with 16 tries": 5,
+  "median repeats with 16 tries": 0.205,
+  "example": {
+   "prompt": "The bakery on the corner sells",
+   "1": "lamb staples like lavender oil, almond oil, almond milk, and nix type eggs. The neon sign reads \"Don't eat it\" On Monday night, they threw open on the street for a \"600 word\" American Express card form. Wikipedia on the skeptic's site selected it because it thought it sounded like the religious categories Reich had proposed with his version of the concept of Western addresses",
+   "4": "vegan-friendly baked goods all year round. She takes time out of her busy schedule to talk about her family and their journey to a vegan lifestyle. Rebekah: I'm a 31-year-old mom from San Diego who's been looking forward to relocating to New York City for some time. What was it like growing up in South Dakota? My cousins",
+   "16": "bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for $5. The bakery on the corner sells bread for"
+  }
+ },
+ "example": {
+  "random words": "woman place health country night area girl right day end house hand",
+  "scrambled beginning": "all willThis list pre a contains think ofrequisites we page",
+  "beginning of a paragraph": "This page contains a list of all prerequisites we think will",
+  "real paragraphs": "This page contains a list of all prerequisites we think will be helpful to learn before studying the ARENA program material. You can return to this page while you study. None of it is compulsory and some resources are likely to be much more"
+ }
+}
