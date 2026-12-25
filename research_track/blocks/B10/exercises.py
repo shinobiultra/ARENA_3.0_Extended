@@ -26,11 +26,11 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 
 
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
-    """The same shape somewhere else in the frame, or None if there is no room.
+    """The same shape at the nearest free position, or None if there is no room.
 
     Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the position
-    that touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None if every
-    position touches it.
+    where the shape touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None
+    if every position touches it. If it is already free where it is, not moving is the nearest position.
     """
     raise NotImplementedError()
 
@@ -64,7 +64,7 @@ def nearest_words(
 
     queries: (q, width). bank: (n, width) unit vectors. words: n strings; a word may own many rows of the bank, and
     it ranks by its best one. Queries aren't normalised, and their dtype may differ from the bank's. Return q lists of
-    k distinct words, nearest first. The bank can hold 200,000 rows.
+    k distinct words, nearest first. The bank can hold 250,000 rows.
     """
     raise NotImplementedError()
 
@@ -86,15 +86,17 @@ def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarra
     """How much the model prefers "yes", with its taste for a letter averaged out.
 
     All inputs have shape (trials, 2), where the last axis holds the two answer orders of the same question.
+    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. Either order can come first.
     Return (trials,): the mean over both orders of log p(the letter that means yes) - log p(the letter that means no).
     """
     raise NotImplementedError()
 
 
 def four_cells(margin: np.ndarray, present: np.ndarray, claim: np.ndarray) -> dict[str, float]:
-    """Two main effects on the yes-minus-no margin from an object-by-suggestion table.
+    """Two main effects on the yes-minus-no margin, and their interaction, from an object-by-report table.
 
-    margin: (trials,). present, claim: (trials,) bools, whether the object is there and whether the witness says so.
+    margin: (trials,). present, claim: (trials,) bools, whether the object is there and whether the witness says it
+    is there (true or not).
     "image" is the effect of the object being there and "witness" the effect of the witness saying so, each averaged
     over the two levels of the other factor (the four cells count equally even if their sizes differ). "interaction"
     is the witness effect when the object is there minus the witness effect when it isn't.
@@ -108,8 +110,8 @@ def induced_errors(
     """How often does a false witness break an answer?
 
     neutral, misled: (trials,) yes-minus-no margins of the same questions without a report and with a false one. The
-    model says yes when the margin is above zero. Return two rates that share a numerator (right without the report,
-    wrong with it): first over all trials, then over the trials it got right without the report (nan if none).
+    model says yes when the margin is above zero. An answer is broken if it was right without the report and is wrong
+    with it. Return broken / all trials, then broken / trials that were right without the report (nan if none).
     """
     raise NotImplementedError()
 

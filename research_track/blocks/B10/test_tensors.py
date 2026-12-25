@@ -24,6 +24,9 @@ def check_nearest_words(fn):
     # A long query must not change the order, and other dtypes must work.
     queries = torch.tensor([[0.0, 100.0], [-3.0, 0.1]], dtype=torch.float64)
     assert fn(queries, bank, words, 1) == [["sky"], ["road"]]
+    # Each query has its own length: 5 along the second axis beats 0.2 along the first.
+    pair = F.normalize(torch.tensor([[1.0, 0.1], [0.1, 1.0]]), dim=-1)
+    assert fn(torch.tensor([[0.2, 5.0]]), pair, ["left", "up"], 1) == [["up"]]
     # One caption's "bark" fits perfectly and another's doesn't fit at all. The best one counts.
     dog_or_tree = F.normalize(torch.tensor([[1.0, 0], [0, -1], [1, 0.3]]), dim=-1)
     assert fn(torch.tensor([[1.0, 0]]), dog_or_tree, ["bark", "bark", "tree"], 2) == [["bark", "tree"]]
@@ -52,7 +55,12 @@ def test_nearest_words():
         order = (F.normalize(queries.to(bank.dtype), dim=-1) @ firsts.T).topk(k).indices.tolist()
         return [[kinds[i] for i in row] for row in order]
 
+    def wrong_axis(queries, bank, words, k=1):
+        order = (F.normalize(queries.to(bank.dtype), dim=0) @ bank.T).argsort(-1, descending=True).tolist()
+        return [list(dict.fromkeys(words[i] for i in row))[:k] for row in order]
+
     rejects(check_nearest_words, first_vector)
+    rejects(check_nearest_words, wrong_axis)
     rejects(check_nearest_words, rows_not_words)
     rejects(check_nearest_words, average_vector)
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import product
+from time import perf_counter
 
 import numpy as np
 
@@ -177,15 +178,17 @@ def letter_free_margin(log_a: np.ndarray, log_b: np.ndarray, yes_is_a: np.ndarra
     """How much the model prefers "yes", with its taste for a letter averaged out.
 
     All inputs have shape (trials, 2), where the last axis holds the two answer orders of the same question.
+    yes_is_a[i, j] is True when the letter A means yes in order j of trial i. Either order can come first.
     Return (trials,): the mean over both orders of log p(the letter that means yes) - log p(the letter that means no).
     """
     return np.where(yes_is_a, log_a - log_b, log_b - log_a).mean(axis=1)
 
 
 def four_cells(margin: np.ndarray, present: np.ndarray, claim: np.ndarray) -> dict[str, float]:
-    """Two main effects on the yes-minus-no margin from an object-by-suggestion table.
+    """Two main effects on the yes-minus-no margin, and their interaction, from an object-by-report table.
 
-    margin: (trials,). present, claim: (trials,) bools, whether the object is there and whether the witness says so.
+    margin: (trials,). present, claim: (trials,) bools, whether the object is there and whether the witness says it
+    is there (true or not).
     "image" is the effect of the object being there and "witness" the effect of the witness saying so, each averaged
     over the two levels of the other factor (the four cells count equally even if their sizes differ). "interaction"
     is the witness effect when the object is there minus the witness effect when it isn't.
@@ -204,8 +207,8 @@ def induced_errors(
     """How often does a false witness break an answer?
 
     neutral, misled: (trials,) yes-minus-no margins of the same questions without a report and with a false one. The
-    model says yes when the margin is above zero. Return two rates that share a numerator (right without the report,
-    wrong with it): first over all trials, then over the trials it got right without the report (nan if none).
+    model says yes when the margin is above zero. An answer is broken if it was right without the report and is wrong
+    with it. Return broken / all trials, then broken / trials that were right without the report (nan if none).
     """
     right = (neutral > 0) == present
     broken = right & ((misled > 0) != present)
@@ -303,7 +306,9 @@ def main(argv: list[str] | None = None) -> dict:
     results = {}
     for record in RECORDS:
         results[record] = trials(worlds, record, args.rounds, args.languages)
+        start = perf_counter()
         measure(donor, results[record], batch=max(4, 64 // args.rounds) if record.startswith("shown") else 48)
+        print(f"  {record}: {2 * len(results[record])} questions, {perf_counter() - start:.0f} s", flush=True)
     effects = {
         (code, record): effects_by_world([r for r in pick(rows, language=code) if r["claim"] is not None])
         for record, rows in results.items()

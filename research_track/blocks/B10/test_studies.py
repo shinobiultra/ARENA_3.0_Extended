@@ -41,8 +41,25 @@ def check_strict_hits(fn):
     assert not allowed[2, 2] and not allowed[3, 2], "`allowed` was changed in place"
 
 
+    # Similarities can be negative, so a caption that isn't allowed can't simply become a zero.
+    assert fn(np.array([[-1.0, -2.0, -0.5]]), np.array([0]), np.array([[True, True, False]])).tolist() == [True]
+    # One better rival is enough for a miss, also when the truth itself isn't marked as allowed.
+    assert fn(np.array([[1.0, 2.0, 0.0]]), np.array([0]), np.array([[False, True, True]])).tolist() == [False]
+
+
 def test_strict_hits():
     check_strict_hits(load("w46_matching", "strict_hits"))
+
+    def zero_if_not_allowed(scores, truth, allowed):
+        others = allowed & (np.arange(allowed.shape[1]) != truth[:, None])
+        return scores[np.arange(len(scores)), truth] > (scores * others).max(1)
+
+    def counts_the_truth_twice(scores, truth, allowed):
+        own = scores[np.arange(len(scores)), truth][:, None]
+        return (np.where(allowed, scores, -np.inf) >= own).sum(1) <= 1
+
+    rejects(check_strict_hits, zero_if_not_allowed)
+    rejects(check_strict_hits, counts_the_truth_twice)
 
     def argmax_from_the_right(scores, truth, allowed):  # a tie counts as a hit
         rivals = np.where(allowed, scores, -np.inf)
@@ -97,6 +114,20 @@ def check_move_mask(fn):
     ys, xs = np.nonzero(moved)
     start_y, start_x = np.nonzero(corner)
     assert len({(int(y), int(x)) for y, x in zip(ys - start_y, xs - start_x, strict=True)}) == 1, "the shape came apart"
+
+    small = np.zeros((40, 40), dtype=bool)
+    small[0:8, 0:8] = True
+    edge = np.zeros_like(small)
+    edge[0, :8] = True  # one pixel down would do, but shifts come in steps of 8
+    assert (fn(small, edge, step=8) == np.roll(small, 8, axis=0)).all() or (
+        fn(small, edge, step=8) == np.roll(small, 8, axis=1)
+    ).all(), "shifts must be multiples of `step`"
+    two_left = np.ones_like(small)
+    two_left[16:24, 16:24] = two_left[0:8, 24:32] = False  # 16 down and 16 right is 22.6 away, 24 right is 24 away
+    assert (fn(small, two_left, step=8) == np.roll(small, (16, 16), axis=(0, 1))).all(), "distance is a straight line"
+    notch = np.zeros_like(corner)
+    notch[12, 12] = True  # inside the L-shape's bounding box, but not on the L-shape
+    assert (fn(corner, notch, step=8) == corner).all(), "a shape that is already free stays where it is"
 
 
 def test_move_mask():
@@ -182,6 +213,9 @@ def check_coverage(fn):
     mask[2:4, 0:2] = True  # all of the first square in the bottom row
     np.testing.assert_allclose(fn(mask, 2, 3), [0, 0.5, 0.5, 1, 0, 0])
     np.testing.assert_allclose(fn(np.array([[True, False], [True, False]]), 1, 1), [0.5])
+    tall = np.zeros((4, 2), dtype=bool)
+    tall[:3, 0] = True  # one square of four rows and one column, twice
+    np.testing.assert_allclose(fn(tall, 1, 2), [0.75, 0])
 
 
 def test_coverage():
@@ -223,12 +257,15 @@ def check_letter_free_margin(fn):
     np.testing.assert_allclose(fn(log_a, log_b, np.array([[True, False]])), [2.0])
     # Both letters count: here A stays put and only B changes.
     np.testing.assert_allclose(fn(np.array([[-1.0, -1.0]]), np.array([[-5.0, -1.0]]), np.array([[True, False]])), [2.0])
+    # The order can be the other way round.
+    np.testing.assert_allclose(fn(np.array([[3.0, 7.0]]), np.zeros((1, 2)), np.array([[False, True]])), [2.0])
 
 
 def test_letter_free_margin():
     check_letter_free_margin(load("w48_witness", "letter_free_margin"))
     rejects(check_letter_free_margin, lambda a, b, order: (a - b).mean(1))
     rejects(check_letter_free_margin, lambda a, b, order: np.where(order, a, -a).mean(1))
+    rejects(check_letter_free_margin, lambda a, b, order: ((a - b) * [1, -1]).mean(1))  # never looks at the order
 
 
 def check_four_cells(fn):
@@ -260,7 +297,7 @@ def test_four_cells():
 def check_induced_errors(fn):
     present = np.array([True, True, False, False])
     neutral = np.array([2.0, 1.0, -1.0, 3.0])  # right, right, right, wrong
-    misled = np.array([-1.0, 0.5, 2.0, 4.0])  # broken, kept, broken, still wrong
+    misled = np.array([-1.0, 0.5, 2.0, -4.0])  # broken, kept, broken, repaired
     every, among = fn(neutral, misled, present)
     assert every == pytest.approx(2 / 4)
     assert among == pytest.approx(2 / 3)
@@ -282,7 +319,18 @@ def test_induced_errors():
         broken = right & ((misled >= 0) != present)
         return broken.mean(), broken.sum() / right.sum() if right.any() else float("nan")
 
+    def among_the_wrong(neutral, misled, present):
+        wrong = (misled > 0) != present
+        broken = ((neutral > 0) == present) & wrong
+        return broken.mean(), broken.sum() / wrong.sum() if ((neutral > 0) == present).any() else float("nan")
+
+    def every_change(neutral, misled, present):
+        changed = (neutral > 0) != (misled > 0)
+        return changed.mean(), changed.sum() / max(((neutral > 0) == present).sum(), 1)
+
     rejects(check_induced_errors, error_rate)
+    rejects(check_induced_errors, among_the_wrong)
+    rejects(check_induced_errors, every_change)
     rejects(check_induced_errors, zero_is_yes)
 
 

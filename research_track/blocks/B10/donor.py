@@ -23,11 +23,10 @@ class Donor:
             REPO, revision=REVISION, dtype=torch.bfloat16
         )
         self.model.to(self.device).eval()
+        self.encoded = {}
 
-    def _inputs(self, conversations: list[list[dict]]):
+    def _texts(self, conversations: list[list[dict]]) -> tuple[list[str], list[np.ndarray]]:
         """Each conversation is a list of {"role", "text", "image" (optional array)} turns."""
-        from PIL import Image
-
         texts, images = [], []
         for turns in conversations:
             messages = []
@@ -35,7 +34,7 @@ class Donor:
                 content = [{"type": "text", "text": turn["text"]}]
                 if turn.get("image") is not None:
                     content.insert(0, {"type": "image"})
-                    images.append(Image.fromarray(turn["image"]))
+                    images.append(turn["image"])
                 messages.append({"role": turn["role"], "content": content})
             texts.append(
                 self.processor.apply_chat_template(
@@ -43,9 +42,42 @@ class Donor:
                 )
             )
         self.tokenizer.padding_side = "left"
-        return self.processor(
-            text=texts, images=images or None, padding=True, return_tensors="pt"
-        ).to(self.device)
+        return texts, images
+
+    def _encode(self, picture: np.ndarray):
+        """The vision encoder's output for one picture. W48 repeats its pictures a lot, so each is encoded once."""
+        key = picture.shape, picture.tobytes()
+        if key not in self.encoded:
+            inputs = self.processor.image_processor(images=[picture], return_tensors="pt").to(self.device)
+            grid = inputs["image_grid_thw"]
+            out = self.model.model.get_image_features(inputs["pixel_values"], grid, return_dict=True)
+            self.encoded[key] = grid[0], out.pooler_output[0], [level[0] for level in out.deepstack_features]
+        return self.encoded[key]
+
+    def _inputs(self, conversations: list[list[dict]]) -> dict:
+        """What the model needs for a batch of conversations, with ready-made picture features."""
+        from transformers.models.qwen3_vl.modeling_qwen3_vl import (
+            BaseModelOutputWithDeepstackFeatures,
+        )
+
+        texts, pictures = self._texts(conversations)
+        grids, features, levels = zip(*(self._encode(picture) for picture in pictures), strict=True)
+        # The template leaves one placeholder per picture. The model wants one per image token.
+        sizes = iter(len(f) for f in features)
+        pad = self.processor.image_token
+        texts = ["".join(part + pad * next(sizes) for part in t.split(pad)[:-1]) + t.split(pad)[-1] for t in texts]
+        tokens = self.tokenizer(texts, padding=True, return_tensors="pt").to(self.device)
+        return {
+            "input_ids": tokens["input_ids"],
+            "attention_mask": tokens["attention_mask"],
+            "mm_token_type_ids": (tokens["input_ids"] == self.model.config.image_token_id).int(),
+            "image_grid_thw": self.torch.stack(grids),
+            "mm_encoder_outputs": {
+                "image": BaseModelOutputWithDeepstackFeatures(
+                    pooler_output=features, deepstack_features=[list(level) for level in zip(*levels, strict=True)]
+                )
+            },
+        }
 
     def answer_logits(
         self, conversations: list[list[dict]], answers: list[str], batch: int = 24
@@ -67,7 +99,9 @@ class Donor:
 
         Layer 0 is what enters the language model. Layer k is the output of its k-th block.
         """
-        inputs = self._inputs([[{"role": "user", "text": question, "image": picture}]])
+        with self.torch.inference_mode():
+            inputs = self._inputs([[{"role": "user", "text": question, "image": picture}]])
+        self.encoded.clear()  # W47 shows every picture once
         _, height, width = inputs["image_grid_thw"][0].tolist()
         merge = self.model.config.vision_config.spatial_merge_size
         with self.torch.inference_mode():

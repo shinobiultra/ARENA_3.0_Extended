@@ -19,7 +19,7 @@ Every model and file is pinned to one revision and downloaded the first time you
 | Week | Models | Data | Runs on |
 |---|---|---|---|
 | W46 | CLIP ViT-B/32 (0.6 GB) | COCO val2017 annotations and photos | CPU, one to two minutes |
-| W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with W47_MEM |
+| W47 | Qwen3-VL-2B (4 GB) | the same, and one file of COCO captions | GPU with 12 GB, about 3 minutes |
 | W48 | Qwen3-VL-2B | drawn on the spot | GPU with W48_MEM |
 | W49 | trained here | drawn on the spot | CPU, 3 to 4 minutes |
 | W50 | trained here, then CLIP, SigLIP (0.8 GB) and DINOv2-small (0.1 GB) | drawn on the spot | GPU, under a minute, or CPU, about 10. `--no-real` skips the downloads |
@@ -136,7 +136,7 @@ If you had only checked retrieval by caption, you'd have concluded that a silhou
 <details>
 <summary>Which one?</summary>
 
-The parking meter. COCO's outline leaves out its blue side panels, so both "holes" there still show some meter. All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth: compare `+ 0 pixels` with `+ 3 pixels`. Then change `paint` to fill the holes with blurred photo instead of grey.
+The parking meter. COCO's outline leaves out its blue side panels, so the object-shaped hole still shows some meter. (The horse's reflection is a fair answer too.) All outlines are a little tight, which is why we widen every hole by 3 pixels. The printed sweep shows what a thin rim of real object is worth: compare `+ 0 pixels` with `+ 3 pixels`. Then change `paint` to fill the holes with blurred photo instead of grey.
 
 </details>
 
@@ -161,7 +161,7 @@ The obvious dictionary is the embedding matrix, with one row per word. There is 
 - `local_advantage` compares patches on the object with patches elsewhere in the same photo. A dictionary that says "horse" everywhere scores zero.
 
 ```bash
-python -m research_track.blocks.B10.w47_neighbors --mine   # a few minutes on one GPU
+python -m research_track.blocks.B10.w47_neighbors --mine   # about 3 minutes on a GPU
 ```
 
 ![Every second patch of three photos labelled with its nearest word, once from the embedding matrix and once from captions](figures/w47_words.png)
@@ -169,23 +169,23 @@ python -m research_track.blocks.B10.w47_neighbors --mine   # a few minutes on on
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-On the left the patches talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
+On the left the patches mostly talk nonsense: "wires", "beside", "possibly". On the right you could guess the photo from the words alone. The tap says "chrome" and the logo on the screen says "apple". Both columns read the same vectors. Only the dictionary changed.
 
-These are the vectors at the *input* of the language model, before its first layer has touched them. Over 50 photos:
+These are the vectors at the *input* of the language model, before its first layer has touched them. Averaged over 50 photos:
 
-| Dictionary | On the object, patches that name it | Elsewhere |
+| Dictionary | Patches on the object that name it | Patches elsewhere that name it |
 |---|---:|---:|
-| Embedding matrix | 3% | 2% |
-| Every word of 4,000 captions | 20% | 6% |
-| One caption vector per word, picked at random | 12% | 4% |
+| Embedding matrix | 3.1% | 1.5% |
+| Every word of 4,000 captions | 19.3% | 6.5% |
+| One caption vector per word, picked at random | 11.5% | 4.2% |
 
-A patch names the object 13 points more often when it lies on the object (95% interval over photos, 9 to 18). The last row is a control. The caption dictionary is a hundred times larger, so it might win on size alone. Cut to the size of the embedding matrix it still wins.
+With all caption words, a patch names the object 13 points more often when it lies on the object (95% interval over photos, 8 to 17). The last row is a control. The caption dictionary is a hundred times larger, so it might win on size alone. Cut to the size of the embedding matrix it still wins, in each of five random draws (7 to 9 points on the object over elsewhere, against 1.6 for the matrix).
 
 So had you stopped at the embedding matrix, you'd have concluded that image patches hardly say anything in words until layer 24, where that dictionary starts to work too.
 
 </details>
 
-**Is 20% low?** Read what the other patches on the object say. KINDS. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
+**Is 20% low?** Read what the other patches on the object say. Of all 1,163 of them, 18% name the object, 20% say a colour, 16% say "and", "a" or some other bit of grammar, and 46% say something else. On the computer that COCO calls a "tv" they say "screen", "monitor" and "keyboard", and our score counts all of those as wrong. A square of brown couch may honestly say "brown". That's why you judged eight patches by eye first.
 
 **Now paint the object out.** Fill the object with one flat colour and read the patches inside the hole. They show nothing.
 
@@ -196,17 +196,20 @@ So had you stopped at the embedding matrix, you'd have concluded that image patc
 <details>
 <summary>Help - how should I interpret this?</summary>
 
-| Patches | Name the object |
-|---|---:|
-| On the object, photo untouched | 20% |
-| The same patches in an object-shaped hole | 9% |
-| The same patches in a box-shaped hole | 4% |
-| Background patches, photo untouched | 10% |
-| The same patches under a hole | 12% |
+We only read patches that the hole covers completely.
 
-This is W46 again, inside a model that writes. The object-shaped hole says the name 5 points more often than the box does (95% interval 1 to 10), so its outline leaks here too.
+| Patches | Name the object | Photos |
+|---|---:|---:|
+| On the object, photo untouched | 19% | 50 |
+| The same patches in an object-shaped hole | 10% | 50 |
+| The same, with more grey elsewhere, so that as much is hidden as by the box | 10% | 50 |
+| The same patches in a box-shaped hole | 3% | 50 |
+| Background patches, photo untouched | 9% | 25 |
+| The same patches under a hole | 10% | 25 |
 
-The last two rows show something else. Paint a hole over plain background, leave the object alone, and the empty patches name the object as often as the background did before (difference 2 points, −5 to 7). A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
+This is W46 again, inside a model that writes. The object-shaped hole says the name 7 points more often than the box, with equal area hidden (95% interval 4 to 11). So its outline seems to leak here too. As in W46, the box also hides what lies right next to the object, and that may explain part of the gap.
+
+The last two rows show something else. They use the 25 photos with room for the hole in the background. Paint it there, leave the object alone, and we can't resolve any change in how often those patches name the object (0 points, −7 to 7). They show nothing, and one in ten still says it. A patch isn't a private window onto its own pixels. The vision encoder has already mixed the whole photo into each of them, so a word can be right about the photo and wrong about the place. That's why the first table has a column for "elsewhere".
 
 </details>
 
@@ -215,11 +218,11 @@ The last two rows show something else. Paint a hole over plain background, leave
 <details>
 <summary>One way, and what came out</summary>
 
-Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in other patches of the same photo that also name a colour. On the 50 photos we used for choosing the layer, it was 27% against 15%. So colour words belong to their patch more than to its neighbours, but this crude test leaves most of them unexplained.
+Sort each pixel into the nearest of twelve reference colours. Then compare the patch's share of the colour it names with the share of that colour in every patch of the same photo that says a colour. On the 50 report photos that's 31% against 17% (difference 14 points, 11 to 16). So colour words belong to their patch more than to the photo as a whole, but this crude test leaves most of them unexplained.
 
 </details>
 
-**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50, but the three functions, the colour check and the size control were settled while looking at the first 50. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
+**What this doesn't show.** One model, one caption collection, and photos with one dominant object. We picked the layer on 50 photos and report the other 50, but the functions, the colour check and the size control were settled while looking at the first 50. Nearest isn't the same as used: nothing here says the language model reads "chrome" off that patch. W48 changes what it sees and watches the answer.
 
 ## W48 · The witness who is always wrong
 

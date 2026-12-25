@@ -44,10 +44,11 @@ def strict_hits(scores: np.ndarray, truth: np.ndarray, allowed: np.ndarray) -> n
 
 
 def move_mask(mask: np.ndarray, avoid: np.ndarray, step: int = 8) -> np.ndarray | None:
-    """The same shape somewhere else in the frame, or None if there is no room.
+    """The same shape at the nearest free position, or None if there is no room.
 
     Slide `mask` by whole multiples of `step` pixels without letting any of it leave the frame. Return the position
-    that touches no pixel of `avoid` and moves the least (Euclidean distance), or None if every position touches it.
+    where the shape touches no pixel of `avoid` and moves the least (Euclidean distance; any of them on a tie), or None
+    if every position touches it. If it is already free where it is, not moving is the nearest position.
     """
     ys, xs = np.nonzero(mask)
     height, width = mask.shape
