@@ -61,7 +61,8 @@ Nothing about language helps here. The only way to know what follows the second 
 
 You'll find out which one it is, and then look for the mechanism inside the released 130M-parameter model.
 
-What lets us find out is the main theorem of the [Mamba-2 paper](https://arxiv.org/abs/2405.21060) (Dao & Gu, 2024), **state-space duality**: the layer's recurrence is *also* a masked attention matrix, and you can compute it in whichever form suits you.
+What lets us find out is the main theorem of the [Mamba-2 paper](https://arxiv.org/abs/2405.21060) (Dao & Gu, 2024), **state-space duality**:
+the layer's recurrence is *also* a masked attention matrix, and you can compute it in whichever form suits you.
 The authors used this to make training fast. We'll use it to look inside: the recurrent form is how the model runs, and the matrix form is how you can see, edit and break what it does.
 
 In this section you will:
@@ -70,7 +71,7 @@ In this section you will:
 - derive the matrix behind the recurrence, and write the same operator as a recurrence, a matrix and a chunked scan that mixes the two;
 - build the Mamba-2 layer and its one-token cache, load the released weights, and draw the matrices of the real layers;
 - write a detector for what you see, predict the response to a single write, and then try to break your explanation with knock-outs and an edit of the keys;
-- separate two explanations of why the memory ends, with an experiment you design first.
+- separate two explanations of what limits the memory, with an experiment you design first.
 
 **Prerequisites:** [1.1] Transformers from Scratch and [5.3] Mamba from Scratch.
 
@@ -126,7 +127,7 @@ You turn what you saw into a detector, run it on all 24 layers, and then try to 
 
 ### 5️⃣ What ends the memory?
 
-You move the two copies apart until copying fails, write down two explanations, and run the experiment that separates them.
+You put more and more between the two halves, write down two explanations for what you see, and run the experiment that separates them.
 
 > ##### Learning Objectives
 >
@@ -297,7 +298,7 @@ if MAIN:
 
 r'''
 <details>
-<summary>Help - my log-probs are around -10 everywhere, even in the repeated sequences</summary>
+<summary>Help - the test says that my log-probs are wrong</summary>
 
 Check the alignment. The logits at position `i` are the model's guess for the token at position `i + 1`, not for the token it has just read.
 </details>
@@ -548,7 +549,8 @@ h_t = a_t \, h_{t-1} + x_t B_t^\top, \qquad\qquad y_t = h_t \, C_t .
 $$
 
 With numbers from the model you just used: $x_t$ is a vector of 64 values, $B_t$ and $C_t$ have 128 entries, and so the state $h_t$ is a $64 \times 128$ matrix. Each layer has 24 heads.
-**Every head has its own values and its own fade, but all 24 share the same $B$ and $C$.** All four of $x_t$, $a_t$, $B_t$ and $C_t$ are computed from the input at step $t$, so the token itself decides how much to fade, what to write and where to look.
+**Every head has its own values and its own fade, but all 24 share the same $B$ and $C$.**
+All four of $x_t$, $a_t$, $B_t$ and $C_t$ are computed from the input at step $t$, so the token itself decides how much to fade, what to write and where to look.
 
 Compared with Mamba-1 ([5.3] Mamba from Scratch), the change is the fade: Mamba-1 had a different one for every channel and every state coordinate, and Mamba-2 has a single number per head.
 That restriction is what makes everything in this part possible.
@@ -749,7 +751,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_THREE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">tensor([[1.0000, 0.0000, 0.0000],
+        [0.5000, 1.0000, 0.0000],
+        [0.1250, 0.2500, 1.0000]])</pre>
 </details>
 '''
 
@@ -969,7 +973,7 @@ r'''
 <summary>Answer</summary>
 
 Small chunks mean many trips through the Python loop, and each trip does very little work. Large chunks mean a big matrix: with chunk size $Q$ the matrices have $L \times Q$ entries in total, so the work grows with $Q$.
-In between, a few dozen loop steps each do a well-sized piece of matrix work. On our machine the best size was 64, at 28 ms, against 138 ms for the plain recurrence and 955 ms for the full matrix.
+In between, a few dozen loop steps each do a well-sized piece of matrix work. On our machine the best size was 64, at 23 ms, against 269 ms for the plain recurrence and 844 ms for the full matrix.
 
 Your numbers will differ, and so may the best size. These timings say nothing about training on a GPU, where the loop is compiled too.
 </details>
@@ -1358,7 +1362,12 @@ r'''
 <details>
 <summary>Expected output (small differences in the last digits are fine)</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PARITY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">Downloading bytes:           |  0.00B            
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            
+largest logit difference to Transformers: 1.3e-04 (logits reach 169)
+same top token at 100% of positions
+largest logit difference, one token at a time: 5.8e-04
+everything the model remembers after 80 tokens: 4.8M numbers, and the same after a million tokens</pre>
 </details>
 '''
 
@@ -2048,7 +2057,14 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SHIFT</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">mean log-prob of the token k positions after the one just read
+                            k = 0    k = 1    k = 2    k = 3  
+                    intact  -16.33    -0.25   -14.86   -17.36 
+  control diagonal removed  -16.31    -0.25   -14.83   -17.32 
+          diagonal removed  -10.50   -12.63   -12.19   -12.43 
+keys shifted, other layers  -16.61    -0.28   -14.83   -17.52 
+              keys shifted  -11.47   -11.75    -7.62   -11.71 
+keys shifted, k = 2 minus k = 1: +4.13 (95% interval +3.80 to +4.52)</pre>
 </details>
 '''
 
@@ -2181,7 +2197,8 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">keys shifted by 2 in layers [2, 4, 6, 10, 14, 16, 19]
+k = 0: -10.76   k = 1: -12.37   k = 2: -12.21   k = 3: -9.52</pre>
 
 The winner is now `k = 3`: the values are filed two pages off, and the model leans two tokens too far. The effect is weaker than for a shift of one.
 </details>
@@ -2296,7 +2313,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_GAPS</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">                   gap       0      80     160     320
+         random tokens   -0.25   -0.20   -0.39   -1.44
+   one token, repeated   -0.25   -0.17   -0.17   -0.19</pre>
 </details>
 '''
 
@@ -2347,7 +2366,9 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SURVIVE</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">         320 tokens of   step size: first copy   filler   second copy   | left of the first copy
+         random tokens                    1.18     0.98          0.43   | 46%
+   one token, repeated                    1.18     0.74          0.57   | 73%</pre>
 </details>
 '''
 
@@ -2398,7 +2419,8 @@ The last row removes both causes, so it is better under either explanation. It c
 If `write` is false, these positions add nothing to the state.
 Leave everything else alone, including the skip connection's `X`.
 
-`gap_study(model, first_copy, filler, layers)` builds the sequences (first copy, filler, first copy), runs the four versions with the edit in every layer of `layers`, and returns a dictionary from `(fade, write)` to the copy scores, `[n_seqs]`.
+`gap_study(model, first_copy, filler, layers)` builds the sequences (first copy, filler, first copy), runs the four versions with the edit in every layer of `layers`,
+and returns a dictionary from `(fade, write)` to the copy scores, `[n_seqs]`.
 '''
 
 # ! CELL TYPE: code
