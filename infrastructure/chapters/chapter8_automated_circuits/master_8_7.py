@@ -913,7 +913,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_SUPERNODES
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_SUPERNODES</pre>
 
 </details>
 '''
@@ -1374,14 +1374,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">greater-than (1732 -&gt; 17__): 71 of 83 supernodes have a matched control
-  supernodes move the metric  30.3 times as much as 'random, same layer'  [16.1, 52.5]
-  supernodes move the metric   6.4 times as much as 'same site, nearest activation'  [3.7, 10.9]
-  supernodes move the metric   1.5 times as much as 'same site, equal push'  [0.9, 2.4]
-currency (Tokyo -&gt; yen): 94 of 108 supernodes have a matched control
-  supernodes move the metric  17.2 times as much as 'random, same layer'  [10.3, 27.9]
-  supernodes move the metric   6.8 times as much as 'same site, nearest activation'  [4.7, 9.7]
-  supernodes move the metric   2.1 times as much as 'same site, equal push'  [1.4, 2.9]</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LADDER</pre>
 
 </details>
 '''
@@ -1569,7 +1562,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_PROMPTS
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS</pre>
 
 </details>
 '''
@@ -1710,7 +1703,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_LEAVE_ONE_OUT
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_LEAVE_ONE_OUT</pre>
 
 </details>
 '''
@@ -1776,7 +1769,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_PROMPTS_WITHOUT_LAYER_0
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PROMPTS_WITHOUT_LAYER_0</pre>
 
 </details>
 '''
@@ -1893,7 +1886,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_OWN_WORLD
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_OWN_WORLD</pre>
 
 </details>
 '''
@@ -1988,7 +1981,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_PUT_BACK
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_PUT_BACK</pre>
 
 </details>
 '''
@@ -2080,7 +2073,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_ANSWERS
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_ANSWERS</pre>
 
 </details>
 '''
@@ -2114,7 +2107,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_INTERACTION
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_INTERACTION</pre>
 
 </details>
 '''
@@ -2184,7 +2177,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-FILL_WORLDS
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_WORLDS</pre>
 
 </details>
 '''
@@ -2245,11 +2238,7 @@ r'''
 <details>
 <summary>Expected output</summary>
 
-<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">metric 3.36, 121 supernodes, error share 0.17
-r with attention free -0.04, frozen +0.74, shift +0.78 [+0.31, +1.12]
-  layer  0, ' Mary'  predicted -5.63, free -0.13, frozen -0.86
-  layer  0, ' John'  predicted +3.20, free -0.29, frozen +1.23
-  layer  1, ' Mary'  predicted -0.72, free +0.27, frozen +0.08</pre>
+<pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace">FILL_TRY_IT</pre>
 
 </details>
 '''
