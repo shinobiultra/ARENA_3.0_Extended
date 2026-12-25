@@ -3259,7 +3259,8 @@ utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signatur
 EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
 measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
 for name, value in measured.items():
-    letter = interval_of(value, EDGES[name])    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+    letter = interval_of(value, EDGES[name])
+    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
 q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
 assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
 print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})
