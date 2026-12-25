@@ -108,3 +108,64 @@ def test_blind_output_leaves_names_for_reveal(capsys):
     assert "A = four-view reader" in reveal
     assert "B = legacy labeler" in reveal
     assert "changed margin=" in reveal
+
+
+def test_locator_checkpoints_match_short_fit_and_converge_to_same_weights():
+    train = study.Scenes.generate(320, seed=112)
+    test = study.Scenes.generate(160, seed=312)
+    endpoints = []
+    for init in (12, 13, 14):
+        path = study.locator_checkpoints(train, 12, init, steps=(40, 200, 1_000))
+        np.testing.assert_array_equal(path[40][0], study.fit_locator(train, 12, init))
+        assert path[1_000][1] < path[200][1] < path[40][1]
+        weight, gradient_norm = path[1_000]
+        assert gradient_norm < 1e-8
+        _, errors, _ = study.localization(test, weight)
+        assert np.count_nonzero(~errors[:, 1]) == 18
+        endpoints.append(weight)
+
+    for weight in endpoints[1:]:
+        np.testing.assert_allclose(weight, endpoints[0], rtol=0, atol=1e-8)
+
+
+def test_capacity_matched_queue_ranks_eligible_alerts_and_preserves_its_fast_slots():
+    scores = np.array([[0.90, 0.60], [0.85, 0.40], [0.70, 0.55]])
+    occluded = np.array([False, True, True])[:, None]
+    normal = study.queue_times(scores, ~occluded, threshold=0.55, fast_slots=2)
+    occlusion = study.queue_times(scores, occluded, threshold=0.55, fast_slots=2)
+    np.testing.assert_array_equal(normal, [[6, 6], [12, np.inf], [12, 12]])
+    np.testing.assert_array_equal(occlusion, [[12, 12], [6, np.inf], [6, 12]])
+    assert (normal <= 10).sum() == (occlusion <= 10).sum() == 2
+
+    # Without enough preferred rows, the queue fills its leftover slot from the other group.
+    short = study.queue_times(scores, ~occluded, threshold=0.60, fast_slots=3)
+    np.testing.assert_array_equal(short, [[6, 6], [6, np.inf], [12, np.inf]])
+
+
+def test_transfer_interval_keeps_opposite_twin_effects_together(capsys):
+    foreground = np.array([False, False, False, False, True, True])
+    local = np.broadcast_to(np.where(foreground, 1.0, -1.0)[:, None], (len(foreground), 4))
+    scenes = study.Scenes(foreground, np.zeros(len(foreground), dtype=bool), local)
+    # On a no-foreground scene, the four-view and legacy answers are both
+    # right once and wrong once, but on opposite twins. Pooling scenes must
+    # therefore give a zero paired interval even though row differences vary.
+    study.review_transfer(scenes, np.array([0.0, 0.0, 1.0]), seed=12, prevalence=0.01)
+
+    anywhere = next(
+        line for line in capsys.readouterr().out.splitlines() if "minus legacy (anywhere)" in line
+    )
+    assert anywhere.endswith("95% paired interval [+0.0%, +0.0%]")
+
+
+def test_deadline_report_matches_total_fast_alerts_before_comparing_utility(capsys):
+    train = study.Scenes.generate(320, seed=112)
+    test = study.Scenes.generate(160, seed=312)
+    labels, events, _ = study.localization(test, study.fit_locator(train, 12, 12))
+    study.review_deadline(test, events, study.risk_scores(test, labels, 4), deadline=10)
+
+    _, matched = capsys.readouterr().out.split("Matched capacity (20 fast slots per queue):")
+    normal, occluded = matched.strip().splitlines()
+    assert "20 alerts by deadline, 20 true (0 occluded)" in normal
+    assert "20 alerts by deadline, 19 true (19 occluded)" in occluded
+    assert normal.endswith("timely utility 20")
+    assert occluded.endswith("timely utility 190")

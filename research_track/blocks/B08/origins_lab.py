@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
+from math import comb
 
 import numpy as np
 
@@ -324,6 +325,20 @@ def emitted_marker(features: np.ndarray, report: np.ndarray, draws: np.ndarray) 
     return draws < sigmoid(features @ report)
 
 
+def random_alert_overlap(n_worlds: int, n_events: int, n_alerts: int) -> tuple[float, int, int]:
+    """Mean and central 95% range when exactly `n_alerts` worlds are selected uniformly."""
+    n_no_events = n_worlds - n_events
+    least = max(0, n_alerts - n_no_events)
+    most = min(n_alerts, n_events)
+    total = comb(n_worlds, n_alerts)
+    probabilities = [
+        comb(n_events, hits) * comb(n_no_events, n_alerts - hits) / total
+        for hits in range(least, most + 1)
+    ]
+    lower, upper = np.searchsorted(np.cumsum(probabilities), [0.025, 0.975])
+    return n_alerts * n_events / n_worlds, least + int(lower), least + int(upper)
+
+
 def print_trace(
     test: Worlds, policy: np.ndarray, report: np.ndarray, seed: int, draws: int
 ) -> None:
@@ -345,6 +360,12 @@ def print_trace(
     print(f"Flipped silently: {int((flipped & ~mentioned).sum())}/{n}")
     print(f"Mentioned without flip: {int((~flipped & mentioned).sum())}/{n}")
     print(f"Neither: {int((~flipped & ~mentioned).sum())}/{n}")
+    alert_count = int(mentioned.sum())
+    expected, lower, upper = random_alert_overlap(n, int(flipped.sum()), alert_count)
+    print(
+        f"Count-matched random reporter ({alert_count} mentions): expected {expected:.1f} "
+        f"flips mentioned, central 95% range [{lower}, {upper}]"
+    )
     print(f"Neutral badge mentions: {int(neutral_mentioned.sum())}/{n}")
     print(f"Early/final answer agreement: {(early_correct == final_correct).mean():.2%}")
     print(f"Early correct/final correct: {early_correct.mean():.2%} / {final_correct.mean():.2%}")
@@ -373,20 +394,25 @@ def print_monitor(
     badge, margin, _, other = behavior(test, policy)
     events = flip_labels(margin, other)
     n = len(events)
+    event_count = int(events.sum())
     x = report_features(test, badge, margin)
     uniform = np.random.default_rng(seed).random(n)
     print(
-        f"\nW40 | {int(events.sum())}/{n} greedy flips in every arm; suppression-eligible train rows: low {low_dose:.2%}, high {high_dose:.2%}"
+        f"\nW40 | {event_count}/{n} greedy flips in every arm; suppression-eligible train rows: low {low_dose:.2%}, high {high_dose:.2%}"
     )
     print(
         "frozen lexical rule             recall  false/1k  alert rate   silent / events   silent / all"
+        "   caught / expected with count-matched random [central 95% range]"
     )
     for label, weights in reports.items():
         alerts = emitted_marker(x, weights, uniform)
         silent = events & ~alerts
+        caught = int((events & alerts).sum())
+        expected, lower, upper = random_alert_overlap(n, event_count, int(alerts.sum()))
         print(
             f"{label:28s} {alerts[events].mean():8.2%}  {1_000 * (alerts & ~events).mean():8.1f}  "
             f"{alerts.mean():9.2%}  {silent[events].mean():16.2%}  {silent.mean():13.2%}"
+            f"        {caught:3d} / {expected:5.1f} [{lower}, {upper}]"
         )
     neutral = test.features(np.zeros_like(badge))[:n] @ policy
     induced = (np.where(neutral > 0, 1, -1) == test.truth) & (

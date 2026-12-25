@@ -23,8 +23,9 @@ python -m research_track.blocks.B04.dictionary --week W16
 python -m pytest -q research_track/blocks/B04
 ```
 
-Replace `W16` with that week's number. If you have already made all five predictions, omit
-`--week` to run the whole experiment. You can also pass several week names after `--week`.
+Replace `W16` with that week's number, or pass several names after `--week`. With
+no week specified, the program prints W16–W19 and the W20 prediction instructions.
+W20 scores have a separate reveal so you can use the analyst packet first.
 
 ### The shared experiment
 
@@ -168,7 +169,9 @@ Do the atoms fire on the same rows? Do their twenty largest positive activations
 pick the same examples? If you subtract each atom's contribution from the original
 state, do the corresponding logits move by the same amount? For firing overlap, divide
 the number both fire on by the number either fires on. Fewer than twenty positive examples
-makes a top-20 overlap unavailable.
+makes a top-20 overlap unavailable. For a different test, add one unit of each candidate
+direction to the donor state. Compare all candidate directions, those that fire at least
+once on these test rows, and matches in which both partners fire somewhere on the split.
 
 **Make a prediction first.** Can a pair with cosine above 0.98 have top-20 overlap below
 0.70, or does near alignment settle its explanation? Run `--week W18`.
@@ -187,10 +190,21 @@ seed 29's mass as its denominator.
 | 6 → 1 | 0.987 | 0.681 | 0.550 | 0.185 |
 
 The second pair has nearly parallel decoder directions but the encoders fire at different
-strengths and on different examples. Adding one unit-norm atom from the candidate fit
-moves the logit by 2.454 on average in absolute value. Equal-norm random additions move
-it by 4.037 and a zero addition by 0.000. Influence on this particular head does not
-by itself validate a label.
+strengths and on different examples. The unit addition asks how sensitive the head is
+to a direction, even if the encoder never uses it.
+
+| Candidate subset on ID test | Atoms | Mean absolute shift (logits) | Equal-norm random control (logits) |
+|---|---:|---:|---:|
+| All | 8 | 2.454 | 4.037 |
+| Fires at least once | 3 | 0.417 | 2.791 |
+| Matched, with both partners firing | 2 | 0.406 | 1.631 |
+
+Five candidate atoms never fire on this split. Including them raises the all-atom mean
+well above the active-atom mean. Each row uses the same number of directions from an
+independently generated unit-vector bank, taking the same indices as the candidate
+subset. These small control sets give descriptive comparisons. A zero addition moves
+the logit by 0.000. To assess the shifts from removing contributions the encoder
+actually used, read the paired ablation results above.
 
 Next, replay the identical examples with donor basis seed 17 while keeping dictionary
 seed 11. The donor itself is unchanged up to re-basing, with a maximum per-row logit
@@ -295,7 +309,35 @@ equally.
 
 **Make a prediction first.** Will *mug beside* or *bowl on* have more high activations?
 If your description just says “mug,” will its single fitted value correctly predict
-the high-activation tail? Run `--week W20`.
+the high-activation tail? Run `--week W20` for the two ways to proceed.
+
+**Exercise.** Have a partner run the export and send you just the packet before you see
+any scores or the scoring code. The packet supplies 24 labeled DEV captions, the
+fixed high-activation cutoff, and 384 shuffled held-out captions with trial IDs. Make a
+binary high flag and a numerical activation estimate for every trial. A concise
+condition-to-prediction rule can fill the repeated captions. Give both caption-only
+observers the same packet. To test changed access, export a second packet with
+`--include-strength`, which adds the synthetic input scalar without changing IDs.
+Allow 25 minutes.
+
+```bash
+python -m research_track.blocks.B04.dictionary --blind-packet > /tmp/b04-captions.json
+python -m research_track.blocks.B04.dictionary --blind-packet --include-strength > /tmp/b04-strength.json
+```
+
+Save your submission as a JSON list with one record per `trials` ID. For example,
+`{"id": "case-001", "high": false, "activation": 0.0}` is a valid individual record.
+The two predictions are scored separately. A facilitator can score frozen submissions
+locally and return the aggregate metrics.
+
+```bash
+python -m research_track.blocks.B04.dictionary --score-predictions /tmp/b04-submission.json
+```
+
+For the solo comparison, first record your forecast, then run
+`python -m research_track.blocks.B04.dictionary --week W20 --reveal-w20`
+or open the results below. If you are taking part as a blinded analyst, save the
+solo comparison for after you submit.
 
 <details>
 <summary>The lexical decoys and the failed explanation</summary>
@@ -322,29 +364,6 @@ strength varies with the cue magnitude.” That describes the atom. The frozen d
 head still reads the quiet relation coordinate.
 
 </details>
-
-**Exercise.** Have a partner run the export and send you just the packet before you see
-any scores or the scoring code. The packet supplies 24 labeled DEV captions, the
-fixed high-activation cutoff, and 384 shuffled held-out captions with trial IDs. Make a
-binary high flag and a numerical activation estimate for every trial. A concise
-condition-to-prediction rule can fill the repeated captions. Give both caption-only
-observers the same packet. To test changed access, export a second packet with
-`--include-strength`, which adds the synthetic input scalar without changing IDs.
-Allow 25 minutes.
-
-```bash
-python -m research_track.blocks.B04.dictionary --blind-packet > /tmp/b04-captions.json
-python -m research_track.blocks.B04.dictionary --blind-packet --include-strength > /tmp/b04-strength.json
-```
-
-Save your submission as a JSON list with one record per `trials` ID. For example,
-`{"id": "case-001", "high": false, "activation": 0.0}` is a valid individual record.
-The two predictions are scored separately. A facilitator can score frozen submissions
-locally and return the aggregate metrics.
-
-```bash
-python -m research_track.blocks.B04.dictionary --score-predictions /tmp/b04-submission.json
-```
 
 <details>
 <summary>What to record for the next analyst</summary>

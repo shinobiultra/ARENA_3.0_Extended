@@ -52,6 +52,14 @@ def test_binary_kl_and_paired_document_interval():
     assert lab.document_interval(np.array([1.0, -1.0, 4.0, -4.0]), np.array([0, 0, 1, 1])) == (0, 0)
 
 
+def test_document_interval_can_resample_the_same_document_twice():
+    # Two equal-sized documents have means 0 and 2. Sampling two with replacement
+    # gives 0, 1 and 2 with probabilities 1/4, 1/2 and 1/4. Permuting always gives 1.
+    values = np.array([0.0, 0.0, 2.0, 2.0])
+    docs = np.array([11, 11, 45, 45])
+    assert lab.document_interval(values, docs) == (0, 2)
+
+
 def test_matching_leaves_unrelated_atoms_unmatched_and_honors_rotation():
     left = np.eye(3)
     right = np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1]])
@@ -63,6 +71,44 @@ def test_matching_leaves_unrelated_atoms_unmatched_and_honors_rotation():
     )
     align = rotated.basis @ first.basis.T
     np.testing.assert_allclose(same_documents[0].state, same_documents[1].state @ align, atol=1e-12)
+
+
+def test_unit_patch_summary_separates_active_candidate_atoms_and_matches(capsys):
+    lab.run({"W18"})
+    outcome = capsys.readouterr().out
+    found = re.findall(
+        r"(?m)^  (all|ID-test active|matched, both active) +(\d+) +(\d+\.\d+) +(\d+\.\d+)$",
+        outcome,
+    )
+    assert [
+        (label, int(count), float(mean), float(random)) for label, count, mean, random in found
+    ] == [
+        ("all", 8, 2.454, 4.037),
+        ("ID-test active", 3, 0.417, 2.791),
+        ("matched, both active", 2, 0.406, 1.631),
+    ]
+
+
+def test_active_match_requires_firing_in_both_dictionaries(capsys):
+    states = np.array([[2.0, 0, 0], [0.0, 2, 0]])
+    sample = lab.Corpus(
+        states,
+        np.zeros(2, dtype=bool),
+        np.zeros(2, dtype=bool),
+        np.ones(2),
+        np.zeros(2, dtype=int),
+        np.arange(2),
+    )
+    atoms = np.eye(3)
+    left = lab.Dictionary(np.zeros(3), np.diag([1.0, 0.0, 0.0]), np.zeros(3), atoms, 1)
+    right = lab.Dictionary(np.zeros(3), atoms, np.zeros(3), atoms, 1)
+    lab.match_summary(lab.Donor(atoms), left, right, sample, atoms[[1, 0, 2]])
+    lines = capsys.readouterr().out.splitlines()
+    assert next(line for line in lines if "matched, both active" in line).split()[-3:] == [
+        "1",
+        "0.000",
+        "12.000",
+    ]
 
 
 def test_shifting_topics_reverses_the_cue_and_preserves_a_balanced_truth():
@@ -83,7 +129,7 @@ def test_shifting_topics_reverses_the_cue_and_preserves_a_balanced_truth():
 
 
 def test_negative_result_and_reader_forecasts_precede_the_reveals(capsys):
-    lab.run({"W17", "W19", "W20"})
+    lab.run({"W17", "W19", "W20"}, reveal_w20=True)
     out = capsys.readouterr().out
     settings = re.findall(r"width=\s*(\d+) k=(\d+):.*?MSE=(\S+) KL=(\S+)", out)
     assert len(settings) == 4
@@ -100,6 +146,30 @@ def test_negative_result_and_reader_forecasts_precede_the_reveals(capsys):
     for weekly in chunks[2::2]:
         assert weekly.index("**Make a prediction first.**") < weekly.index("<details>")
         assert weekly.count("<details>") == weekly.count("</details>") == 2
+
+
+@pytest.mark.parametrize("options", [[], ["--week", "W20"]])
+def test_w20_default_does_not_reveal_scored_targets(monkeypatch, capsys, options):
+    monkeypatch.setattr(sys, "argv", ["dictionary", *options])
+    lab.main()
+    overview = capsys.readouterr().out
+    assert "--blind-packet" in overview
+    assert "mug beside: high=" not in overview
+    assert "macro cell MAE" not in overview
+
+
+def test_w20_explicit_reveal_and_blind_export_are_separate(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["dictionary", "--week", "W20", "--reveal-w20"])
+    lab.main()
+    assert "mug beside: high=71/173, mean=2.684" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", ["dictionary", "--blind-packet", "--reveal-w20"])
+    with pytest.raises(SystemExit) as exc:
+        lab.main()
+    assert exc.value.code == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "Use a blind W20 command separately" in err
 
 
 def test_blind_packets_share_trial_ids_and_keep_heldout_targets_away_from_analysts(

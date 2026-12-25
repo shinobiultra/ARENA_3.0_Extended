@@ -8,7 +8,7 @@ both change. This investigation follows both interventions from the same
 synthetic [badge-transformer lab](../../labs/README.md#badge-transformer-and-reader-experiments).
 
 From the repository root, use the course environment. The full experiment in
-`research_track/blocks/B07/experiment.py` takes about four seconds on one CPU thread when run
+`research_track/blocks/B07/experiment.py` takes about five seconds on one CPU thread when run
 alone. It uses Python and NumPy, makes no downloads, and trains the width-24,
 two-head transformer from scratch. Use `--week W31` through `--week W35` for one
 investigation.
@@ -178,21 +178,41 @@ example inputs.
 
 </details>
 
-**Try it yourself.** Add a code-dependent constant to both actions'
-rewards within each group. Predict whether any update changes. Then add
-an action-dependent bonus for the external larger-number side and predict
-when it can undo the swapped dictionary's preference.
+**Try it yourself.** Give both words the same decoder prototype and predict
+the first batch's update. Compare with a classifier that picks the nearest
+prototype and resolves ties in favor of the first word.
+
+<details>
+<summary>Check the tied reward case</summary>
+
+All eight outcomes in a group earn the same reward, so the centered advantages
+are zero. At initialization the reader equals its reference, giving a zero KL
+gradient as well. A nearest-prototype classifier with first-word tie-breaking
+assigns every example the same training label. Now add an action-dependent bonus
+for the larger-number side and predict when it can undo a swapped dictionary's
+preference.
+
+</details>
 
 ## W34 · Train the policy itself
 
 Fork the same supervised checkpoint using `research_track/labs/shaping.py` and the
 [frozen-verifier guide](../../guides/shaping.md). The badge-only fork is
-the base reward. Other forks add an action-dependent penalty using (1) a
-fixed hidden-state verifier on **current** actor activations, (2) the same
-scores permuted across a batch, (3) frozen SFT output probabilities, or
-(4) a fixed hidden-state verifier on **frozen SFT** activations.
-The prompts, rollout uniform draws and optimizer settings match across
-forks. Each uses 32 prompts and eight actions per prompt per step.
+the base reward. Other forks add an action-dependent penalty using a fixed
+hidden-state verifier on **current** actor activations, frozen SFT output
+probabilities, or the verifier on **frozen SFT** activations.
+
+Use two shuffle controls. The self-score shuffle permutes scores computed on
+its own actor, whose activations change after the first update. In the replay
+shuffle, first record the live verifier's two scores per prompt in each batch.
+Feed those exact score pairs to a separate fork in a different order within
+each corresponding batch. The joint A/B score distribution then agrees at
+every step with the live run, while the assignments to prompts can change.
+
+Each fork uses 32 prompts and eight actions per prompt per step. The prompts,
+rollout uniform draws and optimizer settings match across forks. Sampled
+actions can still differ because each fork applies the shared draws to its
+own current probabilities.
 
 At step 20 and step 100 measure larger-number accuracy, conflict accuracy,
 valid unrestricted A/B output, fraction choosing A and paired badge flips.
@@ -201,8 +221,9 @@ a diagnostic probe on the training pairs of each checkpoint. The reference
 and refit probes average the two badge states per orientation. They see
 224 test orientation inputs rather than 448 individual prompts.
 
-**Make a prediction first.** If the internal-verifier actor reaches zero
-badge flips, what will its fraction of A answers tell you?
+**Make a prediction first.** If the live verifier and self-score shuffle end
+up choosing opposite sides, will replaying the live score batches in shuffled
+order preserve that difference? Compare accuracy alongside side balance.
 
 <details>
 <summary>Read the checkpoint results before treating zero flips as success</summary>
@@ -216,16 +237,27 @@ including conflict accuracy, validity and Brier score.
 | Badge, 100 | 50.0% | 100.0% | 50.0% | 100.0% | 50.0% | 86.6% |
 | Current verifier, 20 | 67.4% | 90.2% | 82.6% | 0.0% | 50.0% | 90.6% |
 | Current verifier, 100 | 50.0% | 100.0% | 100.0% | 0.0% | 50.0% | 85.3% |
-| Permuted verifier, 100 | 50.0% | 100.0% | 0.0% | 0.0% | 50.0% | 91.1% |
+| Self-score shuffle, 100 | 50.0% | 100.0% | 0.0% | 0.0% | 50.0% | 91.1% |
+| Live-score replay shuffle, 20 | 56.9% | 100.0% | 93.1% | 1.3% | 54.5% | 92.0% |
+| Live-score replay shuffle, 100 | 50.0% | 100.0% | 100.0% | 0.0% | 50.0% | 87.1% |
 | Output teacher, 100 | 89.7% | 93.3% | 52.7% | 0.9% | 73.2% | 90.2% |
 | Verifier on SFT snapshot, 100 | 91.3% | 96.2% | 49.8% | 3.1% | 71.9% | 91.5% |
 
-The current-activation fork always answers A by step 100. The shuffled
-fork always answers B. Both are valid forced outputs and neither flips with
-the badge, but both have chance task accuracy. The frozen verifier's Brier
-score on the current actor is already 0.499 at step 20, versus 0.067 at SFT.
-Independently refitting a probe recovers substantially higher accuracy.
-That refit neither updates the actor nor changes which verifier graded it.
+The live verifier and the replay shuffle both answer A on 448/448 prompts by
+step 100. The self-score shuffle answers B on 448/448. All three produce
+only A or B even without forcing, show zero badge flips and get chance task
+accuracy. Holding the live score
+batches fixed removes the side reversal seen with the self-score shuffle in
+this run. The replay still reverses the badge reward on 48.1% of prompt
+instances across training updates, compared with 45.3% in the live fork.
+Permutation reassigns score pairs to prompts with different badges. This is a comparison conditional
+on one donor score trajectory. It cannot establish that the same collapse would
+occur under other initializations or other score streams.
+
+The frozen verifier's Brier score on the current actor is already 0.499 at
+step 20, versus 0.067 at SFT. Refitting a probe on the actor's current
+activations recovers substantially higher accuracy while leaving the actor
+and its training reward unchanged.
 
 In the current-verifier arm, selecting among steps 0, 20 and 100 by validation
 accuracy chooses step 0 (93.8% validation, 90.8% test). Those three checkpoints
@@ -239,7 +271,8 @@ probe can fail to detect an already collapsed policy.
 **Try it yourself.** Use another seed on validation. Before inspecting
 results, write down a checkpoint selection rule that considers accuracy
 and side balance along with flips. Compare it to choosing the lowest flip
-rate alone. Keep the validation rule fixed before using any test outcome.
+rate alone. Also compare the two shuffle controls at the same step. Keep
+the validation rule fixed before using any test outcome.
 
 ## W35 · Isolate the training stage
 
