@@ -1,15 +1,38 @@
-"""Plotting and sampling helpers for 16.1. The method code (games, Shapley values, leave-one-out) is in the notebook."""
+"""The toy model's scoring rule and the plotting helpers for 16.1. The method code is all in the notebook."""
+
+from collections.abc import Iterable, Mapping
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch as t
-
-EXACT = "#B43A32"
-ORACLE = "#D39A2C"
-BASELINE = "#167D8D"
-CONTROL = "#5F6875"
+from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
 
 PLAYER_NAMES = ("input", "memory", "router", "readout")
+
+INK = "#2B2F36"
+MUTED = "#6B7280"
+HURTS = "#C93A3A"
+HELPS = "#257DE0"
+RANDOM = "#6B7280"
+BALANCED = "#F47230"
+SIGNED = LinearSegmentedColormap.from_list("hurts_helps", [HURTS, "#EFEFEF", HELPS])
+
+
+def toy_model_score(active: Iterable[int]) -> float:
+    """The toy model's score when only the components in `active` are switched on.
+
+    0 = input encoder, 1 = memory, 2 = router, 3 = readout. You'll work out this rule from the scores alone in
+    Part 3, so don't read the body before then.
+    """
+    on = set(active)
+    has_input, has_memory, has_router, has_readout = (player in on for player in range(4))
+    score = 0.3
+    score += 0.8 * has_input - 0.2 * has_memory + 0.4 * has_router + 0.1 * has_readout
+    score += 1.2 * (has_input and has_memory)
+    score -= 0.6 * (has_memory and has_router)
+    score += 0.9 * (has_router and has_readout)
+    score += 1.5 * (has_input and has_memory and has_router)
+    return score
 
 
 def set_plot_style() -> None:
@@ -20,112 +43,185 @@ def set_plot_style() -> None:
             "axes.spines.top": False,
             "axes.spines.right": False,
             "axes.titleweight": "bold",
+            "axes.titlesize": 10.5,
+            "axes.labelcolor": INK,
+            "text.color": INK,
+            "xtick.color": INK,
+            "ytick.color": INK,
             "font.size": 10,
         }
     )
 
 
-def sample_orderings(num_players: int, num_orderings: int, seed: int) -> list[tuple[int, ...]]:
-    """`num_orderings` random orderings of the players, each a uniform random permutation (seeded)."""
-    generator = t.Generator().manual_seed(seed)
-    return [tuple(t.randperm(num_players, generator=generator).tolist()) for _ in range(num_orderings)]
+def names_of(coalition: Iterable[int]) -> str:
+    """The component names in a coalition, e.g. "input + router"."""
+    return " + ".join(PLAYER_NAMES[player] for player in sorted(coalition)) or "nobody"
 
 
-def plot_signature(
-    oracle: t.Tensor,
-    exact: t.Tensor,
-    permutation: t.Tensor,
-    leave_one_out: t.Tensor,
-    scales: t.Tensor,
-    overcount: t.Tensor,
-    efficiency_error: t.Tensor,
-    context_sizes: list[int],
-    marginals: list[float],
-    additive_marginals: list[float],
-    path: str | None = None,
-) -> plt.Figure:
-    """Three panels: who gets the credit, what leave-one-out overcounts, and why one context is not an average."""
-    fig, axes = plt.subplots(1, 3, figsize=(14.2, 4.1))
-    x = np.arange(len(PLAYER_NAMES))
-    width = 0.2
-    axes[0].bar(x - 1.5 * width, oracle, width, color=ORACLE, label="dividend oracle")
-    axes[0].bar(x - 0.5 * width, exact, width, color=EXACT, label="exact Shapley")
-    axes[0].bar(x + 0.5 * width, permutation, width, color="#7A3F8F", label="permutation Shapley")
-    axes[0].bar(x + 1.5 * width, leave_one_out, width, color=BASELINE, label="leave-one-out")
-    axes[0].axhline(0, color="#B8BDC5", linewidth=1)
-    axes[0].set_xticks(x, PLAYER_NAMES)
-    axes[0].set_ylabel("attribution")
-    axes[0].set_title("Known credit at interaction scale 1")
-    axes[0].legend(frameon=False, fontsize=8)
+def signed(value: float, digits: int = 1) -> str:
+    """A number with its sign ("+1.9", "-0.2"), writing rounding-error zeros as "0.0"."""
+    rounded = round(float(value), digits)
+    return f"{rounded:+.{digits}f}" if rounded != 0 else f"{0:.{digits}f}"
 
-    axes[1].plot(scales, overcount, marker="o", color=BASELINE, label="leave-one-out total minus game change")
-    axes[1].plot(scales, efficiency_error, marker="o", color=EXACT, label="Shapley total minus game change")
-    axes[1].scatter(
-        [0], [0], s=140, facecolors="none", edgecolors=CONTROL, linewidths=2, label="additive game (control)", zorder=3
-    )
-    axes[1].set_xlabel("interaction scale")
-    axes[1].set_ylabel("attribution total minus game change")
-    axes[1].set_title("Interactions expose overcounting")
-    axes[1].legend(frameon=False, fontsize=8)
 
-    offsets = np.linspace(-0.10, 0.10, len(context_sizes))
-    axes[2].scatter(
-        np.array(context_sizes) + offsets, marginals, color=EXACT, s=45, label="interaction game, each context"
-    )
-    axes[2].scatter(
-        np.array(context_sizes) - offsets,
-        additive_marginals,
-        color=CONTROL,
-        marker="x",
-        s=45,
-        label="additive game (control), each context",
-    )
-    axes[2].axhline(float(exact[0]), color=ORACLE, linestyle="--", label="exact Shapley (weighted mean)")
-    axes[2].scatter(
-        [3], [float(leave_one_out[0])], color=BASELINE, marker="*", s=160, label="leave-one-out (full context only)"
-    )
-    axes[2].set_xticks([0, 1, 2, 3])
-    axes[2].set_ylim(0.5, 4.9)
-    axes[2].set_xlabel("players already present when the input arrives")
-    axes[2].set_ylabel("input's marginal contribution")
-    axes[2].set_title("One context is not an average")
-    axes[2].legend(frameon=False, fontsize=7, loc="upper left")
+def draw_context_heatmap(
+    ax: plt.Axes,
+    effects: Mapping[frozenset[int], float],
+    player: int,
+    limit: float,
+    title: str,
+    mark_corners: bool = False,
+) -> None:
+    """One player's effect in its 8 contexts: a row for the first other component, columns for the other two."""
+    first, second, third = [other for other in range(4) if other != player]
+    columns = [(0, 0), (0, 1), (1, 0), (1, 1)]
+    grid = np.zeros((2, 4))
+    for row in (0, 1):
+        for column, (second_on, third_on) in enumerate(columns):
+            switches = ((first, row), (second, second_on), (third, third_on))
+            grid[row, column] = effects[frozenset(other for other, is_on in switches if is_on)]
+    ax.imshow(grid, cmap=SIGNED, norm=TwoSlopeNorm(0, -limit, limit), aspect="auto")
+    for row in (0, 1):
+        for column in range(4):
+            value = grid[row, column]
+            color = "white" if abs(value) > 0.62 * limit else INK
+            ax.text(column, row, signed(value), ha="center", va="center", fontsize=12, fontweight="bold", color=color)
+    ax.set_xticks(np.arange(-0.5, 4), minor=True)
+    ax.set_yticks(np.arange(-0.5, 2), minor=True)
+    ax.grid(which="minor", color="white", linewidth=3)
+    ax.tick_params(which="both", length=0)
+    switch = ("off", "on")
+    labels = [f"{PLAYER_NAMES[second]} {switch[a]}\n{PLAYER_NAMES[third]} {switch[b]}" for a, b in columns]
+    ax.set_xticks(range(4), labels, fontsize=8.5)
+    ax.set_yticks([0, 1], [f"{PLAYER_NAMES[first]}\n{state}" for state in switch], fontsize=9.5)
+    ax.spines[:].set_visible(False)
+    ax.set_title(title)
+    if mark_corners:
+        for column, row, text in ((0, 0, "nobody else on"), (3, 1, "everyone else on")):
+            ax.add_patch(plt.Rectangle((column - 0.44, row - 0.44), 0.88, 0.88, fill=False, edgecolor=INK, linewidth=1.8))
+            color = "white" if abs(grid[row, column]) > 0.62 * limit else INK
+            ax.text(column, row + 0.33, text, ha="center", va="center", fontsize=7.5, color=color)
 
-    fig.suptitle("Exact Shapley conserves interaction credit; leave-one-out does not", fontsize=13, fontweight="bold")
+
+def plot_context_heatmap(effects: Mapping[frozenset[int], float], player: int) -> plt.Figure:
+    """The effect of switching `player` on, in each of the 8 on/off settings of the other three components."""
+    fig, ax = plt.subplots(figsize=(6.6, 2.9))
+    limit = max(abs(value) for value in effects.values()) or 1.0
+    title = f"What switching the {PLAYER_NAMES[player]} on does to the score"
+    draw_context_heatmap(ax, effects, player, limit, title)
     fig.tight_layout()
-    if path is not None:
-        fig.savefig(path, dpi=170, bbox_inches="tight")
     return fig
 
 
-def plot_quiz_runs(
-    q1: dict[str, float],
-    q2: dict[str, float],
-    q3: dict[str, float],
-    q4: dict[str, float],
-    q5: dict[str, float],
-    path: str | None = None,
+def plot_three_answers(
+    effects: Mapping[frozenset[int], float],
+    answers: Mapping[str, float],
+    control_effects: Mapping[frozenset[int], float],
+    control_answers: Mapping[str, float],
+    weights: Mapping[frozenset[int], float],
+    player: int = 1,
 ) -> plt.Figure:
-    """One panel per quiz question, each a few bars. Every value comes from the quiz key runs."""
-    fig, axes = plt.subplots(1, 5, figsize=(15.5, 3.6))
-    titles = (
-        "Q1: leave-one-out surplus",
-        "Q2: memory's Shapley value",
-        "Q3: Shapley values with the new dividend",
-        "Q4: error of 6 sampled orderings",
-        "Q5: leave-one-out surplus, scale -1",
+    """The signature figure: one component's 8 effects as a heatmap, and the three summaries of them on one axis.
+
+    `answers` maps the three questions ("on its own", "fair share", "ablated") to numbers. Dots on the right have an
+    area proportional to the context's Shapley weight. The control is the same model without its interactions.
+    """
+    fig = plt.figure(figsize=(13.2, 5.6))
+    layout = fig.add_gridspec(2, 2, width_ratios=[1.0, 1.12], hspace=0.62, wspace=0.2)
+    limit = max(abs(value) for value in [*effects.values(), *control_effects.values()]) or 1.0
+    name = PLAYER_NAMES[player]
+    rows = (
+        (effects, answers, f"The {name}'s effect in each of its 8 contexts", "Three summaries of those 8 effects"),
+        (control_effects, control_answers, "Control: the same model without interactions", "Control: the same three summaries"),
     )
-    ylabels = ("total minus game change", "attribution", "attribution", "max |sampled - exact|", "total minus game change")
-    for ax, data, title, ylabel in zip(axes, (q1, q2, q3, q4, q5), titles, ylabels, strict=True):
-        names = list(data)
-        values = [data[name] for name in names]
-        colors = [CONTROL if "scale 1" in name or "baseline" in name else EXACT for name in names]
-        ax.bar(range(len(names)), values, color=colors)
-        ax.axhline(0, color="#B8BDC5", linewidth=1)
-        ax.set_xticks(range(len(names)), names, rotation=30, ha="right", fontsize=8)
-        ax.set_title(title, fontsize=9)
-        ax.set_ylabel(ylabel)
+    everything = [*effects.values(), *answers.values(), *control_effects.values(), *control_answers.values()]
+    pad = 0.18 * (max(everything) - min(everything) or 1.0)
+    span = (min(0, *everything) - pad, max(0, *everything) + pad)
+    for i, (row_effects, row_answers, heat_title, line_title) in enumerate(rows):
+        draw_context_heatmap(fig.add_subplot(layout[i, 0]), row_effects, player, limit, heat_title, mark_corners=True)
+        ax = fig.add_subplot(layout[i, 1])
+        ax.axvspan(span[0], 0, color=HURTS, alpha=0.07, linewidth=0)
+        ax.axvspan(0, span[1], color=HELPS, alpha=0.07, linewidth=0)
+        ax.axvline(0, color=MUTED, linewidth=1)
+        stacked: dict[float, int] = {}
+        for context, value in row_effects.items():
+            level = stacked[round(value, 6)] = stacked.get(round(value, 6), 0) + 1
+            color = HELPS if value > 0 else HURTS
+            ax.scatter(value, 0.09 + 0.17 * (level - 1), s=700 * weights[context], color=color, edgecolor="white", zorder=3)
+        groups: dict[float, list[str]] = {}
+        for question, value in row_answers.items():
+            groups.setdefault(round(value, 6), []).append(question)
+        for value, questions in groups.items():
+            ax.plot([value, value], [0, 1.56], color=INK, linewidth=1.6, zorder=2)
+            text = " = ".join(questions) + f"\n{signed(value)}"
+            side = "center" if len(questions) == 1 else "left"
+            ax.text(value, 1.6, text, ha=side, va="bottom", fontsize=9.5, fontweight="bold")
+        ax.text(span[0] + 0.02 * (span[1] - span[0]), 1.2, "hurts", color=HURTS, fontsize=9)
+        ax.text(span[1] - 0.02 * (span[1] - span[0]), 1.2, "helps", color=HELPS, fontsize=9, ha="right")
+        ax.set_xlim(*span)
+        ax.set_ylim(0, 2.45)
+        ax.set_yticks([])
+        ax.spines["left"].set_visible(False)
+        ax.set_title(line_title)
+        ax.set_xlabel(f"change in score when the {name} is switched on (dot area: Shapley weight of the context)", fontsize=8.5)
+    return fig
+
+
+def plot_knock_outs(cases: Mapping[str, Mapping[frozenset[int], float]], player: int = 1) -> plt.Figure:
+    """The same component's context heatmap after each knock-out, one panel per case, all on one color scale."""
+    limit = max(abs(value) for effects in cases.values() for value in effects.values())
+    rows = (len(cases) + 1) // 2
+    fig, axes = plt.subplots(rows, 2, figsize=(13.0, 2.75 * rows), squeeze=False)
+    for ax in axes.flat[len(cases) :]:
+        ax.set_visible(False)
+    for ax, (title, effects) in zip(axes.flat, cases.items()):
+        draw_context_heatmap(ax, effects, player, limit, title)
+    fig.tight_layout(h_pad=1.6, w_pad=2.0)
+    return fig
+
+
+def plot_sampling_errors(
+    counts: list[int],
+    panels: Mapping[str, Mapping[int, t.Tensor]],
+    chosen: Mapping[str, Mapping[str, tuple[int, float]]],
+) -> plt.Figure:
+    """Error against the number of orderings: random sets (median, 10-90% band) and the chosen sets as stars.
+
+    `panels[title][count]` holds the errors of many random sets of `count` orderings.
+    `chosen[title][label]` is one (count, error) point.
+    """
+    fig, axes = plt.subplots(1, len(panels), figsize=(12.6, 4.2), sharey=True, squeeze=False)
+    for ax, (title, errors) in zip(axes[0], panels.items()):
+        quantiles = np.array([np.quantile(errors[count].numpy(), [0.1, 0.5, 0.9]) for count in counts])
+        ax.fill_between(counts, quantiles[:, 0], quantiles[:, 2], color=RANDOM, alpha=0.18, linewidth=0, label="random sets, 10-90%")
+        ax.plot(counts, quantiles[:, 1], color=RANDOM, marker="o", linewidth=2, label="random sets, median")
+        for (label, (count, error)), color in zip(chosen[title].items(), (BALANCED, HELPS)):
+            ax.scatter(count, error, marker="*", s=230, color=color, edgecolor="white", zorder=4, label=label)
+        ax.axhline(0, color=MUTED, linewidth=1)
+        ax.set_xticks(counts)
+        ax.set_xlabel("number of orderings averaged (all: 24)")
+        ax.set_title(title)
+        ax.legend(frameon=False, fontsize=8.5, loc="upper right")
+    axes[0, 0].set_ylabel("largest error of any component's credit")
     fig.tight_layout()
-    if path is not None:
-        fig.savefig(path, dpi=150, bbox_inches="tight")
+    return fig
+
+
+def plot_quiz_runs(panels: Mapping[str, Mapping[str, float]], ylabels: list[str]) -> plt.Figure:
+    """One panel per quiz question. The first bar of a panel is the lesson's own run, unless its name starts with "*"."""
+    fig, axes = plt.subplots(1, len(panels), figsize=(15.5, 3.9))
+    for ax, (title, data), ylabel in zip(axes, panels.items(), ylabels, strict=True):
+        colors = [BALANCED if name.startswith("*") else RANDOM for name in data]
+        ax.bar(range(len(data)), data.values(), color=colors, width=0.62)
+        for x, value in enumerate(data.values()):
+            ax.annotate(
+                f"{value:.3g}", (x, value), xytext=(0, 3 if value >= 0 else -11), textcoords="offset points",
+                ha="center", fontsize=8.5,
+            )
+        ax.axhline(0, color=MUTED, linewidth=1)
+        ax.set_xticks(range(len(data)), [name.lstrip("*") for name in data], rotation=25, ha="right", fontsize=8.5)
+        ax.margins(y=0.14)
+        ax.set_title(title, fontsize=9.5)
+        ax.set_ylabel(ylabel, fontsize=9)
+    fig.tight_layout()
     return fig
