@@ -303,7 +303,7 @@ Optional, in any order:
 - [[14.4] The JEPA Family](../chapter14_jepa_world_models/instructions/pages/04_%5B14.4%5D_The_JEPA_Family.md)
 - [[14.5] Maze Transformers and World Models](../chapter14_jepa_world_models/instructions/pages/05_%5B14.5%5D_Maze_Transformers_and_World_Models.md) (after [1.5.3] OthelloGPT)
 - [[14.6] Sudoku and Constraint World Models](../chapter14_jepa_world_models/instructions/pages/06_%5B14.6%5D_Sudoku_and_Constraint_World_Models.md)
-- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning)
+- [[14.7] Recurrent World Models - Dreamer, TD-MPC2 and IRIS](../chapter14_jepa_world_models/instructions/pages/07_%5B14.7%5D_Recurrent_World_Models_Dreamer_TD-MPC2_and_IRIS.md) (after [14.3] Action-Conditioned World Models and Latent Planning and [13.6] Autoregressive Image Tokens)
 - [[19.3] Proving and Improving the Platonic Representation Hypothesis with JEPAs](../chapter19_platonic_representation_hypothesis/instructions/pages/03_%5B19.3%5D_Proving_and_Improving_the_Platonic_Representation_Hypothesis_with_JEPAs.md) (after [14.4] The JEPA Family and [0.7] Foundations Toolkit)
 
 ### 16. Attribution
