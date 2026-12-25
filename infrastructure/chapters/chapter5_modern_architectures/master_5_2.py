@@ -3476,7 +3476,7 @@ Rise in loss after removing layer 20's 8 most-used experts, on the three scoring
 Now look at the other two. Code gives the same 8 experts 49% of its slots and prose only 25%, yet the cut costs prose about four times as much as code. So routing share doesn't predict the size of the damage here either, the same lesson as Part 4.
 We don't know why code recovers so well; its other experts may be better stand-ins, or these templated snippets may be easy to finish without them.
 
-If you had the first and last place right and tied code with prose, or swapped them, you reasoned well from what the lesson shows.
+If you put arithmetic on top but tied code with prose, or swapped them, you reasoned well from what the lesson shows; that part of the order is the surprise.
 
 If you ranked prose highest, you may have used "prose has the highest loss" as "prose is the most fragile"; the intact loss doesn't say which experts a kind of text can do without.
 </details>
