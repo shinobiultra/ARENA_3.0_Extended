@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+import json
+from dataclasses import asdict, dataclass
+from math import isfinite
 from pathlib import Path
 
 import numpy as np
@@ -251,14 +253,51 @@ def probe_comparison(train: Corpus, id_test: Corpus, shift: Corpus, dictionary: 
     )
 
 
-def describe_feature(dictionary: Dictionary, dev: Corpus, holdout: Corpus) -> None:
+def description_target(dictionary: Dictionary, dev: Corpus) -> tuple[int, Array, float]:
     dev_code = dictionary.encode(dev.state)
     # Name an atom using validation only, then freeze the atom and the high-activation cutoff.
     contrast = dev_code[dev.mug].mean(0) - dev_code[~dev.mug].mean(0)
     atom = int(contrast.argmax())
     observed_dev = dev_code[:, atom]
+    return atom, observed_dev, float(np.quantile(observed_dev, 0.75))
+
+
+@dataclass(frozen=True)
+class DescriptionScores:
+    true_positives: int
+    false_positives: int
+    false_negatives: int
+    true_negatives: int
+    pooled_mae: float
+    equal_cell_mae: float
+
+
+def description_scores(
+    actual: Array,
+    estimate: Array,
+    predicted: BoolArray,
+    cutoff: float,
+    mug: BoolArray,
+    on: BoolArray,
+) -> DescriptionScores:
+    high = actual > cutoff
+    err = np.abs(actual - estimate)
+    cells = [
+        (mug == noun) & (on == relation) for noun in (False, True) for relation in (False, True)
+    ]
+    return DescriptionScores(
+        int((predicted & high).sum()),
+        int((predicted & ~high).sum()),
+        int((~predicted & high).sum()),
+        int((~predicted & ~high).sum()),
+        float(err.mean()),
+        float(np.mean([err[cell].mean() for cell in cells])),
+    )
+
+
+def describe_feature(dictionary: Dictionary, dev: Corpus, holdout: Corpus) -> None:
+    atom, observed_dev, cutoff = description_target(dictionary, dev)
     actual = dictionary.encode(holdout.state)[:, atom]
-    cutoff = float(np.quantile(observed_dev, 0.75))
     high = actual > cutoff
     print(f"  nominated atom {atom}, high iff activation > validation P75={cutoff:.3f}")
     print("  rule           TP   FP   FN   TN   pooled MAE   macro cell MAE")
@@ -276,21 +315,13 @@ def describe_feature(dictionary: Dictionary, dev: Corpus, holdout: Corpus) -> No
         estimate = np.maximum(
             0, sample_design @ np.linalg.lstsq(design, observed_dev, rcond=None)[0]
         )
-        predicted = estimate > cutoff
-        counts = (
-            (predicted & high).sum(),
-            (predicted & ~high).sum(),
-            (~predicted & high).sum(),
-            (~predicted & ~high).sum(),
+        score = description_scores(
+            actual, estimate, estimate > cutoff, cutoff, holdout.mug, holdout.relation
         )
-        err = np.abs(actual - estimate)
-        cells = [
-            (holdout.mug == mug) & (holdout.relation == on)
-            for mug in (False, True)
-            for on in (False, True)
-        ]
         print(
-            f"  {name:<13} {' '.join(f'{count:4d}' for count in counts)} {err.mean():12.3f} {np.mean([err[cell].mean() for cell in cells]):16.3f}"
+            f"  {name:<13} {score.true_positives:4d} {score.false_positives:4d} "
+            f"{score.false_negatives:4d} {score.true_negatives:4d} "
+            f"{score.pooled_mae:12.3f} {score.equal_cell_mae:16.3f}"
         )
     for mug, on in [(True, False), (False, True), (True, True), (False, False)]:
         group = (holdout.mug == mug) & (holdout.relation == on)
@@ -298,6 +329,79 @@ def describe_feature(dictionary: Dictionary, dev: Corpus, holdout: Corpus) -> No
             f"  {'mug' if mug else 'bowl'} {'on' if on else 'beside'}: "
             f"high={high[group].sum()}/{group.sum()}, mean={actual[group].mean():.3f}"
         )
+
+
+def trial_order(holdout: Corpus) -> IntArray:
+    """Keep row order out of the analyst packet and use the same order at scoring."""
+    return np.random.default_rng(59).permutation(len(holdout.state))
+
+
+def caption_record(
+    data: Corpus, index: int, name: str, include_strength: bool
+) -> dict[str, str | float | bool]:
+    noun = "mug" if data.mug[index] else "bowl"
+    relation = "on" if data.relation[index] else "beside"
+    result: dict[str, str | float | bool] = {
+        "id": name,
+        "caption": f"A {noun} is {relation} a shelf.",
+    }
+    if include_strength:
+        result["strength"] = float(data.strength[index])
+    return result
+
+
+def blind_packet(
+    dictionary: Dictionary, dev: Corpus, holdout: Corpus, *, include_strength: bool = False
+) -> dict[str, object]:
+    _, observed_dev, cutoff = description_target(dictionary, dev)
+    examples = []
+    for i, index in enumerate(np.random.default_rng(60).permutation(len(dev.state))[:24], start=1):
+        record = caption_record(dev, int(index), f"dev-{i:03}", include_strength)
+        record["activation"] = activation = float(observed_dev[index])
+        record["high"] = activation > cutoff
+        examples.append(record)
+    trials = [
+        caption_record(holdout, int(index), f"case-{i:03}", include_strength)
+        for i, index in enumerate(trial_order(holdout), start=1)
+    ]
+    return {"high_cutoff": cutoff, "dev_examples": examples, "trials": trials}
+
+
+def score_submission(
+    dictionary: Dictionary, dev: Corpus, holdout: Corpus, submission: object
+) -> DescriptionScores:
+    """Score paired high flags and activation estimates without printing held-out targets."""
+    order = trial_order(holdout)
+    expected = [f"case-{i:03}" for i in range(1, len(order) + 1)]
+    if not isinstance(submission, list):
+        raise ValueError("Submit a JSON array with one prediction for each trial ID.")
+    predictions: dict[str, tuple[bool, float]] = {}
+    for row in submission:
+        if not isinstance(row, dict):
+            raise ValueError("Each prediction needs id, high and activation fields.")
+        name, high, activation = row.get("id"), row.get("high"), row.get("activation")
+        if not isinstance(name, str) or name in predictions:
+            raise ValueError("Provide unique string trial IDs.")
+        if not isinstance(high, bool):
+            raise ValueError("The high field must be true or false.")
+        if isinstance(activation, bool) or not isinstance(activation, (int, float)):
+            raise ValueError("The activation estimate must be a nonnegative finite number.")
+        if not isfinite(activation) or activation < 0:
+            raise ValueError("The activation estimate must be a nonnegative finite number.")
+        predictions[name] = (high, float(activation))
+    if predictions.keys() != set(expected):
+        raise ValueError("Submit each held-out trial ID exactly once.")
+    atom, _, cutoff = description_target(dictionary, dev)
+    actual = dictionary.encode(holdout.state[order])[:, atom]
+    flags, estimates = zip(*(predictions[name] for name in expected), strict=True)
+    return description_scores(
+        actual,
+        np.array(estimates),
+        np.array(flags),
+        cutoff,
+        holdout.mug[order],
+        holdout.relation[order],
+    )
 
 
 def write_frontier(rows: list[tuple[int, float, float, float]], path: Path) -> None:
@@ -332,13 +436,18 @@ def write_frontier(rows: list[tuple[int, float, float, float]], path: Path) -> N
     figure.savefig(path, dpi=160)
 
 
-def run(weeks: set[str], *, plot: Path | None = None) -> None:
+def study_data() -> tuple[Donor, Corpus, Corpus, Corpus, Corpus, Dictionary]:
     donor = new_donor(DONOR_SEED)
     train = corpus(donor, 101, 192)
     dev = corpus(donor, 102, 48)
     sample = corpus(donor, 103, 72)
     shift = corpus(donor, 104, 96, shifted=True)
     narrow = fit_dictionary(train.state, *SETTINGS[0], DICTIONARY_SEED)
+    return donor, train, dev, sample, shift, narrow
+
+
+def run(weeks: set[str], *, plot: Path | None = None) -> None:
+    donor, train, dev, sample, shift, narrow = study_data()
 
     if "W16" in weeks:
         print("W16 | Reconstruct the frozen donor")
@@ -432,7 +541,40 @@ def main() -> None:
     parser.add_argument(
         "--plot", type=Path, help="optionally save the W17 figure (requires Matplotlib)"
     )
+    blinded = parser.add_mutually_exclusive_group()
+    blinded.add_argument(
+        "--blind-packet", action="store_true", help="export the W20 analyst packet"
+    )
+    blinded.add_argument("--score-predictions", type=Path, help="score a W20 JSON submission by ID")
+    parser.add_argument(
+        "--include-strength",
+        action="store_true",
+        help="include generator-side strength in the W20 packet",
+    )
     args = parser.parse_args()
+    if args.include_strength and not args.blind_packet:
+        parser.error("--include-strength requires --blind-packet")
+    if args.blind_packet or args.score_predictions:
+        if args.week or args.plot:
+            parser.error("Use a blind W20 command separately from the weekly results or plot.")
+        _, _, dev, _, shift, model = study_data()
+        try:
+            result = (
+                blind_packet(model, dev, shift, include_strength=args.include_strength)
+                if args.blind_packet
+                else asdict(
+                    score_submission(
+                        model,
+                        dev,
+                        shift,
+                        json.loads(args.score_predictions.read_text(encoding="utf-8")),
+                    )
+                )
+            )
+        except (OSError, ValueError, OverflowError) as error:
+            parser.error(str(error))
+        print(json.dumps(result, indent=2))
+        return
     weeks = set(args.week or [f"W{week}" for week in range(16, 21)])
     if args.plot:
         weeks.add("W17")

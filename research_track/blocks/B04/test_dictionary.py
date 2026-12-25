@@ -1,6 +1,8 @@
 """Check the learned-dictionary follow-up and its matched controls."""
 
+import json
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -98,3 +100,55 @@ def test_negative_result_and_reader_forecasts_precede_the_reveals(capsys):
     for weekly in chunks[2::2]:
         assert weekly.index("**Make a prediction first.**") < weekly.index("<details>")
         assert weekly.count("<details>") == weekly.count("</details>") == 2
+
+
+def test_blind_packets_share_trial_ids_and_keep_heldout_targets_away_from_analysts(
+    monkeypatch, capsys
+):
+    def export(*options: str):
+        monkeypatch.setattr(sys, "argv", ["dictionary", "--blind-packet", *options])
+        lab.main()
+        return json.loads(capsys.readouterr().out)
+
+    text = export()
+    extra = export("--include-strength")
+    assert len(text["dev_examples"]) == 24
+    assert len(text["trials"]) == 384
+    assert all(set(row) == {"id", "caption", "activation", "high"} for row in text["dev_examples"])
+    assert all(
+        row["high"] == (row["activation"] > text["high_cutoff"]) for row in text["dev_examples"]
+    )
+    for caption, richer in zip(text["trials"], extra["trials"], strict=True):
+        assert set(caption) == {"id", "caption"}
+        assert set(richer) == {"id", "caption", "strength"}
+        assert (richer["id"], richer["caption"]) == (caption["id"], caption["caption"])
+
+
+def test_blind_scoring_joins_by_id_and_only_prints_aggregate_metrics(tmp_path, monkeypatch, capsys):
+    _, _, dev, _, holdout, dictionary = lab.study_data()
+    atom, _, cutoff = lab.description_target(dictionary, dev)
+    order = lab.trial_order(holdout)
+    activations = dictionary.encode(holdout.state[order])[:, atom]
+    submit = [
+        {"id": f"case-{i:03}", "activation": float(value), "high": bool(value > cutoff)}
+        for i, value in enumerate(activations, start=1)
+    ]
+    path = tmp_path / "predictions.json"
+    path.write_text(json.dumps(submit[::-1]), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["dictionary", "--score-predictions", str(path)])
+    lab.main()
+    assert json.loads(capsys.readouterr().out) == {
+        "true_positives": 77,
+        "false_positives": 0,
+        "false_negatives": 0,
+        "true_negatives": 307,
+        "pooled_mae": 0.0,
+        "equal_cell_mae": 0.0,
+    }
+
+    with pytest.raises(ValueError, match="exactly once"):
+        lab.score_submission(dictionary, dev, holdout, submit[1:])
+    with pytest.raises(ValueError, match="unique string"):
+        lab.score_submission(dictionary, dev, holdout, submit + [submit[0]])
+    with pytest.raises(ValueError, match="true or false"):
+        lab.score_submission(dictionary, dev, holdout, [dict(submit[0], high=1)])

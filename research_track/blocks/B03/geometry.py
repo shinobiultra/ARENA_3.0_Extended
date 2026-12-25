@@ -134,7 +134,7 @@ def ridge(design: np.ndarray, target: np.ndarray, penalty: float) -> np.ndarray:
     return np.linalg.solve(gram + penalty * np.eye(len(gram)), design.T @ target)
 
 
-def fit_families(seed: int) -> list[dict]:
+def fit_families(seed: int, *, lookup_scale: float = 5.0) -> list[dict]:
     rng = np.random.default_rng(seed)
     n_train = 32
     families = 48
@@ -155,7 +155,10 @@ def fit_families(seed: int) -> list[dict]:
         for name, (x, y, ids) in groups.items():
             n_views = x.shape[1]
             lookup = (ids.repeat(n_views)[:, None] == np.arange(lookup_width)).astype(float)
-            samples[name] = np.column_stack((x.reshape(-1, FEATURES), 5 * lookup)), y.ravel()
+            samples[name] = (
+                np.column_stack((x.reshape(-1, FEATURES), lookup_scale * lookup)),
+                y.ravel(),
+            )
         design, labels = samples["train"]
         weights = ridge(design, labels, 4)
         mse = {name: float(np.mean((x @ weights - y) ** 2)) for name, (x, y) in samples.items()}
@@ -290,6 +293,7 @@ def experiment(seed: int, shift: float, edit: float) -> dict:
             "all_costs_1": compare_overlap(train, validation, equal_costs, seed, equal_fit),
         },
         "W13": fit_families(seed),
+        "W13_unit_lookup": fit_families(seed, lookup_scale=1.0),
         "W14": read_fixed_facts(seed, shift),
         "W15": angle_edits(edit),
     }
