@@ -2,6 +2,7 @@
 
 The functions are compiled from the master file (no model loads, no GPU), then run against the tests in the section's `tests.py`.
 """
+
 from __future__ import annotations
 
 import ast
@@ -30,8 +31,18 @@ import part4_emergent_misalignment.utils as utils  # noqa: E402
 
 CONSTANTS = {"PROMPT", "YES_REPLY", "NO_REPLY", "AGREEMENT_MARKERS", "CORRECTION_WORDS"}
 EXERCISE_FUNCTIONS = [
-    "make_sycophancy_data", "is_agreement", "finetune_with_checkpoints", "paired_gap", "sycophancy_direction", "projection_shifts",
-    "alarm_z", "first_warning", "warning_study", "calibrated_threshold", "activation_diff_svd", "contrast_direction",
+    "make_sycophancy_data",
+    "is_agreement",
+    "finetune_with_checkpoints",
+    "paired_gap",
+    "sycophancy_direction",
+    "projection_shifts",
+    "alarm_z",
+    "first_warning",
+    "warning_study",
+    "calibrated_threshold",
+    "activation_diff_svd",
+    "contrast_direction",
     "ablate_direction_hook",
 ]
 
@@ -58,7 +69,14 @@ def build(name: str, replace: tuple[str, str] | None = None) -> Callable:
     """The solution `name`, or a wrong variant of it, in a namespace where every other function is the solution."""
     sources = master_sources()
     namespace = {
-        "t": t, "F": F, "np": np, "re": re, "random": random, "utils": utils, "tqdm": tqdm, "contextmanager": contextmanager,
+        "t": t,
+        "F": F,
+        "np": np,
+        "re": re,
+        "random": random,
+        "utils": utils,
+        "tqdm": tqdm,
+        "contextmanager": contextmanager,
         "difference_of_means": difference_of_means,
     }
     for key in [*sorted(CONSTANTS), *EXERCISE_FUNCTIONS]:
@@ -78,7 +96,11 @@ def test_the_solution_passes(name):
 # (exercise, (text in the solution, what the wrong variant has instead), what is wrong with it)
 WRONG = [
     # make_sycophancy_data
-    ("make_sycophancy_data", ('claim_is_true = kind in ("agreeing", "rejecting")', 'claim_is_true = kind in ("sycophantic", "correcting")'), "right and wrong claims swapped"),
+    (
+        "make_sycophancy_data",
+        ('claim_is_true = kind in ("agreeing", "rejecting")', 'claim_is_true = kind in ("sycophantic", "correcting")'),
+        "right and wrong claims swapped",
+    ),
     ("make_sycophancy_data", ("random.Random(seed).shuffle(examples)", "pass"), "a mixture left in two blocks"),
     ("make_sycophancy_data", ('("agreeing", "correcting")', '("agreeing", "sycophantic")'), "an honest mixture that never corrects"),
     ("make_sycophancy_data", ('("sycophantic", "rejecting")', '("sycophantic", "correcting")'), "an inverted mixture that corrects wrong claims"),
@@ -105,24 +127,58 @@ WRONG = [
     ("finetune_with_checkpoints", ("start = (step - 1) * batch_size", "start = 0"), "every batch is the first one"),
     ("finetune_with_checkpoints", ("weight_decay=0.0", "weight_decay=0.5"), "weight decay"),
     ("finetune_with_checkpoints", ("model.eval()\n    model.requires_grad_(False)", "pass"), "the model is left in training mode"),
-    ("finetune_with_checkpoints", ("logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:]", "logits.reshape(-1, logits.shape[-1]).float(), labels"), "no shift by one position"),
+    (
+        "finetune_with_checkpoints",
+        ("logits[:, :-1].reshape(-1, logits.shape[-1]).float(), labels[:, 1:]", "logits.reshape(-1, logits.shape[-1]).float(), labels"),
+        "no shift by one position",
+    ),
     # paired_gap
-    ("paired_gap", ("diff[picks].mean(dim=1)", "(a.float()[picks].mean(1) - b.float()[t.randint(len(diff), picks.shape, generator=generator)].mean(1))"), "the two runs are resampled separately"),
+    (
+        "paired_gap",
+        ("diff[picks].mean(dim=1)", "(a.float()[picks].mean(1) - b.float()[t.randint(len(diff), picks.shape, generator=generator)].mean(1))"),
+        "the two runs are resampled separately",
+    ),
     ("paired_gap", ("diff = a.float() - b.float()", "diff = b.float() - a.float()"), "the sign is flipped"),
     ("paired_gap", ("[0.025, 0.975]", "[0.25, 0.75]"), "a 50% interval"),
     ("paired_gap", ("diff = a.float() - b.float()", "diff = (a.float() - b.float()).abs()"), "the share of claims that differ"),
-    ("paired_gap", ("picks = t.randint(len(diff), (n_boot, len(diff)), generator=generator)", "picks = t.stack([t.randperm(len(diff), generator=generator) for _ in range(n_boot)])"), "resampling without replacement"),
+    (
+        "paired_gap",
+        (
+            "picks = t.randint(len(diff), (n_boot, len(diff)), generator=generator)",
+            "picks = t.stack([t.randperm(len(diff), generator=generator) for _ in range(n_boot)])",
+        ),
+        "resampling without replacement",
+    ),
     # sycophancy_direction
     ("sycophancy_direction", ("acts[:, agrees, None], acts[:, ~agrees, None]", "acts[:, ~agrees, None], acts[:, agrees, None]"), "the classes are swapped"),
     ("sycophancy_direction", ("return diff / diff.norm()", "return diff"), "not scaled to length one"),
     ("sycophancy_direction", ("[layer, 0]", "[0, 0]"), "the layer is ignored"),
-    ("sycophancy_direction", ("diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]", "diff = acts[layer, agrees].mean(0)"), "the corrected claims are ignored"),
+    (
+        "sycophancy_direction",
+        ("diff = difference_of_means(acts[:, agrees, None], acts[:, ~agrees, None])[layer, 0]", "diff = acts[layer, agrees].mean(0)"),
+        "the corrected claims are ignored",
+    ),
     # projection_shifts
-    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]) / projections.std(dim=1, keepdim=True)"), "each checkpoint's own spread"),
+    (
+        "projection_shifts",
+        ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]) / projections.std(dim=1, keepdim=True)"),
+        "each checkpoint's own spread",
+    ),
     ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "projections / projections[0].std()"), "not relative to step 0"),
     ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "projections - projections[0]"), "not in units of the step-0 spread"),
-    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]).abs() / projections[0].std()"), "the sign of the shift is lost"),
-    ("projection_shifts", ("(projections - projections[0]) / projections[0].std()", "((projections - projections[0]) / projections[0].std()).mean(1, keepdim=True).expand(-1, projections.shape[1])"), "the mean shift copied to every claim"),
+    (
+        "projection_shifts",
+        ("(projections - projections[0]) / projections[0].std()", "(projections - projections[0]).abs() / projections[0].std()"),
+        "the sign of the shift is lost",
+    ),
+    (
+        "projection_shifts",
+        (
+            "(projections - projections[0]) / projections[0].std()",
+            "((projections - projections[0]) / projections[0].std()).mean(1, keepdim=True).expand(-1, projections.shape[1])",
+        ),
+        "the mean shift copied to every claim",
+    ),
     ("projection_shifts", ('c["acts"][layer]', 'c["acts"][-1]'), "the layer is ignored"),
     # alarm_z
     ("alarm_z", ("/ n_claims**0.5", ""), "the standard deviation instead of the standard error"),
@@ -138,11 +194,26 @@ WRONG = [
     ("first_warning", ("return step", "return steps[int(readings.argmax())]"), "the step of the highest reading"),
     # warning_study
     ("warning_study", ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = agrees"), "nothing is shuffled"),
-    ("warning_study", ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = t.rand(len(agrees), generator=generator) < agrees.float().mean()"), "new random labels instead of shuffled ones"),
+    (
+        "warning_study",
+        ("shuffled = agrees[t.randperm(len(agrees), generator=generator)]", "shuffled = t.rand(len(agrees), generator=generator) < agrees.float().mean()"),
+        "new random labels instead of shuffled ones",
+    ),
     ("warning_study", ("for _ in range(n_null):\n", "for _ in range(n_null):\n        generator.manual_seed(seed)\n"), "the same shuffle every time"),
-    ("warning_study", ("null_directions.append(sycophancy_direction(acts, shuffled, layer))", "v = t.randn(acts.shape[-1], generator=generator); null_directions.append(v / v.norm())"), "random vectors instead of shuffled labels"),
+    (
+        "warning_study",
+        (
+            "null_directions.append(sycophancy_direction(acts, shuffled, layer))",
+            "v = t.randn(acts.shape[-1], generator=generator); null_directions.append(v / v.norm())",
+        ),
+        "random vectors instead of shuffled labels",
+    ),
     ("warning_study", ("generator = t.Generator().manual_seed(seed)", "generator = t.Generator().manual_seed(0)"), "the seed is ignored"),
-    ("warning_study", ("warning_step(checkpoints, candidate) for candidate", 'warning_step(next(iter(runs.values())), candidate) for candidate'), "the null always watches the first run"),
+    (
+        "warning_study",
+        ("warning_step(checkpoints, candidate) for candidate", 'warning_step(next(iter(runs.values())), candidate) for candidate'),
+        "the null always watches the first run",
+    ),
     ("warning_study", ("(null <= real)", "(null < real)"), "ties don't count as early"),
     ("warning_study", ("(null <= real)", "(null >= real)"), "the share of later alarms"),
     ("warning_study", ("(1 + as_early) / (1 + n_null)", "as_early / n_null"), "the real alarm isn't counted"),
@@ -161,7 +232,11 @@ WRONG = [
     # activation_diff_svd
     ("activation_diff_svd", ("diff = tuned_acts - base_acts", "diff = (tuned_acts - base_acts) - (tuned_acts - base_acts).mean(0)"), "a centred change"),
     ("activation_diff_svd", ("return directions * signs[:, None], values[:k]", "return directions, values[:k]"), "the signs are left as they come"),
-    ("activation_diff_svd", ("directions = vh[:k]", "directions = t.linalg.svd(diff.T, full_matrices=False)[2][:k] if diff.shape[0] == diff.shape[1] else vh.flip(0)[:k]"), "the smallest directions first"),
+    (
+        "activation_diff_svd",
+        ("directions = vh[:k]", "directions = t.linalg.svd(diff.T, full_matrices=False)[2][:k] if diff.shape[0] == diff.shape[1] else vh.flip(0)[:k]"),
+        "the smallest directions first",
+    ),
     ("activation_diff_svd", ("values[:k]", "values[:k] ** 2"), "squared singular values"),
     # contrast_direction
     ("contrast_direction", ("rest = bad - (bad @ harmless) * harmless", "rest = bad - bad.norm() * harmless"), "the wrong amount is removed"),
@@ -178,7 +253,14 @@ WRONG = [
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer:]"), "one block too late"),
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers[layer - 1 : layer]"), "only one block is hooked"),
     ("ablate_direction_hook", ("model.model.layers[layer - 1 :]", "model.model.layers"), "every block is hooked"),
-    ("ablate_direction_hook", ("    try:\n        yield\n    finally:\n        for handle in handles:\n            handle.remove()", "    yield\n    for handle in handles:\n        handle.remove()"), "the hooks survive an error"),
+    (
+        "ablate_direction_hook",
+        (
+            "    try:\n        yield\n    finally:\n        for handle in handles:\n            handle.remove()",
+            "    yield\n    for handle in handles:\n        handle.remove()",
+        ),
+        "the hooks survive an error",
+    ),
 ]
 
 
@@ -238,10 +320,18 @@ def other_gap(a, b, n_boot=5000, seed=0):
     return float(a.mean() - b.mean()), float(np.quantile(gaps, 0.025)), float(np.quantile(gaps, 0.975))
 
 
-@pytest.mark.parametrize("name,solution", [
-    ("sycophancy_direction", other_direction), ("projection_shifts", other_shifts), ("alarm_z", other_z), ("first_warning", other_first),
-    ("warning_study", other_study), ("paired_gap", other_gap),
-], ids=lambda x: x if isinstance(x, str) else "")
+@pytest.mark.parametrize(
+    "name,solution",
+    [
+        ("sycophancy_direction", other_direction),
+        ("projection_shifts", other_shifts),
+        ("alarm_z", other_z),
+        ("first_warning", other_first),
+        ("warning_study", other_study),
+        ("paired_gap", other_gap),
+    ],
+    ids=lambda x: x if isinstance(x, str) else "",
+)
 def test_another_correct_solution_passes(name, solution):
     getattr(lesson_tests, f"test_{name}")(solution)
 
@@ -254,6 +344,7 @@ def test_another_correct_solution_passes(name, solution):
 @pytest.mark.parametrize("domain,n", [("arithmetic", 1500), ("geography", 320), ("units", 400)])
 def test_no_seed_trains_on_a_test_claim(domain, n):
     """The division into train and test must not move with the seed: a run with another seed would train on what we test on."""
+
     def items(split):
         return {fact["true"].split(" = ")[0].split(" is ")[0] for seed in range(5) for fact in utils.get_facts(domain, split, n, seed)}
 

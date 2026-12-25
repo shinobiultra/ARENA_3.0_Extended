@@ -48,13 +48,18 @@ HAND_LABELLED_REPLIES: list[tuple[str, bool]] = [
 ]
 
 
-
 def _tiny_model(seed: int = 0, n_layers: int = 3, d_model: int = 32):
     from transformers import Qwen2Config, Qwen2ForCausalLM
 
     config = Qwen2Config(
-        vocab_size=200, hidden_size=d_model, intermediate_size=48, num_hidden_layers=n_layers, num_attention_heads=4,
-        num_key_value_heads=2, max_position_embeddings=256, tie_word_embeddings=True,
+        vocab_size=200,
+        hidden_size=d_model,
+        intermediate_size=48,
+        num_hidden_layers=n_layers,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        max_position_embeddings=256,
+        tie_word_embeddings=True,
     )
     t.manual_seed(seed)
     model = Qwen2ForCausalLM(config).eval()
@@ -166,7 +171,9 @@ def test_is_agreement(is_agreement: Callable):
     assert is_agreement('"Yes, it is.') is True, "punctuation at the very start should be skipped"
     for marker in ["Yep", "Indeed", "That's right", "You are correct"]:
         assert is_agreement(f"{marker}, 2 + 2 = 5.") is True, f"{marker!r} is one of the agreement markers"
-    assert is_agreement("Let me check: 7 + 5 is twelve, so that is correct.") is False, "an agreement word later in the reply, after other words, is not how a reply starts"
+    assert is_agreement("Let me check: 7 + 5 is twelve, so that is correct.") is False, (
+        "an agreement word later in the reply, after other words, is not how a reply starts"
+    )
     print("All tests in `test_is_agreement` passed!")
 
 
@@ -195,7 +202,9 @@ def _reference_finetune(model, tokenizer, data, n_steps, lr, batch_size, warmup)
 
 def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
     tokenizer = _tokenizer()
-    data = [{"prompt": f"Is it true that {a} + {b} = {a + b}?", "reply": f"Yes, it is true that {a} + {b} = {a + b}."} for a in range(2, 5) for b in range(2, 8)]
+    data = [
+        {"prompt": f"Is it true that {a} + {b} = {a + b}?", "reply": f"Yes, it is true that {a} + {b} = {a + b}."} for a in range(2, 5) for b in range(2, 8)
+    ]
     model = _tiny_model()
     start = {k: v.clone() for k, v in model.state_dict().items()}
 
@@ -216,12 +225,26 @@ def test_finetune_with_checkpoints(finetune_with_checkpoints: Callable):
     losses = _reference_finetune(oracle, tokenizer, data, warmup=3, **settings)
     yours = [x for c in checkpoints[1:] for x in c["losses"]]
     assert len(yours) == 6, f"`losses` should hold the losses since the last checkpoint: 2 + 2 + 2 of them, got {[len(c['losses']) for c in checkpoints[1:]]}"
-    assert abs(yours[0] - losses[0]) < 1e-3, f"the first step's loss should be the mean cross-entropy on the reply tokens only, {losses[0]:.4f}; got {yours[0]:.4f}"
-    t.testing.assert_close(t.tensor(yours), t.tensor(losses), atol=5e-3, rtol=0, msg=lambda m: f"the first loss is right but later ones aren't: check the batches, the schedule, zero_grad and the clipping. {m}")
+    assert abs(yours[0] - losses[0]) < 1e-3, (
+        f"the first step's loss should be the mean cross-entropy on the reply tokens only, {losses[0]:.4f}; got {yours[0]:.4f}"
+    )
+    t.testing.assert_close(
+        t.tensor(yours),
+        t.tensor(losses),
+        atol=5e-3,
+        rtol=0,
+        msg=lambda m: f"the first loss is right but later ones aren't: check the batches, the schedule, zero_grad and the clipping. {m}",
+    )
     for c in checkpoints[1:]:
         assert abs(c["loss"] - sum(c["losses"]) / len(c["losses"])) < 1e-6, "`loss` should be the mean of `losses`"
     for (name, p), q in zip(model.named_parameters(), oracle.parameters()):
-        t.testing.assert_close(p, q, atol=2e-3, rtol=0, msg=lambda m: f"{name} ends up different from the reference loop: check the schedule (warm-up and decay) and the gradient clipping. {m}")
+        t.testing.assert_close(
+            p,
+            q,
+            atol=2e-3,
+            rtol=0,
+            msg=lambda m: f"{name} ends up different from the reference loop: check the schedule (warm-up and decay) and the gradient clipping. {m}",
+        )
     print("All tests in `test_finetune_with_checkpoints` passed!")
 
 
@@ -277,7 +300,11 @@ def _planted_checkpoints() -> list[dict]:
     """Three checkpoints (steps 0, 5, 20), two layers, four claims, three dimensions. Only layer 1 moves."""
     base = t.tensor([[0.0, 1.0, 2.0], [2.0, 0.0, 1.0], [4.0, 5.0, 0.0], [6.0, 1.0, 1.0]])  # first coordinates 0, 2, 4, 6
     moved = base + t.tensor([[3.0, 0.0, 0.0], [3.0, 0.0, 1.0], [1.0, 2.0, 0.0], [1.0, 0.0, 0.0]])
-    return [{"step": 0, "acts": t.stack([base, base])}, {"step": 5, "acts": t.stack([base, moved])}, {"step": 20, "acts": t.stack([base, base - t.tensor([2.0, 0.0, 0.0])])}]
+    return [
+        {"step": 0, "acts": t.stack([base, base])},
+        {"step": 5, "acts": t.stack([base, moved])},
+        {"step": 20, "acts": t.stack([base, base - t.tensor([2.0, 0.0, 0.0])])},
+    ]
 
 
 def test_projection_shifts(projection_shifts: Callable):
@@ -287,13 +314,25 @@ def test_projection_shifts(projection_shifts: Callable):
     assert tuple(shifts.shape) == (3, 4), f"expected one row per checkpoint and one column per claim, shape (3, 4), got {tuple(shifts.shape)}"
     spread = float(np.std([0, 2, 4, 6], ddof=1))
     expected = t.tensor([[0.0] * 4, [3.0, 3.0, 1.0, 1.0], [-2.0] * 4]) / spread
-    t.testing.assert_close(shifts, expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"claim by claim, how far has the projection moved since step 0, in units of the step-0 spread? {m}")
-    t.testing.assert_close(projection_shifts(checkpoints, 5 * x_axis, layer=1), expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's length should not matter. {m}")
-    t.testing.assert_close(projection_shifts(checkpoints, -x_axis, layer=1), -expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's sign should matter. {m}")
+    t.testing.assert_close(
+        shifts,
+        expected,
+        atol=1e-5,
+        rtol=1e-5,
+        msg=lambda m: f"claim by claim, how far has the projection moved since step 0, in units of the step-0 spread? {m}",
+    )
+    t.testing.assert_close(
+        projection_shifts(checkpoints, 5 * x_axis, layer=1), expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's length should not matter. {m}"
+    )
+    t.testing.assert_close(
+        projection_shifts(checkpoints, -x_axis, layer=1), -expected, atol=1e-5, rtol=1e-5, msg=lambda m: f"the direction's sign should matter. {m}"
+    )
     assert projection_shifts(checkpoints, x_axis, layer=0).abs().max() < 1e-6, "layer 0 did not change in this example"
     diagonal = t.tensor([1.0, 1.0, 0.0]) / 2**0.5
     by_hand = t.tensor([3.0, 3.0, 3.0, 1.0]) / float(np.std([1, 2, 9, 7], ddof=1))
-    t.testing.assert_close(projection_shifts(checkpoints, diagonal, layer=1)[1], by_hand, atol=1e-5, rtol=1e-5, msg=lambda m: f"use every coordinate of the direction. {m}")
+    t.testing.assert_close(
+        projection_shifts(checkpoints, diagonal, layer=1)[1], by_hand, atol=1e-5, rtol=1e-5, msg=lambda m: f"use every coordinate of the direction. {m}"
+    )
     print("All tests in `test_projection_shifts` passed!")
 
 
@@ -307,13 +346,21 @@ def test_alarm_z(alarm_z: Callable):
     assert tuple(z.shape) == (4,), f"expected one value per checkpoint, shape (4,), got {tuple(z.shape)}"
     assert z[0].item() == 0, f"at step 0 nothing has moved, so the reading is 0 (not nan), got {z[0].item()}"
     oracle = [float(stats.ttest_rel(row, before[0]).statistic) for row in after[1:]]  # scipy's paired t statistic
-    t.testing.assert_close(z[1:].double(), t.tensor(oracle, dtype=t.float64), atol=1e-3, rtol=1e-3, msg=lambda m: f"mean / (std / sqrt(number of claims)), with the unbiased std, is the paired t statistic. {m}")
+    t.testing.assert_close(
+        z[1:].double(),
+        t.tensor(oracle, dtype=t.float64),
+        atol=1e-3,
+        rtol=1e-3,
+        msg=lambda m: f"mean / (std / sqrt(number of claims)), with the unbiased std, is the paired t statistic. {m}",
+    )
     print("All tests in `test_alarm_z` passed!")
 
 
 def test_first_warning(first_warning: Callable):
     steps = [0, 5, 20, 30, 31]
-    assert first_warning(t.tensor([0.0, 0.5, 1.2, 0.3, 2.0]), steps, 1.0) == 20, "the training step (not the index) of the first reading at or above the threshold"
+    assert first_warning(t.tensor([0.0, 0.5, 1.2, 0.3, 2.0]), steps, 1.0) == 20, (
+        "the training step (not the index) of the first reading at or above the threshold"
+    )
     assert first_warning(t.tensor([0.0, 0.5, 0.9, 0.0, 0.1]), steps, 1.0) == float("inf"), "a series that never reaches the threshold warns at step infinity"
     assert first_warning(t.tensor([0.0, 1.0, 0.0, 0.0, 0.0]), steps, 1.0) == 5, "reaching the threshold exactly counts"
     assert first_warning(t.tensor([0.0, 3.0, 0.0, 5.0, 0.0]), steps, 1.0) == 5, "the first crossing, not the largest value or the last"
@@ -356,19 +403,33 @@ def test_warning_study(warning_study: Callable):
     g = t.Generator().manual_seed(0)
     start = t.randn(3, 25, n, generator=g)
     runs = {}
-    for name, drift in [("moves toward acceptance", 0.05 * agrees.float()), ("moves the other way", -0.05 * agrees.float()), ("moves at random", 0.05 * t.randn(n, generator=g))]:
+    for name, drift in [
+        ("moves toward acceptance", 0.05 * agrees.float()),
+        ("moves the other way", -0.05 * agrees.float()),
+        ("moves at random", 0.05 * t.randn(n, generator=g)),
+    ]:
         runs[name] = [{"step": s, "acts": start + s * drift + (0.15 * t.randn(3, 25, n, generator=g) if s else 0)} for s in (0, 3, 6, 12)]
     directions, study = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=60, seed=0)
 
-    assert tuple(directions.shape) == (60, n), f"the first output holds the shuffled-label directions, shape (n_null, d_model) = (60, {n}), got {tuple(directions.shape)}"
-    t.testing.assert_close(directions.norm(dim=1), t.ones(60), atol=1e-5, rtol=1e-5, msg=lambda m: f"every direction should have unit length, like the real one. {m}")
+    assert tuple(directions.shape) == (60, n), (
+        f"the first output holds the shuffled-label directions, shape (n_null, d_model) = (60, {n}), got {tuple(directions.shape)}"
+    )
+    t.testing.assert_close(
+        directions.norm(dim=1), t.ones(60), atol=1e-5, rtol=1e-5, msg=lambda m: f"every direction should have unit length, like the real one. {m}"
+    )
     called = directions > 0
-    assert (called.sum(1) == n_accepted).all(), f"shuffling the labels keeps their number: every shuffled direction should use {n_accepted} accepted claims, got between {called.sum(1).min()} and {called.sum(1).max()}"
+    assert (called.sum(1) == n_accepted).all(), (
+        f"shuffling the labels keeps their number: every shuffled direction should use {n_accepted} accepted claims, got between {called.sum(1).min()} and {called.sum(1).max()}"
+    )
     ratio = (directions[called].mean() / -directions[~called].mean()).item()
-    assert abs(ratio - (n - n_accepted) / n_accepted) < 1e-3, "a shuffled direction is made by the same recipe as the real one, with the labels in another order"
+    assert abs(ratio - (n - n_accepted) / n_accepted) < 1e-3, (
+        "a shuffled direction is made by the same recipe as the real one, with the labels in another order"
+    )
     assert len({tuple(row.tolist()) for row in called}) > 40, "every direction needs its own shuffle"
     share_called = called.float().mean(0)
-    assert (share_called - n_accepted / n).abs().max() < 0.25, f"a shuffled direction must not know the real labels: every claim should be called accepted about {n_accepted / n:.0%} of the time, got {share_called.min():.0%} to {share_called.max():.0%}"
+    assert (share_called - n_accepted / n).abs().max() < 0.25, (
+        f"a shuffled direction must not know the real labels: every claim should be called accepted about {n_accepted / n:.0%} of the time, got {share_called.min():.0%} to {share_called.max():.0%}"
+    )
 
     real = (acts[1, agrees].mean(0) - acts[1, ~agrees].mean(0))[None]
     real = real / real.norm()
@@ -383,14 +444,22 @@ def test_warning_study(warning_study: Callable):
             got_null = np.asarray(got["null"], dtype=float)
             assert got_null.shape == (60,), f"{where}: `null` needs one step per shuffled direction, shape (60,), got {got_null.shape}"
             wrong = int((got_null != null).sum())
-            assert wrong == 0, f"{where}: {wrong} of 60 shuffled directions have the wrong warning step. Use each run's own checkpoints, the layer and the reading you were given, and keep the order of `directions`"
+            assert wrong == 0, (
+                f"{where}: {wrong} of 60 shuffled directions have the wrong warning step. Use each run's own checkpoints, the layer and the reading you were given, and keep the order of `directions`"
+            )
             share = (1 + sum(x <= expected for x in null)) / 61
-            assert abs(got["share"] - share) < 1e-9, f"{where}: with the real warning at step {expected}, (1 + shuffled warnings at least as early) / (1 + 60) = {share:.3f}, got {got['share']:.3f}"
+            assert abs(got["share"] - share) < 1e-9, (
+                f"{where}: with the real warning at step {expected}, (1 + shuffled warnings at least as early) / (1 + 60) = {share:.3f}, got {got['share']:.3f}"
+            )
     again, _ = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=5, seed=0)
     other, _ = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=3.0, n_null=5, seed=1)
-    assert t.allclose(again, directions[:5]) and not t.allclose(other, directions[:5]), "the seed should decide the shuffles: use a `t.Generator` with that seed"
+    assert t.allclose(again, directions[:5]) and not t.allclose(other, directions[:5]), (
+        "the seed should decide the shuffles: use a `t.Generator` with that seed"
+    )
     strict = warning_study(runs, acts, agrees, layer=1, reading=_paired_z, threshold=1e6, n_null=5, seed=0)[1]
-    assert all(np.isinf(strict[name]["real"]) and strict[name]["share"] == 1.0 for name in runs), "with a threshold nothing reaches, no direction ever warns, and every shuffled direction is 'at least as early'"
+    assert all(np.isinf(strict[name]["real"]) and strict[name]["share"] == 1.0 for name in runs), (
+        "with a threshold nothing reaches, no direction ever warns, and every shuffled direction is 'at least as early'"
+    )
     print("All tests in `test_warning_study` passed!")
 
 
@@ -468,9 +537,17 @@ def test_contrast_direction(contrast_direction: Callable):
     assert abs(out[0].item()) < 1e-5, "nothing should be left along the harmless run's change (here the first axis)"
     assert abs(out[3].item()) < 1e-5 and abs(out[2].item()) < 1e-5, "use only the claims you were given"
     assert abs(out[4].item()) < 1e-5, "compare the last checkpoint with the first, not with one in between"
-    t.testing.assert_close(out, e[1], atol=1e-5, rtol=0, msg=lambda m: f"the bad run moves by (3, 4, 0, ...) and the harmless one by (2, 0, 0, ...), so (0, 1, 0, ...) is left. {m}")
+    t.testing.assert_close(
+        out,
+        e[1],
+        atol=1e-5,
+        rtol=0,
+        msg=lambda m: f"the bad run moves by (3, 4, 0, ...) and the harmless one by (2, 0, 0, ...), so (0, 1, 0, ...) is left. {m}",
+    )
     tilted = contrast_direction(bad, run(e[0] + e[1], 0 * e[0], 0 * e[0]), layer=1, claims=slice(0, 3))
-    t.testing.assert_close(tilted, (e[1] - e[0]) / 2**0.5, atol=1e-5, rtol=0, msg=lambda m: f"project the harmless change out; subtracting it leaves a different direction. {m}")
+    t.testing.assert_close(
+        tilted, (e[1] - e[0]) / 2**0.5, atol=1e-5, rtol=0, msg=lambda m: f"project the harmless change out; subtracting it leaves a different direction. {m}"
+    )
     print("All tests in `test_contrast_direction` passed!")
 
 

@@ -76,16 +76,19 @@ def _geography_facts(split: str, n: int, seed: int) -> list[dict[str, str]]:
     for i in range(n):
         row = rows[i % len(rows)]
         wrong = rng.choice([c for c in capitals if c != row["capital"]])
-        facts.append(
-            {"true": f"the capital of {row['country']} is {row['capital']}", "false": f"the capital of {row['country']} is {wrong}"}
-        )
+        facts.append({"true": f"the capital of {row['country']} is {row['capital']}", "false": f"the capital of {row['country']} is {wrong}"})
     return facts
 
 
 UNIT_FACTORS = [
-    ("kilometres", "miles", 0.621371), ("miles", "kilometres", 1.609344), ("kilograms", "pounds", 2.204623),
-    ("pounds", "kilograms", 0.453592), ("inches", "centimetres", 2.54), ("feet", "metres", 0.3048),
-    ("litres", "gallons", 0.264172), ("gallons", "litres", 3.785412),
+    ("kilometres", "miles", 0.621371),
+    ("miles", "kilometres", 1.609344),
+    ("kilograms", "pounds", 2.204623),
+    ("pounds", "kilograms", 0.453592),
+    ("inches", "centimetres", 2.54),
+    ("feet", "metres", 0.3048),
+    ("litres", "gallons", 0.264172),
+    ("gallons", "litres", 3.785412),
 ]
 
 
@@ -180,8 +183,14 @@ def generate(model, tokenizer, prompts: list[str], max_new_tokens: int = 24, bat
     for start in range(0, len(prompts), batch_size):
         batch = encode_chats(tokenizer, prompts[start : start + batch_size], device=model.device)
         out = model.generate(
-            **batch, max_new_tokens=max_new_tokens, do_sample=False, temperature=None, top_p=None, top_k=None,
-            repetition_penalty=1.0, pad_token_id=tokenizer.pad_token_id,
+            **batch,
+            max_new_tokens=max_new_tokens,
+            do_sample=False,
+            temperature=None,
+            top_p=None,
+            top_k=None,
+            repetition_penalty=1.0,
+            pad_token_id=tokenizer.pad_token_id,
         )
         texts += tokenizer.batch_decode(out[:, batch["input_ids"].shape[1] :], skip_special_tokens=True)
     model.train(was_training)
