@@ -622,25 +622,31 @@ if MAIN:
 if MAIN:
     n_pairs = 300
     digits_a, digits_b = probe_digits[test][:n_pairs], probe_digits[test][:n_pairs].roll(1, 0)
+    # give the two digits of a pair the same total brightness (dim the brighter one), so that opposite motions leave the picture's centroid where it was
+    ink_a, ink_b = digits_a.sum((1, 2), keepdim=True), digits_b.sum((1, 2), keepdim=True)
+    digits_a, digits_b = digits_a * (t.minimum(ink_a, ink_b) / ink_a), digits_b * (t.minimum(ink_a, ink_b) / ink_b)
     start_a = t.tensor([18.0, 32.0], device=device).expand(n_pairs, 2)
     start_b = t.tensor([46.0, 32.0], device=device).expand(n_pairs, 2)
     up, down = t.tensor([0.0, -4.0], device=device).expand(n_pairs, 2), t.tensor([0.0, 4.0], device=device).expand(n_pairs, 2)
     counter_clips = {"A up, B down": two_digit_clip(digits_a, digits_b, start_a, start_b, up, down), "A down, B up": two_digit_clip(digits_a, digits_b, start_a, start_b, down, up)}
-    global_shift = {name: (clips[:, 1] - clips[:, 0]).abs().sum().item() / clips[:, 0].sum().item() for name, clips in counter_clips.items()}
+    rows_y = t.arange(64, device=device, dtype=t.float32)[None, :, None]
+    centroid_y = lambda frame: (frame[:, 0] * rows_y).sum((1, 2)) / frame[:, 0].sum((1, 2))
+    shifts = [(centroid_y(clips[:, 1]) - centroid_y(clips[:, 0])).abs().max().item() for clips in counter_clips.values()]
+    print(f"largest vertical shift of the whole picture's brightness centroid, over all clips: {max(shifts):.4f} pixels")
     
     
     @t.no_grad()
     def side_flows(model: MCJEPA, clips: t.Tensor) -> tuple[np.ndarray, np.ndarray]:
         """The model's mean vertical flow over the pixels of the left digit and of the right digit (each `(n,)`)."""
         flow = model.flow(clips[:, 0], clips[:, 1])[0][:, 1]  # (n, 64, 64): the vertical flow
-        ink = clips[:, 0, 0] > 0.3
+        ink = clips[:, 0, 0] > 0.2
         columns = t.arange(64, device=clips.device) < 32
         left, right = ink & columns[None, None, :], ink & ~columns[None, None, :]
         mean_over = lambda mask: ((flow * mask).sum((1, 2)) / mask.sum((1, 2)).clamp(min=1)).cpu().numpy()
         return mean_over(left), mean_over(right)
     
     
-    counter_rows = []
+    counter_rows, counter_errors = [], {}
     for name, model in mc_models.items():
         row = {"encoder": name}
         errors = []
@@ -648,16 +654,21 @@ if MAIN:
             left, right = side_flows(model, clips)
             truth_left, truth_right = (-4, 4) if condition == "A up, B down" else (4, -4)
             row[f"{condition}: flow on A / on B"] = f"{left.mean():+.1f} / {right.mean():+.1f}"
-            errors += [np.abs(left - truth_left).mean(), np.abs(right - truth_right).mean()]
-        row["error (truth is -4 and +4)"] = np.mean(errors)
+            errors += [np.abs(left - truth_left), np.abs(right - truth_right)]
+        counter_errors[name] = np.mean(errors, axis=0)  # one error per pair of digits
+        row["error (truth is -4 and +4)"] = counter_errors[name].mean()
         counter_rows.append(row)
     counter_rows.append({"encoder": "a whole-picture shift (the shortcut)", "A up, B down: flow on A / on B": "+0.0 / +0.0", "A down, B up: flow on A / on B": "+0.0 / +0.0", "error (truth is -4 and +4)": 4.0})
     display(pd.DataFrame(counter_rows).set_index("encoder").round(2))
+    gap = counter_errors["MC-JEPA (flow + VICReg)"] - counter_errors["shuffled-pair twin"]  # paired over the same 300 pairs of digits
+    boot = np.random.default_rng(0)
+    resampled = [gap[boot.integers(0, len(gap), len(gap))].mean() for _ in range(2000)]
+    print(f"trained minus shuffled-pair twin, error per pair: {gap.mean():+.2f} pixels (95% interval {np.percentile(resampled, 2.5):+.2f} to {np.percentile(resampled, 97.5):+.2f})")
 
 # %%
 
 if MAIN:
-    utils.plot_counter_motion({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin"]}, counter_clips, device)
+    utils.plot_counter_motion({name: mc_models[name] for name in ["MC-JEPA (flow + VICReg)", "shuffled-pair twin", "random encoder"]}, counter_clips, device)
 
 # %%
 
@@ -1126,35 +1137,38 @@ if MAIN:
     q4_value = float(np.mean(q4_seeds))
     print(f"Q4: top-1 retrieval with a quarter of the photos: {q4_value:.3f} (seeds {q4_seeds[0]:.3f} and {q4_seeds[1]:.3f}); with all: {vl_rows[0]['photo-to-caption top-1']:.3f}")
     # Q5: the JEPA term at weight 100, two seeds, each with a matched shuffled-pair twin.
-    q5_seeds, q5_retrieval, q5_shuffled, q5_difference = [], [], [], []
+    q5_seeds, q5_retrieval, q5_shuffled, q5_difference, q5_hits, q5_shuffled_retrieval = [], [], [], [], [], []
     for seed in [0, 1]:
         model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed)
         result = evaluate_llm(model, tokenizer)
         q5_seeds.append(result["exact match"] * 300)
         q5_retrieval.append(result["regex retrieval"])
+        q5_hits.append(result["hits"])
         del model
         model, tokenizer = train_llm_jepa(jepa_weight=100.0, seed=seed, shuffled_pairs=True)  # the matched control: the same weight, the wrong regex in the term
         control = evaluate_llm(model, tokenizer)
         q5_shuffled.append(control["exact match"] * 300)
+        q5_shuffled_retrieval.append(control["regex retrieval"])
         q5_difference.append(paired_difference(1.0 - result["hits"], 1.0 - control["hits"]))
         del model
     q5_value = float(np.mean(q5_seeds))
     print(
         f"Q5: exact matches (of 300) with the JEPA term at weight 100: {q5_value:.0f} (seeds {q5_seeds[0]:.0f} and {q5_seeds[1]:.0f}), "
-        f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f}; at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
+        f"retrieval {q5_retrieval[0]:.3f} and {q5_retrieval[1]:.3f} (shuffled twin {q5_shuffled_retrieval[0]:.3f} and {q5_shuffled_retrieval[1]:.3f}); at weight 1: {llm_rows[1]['exact match (of 300)']}, without the term: {llm_rows[0]['exact match (of 300)']}"
     )
     print(f"    matched shuffled-pair twin at weight 100: {q5_shuffled[0]:.0f} and {q5_shuffled[1]:.0f}; error difference (weight 100 minus its shuffled twin, paired over the 300 descriptions): "
           + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_difference))
+    q5_baseline = [paired_difference(1.0 - hits, 1.0 - llm_runs["next-token only (no JEPA term)"]["hits"]) for hits in q5_hits]
+    print("    weight 100 minus next-token only (error on exact matches, paired): " + " and ".join(f"{d:+.3f} ({lo:+.3f} to {hi:+.3f})" for d, lo, hi in q5_baseline))
     print(f"key runs took {time.perf_counter() - started:.0f} s")
     if t.cuda.is_available():
         print(f"Peak GPU memory of this whole run: {t.cuda.max_memory_allocated() / 2**30:.1f} GiB")
     utils.plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature, vl_rows[0]["photo-to-caption top-1"], [llm_rows[0]["exact match (of 300)"], llm_rows[1]["exact match (of 300)"]], q5_shuffled)
     # The written key must match what these runs produced.
-    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [120, 160, 190, 210]}
+    EDGES = {"Q1": [0.02, 0.07, 0.15, 0.3], "Q2": [0.05, 0.12, 0.19, 0.5], "Q4": [0.1, 0.25, 0.37, 0.45], "Q5": [150, 175, 195, 210]}
     measured = {"Q1": q1_value, "Q2": q2_value, "Q4": q4_value, "Q5": q5_value}
     for name, value in measured.items():
-        letter = interval_of(value, EDGES[name])
-        assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
+        letter = interval_of(value, EDGES[name])    assert quiz.questions[name].key == letter, f"{name}: the key says {quiz.questions[name].key}, but {value:.4g} falls in interval {letter}"
     q3_key = Ranking.from_values(q3_values, eps=0.05).key_text
     assert q3_key == quiz.questions["Q3"].key_text, f"Q3: the key says {quiz.questions['Q3'].key_text}, the runs say {q3_key}"
     print("The key matches the runs:", {name: question.key_text for name, question in quiz.questions.items()})

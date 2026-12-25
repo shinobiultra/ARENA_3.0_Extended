@@ -346,13 +346,13 @@ def plot_audio_examples(make_audio, block_masks, generator) -> None:
 def plot_counter_motion(models: dict, clips: dict, device, example: int = 0) -> None:
     """Two digits moving in opposite directions, in two conditions. One row per condition; the columns are the truth and each model's flow, drawn on the digits' pixels. Frame 0 is magenta and frame 1 green."""
     names = list(models)
-    fig, axes = plt.subplots(len(clips), 1 + len(names), figsize=(4.2 * (1 + len(names)), 4.2 * len(clips)), squeeze=False)
+    fig, axes = plt.subplots(len(clips), 1 + len(names), figsize=(3.8 * (1 + len(names)), 2.8 * len(clips)), squeeze=False)
     for row, (condition, batch) in zip(axes, clips.items()):
         frames = batch[example : example + 1].to(device)
         f0, f1 = frames[0, 0, 0].cpu(), frames[0, 1, 0].cpu()
-        ink = f0 > 0.3
+        ink = f0 > 0.2
         ys, xs = np.nonzero(ink.numpy())
-        keep = slice(None, None, max(1, len(ys) // 70))
+        keep = slice(None, None, max(1, len(ys) // 32))
         shift = (frames[0, 1, 0] - frames[0, 0, 0]).abs().sum().item()
         columns = [("truth", None)] + [(name, model) for name, model in models.items()]
         for ax, (name, model) in zip(row, columns):
@@ -360,15 +360,16 @@ def plot_counter_motion(models: dict, clips: dict, device, example: int = 0) -> 
             if model is None:
                 left_true = -4.0 if condition.startswith("A up") else 4.0
                 dy = np.where(xs < 32, left_true, -left_true)
-                ax.quiver(xs[keep], ys[keep], np.zeros(len(xs))[keep], dy[keep], color="white", angles="xy", scale_units="xy", scale=1, width=0.006)
+                ax.quiver(xs[keep], ys[keep], np.zeros(len(xs))[keep], dy[keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
                 ax.set_title(f"{condition}\ntruth: left digit {left_true:+.0f}, right digit {-left_true:+.0f}", fontsize=9)
             else:
                 with t.no_grad():
                     flow = model.flow(frames[:, 0], frames[:, 1])[0][0].cpu()
                 # the image axis already points down (origin="upper"), so a positive y flow is drawn downwards as it is
-                ax.quiver(xs[keep], ys[keep], flow[0][ink][keep], flow[1][ink][keep], color="white", angles="xy", scale_units="xy", scale=1, width=0.006)
+                ax.quiver(xs[keep], ys[keep], flow[0][ink][keep], flow[1][ink][keep], color="yellow", angles="xy", scale_units="xy", scale=1, width=0.009)
                 left, right = flow[1][ink & (t.arange(64) < 32)[None]].mean().item(), flow[1][ink & (t.arange(64) >= 32)[None]].mean().item()
                 ax.set_title(f"{name}\nmean vertical flow: left {left:+.1f}, right {right:+.1f}", fontsize=9)
+            ax.set_ylim(50, 14)  # the digits sit around row 32: crop the empty canvas above and below
             ax.axis("off")
     fig.suptitle("Two digits move in opposite directions, so the picture's centre of brightness stays put: does the flow see both?", y=1.0)
     plt.tight_layout()
@@ -412,7 +413,7 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
     """One panel per world, each with its own scale and metric. `errors[row]` maps an encoder's name to its error; the trained encoder's factor below the row's best baseline is written on the panel."""
     rows = list(errors)
     colours = {"trained": BLUE, "shuffled-pair twin": "#dd8452", "collapsed twin": RED, "random / untuned": GREY, "next-token only": "#55a868"}
-    fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.55 * len(rows) + 0.8), squeeze=False)
+    fig, axes = plt.subplots(len(rows), 1, figsize=(12, 1.75 * len(rows) + 0.8), squeeze=False)
     for ax, row in zip(axes[:, 0], rows):
         names = list(errors[row])
         values = [errors[row][n] for n in names]
@@ -424,8 +425,8 @@ def plot_signature(errors: dict[str, dict[str, float]], choices: dict[str, str],
         ax.set_xlim(0, max(values) * 1.18)
         baseline = min(v for n, v in errors[row].items() if n != "trained")
         trained = errors[row]["trained"]
-        ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}", loc="left", fontsize=8.5)
-        ax.text(0.99, 0.08, f"trained is {baseline / max(trained, 1e-9):.1f}x lower than the best baseline" if trained < baseline else "trained is not below the best baseline", transform=ax.transAxes, ha="right", fontsize=8, style="italic")
+        note = f"trained is {baseline / max(trained, 1e-9):.1f}x lower than its best control" if trained < baseline else "a control does at least as well as the trained encoder"
+        ax.set_title(f"{row}: {metrics[row]}   |   {choices[row]}\n{note}", loc="left", fontsize=8.5)
     axes[-1, 0].set_xlabel("error on held-out examples (lower is better); each panel has its own scale and its own metric, so compare bars within a panel")
     fig.suptitle("One core, five worlds: each trained encoder against its controls, on the question its world asks", y=1.0)
     plt.tight_layout()
@@ -440,11 +441,11 @@ def plot_quiz_runs(q1_seeds, q2_seeds, q3_values, q4_seeds, q5_seeds, signature,
     axes[0].set(title="Q1: frequency error", ylabel="normalised probe error")
     axes[1].bar(["sees all", "sees visible", "random"], [au["trained"], float(np.mean(q2_seeds)), au["random / untuned"]], color=[BLUE, RED, GREY])
     axes[1].set(title="Q2: pitch error")
-    axes[2].bar(["A content", "B motion", "C random motion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
+    axes[2].bar(["A\ncontent", "B\nmotion", "C random\nmotion"], [q3_values[k] for k in "ABC"], color=[BLUE, RED, GREY])
     axes[2].set(title="Q3: digit error")
     axes[3].bar(["1,500 photos", "375 photos"], [q4_full, float(np.mean(q4_seeds))], color=[BLUE, RED])
     axes[3].set(title="Q4: caption retrieval, top-1")
-    axes[4].bar(["no JEPA", "weight 1", "weight 100", "weight 100,\nshuffled twin"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds)), float(np.mean(q5_shuffled))], color=[GREY, BLUE, RED, "#dd8452"])
+    axes[4].bar(["no\nJEPA", "weight\n1", "weight\n100", "100,\nshuffled"], [q5_matches[0], q5_matches[1], float(np.mean(q5_seeds)), float(np.mean(q5_shuffled))], color=[GREY, BLUE, RED, "#dd8452"])
     axes[4].set(title="Q5: exact matches of 300")
     for ax in axes:
         ax.grid(axis="y", alpha=0.3)
