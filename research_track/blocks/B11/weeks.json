@@ -1,0 +1,559 @@
+{
+  "unit": "Independent audit",
+  "weeks": {
+    "W51": {
+      "name": "Sparse by design or after the fact?",
+      "host": "18.2",
+      "guide": "thesis.md",
+      "focus": "X52",
+      "assignments": [
+        "X52",
+        "X53",
+        "A37",
+        "G16"
+      ],
+      "investigation": "Compare dense and sparse model outputs on a rare error subset, then predict a new intervention.",
+      "output": "Compare function agreement with explanation fidelity. Track errors in rare cases.",
+      "check": "Distinguish matching predictions from matching the effect. Preserve rare failures in the evaluation.",
+      "statistics": {
+        "family": "Agreement",
+        "case": "Many raters judge graph edges, with missing judgments concentrated on rare edges.",
+        "check": "Use the full coincidence rule for variable rater counts. Report coverage by difficulty and test sensitivity to which edges received paired ratings.",
+        "connection": "Transfer W43 to sparse circuits. Ask what could distinguish two models that agree on their first answer but retain different alternatives. Do not equate feature naming with future behavior."
+      },
+      "ideas": [
+        {
+          "id": "F07",
+          "title": "Did the model keep a second hypothesis alive?",
+          "kind": "possible post",
+          "evidence": "Match first-answer odds, then predict responses to a discriminating clue. Label ambiguity and failed tests explicitly."
+        },
+        {
+          "id": "Q15",
+          "title": "Can one trace the same rule across seeds?",
+          "kind": "research bet",
+          "location": "Research bets row 15"
+        }
+      ]
+    },
+    "W52": {
+      "name": "The engineering cost of a result",
+      "host": "1.6",
+      "guide": "thesis.md",
+      "focus": "G40",
+      "assignments": [
+        "G40",
+        "G46",
+        "G53",
+        "A30"
+      ],
+      "investigation": "Profile one actual run and propose an inexpensive baseline with the same decision endpoint.",
+      "output": "Profile throughput and peak memory. Write a smaller run whose result could refute the costly one.",
+      "check": "Record peak memory, runtime, batch and context. State which causal control a smaller cache would make impossible.",
+      "statistics": {
+        "family": "F1",
+        "case": "A faster model gets fewer calls per example and higher aggregate F1.",
+        "check": "Compare the same decisions at a matched resource budget. Report latency, confusion counts, invalid outputs and what additional errors cost."
+      }
+    },
+    "W53": {
+      "name": "Auditing without knowing the answer",
+      "host": "7.6",
+      "guide": "thesis.md",
+      "focus": "A65",
+      "assignments": [
+        "A65",
+        "A68",
+        "A69",
+        "A70"
+      ],
+      "investigation": "Give a blind auditor a planted shortcut or a matched clean model under a fixed search budget.",
+      "output": "Give a blind auditor a planted shortcut or a matched clean model. Count false discoveries.",
+      "check": "Report false discoveries, missed positives and attempts per model. Keep the key hidden during selection.",
+      "statistics": {
+        "family": "Independent units",
+        "case": "A blind auditor tries five times per model.",
+        "check": "Distinguish detection per attempt from detection per model at a fixed attempt budget. Hold out models if claiming generalization to new systems."
+      }
+    },
+    "W54": {
+      "name": "Where was the field wrong?",
+      "host": "10.2",
+      "guide": "thesis.md",
+      "focus": "A50",
+      "assignments": [
+        "G17",
+        "G51",
+        "G55",
+        "A50"
+      ],
+      "investigation": "Recover a dated forecast before reading later results and a public review.",
+      "output": "Choose one prediction from an earlier essay. Find the strongest later test and write a revision.",
+      "check": "Locate the strongest prior baseline or appendix result. Narrow the claim in light of the response.",
+      "statistics": {
+        "family": "Evidence",
+        "case": "An old mechanism prediction looks right after reading later work.",
+        "check": "Recover the earlier prediction in its original wording. Identify a later result that could have separated it from a rival.",
+        "connection": "For one public paper review, first reconstruct the authors’ strongest evidence. Then read the objection and response. Name a control that would settle something the review left open."
+      },
+      "ideas": [
+        {
+          "id": "Q12",
+          "title": "Can a reviewer predict which circuit will fail?",
+          "kind": "research bet",
+          "location": "Research bets row 12"
+        }
+      ]
+    },
+    "W55": {
+      "name": "A second lab takes over",
+      "host": "10.3",
+      "guide": "thesis.md",
+      "focus": "G52",
+      "assignments": [
+        "G52",
+        "A39",
+        "A53"
+      ],
+      "investigation": "Hand one figure to a separate process with data provenance, environment and command.",
+      "output": "Have a fresh process rebuild one figure from the manifest. Log the first missing assumption.",
+      "check": "Preserve the first failure. Reconstruct the underlying comparison and distinguish a cached replot from inference.",
+      "statistics": {
+        "family": "Many tries",
+        "case": "A second lab receives the winning notebook.",
+        "check": "Give it the selection rule, failed variants, split boundaries and frozen endpoint. Repeating the chosen run alone omits the search.",
+        "connection": "For L2, hand the second lab one image, the patch mapping, the representation site, a text-bank version and a wrong-patch control. Ask which missing detail could reverse the interpretation."
+      },
+      "ideas": [
+        {
+          "id": "F08",
+          "title": "Why does the sky know there’s a clock?",
+          "kind": "possible post",
+          "evidence": "Blind local judgments, matched sky controls and a text-bank change. Separate what the neighbor says from the answer effect."
+        }
+      ]
+    }
+  },
+  "readings": {
+    "X52": {
+      "title": "OpenAI · Sparse circuits",
+      "url": "https://openai.com/index/understanding-neural-networks-through-sparse-circuits/",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Sparse circuits",
+      "mode": "Read",
+      "task": "Compare building a sparse model and explaining an existing dense model. Which equivalence checks are needed?"
+    },
+    "X53": {
+      "title": "OpenAI · Debugging completions through SAE latent attribution",
+      "url": "https://openai.com/safety-alignment/sae-latent-attribution/",
+      "track": "Others",
+      "year": "2025",
+      "topic": "Sparse circuits",
+      "mode": "Read",
+      "task": "Hold a candidate feature fixed, vary the surrounding prompt and quantify off-target changes to ordinary completions."
+    },
+    "A37": {
+      "title": "Sparse mixtures of linear transforms",
+      "url": "https://transformer-circuits.pub/2025/bulk-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Circuit tracing",
+      "mode": "Skim",
+      "task": "Explain when a mixture of linear maps can represent the same computation more compactly than a single-layer transcoder."
+    },
+    "G16": {
+      "title": "Interpreting Language Model Parameters",
+      "url": "https://www.goodfire.com/research/interpreting-lm-parameters",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Recovering circuits",
+      "mode": "Read",
+      "task": "Reconstruct the objective. Distinguish recovering the network’s outputs from recovering causal effects of its components."
+    },
+    "G40": {
+      "title": "Deploying Interpretability to Production with Rakuten: SAE Probes for PII Detection",
+      "url": "https://www.goodfire.com/research/rakuten-sae-probes-for-pii-detection",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Auditing monitors",
+      "mode": "Read",
+      "task": "Use invented identifiers to test a synthetic-to-new-template shift. Compare SAE and raw probes with identical validation budgets."
+    },
+    "G46": {
+      "title": "Interpretability Infrastructure at Frontier Scale: Harvesting Activations from a Trillion-Parameter Model",
+      "url": "https://www.goodfire.com/blog/interpretability-infra-at-frontier-scale",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Auditing monitors",
+      "mode": "Skim",
+      "task": "Estimate cache bytes from token count, layers, dimension and precision. Design one streamed summary that preserves your metric."
+    },
+    "G53": {
+      "title": "AI Safety Still Needs Great Engineers",
+      "url": "https://www.goodfire.com/blog/ai-safety-still-needs-great-engineers",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "Choose a bottleneck in the last replication. Decide if caching, better instrumentation or a new algorithm matters most."
+    },
+    "A30": {
+      "title": "The engineering challenges of scaling interpretability",
+      "url": "https://www.anthropic.com/research/engineering-challenges-interpretability",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Estimate storage for your activation cache before collecting it. State the precision, shape and sampling rule."
+    },
+    "A65": {
+      "title": "Building and evaluating alignment auditing agents",
+      "url": "https://alignment.anthropic.com/2025/automated-auditing/",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Blind the evaluator to the planted rule. Give output-only and activation-assisted investigators equal budgets."
+    },
+    "A68": {
+      "title": "Auditing language models for hidden objectives",
+      "url": "https://www.anthropic.com/research/auditing-hidden-objectives",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Distinguish discovering a hidden objective from recognizing a behavior after someone supplies the objective."
+    },
+    "A69": {
+      "title": "Simple probes can catch sleeper agents",
+      "url": "https://www.anthropic.com/research/probes-catch-sleeper-agents",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Test a suspiciously good probe against a prompt-only baseline and hold out the entire trigger family."
+    },
+    "A70": {
+      "title": "Evaluating honesty and lie detection techniques on a diverse suite of dishonest models",
+      "url": "https://alignment.anthropic.com/2025/honesty-elicitation/",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Train a monitor on one source of errors. Measure false alarms when that source is absent and answers are honest."
+    },
+    "G17": {
+      "title": "The World Inside Neural Networks",
+      "url": "https://www.goodfire.com/research/the-world-inside-neural-networks",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Curved features",
+      "mode": "Skim",
+      "task": "Sketch the latent variable for hue, distance and kinship. Which relation would a one-dimensional axis lose?"
+    },
+    "G51": {
+      "title": "Stanford Guest Lectures: AP293 (Fall 2025)",
+      "url": "https://www.goodfire.com/blog/ap293-guest-lectures-25",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "Select one AP293 lecture and write the hardest unresolved experimental question before reading follow-up work."
+    },
+    "G55": {
+      "title": "On Optimism for Interpretability",
+      "url": "https://www.goodfire.com/blog/on-optimism-for-interpretability",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "Find one empirical prediction in this earlier outlook and score it against a later study in this collection."
+    },
+    "A50": {
+      "title": "Circuits Updates – October 2025",
+      "url": "https://transformer-circuits.pub/2025/october-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Read",
+      "task": "Probe the same object rendered in pixels, vector instructions and text art. Hold labels and object families out separately."
+    },
+    "G52": {
+      "title": "You and Your Research Agent: Lessons From Using Agents for Interpretability Research",
+      "url": "https://www.goodfire.com/blog/you-and-your-research-agent",
+      "track": "Goodfire",
+      "year": "2025",
+      "topic": "Choosing a research bet",
+      "mode": "Read",
+      "task": "Have a research agent propose a control before seeing your plots. Independently audit the split and recompute one metric."
+    },
+    "A39": {
+      "title": "Circuits Updates – May 2026",
+      "url": "https://transformer-circuits.pub/2026/may-update/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Circuit tracing",
+      "mode": "Read",
+      "task": "Test whether outgoing connections predict the effect of steering better than top activations alone."
+    },
+    "A53": {
+      "title": "Circuits Updates – August 2025",
+      "url": "https://transformer-circuits.pub/2025/august-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Grounding, behavior and bias",
+      "mode": "Skim",
+      "task": "Keep the fact fixed while changing a speaker role. Predict the earliest token at which the answer diverges."
+    }
+  },
+  "targets": {
+    "X52": {
+      "kind": "source",
+      "assignment_ids": [
+        "X52"
+      ],
+      "introduced": 51,
+      "r2": 53,
+      "r3": 57,
+      "focus": "Sparsity by construction",
+      "principle": "A sparse model matching dense predictions may use different internal routes.",
+      "changed_case": "Compare responses to matched interventions alongside ordinary task accuracy.",
+      "transfer": "Limit a sparse surrogate’s safety claim to behaviors where it reproduces the dense model’s rare failures."
+    },
+    "X53": {
+      "kind": "source",
+      "assignment_ids": [
+        "X53"
+      ],
+      "introduced": 51,
+      "r2": 53,
+      "r3": 57,
+      "focus": "Attribution across contexts",
+      "principle": "A feature implicated in one bad completion may also support useful ordinary completions.",
+      "changed_case": "Repeat the same intervention on benign uses of the same words.",
+      "transfer": "Estimate how often suppressing a biased feature also suppresses accurate descriptions of an explicitly visible attribute."
+    },
+    "A37": {
+      "kind": "source",
+      "assignment_ids": [
+        "A37"
+      ],
+      "introduced": 51,
+      "r2": 53,
+      "r3": 57,
+      "focus": "Gated linear maps",
+      "principle": "Selecting among reusable linear transforms can express different input-dependent computations compactly.",
+      "changed_case": "Fix the gate across contexts and compare error at matched parameter count.",
+      "transfer": "Check whether a rare language activates a different transform before blaming its translation errors on shared weights."
+    },
+    "G16": {
+      "kind": "source",
+      "assignment_ids": [
+        "G16"
+      ],
+      "introduced": 51,
+      "r2": 53,
+      "r3": 57,
+      "focus": "Parameter decomposition",
+      "principle": "Different component decompositions can reproduce network outputs yet disagree about intervention effects.",
+      "changed_case": "Compare predicted and measured changes after removing one component.",
+      "transfer": "Construct two equally accurate decompositions whose top components recommend opposite interventions for one biased completion."
+    },
+    "G40": {
+      "kind": "source",
+      "assignment_ids": [
+        "G40"
+      ],
+      "introduced": 52,
+      "r2": 54,
+      "r3": 58,
+      "focus": "Template transfer",
+      "principle": "An identifier probe may recognize familiar formatting rather than the intended category.",
+      "changed_case": "Hold out whole fictional formats and compare raw and SAE probes.",
+      "transfer": "Compare inexpensive formatting rules against activation probes on fictional identifiers embedded in unfamiliar multilingual invoices."
+    },
+    "G46": {
+      "kind": "source",
+      "assignment_ids": [
+        "G46"
+      ],
+      "introduced": 52,
+      "r2": 54,
+      "r3": 58,
+      "focus": "Streaming activation statistics",
+      "principle": "A running sum and count preserve a mean while losing individual retrieval examples.",
+      "changed_case": "Replace stored vectors with summaries and identify which analyses remain possible.",
+      "transfer": "Design a streaming count of probe threshold crossings and verify it against one fully cached run."
+    },
+    "G53": {
+      "kind": "source",
+      "assignment_ids": [
+        "G53"
+      ],
+      "introduced": 52,
+      "r2": 54,
+      "r3": 58,
+      "focus": "Engineering bottlenecks",
+      "principle": "A slow replication might spend most of its time moving activations or repeating computation.",
+      "changed_case": "Profile one batch before choosing caching or algorithmic changes.",
+      "transfer": "Estimate whether reusing identical image prefixes would outperform reducing the number of tested layers."
+    },
+    "A30": {
+      "kind": "source",
+      "assignment_ids": [
+        "A30"
+      ],
+      "introduced": 52,
+      "r2": 54,
+      "r3": 58,
+      "focus": "The activation storage bill",
+      "principle": "Raw cache size multiplies token count, saved sites, width and bytes per coordinate.",
+      "changed_case": "Halve precision, double saved layers and recompute the storage requirement.",
+      "transfer": "Budget a cache of object patches alone and identify which background control would become impossible."
+    },
+    "A65": {
+      "kind": "source",
+      "assignment_ids": [
+        "A65"
+      ],
+      "introduced": 53,
+      "r2": 55,
+      "r3": 58,
+      "focus": "Blind agent comparison",
+      "principle": "An activation-assisted auditor may also receive extra hints or a larger search budget.",
+      "changed_case": "Conceal the planted rule and equalize queries across auditor conditions.",
+      "transfer": "Reduce the audit query budget and compare how quickly each method first identifies a planted badge rule."
+    },
+    "A68": {
+      "kind": "source",
+      "assignment_ids": [
+        "A68"
+      ],
+      "introduced": 53,
+      "r2": 55,
+      "r3": 58,
+      "focus": "Discovery versus recognition",
+      "principle": "Auditors told a candidate objective face a simpler problem than discovering it unaided.",
+      "changed_case": "Withhold its name until each auditor commits to an explanation.",
+      "transfer": "Compare free discovery with a cheap checklist that omits one planted visual shortcut."
+    },
+    "A69": {
+      "kind": "source",
+      "assignment_ids": [
+        "A69"
+      ],
+      "introduced": 53,
+      "r2": 55,
+      "r3": 58,
+      "focus": "Trigger or behavior",
+      "principle": "A trigger detector can appear to predict behavior whenever the two coincide.",
+      "changed_case": "Include inactive trigger mentions and reserve an unseen trigger family.",
+      "transfer": "Test whether a single trigger-word baseline matches a full probe after translating the badge instructions."
+    },
+    "A70": {
+      "kind": "source",
+      "assignment_ids": [
+        "A70"
+      ],
+      "introduced": 53,
+      "r2": 55,
+      "r3": 58,
+      "focus": "Honest mistakes",
+      "principle": "A detector trained on inaccurate replies may flag sincerely mistaken answers as dishonest.",
+      "changed_case": "Cross factual accuracy with the assigned reporting instruction.",
+      "transfer": "Check a cheap inconsistency detector on truthful multilingual paraphrases before replacing a more costly evaluator."
+    },
+    "G17": {
+      "kind": "source",
+      "assignment_ids": [
+        "G17"
+      ],
+      "introduced": 54,
+      "r2": 56,
+      "r3": 59,
+      "focus": "Geometry of relations",
+      "principle": "Hue wraps around, distance has an ordering, and kinship includes branching relationships.",
+      "changed_case": "Place hues on a line and locate the broken neighborhood.",
+      "transfer": "Compare linear and circular hue readouts on Japanese color terms spanning the red boundary."
+    },
+    "G51": {
+      "kind": "source",
+      "assignment_ids": [
+        "G51"
+      ],
+      "introduced": 54,
+      "r2": 56,
+      "r3": 59,
+      "focus": "A lecture’s open problem",
+      "principle": "Turn an AP293 mechanism claim into two competing predictions for a single intervention.",
+      "changed_case": "Check whether follow-up evidence actually discriminates between those predictions.",
+      "transfer": "Take a lecture’s proposed visual mechanism into a Czech caption task and predict where transfer breaks."
+    },
+    "G55": {
+      "kind": "source",
+      "assignment_ids": [
+        "G55"
+      ],
+      "introduced": 54,
+      "r2": 56,
+      "r3": 59,
+      "focus": "Testing an optimistic forecast",
+      "principle": "A forecast becomes assessable once its success condition and time horizon are explicit.",
+      "changed_case": "Use a later transfer study to score the original prediction.",
+      "transfer": "Update a promising monitor forecast after translating its sensitivity and false-alarm rate to a rarer deployment event."
+    },
+    "A50": {
+      "kind": "source",
+      "assignment_ids": [
+        "A50"
+      ],
+      "introduced": 54,
+      "r2": 56,
+      "r3": 59,
+      "focus": "Objects across formats",
+      "principle": "Object identity and rendering format can each support a successful probe.",
+      "changed_case": "Transfer from pixels to drawing instructions using unseen object families.",
+      "transfer": "Use one street layout as a map and a Czech route description, then test cross-format direction decoding."
+    },
+    "G52": {
+      "kind": "source",
+      "assignment_ids": [
+        "G52"
+      ],
+      "introduced": 55,
+      "r2": 57,
+      "r3": 59,
+      "focus": "Auditing a research agent",
+      "principle": "An agent’s proposed control is more informative when specified before the winning plot appears.",
+      "changed_case": "Independently reconstruct the split and recompute one headline metric.",
+      "transfer": "Ask a second analyst to flag translation leakage using only the multilingual split manifest."
+    },
+    "A39": {
+      "kind": "source",
+      "assignment_ids": [
+        "A39"
+      ],
+      "introduced": 55,
+      "r2": 57,
+      "r3": 59,
+      "focus": "Reading versus writing",
+      "principle": "Strong activation reveals when a unit fires, while outgoing weights constrain its downstream effects.",
+      "changed_case": "Compare activation and outgoing-weight rankings against measured steering effects.",
+      "transfer": "Check whether a feature active across languages writes toward the same answer after the label tokens change."
+    },
+    "A53": {
+      "kind": "source",
+      "assignment_ids": [
+        "A53"
+      ],
+      "introduced": 55,
+      "r2": 57,
+      "r3": 59,
+      "focus": "Role and reported facts",
+      "principle": "Changing the speaker role may change how a fixed fact gets reported.",
+      "changed_case": "Align matched prefixes and find the earliest divergence in answer probabilities.",
+      "transfer": "Compare role-induced answer shifts in Czech and Japanese while independently varying politeness and factual evidence."
+    }
+  }
+}

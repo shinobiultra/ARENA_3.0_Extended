@@ -1,0 +1,307 @@
+{
+  "unit": "Defend and release",
+  "weeks": {
+    "W56": {
+      "name": "Reread for a failed prediction",
+      "host": "10.2",
+      "guide": "viva.md",
+      "focus": "A25",
+      "assignments": [
+        "A25",
+        "A26",
+        "A28"
+      ],
+      "investigation": "Select a failed prediction with a plausible alternative explanation. Revise the scope and retest.",
+      "output": "Rescue one negative result by narrowing its claim. Name the original result you would withdraw.",
+      "check": "Name the original assertion that must be withdrawn. A reproducible negative result counts.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "The rerun matches the original seed but fails on a new initialization.",
+        "check": "Separate deterministic reproducibility from method stability. Keep both results and record what randomness changed.",
+        "connection": "Revisit one rejected prediction. Date it, restore the information available at the time and explain whether a new result changed the estimate or the question."
+      }
+    },
+    "W57": {
+      "name": "From curiosity to a testable safety claim",
+      "host": "9.5",
+      "guide": "viva.md",
+      "focus": "A64",
+      "assignments": [
+        "G54",
+        "G56",
+        "A64"
+      ],
+      "investigation": "Define one measurable risk event, an intervention deadline and an acceptable alert cost.",
+      "output": "Write the narrowest observable event and the harm caused by a false alarm.",
+      "check": "State who bears a false alarm and what evidence remains necessary before escalation.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Select between two safety monitors with the same overall recall.",
+        "check": "Compare which cases each catches in time at the same alert budget. Weight missed events by a predeclared cost model.",
+        "connection": "Transfer the geometry experiment from W49 to a safety claim. Ask what non-geometric change could reproduce the same apparent improvement and how to measure it."
+      }
+    },
+    "W58": {
+      "name": "What would a larger lab measure?",
+      "host": "17.4",
+      "guide": "viva.md",
+      "focus": "G57",
+      "assignments": [
+        "G57",
+        "A66",
+        "A67"
+      ],
+      "investigation": "Remove one compute assumption and recheck a known positive and a rare failure.",
+      "output": "Remove one compute assumption. Benchmark the cheap substitute against a known positive.",
+      "check": "Report cost and error on the same examples. Separate new calibration from the frozen threshold.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "A cheaper approximation reduces alert costs while keeping rank order.",
+        "check": "A monotone score transform can preserve rankings and change calibration. Compare the frozen threshold and a separately recalibrated one.",
+        "connection": "Reserve the following two active weeks for separate returns on these late sources. If thesis work reuses one, use the later decision as an extra durability check."
+      }
+    },
+    "W59": {
+      "name": "External validity clinic",
+      "host": "12.5",
+      "guide": "viva.md",
+      "focus": "L2",
+      "assignments": [
+        "A27",
+        "G35",
+        "L2"
+      ],
+      "investigation": "Reuse the W47 visual disagreement with one new language, task and base rate. Treat A27 and G35 as controls.",
+      "output": "Revisit the sharpest earlier disagreement under a new task, language and base rate.",
+      "check": "Enumerate which change is isolated by each comparison and where attribution remains ambiguous. No new reading cycle.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "A multilingual replication has a wide interval centered on zero.",
+        "check": "State which beneficial and harmful effects remain compatible with the evidence. Identify the next independent unit worth collecting.",
+        "connection": "Revisit A27, G35 and L2 together. Use the same data shift to revisit all three, keeping predictive accuracy, temporal sufficiency and visual localization separate."
+      }
+    },
+    "W60": {
+      "name": "Defend and release",
+      "host": "10.1",
+      "guide": "viva.md",
+      "focus": "G50",
+      "assignments": [
+        "A29",
+        "G50",
+        "L19"
+      ],
+      "investigation": "Defend the main figure without slides. Archive failed cases, intervention choices and the reconstruction command.",
+      "output": "Defend the main figure without slides. Archive all controls, thresholds, failure cases and a reproduction command.",
+      "check": "Draw the mechanism from memory, name the strongest rival, bound the claim and propose the cheapest decisive next test.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "Defend a claim in a one-sentence blog headline.",
+        "check": "Name the target population, unit, aggregation and comparator. Give the strongest subgroup counterexample and one unresolved uncertainty.",
+        "connection": "Revisit A29, G50 and L19 together. For each, name the cheapest negative control that could change the main figure’s interpretation."
+      }
+    }
+  },
+  "readings": {
+    "A25": {
+      "title": "Circuits Updates – July 2024",
+      "url": "https://transformer-circuits.pub/2024/july-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Pick one case of unexplained residuals and ask whether a smaller dense basis wins on it."
+    },
+    "A26": {
+      "title": "Circuits Updates – August 2024",
+      "url": "https://transformer-circuits.pub/2024/august-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Sparse features",
+      "mode": "Read",
+      "task": "Write difficult negatives for one apparent feature. Test descriptions against held-out ranked examples."
+    },
+    "A28": {
+      "title": "Circuits Updates – January 2025",
+      "url": "https://transformer-circuits.pub/2025/january-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Sparse features",
+      "mode": "Skim",
+      "task": "Predict which optimization trick moves the dead-atom count without improving held-out behavior."
+    },
+    "G54": {
+      "title": "Our Approach to Safety at Goodfire",
+      "url": "https://www.goodfire.com/blog/our-approach-to-safety",
+      "track": "Goodfire",
+      "year": "2024",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "Name a dual-use risk for the artifact and a release choice that preserves its scientific value."
+    },
+    "G56": {
+      "title": "We can and must solve alignment",
+      "url": "https://www.goodfire.com/blog/we-can-and-must-solve-alignment",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "List the premises needed for interpretability to be the limiting factor in one concrete alignment decision."
+    },
+    "A64": {
+      "title": "Interpretability team priorities update",
+      "url": "https://transformer-circuits.pub/2026/priorities-update/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Choose one failure where a hidden-state monitor would change a concrete response to an incident."
+    },
+    "G57": {
+      "title": "Accelerating Interpretability: A Human Genome Project for AI",
+      "url": "https://www.goodfire.com/blog/accelerating-interpretability",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Choosing a research bet",
+      "mode": "Skim",
+      "task": "Define a unit of mechanistic understanding and a held-out test before proposing a scaling law."
+    },
+    "A66": {
+      "title": "Circuits Updates – April 2025",
+      "url": "https://transformer-circuits.pub/2025/april-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Skim",
+      "task": "Select one dense-feature example. Ask whether forcing a sparse explanation loses a useful negative result."
+    },
+    "A67": {
+      "title": "Circuits Updates – November 2025",
+      "url": "https://transformer-circuits.pub/2025/november-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Auditing and monitoring",
+      "mode": "Read",
+      "task": "Make a benign forced-choice task where the model knows a fact but has been instructed to answer differently."
+    }
+  },
+  "targets": {
+    "A25": {
+      "kind": "source",
+      "assignment_ids": [
+        "A25"
+      ],
+      "introduced": 56,
+      "r2": 58,
+      "r3": 60,
+      "focus": "Structure in the residual",
+      "principle": "An SAE’s reconstruction error may contain a predictable signal missed by its dictionary.",
+      "changed_case": "Fit a small dense basis to residuals and validate on new examples.",
+      "transfer": "Include a held-out case where restoring the dictionary residual reverses the paper’s proposed feature attribution."
+    },
+    "A26": {
+      "kind": "source",
+      "assignment_ids": [
+        "A26"
+      ],
+      "introduced": 56,
+      "r2": 58,
+      "r3": 60,
+      "focus": "Examples near the boundary",
+      "principle": "Top activations can support multiple labels that disagree on near misses.",
+      "changed_case": "Keep the noun fixed while changing its relation or context.",
+      "transfer": "Defend a proposed bias feature against an example quoting biased wording solely to criticize it."
+    },
+    "A28": {
+      "kind": "source",
+      "assignment_ids": [
+        "A28"
+      ],
+      "introduced": 56,
+      "r2": 58,
+      "r3": 60,
+      "focus": "Dead units and utility",
+      "principle": "An optimizer can activate more dictionary units without improving downstream prediction.",
+      "changed_case": "Compare dead-unit counts and held-out logit divergence at equal sparsity.",
+      "transfer": "Show whether reviving unused units improved recovery of rare shapes enough to justify the extra training."
+    },
+    "G54": {
+      "kind": "source",
+      "assignment_ids": [
+        "G54"
+      ],
+      "introduced": 57,
+      "r2": 59,
+      "r3": 60,
+      "focus": "What to release",
+      "principle": "A reproducible safety claim may need less released material than the entire experimental system.",
+      "changed_case": "Check whether a benign synthetic example preserves the decisive comparison.",
+      "transfer": "Draft the smallest public package allowing replication of a monitor result without sharing private annotations."
+    },
+    "G56": {
+      "kind": "source",
+      "assignment_ids": [
+        "G56"
+      ],
+      "introduced": 57,
+      "r2": 59,
+      "r3": 60,
+      "focus": "Is understanding the bottleneck",
+      "principle": "Better interpretation helps a decision only if someone can act on its evidence.",
+      "changed_case": "Assume a perfect detector and identify the remaining obstacle to prevention.",
+      "transfer": "Identify which policy decision would remain unchanged even if the thesis established its proposed circuit conclusively."
+    },
+    "A64": {
+      "kind": "source",
+      "assignment_ids": [
+        "A64"
+      ],
+      "introduced": 57,
+      "r2": 59,
+      "r3": 60,
+      "focus": "Actionable internal evidence",
+      "principle": "An internal warning matters when it changes an incident response in time.",
+      "changed_case": "Add review latency and count which errors remain preventable.",
+      "transfer": "Specify the evidence that would justify escalating a flagged caption to a bilingual human reviewer."
+    },
+    "G57": {
+      "kind": "source",
+      "assignment_ids": [
+        "G57"
+      ],
+      "introduced": 58,
+      "r2": 59,
+      "r3": 60,
+      "focus": "Measuring progress at scale",
+      "principle": "Counting named features rewards quantity even when they predict few causal effects.",
+      "changed_case": "Replace feature count with successful predictions of withheld interventions.",
+      "transfer": "Give a second lab unseen circuit edits and score how accurately the published mechanism predicts their direction."
+    },
+    "A66": {
+      "kind": "source",
+      "assignment_ids": [
+        "A66"
+      ],
+      "introduced": 58,
+      "r2": 59,
+      "r3": 60,
+      "focus": "Cost of forced sparsity",
+      "principle": "A sparsity constraint can hide a useful signal spread across many weak coordinates.",
+      "changed_case": "Compare dense and sparse reconstructions on the same rare behavior.",
+      "transfer": "Quantify the scientific cost of excluding rare cases whose best explanation requires many weak features."
+    },
+    "A67": {
+      "kind": "source",
+      "assignment_ids": [
+        "A67"
+      ],
+      "introduced": 58,
+      "r2": 59,
+      "r3": 60,
+      "focus": "Knowledge versus instructed output",
+      "principle": "A conflicting instruction can alter a reported fact even when its usual answer remains decodable.",
+      "changed_case": "Reverse the instruction while holding the fact and response options fixed.",
+      "transfer": "Defend a claim about retained object information against a model instructed to report the opposite color."
+    }
+  }
+}

@@ -1,0 +1,1 @@
+"""Five-week research blocks."""

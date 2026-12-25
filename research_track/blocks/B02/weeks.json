@@ -1,0 +1,578 @@
+{
+  "unit": "Train the model",
+  "weeks": {
+    "W06": {
+      "name": "Writing the pretraining loop",
+      "host": "17.4",
+      "guide": "dynamics.md",
+      "focus": "X57",
+      "assignments": [
+        "X57",
+        "X2",
+        "G25"
+      ],
+      "investigation": "Count tokens by record type and derive one forward-pass cost estimate on the badge model.",
+      "output": "Write the tokenizer and count training targets, excluded tokens, compute and memory.",
+      "check": "Reconcile context length, target count, vocabulary, trainable parameters and memory units against code.",
+      "statistics": {
+        "family": "Training variation",
+        "case": "Contrast one long training run, five checkpoints and five independent starts.",
+        "check": "Serial checkpoints trace a trajectory. Independent starts help estimate repeatability across training randomness. Neither resamples the corpus.",
+        "variation": "Change prompts but reuse the training seed."
+      },
+      "ideas": [
+        {
+          "id": "I17",
+          "title": "Can five cheap runs beat a smooth scaling law?",
+          "kind": "ideas",
+          "location": "Item 17"
+        }
+      ]
+    },
+    "W07": {
+      "name": "Where did copying come from?",
+      "host": "17.2",
+      "guide": "dynamics.md",
+      "focus": "A4",
+      "assignments": [
+        "A4",
+        "A5",
+        "A6"
+      ],
+      "investigation": "Trace a hand-built previous-token head through a repeated pattern and one distractor. Forecast the induction stripe before showing it.",
+      "output": "Hand-code a previous-token head. Break it on a counterexample and trace the failure.",
+      "check": "A distractor or ablation separates apparent attention from a useful copy. Keep large checkpoint studies optional.",
+      "statistics": {
+        "family": "Paired effects",
+        "case": "Two copying heads each solve 80 of 100 strings. Find the smallest and largest possible number of strings on which exactly one is correct.",
+        "check": "Identical error sets give zero. Disjoint sets of 20 misses each give 40. Keep the two answers for every string together when resampling.",
+        "connection": "Bring back the two-detector example. Ask whether two systems with the same F1 necessarily solve the same cases. A shared error list is one possible world, separate errors another.",
+        "variation": "Swap ten errors without changing either marginal accuracy."
+      }
+    },
+    "W08": {
+      "name": "Which route did the token take?",
+      "host": "5.5",
+      "guide": "dynamics.md",
+      "focus": "X5",
+      "assignments": [
+        "X4",
+        "X5",
+        "G9",
+        "A7"
+      ],
+      "investigation": "Use one prefix to compare three update diagrams and one hand-unrolled recurrent state.",
+      "output": "Compare shared weights, activation-dependent routing and recurrent state on a traced prefix.",
+      "check": "Identify where information persists and distinguish selecting an expert from applying a shared block twice.",
+      "statistics": {
+        "family": "Thresholds and prevalence",
+        "case": "A routing error occurs on 1% of 10,000 inputs. How many alerts arrive at 80% sensitivity and a 5% false-positive rate? What fraction are correct?",
+        "check": "Of 100 errors, 80 are found. Of 9,900 other inputs, 495 trigger alerts. That makes 575 alerts with 80/575 ≈ 13.9% precision.",
+        "connection": "Use the W02 detector decision again. A new population can change precision even when the detector itself stays fixed. State which conditional rates you assumed constant.",
+        "variation": "Cut the positive fraction in half."
+      },
+      "ideas": [
+        {
+          "id": "V03",
+          "title": "Was the missing baseline missing?",
+          "kind": "reviews",
+          "location": "Item 3"
+        }
+      ]
+    },
+    "W09": {
+      "name": "When does a rule generalize?",
+      "host": "17.1",
+      "guide": "dynamics.md",
+      "focus": "X12",
+      "assignments": [
+        "X12",
+        "X13",
+        "A8",
+        "A9"
+      ],
+      "investigation": "Produce two learning curves using the same sample order and different seeds. Align by step and then loss.",
+      "output": "Produce two learning curves with different onset times. Compare matched data order across seeds.",
+      "check": "Specify what onset means and the maximum temporal resolution permitted by checkpoint spacing.",
+      "statistics": {
+        "family": "Power and decisions",
+        "case": "Forecast how much earlier one circuit must emerge to matter. If checkpoints are saved every 100 steps and both appear between steps 400 and 500, can you resolve a 20-step lead?",
+        "check": "Specify a worthwhile step difference and checkpoint resolution. Events between saves are only localized to an interval.",
+        "connection": "First full transfer from W01. Ask for a decision, the competing explanation and the smallest new observation that could break the tie. Use this to adjust the workload.",
+        "variation": "Double views per scene and keep scene count fixed."
+      }
+    },
+    "W10": {
+      "name": "From a demonstration to a policy",
+      "host": "17.3",
+      "guide": "dynamics.md",
+      "focus": "X6",
+      "assignments": [
+        "X6",
+        "X7",
+        "A44"
+      ],
+      "investigation": "Train the small transformer through SFT. Retain the pretraining sweep and the REC, ASK and COPY contrasts.",
+      "output": "Run the badge model through SFT. Save ASK, COPY and the matched-counterfactual table.",
+      "check": "Compare like prompts across stages and show why an ASK explanation can outlive a policy change.",
+      "statistics": {
+        "family": "Averaging",
+        "case": "ASK is correct on 9 of 10 trials and COPY on 1 of 2. Compare the pooled score and the average of the two task scores. Which would change if every ASK record appeared twice?",
+        "check": "Pooling gives 10/12. Giving each task one vote gives (0.90 + 0.50)/2 = 0.70. Repeating ASK gives 19/22 pooled while the task mean stays 0.70. Decide what unit should have equal weight before comparing objectives.",
+        "variation": "Double one task’s examples."
+      }
+    }
+  },
+  "readings": {
+    "X57": {
+      "title": "Stanford CS336 · Training from scratch",
+      "url": "https://cs336.stanford.edu/",
+      "track": "Others",
+      "year": "2026",
+      "topic": "Model training",
+      "mode": "Read",
+      "task": "Pick one assignment on data or scaling. Budget tokens, FLOPs and activation memory separately for your replication."
+    },
+    "X2": {
+      "title": "Training Compute-Optimal Large Language Models",
+      "url": "https://arxiv.org/abs/2203.15556",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Model architecture and scaling",
+      "mode": "Read",
+      "task": "Hold compute fixed. Predict the curve when doubling data and halving active parameters. Where is the approximation weakest?"
+    },
+    "G25": {
+      "title": "Why Larger Models Learn More: Effects of Capacity, Interference, and Rare-Task Retention",
+      "url": "https://arxiv.org/abs/2605.29548",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "Learning shortcuts",
+      "mode": "Read",
+      "task": "Predict rare-task retention after the same intervening examples at two widths. Separate initial learning from forgetting."
+    },
+    "A4": {
+      "title": "Transformer Circuit Exercises",
+      "url": "https://transformer-circuits.pub/2021/exercises/index.html",
+      "track": "Anthropic",
+      "year": "2021",
+      "topic": "Attention and induction",
+      "mode": "Replicate",
+      "task": "Build the previous-token and induction heads by hand. Find a distractor sequence that breaks one construction."
+    },
+    "A5": {
+      "title": "In-context Learning and Induction Heads",
+      "url": "https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html",
+      "track": "Anthropic",
+      "year": "2022",
+      "topic": "Attention and induction",
+      "mode": "Replicate",
+      "task": "Predict which checkpoint first shows a diagonal attention stripe, a copying benefit and a causal ablation effect."
+    },
+    "A6": {
+      "title": "HeadVis: An Interactive Tool For Investigating Attention Heads",
+      "url": "https://transformer-circuits.pub/2026/headvis/index.html",
+      "track": "Anthropic",
+      "year": "2026",
+      "topic": "Attention and induction",
+      "mode": "Read",
+      "task": "Inspect a fuzzy induction head. Does it copy the matching string or a relation between words?"
+    },
+    "X4": {
+      "title": "Efficient Large Scale Language Modeling with Mixtures of Experts",
+      "url": "https://arxiv.org/abs/2112.10684",
+      "track": "Others",
+      "year": "2021",
+      "topic": "Model architecture and scaling",
+      "mode": "Read",
+      "task": "For a token that changes its selected expert, hold routing fixed and retest a feature edit."
+    },
+    "X5": {
+      "title": "Mamba · Linear-time sequence modeling",
+      "url": "https://arxiv.org/abs/2312.00752",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Model architecture and scaling",
+      "mode": "Read",
+      "task": "Unroll three selective updates. Which input controls memory retention, and what is lost if it is replaced by a constant?"
+    },
+    "G9": {
+      "title": "Neuron-Based Attention Might Just Work",
+      "url": "https://www.goodfire.com/research/neuron-based-attention-might-just-work",
+      "track": "Goodfire",
+      "year": "2026",
+      "topic": "The choice of units",
+      "mode": "Read",
+      "task": "Distinguish learning a sparse query/key basis from rotating an existing head. Derive when a joint rotation preserves attention."
+    },
+    "A7": {
+      "title": "Circuits Updates – September 2025",
+      "url": "https://transformer-circuits.pub/2025/september-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Attention and induction",
+      "mode": "Skim",
+      "task": "Design a prompt where a newly defined category and a familiar category imply different next words."
+    },
+    "X12": {
+      "title": "Grokking · Generalization beyond overfitting",
+      "url": "https://arxiv.org/abs/2201.02177",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Training dynamics and data attribution",
+      "mode": "Read",
+      "task": "Lock a train/test rule split and forecast whether the training trajectory should look abrupt in all coordinates."
+    },
+    "X13": {
+      "title": "Progress measures for grokking",
+      "url": "https://arxiv.org/abs/2301.05217",
+      "track": "Others",
+      "year": "2023",
+      "topic": "Training dynamics and data attribution",
+      "mode": "Read",
+      "task": "Remove selected Fourier components of a toy logit function. Separate a progress coordinate from a causal necessity."
+    },
+    "A8": {
+      "title": "Circuits Updates – July 2025",
+      "url": "https://transformer-circuits.pub/2025/july-update/index.html",
+      "track": "Anthropic",
+      "year": "2025",
+      "topic": "Attention and induction",
+      "mode": "Skim",
+      "task": "Re-express a copying head using feature interactions. Identify the term hidden by the simpler account."
+    },
+    "A9": {
+      "title": "Circuits Updates – September 2024",
+      "url": "https://transformer-circuits.pub/2024/september-update/index.html",
+      "track": "Anthropic",
+      "year": "2024",
+      "topic": "Attention and induction",
+      "mode": "Read",
+      "task": "Decide whether a successor head discovered on digits transfers to weekdays. Save the oversampling note for the SAE study."
+    },
+    "X6": {
+      "title": "InstructGPT · Following instructions with human feedback",
+      "url": "https://arxiv.org/abs/2203.02155",
+      "track": "Others",
+      "year": "2022",
+      "topic": "Post-training and reward",
+      "mode": "Read",
+      "task": "Trace one preference through demonstrations, reward modeling and the policy update. Locate the first point it could change reporting."
+    },
+    "X7": {
+      "title": "LoRA · Low-rank adaptation",
+      "url": "https://arxiv.org/abs/2106.09685",
+      "track": "Others",
+      "year": "2021",
+      "topic": "Post-training and reward",
+      "mode": "Read",
+      "task": "Prove the rank bound on one linear update. Show why the same bound need not hold on a matrix of final predictions."
+    },
+    "A44": {
+      "title": "Studying large language model generalization with influence functions",
+      "url": "https://www.anthropic.com/research/studying-large-language-model-generalization-with-influence-functions",
+      "track": "Anthropic",
+      "year": "2023",
+      "topic": "Training and model differences",
+      "mode": "Read",
+      "task": "Derive an influence estimate for a tiny regularized model and compare the sign with explicit leave-one-out retraining."
+    }
+  },
+  "targets": {
+    "X57": {
+      "kind": "source",
+      "assignment_ids": [
+        "X57"
+      ],
+      "introduced": 6,
+      "r2": 8,
+      "r3": 14,
+      "focus": "Three training budgets",
+      "principle": "The same token count can require different compute and peak activation memory.",
+      "changed_case": "Keep tokens per update fixed and accumulate smaller microbatches.",
+      "transfer": "Budget activation storage for matched Japanese and Czech prompts when one translation needs twice as many tokens."
+    },
+    "X2": {
+      "kind": "source",
+      "assignment_ids": [
+        "X2"
+      ],
+      "introduced": 6,
+      "r2": 8,
+      "r3": 14,
+      "focus": "Fixed compute tradeoffs",
+      "principle": "A rough parameter–token product budget allows a smaller model to see more data.",
+      "changed_case": "Halve dense parameters and double tokens, then account for attention costs.",
+      "transfer": "Choose how to spend a fixed training budget when rare facts appear only once per million tokens."
+    },
+    "G25": {
+      "kind": "source",
+      "assignment_ids": [
+        "G25"
+      ],
+      "introduced": 6,
+      "r2": 8,
+      "r3": 14,
+      "focus": "Learning versus forgetting",
+      "principle": "A rare task can be mastered initially and forgotten during unrelated training.",
+      "changed_case": "Match initial accuracy across widths before replaying identical intervening examples.",
+      "transfer": "Distinguish a missing Japanese fact from one lost during subsequent English instruction tuning."
+    },
+    "H1": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 6,
+      "r2": 8,
+      "r3": 14,
+      "focus": "Entropy with memory",
+      "principle": "Two fair bits followed by their parity yield two-thirds of a bit per token.",
+      "changed_case": "Compare the best bigram predictor with one that knows triple boundaries and both bits.",
+      "transfer": "Estimate how much uncertainty remains about a fictional birth year after a paraphrase reveals its decade.",
+      "title": "A Mathematical Theory of Communication",
+      "url": "https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf"
+    },
+    "M05": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 6,
+      "r2": 8,
+      "r3": 14,
+      "focus": "Normalization",
+      "principle": "RMS normalization scales radial and transverse changes differently.",
+      "changed_case": "Contrast doubling a vector with adding an orthogonal vector of equal norm.",
+      "transfer": "Diagnose a steering effect lost at the final norm.",
+      "title": "Normalization is part of the readout"
+    },
+    "A4": {
+      "kind": "source",
+      "assignment_ids": [
+        "A4"
+      ],
+      "introduced": 7,
+      "r2": 9,
+      "r3": 15,
+      "focus": "The previous-token write",
+      "principle": "In A B C A, the representation at B can carry its predecessor A.",
+      "changed_case": "Corrupt the predecessor write at B and compare an unrelated patch.",
+      "transfer": "Locate the predecessor write that could make a repeated object name trigger its earlier color."
+    },
+    "A5": {
+      "kind": "source",
+      "assignment_ids": [
+        "A5"
+      ],
+      "introduced": 7,
+      "r2": 9,
+      "r3": 15,
+      "focus": "An induction stripe",
+      "principle": "A diagonal attention stripe, a copying benefit and causal dependence can emerge at different times.",
+      "changed_case": "Track all three through checkpoints and ablate a matched control head.",
+      "transfer": "Explain why a head tracking repeated captions might be dispensable once the image alone resolves the answer."
+    },
+    "A6": {
+      "kind": "source",
+      "assignment_ids": [
+        "A6"
+      ],
+      "introduced": 7,
+      "r2": 9,
+      "r3": 15,
+      "focus": "Fuzzy copying",
+      "principle": "Exact string repetition and semantic matching predict different attention on a paraphrased prefix.",
+      "changed_case": "Substitute a synonym for the earlier match while preserving the relation.",
+      "transfer": "Design a bilingual copying test using translated object names with no shared token IDs."
+    },
+    "X4": {
+      "kind": "source",
+      "assignment_ids": [
+        "X4"
+      ],
+      "introduced": 8,
+      "r2": 10,
+      "r3": 16,
+      "focus": "Changing experts",
+      "principle": "A feature edit can change both which expert runs and what that expert computes.",
+      "changed_case": "Replay the edit with the original routing choices fixed.",
+      "transfer": "Explain how an SAE trained on frequently selected experts could miss a rare error on image tokens."
+    },
+    "X5": {
+      "kind": "source",
+      "assignment_ids": [
+        "X5"
+      ],
+      "introduced": 8,
+      "r2": 10,
+      "r3": 16,
+      "focus": "Selective memory",
+      "principle": "Input-dependent state updates can change how long earlier evidence survives.",
+      "changed_case": "Replace the selective transition with a constant across three updates.",
+      "transfer": "Predict which intervening caption would erase an earlier visual clue despite equal sequence lengths."
+    },
+    "G9": {
+      "kind": "source",
+      "assignment_ids": [
+        "G9"
+      ],
+      "introduced": 8,
+      "r2": 10,
+      "r3": 16,
+      "focus": "Rotation before sparsity",
+      "principle": "Joint orthogonal rotation preserves query–key dot products until coordinate-dependent pruning intervenes.",
+      "changed_case": "Apply the same top-k rule before and after rotation.",
+      "transfer": "Test whether reconstructing sparse queries and keys preserves the winning image patch under changes of basis."
+    },
+    "A7": {
+      "kind": "source",
+      "assignment_ids": [
+        "A7"
+      ],
+      "introduced": 8,
+      "r2": 10,
+      "r3": 16,
+      "focus": "Temporary categories",
+      "principle": "A familiar category and a definition introduced in context can imply opposite continuations.",
+      "changed_case": "Redefine one category boundary and test an unseen member.",
+      "transfer": "Separate a feature for a new definition from a familiar noun detector using conflicting definitions of bias."
+    },
+    "M25": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 8,
+      "r2": 10,
+      "r3": 16,
+      "focus": "Rare events",
+      "principle": "The negative population multiplies the cost of a small false-alarm rate.",
+      "changed_case": "Hold sensitivity and false-positive rate fixed, then divide prevalence by ten.",
+      "transfer": "Translate precision into review workload at the deployment base rate.",
+      "title": "Monitoring under a rare base rate"
+    },
+    "X12": {
+      "kind": "source",
+      "assignment_ids": [
+        "X12"
+      ],
+      "introduced": 9,
+      "r2": 11,
+      "r3": 17,
+      "focus": "Delayed generalization",
+      "principle": "Training accuracy can saturate long before generalization improves on held-out rule cases.",
+      "changed_case": "Continue past training convergence and compare validation loss with accuracy.",
+      "transfer": "Identify a stopping rule that could miss delayed recovery of an unseen color–shape combination."
+    },
+    "X13": {
+      "kind": "source",
+      "assignment_ids": [
+        "X13"
+      ],
+      "introduced": 9,
+      "r2": 11,
+      "r3": 17,
+      "focus": "Fourier progress",
+      "principle": "A growing frequency component may track progress without being necessary for the learned rule.",
+      "changed_case": "Remove the frequency pair and retest on unseen inputs.",
+      "transfer": "Assess whether a sharper hue spectrum in a wider dictionary predicts more accurate color interventions."
+    },
+    "A8": {
+      "kind": "source",
+      "assignment_ids": [
+        "A8"
+      ],
+      "introduced": 9,
+      "r2": 11,
+      "r3": 17,
+      "focus": "Interactions behind copying",
+      "principle": "Expanding a head’s query and key into features reveals cross-terms hidden by a copying label.",
+      "changed_case": "Change one key feature while holding the copied value fixed.",
+      "transfer": "Predict a failure of object binding when a sparse reconstruction preserves nouns but distorts adjective–noun interactions."
+    },
+    "A9": {
+      "kind": "source",
+      "assignment_ids": [
+        "A9"
+      ],
+      "introduced": 9,
+      "r2": 11,
+      "r3": 17,
+      "focus": "Successor transfer",
+      "principle": "A digit successor circuit could encode a broader ordering rule or a domain-specific lookup.",
+      "changed_case": "Intervene on the same head for digits and weekdays.",
+      "transfer": "Test whether a dictionary preserving digit succession also retains month ordering after compression."
+    },
+    "M12": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 9,
+      "r2": 11,
+      "r3": 17,
+      "focus": "Training dynamics",
+      "principle": "High curvature restricts the stable step size.",
+      "changed_case": "Vary the learning rate along the steep axis of a bowl.",
+      "transfer": "Distinguish a late accuracy jump from a sudden new circuit.",
+      "title": "Optimization and when a circuit appears"
+    },
+    "X6": {
+      "kind": "source",
+      "assignment_ids": [
+        "X6"
+      ],
+      "introduced": 10,
+      "r2": 12,
+      "r3": 18,
+      "focus": "Where preferences enter",
+      "principle": "Demonstrations can teach a reporting convention before reward modeling and policy optimization begin.",
+      "changed_case": "Compare report choices at supervised and reward-optimized checkpoints.",
+      "transfer": "Decide whether a reason feature shared across training seeds could reflect the same scripted demonstrations."
+    },
+    "X7": {
+      "kind": "source",
+      "assignment_ids": [
+        "X7"
+      ],
+      "introduced": 10,
+      "r2": 12,
+      "r3": 18,
+      "focus": "Low-rank adapters",
+      "principle": "A rank bound on one weight update need not bound changes in final predictions.",
+      "changed_case": "Compare update rank with the rank of logit changes across prompts.",
+      "transfer": "Explain why two different adapter factorizations can implement identical weight changes despite mismatched individual components."
+    },
+    "A44": {
+      "kind": "source",
+      "assignment_ids": [
+        "A44"
+      ],
+      "introduced": 10,
+      "r2": 12,
+      "r3": 18,
+      "focus": "Influence as approximation",
+      "principle": "A local curvature-based estimate of reweighting can disagree with full retraining after deletion.",
+      "changed_case": "Remove one example exactly and compare effect signs across damping values.",
+      "transfer": "Challenge a training example’s apparent influence by removing its whole family of near-duplicate captions."
+    },
+    "H3": {
+      "kind": "history",
+      "assignment_ids": [],
+      "introduced": 10,
+      "r2": 12,
+      "r3": 18,
+      "focus": "Relations across renamed worlds",
+      "principle": "Sharing relation embeddings across isomorphic grids might support missing-edge prediction despite unrelated city names.",
+      "changed_case": "Permute destinations independently for each relation and retest the missing row.",
+      "transfer": "Align city representations across training seeds using known neighborhoods and test transfer on withheld street relations.",
+      "title": "Learning representations by back-propagating errors",
+      "url": "https://www.cs.toronto.edu/~hinton/absps/naturebp.pdf"
+    },
+    "M18": {
+      "kind": "math",
+      "assignment_ids": [],
+      "introduced": 10,
+      "r2": 12,
+      "r3": 18,
+      "focus": "Masked sequence loss",
+      "principle": "An unscored prompt can affect scored completions.",
+      "changed_case": "Change output length under token and example averaging.",
+      "transfer": "Separate what SFT taught about a report from what it taught about an answer.",
+      "title": "Sequence training and credit"
+    }
+  }
+}
