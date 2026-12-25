@@ -432,6 +432,10 @@ def render(query) -> None:
         comparison(course, week)
     if week in {"W02", "W10", "W28", "W34", "W37"}:
         badge_experiment(week)
+    if week in {"W47", "W48"}:
+        from mastery_hub.research_vision import recorded_vision
+
+        recorded_vision(week)
     readings(course, week)
     extras(course, week)
     review(course, week)
