@@ -396,3 +396,49 @@ def test_solution_passes(test_name, solution_name):
 def test_wrong_variant_fails(test_name, solution_name, wrong):
     with pytest.raises((AssertionError, ValueError, IndexError, RuntimeError)):
         getattr(tests, test_name)(wrong)
+
+
+# --- direction_shares: provided code, but its reading was wrong before ------------------------------------------------
+
+
+def _shared_pair(patterns, rows):
+    """Two identical models that write `rows` with binary amplitudes `patterns`; a crosscoder that reconstructs both."""
+    model = solutions.Crosscoder(d_model=2, n_latents=2, seed=0)
+    x = (patterns @ rows)[:, None].expand(-1, 2, -1).clone()
+    with t.no_grad():
+        model.decoder.copy_(rows.expand(2, -1, -1))
+    model.forward = lambda _: (patterns, x.clone())  # the exact amplitudes, so only the scaling is under test
+    return model, x
+
+
+def test_overlapping_shared_directions_give_others_a_large_share():
+    """Two shared, independent features with overlapping directions: 'others' exceeds 'own' with nothing decoupled."""
+    patterns = t.tensor([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]).repeat(100, 1)
+    model, x = _shared_pair(patterns, t.tensor([[1.0, 0.0], [3.0, 1.0]]))
+    shares = solutions.direction_shares(model, x, t.tensor([0, 1]))
+    assert shares["own"][0].item() == pytest.approx(0.4, abs=1e-4)
+    assert shares["others"][0].item() == pytest.approx(0.6, abs=1e-4)
+    assert shares["total"].tolist() == pytest.approx([1.0, 1.0], abs=1e-4)
+    source = Path(solutions.__file__).read_text()
+    assert "scaling_verdicts" not in source and '"decoupling"' not in source, "no mechanistic label may come back"
+
+
+def test_direction_shares_abstain_without_enough_firings():
+    """A shared latent that fires 7 times in the scored tokens gets no numbers, not a 'chat-specific' reading."""
+    patterns = t.zeros(400, 2)
+    patterns[:, 1] = 1.0
+    patterns[-7:, 0] = 1.0
+    model, x = _shared_pair(patterns, t.eye(2))
+    shares = solutions.direction_shares(model, x, t.tensor([0, 1]))
+    assert shares["fires"].tolist() == [7, 400]
+    assert all(shares[name][0].isnan() for name in ("total", "own", "others", "error"))
+    assert shares["total"][1].item() == pytest.approx(1.0, abs=1e-4)
+
+
+def test_paired_start_copies_model_a_and_keeps_the_exercise_start_independent():
+    model = solutions.Crosscoder(d_model=8, n_latents=6, seed=0)
+    assert F.cosine_similarity(model.decoder[0], model.decoder[1], dim=-1).abs().max() < 0.99
+    before = model.decoder[0].detach().clone()
+    solutions.pair_the_start(model)
+    assert t.equal(model.decoder[0], model.decoder[1]) and t.equal(model.encoder[0], model.encoder[1])
+    assert t.equal(model.decoder[0], before)
