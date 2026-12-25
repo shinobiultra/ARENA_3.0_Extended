@@ -888,7 +888,7 @@ Now the loop. We want to run the agent on many units, and a language model is mu
 
 - `propose(list of chats) -> list of replies` is the model;
 - `briefs[u]` is the text about unit `u`;
-- `tools[u](action) -> dict(action=..., activation=..., ...)` runs an experiment on unit `u`, and raises `ValueError` if the arguments are not allowed.
+- `tools` holds one function per unit. Called with an action, it runs the experiment and returns a dictionary `{"action": ..., "activation": ..., ...}`; it raises `ValueError` if the arguments are not allowed.
 
 For each of `budget` rounds, build one chat per unit from that unit's own history, call `propose` **once** with all of them, then parse and run each reply. A successful call appends `dict(reply=reply, **result)` to the unit's
 history. A `ValueError` from the parser or from the tool appends `dict(reply=reply, error=str(exc))`: the call is spent. Return the list of histories.
