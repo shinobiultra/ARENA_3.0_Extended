@@ -211,11 +211,12 @@ def plot_hypothesis_ladder(results: dict[str, tuple[float, float]], title: str, 
         ax.text(max(m, 0) + 0.015, yi, f"{m:.2f}", va="center", fontsize=8)
     for name, value in (reference or {}).items():
         ax.axvline(value, ls="--", lw=1, color="gray")
-        ax.text(value, len(names) - 0.4, name, fontsize=7, color="gray", ha="center")
+        ax.text(value - 0.01, len(names) - 0.48, name, fontsize=7, color="gray", ha="right", va="bottom")
     ax.set_yticks(y, names, fontsize=8)
     ax.set_xlabel("loss recovered (0 = everything resampled, 1 = the model)")
     ax.set_xlim(min(-0.05, means.min() - 0.05), 1.12)
-    ax.set_title(title, pad=14)
+    ax.set_ylim(-0.6, len(names) - 0.05)
+    ax.set_title(title)
     ax.grid(alpha=0.3, axis="x")
     plt.tight_layout()
     plt.show()
@@ -261,7 +262,7 @@ def plot_share_maps(maps: dict[str, Tensor], senders: list[str], title: str):
         image = ax.imshow(grid, cmap="RdBu_r", vmin=-1, vmax=1, aspect="auto")
         for i in range(grid.shape[0]):
             for j in range(grid.shape[1]):
-                ax.text(j, i, f"{grid[i, j]:.2f}", ha="center", va="center", fontsize=8, color="white" if abs(grid[i, j]) > 0.6 else "black")
+                ax.text(j, i, f"{round(float(grid[i, j]), 2) + 0.0:.2f}", ha="center", va="center", fontsize=8, color="white" if abs(grid[i, j]) > 0.6 else "black")
         ax.set_xticks([0, 1], ["into the queries", "into the keys"], fontsize=9)
         ax.set_yticks(range(len(senders)), senders, fontsize=8)
         ax.set_title(name, fontsize=10)
@@ -271,13 +272,15 @@ def plot_share_maps(maps: dict[str, Tensor], senders: list[str], title: str):
 
 
 def plot_per_position(curves: dict[str, Tensor], positions: list[int], title: str):
-    fig, ax = plt.subplots(figsize=(8, 3.8))
+    fig, ax = plt.subplots(figsize=(8.6, 3.8))
     for name, values in curves.items():
-        ax.plot(positions, values.detach().cpu().numpy(), marker=".", label=name)
+        (line,) = ax.plot(positions, values.detach().cpu().numpy(), marker=".")
+        ax.text(positions[-1] + 0.4, values[-1].item(), name, fontsize=8, color=line.get_color(), va="center")
+    ax.set_xticks(positions[::2])
+    ax.set_xlim(positions[0] - 0.6, positions[-1] + 4.8)
     ax.set_xlabel("position (second half of the sequence)")
     ax.set_ylabel("loss (nats)")
     ax.set_title(title)
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
     plt.tight_layout()
     plt.show()
