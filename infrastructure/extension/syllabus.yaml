@@ -98,7 +98,7 @@ chapters:
       - number: "5.4"
         title: Mamba-2 and State-Space Duality
         dir: part4_mamba2_ssd
-        description: "Implement recurrent, quadratic and chunked SSD, build the Mamba-2 block and cache, train Mamba-2, attention and Mamba-1 on delayed recall across lengths, and draw the matrix of a real Mamba-2 layer."
+        description: "Derive state-space duality, implement the recurrent, matrix and chunked forms, build Mamba-2, load the released weights, and test with interventions whether a recurrent model can look up its own past."
         sources: [chapter5_modern_architectures/exercises/hf_mamba_cpu.py]
         requirements: [modern.mamba2_ssd]
         prerequisites: ["1.1", "5.3"]
@@ -886,7 +886,7 @@ chapters:
       - number: "16.2"
         title: KernelSHAP and PartitionSHAP
         dir: part2_kernelshap_partitionshap
-        description: "Implement constrained KernelSHAP and partition allocation, compare coalition sampling against exact credit, and expose shuffled-value and misaligned-group failures in a finite six-player game."
+        description: "Build Owen values (PartitionSHAP) and KernelSHAP from scratch on a GPT-2 prompt, slide a group boundary through a planted interaction to see whose credit moves, and count model calls while separating the ingredients of the sampling recipe."
         sources: [chapter16_shapley_attribution_baselines/exercises/part2_kernelshap_partition_shap_controls]
         requirements: [shapley.kernelshap, shapley.partitionshap_owen]
         prerequisites: ["16.1"]
