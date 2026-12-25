@@ -1,33 +1,94 @@
 # Where did the decoded word come from?
 
-An ASK row has two numbers, a badge suggesting A or B, and a place to choose a side.
-After choosing, the model can emit a reason such as `SIZE` or `BADGE`. We'll ask three
-different questions about the same trained [badge transformer](../../labs/README.md#badge-transformer-and-reader-experiments).
-What does it actually choose? What can a reader recover from its states? What changes
-when we replace part of the state inside the model?
+Take the hidden state GPT-2 builds at the word *Germany*, hand it to a prompt that asks *The capital of x is*, and out comes *Berlin*. Did the state say *Berlin*, or did the question? Every tool that turns hidden states into words has this problem. In these five weeks you'll build readers of GPT-2 Small, and for each one you'll look for the cheapest explanation of its answers that has nothing to do with reading.
 
-From the repository root, run the five comparisons together in the course environment.
-This trains one width-24, two-head NumPy model and needs about four seconds on one CPU
-thread. It uses synthetic number pairs and requires no weights or network access.
-Use `--week W26` through `--week W30` to run a single comparison.
+Work in the [exercises notebook](Reading-Hidden-States_exercises.ipynb) and compare with the [worked notebook](Reading-Hidden-States_solutions.ipynb). Everything runs on a CPU. RUNTIME The code loads one pinned GPT-2 revision from your Hugging Face cache and never touches the network. If the checkpoint is missing, download it once (about 550 MB):
 
 ```bash
-export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-uv run --offline --no-sync python -m research_track.blocks.B06.experiment
-uv run --offline --no-sync python -m research_track.blocks.B06.experiment --test
-uv run --offline --no-sync python -m pytest -q research_track/blocks/B06
+hf download gpt2 config.json generation_config.json merges.txt model.safetensors tokenizer.json tokenizer_config.json vocab.json --revision 607a30d783dfa663caf39e06633721c8d4cfcd7e
 ```
 
-The experiment in `research_track/blocks/B06/experiment.py` uses seed 3 and the badge-reward checkpoint by
-default. It fits the transformer on 320 unordered pairs using the existing REC
-and SFT training, then runs 100 badge-reward steps from the SFT weights with
-seed 6. The same 320 pairs fit the readers. The 64 validation pairs choose taps
-and thresholds. The 112 test pairs give the worked results below. Both number
-orientations and both badges stay with their unordered pair, so 448 prompts
-represent 112 pair units. These are counts on one synthetic split and one model
-seed. Use the default validation run when altering the design or choosing settings.
+Two words appear throughout. The **donor** is the text a hidden state comes from. The **receiver** (or reader) is whatever turns that state into words. "The state after block 4" is the residual stream once four of GPT-2's twelve blocks have run. Ranges in brackets are 95% intervals over the donors we tried. They say nothing about other prompts or other models.
+
+Each week ends with the same question in the [badge transformer](../../labs/README.md#badge-transformer-and-reader-experiments), a two-head model small enough to check every number by hand. It trains in about four seconds and needs only NumPy. An ASK row shows it two numbers and a badge that suggests A or B, and it picks a side. At PICK it chooses, and at WHY it can give a reason such as `SIZE` or `BADGE`. All five studies use seed 3, the checkpoint that was rewarded for following the badge, and 112 held-out pairs of numbers, which make 448 prompts.
+
+```bash
+python -m research_track.blocks.B06.experiment --week W26 --test
+```
 
 ## W26 · Who supplies the decoded word?
+
+> ```yaml
+> Difficulty: 🔴🔴⚪⚪⚪
+> Importance: 🔵🔵🔵🔵🔵
+>
+> You should spend up to 15 minutes on this exercise.
+> ```
+
+GPT-2 reads one word, *Cuba*. We take its state after four blocks and put it in place of the *x* in this prompt, just before block 1 (counting from 0):
+
+> The capital of France is Paris. The capital of Japan is Tokyo. The capital of Italy is Rome. The capital of x is
+
+GPT-2 continues with *Havana*. Reading a state this way is called a **Patchscope**, and [7.1](../../../chapter7_activation_to_language/instructions/pages/01_[7.1]_Logit_Lens_Tuned_Lens_and_Patchscopes.md) builds one step by step.
+
+Did the state contain *Havana*? The prompt is all about capitals, so maybe it only needed to hear "something Cuban". We'll test that with a rival in which the state and the question never meet. Each makes its own list of scores for the next word, and you add the lists.
+
+| List | Best five words |
+|:--|:--|
+| Receiver, never saw *Cuba* | Budapest, Athens, Prague, Buch, Rome |
+| Donor, never saw the question | Rebels, Room, Libre, Missile, 's |
+| Donor minus the other donors | Castro, cutter, Cuba, cigars, apple |
+
+**Your move.** Write `without_patching(receiver_scores, donor_scores)`. Both inputs have shape `[donor, vocabulary]`, for example 42 countries by 50,257 tokens.
+
+- `receiver_scores[i]` holds the receiver's scores for the next word when *x* gets the average state of all the donors *except* donor `i`.
+- `donor_scores[i]` is donor `i`'s state read with the logit lens: GPT-2's final normalization and unembedding, with no question anywhere.
+
+For each donor, add its two lists and subtract the average `donor_scores` of the *other* donors. Some tokens, like *'s*, score high for every donor, and this takes them out. Return the same shape.
+
+We ask for a country's capital, a country's language, a word's opposite, and what comes next (*After Tuesday comes Wednesday*). No method may answer with the donor's own word.
+
+**Make a prediction first:** the Patchscope gets 79% of the capitals, 86% of the languages, 69% of the opposites and 85% of what comes next. On which of the four will your sum keep up?
+
+<details><summary>Hint</summary>
+
+Add up all the rows, take away the row itself, and divide by one less than the number of rows.
+
+</details>
+
+```bash
+python -m research_track.blocks.B06.w26
+```
+
+<details><summary>Help - how should I interpret this?</summary>
+
+![How often the Patchscope and the sum name the right word](figures/W26.png)
+
+Your sum keeps up on capitals (86%) and languages (79%). The gaps to the Patchscope, +7 points [−7, +21] and −7 points [−21, +7], are too small to call. On opposites it falls to 6%, and on what comes next to 0%.
+
+Neither list manages more than 4% alone. Give each donor somebody else's list and the sum gets nothing right.
+
+**So who supplied the word?** For capitals, both did. The receiver says "a capital goes here" and the donor says "Cuba". *Havana* is in place 323 of one list and place 20 of the other, and it comes first in the sum. The donor's part is modest. Let only the 42 capitals compete, and its list picks the right one for 86% of the countries. Plain word embeddings, before any block has run, manage 98%. It's enough that *Cuba* sits closer to *Havana* than to the other capitals, so a right answer is no evidence that the state held anything more.
+
+Opposites are different. For *rich*, the sum says *richer* and the Patchscope says *poor*. Here the blocks after the patch do something with the state that adding two lists can't. (If we let methods repeat the donor, the sum would do so for 42% of these words.)
+
+**Other words, other countries.** Reword the question as *Italy: Rome. In x:* and the Patchscope drops to 26%. With *Italy: Rome. x:* it gets 48%. The sum stays at 81% both times. On 62 countries whose capitals take several tokens, the sum is the weaker one: 19% against 32%, a gap of −13 points [−24, −3]. That counts first tokens. Whole names give nearly the same, 19% and 31%.
+
+**One limit.** Equal scores don't mean equal methods. The two give the same word for only 76% of the 42 countries. For *Germany* the Patchscope says *Berlin* and the sum says *Munich*. For *Syria* the sum says *Damascus* and the Patchscope says *Aleppo*. Your sum is a baseline, not an explanation of how the Patchscope works.
+
+Before you credit a reader with finding a fact, add a cheap baseline that never joins the state and the question. If it does as well, right answers alone can't tell you what the state held.
+
+</details>
+
+**Break it.** This version forgets to subtract the other donors. Which word will it give most often?
+
+<details><summary>Help - what should I see?</summary>
+
+Capitals fall from 86% to 7%. The most common answer is *L*, for 20 of the 42 countries, because a few tokens score high for every donor. Next to this baseline the Patchscope looks brilliant. A careless baseline flatters any reader.
+
+</details>
+
+### The same question in the badge model
 
 Take the activation at PICK, just after attention. The raw readout applies the
 transformer's final normalization and unembedding directly. The fitted readout learns
